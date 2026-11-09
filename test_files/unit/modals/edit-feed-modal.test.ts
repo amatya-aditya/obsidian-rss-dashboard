@@ -2219,6 +2219,74 @@ describe("EditFeedModal", () => {
     expect(guids[0]).toBe("recent-item-3");
     expect(guids[1]).toBe("recent-item-2");
   });
+
+  it("preserves unread articles when saving a lower per-feed limit", async () => {
+    const app = createMockApp();
+    const feedItems = Array.from({ length: 12 }, (_, index) =>
+      makeArticle(
+        `g${index}`,
+        `2024-01-${String(index + 1).padStart(2, "0")}T00:00:00Z`,
+        {
+          read: index !== 0,
+        },
+      ),
+    ) as unknown as FeedItem[];
+    const feed = {
+      title: "Test feed",
+      url: "https://example.com/feed.xml",
+      folder: "Tech",
+      items: feedItems,
+      lastUpdated: 0,
+      maxItemsLimit: 0,
+    } as unknown as Feed;
+    const plugin: PluginTestFixture = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        useFirstSeenDateFallback: false,
+        protectStarred: false,
+        protectSaved: false,
+        protectTagged: false,
+        protectUnread: true,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      } as PluginTestFixture["settings"] & {
+        useFirstSeenDateFallback: boolean;
+        protectStarred: boolean;
+        protectSaved: boolean;
+        protectTagged: boolean;
+        protectUnread: boolean;
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+
+    const maxItemsSelect = getSelectBySettingName(
+      modal.contentEl,
+      "Max items limit",
+    );
+    maxItemsSelect.value = "10";
+    maxItemsSelect.dispatchEvent(new Event("change"));
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+
+    expect(feed.items).toHaveLength(11);
+    expect(feed.items.map((item) => item.guid)).toContain("g0");
+    expect(
+      feed.items.filter((item) => item.read).map((item) => item.guid),
+    ).toEqual(["g11", "g10", "g9", "g8", "g7", "g6", "g5", "g4", "g3", "g2"]);
+  });
 });
 
 describe("EditFeedModal article template replacement", () => {
