@@ -3313,7 +3313,7 @@ describe("ArticleSaver save notices (#1184)", () => {
     const template: SavedTemplate = {
       id: "references",
       name: "With references",
-      template: "{{content}}",
+      template: "{{content}}\n\n[Source]({{link}})",
       saveVersion: "fetched",
       includeArticleReferencesAndCredits: true,
     };
@@ -3337,6 +3337,9 @@ describe("ArticleSaver save notices (#1184)", () => {
     expect(written).toContain("Fetched body.");
     expect(written).toContain("Journal References:");
     expect(written).toContain("[DOI](https://doi.org/10.1038/example)");
+    expect(
+      written.indexOf("[Source](https://example.com/article)"),
+    ).toBeLessThan(written.indexOf("Journal References:"));
   });
 
   it("does not append available references when the template option is off", async () => {
@@ -3713,7 +3716,7 @@ describe("ArticleSaver sanitises fetched-content saves (#1195)", () => {
     const template: SavedTemplate = {
       id: "references",
       name: "With references",
-      template: "{{content}}",
+      template: "{{content}}\n\n[Source]({{link}})",
       saveVersion: "fetched",
       includeArticleReferencesAndCredits: true,
     };
@@ -3737,6 +3740,9 @@ describe("ArticleSaver sanitises fetched-content saves (#1195)", () => {
     expect(written).toContain("Fetched body.");
     expect(written).toContain("Story Source:");
     expect(written).toContain("[UW](https://uw.edu/)");
+    expect(
+      written.indexOf("[Source](https://example.com/article)"),
+    ).toBeLessThan(written.indexOf("Story Source:"));
   });
 });
 

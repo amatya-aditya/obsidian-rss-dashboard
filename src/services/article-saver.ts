@@ -683,11 +683,7 @@ guid: "{{guid}}"
               false,
             )
           : "";
-      const markdown = bodyMarkdown.trim()
-        ? [bodyMarkdown.trimEnd(), referencesMarkdown.trim()]
-            .filter(Boolean)
-            .join("\n\n")
-        : "";
+      const markdown = bodyMarkdown.trim() ? bodyMarkdown.trimEnd() : "";
       if (markdown.trim()) {
         return this.saveArticle(
           item,
@@ -696,6 +692,7 @@ guid: "{{guid}}"
           markdown,
           savedTemplate,
           fetchedSaveReport(),
+          referencesMarkdown,
         );
       }
       return this.saveWithRssFallback(
@@ -871,14 +868,7 @@ guid: "{{guid}}"
 
       const markdownContent = this.convertFetchedHtmlToMarkdown(
         item,
-        [
-          fetchResult.content,
-          savedTemplate?.includeArticleReferencesAndCredits === true
-            ? fetchResult.articleReferencesAndCredits
-            : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+        fetchResult.content,
         noteLeadsWithHero(this.settings, customTemplate, savedTemplate, item),
       );
       if (!markdownContent.trim()) {
@@ -909,6 +899,14 @@ guid: "{{guid}}"
         markdownContent,
         savedTemplate,
         fetchedSaveReport(),
+        savedTemplate?.includeArticleReferencesAndCredits === true &&
+          fetchResult.articleReferencesAndCredits
+          ? this.convertFetchedHtmlToMarkdown(
+              item,
+              fetchResult.articleReferencesAndCredits,
+              false,
+            )
+          : "",
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -954,6 +952,7 @@ guid: "{{guid}}"
      * an RSS content save, which is what a caller with no report is saving.
      */
     report: SaveReport = rssSaveReport(),
+    appendedMarkdown?: string,
   ): Promise<TFile | null> {
     try {
       const folder = await this.resolveSaveFolder(customFolder, savedTemplate);
@@ -964,6 +963,7 @@ guid: "{{guid}}"
         rawContent,
         savedTemplate,
         report.writtenVersion,
+        appendedMarkdown,
       );
       const { filePath, existingSavedFile } = this.resolveSaveTarget(
         item,
@@ -1022,6 +1022,7 @@ guid: "{{guid}}"
     rawContent: string | undefined,
     savedTemplate: SavedTemplate | undefined,
     writtenVersion: SaveVersion,
+    appendedMarkdown?: string,
   ): string {
     let contentToWrite = "";
     if (this.shouldAddFrontmatter(template, savedTemplate)) {
@@ -1034,6 +1035,13 @@ guid: "{{guid}}"
       rawContent,
       writtenVersion,
     );
+    const appended = appendedMarkdown?.trim();
+    if (appended) {
+      const renderedTemplate = contentToWrite.trimEnd();
+      contentToWrite = renderedTemplate
+        ? `${renderedTemplate}\n\n${appended}`
+        : appended;
+    }
     return contentToWrite;
   }
 
