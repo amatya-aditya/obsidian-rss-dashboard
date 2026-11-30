@@ -209,6 +209,7 @@ export class ReaderView extends ItemView {
   private contentVersions?: ReaderContentVersions;
   private currentArticleFetch?: Promise<void>;
   private currentFetchedArticleContent?: string;
+  private currentFetchedArticleReferencesAndCredits?: string;
   private currentFullContentFetchAttempted = false;
   private currentDisplayTitle?: string;
   private currentReaderTitle?: string;
@@ -996,6 +997,8 @@ export class ReaderView extends ItemView {
               )
             : undefined,
           fetchedHtml: this.currentFetchedArticleContent,
+          articleReferencesAndCredits:
+            this.currentFetchedArticleReferencesAndCredits,
         }
       : undefined;
     return this.articleSaver.saveArticleWithContentPolicy(
@@ -1570,6 +1573,7 @@ export class ReaderView extends ItemView {
     this.currentReaderTitle = undefined;
     this.currentContentIsFullArticle = false;
     this.currentFetchedArticleContent = undefined;
+    this.currentFetchedArticleReferencesAndCredits = undefined;
     this.currentFullContentFetchAttempted = false;
     this.syncReaderTitle();
 
@@ -1697,6 +1701,8 @@ export class ReaderView extends ItemView {
         this.currentFetchedArticleContent = fetchedContent.trim()
           ? fetchedContent
           : undefined;
+        this.currentFetchedArticleReferencesAndCredits =
+          result.articleReferencesAndCredits;
       },
       renderRestrictedBanner: () =>
         renderRestrictedBanner(this.readingContainer, item),
@@ -2255,6 +2261,7 @@ export class ReaderView extends ItemView {
           item.link,
           proxyUrl,
           this.settings.articleSaving.fetchTimeout,
+          { includeArticleReferencesAndCredits: true },
         )
       : { content: "", failureType: "none" as const };
 
@@ -2309,6 +2316,8 @@ export class ReaderView extends ItemView {
     this.currentFetchedArticleContent = result.content.trim()
       ? result.content
       : undefined;
+    this.currentFetchedArticleReferencesAndCredits =
+      result.articleReferencesAndCredits;
     this.currentFullContent =
       result.content || item.content || item.description || "";
     this.currentContentIsFullArticle = Boolean(result.content);
@@ -2554,6 +2563,7 @@ export class ReaderView extends ItemView {
       url,
       proxyUrl,
       this.settings.articleSaving.fetchTimeout,
+      { includeArticleReferencesAndCredits: true },
     );
     return result;
   }

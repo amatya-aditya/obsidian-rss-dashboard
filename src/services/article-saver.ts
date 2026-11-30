@@ -624,11 +624,16 @@ guid: "{{guid}}"
 
   private async fetchArticleContentWithOutcome(
     url: string,
+    includeArticleReferencesAndCredits = false,
   ): Promise<FullArticleFetchResult> {
+    const options = includeArticleReferencesAndCredits
+      ? { includeArticleReferencesAndCredits: true }
+      : {};
     return fetchFullArticleContentWithOutcome(
       url,
       this.corsProxyUrl,
       this.settings.fetchTimeout,
+      options,
     );
   }
 
@@ -641,6 +646,7 @@ guid: "{{guid}}"
       fetchAttempted: boolean;
       markdown?: string;
       fetchedHtml?: string;
+      articleReferencesAndCredits?: string;
     },
   ): Promise<TFile | null> {
     if (resolveSaveVersion(this.settings, savedTemplate) === "rss") {
@@ -654,7 +660,7 @@ guid: "{{guid}}"
     }
 
     if (readerContent?.fetchAttempted) {
-      const markdown = readerContent.markdown?.trim()
+      const bodyMarkdown = readerContent.markdown?.trim()
         ? readerContent.markdown
         : readerContent.fetchedHtml
           ? this.convertFetchedHtmlToMarkdown(
@@ -668,6 +674,20 @@ guid: "{{guid}}"
               ),
             )
           : "";
+      const referencesMarkdown =
+        savedTemplate?.includeArticleReferencesAndCredits === true &&
+        readerContent.articleReferencesAndCredits
+          ? this.convertFetchedHtmlToMarkdown(
+              item,
+              readerContent.articleReferencesAndCredits,
+              false,
+            )
+          : "";
+      const markdown = bodyMarkdown.trim()
+        ? [bodyMarkdown.trimEnd(), referencesMarkdown.trim()]
+            .filter(Boolean)
+            .join("\n\n")
+        : "";
       if (markdown.trim()) {
         return this.saveArticle(
           item,
@@ -813,7 +833,10 @@ guid: "{{guid}}"
 
       const loadingNotice = new Notice("Fetching full article content...", 0);
 
-      const fetchResult = await this.fetchArticleContentWithOutcome(item.link);
+      const fetchResult = await this.fetchArticleContentWithOutcome(
+        item.link,
+        savedTemplate?.includeArticleReferencesAndCredits === true,
+      );
 
       if (!fetchResult.content) {
         loadingNotice.hide();
@@ -848,7 +871,14 @@ guid: "{{guid}}"
 
       const markdownContent = this.convertFetchedHtmlToMarkdown(
         item,
-        fetchResult.content,
+        [
+          fetchResult.content,
+          savedTemplate?.includeArticleReferencesAndCredits === true
+            ? fetchResult.articleReferencesAndCredits
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
         noteLeadsWithHero(this.settings, customTemplate, savedTemplate, item),
       );
       if (!markdownContent.trim()) {

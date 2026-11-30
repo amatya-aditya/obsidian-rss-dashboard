@@ -152,6 +152,8 @@ export interface SavedTemplateEditorResult {
   makeGlobalDefault: boolean;
   /** The version this template's saves write; absent follows the Default save version setting. */
   saveVersion?: SaveVersion;
+  /** Include article-associated references and credits in fetched saves. */
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /**
@@ -186,6 +188,31 @@ function createSaveVersionField(
     text: "Applies to every save that uses this template, including the global default template.",
   });
   return select;
+}
+
+function createArticleReferencesField(
+  form: HTMLElement,
+  includeArticleReferencesAndCredits: boolean | undefined,
+): HTMLInputElement {
+  const field = form.createDiv({ cls: "rss-template-field" });
+  field.createEl("label", {
+    text: "Include article references and credits",
+    attr: { for: "rss-saved-template-article-references" },
+  });
+  const checkbox = field.createEl("input", {
+    attr: {
+      id: "rss-saved-template-article-references",
+      type: "checkbox",
+      "aria-describedby": "rss-saved-template-article-references-help",
+    },
+  });
+  checkbox.checked = includeArticleReferencesAndCredits ?? false;
+  field.createDiv({
+    cls: "setting-item-description rss-template-field-description",
+    attr: { id: "rss-saved-template-article-references-help" },
+    text: "Append article source, references and citations to fetched saves that use this template.",
+  });
+  return checkbox;
 }
 
 export class SavedTemplateEditorModal extends AccessibleModal {
@@ -295,6 +322,11 @@ export class SavedTemplateEditorModal extends AccessibleModal {
       this.defaultSaveVersion,
     );
 
+    const referencesCheckbox = createArticleReferencesField(
+      form,
+      this.initial.includeArticleReferencesAndCredits,
+    );
+
     const defaultLabel = form.createEl("label", {
       cls: "rss-template-global-default",
       attr: { for: "rss-saved-template-global-default" },
@@ -343,6 +375,7 @@ export class SavedTemplateEditorModal extends AccessibleModal {
             saveVersion: isSaveVersion(versionSelect.value)
               ? versionSelect.value
               : undefined,
+            includeArticleReferencesAndCredits: referencesCheckbox.checked,
           };
           this.close();
         });

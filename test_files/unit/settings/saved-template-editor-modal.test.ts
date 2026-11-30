@@ -72,6 +72,7 @@ describe.each([
       "rss-saved-template-body",
       "rss-saved-template-folder",
       "rss-saved-template-filename",
+      "rss-saved-template-article-references",
     ]) {
       const control = content.querySelector(`#${id}`);
       const field = control?.closest(".rss-template-field");
@@ -323,6 +324,73 @@ describe("Save version on a saved template (#1185)", () => {
     expect(
       (closed.mock.calls[0]?.[0] as { saveVersion?: SaveVersion })?.saveVersion,
     ).toBeUndefined();
+  });
+
+  it("defaults article references and credits to off", () => {
+    const { modal } = open(undefined, "rss");
+    const checkbox = modal.contentEl.querySelector<HTMLInputElement>(
+      "#rss-saved-template-article-references",
+    );
+
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.checked).toBe(false);
+    expect(modal.contentEl.textContent).toContain(
+      "Include article references and credits",
+    );
+  });
+
+  it("saves the article references and credits option per template", async () => {
+    const { modal, closed } = open(undefined, "rss");
+    const checkbox = modal.contentEl.querySelector<HTMLInputElement>(
+      "#rss-saved-template-article-references",
+    );
+    if (checkbox) checkbox.checked = true;
+    clickSave(modal);
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+
+    expect(
+      (
+        closed.mock.calls[0]?.[0] as {
+          includeArticleReferencesAndCredits?: boolean;
+        } | null
+      )?.includeArticleReferencesAndCredits,
+    ).toBe(true);
+  });
+
+  it("saves the article references and credits option as off by default", async () => {
+    const { modal, closed } = open(undefined, "rss");
+    clickSave(modal);
+    await vi.waitFor(() => expect(closed).toHaveBeenCalledOnce());
+
+    expect(
+      (
+        closed.mock.calls[0]?.[0] as {
+          includeArticleReferencesAndCredits?: boolean;
+        } | null
+      )?.includeArticleReferencesAndCredits,
+    ).toBe(false);
+  });
+
+  it("reopens an enabled references and credits option for editing", () => {
+    const modal = new SavedTemplateEditorModal(
+      new App(),
+      {
+        name: "With citations",
+        template: "{{content}}",
+        defaultFolder: "",
+        filenamePattern: "",
+        makeGlobalDefault: false,
+        includeArticleReferencesAndCredits: true,
+      },
+      [],
+      "template-1",
+    );
+    modal.open();
+
+    const checkbox = modal.contentEl.querySelector<HTMLInputElement>(
+      "#rss-saved-template-article-references",
+    );
+    expect(checkbox?.checked).toBe(true);
   });
 });
 

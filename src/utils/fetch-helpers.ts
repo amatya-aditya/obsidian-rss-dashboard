@@ -1,4 +1,5 @@
 import { Readability } from "@mozilla/readability";
+import { extractArticleReferencesAndCredits } from "./article-reference-sections";
 import { debugLog } from "./debug-logger";
 import {
   extractPageImage,
@@ -84,6 +85,8 @@ export type FullArticleFetchFailureType = "none" | "restricted" | "network";
 
 export interface FullArticleFetchResult {
   content: string;
+  /** Optional post-article source, references, citations, notes, or appendix sections (#1839). */
+  articleReferencesAndCredits?: string;
   failureType: FullArticleFetchFailureType;
   /**
    * "timeout": the shared direct-and-proxy deadline expired. "unexpected": the
@@ -377,6 +380,7 @@ interface ParsedPage {
   content: string;
   pageMetadata: RawArticleMetadata;
   pageImage?: string;
+  articleReferencesAndCredits?: string;
   trusted?: true;
 }
 
@@ -390,6 +394,8 @@ export interface PageFetchOptions {
    * about two seconds of main-thread time on a large page (#1702).
    */
   metadataOnly?: boolean;
+  /** Preserve positively identified reference sections for a saved-note opt-in (#1839). */
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /**
@@ -443,22 +449,39 @@ function readPageImage(
   return cover;
 }
 
-function parseArticleContent(html: string, pageUrl: string): ParsedPage {
+function parseArticleContent(
+  html: string,
+  pageUrl: string,
+  includeArticleReferencesAndCredits = false,
+): ParsedPage {
   const doc = parsePageDocument(html, pageUrl);
   // Readability.parse() mutates the document (it drops scripts, so JSON-LD
   // would be gone), so the page's metadata is read first.
   const pageMetadata = extractPageMetadata(doc);
   const blueskyPost = extractBlueskyPost(html, pageUrl);
   const pageImage = readPageImage(doc, pageUrl, pageMetadata, blueskyPost);
+  const referenceDocument = includeArticleReferencesAndCredits
+    ? (doc.cloneNode(true) as Document)
+    : undefined;
   // Readability still runs for an issue or post page so its excerpt keeps
   // feeding the page metadata; only the content is replaced (#1394, #1738).
   const issueContent = extractGitHubIssueContent(html, pageUrl);
   const article = new Readability(doc).parse();
+  const content =
+    issueContent ?? blueskyPost?.content ?? article?.content ?? "";
   pageMetadata.readabilityExcerpt = (article?.excerpt ?? "").trim();
   return {
-    content: issueContent ?? blueskyPost?.content ?? article?.content ?? "",
+    content,
     pageMetadata,
     ...(pageImage ? { pageImage } : {}),
+    ...(referenceDocument
+      ? {
+          articleReferencesAndCredits: extractArticleReferencesAndCredits(
+            referenceDocument,
+            content,
+          ),
+        }
+      : {}),
     ...(blueskyPost ? { trusted: true as const } : {}),
   };
 }
@@ -839,9 +862,14 @@ export async function fetchWithProxyFallbackDetailed(
 ): Promise<FullArticleFetchResult> {
   const timeoutMs = resolveFetchTimeoutMs(fetchTimeoutSeconds);
   const deadline = Date.now() + timeoutMs;
-  const parse = options.metadataOnly
+  const parse: PageParser = options.metadataOnly
     ? parsePageMetadataOnly
-    : parseArticleContent;
+    : (html, pageUrl) =>
+        parseArticleContent(
+          html,
+          pageUrl,
+          options.includeArticleReferencesAndCredits,
+        );
   const attempts: FetchAttempts = {
     refusal: undefined,
     metadata: undefined,

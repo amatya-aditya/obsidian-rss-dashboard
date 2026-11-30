@@ -109,6 +109,7 @@ describe("ReaderView Aeon feed full-article fetch", () => {
       item.link,
       undefined,
       expect.any(Number),
+      { includeArticleReferencesAndCredits: true },
     );
   });
 });

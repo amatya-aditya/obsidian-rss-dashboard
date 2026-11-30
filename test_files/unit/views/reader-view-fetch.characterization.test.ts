@@ -135,6 +135,7 @@ describe("ReaderView full-article fetch pipeline", () => {
       item.link,
       "https://proxy.example/?u=",
       25,
+      { includeArticleReferencesAndCredits: true },
     );
   });
 
@@ -152,6 +153,7 @@ describe("ReaderView full-article fetch pipeline", () => {
       item.link,
       undefined,
       expect.any(Number),
+      { includeArticleReferencesAndCredits: true },
     );
   });
 
@@ -168,6 +170,7 @@ describe("ReaderView full-article fetch pipeline", () => {
       item.link,
       undefined,
       expect.any(Number),
+      { includeArticleReferencesAndCredits: true },
     );
   });
 

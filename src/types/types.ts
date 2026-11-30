@@ -363,6 +363,8 @@ export interface SavedTemplate {
    * on templates that follow the Default save version setting (#1185).
    */
   saveVersion?: SaveVersion;
+  /** Include positively identified post-article source and reference sections in fetched saves (#1839). */
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /**
