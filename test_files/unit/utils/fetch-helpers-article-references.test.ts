@@ -8,6 +8,7 @@ vi.mock("../../../src/utils/platform-utils", () => ({
 
 import { robustFetchDetailed } from "../../../src/utils/platform-utils";
 import { fetchWithProxyFallbackDetailed } from "../../../src/utils/fetch-helpers";
+import { extractArticleReferencesAndCredits } from "../../../src/utils/article-reference-sections";
 
 const detailedMock = vi.mocked(robustFetchDetailed);
 const PAGE_URL = "https://news.example.com/posts/mars-ice";
@@ -85,5 +86,20 @@ describe("article references and credits in fetched pages (#1839)", () => {
     );
     expect(result.articleReferencesAndCredits).not.toContain("Related Stories");
     expect(result.articleReferencesAndCredits).not.toContain("newsletter");
+  });
+
+  it("does not mistake article text for references when both share a wrapper", () => {
+    const page = new DOMParser().parseFromString(
+      `<div class="page-content"><article><p>${ARTICLE_TEXT}</p></article><h2>References</h2><ol><li>Article source</li></ol></div>`,
+      "text/html",
+    );
+
+    const references = extractArticleReferencesAndCredits(
+      page,
+      `<p>${ARTICLE_TEXT}</p>`,
+    );
+
+    expect(references).toContain("References");
+    expect(references).toContain("Article source");
   });
 });

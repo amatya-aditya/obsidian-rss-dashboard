@@ -30,13 +30,23 @@ function isArticleReferenceHeading(element: Element): boolean {
 
 function belongsToArticleReferenceSection(block: Element): boolean {
   if (isArticleReferenceHeading(block)) return true;
-  const container = block.closest("section, [id], [class]");
-  return Boolean(
-    container &&
-    Array.from(container.querySelectorAll(CONTENT_HEADINGS)).some(
-      isArticleReferenceHeading,
-    ),
-  );
+  let container = block.parentElement;
+  while (container && container.tagName !== "BODY") {
+    const hasEarlierReferenceHeading = Array.from(
+      container.querySelectorAll(CONTENT_HEADINGS),
+    ).some(
+      (heading) =>
+        isArticleReferenceHeading(heading) &&
+        (heading === block ||
+          Boolean(
+            heading.compareDocumentPosition(block) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+          )),
+    );
+    if (hasEarlierReferenceHeading) return true;
+    container = container.parentElement;
+  }
+  return false;
 }
 
 function excludedFromArticleContent(element: Element): boolean {
