@@ -190,29 +190,43 @@ function createSaveVersionField(
   return select;
 }
 
+function createTemplateOptionToggle(
+  options: HTMLElement,
+  id: string,
+  name: string,
+  description: string,
+  checked: boolean,
+): () => boolean {
+  let value = checked;
+  const helpId = `${id}-help`;
+  const setting = new Setting(options)
+    .setName(name)
+    .setDesc(description)
+    .setClass("rss-template-option-setting");
+  setting.nameEl.id = `${id}-name`;
+  setting.descEl.id = helpId;
+  setting.addToggle((toggle) => {
+    toggle.setValue(checked).onChange((nextValue) => {
+      value = nextValue;
+    });
+    toggle.toggleEl.id = id;
+    toggle.toggleEl.setAttribute("aria-labelledby", `${id}-name`);
+    toggle.toggleEl.setAttribute("aria-describedby", helpId);
+  });
+  return () => value;
+}
+
 function createArticleReferencesField(
-  form: HTMLElement,
+  options: HTMLElement,
   includeArticleReferencesAndCredits: boolean | undefined,
-): HTMLInputElement {
-  const field = form.createDiv({ cls: "rss-template-field" });
-  field.createEl("label", {
-    text: "Include article references and credits",
-    attr: { for: "rss-saved-template-article-references" },
-  });
-  const checkbox = field.createEl("input", {
-    attr: {
-      id: "rss-saved-template-article-references",
-      type: "checkbox",
-      "aria-describedby": "rss-saved-template-article-references-help",
-    },
-  });
-  checkbox.checked = includeArticleReferencesAndCredits ?? false;
-  field.createDiv({
-    cls: "setting-item-description rss-template-field-description",
-    attr: { id: "rss-saved-template-article-references-help" },
-    text: "Append article source, references and citations to fetched saves that use this template.",
-  });
-  return checkbox;
+): () => boolean {
+  return createTemplateOptionToggle(
+    options,
+    "rss-saved-template-article-references",
+    "Include article references and credits",
+    "Add article attribution and reference details after the template body.",
+    includeArticleReferencesAndCredits ?? false,
+  );
 }
 
 export class SavedTemplateEditorModal extends AccessibleModal {
@@ -322,25 +336,18 @@ export class SavedTemplateEditorModal extends AccessibleModal {
       this.defaultSaveVersion,
     );
 
-    const referencesCheckbox = createArticleReferencesField(
-      form,
+    const templateOptions = form.createDiv({ cls: "rss-template-options" });
+    const referencesEnabled = createArticleReferencesField(
+      templateOptions,
       this.initial.includeArticleReferencesAndCredits,
     );
-
-    const defaultLabel = form.createEl("label", {
-      cls: "rss-template-global-default",
-      attr: { for: "rss-saved-template-global-default" },
-      text: "Make global default",
-    });
-    const defaultCheckbox = form.createEl("input", {
-      attr: { id: "rss-saved-template-global-default", type: "checkbox" },
-    });
-    defaultCheckbox.checked = this.initial.makeGlobalDefault;
-    defaultLabel.insertAdjacentElement("afterbegin", defaultCheckbox);
-    form.createEl("p", {
-      cls: "setting-item-description",
-      text: "A feed-assigned template takes precedence over the global default. The standalone template is used when no saved default is selected.",
-    });
+    const globalDefaultEnabled = createTemplateOptionToggle(
+      templateOptions,
+      "rss-saved-template-global-default",
+      "Make global default",
+      "Used when no feed-specific template is assigned.",
+      this.initial.makeGlobalDefault,
+    );
 
     new Setting(contentEl)
       .addButton((button) => {
@@ -371,11 +378,11 @@ export class SavedTemplateEditorModal extends AccessibleModal {
             template: bodyInput.value,
             defaultFolder: folderInput.value.trim(),
             filenamePattern: filenameInput.value.trim(),
-            makeGlobalDefault: defaultCheckbox.checked,
+            makeGlobalDefault: globalDefaultEnabled(),
             saveVersion: isSaveVersion(versionSelect.value)
               ? versionSelect.value
               : undefined,
-            includeArticleReferencesAndCredits: referencesCheckbox.checked,
+            includeArticleReferencesAndCredits: referencesEnabled(),
           };
           this.close();
         });

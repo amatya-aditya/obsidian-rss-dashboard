@@ -503,10 +503,45 @@ body .modal.rss-dashboard-template-editor-dialog {
 .rss-dashboard-template-editor-dialog .rss-template-field-description {
   overflow-wrap: anywhere;
 }
-.rss-dashboard-template-editor-dialog .rss-template-global-default {
+.rss-dashboard-template-editor-dialog .rss-template-options {
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+  min-width: 0;
+}
+.modal.rss-dashboard-template-editor-dialog
+  .rss-template-options
+  > .setting-item.rss-template-option-setting {
   display: flex;
   align-items: center;
-  gap: var(--size-4-2, 8px);
+  gap: var(--size-4-5, 22px);
+  min-height: 68px;
+  padding: var(--size-4-3, 12px) 2px;
+  border-bottom: 0;
+}
+.rss-dashboard-template-editor-dialog
+  .rss-template-options
+  .rss-template-option-setting
+  > .setting-item-info {
+  flex: 1;
+  min-width: 0;
+}
+.rss-dashboard-template-editor-dialog
+  .rss-template-options
+  .rss-template-option-setting
+  > .setting-item-control {
+  flex: 0 0 auto;
+  width: auto;
+  margin-inline-start: auto;
+}
+@media (max-width: 520px) {
+  .modal.rss-dashboard-template-editor-dialog
+    .rss-template-options
+    > .setting-item.rss-template-option-setting {
+    align-items: start;
+    gap: var(--size-4-3, 12px);
+    padding-block: var(--size-4-3, 12px);
+    padding-inline: 0;
+  }
 }
 
 /* Base danger button - red background with hover stroke */
