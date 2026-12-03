@@ -9,6 +9,10 @@
 
 - Saving a per-feed article limit now keeps articles protected by your General settings, including unread articles when **Protect unread articles** is enabled; the limit applies to unprotected articles, so a feed can retain more than the number you set. [GH Issue #1771](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1771)
 
+### Developer
+
+- The build comment on a pull request is now serialised per pull request, and its lookup reads every page of comments and only rewrites a comment the workflow itself created. Two `Test` runs finishing close together update that one comment instead of posting a second copy of it, so a push no longer sends the same notification twice. [GH Issue #1863](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1863)
+
 ## 2.8.0 - December 3, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.0 release notes](docs/releases/2.8.0.md).
