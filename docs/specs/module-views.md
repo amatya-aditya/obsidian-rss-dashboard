@@ -40,6 +40,9 @@ settings reload is visible without a rebuild.
 - Reader chrome that mutates article state goes through the same services the
   dashboard uses, so the two surfaces cannot disagree about read, star, or tag
   state.
+- A full `refresh()` keeps the article list scrolled where the reader left it;
+  a selected article's own positioning overrides it, and nothing is restored
+  when no article list is rendered.
 - All DOM access uses `activeDocument` / `activeWindow` so popout windows keep
   working.
 
