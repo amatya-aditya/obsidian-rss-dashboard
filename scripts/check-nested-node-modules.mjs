@@ -105,10 +105,9 @@ export function formatEmptyLinkedNodeModulesMessage({ link, target, reason }) {
     `node_modules links to an install that is not usable: ${link}`,
     reason === "missing"
       ? `The link target does not exist: ${target}`
-      : `The link target holds no packages: ${target}`,
+      : `The link target has no ${CANARY_LABEL}, so its dev dependencies are missing: ${target}`,
     "",
-    "Anything that needs dependencies fails with `Cannot find package 'vitest'`,",
-    `because the target has no ${CANARY_LABEL}.`,
+    "Anything that needs dependencies fails with `Cannot find package 'vitest'`.",
     "",
     `Install the target: run \`npm ci\` in ${dirname(target)}, or remove the link`,
     "and run `npm ci` in this worktree. Do not run `npm ci` through the link: it",
@@ -116,17 +115,52 @@ export function formatEmptyLinkedNodeModulesMessage({ link, target, reason }) {
   ].join("\n");
 }
 
-function main() {
-  const nestedPaths = findNestedNodeModules(ROOT_DIR);
-  const emptyLink = findEmptyLinkedNodeModules(ROOT_DIR);
-  if (nestedPaths.length === 0 && emptyLink === undefined) return;
+/**
+ * The verdict for one repository root. `ok` is the only thing the exit status
+ * follows, so it is asserted directly rather than through `main()`.
+ *
+ * @param {string} rootDir
+ * @returns {{
+ *   nested: string[],
+ *   emptyLink: { link: string, target: string, reason: "empty" | "missing" } | undefined,
+ *   ok: boolean,
+ * }}
+ */
+export function checkNodeModules(rootDir) {
+  const nested = findNestedNodeModules(rootDir);
+  const emptyLink = findEmptyLinkedNodeModules(rootDir);
+  return {
+    nested,
+    emptyLink,
+    ok: nested.length === 0 && emptyLink === undefined,
+  };
+}
 
-  if (nestedPaths.length > 0) {
-    console.error(formatNestedNodeModulesMessage(nestedPaths));
-  }
+/**
+ * The failure messages for a verdict, in print order. Empty when `ok`.
+ *
+ * @param {{
+ *   nested: string[],
+ *   emptyLink: { link: string, target: string, reason: "empty" | "missing" } | undefined,
+ * }} verdict
+ * @returns {string[]}
+ */
+export function formatNodeModulesFailure({ nested, emptyLink }) {
+  const messages = [];
+  if (nested.length > 0) messages.push(formatNestedNodeModulesMessage(nested));
   if (emptyLink !== undefined) {
-    if (nestedPaths.length > 0) console.error("");
-    console.error(formatEmptyLinkedNodeModulesMessage(emptyLink));
+    messages.push(formatEmptyLinkedNodeModulesMessage(emptyLink));
+  }
+  return messages;
+}
+
+function main() {
+  const verdict = checkNodeModules(ROOT_DIR);
+  if (verdict.ok) return;
+
+  for (const [index, message] of formatNodeModulesFailure(verdict).entries()) {
+    if (index > 0) console.error("");
+    console.error(message);
   }
   process.exitCode = 1;
 }

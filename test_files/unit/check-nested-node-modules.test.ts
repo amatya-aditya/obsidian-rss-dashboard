@@ -9,10 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  checkNodeModules,
   findEmptyLinkedNodeModules,
   findNestedNodeModules,
   formatEmptyLinkedNodeModulesMessage,
   formatNestedNodeModulesMessage,
+  formatNodeModulesFailure,
 } from "../../scripts/check-nested-node-modules.mjs";
 
 let workDir: string | null = null;
@@ -148,6 +150,91 @@ describe("formatEmptyLinkedNodeModulesMessage", () => {
     });
 
     expect(message).toContain("does not exist");
+    expect(message).not.toContain("has no vitest");
+  });
+
+  it("states the missing dev dependency instead of claiming no packages", () => {
+    // `npm ci --omit=dev` leaves a target full of packages and no vitest.
+    const message = formatEmptyLinkedNodeModulesMessage({
+      link: "/repo/node_modules",
+      target: "/main/node_modules",
+      reason: "empty",
+    });
+
+    expect(message).toContain("has no vitest/package.json");
     expect(message).not.toContain("holds no packages");
+  });
+});
+
+describe("checkNodeModules", () => {
+  it("passes a root with nothing to report", () => {
+    const root = makeRoot();
+    makeInstall(join(root, "node_modules"), ["vitest"]);
+
+    expect(checkNodeModules(root)).toEqual({
+      nested: [],
+      emptyLink: undefined,
+      ok: true,
+    });
+  });
+
+  it("fails on a nested install", () => {
+    const root = makeRoot();
+    mkdirSync(join(root, "node_modules", "node_modules"), {
+      recursive: true,
+    });
+
+    const verdict = checkNodeModules(root);
+
+    expect(verdict.ok).toBe(false);
+    expect(verdict.nested).toEqual([
+      join(root, "node_modules", "node_modules"),
+    ]);
+  });
+
+  it("fails on an empty link and names its target", () => {
+    const root = makeRoot();
+    const target = makeInstall(join(root, "main-checkout"), []);
+    symlinkSync(target, join(root, "node_modules"), "junction");
+
+    const verdict = checkNodeModules(root);
+
+    expect(verdict.ok).toBe(false);
+    expect(verdict.emptyLink?.target).toBe(target);
+  });
+});
+
+describe("formatNodeModulesFailure", () => {
+  it("prints nothing when the verdict is ok", () => {
+    expect(
+      formatNodeModulesFailure({ nested: [], emptyLink: undefined }),
+    ).toEqual([]);
+  });
+
+  it("reports a nested install on its own", () => {
+    const root = makeRoot();
+    mkdirSync(join(root, "node_modules", "node_modules"), {
+      recursive: true,
+    });
+
+    const messages = formatNodeModulesFailure(checkNodeModules(root));
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain("Nested node_modules found");
+  });
+
+  it("reports the link fault after the nested one", () => {
+    const root = makeRoot();
+    const target = makeInstall(join(root, "main-checkout"), []);
+    symlinkSync(target, join(root, "node_modules"), "junction");
+    mkdirSync(join(root, "node_modules", "node_modules"), {
+      recursive: true,
+    });
+
+    const messages = formatNodeModulesFailure(checkNodeModules(root));
+
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain("Nested node_modules found");
+    expect(messages[1]).toContain("links to an install that is not usable");
   });
 });
