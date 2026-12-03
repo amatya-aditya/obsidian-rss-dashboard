@@ -12,6 +12,7 @@
 ### Developer
 
 - The build comment on a pull request is now serialised per pull request, and its lookup reads every page of comments and only rewrites a comment the workflow itself created. Two `Test` runs finishing close together update that one comment instead of posting a second copy of it, so a push no longer sends the same notification twice. [GH Issue #1863](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1863)
+- The duplicate-issue notice on a pull request runs on `pull_request` instead of `pull_request_target`, which GitHub blocks by default in public repositories from 2026-12-02: on that trigger every run was created and then failed with `startup_failure`, no job and no log. The workflow runs nothing from the branch and needs no secret, so the new trigger carries the same risk; a fork pull request, whose token cannot comment, is skipped with a notice in the run log rather than failing, which also means a contributor whose pull request comes from a fork no longer gets the duplicate-issue notice. Its "already posted" check now reads every page of comments, so a long pull request whose notice sits past the first page no longer gets a second copy. [GH Issue #1866](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1866)
 
 ## 2.8.0 - December 3, 2026
 

@@ -1,16 +1,38 @@
 name: Duplicate PR notice
 
 # Comments on a pull request when another open pull request already closes the
-# same issue. It uses pull_request_target so fork PRs get a token that can
-# comment. Nothing from the pull request is checked out or executed: the job
-# only calls the GitHub API with the PR number.
+# same issue. Nothing from the pull request is checked out or executed: the job
+# only calls the GitHub API with the PR number and needs no secret.
+#
+# This runs on `pull_request`, not `pull_request_target`. From 2026-12-02 GitHub
+# blocks `pull_request_target` by default in public repositories unless an
+# Actions event policy allows it, and an event policy needs admin access this
+# repository's maintainer does not have. On that trigger every run here was
+# created and immediately failed with `startup_failure`, no job and no log
+# (#1866). `pull_request` carries the same risk here, because the workflow reads
+# nothing from the branch and runs none of its code, and it gets a token that
+# can comment on a pull request from this repository.
+#
+# What the trigger costs: a fork pull request gets a read-only token, so
+# `gh pr comment` would fail there, and the notice job is skipped for a fork
+# (the `fork-skip` job logs it). A contributor whose pull request comes from a
+# fork therefore gets no duplicate-issue notice; the pair still shows in the
+# issue's Development section for a maintainer to see.
+#
+# `pull_request` takes this file from the pull request's own commit, so a change
+# to it can be checked on the pull request that carries it: editing the body
+# fires `edited`.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited]
 
 permissions:
   contents: read
+  # The "already posted" check reads the pull request's comments through the
+  # issues API, because that is the one that pages. `gh pr view --json comments`
+  # is the pull requests API and cannot read past the first page.
+  issues: read
   pull-requests: write
 
 concurrency:
@@ -18,7 +40,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The fork case needs its own job: a job-level `if` on the notice job below
+  # means that job never starts, so nothing inside it can say why it was
+  # skipped. One echo line, no checkout.
+  fork-skip:
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Note that a fork pull request gets no notice
+        run: |
+          echo "::notice::Skipped - this pull request comes from a fork, whose token cannot comment, so no duplicate-issue notice is posted."
+
   notice:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Comment when another open PR targets the same issue
@@ -49,8 +84,15 @@ jobs:
             exit 0
           fi
 
-          already=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json comments \
-            --jq "[.comments[].body | select(contains(\"$marker\"))] | length")
+          # `gh pr view --json comments` returns the first page only, so a long
+          # pull request whose notice sits on a later page looked like it had
+          # none and got a second copy. Read every page before deciding; the
+          # same bug #1865 fixed for the build comment. `--paginate` asks for
+          # each page in turn (100 at a time) and `--jq` runs once per page, so
+          # the matching ids come out one per line however many pages there are.
+          already=$(gh api --paginate \
+            "repos/$REPO/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq ".[] | select(.body | contains(\"$marker\")) | .id" | wc -l)
           if [ "$already" -gt 0 ]; then
             echo "Notice already posted."
             exit 0
