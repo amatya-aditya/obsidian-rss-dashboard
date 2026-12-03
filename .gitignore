@@ -15,14 +15,24 @@ userdata.json.backup
 feeds.opml.backup
 tsconfig.tsbuildinfo
 
+# fixture vault: the template's seeded data.json files are tracked; the
+# working copy made by `npm run fixture:vault` is not
+!test_files/fixture-vault/**/data.json
+.fixture-vault/
+
 # build artifacts
 release/
 *.zip
+
+# opt-in mutation testing (`npm run test:mutation`); see the testing guide
+.stryker-tmp/
+reports/
 
 # agent
 CLAUDE.md
 .kilo/
 .claude/
+.worktrees/
 .agent/*
 userdata.json.backup
 feeds.opml.backup

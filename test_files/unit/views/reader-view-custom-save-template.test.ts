@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { type Mock, afterEach, describe, expect, it, vi } from "vitest";
 import { ReaderView } from "../../../src/views/reader-view";
 import {
   DEFAULT_SETTINGS,
   type Feed,
   type FeedItem,
   type RssDashboardSettings,
+  type SavedTemplate,
 } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -17,6 +18,27 @@ class MockLeaf {
 type ReaderViewInternals = {
   showCustomSaveModal(item: FeedItem): void;
 };
+
+function createReaderSaver(saveArticle: Mock<(...args: any[]) => unknown>) {
+  return {
+    saveArticle,
+    saveArticleWithContentPolicy: vi.fn(
+      (
+        item: FeedItem,
+        folder?: string,
+        template?: string,
+        savedTemplate?: SavedTemplate,
+        readerContent?: { markdown?: string },
+      ) => {
+        const markdown = readerContent?.markdown ?? item.description;
+        return savedTemplate
+          ? saveArticle(item, folder, template, markdown, savedTemplate)
+          : saveArticle(item, folder, template, markdown);
+      },
+    ),
+    getFilenamePreview: vi.fn(() => "Fixture article.md"),
+  };
+}
 
 function getInternals(view: ReaderView): ReaderViewInternals {
   return view as unknown as ReaderViewInternals;
@@ -45,6 +67,12 @@ function createFeed(item: FeedItem): Feed {
   };
 }
 
+function topModalContainer(): HTMLElement | undefined {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(".modal-container"),
+  ).pop();
+}
+
 afterEach(() => {
   document.body.empty();
   vi.restoreAllMocks();
@@ -66,6 +94,7 @@ describe("ReaderView custom-folder saved templates", () => {
             id: "article-template",
             name: "Article",
             template: "Article template: {{content}}",
+            defaultFolder: "Articles/Template",
           },
         ],
       },
@@ -74,7 +103,7 @@ describe("ReaderView custom-folder saved templates", () => {
     const readerView = new ReaderView(
       new MockLeaf({ workspace: {}, vault: {} }) as never,
       settings,
-      { saveArticle: vi.fn() } as never,
+      createReaderSaver(vi.fn()) as never,
       vi.fn(),
       vi.fn(),
     );
@@ -85,6 +114,10 @@ describe("ReaderView custom-folder saved templates", () => {
       "#rss-dashboard-saved-template",
     );
     expect(templateSelect?.value).toBe("article-template");
+    expect(
+      document.querySelector<HTMLInputElement>("#rss-dashboard-save-folder")
+        ?.value,
+    ).toBe("Articles/Template");
   });
 
   it("uses Current template when the feed's saved template no longer exists", () => {
@@ -103,7 +136,7 @@ describe("ReaderView custom-folder saved templates", () => {
     const readerView = new ReaderView(
       new MockLeaf({ workspace: {}, vault: {} }) as never,
       settings,
-      { saveArticle: vi.fn() } as never,
+      createReaderSaver(vi.fn()) as never,
       vi.fn(),
       vi.fn(),
     );
@@ -116,7 +149,7 @@ describe("ReaderView custom-folder saved templates", () => {
     expect(templateSelect?.value).toBe("");
   });
 
-  it("applies the selected saved template and assigns it to the feed after saving", async () => {
+  it("prefills a selected template folder and keeps an individual save override", async () => {
     const item = createItem();
     const feed = createFeed(item);
     const settings: RssDashboardSettings = {
@@ -131,6 +164,7 @@ describe("ReaderView custom-folder saved templates", () => {
             id: "tweet-template",
             name: "Tweet",
             template: "Tweet template: {{content}}",
+            defaultFolder: "Template folder",
           },
         ],
       },
@@ -145,7 +179,7 @@ describe("ReaderView custom-folder saved templates", () => {
     const readerView = new ReaderView(
       new MockLeaf(app) as never,
       settings,
-      { saveArticle } as never,
+      createReaderSaver(saveArticle) as never,
       onArticleSave,
       vi.fn(),
     );
@@ -153,21 +187,22 @@ describe("ReaderView custom-folder saved templates", () => {
     getInternals(readerView).showCustomSaveModal(item);
 
     const modal = document.querySelector<HTMLElement>(
-      ".rss-dashboard-modal-container",
+      ".rss-dashboard-custom-save-modal",
     );
     const templateSelect = modal?.querySelector<HTMLSelectElement>(
       "#rss-dashboard-saved-template",
     );
     const templateInput = modal?.querySelector<HTMLTextAreaElement>("textarea");
+    const folderInput = modal?.querySelector<HTMLInputElement>("input");
     const saveButton = modal?.querySelector<HTMLButtonElement>(
       ".rss-dashboard-primary-button",
     );
 
     expect(templateSelect?.value).toBe("");
     expect(templateInput?.value).toBe("Default template");
-    expect(
-      modal?.classList.contains("rss-dashboard-custom-save-modal"),
-    ).toBe(true);
+    expect(modal?.classList.contains("rss-dashboard-custom-save-modal")).toBe(
+      true,
+    );
     expect(
       templateSelect?.classList.contains("rss-dashboard-template-select"),
     ).toBe(true);
@@ -187,19 +222,65 @@ describe("ReaderView custom-folder saved templates", () => {
     templateSelect!.dispatchEvent(new Event("change"));
 
     expect(templateInput?.value).toBe("Tweet template: {{content}}");
+    expect(folderInput?.value).toBe("Template folder");
+    folderInput!.value = "One-off folder";
 
     saveButton?.click();
     await vi.waitFor(() => {
       expect(saveArticle).toHaveBeenCalledWith(
         item,
-        "Custom folder",
+        "One-off folder",
         "Tweet template: {{content}}",
         "Article description",
+        {
+          id: "tweet-template",
+          name: "Tweet",
+          template: "Tweet template: {{content}}",
+          defaultFolder: "Template folder",
+        },
       );
     });
+    await vi.waitFor(() => expect(onArticleSave).toHaveBeenCalledWith(item));
 
     expect(feed.customTemplate).toBe("tweet-template");
     expect(onArticleSave).toHaveBeenCalledWith(item);
+  });
+
+  it("uses the global Save folder for a template without a saved folder", () => {
+    const item = createItem();
+    const settings: RssDashboardSettings = {
+      ...DEFAULT_SETTINGS,
+      articleSaving: {
+        ...DEFAULT_SETTINGS.articleSaving,
+        defaultFolder: "Global Save folder",
+        savedTemplates: [
+          { id: "legacy", name: "Legacy", template: "Legacy template" },
+        ],
+      },
+      useWebViewer: false,
+    };
+    const readerView = new ReaderView(
+      new MockLeaf({ workspace: {}, vault: {} }) as never,
+      settings,
+      createReaderSaver(vi.fn()) as never,
+      vi.fn(),
+      vi.fn(),
+    );
+
+    getInternals(readerView).showCustomSaveModal(item);
+
+    const modal = document.querySelector<HTMLElement>(
+      ".rss-dashboard-custom-save-modal",
+    );
+    const templateSelect = modal?.querySelector<HTMLSelectElement>(
+      "#rss-dashboard-saved-template",
+    );
+    const folderInput = modal?.querySelector<HTMLInputElement>("input");
+
+    templateSelect!.value = "legacy";
+    templateSelect!.dispatchEvent(new Event("change"));
+
+    expect(folderInput?.value).toBe("Global Save folder");
   });
 
   it("saves an edited template after the article succeeds and assigns it when confirmed", async () => {
@@ -211,6 +292,7 @@ describe("ReaderView custom-folder saved templates", () => {
       feeds: [feed],
       articleSaving: {
         ...DEFAULT_SETTINGS.articleSaving,
+        defaultFolder: "Template folder",
         defaultTemplate: "Default template",
         savedTemplates: [],
       },
@@ -220,7 +302,7 @@ describe("ReaderView custom-folder saved templates", () => {
     const readerView = new ReaderView(
       new MockLeaf({ workspace: {}, vault: {} }) as never,
       settings,
-      { saveArticle } as never,
+      createReaderSaver(saveArticle) as never,
       vi.fn(),
       vi.fn(),
     );
@@ -228,12 +310,13 @@ describe("ReaderView custom-folder saved templates", () => {
     getInternals(readerView).showCustomSaveModal(item);
 
     const modal = document.querySelector<HTMLElement>(
-      ".rss-dashboard-modal-container",
+      ".rss-dashboard-custom-save-modal",
     );
     const templateSelect = modal?.querySelector<HTMLSelectElement>(
       "#rss-dashboard-saved-template",
     );
     const templateInput = modal?.querySelector<HTMLTextAreaElement>("textarea");
+    const folderInput = modal?.querySelector<HTMLInputElement>("input");
     const saveAsTemplateButton = Array.from(
       modal?.querySelectorAll<HTMLButtonElement>("button") ?? [],
     ).find((button) => button.textContent === "Save as new template");
@@ -241,33 +324,36 @@ describe("ReaderView custom-folder saved templates", () => {
       ".rss-dashboard-primary-button",
     );
 
+    expect(folderInput?.value).toBe("Template folder");
     templateInput!.value = "Edited template";
     templateInput!.dispatchEvent(new Event("input"));
     expect(saveAsTemplateButton?.hidden).toBe(false);
 
     saveAsTemplateButton?.click();
-    const nameModal = document.querySelector<HTMLElement>(".modal-container");
+    // Obsidian stacks modals: the template dialogs open above the save dialog.
+    const nameModal = topModalContainer();
     expect(
-      nameModal?.classList.contains(
-        "rss-dashboard-template-dialog-container",
-      ),
+      nameModal?.classList.contains("rss-dashboard-template-dialog-container"),
     ).toBe(true);
     expect(
       nameModal
         ?.querySelector(".modal")
         ?.classList.contains("rss-dashboard-template-dialog"),
     ).toBe(true);
-    const nameInput = nameModal?.querySelector<HTMLInputElement>("input");
+    const nameInput = nameModal?.querySelector<HTMLInputElement>(
+      "#rss-saved-template-name",
+    );
     nameInput!.value = "Article note";
     Array.from(nameModal?.querySelectorAll<HTMLButtonElement>("button") ?? [])
       .find((button) => button.textContent === "Save")
       ?.click();
 
     await vi.waitFor(() => {
-      expect(document.querySelector(".modal-container")).not.toBeNull();
+      expect(topModalContainer()?.classList).toContain(
+        "rss-dashboard-template-dialog-container",
+      );
     });
-    const assignmentModal =
-      document.querySelector<HTMLElement>(".modal-container");
+    const assignmentModal = topModalContainer();
     expect(
       assignmentModal?.classList.contains(
         "rss-dashboard-template-dialog-container",
@@ -284,6 +370,7 @@ describe("ReaderView custom-folder saved templates", () => {
         "New template will be saved",
       );
     });
+    folderInput!.value = "One-off folder";
     expect(templateSelect?.value).toBe("template-123");
     expect(
       Array.from(templateSelect?.options ?? []).find(
@@ -299,10 +386,45 @@ describe("ReaderView custom-folder saved templates", () => {
           id: "template-123",
           name: "Article note",
           template: "Edited template",
+          defaultFolder: "Template folder",
         },
       ]);
     });
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector(".rss-dashboard-custom-save-modal"),
+      ).toBeNull();
+    });
+
+    expect(saveArticle).toHaveBeenCalledWith(
+      item,
+      "One-off folder",
+      "Edited template",
+      "Article description",
+      {
+        id: "template-123",
+        name: "Article note",
+        template: "Edited template",
+        defaultFolder: "Template folder",
+      },
+    );
 
     expect(feed.customTemplate).toBe("template-123");
+
+    const reloadedSettings = JSON.parse(
+      JSON.stringify(settings),
+    ) as RssDashboardSettings;
+    const reloadedReader = new ReaderView(
+      new MockLeaf({ workspace: {}, vault: {} }) as never,
+      reloadedSettings,
+      createReaderSaver(vi.fn()) as never,
+      vi.fn(),
+      vi.fn(),
+    );
+    getInternals(reloadedReader).showCustomSaveModal(item);
+    expect(
+      document.querySelector<HTMLInputElement>("#rss-dashboard-save-folder")
+        ?.value,
+    ).toBe("Template folder");
   });
 });

@@ -111,6 +111,7 @@ interface TestPlugin {
   getActiveDashboardView: ReturnType<typeof vi.fn>;
   activateSmallwebView: ReturnType<typeof vi.fn>;
   activateView: ReturnType<typeof vi.fn>;
+  isMultiFeedRefreshActive: boolean;
 }
 
 interface TestView {
@@ -178,11 +179,14 @@ async function createView(opts?: {
     getActiveDashboardView: vi.fn(async () => null),
     activateSmallwebView: vi.fn(async () => undefined),
     activateView: vi.fn(async () => undefined),
+    isMultiFeedRefreshActive: false,
   };
   // WorkspaceLeaf is not generic, so cast only once here
-  const leaf = new (WorkspaceLeaf as unknown as {
-    new (app: App): WorkspaceLeaf;
-  })(app);
+  const leaf = new (
+    WorkspaceLeaf as unknown as {
+      new (app: App): WorkspaceLeaf;
+    }
+  )(app);
 
   const mod = await import("../../../src/views/discover-view");
   const view = new mod.DiscoverView(
@@ -423,6 +427,43 @@ describe("DiscoverView (P1-3)", () => {
     ).toHaveLength(4);
   });
 
+  it("exposes every feed card title as a level 3 heading named with the feed title", async () => {
+    const { view } = await createView();
+
+    view.loadData();
+    view.render();
+
+    const cards = Array.from(
+      view.containerEl.querySelectorAll<HTMLElement>(".rss-discover-card"),
+    );
+    expect(cards).toHaveLength(FEEDS_FIXTURE.length);
+
+    // WCAG 1.3.1: each title is a heading at one level (the dashboard cards use 3).
+    for (const card of cards) {
+      const headings = card.querySelectorAll('[role="heading"]');
+      expect(headings).toHaveLength(1);
+      expect(headings[0].getAttribute("aria-level")).toBe("3");
+      expect(headings[0].textContent).toBe(
+        FEEDS_FIXTURE.find((feed) => feed.url === card.dataset.feedUrl)?.title,
+      );
+    }
+  });
+
+  it("keeps the feed card title out of the tab order and unchanged in text after becoming a heading", async () => {
+    const { view } = await createView();
+
+    view.loadData();
+    view.render();
+
+    const title = view.containerEl.querySelector<HTMLElement>(
+      ".rss-discover-card-title",
+    );
+    expect(title).not.toBeNull();
+    expect(title?.hasAttribute("tabindex")).toBe(false);
+    expect(title?.children).toHaveLength(0);
+    expect(title?.textContent).toBe("Alpha Tech Blog");
+  });
+
   it("single follow routes its fetch through the cancellable global operation", async () => {
     const { plugin, view } = await createView();
 
@@ -452,6 +493,79 @@ describe("DiscoverView (P1-3)", () => {
       undefined,
       { showNotice: false, globalOperation: true },
     );
+  });
+
+  it("shows an in-progress button while a single add runs and restores it when the add fails", async () => {
+    const { plugin, view } = await createView();
+    let finishAdd: (added: boolean) => void = () => {};
+    plugin.addFeed.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        finishAdd = resolve;
+      }),
+    );
+
+    view.loadData();
+    view.render();
+
+    const addButton = view.containerEl.querySelector(
+      ".rss-discover-card-add-to-btn",
+    );
+    expect(addButton).not.toBeNull();
+    if (!addButton) throw new Error("addButton not found");
+
+    (addButton as HTMLElement).click();
+    folderSelectorSpy.calls[0].onSelect("Uncategorized");
+    await flushPromises();
+
+    const busyButton = view.containerEl.querySelector(
+      ".rss-discover-card-add-to-btn",
+    );
+    expect(busyButton).not.toBeNull();
+    if (!busyButton) throw new Error("busyButton not found");
+    expect((busyButton as HTMLButtonElement).disabled).toBe(true);
+    expect((busyButton as HTMLElement).textContent).toContain("Adding...");
+    expect(
+      busyButton.querySelector(".rss-discover-add-all-spinner"),
+    ).not.toBeNull();
+
+    finishAdd(false);
+    await flushPromises();
+
+    const resetButton = view.containerEl.querySelector(
+      ".rss-discover-card-add-to-btn",
+    );
+    expect(resetButton).not.toBeNull();
+    if (!resetButton) throw new Error("resetButton not found");
+    expect((resetButton as HTMLButtonElement).disabled).toBe(false);
+    expect((resetButton as HTMLElement).textContent).toContain("Add to...");
+  });
+
+  it("refuses a single add with one busy message while another feed operation runs", async () => {
+    const { plugin, view } = await createView();
+    plugin.isMultiFeedRefreshActive = true;
+    const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+    view.loadData();
+    view.render();
+
+    const addButton = view.containerEl.querySelector(
+      ".rss-discover-card-add-to-btn",
+    );
+    expect(addButton).not.toBeNull();
+    if (!addButton) throw new Error("addButton not found");
+
+    (addButton as HTMLElement).click();
+    folderSelectorSpy.calls[0].onSelect("Uncategorized");
+    await flushPromises();
+
+    expect(plugin.addFeed).not.toHaveBeenCalled();
+    expect(noticeSpy).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      "Another feed operation is in progress. Please try again in a moment.",
+    );
+    expect(
+      noticeSpy.mock.calls.filter((call) => call[0] === "[Stub Notice]"),
+    ).toHaveLength(1);
   });
 
   it("refuses a feed that was added while its folder picker was open", async () => {
@@ -713,7 +827,6 @@ describe("DiscoverView (P1-3)", () => {
     expect((updatedPrev as HTMLButtonElement).disabled).toBe(false);
     expect((updatedNext as HTMLButtonElement).disabled).toBe(false);
 
-
     // Clicking page button directly
     const page3Btn = Array.from(
       view.containerEl.querySelectorAll<HTMLButtonElement>(
@@ -736,6 +849,132 @@ describe("DiscoverView (P1-3)", () => {
     expect(view.pageSize).toBe(10);
     expect(view.currentPage).toBe(1);
   });
+
+  it("does not show added feeds notice when Add all is refused due to active operation", async () => {
+    const { plugin, view } = await createView();
+    view.loadData();
+    view.render();
+
+    plugin.ingestFeedsForBackgroundImport.mockResolvedValueOnce({
+      addedCount: 0,
+      skippedCount: 0,
+      queuedFeeds: [],
+      refused: true,
+    });
+
+    const addAllButton = view.containerEl.querySelector(
+      ".rss-discover-add-all-btn",
+    );
+    expect(addAllButton).not.toBeNull();
+    if (!addAllButton) throw new Error("addAllButton not found");
+
+    if (typeof (addAllButton as HTMLElement).click === "function") {
+      (addAllButton as HTMLElement).click();
+    } else {
+      throw new Error("addAllButton does not have a click method");
+    }
+    folderSelectorSpy.calls[0].onSelect("Uncategorized");
+    await flushPromises();
+
+    expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledTimes(1);
+    expect(console.debug).not.toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining("Articles will be fetched in the background"),
+    );
+    expect(
+      (view as unknown as { isAddingAllFeeds: boolean }).isAddingAllFeeds,
+    ).toBe(false);
+  });
+  describe("native icon buttons (#1478)", () => {
+    // A control is native when the browser, not plugin code, supplies the
+    // button role, focus and Enter/Space activation.
+    function expectNativeButton(el: Element | null, name: string): void {
+      expect(el).not.toBeNull();
+      if (!el) return;
+      expect(el.tagName).toBe("BUTTON");
+      expect(el.getAttribute("type")).toBe("button");
+      expect(el.getAttribute("aria-label")).toBe(name);
+      expect(el.hasAttribute("role")).toBe(false);
+      expect(el.hasAttribute("tabindex")).toBe(false);
+    }
+
+    it("renders each selected-filter remove control as a named native button that clears its filter", async () => {
+      const { view } = await createView({
+        savedFilters: { query: "alpha", selectedTags: ["ai"] },
+      });
+      view.loadData();
+      view.render();
+
+      const search = view.containerEl.querySelector(
+        '[aria-label="Remove search filter"]',
+      );
+      expectNativeButton(search, "Remove search filter");
+      const tag = view.containerEl.querySelector(
+        '[aria-label="Remove tag filter: ai"]',
+      );
+      expectNativeButton(tag, "Remove tag filter: ai");
+
+      (tag as HTMLElement).click();
+      expect(view.filters.selectedTags).toEqual([]);
+      expect(
+        view.containerEl.querySelector('[aria-label="Remove tag filter: ai"]'),
+      ).toBeNull();
+    });
+
+    it("removes the type and category filters from their native remove buttons", async () => {
+      const { view } = await createView({
+        savedFilters: {
+          selectedTypes: ["Blog"],
+          selectedPaths: [{ domain: "Technology", subdomain: "AI" }],
+        },
+      });
+      view.loadData();
+      view.render();
+
+      const type = view.containerEl.querySelector(
+        '[aria-label="Remove type filter: Blog"]',
+      );
+      expectNativeButton(type, "Remove type filter: Blog");
+      const path = view.containerEl.querySelector(
+        '[aria-label="Remove category filter: Technology > AI"]',
+      );
+      expectNativeButton(path, "Remove category filter: Technology > AI");
+
+      (type as HTMLElement).click();
+      expect(view.filters.selectedTypes).toEqual([]);
+      (
+        view.containerEl.querySelector(
+          '[aria-label="Remove category filter: Technology > AI"]',
+        ) as HTMLElement
+      ).click();
+      expect(view.filters.selectedPaths).toEqual([]);
+    });
+
+    it("toggles the mobile filters menu when the opener is clicked", async () => {
+      const { view } = await createView();
+      view.loadData();
+      view.render();
+
+      const menu = view.containerEl.querySelector(
+        ".rss-discover-mobile-filters-menu",
+      ) as HTMLElement;
+      const opener = menu.querySelector("button") as HTMLElement;
+
+      opener.click();
+      expect(menu.classList.contains("active")).toBe(true);
+      opener.click();
+      expect(menu.classList.contains("active")).toBe(false);
+    });
+
+    it("renders the mobile filters opener as a named native button", async () => {
+      const { view } = await createView();
+      view.loadData();
+      view.render();
+
+      expectNativeButton(
+        view.containerEl.querySelector(".rss-discover-mobile-filters-button"),
+        "Toggle discover filters menu",
+      );
+    });
+  });
 });
-
-

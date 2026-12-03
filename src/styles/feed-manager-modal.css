@@ -15,8 +15,6 @@
 :root {
   /* Feed Manager Modal Z-Index Tokens */
   --feed-manager-z-index-modal: 100000;
-  --feed-manager-z-index-modal-overlay: 100100;
-  --feed-manager-z-index-modal-overlay-container: 100101;
   --feed-manager-z-index-drawer: 99999;
 
   /* Feed Manager Semantic Palette */
@@ -175,7 +173,9 @@
   cursor: pointer;
 }
 
-.feed-manager-button-row button.feed-manager-delete-feeds-folders-button:hover svg {
+.feed-manager-button-row
+  button.feed-manager-delete-feeds-folders-button:hover
+  svg {
   color: white;
 }
 
@@ -268,7 +268,12 @@
 }
 
 @media (max-width: 768px) {
-  .modal-container.mod-dim .modal.rss-dashboard-modal-container {
+  /* Only the feed-management dialogs opt into the centered card via
+     `.rss-mobile-feed-manager-modal`; every other dashboard modal keeps the
+     shared bottom sheet from modals.css. `:where()` keeps the opt-in at zero specificity, so the
+     per-dialog Add/Edit/Manage Feeds rules below still win the cascade. */
+  .modal-container.mod-dim
+    .modal.rss-dashboard-modal-container:where(.rss-mobile-feed-manager-modal) {
     width: 90vw;
     max-height: 90vh;
     max-width: 400px;
@@ -334,11 +339,17 @@
     min-height: 44px;
   }
 
+  .rss-mobile-feed-manager-modal
+    .setting-item
+    .setting-item-control
+    .rss-edit-feed-storage-copy-button {
+    min-height: 0;
+  }
+
   .rss-mobile-feed-manager-modal .rss-feed-form-row-url .feed-url-input {
     grid-area: auto;
     flex: 0 0 auto;
     height: var(--input-height, 36px);
-    padding-right: 0;
   }
 
   .rss-mobile-feed-manager-modal
@@ -375,4 +386,23 @@
     padding-bottom: 10px;
     margin-bottom: 10px;
   }
+}
+
+/* Keep Add/Edit modal centering separate from theme transform animations. */
+.modal-container .modal.rss-dashboard-modal-container.rss-add-feed-modal,
+.modal-container .modal.rss-dashboard-modal-container.rss-edit-feed-modal {
+  transform: none;
+  translate: -50% -50%;
+}
+
+/* Center Manage Feeds through its containing viewport so theme transform
+   animations cannot replace the positioning offset. */
+.modal-container .modal.rss-dashboard-modal-container.rss-feed-manager-modal,
+.modal-container.mod-dim
+  .modal.rss-dashboard-modal-container.rss-feed-manager-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  transform: none;
+  translate: none;
 }

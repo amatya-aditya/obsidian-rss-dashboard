@@ -1,15 +1,27 @@
+import type {
+  ReaderContentVersion,
+  ReaderContentVersions,
+} from "../components/reader-content-versions";
+import {
+  resolveFeedFetchPlan,
+  resolveFetchedFirst,
+  runFeedFirstDisplay,
+  visitReaderContent,
+} from "../components/reader-feed-first";
 import {
   ItemView,
+  type App,
   WorkspaceLeaf,
   Menu,
   MenuItem,
-  App,
   Setting,
   requireApiVersion,
   TFile,
   Notice,
   setTooltip,
 } from "obsidian";
+import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
+import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
 import { setIcon, Scope } from "obsidian";
 import {
   addMathTurndownRule,
@@ -21,45 +33,111 @@ import {
   trackReaderMathSelection,
 } from "../utils/math-copy";
 import { sanitizeAndAppendHtml } from "../utils/safe-html";
-import { type FullArticleFetchFailureType } from "../utils/fetch-helpers";
+import { enhanceYouTubeEmbeds } from "../utils/youtube-inline-embed";
+import { resolveVideoSource } from "../utils/video-source";
+import { type FullArticleFetchResult } from "../utils/fetch-helpers";
+import {
+  isStarredImportCachedPreview,
+  persistFetchedCoverImage,
+  persistFetchedMetadata,
+  persistFetchedPageImage,
+  renderRestrictedBanner,
+  renderVideoSourceBanner,
+  shouldRenderVideoSourceBanner,
+} from "../utils/reader-article-fetch";
+import {
+  clearSourceFooter,
+  renderSourceFooter,
+} from "../utils/reader-source-footer";
 import {
   RssDashboardSettings,
   FeedItem,
   ReaderFormatSettings,
   DEFAULT_SETTINGS,
   ArticleSavingSettings,
+  SavedTemplate,
   Tag,
   ViewLocation,
 } from "../types/types";
 import { HighlightService } from "../services/highlight-service";
-import { getPubDateMs, resolveDisplayDate } from "../services/feed-parser/feed-retention";
+import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { ArticleSaver } from "../services/article-saver";
+import {
+  noteLeadsWithHero,
+  removeTemplateImageFromBody,
+  templateImageUrl,
+} from "../services/article-template/note-template";
 import { setCssProps } from "../utils/platform-utils";
 import {
-  fetchFullArticleContentWithOutcome,
-  RESTRICTED_ARTICLE_BANNER,
-  RESTRICTED_ARTICLE_LINK_TEXT,
-  RESTRICTED_ARTICLE_NOTICE,
-  RESTRICTED_ARTICLE_REASON,
-} from "../utils/full-article-fetch";
+  areSwipePanelsEnabled,
+  SwipeNavigator,
+  type SwipeDirection,
+} from "../utils/swipe-gesture";
+import { applyTagAppearance } from "../utils/tag-colors";
+import { createIconButton } from "../utils/icon-button";
+import { attachRovingToolbar } from "../utils/roving-toolbar";
+import { fetchFullArticleContentWithOutcome } from "../utils/full-article-fetch";
+import {
+  applyFetchOutcome,
+  type FullContentFetchFailure,
+  clearFetchFailure,
+  hasActiveFetchFailure,
+  renderFetchFailureBanner,
+} from "../utils/full-article-fetch-failure";
 import { isLikelyVideoItem } from "../utils/video-detection";
+import {
+  buildReaderImageTooltipText,
+  formatReaderDateText,
+  getReaderImageFilename,
+  isFeedIconUrl,
+  placeHeroImage,
+  resolveFeedHeroUrl,
+  resolveFetchedHeroUrl,
+  resolveReaderMediaRoute,
+  resolveRelativeUrlsInDocument,
+  descriptionToStripFromBody,
+  feedDescriptionToStripFromBody,
+  selectArticleSections,
+  stripEmbeddedTooltipAttributes,
+} from "../utils/reader-article-render";
+import {
+  cleanFetchedArticleDocument,
+  cleanFetchedArticleHtml,
+  extractDisplayTitleFromHtml,
+  hasMeaningfulArticleContent,
+  isLikelySameImageSource,
+} from "../utils/reader-html-cleanup";
+import { stripAdContainersFromHtml } from "../utils/ad-containers";
 import TurndownService from "turndown";
 import { WebViewerIntegration } from "../services/web-viewer-integration";
 import { MediaService } from "../services/media-service";
-import { createTagsDropdownPortal } from "../utils/tags-dropdown-portal";
+import {
+  createTagsDropdownPortal,
+  refreshTagsDropdownPortalColors,
+  tagsPortalHoldsFocus,
+} from "../utils/tags-dropdown-portal";
 import { resolveItemExternalUrl } from "../utils/item-url-utils";
+import { resolveSavedTemplateForArticle } from "../utils/saved-template-utils";
+import {
+  resolveSaveVersion,
+  SAVED_ARTICLE_TOOLTIP,
+  saveVersionTooltip,
+} from "../utils/save-version";
 import { resolvePodcastOpenDestinations } from "../utils/podcast-open-destinations";
 import { resolveApplePodcastsShowUrl } from "../services/apple-podcasts-service";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
 import {
   normalizeSubstackImageUrl,
   normalizeSubstackImageUrlsInDocument,
+  recoverFailedSubstackImageElement,
 } from "../utils/substack-image-url";
 import {
-  containsLatexFormulaImage,
-  findFirstNonFormulaImage,
   firstNonFormulaImageUrl,
+  promoteLazyImageSources,
 } from "../utils/image-url-utils";
+import { getOpenableHttpHref } from "../utils/url-utils";
+import { applyReaderImageLoading } from "../utils/reader-image-loading";
+import { markNamedLandmark } from "../utils/landmarks";
 import { ReaderLightbox } from "../components/reader-lightbox";
 import {
   isLightboxEligibleImage,
@@ -68,48 +146,73 @@ import {
 import { PodcastPlayer } from "./podcast-player";
 import { VideoPlayer } from "./video-player";
 import { RSS_DASHBOARD_VIEW_TYPE, RssDashboardView } from "./dashboard-view";
-import { VaultFolderSuggest } from "../components/folder-suggest";
+import {
+  CustomSaveModal,
+  type CustomSaveModalContext,
+} from "../modals/custom-save-modal";
 import { ShortcutHelpModal } from "../modals/shortcut-help-modal";
+import { openWebViewerSaveModal } from "../modals/web-viewer-save-modal";
 import { setupReaderHotkeys } from "../hotkeys/reader-hotkeys";
 import {
-  ConfirmTemplateAssignmentModal,
-  TemplateNameModal,
-} from "../settings/modals/settings-modals";
-
-const VIDEO_ARTICLE_BANNER =
-  "This item appears to be a video. Open the source page to watch.";
-const VIDEO_ARTICLE_LINK_TEXT = "Open video at source";
+  addYouTubeEmbedTurndownRule,
+  protectYouTubeEmbedsForMarkdown,
+} from "../utils/youtube-embed";
+import { addTableTurndownRule } from "../utils/table-markdown";
 
 const STARRED_IMPORT_UNFETCHED_BANNER_TEXT =
   "This is a cached preview from the starred.json import";
 const STARRED_IMPORT_FAILED_BANNER_TEXT =
-  "The last attempt to fetch the full article failed. Showing the cached preview from the starred.json import";
+  "The last attempt to fetch article content failed. Showing the cached preview from the starred.json import";
 const STARRED_IMPORT_FETCH_NOW_TEXT = "Fetch now";
-const STARRED_IMPORT_OPEN_IN_BROWSER_TEXT = "Open in Browser";
-const STARRED_IMPORT_FETCH_FAILED_NOTICE =
-  "Could not fetch full article content.";
+const STARRED_IMPORT_OPEN_IN_BROWSER_TEXT = "Open in browser";
+const STARRED_IMPORT_FETCH_FAILED_NOTICE = "Could not fetch article content.";
 
 export const RSS_READER_VIEW_TYPE = "rss-reader-view";
+const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 250;
+/** Per-Obsidian-session return target; navigation state is never persisted. */
+const lastClosedMainReaderArticles = new WeakMap<App, FeedItem>();
+
+export function getLastClosedMainReaderArticle(app: App): FeedItem | null {
+  return lastClosedMainReaderArticles.get(app) ?? null;
+}
 
 export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
+  private openInBrowserButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
   private titleElement!: HTMLElement;
-  private articleSaver: ArticleSaver;
-  private settings: RssDashboardSettings;
+  private articleSaverProvider: () => ArticleSaver;
+  private settingsProvider: () => RssDashboardSettings;
   private onArticleSave: (item: FeedItem) => void;
+  private persistSettings: () => Promise<void>;
+  /** Settles queued article state before the Reader closes (#1380). */
+  private flushPendingWrites?: () => Promise<void>;
+  private readonly onPodcastPlaySpeedChange = (speed: number): void => {
+    // Remember the speed the user picked in the player so later players, and
+    // the Settings → Media control, start from it (#1269).
+    this.settings.media.defaultPlaySpeed = speed;
+    void this.persistSettings().catch(() => {
+      // Keep the in-session speed even when the settings write fails.
+    });
+  };
   private onArticleUpdate: (
     item: FeedItem,
     updates: Partial<FeedItem>,
     shouldRerender?: boolean,
-  ) => void;
+  ) => void | boolean | Promise<void | boolean>;
   private webViewerIntegration: WebViewerIntegration | null = null;
   private podcastPlayer: PodcastPlayer | null = null;
   private videoPlayer: VideoPlayer | null = null;
   private relatedItems: FeedItem[] = [];
   private currentFullContent?: string;
+  private displayIdentity = {};
+  private contentVersions?: ReaderContentVersions;
+  private currentArticleFetch?: Promise<void>;
+  private currentFetchedArticleContent?: string;
+  private currentFullContentFetchAttempted = false;
   private currentDisplayTitle?: string;
   private currentReaderTitle?: string;
+  private imageAccessibleTextIndex = 0;
   private currentContentIsFullArticle = false;
   private turndownService = new TurndownService();
   private onPlaybackProgress?: (
@@ -120,15 +223,34 @@ export class ReaderView extends ItemView {
   ) => void;
   private readToggleButton: HTMLElement | null = null;
   private starToggleButton: HTMLElement | null = null;
+  private headerEl: HTMLElement | null = null;
+  private tagsToggleButton: HTMLElement | null = null;
   private saveButton: HTMLElement | null = null;
   private returnLeaf: WorkspaceLeaf | null = null;
+  private swipeNavigator: SwipeNavigator | null = null;
+  private swipeReturnAnimationListener:
+    ((event: AnimationEvent) => void) | null = null;
+  private swipeReturnAnimationElement: HTMLElement | null = null;
+  private swipeReturnAnimationTimeout: number | null = null;
+  private swipeReturnAnimationInProgress = false;
+  private swipeReturnPreviousDisplay: {
+    value: string;
+    priority: string;
+  } | null = null;
   private tagsDropdownCleanup: (() => void) | null = null;
-  private currentFullContentFailureType: FullArticleFetchFailureType = "none";
-  private lastRestrictedNoticeGuid: string | null = null;
+  private tagsDropdownPortal: HTMLElement | null = null;
 
   private readerFormatPortal: { close: (flushSave: boolean) => void } | null =
     null;
   private readerFormatSaveTimeout: number | null = null;
+
+  private get articleSaver(): ArticleSaver {
+    return this.articleSaverProvider();
+  }
+
+  private get settings(): RssDashboardSettings {
+    return this.settingsProvider();
+  }
 
   public setReturnLeaf(leaf: WorkspaceLeaf | null): void {
     this.returnLeaf = leaf;
@@ -167,6 +289,98 @@ export class ReaderView extends ItemView {
     }
   }
 
+  private finishSwipeReturnAnimation(): void {
+    if (this.swipeReturnAnimationTimeout !== null) {
+      window.clearTimeout(this.swipeReturnAnimationTimeout);
+      this.swipeReturnAnimationTimeout = null;
+    }
+    if (this.swipeReturnAnimationListener && this.swipeReturnAnimationElement) {
+      this.swipeReturnAnimationElement.removeEventListener(
+        "animationend",
+        this.swipeReturnAnimationListener,
+      );
+      this.swipeReturnAnimationListener = null;
+    }
+    this.swipeReturnAnimationElement?.classList.remove(
+      "rss-reader-return-overlay",
+      "rss-reader-returning",
+    );
+    if (this.swipeReturnPreviousDisplay && this.swipeReturnAnimationElement) {
+      this.swipeReturnAnimationElement.style.setProperty(
+        "display",
+        this.swipeReturnPreviousDisplay.value,
+        this.swipeReturnPreviousDisplay.priority,
+      );
+      this.swipeReturnPreviousDisplay = null;
+    }
+    this.swipeReturnAnimationElement = null;
+    this.swipeReturnAnimationInProgress = false;
+  }
+
+  private finishSwipeReturnAndClose(): void {
+    if (!this.swipeReturnAnimationInProgress) return;
+    this.finishSwipeReturnAnimation();
+    this.leaf.detach();
+  }
+
+  private async focusDashboardLeafWithSwipeAnimation(): Promise<void> {
+    if (this.swipeReturnAnimationInProgress || !this.getDashboardLeaf()) return;
+
+    this.swipeReturnAnimationInProgress = true;
+    this.swipeReturnAnimationElement =
+      this.containerEl.closest<HTMLElement>(".workspace-leaf") ??
+      this.containerEl;
+    this.swipeReturnAnimationElement.classList.add("rss-reader-return-overlay");
+    await this.focusDashboardLeaf();
+    if (
+      !this.swipeReturnAnimationInProgress ||
+      !this.swipeReturnAnimationElement
+    ) {
+      return;
+    }
+
+    const animationElement = this.swipeReturnAnimationElement;
+    if (animationElement.style.getPropertyValue("display") === "none") {
+      this.swipeReturnPreviousDisplay = {
+        value: animationElement.style.getPropertyValue("display"),
+        priority: animationElement.style.getPropertyPriority("display"),
+      };
+      animationElement.style.removeProperty("display");
+    }
+
+    this.swipeReturnAnimationListener = (event) => {
+      if (event.target !== animationElement) return;
+      this.finishSwipeReturnAndClose();
+    };
+    animationElement.addEventListener(
+      "animationend",
+      this.swipeReturnAnimationListener,
+    );
+    animationElement.classList.add("rss-reader-returning");
+    this.swipeReturnAnimationTimeout = window.setTimeout(
+      () => this.finishSwipeReturnAndClose(),
+      READER_SWIPE_RETURN_CLEANUP_DELAY_MS,
+    );
+  }
+
+  /** Swipe back is a main-view gesture; a sidebar reader swallows the swipe but does not act on it (DEC-015). */
+  private isInSidebar(): boolean {
+    const root = this.leaf.getRoot?.();
+    if (!root) return false;
+    const { leftSplit, rightSplit } = this.app.workspace;
+    return root === leftSplit || root === rightSplit;
+  }
+
+  /** Attaches or detaches the swipe listeners to match the current setting. */
+  public syncSwipeNavigation(): void {
+    this.swipeNavigator?.sync();
+  }
+
+  private handleSwipe(direction: SwipeDirection): void {
+    if (direction !== "right" || this.isInSidebar()) return;
+    void this.focusDashboardLeafWithSwipeAnimation();
+  }
+
   private async navigateBackToDashboard(): Promise<void> {
     await this.focusDashboardLeaf();
     this.closeTagsDropdown();
@@ -188,15 +402,18 @@ export class ReaderView extends ItemView {
 
   constructor(
     leaf: WorkspaceLeaf,
-    settings: RssDashboardSettings,
-    articleSaver: ArticleSaver,
+    settings: RssDashboardSettings | (() => RssDashboardSettings),
+    articleSaver: ArticleSaver | (() => ArticleSaver),
     onArticleSave: (item: FeedItem) => void,
     onArticleUpdate: (
       item: FeedItem,
       updates: Partial<FeedItem>,
       shouldRerender?: boolean,
-    ) => void,
+    ) => void | boolean | Promise<void | boolean>,
     options?: {
+      saveSettings?: () => Promise<void>;
+      /** Writes queued article state before the view closes (#1380). */
+      flushPendingWrites?: () => Promise<void>;
       onPlaybackProgress?: (
         item: FeedItem,
         position: number,
@@ -206,46 +423,28 @@ export class ReaderView extends ItemView {
     },
   ) {
     super(leaf);
-    this.settings = settings;
-    this.articleSaver = articleSaver;
+    this.settingsProvider =
+      typeof settings === "function" ? settings : () => settings;
+    this.articleSaverProvider =
+      typeof articleSaver === "function" ? articleSaver : () => articleSaver;
     this.onArticleSave = onArticleSave;
+    this.persistSettings = options?.saveSettings ?? (() => Promise.resolve());
+    this.flushPendingWrites = options?.flushPendingWrites;
     this.onArticleUpdate = onArticleUpdate;
     this.onPlaybackProgress = options?.onPlaybackProgress;
     addMathTurndownRule(this.turndownService);
+    addTableTurndownRule(this.turndownService);
+    addYouTubeEmbedTurndownRule(this.turndownService);
 
     this.scope = new Scope(this.app.scope);
     this.setupScope();
 
-    try {
-      const appWithPlugins = this.app as unknown as {
-        plugins?: { plugins?: Record<string, unknown> };
-      };
-      const plugins = appWithPlugins.plugins?.plugins;
-      if (plugins && "webpage-html-export" in plugins) {
-        interface WebViewerPlugin {
-          openWebpage?(url: string, title: string): Promise<void>;
-          currentTitle?: string;
-          currentUrl?: string;
-          cleanedHtml?: string;
-        }
-        interface ObsidianPlugins {
-          plugins: {
-            [key: string]: unknown;
-            "webpage-html-export"?: WebViewerPlugin;
-          };
-        }
-        interface ObsidianApp extends App {
-          plugins: ObsidianPlugins;
-        }
-        this.webViewerIntegration = new WebViewerIntegration(
-          this.app as unknown as ObsidianApp,
-          settings.articleSaving,
-          () => settings.useFirstSeenDateFallback,
-        );
-      }
-    } catch {
-      // Web viewer integration not available
-    }
+    this.webViewerIntegration = WebViewerIntegration.createIfAvailable(
+      this.app,
+      () => this.settings.articleSaving,
+      () => this.settings.useFirstSeenDateFallback,
+      openWebViewerSaveModal(this.app),
+    );
   }
 
   private setupScope() {
@@ -480,6 +679,28 @@ export class ReaderView extends ItemView {
     await this.app.workspace.revealLeaf(leaf);
   }
 
+  private async openSavedArticle(article: FeedItem): Promise<void> {
+    try {
+      const file = await this.articleSaver.findSavedArticleFile(article);
+      if (file) {
+        await this.openSavedArticleInConfiguredLocation(file, article);
+        return;
+      }
+
+      const tags = (article.tags ?? []).filter(
+        (tag) => tag.name.toLowerCase() !== "saved",
+      );
+      await this.onArticleUpdate(
+        article,
+        { saved: false, savedFilePath: undefined, tags },
+        false,
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      new Notice(`Error opening saved article: ${message}`);
+    }
+  }
+
   /**
    * Action: Navigate to next article from reader.
    * @internal
@@ -548,11 +769,25 @@ export class ReaderView extends ItemView {
   }
 
   /**
-   * Action: Mark read/unread and open next article.
+   * Action: Mark read (never unread) and open next article.
    * @internal
    */
   public actionMarkReadAndNext(): void {
-    this.actionToggleReadStatus();
+    // When the dashboard has this article selected, its own path marks it read
+    // and opens the neighbour once: the Reader's update reaches the dashboard
+    // after this call returns, so advancing here would start from an article
+    // the filter has already dropped (#1468).
+    const dashboardView = this.getDashboardView();
+    if (
+      this.currentItem &&
+      dashboardView?.isSelectedArticle(this.currentItem)
+    ) {
+      void dashboardView.actionMarkReadAndNext();
+      return;
+    }
+    if (this.currentItem && !this.currentItem.read) {
+      this.toggleReadStatus();
+    }
     this.actionNavigateNext();
   }
 
@@ -567,15 +802,91 @@ export class ReaderView extends ItemView {
   }
 
   /**
+   * Action: Open the current article's original page in the browser. A podcast
+   * opens its destination menu, anchored to the toolbar button without an event.
+   * @internal
+   */
+  public actionOpenOriginal(event?: MouseEvent): void {
+    const item = this.currentItem;
+    if (!item) return;
+
+    if (item.mediaType === "podcast") {
+      const feedMatch =
+        this.settings.feeds.find((f) => f.url === item.feedUrl) || null;
+      const feed = feedMatch || { url: item.feedUrl, siteUrl: undefined };
+      const destinations = resolvePodcastOpenDestinations(item, feed, {
+        includeApplePodcasts: Boolean(
+          this.settings.media.enableApplePodcastsOpen,
+        ),
+      });
+
+      if (destinations.length === 0) {
+        new Notice("No link available for this podcast.");
+        return;
+      }
+
+      const menu = new Menu();
+      for (const destination of destinations) {
+        menu.addItem((menuItem: MenuItem) => {
+          menuItem.setTitle(destination.title);
+          menuItem.setIcon("external-link");
+
+          if (destination.url) {
+            const dom = (menuItem as unknown as { dom?: HTMLElement }).dom;
+            if (dom) setTooltip(dom, destination.url);
+          }
+
+          if (destination.id === "apple_podcasts") {
+            menuItem.onClick(() => {
+              void (async () => {
+                if (!feedMatch?.url || !feedMatch.title) {
+                  new Notice("Could not find this show in apple podcasts.");
+                  return;
+                }
+                const appleUrl = await resolveApplePodcastsShowUrl(
+                  feedMatch.url,
+                  feedMatch.title,
+                );
+                if (!appleUrl) {
+                  new Notice("Could not find this show in apple podcasts.");
+                  return;
+                }
+                activeWindow.open(appleUrl, "_blank");
+              })();
+            });
+            return;
+          }
+
+          const url = destination.url;
+          if (url) {
+            menuItem.onClick(() => activeWindow.open(url, "_blank"));
+          } else {
+            menuItem.setDisabled(true);
+          }
+        });
+      }
+
+      if (event) {
+        menu.showAtMouseEvent(event);
+      } else {
+        const rect = this.openInBrowserButton?.getBoundingClientRect();
+        menu.showAtPosition({ x: rect?.left ?? 0, y: rect?.bottom ?? 0 });
+      }
+      return;
+    }
+
+    const url = resolveItemExternalUrl(item);
+    if (!url) return;
+    activeWindow.open(url, "_blank");
+  }
+
+  /**
    * Action: Toggle tags dropdown menu.
    * @internal
    */
   public actionToggleTagsMenu(): void {
-    const tagsButton = this.contentEl.querySelector<HTMLElement>(
-      ".rss-dashboard-tags-toggle",
-    );
-    if (tagsButton) {
-      this.toggleTagsDropdown(tagsButton);
+    if (this.tagsToggleButton) {
+      this.toggleTagsDropdown(this.tagsToggleButton);
     }
   }
 
@@ -584,55 +895,115 @@ export class ReaderView extends ItemView {
    * @internal
    */
   public async actionSaveCurrentArticle(): Promise<void> {
-    if (!this.currentItem) {
+    const item = this.currentItem;
+    if (!item) {
       return;
     }
-    if (this.currentItem.saved) {
-      const file = this.app.vault.getAbstractFileByPath(
-        this.currentItem.savedFilePath || "",
-      );
-      if (file instanceof TFile) {
-        await this.openSavedArticleInConfiguredLocation(file, this.currentItem);
-      }
+    if (item.saved) {
+      await this.openSavedArticle(item);
       return;
     }
 
-    const markdownContent = this.buildReaderSaveMarkdown(this.currentItem);
     const displayTitle = this.currentDisplayTitle;
-    const saveItem = displayTitle
-      ? { ...this.currentItem, title: displayTitle }
-      : this.currentItem;
-    const customTemplate = this.getCustomTemplateForArticle(this.currentItem);
-    const file = await this.articleSaver.saveArticle(
+    const saveItem = displayTitle ? { ...item, title: displayTitle } : item;
+    const savedTemplate = this.getCustomTemplateForArticle(item);
+    const file = await this.saveReaderArticle(
       saveItem,
       undefined,
-      customTemplate,
-      markdownContent,
+      undefined,
+      savedTemplate,
     );
     if (file) {
-      this.currentItem.saved = true;
-      this.currentItem.savedFilePath = file.path;
-      this.onArticleSave(this.currentItem);
+      item.saved = true;
+      item.savedFilePath = file.path;
+      this.onArticleSave(item);
 
-      this.updateSavedLabel(true);
+      if (
+        this.currentItem?.feedUrl === item.feedUrl &&
+        this.currentItem?.guid === item.guid
+      ) {
+        this.updateSavedLabel(true);
+      }
     }
   }
 
-  private buildReaderSaveMarkdown(item: FeedItem): string {
+  /**
+   * The Markdown a Reader save hands the saver. `leadWithHero` is false when
+   * the note template places `{{image}}` itself, so the body takes no hero and
+   * drops its own copy of that image.
+   */
+  private buildReaderSaveMarkdown(item: FeedItem, leadWithHero = true): string {
     const htmlToSave =
       this.currentFullContent && this.currentContentIsFullArticle
-        ? this.stripNavigationChromeFromHtml(
-            this.stripTopHeadlineFromHtml(this.currentFullContent),
-          )
+        ? cleanFetchedArticleHtml(this.currentFullContent, {
+            // The note body follows the body the reader shows: same cleanup,
+            // same description and hero inputs (#1323).
+            feedDescriptionHtml: feedDescriptionToStripFromBody(
+              item,
+              this.currentFullContent,
+            ),
+            fallbackHeroUrl: resolveFetchedHeroUrl(item, this.settings.feeds),
+          })
         : this.currentFullContent || item.description || "";
-    const htmlWithHero = this.prependFallbackHeroForSavedMarkdown(
-      item,
-      htmlToSave,
-    );
+    // Same ad stripping the saver applies on its own paths (#1195).
+    const strippedHtml = stripAdContainersFromHtml(htmlToSave);
+    const htmlWithHero = leadWithHero
+      ? this.prependFallbackHeroForSavedMarkdown(item, strippedHtml)
+      : removeTemplateImageFromBody(strippedHtml, templateImageUrl(item));
     const normalizedSaveHtml =
       this.normalizeBlockLinksForSavedMarkdown(htmlWithHero);
     return this.turndownService.turndown(
-      protectMathForMarkdown(normalizedSaveHtml),
+      protectMathForMarkdown(
+        protectYouTubeEmbedsForMarkdown(normalizedSaveHtml),
+      ),
+    );
+  }
+
+  private async saveReaderArticle(
+    item: FeedItem,
+    folder?: string,
+    template?: string,
+    savedTemplate?: SavedTemplate,
+  ): Promise<TFile | null> {
+    const identity = this.displayIdentity;
+    if (
+      resolveSaveVersion(this.settings.articleSaving, savedTemplate) ===
+      "fetched"
+    )
+      await this.currentArticleFetch;
+    if (identity !== this.displayIdentity) {
+      return this.articleSaver.saveArticleWithContentPolicy(
+        item,
+        folder,
+        template,
+        savedTemplate,
+      );
+    }
+    const fetchAttempted =
+      this.currentFullContentFetchAttempted || this.currentContentIsFullArticle;
+    const readerContent = fetchAttempted
+      ? {
+          fetchAttempted: true,
+          markdown: this.currentContentIsFullArticle
+            ? this.buildReaderSaveMarkdown(
+                item,
+                noteLeadsWithHero(
+                  this.settings.articleSaving,
+                  template,
+                  savedTemplate,
+                  item,
+                ),
+              )
+            : undefined,
+          fetchedHtml: this.currentFetchedArticleContent,
+        }
+      : undefined;
+    return this.articleSaver.saveArticleWithContentPolicy(
+      item,
+      folder,
+      template,
+      savedTemplate,
+      readerContent,
     );
   }
 
@@ -642,13 +1013,8 @@ export class ReaderView extends ItemView {
   ): string {
     if (!html) return html;
 
-    const feedIconUrl = item.feedUrl
-      ? this.settings.feeds.find((f) => f.url === item.feedUrl)?.iconUrl || ""
-      : "";
-    const normalize = (u: string) => normalizeSubstackImageUrl(u.trim());
-    const normalizedFeedIcon = feedIconUrl ? normalize(feedIconUrl) : "";
-
     const fallbackCandidates = [
+      item.pageImage || "",
       item.coverImage || "",
       item.image || "",
       item.itunes?.image?.href || "",
@@ -657,10 +1023,14 @@ export class ReaderView extends ItemView {
         : "",
     ];
 
+    // Avoid using the feed icon (logo) as the article hero image.
     const fallbackHeroUrl = firstNonFormulaImageUrl(
       fallbackCandidates
-        .map((candidate) => normalize(candidate))
-        .filter((candidate) => candidate !== normalizedFeedIcon),
+        .map((candidate) => normalizeSubstackImageUrl(candidate.trim()))
+        .filter(
+          (candidate) =>
+            candidate && !isFeedIconUrl(candidate, item, this.settings.feeds),
+        ),
     );
 
     if (!fallbackHeroUrl) return html;
@@ -669,7 +1039,7 @@ export class ReaderView extends ItemView {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const heroAlreadyIncluded = Array.from(doc.querySelectorAll("img")).some(
         (img) =>
-          this.isLikelySameImageSource(
+          isLikelySameImageSource(
             normalizeSubstackImageUrl(img.getAttribute("src") || ""),
             fallbackHeroUrl,
           ),
@@ -704,21 +1074,43 @@ export class ReaderView extends ItemView {
 
         const label = (link.textContent || "").replace(/\s+/g, " ").trim();
         if (label) {
+          if (hasInlineImage) {
+            // Keep the image as the anchor's content and move the caption just
+            // after it, so a link that wraps an image and a caption converts to
+            // `[![alt](src)](href) Caption` instead of dropping the image
+            // (#1200).
+            const images = Array.from(link.querySelectorAll("img"));
+            link.textContent = "";
+            images.forEach((image) => link.appendChild(image));
+
+            if (href) {
+              link.setAttribute("href", href);
+            }
+
+            link.after(doc.createTextNode(` ${label}`));
+            return;
+          }
+
           link.textContent = label;
           return;
         }
 
-        if (hasInlineImage) {
+        if (hasInlineImage && hasBlockContent) {
+          // A label-less block link does not survive the Markdown conversion as
+          // a link, so unwrap it and keep its contents (the image), as before.
           const fragment = doc.win.createFragment();
           while (link.firstChild) {
             fragment.appendChild(link.firstChild);
           }
 
-          if (href) {
-            link.setAttribute("href", href);
-          }
-
           link.replaceWith(fragment);
+          return;
+        }
+
+        // An image-only link keeps its anchor, so the image stays a link in the
+        // saved note (#1194). Only labelled anchors are flattened to text above.
+        if (hasInlineImage && href) {
+          link.setAttribute("href", href);
         }
       });
 
@@ -745,6 +1137,14 @@ export class ReaderView extends ItemView {
    */
   public actionOpenShortcutHelp(): void {
     new ShortcutHelpModal(this.app, this.settings).open();
+  }
+
+  /**
+   * Action: Toggle Video Focus mode from the `Shift+F` keymap binding.
+   * @internal
+   */
+  public actionToggleVideoFocusMode(): void {
+    void this.getRssDashboardPlugin()?.toggleVideoFocusMode?.();
   }
 
   getViewType(): string {
@@ -801,6 +1201,11 @@ export class ReaderView extends ItemView {
     // Make the view container focusable so keyboard events are routed through
     // Obsidian's scope system when this view is active.
     this.containerEl.tabIndex = -1;
+    this.swipeNavigator = new SwipeNavigator(this.containerEl, {
+      isEnabled: () => areSwipePanelsEnabled(this.settings),
+      onSwipe: (direction) => this.handleSwipe(direction),
+    });
+    this.swipeNavigator.sync();
     this.registerDomEvent(this.containerEl, "click", (evt) => {
       // Only grab focus back to the container if the click was not on an
       // interactive element (input, button, select, textarea, link, etc.).
@@ -815,23 +1220,38 @@ export class ReaderView extends ItemView {
     if (typeof this.app.workspace.on === "function") {
       this.registerEvent(
         this.app.workspace.on("active-leaf-change", (leaf) => {
-          if (leaf === this.leaf) {
+          // The setting or viewport may have changed while this tab was hidden.
+          this.swipeNavigator?.sync();
+          if (
+            leaf === this.leaf &&
+            !tagsPortalHoldsFocus(
+              this.tagsDropdownPortal,
+              this.tagsToggleButton,
+            ) &&
+            !this.containerEl.contains(
+              this.containerEl.ownerDocument.activeElement,
+            )
+          ) {
             this.containerEl.focus({ preventScroll: true });
           }
         }),
       );
     }
 
-    const header = this.contentEl.createDiv({ cls: "rss-reader-header" });
+    const header = (this.headerEl = this.contentEl.createDiv({
+      cls: "rss-reader-header",
+    }));
 
-    const backButton = header.createDiv({ cls: "rss-reader-back-button" });
-    setIcon(backButton, "arrow-left");
-
-    const handleBackClick = () => {
-      void this.navigateBackToDashboard();
-    };
-
-    backButton.addEventListener("click", handleBackClick);
+    createIconButton({
+      parent: header,
+      cls: "rss-reader-back-button",
+      label: "Back to dashboard",
+      icon: "arrow-left",
+      action: "back",
+      onClick: () => {
+        void this.navigateBackToDashboard();
+      },
+    });
 
     this.titleElement = header.createDiv({
       cls: "rss-reader-title",
@@ -840,196 +1260,19 @@ export class ReaderView extends ItemView {
 
     this.currentItem = null;
 
-    const actions = header.createDiv({ cls: "rss-reader-actions" });
-
-    // Save button
-    this.saveButton = actions.createDiv({
-      cls: "rss-reader-action-button",
-      attr: { "aria-label": "Save article" },
-    });
-
-    setIcon(this.saveButton, "save");
-    this.saveButton.addEventListener("click", (e) => {
-      if (this.currentItem && this.currentItem.saved) {
-        const file = this.app.vault.getAbstractFileByPath(
-          this.currentItem.savedFilePath || "",
-        );
-        if (file instanceof TFile) {
-          void this.openSavedArticleInConfiguredLocation(
-            file,
-            this.currentItem,
-          );
-          return;
-        }
-      }
-      if (this.currentItem) {
-        this.showSaveOptions(e, this.currentItem);
-      }
-    });
-
-    // Read toggle button
-    this.readToggleButton = actions.createDiv({
-      cls: "rss-reader-action-button rss-reader-read-toggle",
-      attr: { "aria-label": "Mark as read/unread" },
-    });
-    setIcon(this.readToggleButton, "circle");
-    this.readToggleButton.addEventListener("click", () => {
-      if (this.currentItem) {
-        this.toggleReadStatus();
-      }
-    });
-
-    // Star toggle button
-    this.starToggleButton = actions.createDiv({
-      cls: "rss-reader-action-button rss-reader-star-toggle",
-      attr: { "aria-label": "Star/unstar article" },
-    });
-    setIcon(this.starToggleButton, "star-off");
-    this.starToggleButton.addEventListener("click", () => {
-      if (this.currentItem) {
-        this.toggleStarStatus();
-      }
-    });
-
-    // Tags button (same portal menu as dashboard cards)
-    const tagsDropdown = actions.createDiv({
-      cls: "rss-dashboard-tags-dropdown",
-    });
-    const tagsButton = tagsDropdown.createDiv({
-      cls: "rss-dashboard-tags-toggle clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Manage tags",
-      },
-    });
-    setIcon(tagsButton, "tag");
-    const toggleTagsMenu = (e: Event) => {
-      e.stopPropagation();
-      if (!this.currentItem) {
-        return;
-      }
-      this.toggleTagsDropdown(tagsButton);
-    };
-    tagsButton.addEventListener("click", toggleTagsMenu);
-    tagsButton.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        toggleTagsMenu(e);
-      }
-    });
-
-    // Reader formatting button
-    const readerFormatButton = actions.createDiv({
-      cls: "rss-reader-action-button rss-reader-format-button",
-      attr: {
-        "aria-label": "Reader settings",
-        role: "button",
-        tabindex: "0",
-      },
-    });
-    setIcon(readerFormatButton, "type");
-    readerFormatButton.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.toggleReaderFormatDropdown(readerFormatButton);
-    });
-    readerFormatButton.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleReaderFormatDropdown(readerFormatButton);
-      }
-    });
-
-    // Open in browser button
-    const browserButton = actions.createDiv({
-      cls: "rss-reader-action-button",
-      attr: { "aria-label": "Open in Browser" },
-    });
-    setIcon(browserButton, "external-link");
-    browserButton.addEventListener("click", (e) => {
-      const item = this.currentItem;
-      if (!item) return;
-
-      if (item.mediaType === "podcast") {
-        const feedMatch =
-          this.settings.feeds.find((f) => f.url === item.feedUrl) || null;
-        const feed = feedMatch || { url: item.feedUrl, siteUrl: undefined };
-        const destinations = resolvePodcastOpenDestinations(item, feed, {
-          includeApplePodcasts: Boolean(
-            this.settings.media.enableApplePodcastsOpen,
-          ),
-        });
-
-        if (destinations.length === 0) {
-          new Notice("No link available for this podcast.");
-          return;
-        }
-
-        const menu = new Menu();
-        for (const destination of destinations) {
-          menu.addItem((menuItem: MenuItem) => {
-            menuItem.setTitle(destination.title);
-            menuItem.setIcon("external-link");
-
-            if (destination.url) {
-              const dom = (menuItem as unknown as { dom?: HTMLElement }).dom;
-              if (dom) setTooltip(dom, destination.url);
-            }
-
-            if (destination.id === "apple_podcasts") {
-              menuItem.onClick(() => {
-                void (async () => {
-                  if (!feedMatch?.url || !feedMatch.title) {
-                    new Notice("Could not find this show in apple podcasts.");
-                    return;
-                  }
-                  const appleUrl = await resolveApplePodcastsShowUrl(
-                    feedMatch.url,
-                    feedMatch.title,
-                  );
-                  if (!appleUrl) {
-                    new Notice("Could not find this show in apple podcasts.");
-                    return;
-                  }
-                  activeWindow.open(appleUrl, "_blank");
-                })();
-              });
-              return;
-            }
-
-            const url = destination.url;
-            if (url) {
-              menuItem.onClick(() => activeWindow.open(url, "_blank"));
-            } else {
-              menuItem.setDisabled(true);
-            }
-          });
-        }
-
-        menu.showAtMouseEvent(e);
-        return;
-      }
-
-      const url = resolveItemExternalUrl(item);
-      if (!url) return;
-      activeWindow.open(url, "_blank");
-    });
+    this.renderToolbar(header);
 
     this.readingContainer = this.contentEl.createDiv({
       cls: "rss-reader-content",
     });
+    // A region named by the article title, not a second `main`: the Reader
+    // opens beside the dashboard, which already has one (#826).
+    markNamedLandmark(this.readingContainer, "region", this.titleElement);
     this.register(
-      trackReaderMathSelection(
-        this.containerEl,
-        () => this.readingContainer,
-      ),
+      trackReaderMathSelection(this.containerEl, () => this.readingContainer),
     );
     this.registerDomEvent(this.containerEl, "copy", (event) => {
-      const result = handleReaderMathCopy(
-        event,
-        this.readingContainer,
-      );
+      const result = handleReaderMathCopy(event, this.readingContainer);
       if (result === "failed") {
         new Notice(
           "Could not copy formula source; copied rendered selection instead.",
@@ -1041,7 +1284,132 @@ export class ReaderView extends ItemView {
     return Promise.resolve();
   }
 
+  /**
+   * Builds the Reader toolbar from native icon buttons and makes it one Tab
+   * stop with arrow-key navigation (roving tabindex). Every button keeps its
+   * aria-label and behavior; keyboard activation comes from the native button.
+   */
+  private renderToolbar(header: HTMLElement): void {
+    const region = "reader-toolbar";
+    const actions = header.createDiv({
+      cls: "rss-reader-actions",
+      attr: { role: "toolbar", "aria-label": "Reader actions" },
+    });
+
+    this.saveButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button rss-reader-save-toggle",
+      label: "Save article",
+      icon: "save",
+      action: "save",
+      region,
+      onClick: (e) => {
+        if (this.currentItem && this.currentItem.saved) {
+          void this.openSavedArticle(this.currentItem);
+          return;
+        }
+        if (this.currentItem) {
+          this.showSaveOptions(e, this.currentItem);
+        }
+      },
+    });
+
+    this.readToggleButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button rss-reader-read-toggle",
+      label: "Mark as read/unread",
+      icon: "circle",
+      action: "read",
+      region,
+      onClick: () => {
+        if (this.currentItem) {
+          this.toggleReadStatus();
+        }
+      },
+    });
+
+    this.starToggleButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button rss-reader-star-toggle",
+      label: "Star/unstar article",
+      icon: "star-off",
+      action: "star",
+      region,
+      pressed: false,
+      onClick: () => {
+        if (this.currentItem) {
+          this.toggleStarStatus();
+        }
+      },
+    });
+    this.starToggleButton.empty();
+    const starIcon = this.starToggleButton.createSpan({
+      cls: "rss-reader-star-icon",
+    });
+    setIcon(starIcon, "star-off");
+    const starPreviewIcon = this.starToggleButton.createSpan({
+      cls: "rss-reader-star-preview-icon",
+    });
+    setIcon(starPreviewIcon, "star");
+
+    // Tags button (same portal menu as dashboard cards)
+    const tagsButton = (this.tagsToggleButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button",
+      label: "Manage tags",
+      icon: "tag",
+      action: "tags",
+      region,
+      hasPopup: true,
+      expanded: false,
+      onClick: (e) => {
+        e.stopPropagation();
+        if (!this.currentItem) {
+          return;
+        }
+        this.toggleTagsDropdown(tagsButton);
+      },
+    }));
+
+    const readerFormatButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button rss-reader-format-button",
+      label: "Reader settings",
+      icon: "type",
+      action: "format",
+      region,
+      hasPopup: true,
+      expanded: false,
+      onClick: (e) => {
+        e.stopPropagation();
+        this.toggleReaderFormatDropdown(readerFormatButton);
+      },
+    });
+
+    this.openInBrowserButton = createIconButton({
+      parent: actions,
+      cls: "rss-reader-action-button",
+      label: "Open in browser",
+      icon: "external-link",
+      action: "open",
+      region,
+      onClick: (e) => {
+        this.actionOpenOriginal(e);
+      },
+    });
+
+    const roving = attachRovingToolbar(actions);
+    this.register(() => roving.destroy());
+  }
+
   async onClose(): Promise<void> {
+    if (this.currentItem && !this.isInSidebar()) {
+      lastClosedMainReaderArticles.set(this.app, this.currentItem);
+    }
+    this.finishSwipeReturnAnimation();
+    this.swipeNavigator?.destroy();
+    this.swipeNavigator = null;
+    this.invalidateDisplay();
     this.closeTagsDropdown();
 
     if (this.readerFormatPortal) {
@@ -1087,22 +1455,24 @@ export class ReaderView extends ItemView {
       this.videoPlayer = null;
     }
 
+    // The Reader's own changes are awaited, but playback captured on close is
+    // queued; settle every pending article-state write before the view is gone
+    // (#1380).
+    await this.flushPendingWrites?.();
+
     return Promise.resolve();
   }
 
-  private getCustomTemplateForArticle(item: FeedItem): string | undefined {
-    const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-    if (feed?.customTemplate) {
-      const articleSaving: ArticleSavingSettings = this.settings.articleSaving;
-      const savedTemplates = articleSaving.savedTemplates ?? [];
-      const templateObj = savedTemplates.find(
-        (t) => t.id === feed.customTemplate,
-      );
-      if (templateObj) {
-        return templateObj.template;
-      }
-    }
-    return undefined;
+  private getCustomTemplateForArticle(
+    item: FeedItem,
+  ): SavedTemplate | undefined {
+    const articleSaving: ArticleSavingSettings = this.settings.articleSaving;
+    return resolveSavedTemplateForArticle(
+      item,
+      this.settings.feeds,
+      articleSaving.savedTemplates ?? [],
+      articleSaving.globalDefaultTemplateId,
+    );
   }
 
   private showSaveOptions(event: MouseEvent, item: FeedItem): void {
@@ -1114,23 +1484,27 @@ export class ReaderView extends ItemView {
         .setTitle("Save with default settings")
         .setIcon("save")
         .onClick(async () => {
-          const markdownContent = this.buildReaderSaveMarkdown(item);
           const saveItem = displayTitle
             ? { ...item, title: displayTitle }
             : item;
-          const customTemplate = this.getCustomTemplateForArticle(item);
-          const file = await this.articleSaver.saveArticle(
+          const savedTemplate = this.getCustomTemplateForArticle(item);
+          const file = await this.saveReaderArticle(
             saveItem,
             undefined,
-            customTemplate,
-            markdownContent,
+            undefined,
+            savedTemplate,
           );
           if (file) {
             item.saved = true;
             item.savedFilePath = file.path;
             this.onArticleSave(item);
 
-            this.updateSavedLabel(true);
+            if (
+              this.currentItem?.feedUrl === item.feedUrl &&
+              this.currentItem?.guid === item.guid
+            ) {
+              this.updateSavedLabel(true);
+            }
           }
         });
     });
@@ -1148,273 +1522,44 @@ export class ReaderView extends ItemView {
   }
 
   private showCustomSaveModal(item: FeedItem): void {
-    const displayTitle = this.currentDisplayTitle;
-    const modal = activeDocument.body.createDiv({
-      cls: "rss-dashboard-modal rss-dashboard-modal-container rss-dashboard-custom-save-modal",
-    });
+    new CustomSaveModal(
+      this.app,
+      item,
+      this.getCustomSaveModalContext(),
+    ).open();
+  }
 
-    const modalContent = modal.createDiv({
-      cls: "rss-dashboard-modal-content",
-    });
-
-    new Setting(modalContent).setName("Save article").setHeading();
-
-    const folderLabel = modalContent.createEl("label", {
-      text: "Save to folder:",
-    });
-
-    const folderInputContainer = modalContent.createDiv({
-      cls: "rss-dashboard-folder-input-container",
-    });
-
-    const folderInput = folderInputContainer.createEl("input", {
-      attr: {
-        type: "text",
-        placeholder: "Enter folder path",
-        value: this.settings.articleSaving.defaultFolder || "",
-      },
-    });
-
-    const clearIcon = folderInputContainer.createDiv({
-      cls: "clickable-icon rss-dashboard-clear-icon",
-      attr: {
-        "aria-label": "Clear input",
-        role: "button",
-        tabindex: "0",
-      },
-    });
-    setIcon(clearIcon, "x");
-    const clearAction = () => {
-      folderInput.value = "";
-      folderInput.focus();
-    };
-    clearIcon.addEventListener("click", clearAction);
-    clearIcon.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        clearAction();
-      }
-    });
-
-    new VaultFolderSuggest(this.app, folderInput);
-
-    const savedTemplateLabel = modalContent.createEl("label", {
-      text: "Saved template:",
-      attr: { for: "rss-dashboard-saved-template" },
-    });
-
-    const savedTemplateSelectWrapper = modalContent.createDiv({
-      cls: "rss-dashboard-template-select-wrapper",
-    });
-    const savedTemplateSelect = savedTemplateSelectWrapper.createEl("select", {
-      cls: "rss-dashboard-template-select",
-      attr: { id: "rss-dashboard-saved-template" },
-    });
-    savedTemplateSelect.createEl("option", {
-      text: "Current template",
-      value: "",
-    });
-    for (const savedTemplate of this.settings.articleSaving.savedTemplates) {
-      savedTemplateSelect.createEl("option", {
-        text: savedTemplate.name,
-        value: savedTemplate.id,
-      });
-    }
-    const feedTemplateId = this.settings.feeds.find(
-      (feed) => feed.url === item.feedUrl,
-    )?.customTemplate;
-    const initialSelectedTemplateId =
-      this.settings.articleSaving.savedTemplates.some(
-        (template) => template.id === feedTemplateId,
-      )
-        ? (feedTemplateId ?? "")
-        : "";
-    savedTemplateSelect.value = initialSelectedTemplateId;
-
-    const templateLabel = modalContent.createEl("label", {
-      text: "Use template:",
-    });
-    const templateInput = modalContent.createEl("textarea", {
-      attr: {
-        placeholder: "Enter template",
-        rows: "6",
-      },
-    });
-    // Pre-populate with feed's custom template if available, otherwise use default
-    const feedTemplate = this.getCustomTemplateForArticle(item);
-    templateInput.value =
-      feedTemplate || this.settings.articleSaving.defaultTemplate || "";
-    let templateBaseline = templateInput.value;
-    let selectedTemplateId = initialSelectedTemplateId;
-    let pendingNewTemplate: {
-      id: string;
-      name: string;
-      template: string;
-      assignToFeed: boolean;
-      previousSelectedTemplateId: string;
-    } | null = null;
-
-    const discardPendingNewTemplate = () => {
-      if (!pendingNewTemplate) return;
-
-      const pendingOption = Array.from(savedTemplateSelect.options).find(
-        (option) => option.value === pendingNewTemplate?.id,
-      );
-      pendingOption?.remove();
-      selectedTemplateId = pendingNewTemplate.previousSelectedTemplateId;
-      savedTemplateSelect.value = selectedTemplateId;
-      pendingNewTemplate = null;
-    };
-
-    const saveAsTemplateButton = modalContent.createEl("button", {
-      text: "Save as new template",
-      cls: "rss-dashboard-custom-save-template-button",
-    });
-    saveAsTemplateButton.hidden = true;
-
-    const refreshSaveAsTemplateButton = () => {
-      if (
-        pendingNewTemplate &&
-        pendingNewTemplate.template !== templateInput.value
-      ) {
-        discardPendingNewTemplate();
-      }
-
-      saveAsTemplateButton.hidden = templateInput.value === templateBaseline;
-      saveAsTemplateButton.textContent = pendingNewTemplate
-        ? "New template will be saved"
-        : "Save as new template";
-    };
-
-    savedTemplateSelect.addEventListener("change", () => {
-      discardPendingNewTemplate();
-      selectedTemplateId = savedTemplateSelect.value;
-      const selectedTemplate =
-        this.settings.articleSaving.savedTemplates.find(
-          (template) => template.id === selectedTemplateId,
-        );
-      if (selectedTemplate) {
-        templateInput.value = selectedTemplate.template;
-        templateBaseline = selectedTemplate.template;
-      }
-      pendingNewTemplate = null;
-      refreshSaveAsTemplateButton();
-    });
-
-    templateInput.addEventListener("input", refreshSaveAsTemplateButton);
-
-    saveAsTemplateButton.addEventListener("click", () => {
-      void (async () => {
-        const nameModal = new TemplateNameModal(this.app);
-        nameModal.open();
-        const name = await nameModal.waitForClose();
-        if (!name) return;
-
-        const assignmentModal = new ConfirmTemplateAssignmentModal(this.app);
-        assignmentModal.open();
-        const assignToFeed = await assignmentModal.waitForClose();
-        const id = "template-" + Date.now();
-        pendingNewTemplate = {
-          id,
-          name,
-          template: templateInput.value,
-          assignToFeed,
-          previousSelectedTemplateId: selectedTemplateId,
-        };
-        savedTemplateSelect.createEl("option", { text: name, value: id });
-        savedTemplateSelect.value = id;
-        selectedTemplateId = id;
-        templateBaseline = templateInput.value;
-        refreshSaveAsTemplateButton();
-      })();
-    });
-
-    const buttonContainer = modalContent.createDiv({
-      cls: "rss-dashboard-modal-buttons",
-    });
-
-    const cancelButton = buttonContainer.createEl("button", {
-      text: "Cancel",
-      cls: "rss-dashboard-custom-save-cancel-button",
-    });
-    cancelButton.addEventListener("click", () => {
-      activeDocument.body.removeChild(modal);
-    });
-
-    const saveButton = buttonContainer.createEl("button", {
-      text: "Save",
-      cls: "rss-dashboard-primary-button rss-dashboard-custom-save-confirm-button",
-    });
-    saveButton.addEventListener("click", () => {
-      void (async () => {
-        const folder = folderInput.value.trim();
-        const template = templateInput.value.trim() || undefined;
-
-        const markdownContent = this.buildReaderSaveMarkdown(item);
-        const saveItem = displayTitle ? { ...item, title: displayTitle } : item;
-        const file = await this.articleSaver.saveArticle(
+  private getCustomSaveModalContext(): CustomSaveModalContext {
+    return {
+      getSettings: () => this.settings,
+      getArticleSaver: () => this.articleSaver,
+      displayTitle: this.currentDisplayTitle,
+      getSavedTemplateForArticle: (article) =>
+        this.getCustomTemplateForArticle(article),
+      saveSettings: () => this.persistSettings(),
+      saveArticle: (article, request) => {
+        const displayTitle = this.currentDisplayTitle;
+        const saveItem = displayTitle
+          ? { ...article, title: displayTitle }
+          : article;
+        return this.saveReaderArticle(
           saveItem,
-          folder,
-          template,
-          markdownContent,
+          request.folder,
+          request.template,
+          request.savedTemplate,
         );
-        if (file) {
-          const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-          if (pendingNewTemplate) {
-            const newTemplate = {
-              id: pendingNewTemplate.id,
-              name: pendingNewTemplate.name,
-              template: pendingNewTemplate.template,
-            };
-            this.settings.articleSaving.savedTemplates.push(newTemplate);
-            if (pendingNewTemplate.assignToFeed && feed) {
-              feed.customTemplate = newTemplate.id;
-            }
-          } else if (selectedTemplateId && feed) {
-            const selectedTemplate =
-              this.settings.articleSaving.savedTemplates.find(
-                (template) => template.id === selectedTemplateId,
-              );
-            if (selectedTemplate) {
-              feed.customTemplate = selectedTemplate.id;
-            }
-          }
-
-          item.saved = true;
-          item.savedFilePath = file.path;
-          this.onArticleSave(item);
-
-          this.updateSavedLabel(true);
-        }
-
-        activeDocument.body.removeChild(modal);
-      })();
-    });
-
-    buttonContainer.appendChild(cancelButton);
-    buttonContainer.appendChild(saveButton);
-
-    modalContent.appendChild(folderLabel);
-    modalContent.appendChild(folderInputContainer);
-    modalContent.appendChild(savedTemplateLabel);
-    modalContent.appendChild(savedTemplateSelectWrapper);
-    modalContent.appendChild(templateLabel);
-    modalContent.appendChild(templateInput);
-    modalContent.appendChild(saveAsTemplateButton);
-    modalContent.appendChild(buttonContainer);
-
-    modal.appendChild(modalContent);
-    activeDocument.body.appendChild(modal);
+      },
+      onArticleSave: (article) => this.onArticleSave(article),
+      updateSavedLabel: (saved) => this.updateSavedLabel(saved),
+    };
   }
 
   async displayItem(
     item: FeedItem,
     relatedItems: FeedItem[] = [],
   ): Promise<void> {
-    if (this.currentItem?.guid !== item.guid) {
-      this.lastRestrictedNoticeGuid = null;
-    }
-
+    this.invalidateDisplay();
+    const identity = this.displayIdentity;
     this.closeTagsDropdown();
     if (this.readingContainer) {
       this.readingContainer.empty();
@@ -1424,82 +1569,159 @@ export class ReaderView extends ItemView {
     this.currentDisplayTitle = undefined;
     this.currentReaderTitle = undefined;
     this.currentContentIsFullArticle = false;
-    this.currentFullContentFailureType = "none";
+    this.currentFetchedArticleContent = undefined;
+    this.currentFullContentFetchAttempted = false;
     this.syncReaderTitle();
 
     // Update toggle button states
     this.updateToggleButtons();
 
-    if (item.saved) {
-      const fileExists = this.articleSaver.checkSavedFileExists(item);
-      if (!fileExists) {
-        item.saved = false;
-        item.savedFilePath = undefined;
-        if (item.tags) {
-          item.tags = item.tags.filter(
-            (tag) => tag.name.toLowerCase() !== "saved",
-          );
-        }
-        if (item.feedUrl) {
-          const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-          if (feed) {
-            const originalItem = feed.items.find((i) => i.guid === item.guid);
-            if (originalItem) {
-              originalItem.saved = false;
-              if (originalItem.tags) {
-                originalItem.tags = originalItem.tags.filter(
-                  (tag) => tag.name.toLowerCase() !== "saved",
-                );
-              }
-            }
-          }
-        }
-      }
-    }
-
-    if (item.mediaType === "video" && !item.videoId && item.link) {
-      const vid = MediaService.extractYouTubeVideoId(item.link);
-      if (vid) item.videoId = vid;
-    }
-
-    if (item.mediaType === "video" && item.videoId) {
+    const route = resolveReaderMediaRoute(item);
+    this.syncVideoFocusChrome(this.settings.media.youtubeFocusMode);
+    if (route === "video") {
       await this.displayVideo(item);
-    } else if (item.mediaType === "video" && item.videoUrl) {
+    } else if (route === "video-podcast") {
       await this.displayVideoPodcast(item);
-    } else if (
-      item.mediaType === "podcast" &&
-      (item.audioUrl || MediaService.extractPodcastAudio(item.description))
-    ) {
-      if (!item.audioUrl) {
-        const aud = MediaService.extractPodcastAudio(item.description);
-        if (aud) item.audioUrl = aud;
-      }
+    } else if (route === "podcast") {
       await this.displayPodcast(item);
     } else {
-      const fetchedContent = this.shouldSkipFullArticleFetch(item)
-        ? ""
-        : await this.fetchFullArticleContent(item.link);
-      const hasFullArticleContent =
-        this.hasMeaningfulArticleContent(fetchedContent);
+      this.currentArticleFetch = this.displayFeedFirstArticle(item, identity);
+      await this.currentArticleFetch;
+    }
+  }
 
-      if (hasFullArticleContent) {
-        item.restrictedReason = undefined;
-      } else if (this.lastFullArticleFetchWasRestricted()) {
-        item.restrictedReason = RESTRICTED_ARTICLE_REASON;
-        // Toast notification removed for paywalled/restricted articles.
-      }
+  private invalidateDisplay(): void {
+    this.displayIdentity = {};
+    this.contentVersions?.dispose();
+    this.contentVersions = undefined;
+    this.currentArticleFetch = undefined;
+  }
 
-      const displayTitle = hasFullArticleContent
-        ? this.extractDisplayTitleFromHtml(fetchedContent)
-        : null;
-      const fullContent = hasFullArticleContent
-        ? fetchedContent
-        : item.content || item.description || "";
-      this.currentFullContent = fullContent;
-      this.currentDisplayTitle = displayTitle || undefined;
-      this.currentContentIsFullArticle = hasFullArticleContent;
-      this.syncReaderTitle();
-      await this.displayArticle(item, fullContent);
+  private async displayFeedFirstArticle(
+    item: FeedItem,
+    identity: object,
+  ): Promise<void> {
+    const feedContent = item.content || item.description || "";
+    this.currentFullContent = feedContent;
+    // A rich Substack feed ships the full body, so the automatic fetch is
+    // skipped. Still offer the fetched version, fetched on first request.
+    const prefersFeedContent = this.prefersFeedContent(item);
+    const fetchedFirst = resolveFetchedFirst(
+      this.settings.feeds,
+      item,
+      this.settings.display.showFetchedContentFirst,
+    );
+    const plan = resolveFeedFetchPlan(
+      Boolean(item.link),
+      prefersFeedContent,
+      isStarredImportCachedPreview(item) ||
+        hasActiveFetchFailure(item) ||
+        this.isVideoMediaItem(item),
+      fetchedFirst,
+    );
+    if (plan === "display") {
+      await this.displayArticle(item, feedContent);
+      return;
+    }
+    this.podcastPlayer?.destroy();
+    this.podcastPlayer = null;
+    this.videoPlayer?.destroy();
+    this.videoPlayer = null;
+    const link = item.link;
+    let fetchedContent = "";
+    const versions = await runFeedFirstDisplay({
+      container: this.readingContainer,
+      item,
+      feedContent,
+      onDemand: plan === "onDemand",
+      fetchedFirst,
+      renderVersion: (parent, version, content) =>
+        this.renderArticle(item, content, parent, version),
+      onSelectVersion: (version, fetched) => {
+        this.currentContentIsFullArticle = version === "full";
+        this.currentFullContent = version === "full" ? fetched : feedContent;
+        this.currentDisplayTitle =
+          version === "full"
+            ? extractDisplayTitleFromHtml(fetched) || undefined
+            : undefined;
+        this.syncReaderTitle();
+      },
+      hasMeaningfulContent: hasMeaningfulArticleContent,
+      onVersions: (created) => {
+        this.contentVersions = created;
+      },
+      fetch: async () => {
+        try {
+          return await this.fetchFullArticleContent(link);
+        } catch {
+          return {
+            content: "",
+            failureType: "network",
+            failureReason: "unexpected",
+          };
+        }
+      },
+      persistMetadata: (result) => {
+        persistFetchedMetadata(
+          item,
+          result.content,
+          result.pageMetadata,
+          this.settings.feeds,
+          (update) => this.persistBackgroundUpdate(item, update, false),
+        );
+        persistFetchedCoverImage(
+          item,
+          result.pageImage,
+          this.settings.feeds,
+          (update) => this.persistBackgroundUpdate(item, update, false),
+        );
+      },
+      persistPageImage: (result) => {
+        persistFetchedPageImage(
+          item,
+          result.pageImage,
+          this.settings.feeds,
+          (update) => this.persistBackgroundUpdate(item, update, false),
+        );
+      },
+      // The failure belongs to the item too: remember it even after
+      // navigation so the next open does not stall on the same fetch (#1110).
+      rememberOutcome: (result) =>
+        this.rememberFetchOutcome(item, result) !== undefined,
+      persistRestrictedReason: (reason) =>
+        this.persistBackgroundUpdate(item, { restrictedReason: reason }, false),
+      isCurrent: () => identity === this.displayIdentity,
+      onSettled: (result) => {
+        fetchedContent = result.content;
+        this.currentFullContentFetchAttempted = true;
+        this.currentFetchedArticleContent = fetchedContent.trim()
+          ? fetchedContent
+          : undefined;
+      },
+      renderRestrictedBanner: () =>
+        renderRestrictedBanner(this.readingContainer, item),
+      renderFetchFailureBanner: () => this.renderFetchFailureBanner(item),
+    });
+    if (!versions) return;
+    if (
+      // Fetched first makes a feed-content feed eager, but the web viewer still
+      // skips it as it does under RSS first (#1748).
+      plan !== "onDemand" &&
+      !prefersFeedContent &&
+      this.settings.useWebViewer &&
+      this.webViewerIntegration &&
+      identity === this.displayIdentity &&
+      versions.isActive()
+    ) {
+      // Opening another pane must not keep the fetched-content cache pending.
+      void this.webViewerIntegration
+        .openInWebViewer(
+          item.link,
+          extractDisplayTitleFromHtml(fetchedContent) || item.title,
+        )
+        .catch(() => {
+          // The RSS version and the optional full-article button remain usable.
+        });
     }
   }
 
@@ -1508,10 +1730,16 @@ export class ReaderView extends ItemView {
       this.podcastPlayer.destroy();
       this.podcastPlayer = null;
     }
+    // A related-video click lands here with the old player still live: destroy
+    // saves its last position and stops its timers and message listener.
+    if (this.videoPlayer) {
+      this.videoPlayer.destroy();
+      this.videoPlayer = null;
+    }
     const container = this.readingContainer.createDiv({
       cls: "rss-reader-video-container enhanced",
     });
-    if (item.videoId) {
+    if (resolveVideoSource(item)) {
       this.videoPlayer = new VideoPlayer(
         container,
         (selectedVideo) => {
@@ -1520,21 +1748,26 @@ export class ReaderView extends ItemView {
         this.onPlaybackProgress,
         this.settings.media.rememberPlaybackProgress,
         this.settings.useFirstSeenDateFallback,
+        this.settings.media.youtubeFocusMode,
       );
       this.videoPlayer.loadVideo(item);
       if (this.relatedItems.length > 0) {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
+      }
+      if (!this.settings.media.youtubeFocusMode) {
+        renderSourceFooter(this.readingContainer, item);
       }
     } else {
       const errorContainer = container.createDiv({
         cls: "rss-reader-error",
         text: "Video id not found. Cannot play this video.",
       });
-      if (item.link) {
+      const watchHref = getOpenableHttpHref(item.link);
+      if (watchHref) {
         const watchLink = errorContainer.createEl("a", {
           cls: "rss-reader-error-link",
           text: "Watch on YouTube",
-          href: item.link,
+          href: watchHref,
         });
         watchLink.target = "_blank";
         watchLink.rel = "noopener noreferrer";
@@ -1572,6 +1805,7 @@ export class ReaderView extends ItemView {
       this.syncReaderTitle();
       this.updateToggleButtons();
       this.closeTagsDropdown();
+      renderSourceFooter(this.readingContainer, selectedEpisode);
       void this.syncDashboardSelectionFromPlayer(selectedEpisode);
     };
 
@@ -1586,8 +1820,13 @@ export class ReaderView extends ItemView {
         this.settings.media.rememberPlaybackProgress,
         this.settings.media.defaultPlaySpeed ?? 1,
         this.settings.useFirstSeenDateFallback,
+        this.onPodcastPlaySpeedChange,
+        this.settings.media.showPodcastChapterMarkers ?? true,
+        this.settings.media.showPodcastSleepTimerBand ?? true,
       );
+      this.podcastPlayer.setTagAppearanceSettings(this.settings);
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
+      renderSourceFooter(this.readingContainer, item);
     } else {
       const audioUrl = MediaService.extractPodcastAudio(item.description);
       if (audioUrl) {
@@ -1605,8 +1844,13 @@ export class ReaderView extends ItemView {
           this.settings.media.rememberPlaybackProgress,
           this.settings.media.defaultPlaySpeed ?? 1,
           this.settings.useFirstSeenDateFallback,
+          this.onPodcastPlaySpeedChange,
+          this.settings.media.showPodcastChapterMarkers ?? true,
+          this.settings.media.showPodcastSleepTimerBand ?? true,
         );
+        this.podcastPlayer.setTagAppearanceSettings(this.settings);
         this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes);
+        renderSourceFooter(this.readingContainer, item);
       } else {
         container.createDiv({
           cls: "rss-reader-error",
@@ -1617,10 +1861,51 @@ export class ReaderView extends ItemView {
     }
   }
 
+  setVideoFocusMode(hide: boolean): void {
+    const isVideo =
+      this.currentItem !== null &&
+      resolveReaderMediaRoute(this.currentItem) === "video";
+    const backButton =
+      this.headerEl?.querySelector<HTMLElement>(".rss-reader-back-button") ??
+      null;
+    this.videoPlayer?.setFocusMode(hide, backButton);
+    this.syncVideoFocusChrome(hide);
+    if (isVideo && this.readingContainer) {
+      if (hide) {
+        clearSourceFooter(this.readingContainer, backButton);
+      } else {
+        if (this.currentItem) {
+          renderSourceFooter(this.readingContainer, this.currentItem);
+        }
+      }
+    }
+  }
+
+  /**
+   * In Focus mode a video drops the toolbar and title from the header
+   * and keeps only the back button; articles and podcasts keep the full one.
+   */
+  private syncVideoFocusChrome(focusMode: boolean): void {
+    const isVideo =
+      this.currentItem !== null &&
+      resolveReaderMediaRoute(this.currentItem) === "video";
+    this.headerEl?.toggleClass("rss-video-focus", focusMode && isVideo);
+  }
+
   updatePodcastTheme(theme: string): void {
     if (this.podcastPlayer) {
       this.podcastPlayer.updateTheme(theme);
     }
+  }
+
+  /** Apply the chapter-marker setting to the open player without reloading it. */
+  setPodcastChapterMarkers(enabled: boolean): void {
+    this.podcastPlayer?.setChapterMarkersEnabled(enabled);
+  }
+
+  /** Apply the sleep timer band setting to the open player without reloading it. */
+  setPodcastSleepTimerBand(enabled: boolean): void {
+    this.podcastPlayer?.setSleepTimerBandEnabled(enabled);
   }
 
   private async syncDashboardSelectionFromPlayer(
@@ -1643,6 +1928,7 @@ export class ReaderView extends ItemView {
   private async displayArticle(
     item: FeedItem,
     fullContent?: string,
+    version: ReaderContentVersion = "rss",
   ): Promise<void> {
     if (this.podcastPlayer) {
       this.podcastPlayer.destroy();
@@ -1663,22 +1949,25 @@ export class ReaderView extends ItemView {
       !shouldBypassWebViewer;
 
     if (shouldUseWebViewer && this.webViewerIntegration) {
+      const identity = this.displayIdentity;
       try {
         const success = await this.webViewerIntegration.openInWebViewer(
           item.link,
           this.currentDisplayTitle || item.title,
         );
+        if (identity !== this.displayIdentity) return;
         if (!success) {
-          this.renderArticle(item, fullContent);
+          this.renderArticle(item, fullContent, this.readingContainer, version);
         }
       } catch {
-        this.renderArticle(item, fullContent);
+        if (identity !== this.displayIdentity) return;
+        this.renderArticle(item, fullContent, this.readingContainer, version);
       }
 
       return;
     }
 
-    this.renderArticle(item, fullContent);
+    this.renderArticle(item, fullContent, this.readingContainer, version);
   }
 
   private shouldBypassWebViewerForFeedContent(
@@ -1698,63 +1987,20 @@ export class ReaderView extends ItemView {
     return this.prefersFeedContent(item, feedHtml);
   }
 
-  private shouldSkipFullArticleFetch(item: FeedItem): boolean {
-    if (this.isStarredImportCachedPreview(item)) {
-      return true;
-    }
-
-    if (this.isVideoMediaItem(item)) {
-      return true;
-    }
-
-    return this.prefersFeedContent(item);
-  }
-
-  /**
-   * True for a starred.json-imported article (234-09) that has never had a
-   * full-content fetch attempted, or whose last attempt failed. The reader's
-   * automatic fetch-on-open is skipped in both cases — a fetch only happens
-   * when the user clicks "Fetch now" on the cached-preview banner. Articles
-   * that never came from a starred import (no `starredImportContentState`
-   * at all) always return false here, so their automatic fetch-on-open is
-   * completely unaffected.
-   */
-  private isStarredImportCachedPreview(item: FeedItem): boolean {
-    return (
-      item.starredImportContentState === "unfetched" ||
-      item.starredImportContentState === "failed"
-    );
-  }
-
   private isVideoMediaItem(item: FeedItem): boolean {
     return isLikelyVideoItem(item);
   }
 
+  /**
+   * Whether the feed's own markup should be preferred over a page fetch. This
+   * looks at the feed content only: the hard-coded host allowlist (Aeon, Kagi,
+   * Substack) was disabled because it silently suppressed the fetch for hosts
+   * whose feed ships a teaser, leaving no way to reach the article (#1287). A
+   * user-facing replacement list is proposed in #1288.
+   */
   private prefersFeedContent(item: FeedItem, feedHtml?: string): boolean {
-    if (item.link) {
-      try {
-        const host = new URL(item.link).hostname.toLowerCase();
-        if (this.isFeedContentPreferredHost(host)) {
-          return true;
-        }
-      } catch {
-        // Fall through to markup-based detection.
-      }
-    }
-
     const html = (feedHtml || item.content || item.description || "").trim();
     return this.hasSubstackRichFeedMarkup(html);
-  }
-
-  private isFeedContentPreferredHost(host: string): boolean {
-    return (
-      host === "kite.kagi.com" ||
-      host === "news.kagi.com" ||
-      host === "aeon.co" ||
-      host.endsWith(".aeon.co") ||
-      host === "substack.com" ||
-      host.endsWith(".substack.com")
-    );
   }
 
   private hasSubstackRichFeedMarkup(html: string): boolean {
@@ -1768,8 +2014,13 @@ export class ReaderView extends ItemView {
     );
   }
 
-  private renderArticle(item: FeedItem, fullContent?: string): void {
-    const headerContainer = this.readingContainer.createDiv({
+  private renderArticle(
+    item: FeedItem,
+    fullContent?: string,
+    container = this.readingContainer,
+    version: ReaderContentVersion = "rss",
+  ): void {
+    const headerContainer = container.createDiv({
       cls: "rss-reader-article-header",
     });
 
@@ -1804,16 +2055,9 @@ export class ReaderView extends ItemView {
       text: item.feedTitle,
     });
 
-    const useFirstSeenDateFallback = this.settings.useFirstSeenDateFallback;
-    const displayDate = resolveDisplayDate(item, useFirstSeenDateFallback);
-    const isFirstSeenFallback = getPubDateMs(item.pubDate) <= 0 && !!displayDate;
     metaContainer.createDiv({
       cls: "rss-reader-pub-date",
-      text: displayDate
-        ? isFirstSeenFallback
-          ? `First seen: ${displayDate.toLocaleString()}`
-          : displayDate.toLocaleString()
-        : "Unknown date",
+      text: formatReaderDateText(item, this.settings.useFirstSeenDateFallback),
     });
 
     if (item.tags && item.tags.length > 0) {
@@ -1826,48 +2070,33 @@ export class ReaderView extends ItemView {
           cls: "rss-reader-tag",
         });
         tagElement.textContent = tag.name;
-        tagElement.style.setProperty("--tag-color", tag.color);
+        applyTagAppearance(tagElement, tag, this.settings);
       }
     }
 
-    const heroSlot = this.readingContainer.createDiv({
+    const heroSlot = container.createDiv({
       cls: "rss-reader-hero-slot",
     });
 
-    const descriptionHtml = (item.description || "").trim();
-    const hasMeaningfulDescription =
-      this.hasMeaningfulFeedDescription(descriptionHtml);
-    const mainHtml = (fullContent || item.content || "").trim();
-    let fallbackHeroUrl = firstNonFormulaImageUrl([
-      item.coverImage,
-      item.image,
-      item.itunes?.image?.href,
-    ]);
-
-    // Avoid using the feed icon (logo) as the article hero image.
-    if (fallbackHeroUrl && item.feedUrl) {
-      const feedIconUrl =
-        this.settings.feeds.find((f) => f.url === item.feedUrl)?.iconUrl || "";
-      const normalize = (u: string) => u.trim().replace(/\/$/, "");
-      if (
-        feedIconUrl &&
-        normalize(fallbackHeroUrl) === normalize(feedIconUrl)
-      ) {
-        fallbackHeroUrl = undefined;
-      }
-    }
-
-    const hasDistinctMainContent =
-      mainHtml !== "" &&
-      (!hasMeaningfulDescription ||
-        !this.isEquivalentHtml(mainHtml, descriptionHtml));
+    const {
+      descriptionHtml,
+      descriptionLabel,
+      mainHtml,
+      hasMeaningfulDescription,
+      hasDistinctMainContent,
+      contentToRender,
+    } = selectArticleSections(item, fullContent);
+    const fallbackHeroUrl =
+      version === "full"
+        ? resolveFetchedHeroUrl(item, this.settings.feeds)
+        : resolveFeedHeroUrl(item, this.settings.feeds);
 
     if (hasDistinctMainContent && hasMeaningfulDescription) {
-      const descriptionCallout = this.readingContainer.createEl("details", {
+      const descriptionCallout = container.createEl("details", {
         cls: "rss-reader-description-callout",
       });
       descriptionCallout.open = true;
-      descriptionCallout.createEl("summary", { text: "Feed description" });
+      descriptionCallout.createEl("summary", { text: descriptionLabel });
       const descriptionBody = descriptionCallout.createDiv({
         cls: "rss-reader-description rss-reader-description-body",
       });
@@ -1883,12 +2112,8 @@ export class ReaderView extends ItemView {
       );
     }
 
-    const contentToRender = hasDistinctMainContent
-      ? mainHtml
-      : mainHtml || descriptionHtml;
-
     if (contentToRender) {
-      const contentContainer = this.readingContainer.createDiv({
+      const contentContainer = container.createDiv({
         cls: "rss-reader-article-content",
       });
       const shouldStripHeadline =
@@ -1901,17 +2126,55 @@ export class ReaderView extends ItemView {
         displayTitle,
         heroSlot,
         shouldStripHeadline,
-        descriptionHtml,
+        descriptionToStripFromBody(hasDistinctMainContent, descriptionHtml),
       );
     }
 
+    renderSourceFooter(container, item);
+
     if (item.restrictedReason) {
-      this.renderRestrictedBanner(item);
-    } else if (this.shouldRenderVideoSourceBanner(item)) {
-      this.renderVideoSourceBanner(item);
-    } else if (this.isStarredImportCachedPreview(item)) {
-      this.renderStarredImportBanner(item);
+      renderRestrictedBanner(container, item);
+    } else if (shouldRenderVideoSourceBanner(item)) {
+      renderVideoSourceBanner(container, item);
+    } else if (isStarredImportCachedPreview(item)) {
+      this.renderStarredImportBanner(item, container);
     }
+    // Independent of the banners above: the fetch is skipped while a failure
+    // is remembered, so Try again must stay reachable (#1110).
+    if (hasActiveFetchFailure(item)) {
+      this.renderFetchFailureBanner(item, container);
+    }
+  }
+
+  /** Records or clears the item's remembered fetch failure (#1110). */
+  private rememberFetchOutcome(
+    item: FeedItem,
+    result: FullArticleFetchResult,
+  ): FullContentFetchFailure | undefined {
+    return applyFetchOutcome(item, result, (patch) =>
+      this.persistBackgroundUpdate(item, patch, false),
+    );
+  }
+
+  /** Banner for an article whose full-content fetch failed earlier (#1110). */
+  private renderFetchFailureBanner(
+    item: FeedItem,
+    container = this.readingContainer,
+  ): void {
+    renderFetchFailureBanner(container, item, () => {
+      void this.retryFullArticleFetch(item);
+    });
+  }
+
+  /** "Try again": forget the failure, then fetch the article again (#1110). */
+  private async retryFullArticleFetch(item: FeedItem): Promise<void> {
+    // Compare feed and guid: two feeds can carry the same guid.
+    const current = this.currentItem;
+    if (current?.guid !== item.guid || current.feedUrl !== item.feedUrl) return;
+    clearFetchFailure(item, (patch) =>
+      this.persistBackgroundUpdate(item, patch, false),
+    );
+    await this.displayItem(item, this.relatedItems);
   }
 
   /**
@@ -1921,8 +2184,11 @@ export class ReaderView extends ItemView {
    * "Open in Browser" affordance, since the header's browser button is easy
    * to miss when the reader opened straight to an export-only preview.
    */
-  private renderStarredImportBanner(item: FeedItem): void {
-    const banner = this.readingContainer.createDiv({
+  private renderStarredImportBanner(
+    item: FeedItem,
+    container = this.readingContainer,
+  ): void {
+    const banner = container.createDiv({
       cls: "rss-reader-inline-banner rss-reader-starred-import-banner",
     });
 
@@ -1953,11 +2219,12 @@ export class ReaderView extends ItemView {
       void this.handleStarredImportFetchNow(item);
     });
 
-    if (item.link) {
+    const openHref = getOpenableHttpHref(item.link);
+    if (openHref) {
       const openLink = actions.createEl("a", {
         cls: "rss-reader-starred-import-open-link",
         text: STARRED_IMPORT_OPEN_IN_BROWSER_TEXT,
-        href: item.link,
+        href: openHref,
       });
       openLink.target = "_blank";
       openLink.rel = "noopener noreferrer";
@@ -1977,22 +2244,46 @@ export class ReaderView extends ItemView {
    * the next time this article is opened.
    */
   private async handleStarredImportFetchNow(item: FeedItem): Promise<void> {
+    const identity = this.displayIdentity;
     const proxyUrl =
       this.settings.corsProxyEnabled && this.settings.corsProxyUrl
         ? this.settings.corsProxyUrl
         : undefined;
 
     const result = item.link
-      ? await fetchFullArticleContentWithOutcome(item.link, proxyUrl)
+      ? await fetchFullArticleContentWithOutcome(
+          item.link,
+          proxyUrl,
+          this.settings.articleSaving.fetchTimeout,
+        )
       : { content: "", failureType: "none" as const };
 
+    if (identity !== this.displayIdentity) return;
     const shouldPersist = Boolean(item.starred || item.saved);
 
     if (result.content) {
+      if (item.fullContentFetchFailure) {
+        clearFetchFailure(item, (patch) =>
+          this.persistBackgroundUpdate(item, patch, false),
+        );
+      }
       item.content = result.content;
       item.starredImportContentState = undefined;
+      // The page's own image (#812), stored with the same gate this path uses
+      // for the fetched content: kept in memory for this session, persisted only
+      // for a starred or saved article.
+      persistFetchedPageImage(
+        item,
+        result.pageImage,
+        this.settings.feeds,
+        (update) => {
+          if (shouldPersist) {
+            this.persistBackgroundUpdate(item, update, false);
+          }
+        },
+      );
       if (shouldPersist) {
-        this.onArticleUpdate(
+        this.persistBackgroundUpdate(
           item,
           { content: result.content, starredImportContentState: undefined },
           false,
@@ -2001,7 +2292,7 @@ export class ReaderView extends ItemView {
     } else {
       item.starredImportContentState = "failed";
       if (shouldPersist) {
-        this.onArticleUpdate(
+        this.persistBackgroundUpdate(
           item,
           { starredImportContentState: "failed" },
           false,
@@ -2014,71 +2305,29 @@ export class ReaderView extends ItemView {
       return;
     }
 
-    this.currentFullContent = result.content || item.content || item.description || "";
+    this.currentFullContentFetchAttempted = true;
+    this.currentFetchedArticleContent = result.content.trim()
+      ? result.content
+      : undefined;
+    this.currentFullContent =
+      result.content || item.content || item.description || "";
     this.currentContentIsFullArticle = Boolean(result.content);
     if (result.content) {
       this.currentDisplayTitle =
-        this.extractDisplayTitleFromHtml(result.content) || undefined;
+        extractDisplayTitleFromHtml(result.content) || undefined;
     }
     this.syncReaderTitle();
 
     if (this.readingContainer) {
       this.readingContainer.empty();
     }
-    await this.displayArticle(item, this.currentFullContent);
-  }
-
-  private renderRestrictedBanner(item: FeedItem): void {
-    const banner = this.readingContainer.createDiv({
-      cls: "rss-reader-inline-banner rss-reader-paywall-banner",
-    });
-    const message = banner.createDiv({
-      cls: "rss-reader-paywall-banner-text",
-    });
-    message.setText(
-      item.restrictedReason === RESTRICTED_ARTICLE_REASON
-        ? RESTRICTED_ARTICLE_BANNER
-        : (item.restrictedReason ?? RESTRICTED_ARTICLE_BANNER),
+    // The reader now shows the fetched content, so the hero comes from the
+    // fetched version (#812), not the RSS cover chain.
+    await this.displayArticle(
+      item,
+      this.currentFullContent,
+      this.currentContentIsFullArticle ? "full" : "rss",
     );
-
-    if (!item.link) {
-      return;
-    }
-
-    const link = banner.createEl("a", {
-      cls: "rss-reader-paywall-banner-link",
-      text: RESTRICTED_ARTICLE_LINK_TEXT,
-      href: item.link,
-    });
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-  }
-
-  private shouldRenderVideoSourceBanner(item: FeedItem): boolean {
-    return isLikelyVideoItem(item) && !item.videoId && !item.videoUrl;
-  }
-
-  private renderVideoSourceBanner(item: FeedItem): void {
-    const banner = this.readingContainer.createDiv({
-      cls: "rss-reader-inline-banner rss-reader-video-banner",
-    });
-    const message = banner.createDiv({
-      cls: "rss-reader-video-banner-text",
-      text: VIDEO_ARTICLE_BANNER,
-    });
-    message.setAttr("role", "note");
-
-    if (!item.link) {
-      return;
-    }
-
-    const link = banner.createEl("a", {
-      cls: "rss-reader-video-banner-link",
-      text: VIDEO_ARTICLE_LINK_TEXT,
-      href: item.link,
-    });
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
   }
 
   private populateArticleHtml(
@@ -2099,30 +2348,9 @@ export class ReaderView extends ItemView {
       const parser = new DOMParser();
       const doc = parser.parseFromString(html, "text/html");
 
-      // Resolve relative URLs (for correct link/image navigation in Obsidian)
-      if (baseUrl) {
-        const base = new URL(baseUrl);
+      promoteLazyImageSources(doc);
 
-        doc.querySelectorAll("a").forEach((el) => {
-          const href = el.getAttribute("href");
-          if (!href) return;
-          try {
-            el.setAttribute("href", new URL(href, base).toString());
-          } catch {
-            /* ignore */
-          }
-        });
-
-        doc.querySelectorAll("img").forEach((el) => {
-          const src = el.getAttribute("src");
-          if (!src) return;
-          try {
-            el.setAttribute("src", new URL(src, base).toString());
-          } catch {
-            /* ignore */
-          }
-        });
-      }
+      resolveRelativeUrlsInDocument(doc, baseUrl);
 
       normalizeSubstackImageUrlsInDocument(doc);
 
@@ -2133,89 +2361,24 @@ export class ReaderView extends ItemView {
         .forEach((el) => el.remove());
 
       // Clean up fetched full-article HTML before hero extraction so we don't pick
-      // navigation icons / breadcrumbs as the hero image.
+      // navigation icons / breadcrumbs as the hero image. The shared cleanup is
+      // the same one the inline reader and the save path run (#1362).
       if (stripTopHeadline) {
-        this.stripNavigationChromeFromDocument(doc);
-        this.stripTopHeadlineFromDocument(doc);
-        this.stripDuplicateLeadContentFromDocument(doc, feedDescriptionHtml);
-        this.stripSkipLinksFromDocument(doc);
-        if (fallbackHeroUrl) {
-          this.stripLeadMediaBeforeContent(doc);
-          this.stripDuplicateLeadMediaMatchingHero(doc, fallbackHeroUrl);
-          this.stripDuplicateLeadCaptionBlocks(doc);
-        }
-        // Strip inline SVGs from fetched articles — these are publisher UI
-        // decorations (section icons, share buttons) never present in RSS payloads.
-        doc.body.querySelectorAll("svg").forEach((el) => el.remove());
+        cleanFetchedArticleDocument(doc, {
+          feedDescriptionHtml,
+          fallbackHeroUrl,
+        });
       }
 
       // Attempt to extract and place hero image
       if (heroSlot) {
-        const firstImg = findFirstNonFormulaImage(doc.body);
-
-        if (heroSlot.childElementCount === 0) {
-          let heroUrl = normalizeSubstackImageUrl(fallbackHeroUrl);
-          const firstImgSrc = normalizeSubstackImageUrl(
-            firstImg?.getAttribute("src")?.trim() || "",
-          );
-          if (!heroUrl && firstImgSrc) {
-            heroUrl = firstImgSrc;
-          }
-
-          if (heroUrl) {
-            const heroImg = heroSlot.createEl("img", {
-              cls: "rss-reader-fallback-hero",
-              attr: { src: heroUrl, alt: title || "Hero image" },
-            });
-            this.setupLightboxForImage(heroImg);
-
-            // Remove the first image from the body if it's the hero image to avoid duplication
-            if (
-              firstImg &&
-              firstImgSrc &&
-              this.isLikelySameImageSource(firstImgSrc, heroUrl)
-            ) {
-              this.removeLeadImageElement(firstImg);
-            }
-          }
-        } else {
-          // Hero slot already filled by a previous section (e.g. description)
-          // If the current section starts with the same image as the hero image, remove it to avoid duplication
-          const existingHeroSrc = normalizeSubstackImageUrl(
-            heroSlot.querySelector("img")?.getAttribute("src")?.trim() || "",
-          );
-          const firstImgSrc = normalizeSubstackImageUrl(
-            firstImg?.getAttribute("src")?.trim() || "",
-          );
-          if (
-            existingHeroSrc &&
-            firstImg &&
-            this.isLikelySameImageSource(firstImgSrc, existingHeroSrc)
-          ) {
-            this.removeLeadImageElement(firstImg);
-          }
-        }
+        placeHeroImage(doc, heroSlot, fallbackHeroUrl, title, (img) => {
+          this.setupReaderImageTooltip(img, title);
+          this.setupLightboxForImage(img);
+        });
       }
 
-      // Obsidian shows tooltips for many elements with `aria-label` / `data-tooltip*`.
-      // Embedded article HTML frequently includes accessibility labels like "Breadcrumbs" and "Article body",
-      // which then appear as noisy tooltips on hover throughout the reader view.
-      doc.body.querySelectorAll<HTMLElement>("[aria-label]").forEach((el) => {
-        el.removeAttribute("aria-label");
-      });
-      doc.body.querySelectorAll<HTMLElement>("[data-tooltip]").forEach((el) => {
-        el.removeAttribute("data-tooltip");
-      });
-      doc.body
-        .querySelectorAll<HTMLElement>("[data-tooltip-position]")
-        .forEach((el) => {
-          el.removeAttribute("data-tooltip-position");
-        });
-      doc.body
-        .querySelectorAll<HTMLElement>("[data-tooltip-delay]")
-        .forEach((el) => {
-          el.removeAttribute("data-tooltip-delay");
-        });
+      stripEmbeddedTooltipAttributes(doc);
 
       html = doc.body.innerHTML;
     } catch {
@@ -2233,22 +2396,16 @@ export class ReaderView extends ItemView {
       sanitizeAndAppendHtml(container, html, { mode: "rich" });
     }
 
+    // Only the RSS version and the feed description get the inline player. The
+    // fetched full-article body keeps the sanitizer's plain watch link; the
+    // fetched version is faithful to its source and #1176 upgrades it there.
+    if (!stripTopHeadline) {
+      enhanceYouTubeEmbeds(container, { title });
+    }
+
     // Add classes to images for styling
     container.querySelectorAll("img").forEach((img) => {
-      img.addClass("rss-reader-responsive-img");
-      this.setupLightboxForImage(img);
-      img.addEventListener("error", () => {
-        if (this.recoverFailedSubstackImageElement(img)) {
-          console.warn(
-            `[RSS Dashboard] ReaderView recovered Substack img src=${img.getAttribute("src") || ""} currentSrc=${img.currentSrc || ""}`,
-          );
-          return;
-        }
-
-        console.error(
-          `[RSS Dashboard] ReaderView img load failed src=${img.getAttribute("src") || ""} currentSrc=${img.currentSrc || ""} srcset=${img.getAttribute("srcset") || ""}`,
-        );
-      });
+      this.decorateReaderImage(img, title);
     });
 
     void scheduleProcessMathElements(container, {
@@ -2257,10 +2414,50 @@ export class ReaderView extends ItemView {
     });
   }
 
+  /**
+   * Applies the reader's image affordances — responsive class, lazy loading,
+   * tooltip and lightbox — and keeps the Substack error recovery attached. The
+   * recovery path replaces a failed `<img>` with a clone, which does not inherit
+   * event listeners, so a replacement is reset and decorated again rather than
+   * losing its click and keyboard handlers.
+   */
+  private decorateReaderImage(
+    img: HTMLImageElement,
+    title: string | undefined,
+    recovered = false,
+  ): void {
+    if (recovered) {
+      // cloneNode copies these classes but none of the loading state behind
+      // them, so clear them for a fresh pass.
+      img.removeClass("rss-reader-responsive-img");
+      img.removeClass("rss-reader-lazy-img");
+      img.removeClass("rss-reader-zoomable-img");
+      img.removeClass("is-loading");
+      img.removeClass("is-revealed");
+    }
+    img.addClass("rss-reader-responsive-img");
+    // Before the error listener below, so a failed image is revealed before
+    // Substack recovery clones it.
+    applyReaderImageLoading(img);
+    this.setupReaderImageTooltip(img, title);
+    this.setupLightboxForImage(img);
+    img.addEventListener("error", () => {
+      const replacement = recoverFailedSubstackImageElement(img);
+      if (replacement) this.decorateReaderImage(replacement, title, true);
+    });
+  }
+
   private setupLightboxForImage(img: HTMLImageElement): void {
     if (!isLightboxEligibleImage(img)) return;
 
     img.addClass("rss-reader-zoomable-img");
+    img.setAttribute("role", "button");
+    img.setAttribute("tabindex", "0");
+    img.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      img.click();
+    });
     img.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -2273,543 +2470,111 @@ export class ReaderView extends ItemView {
     });
   }
 
-  private recoverFailedSubstackImageElement(img: HTMLImageElement): boolean {
-    if (img.dataset.rssSubstackRecoverAttempted === "true") {
-      return false;
-    }
-
-    const rawSrc = img.getAttribute("src") || "";
-    const currentSrc = img.currentSrc || "";
-    const normalizedCurrentSrc = normalizeSubstackImageUrl(currentSrc);
-    const normalizedRawSrc = normalizeSubstackImageUrl(rawSrc);
-    if (
-      !currentSrc ||
-      ((!normalizedCurrentSrc || normalizedCurrentSrc === currentSrc) &&
-        (!normalizedRawSrc || normalizedRawSrc === currentSrc))
-    ) {
-      return false;
-    }
-
-    img.dataset.rssSubstackRecoverAttempted = "true";
-
-    const picture = img.closest("picture");
-    if (picture) {
-      picture.querySelectorAll("source").forEach((source) => source.remove());
-    }
-
-    const replacement = img.cloneNode(true) as HTMLImageElement;
-    replacement.dataset.rssSubstackRecoverAttempted = "true";
-    replacement.removeAttribute("srcset");
-    replacement.removeAttribute("sizes");
-    const recoverySrc =
-      normalizedCurrentSrc && normalizedCurrentSrc !== currentSrc
-        ? normalizedCurrentSrc
-        : normalizedRawSrc;
-    replacement.setAttribute("src", recoverySrc);
-    img.replaceWith(replacement);
-    return true;
-  }
-
-  private hasMeaningfulFeedDescription(html: string): boolean {
-    if (!html) {
-      return false;
-    }
-
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const text = (doc.body.textContent || "").replace(/\s+/g, " ").trim();
-    if (!text) {
-      return false;
-    }
-
-    return !/^(?:\.{3,}|…+|\[\s*(?:\.{3,}|…+)\s*\])$/.test(text);
-  }
-
-  private stripTopHeadlineFromHtml(html: string): string {
-    if (!html) return html;
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      this.stripTopHeadlineFromDocument(doc);
-      return doc.body.innerHTML;
-    } catch {
-      return html;
-    }
-  }
-
-  private stripNavigationChromeFromHtml(html: string): string {
-    if (!html) return html;
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      this.stripNavigationChromeFromDocument(doc);
-      return doc.body.innerHTML;
-    } catch {
-      return html;
-    }
-  }
-
-  private stripTopHeadlineFromDocument(doc: Document): void {
-    const h1 = doc.body?.querySelector("h1");
-    if (!h1) return;
-
-    const elements = Array.from(doc.body.querySelectorAll("*"));
-    const idx = elements.indexOf(h1);
-    if (idx === -1 || idx > 9) return;
-
-    h1.remove();
-  }
-
-  private stripNavigationChromeFromDocument(doc: Document): void {
-    const body = doc.body;
-    if (!body) return;
-
-    const elements = Array.from(body.querySelectorAll<HTMLElement>("*"));
-    if (elements.length === 0) return;
-
-    const indexByEl = new Map<HTMLElement, number>();
-    elements.forEach((el, idx) => indexByEl.set(el, idx));
-
-    const substantialParagraphIndex = elements.findIndex((el) => {
-      if (el.tagName.toLowerCase() !== "p") return false;
-      const text = (el.textContent || "").replace(/\s+/g, " ").trim();
-      return text.length >= 120;
-    });
-
-    const cutoffIndex = Math.max(
-      29,
-      substantialParagraphIndex >= 0 ? substantialParagraphIndex - 1 : 29,
+  private setupReaderImageTooltip(
+    img: HTMLImageElement,
+    articleTitle: string | undefined,
+  ): void {
+    const filename = getReaderImageFilename(img);
+    const altText = img.getAttribute("alt");
+    const tooltipText = buildReaderImageTooltipText(
+      altText,
+      articleTitle,
+      filename,
     );
+    const opensLightbox = isLightboxEligibleImage(img);
 
-    const hasBreadcrumbSignal = (el: HTMLElement): boolean => {
-      const aria = (el.getAttribute("aria-label") || "").toLowerCase();
-      const testId = (el.getAttribute("data-testid") || "").toLowerCase();
-      const cls = (el.getAttribute("class") || "").toLowerCase();
-      const id = (el.getAttribute("id") || "").toLowerCase();
-      return (
-        aria.includes("breadcrumb") ||
-        testId.includes("breadcrumb") ||
-        cls.includes("breadcrumb") ||
-        cls.includes("breadcrumbs") ||
-        id.includes("breadcrumb") ||
-        id.includes("breadcrumbs")
+    if (tooltipText) {
+      setTooltip(img, tooltipText);
+      // A recovered replacement lands inside the tooltip host already built for
+      // the image it replaced, so only wrap the picture the first time.
+      if (opensLightbox && !img.closest(".rss-reader-image-tooltip-host")) {
+        const tooltipTarget = img.closest("picture") ?? img;
+        const parent = tooltipTarget.parentElement;
+        if (parent) {
+          const tooltipHost = parent.createSpan({
+            cls: "rss-reader-image-tooltip-host",
+          });
+          parent.insertBefore(tooltipHost, tooltipTarget);
+          tooltipHost.appendChild(tooltipTarget);
+          tooltipHost.createSpan({
+            cls: "rss-reader-image-focus-tooltip",
+            text: tooltipText,
+            attr: { "aria-hidden": "true" },
+          });
+        }
+      }
+    }
+
+    const makeAccessibleText = (text: string): string => {
+      let id = "";
+      do {
+        id = `rss-reader-image-text-${++this.imageAccessibleTextIndex}`;
+      } while (this.readingContainer.ownerDocument.getElementById(id));
+      const label = this.readingContainer.createSpan({
+        attr: { id, hidden: "" },
+      });
+      label.setText(text);
+      return id;
+    };
+
+    if (altText === "" && !opensLightbox) {
+      img.setAttribute("aria-hidden", "true");
+    } else if (altText === "" && opensLightbox) {
+      img.setAttribute(
+        "aria-labelledby",
+        makeAccessibleText("Open image in lightbox"),
       );
-    };
-
-    const looksLikeBreadcrumbList = (el: HTMLElement): boolean => {
-      const tag = el.tagName.toLowerCase();
-      if (tag !== "ol" && tag !== "ul") return false;
-
-      const liEls = Array.from(el.children).filter(
-        (c) => (c as HTMLElement).tagName?.toLowerCase() === "li",
-      ) as HTMLElement[];
-      if (liEls.length < 2 || liEls.length > 10) return false;
-
-      const totalText = (el.textContent || "").replace(/\s+/g, " ").trim();
-      if (totalText.length > 140) return false;
-
-      let linkish = 0;
-      for (const li of liEls) {
-        const kids = Array.from(li.children) as HTMLElement[];
-        if (kids.length !== 1) continue;
-        const only = kids[0];
-        if (!only) continue;
-        if (only.tagName.toLowerCase() !== "a") continue;
-        const t = (only.textContent || "").replace(/\s+/g, " ").trim();
-        if (t.length < 1 || t.length > 40) continue;
-        linkish++;
-      }
-
-      return linkish / liEls.length >= 0.7;
-    };
-
-    const looksLikeChromeContainer = (el: HTMLElement): boolean => {
-      if (hasBreadcrumbSignal(el)) return true;
-
-      const role = (el.getAttribute("role") || "").toLowerCase();
-      if (role === "navigation") return true;
-
+    } else if (altText?.trim()) {
+      img.setAttribute("aria-labelledby", makeAccessibleText(altText));
       if (
-        el.querySelector(
-          "nav, [role='navigation'], [aria-label*='breadcrumb' i], [data-testid*='breadcrumb' i]",
-        )
+        filename &&
+        filename.toLocaleLowerCase() !== altText.trim().toLocaleLowerCase()
       ) {
-        return true;
+        img.setAttribute("aria-describedby", makeAccessibleText(filename));
       }
-
-      const linkCount = el.querySelectorAll("a").length;
-      const paragraphCount = el.querySelectorAll("p").length;
-      const textLen = (el.textContent || "").replace(/\s+/g, " ").trim().length;
-      return linkCount >= 3 && paragraphCount === 0 && textLen < 200;
-    };
-
-    const shouldRemove = (el: HTMLElement): boolean => {
-      const tag = el.tagName.toLowerCase();
-
-      if (tag === "nav") return true;
-
-      const role = (el.getAttribute("role") || "").toLowerCase();
-      if (role === "navigation") return true;
-
-      if (hasBreadcrumbSignal(el)) return true;
-
-      if (tag === "header" || tag === "footer" || tag === "aside") {
-        return looksLikeChromeContainer(el);
-      }
-
-      if (looksLikeBreadcrumbList(el)) return true;
-
-      return false;
-    };
-
-    const candidates = elements.filter((el) => {
-      const idx = indexByEl.get(el);
-      if (idx === undefined || idx > cutoffIndex) return false;
-      return shouldRemove(el);
-    });
-
-    if (candidates.length === 0) return;
-
-    const removeSet = new Set(candidates);
-    const topLevel = candidates.filter((el) => {
-      let p = el.parentElement;
-      while (p) {
-        if (removeSet.has(p)) return false;
-        p = p.parentElement;
-      }
-      return true;
-    });
-
-    topLevel.forEach((el) => el.remove());
-  }
-
-  private extractDisplayTitleFromHtml(html: string): string | null {
-    if (!html) return null;
-
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-      const h1 = doc.body?.querySelector("h1");
-      if (!h1) return null;
-
-      const elements = Array.from(doc.body.querySelectorAll("*"));
-      const idx = elements.indexOf(h1);
-      if (idx === -1 || idx > 9) return null;
-
-      const raw = (h1.textContent || "").replace(/\s+/g, " ").trim();
-      if (!this.isAcceptableDisplayTitle(raw)) return null;
-      return raw;
-    } catch {
-      return null;
+    } else if (filename) {
+      img.setAttribute("aria-labelledby", makeAccessibleText(filename));
+    } else if (opensLightbox) {
+      img.setAttribute("aria-label", "Open image in lightbox");
     }
   }
 
-  private isAcceptableDisplayTitle(text: string): boolean {
-    const t = (text || "").replace(/\s+/g, " ").trim();
-    if (!t) return false;
-    if (t.length < 10 || t.length > 200) return false;
-
-    const words = t.split(" ").filter(Boolean);
-    if (words.length < 3) return false;
-
-    const lower = t.toLowerCase();
-    const boilerplate = [
-      "sign in",
-      "log in",
-      "login",
-      "subscribe",
-      "advertisement",
-      "sponsored",
-    ];
-    if (boilerplate.some((b) => lower.includes(b))) return false;
-
-    return true;
-  }
-
-  private isEquivalentHtml(html1: string, html2: string): boolean {
-    return (
-      this.normalizeComparableText(html1) ===
-      this.normalizeComparableText(html2)
-    );
-  }
-
-  private normalizeComparableText(html: string): string {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    return (doc.body.textContent || "")
-      .replace(/[\u2018\u2019]/g, "'")
-      .replace(/[\u201C\u201D]/g, '"')
-      .replace(/\s+/g, " ")
-      .toLowerCase()
-      .trim();
-  }
-
-  private stripDuplicateLeadContentFromDocument(
-    doc: Document,
-    feedDescriptionHtml?: string,
-  ): void {
-    const normalizedDescription = this.normalizeComparableText(
-      feedDescriptionHtml || "",
-    );
-    if (!normalizedDescription || !doc.body) return;
-
-    const blocks = Array.from(doc.body.children) as HTMLElement[];
-    const firstSubstantialIndex = blocks.findIndex(
-      (block) => this.getNormalizedBlockText(block).length >= 120,
-    );
-
-    if (firstSubstantialIndex > 0) {
-      // Fast path: description appears as a direct child before the first substantial block.
-      const duplicateIndex = blocks.findIndex((block, index) => {
-        if (index >= firstSubstantialIndex) return false;
-        return this.getNormalizedBlockText(block) === normalizedDescription;
-      });
-      if (duplicateIndex !== -1) {
-        const duplicateBlock = blocks[duplicateIndex];
-        if (!duplicateBlock) return;
-        duplicateBlock.remove();
-        for (let index = duplicateIndex - 1; index >= 0; index--) {
-          const block = blocks[index];
-          if (!block) continue;
-          if (this.isShortLeadInBlock(block) || this.isLeadMediaBlock(block)) {
-            block.remove();
-            continue;
-          }
-          break;
-        }
-        return;
-      }
-    }
-
-    // Slow path: Readability wraps content in a single root div, so the
-    // description may be nested inside a <header> element inside the article.
-    // Scope the search to <header> descendants to avoid false positives in the
-    // article body.
-    doc.body
-      .querySelectorAll<HTMLElement>("header p, header div")
-      .forEach((el) => {
-        if (
-          this.normalizeComparableText(el.textContent || "") ===
-          normalizedDescription
-        ) {
-          el.remove();
-        }
-      });
-  }
-
-  private stripLeadMediaBeforeContent(doc: Document): void {
-    if (!doc.body) return;
-    const blocks = Array.from(doc.body.children) as HTMLElement[];
-    const firstSubstantialIndex = blocks.findIndex(
-      (block) => this.getNormalizedBlockText(block).length >= 120,
-    );
-    if (firstSubstantialIndex <= 0) return;
-
-    for (let index = 0; index < firstSubstantialIndex; index++) {
-      const block = blocks[index];
-      if (!block) continue;
-      if (this.isLeadMediaBlock(block)) {
-        block.remove();
-      }
-    }
-  }
-
-  private getNormalizedBlockText(block: HTMLElement): string {
-    return this.normalizeComparableText(
-      block.innerHTML || block.textContent || "",
-    );
-  }
-
-  private isShortLeadInBlock(block: HTMLElement): boolean {
-    if (containsLatexFormulaImage(block)) return false;
-    if (this.isLeadMediaBlock(block)) return false;
-    const text = this.getNormalizedBlockText(block);
-    if (!text) return false;
-    return text.length < 80 && text.split(" ").filter(Boolean).length <= 12;
-  }
-
-  private isLeadMediaBlock(block: HTMLElement): boolean {
-    if (containsLatexFormulaImage(block)) return false;
-    const tag = block.tagName.toLowerCase();
-    if (["img", "figure", "picture"].includes(tag)) return true;
-    return (
-      !!block.querySelector("img, figure, picture") &&
-      this.getNormalizedBlockText(block).length < 40
-    );
-  }
-
-  private removeLeadImageElement(imageEl: Element): void {
-    const wrapper = imageEl.closest("figure, picture, a");
-    (wrapper || imageEl).remove();
-  }
-
-  private stripSkipLinksFromDocument(doc: Document): void {
-    if (!doc.body) return;
-
-    doc.body.querySelectorAll<HTMLAnchorElement>("a").forEach((anchor) => {
-      const href = (anchor.getAttribute("href") || "").trim().toLowerCase();
-      const text = (anchor.textContent || "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .toLowerCase();
-      const aria = (anchor.getAttribute("aria-label") || "").toLowerCase();
-      const cls = (anchor.getAttribute("class") || "").toLowerCase();
-      const id = (anchor.getAttribute("id") || "").toLowerCase();
-
-      const looksLikeSkipLink =
-        text.includes("skip to content") ||
-        text.includes("skip to main content") ||
-        ((href.startsWith("#") || aria.includes("content")) &&
-          (text.startsWith("skip to") ||
-            aria.includes("skip") ||
-            cls.includes("skip") ||
-            id.includes("skip")));
-
-      if (looksLikeSkipLink) {
-        anchor.remove();
-      }
-    });
-  }
-
-  private stripDuplicateLeadMediaMatchingHero(
-    doc: Document,
-    heroUrl: string,
-  ): void {
-    if (!doc.body || !heroUrl) return;
-
-    const firstSubstantial = this.findFirstSubstantialParagraph(doc);
-    doc.body.querySelectorAll<HTMLImageElement>("img").forEach((img) => {
-      if (!this.isBeforeBoundary(img, firstSubstantial)) return;
-      const src = (img.getAttribute("src") || "").trim();
-      if (!src) return;
-
-      if (this.isLikelySameImageSource(src, heroUrl)) {
-        this.removeLeadImageElement(img);
-      }
-    });
-  }
-
-  private stripDuplicateLeadCaptionBlocks(doc: Document): void {
-    if (!doc.body) return;
-
-    const firstSubstantial = this.findFirstSubstantialParagraph(doc);
-    const removedCaptionTexts = new Set<string>();
-
-    doc.body
-      .querySelectorAll<HTMLElement>(
-        "figcaption, [id^='caption-'], [id*='caption-']",
-      )
-      .forEach((el) => {
-        if (!this.isBeforeBoundary(el, firstSubstantial)) return;
-        const raw = (el.textContent || "").replace(/\s+/g, " ").trim();
-        const normalized = this.normalizeComparableText(raw);
-        if (!normalized) return;
-
-        const looksLikeCredit = /(credit|photo|image|source)/i.test(raw);
-        if (!looksLikeCredit || normalized.length > 300) return;
-
-        removedCaptionTexts.add(normalized);
-        el.remove();
-      });
-
-    if (removedCaptionTexts.size === 0) return;
-
-    doc.body.querySelectorAll<HTMLElement>("p").forEach((p) => {
-      if (!this.isBeforeBoundary(p, firstSubstantial)) return;
-      const raw = (p.textContent || "").replace(/\s+/g, " ").trim();
-      if (!raw) return;
-
-      const normalized = this.normalizeComparableText(raw);
-      if (!removedCaptionTexts.has(normalized)) return;
-      if (!/(credit|photo|image|source)/i.test(raw)) return;
-
-      p.remove();
-    });
-  }
-
-  private findFirstSubstantialParagraph(doc: Document): HTMLElement | null {
-    return (
-      Array.from(doc.body.querySelectorAll<HTMLElement>("p")).find(
-        (p) => (p.textContent || "").replace(/\s+/g, " ").trim().length >= 120,
-      ) || null
-    );
-  }
-
-  private isBeforeBoundary(el: Element, boundary: HTMLElement | null): boolean {
-    if (!boundary) return true;
-    return !!(
-      el.compareDocumentPosition(boundary) & Node.DOCUMENT_POSITION_FOLLOWING
-    );
-  }
-
-  private isLikelySameImageSource(urlA: string, urlB: string): boolean {
-    const keyA = this.normalizeImageSourceKey(urlA);
-    const keyB = this.normalizeImageSourceKey(urlB);
-    if (!keyA || !keyB) return false;
-    return keyA === keyB;
-  }
-
-  private normalizeImageSourceKey(rawUrl: string): string {
-    const normalizedUrl = normalizeSubstackImageUrl(rawUrl);
-    const fallback = normalizedUrl.trim().toLowerCase();
-    if (!fallback) return "";
-
-    try {
-      const url = new URL(normalizedUrl, "https://example.invalid");
-      const normalizedPath = url.pathname
-        .toLowerCase()
-        .replace(/-\d+x\d+(?=\.[a-z0-9]+$)/, "");
-      return `${url.hostname.toLowerCase()}${normalizedPath}`;
-    } catch {
-      return fallback.replace(/-\d+x\d+(?=\.[a-z0-9]+$)/, "");
-    }
-  }
-
-  private hasMeaningfulArticleContent(html: string | null): boolean {
-    if (!html) return false;
-    const text =
-      new DOMParser().parseFromString(html, "text/html").body.textContent || "";
-    return text.trim().length > 200;
-  }
-
-  private async fetchFullArticleContent(url: string): Promise<string> {
+  private async fetchFullArticleContent(
+    url: string,
+  ): Promise<FullArticleFetchResult> {
     if (!url) {
-      this.currentFullContentFailureType = "none";
-      return "";
+      return { content: "", failureType: "none" };
     }
 
     const proxyUrl =
       this.settings.corsProxyEnabled && this.settings.corsProxyUrl
         ? this.settings.corsProxyUrl
         : undefined;
-    const result = await fetchFullArticleContentWithOutcome(url, proxyUrl);
-    this.currentFullContentFailureType = result.failureType;
-    return result.content;
-  }
-
-  private showRestrictedNotice(item: FeedItem): void {
-    if (this.lastRestrictedNoticeGuid === item.guid) {
-      return;
-    }
-
-    new Notice(RESTRICTED_ARTICLE_NOTICE);
-    this.lastRestrictedNoticeGuid = item.guid;
-  }
-
-  private lastFullArticleFetchWasRestricted(): boolean {
-    return this.currentFullContentFailureType === "restricted";
+    const result = await fetchFullArticleContentWithOutcome(
+      url,
+      proxyUrl,
+      this.settings.articleSaving.fetchTimeout,
+    );
+    return result;
   }
 
   private toggleReadStatus(): void {
     if (!this.currentItem) return;
     const nextRead = !this.currentItem.read;
-    this.onArticleUpdate(this.currentItem, { read: nextRead }, false);
+    void this.persistUserUpdate(this.currentItem, { read: nextRead }, false);
     this.updateToggleButtons();
   }
 
   public applyExternalUpdate(
     articleGuid: string,
     updates: Partial<FeedItem>,
+    feedUrl?: string,
   ): void {
-    if (!this.currentItem || this.currentItem.guid !== articleGuid) {
+    if (
+      !this.currentItem ||
+      this.currentItem.guid !== articleGuid ||
+      (feedUrl !== undefined && this.currentItem.feedUrl !== feedUrl)
+    ) {
       return;
     }
 
@@ -2829,13 +2594,18 @@ export class ReaderView extends ItemView {
   }
 
   public refreshTagColors(): void {
+    refreshTagMultiSelectMenuColors(
+      this.containerEl.ownerDocument,
+      this.settings,
+    );
+    refreshTagsDropdownPortalColors(
+      this.containerEl.ownerDocument,
+      this.settings,
+    );
     if (!this.currentItem) {
       return;
     }
 
-    this.currentItem.tags = this.syncTagColorsWithSettings(
-      this.currentItem.tags,
-    );
     this.refreshReaderHeaderTags();
 
     if (this.podcastPlayer && this.currentItem.mediaType === "podcast") {
@@ -2844,22 +2614,80 @@ export class ReaderView extends ItemView {
     }
   }
 
+  /**
+   * Persists a change the user just made. The plugin rolls the article back in
+   * every open view when the save fails; here the user is told, and the toolbar
+   * is redrawn from the restored state.
+   */
+  private async persistUserUpdate(
+    item: FeedItem,
+    updates: Partial<FeedItem>,
+    shouldRerender?: boolean,
+    onFailure?: () => void,
+  ): Promise<boolean> {
+    let persisted: boolean;
+    try {
+      // Omit an unset flag so the callback sees the same arguments as before.
+      const args: [FeedItem, Partial<FeedItem>, boolean?] =
+        shouldRerender === undefined
+          ? [item, updates]
+          : [item, updates, shouldRerender];
+      persisted = (await this.onArticleUpdate(...args)) !== false;
+    } catch (error) {
+      console.error("Failed to save Reader article update", error);
+      persisted = false;
+    }
+    if (!persisted) {
+      onFailure?.();
+      this.updateToggleButtons();
+      new Notice("Couldn't save your change. It was reverted.");
+    }
+    return persisted;
+  }
+
+  /** Persists a write the user did not initiate; a failure is logged only. */
+  private persistBackgroundUpdate(
+    item: FeedItem,
+    updates: Partial<FeedItem>,
+    shouldRerender?: boolean,
+  ): void {
+    void Promise.resolve(
+      this.onArticleUpdate(item, updates, shouldRerender),
+    ).catch((error: unknown) => {
+      console.error("Failed to save Reader article update", error);
+    });
+  }
+
   private toggleStarStatus(): void {
     if (!this.currentItem) return;
     const nextStarred = !this.currentItem.starred;
-    this.onArticleUpdate(this.currentItem, { starred: nextStarred });
+    void this.persistUserUpdate(this.currentItem, { starred: nextStarred });
     this.updateToggleButtons();
+  }
+
+  /**
+   * The tooltip of the Reader's save control, naming the version this article's
+   * save will write (#1184).
+   */
+  private getSaveTooltip(item: FeedItem): string {
+    return saveVersionTooltip(
+      resolveSaveVersion(
+        this.settings.articleSaving,
+        this.getCustomTemplateForArticle(item),
+      ),
+    );
   }
 
   private updateSavedLabel(saved: boolean): void {
     if (!this.currentItem) return;
-    this.onArticleUpdate(this.currentItem, { saved });
+
+    // The save callback owns association updates and persistence.
 
     if (this.saveButton) {
       this.saveButton.toggleClass("saved", saved);
       setTooltip(
         this.saveButton,
-        saved ? "Click to open saved article" : "Save article",
+        saved ? SAVED_ARTICLE_TOOLTIP : this.getSaveTooltip(this.currentItem),
       );
     }
   }
@@ -2874,9 +2702,9 @@ export class ReaderView extends ItemView {
       this.tagsDropdownCleanup = null;
       return;
     }
-
     const item = this.currentItem;
     const cleanup = createTagsDropdownPortal({
+      app: this.app,
       anchor,
       settings: this.settings,
       item,
@@ -2884,7 +2712,7 @@ export class ReaderView extends ItemView {
         this.toggleTag(item, tag, checked);
       },
       onPersistSettings: async () => {
-        const plugin = this.getRssDashboardPluginForSettingsSave();
+        const plugin = this.getRssDashboardPlugin();
         if (!plugin) {
           return;
         }
@@ -2895,7 +2723,7 @@ export class ReaderView extends ItemView {
         }
       },
       onAfterSettingsTagsMutated: () => {
-        const plugin = this.getRssDashboardPluginForSettingsSave();
+        const plugin = this.getRssDashboardPlugin();
         if (plugin?.refreshOpenTagColorViews) {
           void plugin.refreshOpenTagColorViews();
         } else {
@@ -2907,9 +2735,14 @@ export class ReaderView extends ItemView {
         this.openTagsSettings();
       },
       appContainer: this.contentEl,
+      containTab: true,
+      onOpen: (portal) => {
+        this.tagsDropdownPortal = portal;
+      },
       onClosed: () => {
         if (this.tagsDropdownCleanup === cleanup) {
           this.tagsDropdownCleanup = null;
+          this.tagsDropdownPortal = null;
         }
       },
     });
@@ -2943,8 +2776,7 @@ export class ReaderView extends ItemView {
         ? (plugins.getPlugin("rss-dashboard") as TagsPlugin | null)
         : null;
     const pluginByRegistry = plugins?.plugins?.["rss-dashboard"] as
-      | TagsPlugin
-      | undefined;
+      TagsPlugin | undefined;
 
     const plugin = pluginByGetter || pluginByRegistry;
     if (typeof plugin?.openTagsSettings === "function") {
@@ -2961,53 +2793,24 @@ export class ReaderView extends ItemView {
       return;
     }
 
-    const headerContainer = this.readingContainer?.querySelector<HTMLElement>(
-      ".rss-reader-article-header",
+    if (
+      this.videoPlayer &&
+      resolveReaderMediaRoute(this.currentItem) === "video"
+    ) {
+      this.videoPlayer.setTags(this.currentItem.tags, this.settings);
+      return;
+    }
+
+    visitReaderContent(
+      this.contentVersions,
+      this.readingContainer,
+      (container) =>
+        refreshReaderHeaderTags(
+          container,
+          this.currentItem?.tags,
+          this.settings,
+        ),
     );
-    if (!headerContainer) {
-      return;
-    }
-
-    const tags = this.currentItem.tags || [];
-    const existing =
-      headerContainer.querySelector<HTMLElement>(".rss-reader-tags");
-
-    if (tags.length === 0) {
-      existing?.remove();
-      return;
-    }
-
-    const tagsContainer =
-      existing ??
-      headerContainer.createDiv({
-        cls: "rss-reader-tags",
-      });
-
-    tagsContainer.empty();
-    for (const tag of tags) {
-      const tagElement = tagsContainer.createDiv({
-        cls: "rss-reader-tag",
-      });
-      tagElement.textContent = tag.name;
-      tagElement.style.setProperty("--tag-color", tag.color);
-    }
-  }
-
-  private syncTagColorsWithSettings(tags: FeedItem["tags"]): Tag[] {
-    return (tags ?? []).map((tag) => {
-      const matchingTag = this.settings.availableTags.find(
-        (availableTag) => availableTag.name === tag.name,
-      );
-
-      if (!matchingTag || matchingTag.color === tag.color) {
-        return tag;
-      }
-
-      return {
-        ...tag,
-        color: matchingTag.color,
-      };
-    });
   }
 
   private resolveReaderFontFamily(
@@ -3027,14 +2830,17 @@ export class ReaderView extends ItemView {
   }
 
   private applyReaderHeadlineFont(fontFamily: string): void {
-    const headlineElements =
-      this.readingContainer?.querySelectorAll<HTMLElement>(
-        ".rss-reader-item-title",
-      ) ?? [];
-
-    headlineElements.forEach((headline) => {
-      headline.style.fontFamily = fontFamily;
-    });
+    visitReaderContent(
+      this.contentVersions,
+      this.readingContainer,
+      (container) => {
+        container
+          .querySelectorAll<HTMLElement>(".rss-reader-item-title")
+          .forEach((headline) => {
+            headline.style.fontFamily = fontFamily;
+          });
+      },
+    );
   }
 
   private getReaderFormat(): ReaderFormatSettings {
@@ -3121,10 +2927,12 @@ export class ReaderView extends ItemView {
         if (this.readerFormatPortal === portal) {
           this.readerFormatPortal = null;
         }
+        anchor.setAttribute("aria-expanded", "false");
       },
     });
 
     this.readerFormatPortal = portal;
+    anchor.setAttribute("aria-expanded", "true");
   }
 
   private scheduleReaderFormatSave(): void {
@@ -3137,9 +2945,15 @@ export class ReaderView extends ItemView {
     }, 300);
   }
 
-  private getRssDashboardPluginForSettingsSave(): {
+  /**
+   * The running plugin behind the runtime lookup, so the Reader can reach
+   * plugin-level operations (settings save, tag-colour refresh, focus-mode
+   * toggle) without importing `main.ts`.
+   */
+  private getRssDashboardPlugin(): {
     saveSettings: () => Promise<void>;
     refreshOpenTagColorViews?: () => Promise<void>;
+    toggleVideoFocusMode?: () => void;
   } | null {
     try {
       const appWithPlugins = this.app as unknown as {
@@ -3164,12 +2978,14 @@ export class ReaderView extends ItemView {
         | {
             saveSettings?: unknown;
             refreshOpenTagColorViews?: unknown;
+            toggleVideoFocusMode?: unknown;
           }
         | undefined;
       if (plugin && typeof plugin.saveSettings === "function") {
         return plugin as {
           saveSettings: () => Promise<void>;
           refreshOpenTagColorViews?: () => Promise<void>;
+          toggleVideoFocusMode?: () => void;
         };
       }
     } catch {
@@ -3203,8 +3019,7 @@ export class ReaderView extends ItemView {
         ? (plugins.getPlugin("rss-dashboard") as SettingsPlugin | null)
         : null;
     const pluginByRegistry = plugins?.plugins?.["rss-dashboard"] as
-      | SettingsPlugin
-      | undefined;
+      SettingsPlugin | undefined;
 
     const plugin = pluginByGetter || pluginByRegistry;
     if (typeof plugin?.openSettingsToTab === "function") {
@@ -3222,7 +3037,7 @@ export class ReaderView extends ItemView {
       this.readerFormatSaveTimeout = null;
     }
 
-    const plugin = this.getRssDashboardPluginForSettingsSave();
+    const plugin = this.getRssDashboardPlugin();
     if (!plugin) {
       return;
     }
@@ -3235,20 +3050,25 @@ export class ReaderView extends ItemView {
   }
 
   private toggleTag(item: FeedItem, tag: Tag, add: boolean): void {
-    if (!item.tags) {
-      item.tags = [];
-    }
-
+    const previousTags = item.tags ?? [];
+    let nextTags: Tag[];
     if (add) {
-      if (!item.tags.some((t) => t.name === tag.name)) {
-        item.tags.push({ ...tag });
-      }
+      nextTags = previousTags.some((t) => t.name === tag.name)
+        ? previousTags
+        : [...previousTags, { ...tag }];
     } else {
-      item.tags = item.tags.filter((t) => t.name !== tag.name);
+      nextTags = previousTags.filter((t) => t.name !== tag.name);
     }
 
-    // Notify parent to persist the change
-    this.onArticleUpdate(item, { tags: [...item.tags] }, false);
+    // Notify parent to persist the change. The plugin snapshots the article's
+    // previous tags before this call returns, so the item is updated after it.
+    void this.persistUserUpdate(item, { tags: [...nextTags] }, false, () => {
+      item.tags = previousTags;
+      if (this.currentItem?.guid === item.guid) {
+        this.refreshReaderHeaderTags();
+      }
+    });
+    item.tags = nextTags;
 
     if (this.currentItem?.guid === item.guid) {
       this.refreshReaderHeaderTags();
@@ -3283,10 +3103,15 @@ export class ReaderView extends ItemView {
 
     // Update star toggle
     if (this.starToggleButton) {
-      setIcon(
-        this.starToggleButton,
-        this.currentItem.starred ? "star" : "star-off",
+      const starIcon = this.starToggleButton.querySelector(
+        ".rss-reader-star-icon",
       );
+      if (starIcon) {
+        setIcon(
+          starIcon as HTMLElement,
+          this.currentItem.starred ? "star" : "star-off",
+        );
+      }
       this.starToggleButton.classList.toggle(
         "starred",
         this.currentItem.starred,
@@ -3295,10 +3120,21 @@ export class ReaderView extends ItemView {
         "unstarred",
         !this.currentItem.starred,
       );
-      setTooltip(
-        this.starToggleButton,
-        this.currentItem.starred ? "Remove from starred" : "Add to starred",
+      // The name stays "Star/unstar article": aria-pressed carries the state,
+      // and setTooltip would overwrite aria-label with state text.
+      this.starToggleButton.setAttribute(
+        "aria-pressed",
+        String(this.currentItem.starred),
       );
+    }
+
+    // A podcast opens a destination menu rather than a page.
+    if (this.openInBrowserButton) {
+      if (this.currentItem.mediaType === "podcast") {
+        this.openInBrowserButton.setAttribute("aria-haspopup", "menu");
+      } else {
+        this.openInBrowserButton.removeAttribute("aria-haspopup");
+      }
     }
 
     // Update save button state
@@ -3307,7 +3143,7 @@ export class ReaderView extends ItemView {
       this.saveButton.toggleClass("saved", isSaved);
       setTooltip(
         this.saveButton,
-        isSaved ? "Click to open saved article" : "Save article",
+        isSaved ? SAVED_ARTICLE_TOOLTIP : this.getSaveTooltip(this.currentItem),
       );
     }
   }
@@ -3464,5 +3300,6 @@ export class ReaderView extends ItemView {
         text: "No related videos found",
       });
     }
+    renderSourceFooter(this.readingContainer, item);
   }
 }

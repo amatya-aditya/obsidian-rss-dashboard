@@ -17,10 +17,10 @@ describe("renderRulesSettingsTab()", () => {
   });
 
   it("initializes missing keywordRules and persists updates via editor onChange()", async () => {
-    const { renderRulesSettingsTab } = await import(
-      "../../../src/settings/tabs/rules-settings-tab"
-    );
-    const editor = await import("../../../src/components/keyword-filter-editor");
+    const { renderRulesSettingsTab } =
+      await import("../../../src/settings/tabs/rules-settings-tab");
+    const editor =
+      await import("../../../src/components/keyword-filter-editor");
 
     const containerEl = createDiv();
     document.body.appendChild(containerEl);
@@ -45,10 +45,13 @@ describe("renderRulesSettingsTab()", () => {
 
     const mockRender = editor.renderKeywordFilterEditor as Mock;
     expect(mockRender).toHaveBeenCalledTimes(1);
-    
+
     interface EditorArgs {
       state: unknown;
-      onChange: (newState: { includeLogic: string; rules: { kind: string; keyword: string }[] }) => void;
+      onChange: (newState: {
+        includeLogic: string;
+        rules: { kind: string; keyword: string }[];
+      }) => void;
     }
     const callArgs = mockRender.mock.calls[0][0] as EditorArgs;
     expect(callArgs.state).toEqual({ includeLogic: "AND", rules: [] });
@@ -71,5 +74,46 @@ describe("renderRulesSettingsTab()", () => {
       source: "settings-rules-tab",
       timestamp: 123,
     });
+  });
+
+  it("explains that opening an article cannot change what the Preview scope matches", async () => {
+    const { renderRulesSettingsTab } =
+      await import("../../../src/settings/tabs/rules-settings-tab");
+
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const plugin = {
+      settings: {},
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    } as unknown as RssDashboardPlugin;
+
+    renderRulesSettingsTab(containerEl, plugin, vi.fn());
+
+    const text = containerEl.textContent ?? "";
+    expect(text).toContain("Opening an article can fetch a page description");
+    expect(text).toContain("the feed supplied");
+    expect(text).toContain(
+      "never changes whether a rule includes or excludes it",
+    );
+  });
+
+  it("says that bypassing keyword rules also passes every article", async () => {
+    const { renderRulesSettingsTab } =
+      await import("../../../src/settings/tabs/rules-settings-tab");
+
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const plugin = {
+      settings: {},
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    } as unknown as RssDashboardPlugin;
+
+    renderRulesSettingsTab(containerEl, plugin, vi.fn());
+
+    const text = containerEl.textContent ?? "";
+    expect(text).toContain("bypass keyword rules");
+    expect(text).toContain("so it also passes every article");
   });
 });

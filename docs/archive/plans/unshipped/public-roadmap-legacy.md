@@ -1,6 +1,13 @@
+---
+status: superseded
+superseded: 2026-09-21
+superseded_by: docs/planning/public-roadmap.md
+issue: unknown
+---
+
 # Public Roadmap (Superseded)
 
-This roadmap was superseded by [`docs/plans/public-roadmap.md`](../../../plans/public-roadmap.md).
+This roadmap was superseded by [`docs/planning/public-roadmap.md`](../../../planning/public-roadmap.md).
 
 ## Future Feature Ideas
 
@@ -21,9 +28,9 @@ These items were previously listed in the README:
 
 These features already have draft plan documents and are still not implemented:
 
-- Media notes for podcast and video playback: [Media notes feature](../../../plans/media-notes-podcast-video-player.md)
+- Media notes for podcast and video playback: [Media notes feature](../../../plans/draft-20260816-media-notes.md)
 - Better handling for `.mp4` hero images in feed view is [deferred](mp4-hero-images.md).
-- Cover image fallback | Send GET requests to articles to grab hero image if not present in feed item | [cover-image-fallback-og-fetch.md](../../../plans/cover-image-fallback-og-fetch.md)
+- Cover image fallback | Send GET requests to articles to grab hero image if not present in feed item | [812-cover-image-fallback.md](../../../plans/draft-20260816-cover-image-fallback.md)
 
 ## Notes
 

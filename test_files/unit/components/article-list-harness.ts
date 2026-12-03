@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { App } from "obsidian";
 import { ArticleList } from "../../../src/components/article-list";
 import {
   DEFAULT_SETTINGS,
@@ -6,18 +7,9 @@ import {
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import type { DeepPartial } from "../../../src/types/deep-partial";
 
 type ArticleListCallbacks = ConstructorParameters<typeof ArticleList>[6];
-
-type DeepPartial<T> = {
-  [K in keyof T]?: T[K] extends Array<infer U>
-    ? Array<DeepPartial<U>>
-    : T[K] extends ReadonlyArray<infer U>
-      ? ReadonlyArray<DeepPartial<U>>
-      : T[K] extends object
-        ? DeepPartial<T[K]>
-        : T[K];
-};
 
 export interface ArticleListHarnessOverrides {
   container?: HTMLElement;
@@ -36,6 +28,7 @@ export interface ArticleListHarnessOverrides {
   filterLogic?: "AND" | "OR";
   currentFeedUrl?: string | null;
   showFeedSource?: boolean;
+  app?: App;
 }
 
 function cloneSettings(): RssDashboardSettings {
@@ -86,18 +79,21 @@ export function buildArticle(overrides: Partial<FeedItem> = {}): FeedItem {
   const pubDate =
     overrides.pubDate ?? new Date("2026-01-01T00:00:00Z").toISOString();
   return {
-    guid: overrides.guid ?? "guid",
-    title: overrides.title ?? "Title",
-    link: overrides.link ?? "https://example.com",
+    guid: "guid",
+    title: "Title",
+    link: "https://example.com",
     pubDate,
-    description: overrides.description ?? "<p>desc</p>",
-    read: overrides.read ?? false,
-    starred: overrides.starred ?? false,
-    saved: overrides.saved ?? false,
-    tags: overrides.tags ?? [],
-    feedTitle: overrides.feedTitle ?? "Feed",
-    feedUrl: overrides.feedUrl ?? "https://example.com/feed",
-    coverImage: overrides.coverImage ?? "",
+    description: "<p>desc</p>",
+    read: false,
+    starred: false,
+    saved: false,
+    tags: [],
+    feedTitle: "Feed",
+    feedUrl: "https://example.com/feed",
+    coverImage: "",
+    // Every other field passes through as given, so a test can set the fields
+    // its case needs without this builder listing them all.
+    ...overrides,
   };
 }
 
@@ -126,8 +122,7 @@ export function createArticleListHarness(
   }
 
   const createdContainer = !overrides.container;
-  const container: HTMLElement =
-    overrides.container ?? createDiv();
+  const container: HTMLElement = overrides.container ?? createDiv();
 
   const settings = cloneSettings();
   if (overrides.settings) {
@@ -170,6 +165,7 @@ export function createArticleListHarness(
   const filterLogic = overrides.filterLogic ?? "OR";
   const currentFeedUrl = overrides.currentFeedUrl ?? null;
   const showFeedSource = overrides.showFeedSource ?? true;
+  const app = overrides.app ?? new App();
 
   const list = new ArticleList(
     container,
@@ -188,6 +184,7 @@ export function createArticleListHarness(
     filterLogic,
     currentFeedUrl,
     showFeedSource,
+    app,
   );
 
   const getHeaderEl = () =>
@@ -220,6 +217,7 @@ export function createArticleListHarness(
     callbacks,
     articles,
     list,
+    app,
     buildArticle,
     getHeaderEl,
     getArticlesListEl,

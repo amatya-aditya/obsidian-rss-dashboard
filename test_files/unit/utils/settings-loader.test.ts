@@ -14,6 +14,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import type { DeepPartial } from "../../../src/types/deep-partial";
 
 vi.mock("../../../src/utils/settings-loader", { spy: true });
 
@@ -23,6 +24,7 @@ vi.mock("../../../src/utils/settings-migration", () => ({
   migrateKeywordRulesSettings: vi.fn().mockReturnValue(false),
   migrateMediaVideoTagSettings: vi.fn().mockReturnValue(false),
   migrateMediaDefaultTagArrays: vi.fn().mockReturnValue(false),
+  removeObsoleteSettingsKeys: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("../../../src/utils/url-utils", () => ({
@@ -71,6 +73,63 @@ describe("settings-loader", () => {
   // ── loadAndNormalizeSettings ─────────────────────────────────────────────────
 
   describe("loadAndNormalizeSettings", () => {
+    it("defaults the version status bar off and preserves an explicit saved value", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      const withoutPreference = loadAndNormalizeSettings({
+        display: {},
+      });
+      const explicitlyEnabled = loadAndNormalizeSettings({
+        display: { showVersionInStatusBar: true },
+      });
+      const explicitlyDisabled = loadAndNormalizeSettings({
+        display: { showVersionInStatusBar: false },
+      });
+
+      expect(withoutPreference.display.showVersionInStatusBar).toBe(false);
+      expect(explicitlyEnabled.display.showVersionInStatusBar).toBe(true);
+      expect(explicitlyDisabled.display.showVersionInStatusBar).toBe(false);
+    });
+
+    it("defaults chapter markers on and repairs a non-boolean saved value", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      expect(
+        loadAndNormalizeSettings({ media: {} }).media.showPodcastChapterMarkers,
+      ).toBe(true);
+      expect(
+        loadAndNormalizeSettings({
+          media: { showPodcastChapterMarkers: false },
+        }).media.showPodcastChapterMarkers,
+      ).toBe(false);
+      expect(
+        loadAndNormalizeSettings({
+          media: { showPodcastChapterMarkers: "false" as unknown as boolean },
+        }).media.showPodcastChapterMarkers,
+      ).toBe(true);
+    });
+
+    it("defaults the sleep timer band on and repairs a non-boolean saved value", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      expect(
+        loadAndNormalizeSettings({ media: {} }).media.showPodcastSleepTimerBand,
+      ).toBe(true);
+      expect(
+        loadAndNormalizeSettings({
+          media: { showPodcastSleepTimerBand: false },
+        }).media.showPodcastSleepTimerBand,
+      ).toBe(false);
+      expect(
+        loadAndNormalizeSettings({
+          media: { showPodcastSleepTimerBand: "false" as unknown as boolean },
+        }).media.showPodcastSleepTimerBand,
+      ).toBe(true);
+    });
+
     it("defaults invalid image cache limits while retaining a valid unlimited preference", async () => {
       const { loadAndNormalizeSettings } =
         await import("../../../src/utils/settings-loader");
@@ -82,7 +141,7 @@ describe("settings-loader", () => {
           imageCacheLimitMiB: 0,
           imageCacheUnlimited: true,
         },
-      } as unknown as Partial<RssDashboardSettings>);
+      });
 
       expect(result.display.imageCacheLimitMiB).toBe(100);
       expect(result.display.imageCacheUnlimited).toBe(true);
@@ -94,7 +153,7 @@ describe("settings-loader", () => {
 
       const result = loadAndNormalizeSettings({
         display: { imageCacheLimitMiB: 2_048 },
-      } as unknown as Partial<RssDashboardSettings>);
+      });
 
       expect(result.display.imageCacheLimitMiB).toBe(1_024);
     });
@@ -170,11 +229,16 @@ describe("settings-loader", () => {
         feeds: [
           createFeed({ lastUpdated: 10, lastRefreshAttemptCompletedAt: 99 }),
           createFeed({ url: "https://example.com/new.xml", lastUpdated: 0 }),
-          createFeed({ url: "https://example.com/invalid.xml", lastRefreshAttemptCompletedAt: Number.NaN }),
+          createFeed({
+            url: "https://example.com/invalid.xml",
+            lastRefreshAttemptCompletedAt: Number.NaN,
+          }),
         ],
       });
 
-      expect(result.feeds.map((feed) => feed.lastRefreshAttemptCompletedAt)).toEqual([99, 0, 0]);
+      expect(
+        result.feeds.map((feed) => feed.lastRefreshAttemptCompletedAt),
+      ).toEqual([99, 0, 0]);
     });
 
     it("normalizes all five page-size fields to allArticlesPageSize", async () => {
@@ -224,15 +288,30 @@ describe("settings-loader", () => {
       expect(result.savedArticleOpenLocation).toBe("left-sidebar");
     });
 
+    it("migrates external-browser readerViewLocation to main", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      const raw = { readerViewLocation: "external-browser" };
+      const result = loadAndNormalizeSettings(
+        raw as unknown as DeepPartial<RssDashboardSettings>,
+      );
+
+      expect(result.readerViewLocation).toBe("main");
+      expect(result.savedArticleOpenLocation).toBe("main");
+    });
+
     it("migrates external-browser savedArticleOpenLocation to main", async () => {
       const { loadAndNormalizeSettings } =
         await import("../../../src/utils/settings-loader");
 
-      const raw: Partial<RssDashboardSettings> = {
+      const raw = {
         readerViewLocation: "right-sidebar",
         savedArticleOpenLocation: "external-browser",
       };
-      const result = loadAndNormalizeSettings(raw);
+      const result = loadAndNormalizeSettings(
+        raw as unknown as DeepPartial<RssDashboardSettings>,
+      );
 
       expect(result.savedArticleOpenLocation).toBe("main");
     });
@@ -267,7 +346,9 @@ describe("settings-loader", () => {
         lastRefreshTimestamp: 123,
         lastGlobalRefreshCompletedAt: 456,
       });
-      const legacyOnly = loadAndNormalizeSettings({ lastRefreshTimestamp: 123 });
+      const legacyOnly = loadAndNormalizeSettings({
+        lastRefreshTimestamp: 123,
+      });
 
       expect(preserved.lastGlobalRefreshCompletedAt).toBe(456);
       expect(legacyOnly.lastGlobalRefreshCompletedAt).toBe(0);
@@ -504,6 +585,39 @@ describe("settings-loader", () => {
       expect(feeds[0].items[0].content).toBe("Much longer body content");
     });
 
+    it("keeps the provenance marker of whichever cover the merge keeps (#1330)", async () => {
+      const { dedupeAndNormalizeFeedItems } =
+        await import("../../../src/utils/settings-loader");
+
+      const feeds: Feed[] = [
+        createFeed({
+          items: [
+            createFeedItem({
+              guid: "item-3",
+              title: "A",
+              link: "https://example.com/3",
+              coverImage: "",
+            }),
+            createFeedItem({
+              guid: "item-3",
+              title: "A",
+              link: "https://example.com/3",
+              coverImage: "https://page.example.com/hero.jpg",
+              coverImageFromPage: true,
+            }),
+          ],
+        }),
+      ];
+
+      dedupeAndNormalizeFeedItems(feeds);
+
+      expect(feeds[0].items).toHaveLength(1);
+      expect(feeds[0].items[0].coverImage).toBe(
+        "https://page.example.com/hero.jpg",
+      );
+      expect(feeds[0].items[0].coverImageFromPage).toBe(true);
+    });
+
     it("merges tags without duplicates", async () => {
       const { dedupeAndNormalizeFeedItems } =
         await import("../../../src/utils/settings-loader");
@@ -632,9 +746,8 @@ describe("settings-loader", () => {
     it("orders items identically to feed-retention.ts's byNewest (via applyFeedRetentionLimits)", async () => {
       const { dedupeAndNormalizeFeedItems } =
         await import("../../../src/utils/settings-loader");
-      const { applyFeedRetentionLimits } = await import(
-        "../../../src/services/feed-parser/feed-retention"
-      );
+      const { applyFeedRetentionLimits } =
+        await import("../../../src/services/feed-parser/feed-retention");
 
       const items: FeedItem[] = [
         // RFC 822 obsolete named-zone edge case (Date.parse alone is NaN in

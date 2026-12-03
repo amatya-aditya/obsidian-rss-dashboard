@@ -10,6 +10,21 @@
   --rss-reader-max-width: none;
   --rss-reader-font-family: inherit;
 }
+.workspace-leaf.rss-reader-return-overlay {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.workspace-leaf.rss-reader-returning {
+  animation: rss-reader-swipe-return 0.18s ease-out both;
+  pointer-events: none;
+}
+@keyframes rss-reader-swipe-return {
+  to {
+    transform: translateX(100%);
+  }
+}
 .rss-reader-header {
   display: flex;
   align-items: center;
@@ -30,6 +45,35 @@
 .rss-reader-back-button:hover {
   background-color: var(--background-modifier-hover);
   color: var(--text-normal);
+}
+/* The back buttons are native buttons: neutralize Obsidian's base button
+   chrome so they keep the icon look the div controls had. Scoped to the
+   header and button class so the rule outranks `button:not(.clickable-icon)`. */
+.rss-reader-header button.rss-reader-back-button {
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  height: auto;
+  margin: 0 10px 0 0;
+  padding: 4px;
+}
+.rss-reader-header button.rss-reader-back-button:hover {
+  background-color: var(--background-modifier-hover);
+  box-shadow: none;
+  color: var(--text-normal);
+}
+.rss-reader-header button.rss-reader-back-button:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+/* Focus mode: a video keeps only the back button in the header. */
+.rss-reader-header.rss-video-focus > :not(.rss-reader-back-button) {
+  display: none;
 }
 .rss-reader-title {
   flex-grow: 1;
@@ -53,25 +97,137 @@
   justify-content: flex-end;
   flex-shrink: 0;
 }
-.rss-reader-actions .rss-dashboard-tags-dropdown {
-  display: flex;
-  align-items: center;
-}
 .rss-reader-action-button {
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   padding: 4px;
   border-radius: 4px;
   color: var(--text-muted);
+  transition:
+    color 150ms ease,
+    background-color 150ms ease;
 }
-.rss-reader-action-button:hover {
-  background-color: var(--background-modifier-hover);
+.rss-reader-actions .rss-reader-action-button svg {
+  transition: filter 150ms ease;
+}
+.rss-reader-star-icon,
+.rss-reader-star-preview-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 150ms ease;
+}
+.rss-reader-star-preview-icon {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.rss-reader-star-toggle {
+  position: relative;
+}
+@media (hover: hover) {
+  .rss-reader-action-button:hover {
+    background-color: var(--background-modifier-hover);
+    color: var(--text-normal);
+  }
+}
+/* The toolbar buttons are native buttons: neutralize Obsidian's base button
+   chrome so they keep the icon look the div controls had. Scoped to the
+   toolbar and button class so the rule outranks `button:not(.clickable-icon)`. */
+.rss-reader-actions button.rss-reader-action-button {
+  appearance: none;
+  background-color: transparent;
+  border: 0;
+  border-radius: 4px;
+  box-shadow: none;
+  color: var(--text-muted);
+  font: inherit;
+  height: auto;
+  margin: 0;
+  padding: 4px;
+}
+@media (hover: hover) {
+  .rss-reader-actions button.rss-reader-action-button:hover {
+    background-color: var(--background-modifier-hover);
+    box-shadow: none;
+    color: var(--text-normal);
+  }
+}
+
+.rss-reader-actions
+  button.rss-reader-action-button:not(.rss-reader-save-toggle):not(
+    .rss-reader-read-toggle
+  ):not(.rss-reader-star-toggle):focus-visible {
   color: var(--text-normal);
+}
+
+/* State colors, repeated at the button rule's specificity so they still win. */
+.rss-reader-actions button.rss-reader-star-toggle.starred {
+  color: var(--color-yellow);
+}
+.rss-reader-actions button.rss-reader-read-toggle.read {
+  color: var(--color-green);
+}
+.rss-reader-actions button.rss-reader-action-button.saved {
+  color: var(--interactive-accent);
+}
+.rss-reader-actions button.rss-reader-save-toggle:not(.saved):hover,
+.rss-reader-actions button.rss-reader-save-toggle:not(.saved):focus-visible {
+  color: var(--interactive-accent);
+}
+.rss-reader-actions button.rss-reader-read-toggle:not(.read):hover,
+.rss-reader-actions button.rss-reader-read-toggle:not(.read):focus-visible {
+  color: var(--color-green);
+}
+.rss-reader-actions button.rss-reader-star-toggle.unstarred:focus-visible {
+  color: var(--color-yellow);
+}
+/* A tap leaves :hover stuck on a touch screen, so the preview is for pointers
+   that can hover; otherwise a just-unstarred button keeps showing a star. */
+@media (hover: hover) {
+  .rss-reader-actions button.rss-reader-star-toggle.unstarred:hover {
+    color: var(--color-yellow);
+  }
+}
+.rss-reader-actions button.rss-reader-save-toggle.saved:hover svg,
+.rss-reader-actions button.rss-reader-read-toggle.read:hover svg,
+.rss-reader-actions button.rss-reader-star-toggle.starred:hover svg {
+  filter: brightness(1.2);
+}
+.rss-reader-actions button.rss-reader-save-toggle.saved:focus-visible svg,
+.rss-reader-actions button.rss-reader-read-toggle.read:focus-visible svg,
+.rss-reader-actions button.rss-reader-star-toggle.starred:focus-visible svg {
+  filter: brightness(1.2);
+}
+.rss-reader-star-toggle.unstarred:focus-visible .rss-reader-star-icon {
+  opacity: 0;
+}
+.rss-reader-star-toggle.unstarred:focus-visible .rss-reader-star-preview-icon {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .rss-reader-star-toggle.unstarred:hover .rss-reader-star-icon {
+    opacity: 0;
+  }
+  .rss-reader-star-toggle.unstarred:hover .rss-reader-star-preview-icon {
+    opacity: 1;
+  }
+}
+.rss-reader-star-preview-icon svg {
+  color: var(--color-yellow);
+  fill: var(--color-yellow);
+}
+.rss-reader-actions button.rss-reader-action-button:focus-visible,
+.rss-reader-actions .rss-reader-star-toggle:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
 }
 .rss-reader-read-toggle.read {
   color: var(--color-green);
-}
-.rss-reader-star-toggle.starred {
-  color: var(--color-yellow);
 }
 .rss-reader-content {
   flex-grow: 1;
@@ -89,6 +245,9 @@
   font-size: 24px;
   margin-bottom: 10px;
   line-height: 1.3;
+}
+.inline-reader-content .rss-reader-item-title {
+  font-family: var(--rss-reader-font-family);
 }
 .rss-reader-meta {
   display: flex;
@@ -114,9 +273,9 @@
 }
 .rss-reader-tag {
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--rss-dashboard-tag-chip-radius, 999px);
   font-size: 12px;
-  color: #fff;
+  color: var(--tag-text-color, #fff);
   background-color: var(--tag-color, var(--interactive-accent));
 }
 .rss-reader-cover-image {
@@ -131,6 +290,7 @@
 .rss-reader-article-header,
 .rss-reader-inline-banner,
 .rss-reader-description-callout,
+.rss-reader-source-footer,
 .rss-reader-article-content {
   max-width: var(--rss-reader-max-width);
   margin-left: auto;
@@ -149,7 +309,11 @@
 }
 
 .rss-reader-view[data-rss-reader-align="left"] .rss-reader-article-content,
-.rss-reader-view[data-rss-reader-align="left"] .rss-reader-description-body {
+.rss-reader-view[data-rss-reader-align="left"] .rss-reader-description-body,
+.inline-reader-content[data-rss-reader-align="left"]
+  .rss-reader-article-content,
+.inline-reader-content[data-rss-reader-align="left"]
+  .rss-reader-description-body {
   text-align: left;
 }
 
@@ -157,6 +321,14 @@
   .rss-reader-article-content
   p,
 .rss-reader-view[data-rss-reader-paragraph="tight"]
+  .rss-reader-description-body
+  p {
+  margin-block: 0.45em;
+}
+.inline-reader-content[data-rss-reader-paragraph="tight"]
+  .rss-reader-article-content
+  p,
+.inline-reader-content[data-rss-reader-paragraph="tight"]
   .rss-reader-description-body
   p {
   margin-block: 0.45em;
@@ -170,11 +342,27 @@
   p {
   margin-block: 0.8em;
 }
+.inline-reader-content[data-rss-reader-paragraph="normal"]
+  .rss-reader-article-content
+  p,
+.inline-reader-content[data-rss-reader-paragraph="normal"]
+  .rss-reader-description-body
+  p {
+  margin-block: 0.8em;
+}
 
 .rss-reader-view[data-rss-reader-paragraph="loose"]
   .rss-reader-article-content
   p,
 .rss-reader-view[data-rss-reader-paragraph="loose"]
+  .rss-reader-description-body
+  p {
+  margin-block: 1.15em;
+}
+.inline-reader-content[data-rss-reader-paragraph="loose"]
+  .rss-reader-article-content
+  p,
+.inline-reader-content[data-rss-reader-paragraph="loose"]
   .rss-reader-description-body
   p {
   margin-block: 1.15em;
@@ -209,6 +397,39 @@
   border-radius: 8px;
   background: var(--background-secondary);
   overflow: hidden;
+}
+
+.rss-reader-source-footer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 24px;
+  margin-bottom: 12px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+.rss-reader-source-footer-label {
+  flex: 0 0 auto;
+  font-weight: 600;
+}
+
+.rss-reader-source-footer-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.rss-reader-source-footer-link:hover {
+  color: var(--text-normal);
+  text-decoration: underline;
+}
+
+.rss-reader-source-footer-link:focus-visible {
+  outline: 2px solid var(--background-modifier-border);
+  outline-offset: 2px;
 }
 
 .rss-reader-inline-banner {
@@ -304,7 +525,8 @@
   outline-offset: 2px;
 }
 
-.rss-reader-starred-import-banner {
+.rss-reader-starred-import-banner,
+.rss-reader-fetch-failure-banner {
   background: color-mix(
     in srgb,
     var(--interactive-accent, #2f80ed) 10%,
@@ -318,7 +540,8 @@
     );
 }
 
-.rss-reader-starred-import-banner-text {
+.rss-reader-starred-import-banner-text,
+.rss-reader-fetch-failure-banner-text {
   flex: 1 1 260px;
   font-size: 13px;
   line-height: 1.45;
@@ -326,20 +549,23 @@
   color: var(--text-normal);
 }
 
-.rss-reader-starred-import-banner-actions {
+.rss-reader-starred-import-banner-actions,
+.rss-reader-fetch-failure-banner-actions {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: 0 0 auto;
 }
 
-.rss-reader-starred-import-fetch-now {
+.rss-reader-starred-import-fetch-now,
+.rss-reader-fetch-failure-try-again {
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.rss-reader-starred-import-open-link {
+.rss-reader-starred-import-open-link,
+.rss-reader-fetch-failure-open-link {
   color: var(--text-normal);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -348,12 +574,14 @@
   white-space: nowrap;
 }
 
-.rss-reader-starred-import-open-link:hover {
+.rss-reader-starred-import-open-link:hover,
+.rss-reader-fetch-failure-open-link:hover {
   color: var(--text-normal);
   text-decoration: underline;
 }
 
-.rss-reader-starred-import-open-link:focus-visible {
+.rss-reader-starred-import-open-link:focus-visible,
+.rss-reader-fetch-failure-open-link:focus-visible {
   outline: 2px solid var(--background-modifier-border);
   outline-offset: 2px;
 }
@@ -460,11 +688,106 @@
   background-color: transparent;
   font-size: inherit;
 }
+/* A feed keeps its `<table>` markup through rich sanitizing, but the Reader's
+   content container is not Obsidian's markdown-rendered surface, so Obsidian's
+   table styles never reached it: no borders and no padding, which left the
+   columns reading as loose runs of text. Give feed tables the same shape a
+   saved note's Reading view gets. */
+.rss-reader-article-content table,
+.rss-reader-description-body table {
+  border-collapse: collapse;
+  max-width: 100%;
+  margin: 1em 0;
+  /* The container inherits the justify setting; justifying a cell stretches it
+     into uneven gaps, so table text stays left-aligned. Set on the table only:
+     a cell's own `align` attribute is a presentational hint, which loses to a
+     declaration here but still beats an inherited value, so a feed's
+     `align="right"` cell keeps its alignment. */
+  text-align: left;
+}
+.rss-reader-article-content th,
+.rss-reader-article-content td,
+.rss-reader-description-body th,
+.rss-reader-description-body td {
+  border: 1px solid var(--background-modifier-border);
+  padding: 0.4em 0.75em;
+  vertical-align: top;
+}
+.rss-reader-article-content thead th,
+.rss-reader-description-body thead th {
+  background-color: var(--background-secondary);
+  font-weight: 600;
+}
 
 .rss-reader-responsive-img {
   max-width: 100%;
   height: auto;
   border-radius: 5px;
+}
+/* Lazy-loaded reader images: capped to the window height, skeleton while
+   pending, then faded in. The skeleton is the image's own background, so a
+   pending image is never hidden with opacity (that would hide the skeleton
+   too). The script swaps .is-loading for .is-revealed on load or error, so an
+   image is never stuck blank. */
+.rss-reader-lazy-img {
+  max-width: 100%;
+  max-height: min(60vh, 600px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.rss-reader-lazy-img.is-loading {
+  width: var(--rss-img-width, auto);
+  aspect-ratio: var(--rss-img-ratio);
+  background: var(--background-modifier-hover);
+  color: transparent;
+}
+.rss-reader-lazy-img.is-revealed {
+  animation: rss-reader-img-fade-in 0.25s ease-in-out;
+}
+@keyframes rss-reader-img-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.rss-reader-view .rss-reader-zoomable-img:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 3px;
+}
+.rss-reader-view .rss-reader-image-tooltip-host {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.rss-reader-view .rss-reader-image-focus-tooltip {
+  display: none;
+  position: absolute;
+  z-index: var(--layer-tooltip, 1000);
+  bottom: calc(100% + 6px);
+  left: 50%;
+  max-width: min(24rem, 90vw);
+  width: max-content;
+  padding: var(--size-4-1, 4px) var(--size-4-2, 8px);
+  transform: translateX(-50%);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s, 4px);
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-s);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  line-height: normal;
+  text-align: center;
+  white-space: normal;
+  pointer-events: none;
+}
+.rss-reader-view
+  .rss-reader-image-tooltip-host:focus-within
+  > .rss-reader-image-focus-tooltip {
+  display: block;
 }
 .rss-reader-article-content img.latex,
 .rss-reader-article-content img[src*="/latex.php?latex="],
@@ -532,11 +855,15 @@
   z-index: 99998;
 }
 
-.rss-reader-format-mobile-sheet {
+/* Scoped to the reader portal class so the shared tags-dropdown base rule
+   (equal specificity, later in the bundle) cannot override the sheet's
+   positioning. See the reader format mobile sheet contract test. */
+.rss-reader-format-dropdown-portal.rss-reader-format-mobile-sheet {
   left: 8px;
   right: 8px;
   top: auto;
-  bottom: 8px;
+  /* 8px is the visual gap above the sheet; the rest is the OS safe-area inset. */
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
   width: auto;
   max-width: none;
   min-width: 0;
@@ -646,6 +973,13 @@
   color: var(--text-muted);
   background: var(--background-secondary);
   cursor: pointer;
+}
+
+.rss-reader-format-dropdown-portal button.rss-reader-format-icon-button {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  font-family: inherit;
 }
 
 .rss-reader-format-icon-button:hover,
@@ -763,8 +1097,15 @@ mark.rss-highlight {
     min-height: 40px;
   }
 
+  .rss-reader-source-footer {
+    align-items: center;
+    min-height: 40px;
+  }
+
   .rss-reader-starred-import-fetch-now,
-  .rss-reader-starred-import-open-link {
+  .rss-reader-starred-import-open-link,
+  .rss-reader-fetch-failure-try-again,
+  .rss-reader-fetch-failure-open-link {
     min-height: 40px;
   }
 }
@@ -782,4 +1123,48 @@ mark.rss-highlight {
   flex-grow: 1;
   overflow-y: auto;
   padding: 10px;
+  font-size: var(--font-text-size, 16px);
+}
+
+.rss-reader-content .rss-reader-content-progress {
+  margin-block: var(--size-4-2);
+  color: var(--text-muted);
+}
+.rss-reader-content .rss-reader-fetch-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.rss-reader-content .rss-reader-content-toggle {
+  margin-block-start: var(--size-4-2);
+}
+.rss-reader-content .rss-reader-content-placeholder {
+  padding-block: var(--size-4-3);
+}
+.rss-reader-content .rss-reader-content-placeholder > div {
+  height: var(--size-4-3);
+  margin-block: var(--size-4-2);
+  border-radius: var(--radius-s);
+  background: var(--background-modifier-border);
+}
+.rss-reader-content .rss-reader-content-placeholder > div:last-child {
+  width: 65%;
+}
+
+/* Reserve Obsidian's floating mobile menu's clearance at the bottom of both
+ * reading panes, so the last line of an article (a trailing Comments link, for
+ * example) scrolls clear of the bar. Declared after `.inline-reader-content`'s
+ * base shorthand so the bottom padding also wins on the pane that carries both
+ * classes. */
+@media (max-width: 1200px) {
+  .rss-reader-content,
+  .inline-reader-content {
+    padding-bottom: var(--rss-mobile-bottom-bar-clearance);
+  }
 }

@@ -5,6 +5,7 @@ import type {
   RssDashboardSettings,
   SettingsBundle,
 } from "../types/types";
+import type { DeepPartial } from "../types/deep-partial";
 import { OpmlManager } from "./opml-manager";
 import {
   exportBlob,
@@ -21,12 +22,12 @@ import {
   type ImportKind,
   type ImportResult,
 } from "./import-confirmation-model";
+import { normalizeFolderPath } from "./feed-storage-repository";
 import {
-  normalizeFolderPath,
   parseFeedBundle,
   parsePortableDataBundle,
   parseSettingsBundle,
-} from "./feed-storage-repository";
+} from "./storage-bundle-parsers";
 
 export type {
   ImportConfirmation,
@@ -49,7 +50,7 @@ export class ImportExportService {
   private getSettingsBundle?: () => SettingsBundle;
   private importSettingsBundle?: (bundle: unknown) => Promise<void>;
   private importUserPreferences?: (
-    preferences: Record<string, unknown>,
+    preferences: DeepPartial<RssDashboardSettings>,
     kind: ImportKind,
   ) => Promise<void>;
   private confirmImport: (
@@ -82,7 +83,7 @@ export class ImportExportService {
     getSettingsBundle?: () => SettingsBundle;
     importSettingsBundle?: (bundle: unknown) => Promise<void>;
     importUserPreferences?: (
-      preferences: Record<string, unknown>,
+      preferences: DeepPartial<RssDashboardSettings>,
       kind: ImportKind,
     ) => Promise<void>;
     confirmImport?: (
@@ -232,7 +233,9 @@ export class ImportExportService {
         bundle.metadataStorageFolder ?? current.metadataStorageFolder,
     };
     if (typeof bundle.metadata.storageFolder === "string") {
-      incoming.storageFolder = normalizeFolderPath(bundle.metadata.storageFolder);
+      incoming.storageFolder = normalizeFolderPath(
+        bundle.metadata.storageFolder,
+      );
     }
 
     const decision = await this.confirmImport({
@@ -389,7 +392,9 @@ export class ImportExportService {
     const bundle = parseSettingsBundle(parsed);
     const incoming: Record<string, unknown> = { ...bundle.settings };
     if (typeof bundle.settings.storageFolder === "string") {
-      incoming.storageFolder = normalizeFolderPath(bundle.settings.storageFolder);
+      incoming.storageFolder = normalizeFolderPath(
+        bundle.settings.storageFolder,
+      );
     }
     if (bundle.metadataStorageMode !== undefined) {
       incoming.metadataStorageMode = bundle.metadataStorageMode;
@@ -444,10 +449,12 @@ export class ImportExportService {
       );
     }
 
-    const preferences = parsed as Record<string, unknown>;
+    const preferences = parsed as DeepPartial<RssDashboardSettings>;
     const { feeds, folders, availableTags } = preferences;
     const kind: ImportKind =
-      Array.isArray(feeds) || Array.isArray(folders) || Array.isArray(availableTags)
+      Array.isArray(feeds) ||
+      Array.isArray(folders) ||
+      Array.isArray(availableTags)
         ? "replacing"
         : "overwriting";
 

@@ -5,6 +5,7 @@ import {
   GlobalKeywordRulesSettings,
   KeywordFilterRule,
 } from "../types/types";
+import { getArticleFilterSummaryText } from "../utils/article-preview-utils";
 
 export type RuleMatchSource = "global" | "feed" | "none";
 
@@ -117,13 +118,20 @@ export class KeywordFilterService {
     return true;
   }
 
-  private static ruleMatchesArticle(rule: KeywordFilterRule, item: FeedItem): boolean {
+  private static ruleMatchesArticle(
+    rule: KeywordFilterRule,
+    item: FeedItem,
+  ): boolean {
     const sources: string[] = [];
     if (rule.applyToTitle) {
       sources.push(item.title || "");
     }
     if (rule.applyToSummary) {
-      sources.push(item.summary || item.description || "");
+      // The summary scope matches the preview text the user sees (#888), but
+      // resolves from the feed's own fields only: the reader-fetched page
+      // description is left out so opening an article cannot change whether
+      // the rule matches it.
+      sources.push(getArticleFilterSummaryText(item));
     }
     if (rule.applyToContent) {
       sources.push(item.content || item.description || "");
@@ -137,7 +145,9 @@ export class KeywordFilterService {
       return false;
     }
 
-    return sources.some((text) => this.matchesText(text, keyword, rule.matchMode));
+    return sources.some((text) =>
+      this.matchesText(text, keyword, rule.matchMode),
+    );
   }
 
   private static matchesText(

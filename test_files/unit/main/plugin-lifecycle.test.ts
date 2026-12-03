@@ -16,6 +16,10 @@ import type {
 } from "../../../src/types/types";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { AddFeedModal } from "../../../src/modals/feed-manager/add-feed-modal";
+import {
+  ReaderView,
+  RSS_READER_VIEW_TYPE,
+} from "../../../src/views/reader-view";
 
 // Mock functions for FeedParser - must be declared before mocks
 const mockParseFeed = vi.fn<(url: string) => Promise<Feed>>();
@@ -38,7 +42,7 @@ vi.mock("../../../src/services/feed-parser", () => ({
 
 vi.mock("../../../src/services/article-saver", () => ({
   ArticleSaver: class ArticleSaver {
-    fixSavedFilePaths = vi.fn().mockResolvedValue(undefined);
+    findSavedArticleFile = vi.fn().mockResolvedValue(null);
     constructor(_app?: any, _settings?: any) {}
   },
 }));
@@ -56,13 +60,20 @@ vi.mock("../../../src/utils/settings-migration", () => ({
   migrateKeywordRulesSettings: vi.fn().mockReturnValue(false),
   migrateMediaVideoTagSettings: vi.fn().mockReturnValue(false),
   migrateMediaDefaultTagArrays: vi.fn().mockReturnValue(false),
+  removeObsoleteSettingsKeys: vi.fn().mockReturnValue(false),
 }));
 
 // Import main AFTER all mocks are set up
 import RssDashboardPlugin from "../../../main";
 
 // Use App from obsidian stub (provided via Vitest alias)
-import { App, Platform, type MockApp, type PluginManifest } from "obsidian";
+import {
+  App,
+  Platform,
+  TFolder,
+  type MockApp,
+  type PluginManifest,
+} from "obsidian";
 
 function flushPromises(): Promise<void> {
   return new Promise((resolve) => {
@@ -73,6 +84,22 @@ function flushPromises(): Promise<void> {
         void Promise.resolve().then(resolve);
       }
     });
+  });
+}
+
+/**
+ * Saved-note association is article state, so it persists through the coalesced
+ * queue into the article-state snapshot rather than a metadata save (#1385).
+ */
+async function waitForUserStateWrite(
+  write: ReturnType<typeof vi.spyOn>,
+): Promise<void> {
+  await vi.waitFor(() => {
+    expect(
+      write.mock.calls.some((call: unknown[]) =>
+        String(call[0]).endsWith("user-state.json.tmp"),
+      ),
+    ).toBe(true);
   });
 }
 
@@ -102,8 +129,9 @@ type PluginPrivateAPI = {
   };
   folderService: object;
   backgroundImportService: { startBackgroundImport: (feeds: Feed[]) => void };
-  articleSaver: { fixSavedFilePaths: (...args: unknown[]) => Promise<unknown> };
-  validateSavedArticles: () => Promise<void>;
+  articleSaver: {
+    findSavedArticleFile: (...args: unknown[]) => Promise<unknown>;
+  };
   onArticleSaved: (item: FeedItem) => Promise<void>;
   ingestFeedsForBackgroundImport: (
     feeds: Array<{ title: string; url: string; folder: string }>,
@@ -315,7 +343,7 @@ describe("loadSettings()", () => {
     expect(plugin.settings.feeds[0].maxItemsLimit).toBeDefined();
   });
 
-  it("falls back to DEFAULT_SETTINGS on error", async () => {
+  it("uses an independent copy of DEFAULT_SETTINGS on error", async () => {
     // Given: loadData throws an error
     (plugin.loadData as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error("Load failed"),
@@ -324,8 +352,148 @@ describe("loadSettings()", () => {
     // When: loadSettings is called
     await plugin.loadSettings();
 
-    // Then: settings should be DEFAULT_SETTINGS
+    // Then: settings should match defaults without sharing their mutable state
     expect(plugin.settings).toEqual(DEFAULT_SETTINGS);
+    expect(plugin.settings).not.toBe(DEFAULT_SETTINGS);
+    expect(plugin.settings.feeds).not.toBe(DEFAULT_SETTINGS.feeds);
+    expect(plugin.settings.folders).not.toBe(DEFAULT_SETTINGS.folders);
+  });
+
+  it("does not persist fallback settings after a load failure", async () => {
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error("Load failed"),
+    );
+
+    await plugin.loadSettings();
+    await plugin.saveSettings();
+
+    expect(plugin.saveData).not.toHaveBeenCalled();
+  });
+
+  it("does not persist fallback settings through a storage operation", async () => {
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error("Load failed"),
+    );
+
+    const rmdirSpy = vi.spyOn(plugin.app.vault.adapter, "rmdir");
+    await plugin.loadSettings();
+    await plugin.app.vault.adapter.mkdir(plugin.settings.storageFolder);
+    await plugin.revertToLegacyJsonStorageWithOptions({
+      deleteShardFolder: true,
+    });
+
+    expect(plugin.saveData).not.toHaveBeenCalled();
+    expect(rmdirSpy).not.toHaveBeenCalled();
+  });
+
+  it("keeps saves blocked until a later load succeeds", async () => {
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("Load failed"),
+    );
+    await plugin.loadSettings();
+
+    let resolveLoad: ((settings: RssDashboardSettings) => void) | undefined;
+    const pendingLoad = new Promise<RssDashboardSettings>((resolve) => {
+      resolveLoad = resolve;
+    });
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockReturnValueOnce(
+      pendingLoad,
+    );
+
+    const retry = plugin.loadSettings();
+    await plugin.saveSettings();
+    expect(plugin.saveData).not.toHaveBeenCalled();
+
+    const recoveredSettings = structuredClone(DEFAULT_SETTINGS);
+    recoveredSettings.storageMode = "legacy-json";
+    resolveLoad?.(recoveredSettings);
+    await retry;
+    (plugin.saveData as ReturnType<typeof vi.fn>).mockClear();
+
+    await plugin.saveSettings();
+    expect(plugin.saveData).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks saves throughout a load that later fails hydration", async () => {
+    const loadedSettings = structuredClone(DEFAULT_SETTINGS);
+    loadedSettings.storageMode = "legacy-json";
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockResolvedValue(
+      loadedSettings,
+    );
+
+    let rejectHydration: ((error: Error) => void) | undefined;
+    const hydration = new Promise<never>((_resolve, reject) => {
+      rejectHydration = reject;
+    });
+    const repository = (
+      plugin as unknown as {
+        feedStorageRepository: {
+          hydrateSettings: () => typeof hydration;
+        };
+      }
+    ).feedStorageRepository;
+    const hydrateSpy = vi
+      .spyOn(repository, "hydrateSettings")
+      .mockReturnValue(hydration);
+
+    const loading = plugin.loadSettings();
+    await vi.waitFor(() => expect(hydrateSpy).toHaveBeenCalled());
+    await plugin.saveSettings();
+    rejectHydration?.(new Error("Hydration failed"));
+    await loading;
+    expect(plugin.saveData).not.toHaveBeenCalled();
+  });
+
+  it("keeps saves blocked when an older overlapping load finishes first", async () => {
+    const loadedSettings = structuredClone(DEFAULT_SETTINGS);
+    loadedSettings.storageMode = "legacy-json";
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockResolvedValue(
+      loadedSettings,
+    );
+
+    let resolveOlder:
+      | ((result: {
+          didChange: boolean;
+          shardCount: number;
+          userStateLoaded: boolean;
+        }) => void)
+      | undefined;
+    let rejectNewer: ((error: Error) => void) | undefined;
+    const olderHydration = new Promise<{
+      didChange: boolean;
+      shardCount: number;
+      userStateLoaded: boolean;
+    }>((resolve) => {
+      resolveOlder = resolve;
+    });
+    const newerHydration = new Promise<never>((_resolve, reject) => {
+      rejectNewer = reject;
+    });
+    const repository = (
+      plugin as unknown as {
+        feedStorageRepository: {
+          hydrateSettings: () => Promise<unknown>;
+        };
+      }
+    ).feedStorageRepository;
+    const hydrateSpy = vi
+      .spyOn(repository, "hydrateSettings")
+      .mockReturnValueOnce(olderHydration)
+      .mockReturnValueOnce(newerHydration);
+
+    const olderLoad = plugin.loadSettings();
+    await vi.waitFor(() => expect(hydrateSpy).toHaveBeenCalledTimes(1));
+    const newerLoad = plugin.loadSettings();
+    await vi.waitFor(() => expect(hydrateSpy).toHaveBeenCalledTimes(2));
+    resolveOlder?.({ didChange: false, shardCount: 0, userStateLoaded: true });
+    await olderLoad;
+    (plugin.saveData as ReturnType<typeof vi.fn>).mockClear();
+
+    await plugin.saveSettings();
+    rejectNewer?.(new Error("Newer hydration failed"));
+    await newerLoad;
+
+    expect(plugin.saveData).not.toHaveBeenCalled();
   });
 
   it("normalizes page sizes to a single global value", async () => {
@@ -393,6 +561,158 @@ describe("onload() initialization", () => {
     expect(
       (plugin.registerView as ReturnType<typeof vi.fn>).mock.calls.length,
     ).toBeGreaterThanOrEqual(4);
+  });
+
+  it("clears and persists deleted saved-note state without an open dashboard", async () => {
+    let deleteHandler: ((file: { path: string }) => void) | undefined;
+    app.vault.on = (eventName, callback) => {
+      if (eventName === "delete") {
+        deleteHandler = callback as unknown as (file: { path: string }) => void;
+      }
+      return {};
+    };
+
+    await plugin.onload();
+    plugin.settings.feeds = [structuredClone(sampleFeed)];
+    const article = plugin.settings.feeds[0]?.items[0];
+    expect(article).toBeDefined();
+    if (!article) return;
+    article.saved = true;
+    article.savedFilePath = "Articles/Saved article.md";
+    article.tags = [
+      { name: "sAvEd", color: "blue" },
+      { name: "Research", color: "green" },
+    ];
+    vi.clearAllMocks();
+    const write = vi.spyOn(app.vault.adapter, "write");
+
+    deleteHandler?.({ path: "Articles/Saved article.md" });
+
+    await waitForUserStateWrite(write);
+    expect(app.workspace.getLeavesOfType("rss-dashboard-view")).toHaveLength(0);
+    expect(article.saved).toBe(false);
+    expect(article.savedFilePath).toBeUndefined();
+    expect(article.tags).toEqual([{ name: "Research", color: "green" }]);
+  });
+
+  it("updates and persists a renamed saved note without an open dashboard", async () => {
+    const renameHandlers: Array<(...args: unknown[]) => void> = [];
+    app.vault.on = (eventName, callback) => {
+      if (eventName === "rename") {
+        renameHandlers.push(callback as (...args: unknown[]) => void);
+      }
+      return {};
+    };
+
+    await plugin.onload();
+    plugin.settings.feeds = [structuredClone(sampleFeed)];
+    const article = plugin.settings.feeds[0]?.items[0];
+    expect(article).toBeDefined();
+    if (!article) return;
+    article.saved = true;
+    article.savedFilePath = "Articles/Saved article.md";
+    article.tags = [
+      { name: "SaVeD", color: "blue" },
+      { name: "Research", color: "green" },
+    ];
+    vi.clearAllMocks();
+    const write = vi.spyOn(app.vault.adapter, "write");
+
+    for (const handler of renameHandlers) {
+      handler(
+        { path: "Archive/Renamed article.md" },
+        "Articles/Saved article.md",
+      );
+    }
+
+    await waitForUserStateWrite(write);
+    expect(article.saved).toBe(true);
+    expect(article.savedFilePath).toBe("Archive/Renamed article.md");
+    expect(article.tags).toEqual([
+      { name: "SaVeD", color: "blue" },
+      { name: "Research", color: "green" },
+    ]);
+    expect(app.workspace.getLeavesOfType("rss-dashboard-view")).toHaveLength(0);
+  });
+
+  it("pushes a renamed saved-note association to an open Reader", async () => {
+    let renameHandler: ((...args: unknown[]) => void) | undefined;
+    app.vault.on = (eventName, callback) => {
+      if (eventName === "rename") {
+        renameHandler = callback as (...args: unknown[]) => void;
+      }
+      return {};
+    };
+    const reader = Object.create(ReaderView.prototype) as ReaderView;
+    const applyExternalUpdate = vi.fn();
+    reader.applyExternalUpdate = applyExternalUpdate;
+    vi.spyOn(app.workspace, "getLeavesOfType").mockImplementation((viewType) =>
+      viewType === RSS_READER_VIEW_TYPE
+        ? [
+            {
+              view: reader,
+              app,
+              updateHeader: vi.fn(),
+              loadIfDeferred: vi.fn().mockResolvedValue(undefined),
+            },
+          ]
+        : [],
+    );
+
+    await plugin.onload();
+    plugin.settings.feeds = [structuredClone(sampleFeed)];
+    const article = plugin.settings.feeds[0]?.items[0];
+    expect(article).toBeDefined();
+    if (!article) return;
+    article.saved = true;
+    article.savedFilePath = "Articles/Saved article.md";
+    article.tags = [{ name: "Saved", color: "blue" }];
+    const write = vi.spyOn(app.vault.adapter, "write");
+
+    renameHandler?.(
+      { path: "Archive/Renamed article.md" },
+      "Articles/Saved article.md",
+    );
+
+    await vi.waitFor(() => {
+      expect(applyExternalUpdate).toHaveBeenCalledWith(
+        article.guid,
+        {
+          saved: true,
+          savedFilePath: "Archive/Renamed article.md",
+          tags: [{ name: "Saved", color: "blue" }],
+        },
+        article.feedUrl,
+      );
+    });
+    await waitForUserStateWrite(write);
+  });
+
+  it("updates recorded saved-note paths when their folder is renamed", async () => {
+    let renameHandler: ((...args: unknown[]) => void) | undefined;
+    app.vault.on = (eventName, callback) => {
+      if (eventName === "rename") {
+        renameHandler = callback as (...args: unknown[]) => void;
+      }
+      return {};
+    };
+
+    await plugin.onload();
+    plugin.settings.feeds = [structuredClone(sampleFeed)];
+    const article = plugin.settings.feeds[0]?.items[0];
+    expect(article).toBeDefined();
+    if (!article) return;
+    article.saved = true;
+    article.savedFilePath = "Articles/Old/Saved article.md";
+
+    const movedFolder = new TFolder();
+    movedFolder.path = "Archive/New";
+    const write = vi.spyOn(app.vault.adapter, "write");
+    renameHandler?.(movedFolder, "Articles/Old");
+
+    await waitForUserStateWrite(write);
+    expect(article.saved).toBe(true);
+    expect(article.savedFilePath).toBe("Archive/New/Saved article.md");
   });
 
   it("registers ribbon icon", async () => {
@@ -468,10 +788,79 @@ describe("onload() initialization", () => {
 
     await plugin.onload();
 
-    expect(onMock).toHaveBeenCalledTimes(3);
+    expect(onMock).toHaveBeenCalledTimes(4);
     expect(onMock).toHaveBeenCalledWith("modify", expect.any(Function));
     expect(onMock).toHaveBeenCalledWith("create", expect.any(Function));
     expect(onMock).toHaveBeenCalledWith("rename", expect.any(Function));
+    expect(onMock).toHaveBeenCalledWith("delete", expect.any(Function));
+  });
+
+  it("warns once per vault metadata failure incident", async () => {
+    vi.useFakeTimers();
+    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    const renameHandlers: Array<(...args: unknown[]) => void> = [];
+    plugin.app.vault.on = vi.fn(
+      (event: string, callback: (...args: unknown[]) => void) => {
+        if (event === "rename") renameHandlers.push(callback);
+        else handlers[event] = callback;
+        return {};
+      },
+    );
+    plugin.loadData = vi.fn().mockResolvedValue({
+      metadataStorageMode: "vault-location",
+      metadataStorageFolder: "rss-dashboard-data",
+      metadataStorageSchemaVersion: 2,
+    });
+    let metadataAvailable = false;
+    vi.spyOn(plugin.app.vault.adapter, "read").mockImplementation((path) => {
+      if (metadataAvailable && path === "rss-dashboard-data/data.json") {
+        return Promise.resolve(
+          JSON.stringify({
+            ...structuredClone(DEFAULT_SETTINGS),
+            storageMode: "legacy-json",
+            metadataStorageMode: "vault-location",
+            metadataStorageFolder: "rss-dashboard-data",
+            metadataStorageSchemaVersion: 2,
+          }),
+        );
+      }
+      return Promise.reject(new Error("ENOENT"));
+    });
+    const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+    await plugin.onload();
+    for (const handler of renameHandlers) {
+      handler(
+        { path: "rss-dashboard-data/data.json.withheld" },
+        "rss-dashboard-data/data.json",
+      );
+    }
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    const warning =
+      "Could not read plugin metadata from the configured vault folder. Settings were not loaded and nothing has been overwritten.";
+    const warningCalls = () =>
+      noticeSpy.mock.calls.filter(
+        ([prefix, message]) =>
+          prefix === "[Stub Notice]" && message === warning,
+      );
+    expect(warningCalls()).toHaveLength(1);
+
+    metadataAvailable = true;
+    handlers.create?.({ path: "rss-dashboard-data/data.json" });
+    await vi.advanceTimersByTimeAsync(1_500);
+    await vi.advanceTimersByTimeAsync(3_000);
+    metadataAvailable = false;
+    for (const handler of renameHandlers) {
+      handler(
+        { path: "rss-dashboard-data/data.json.withheld" },
+        "rss-dashboard-data/data.json",
+      );
+    }
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(warningCalls()).toHaveLength(2);
+    vi.useRealTimers();
   });
 
   it("reloads settings and refreshes dashboard on watched data.json modify", async () => {
@@ -484,8 +873,12 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -507,8 +900,12 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -520,7 +917,7 @@ describe("onload() initialization", () => {
     vi.useRealTimers();
   });
 
-  it("does not reload for shard file modify", async () => {
+  it("reloads settings and refreshes dashboard on watched shard file modify (#1412)", async () => {
     vi.useFakeTimers();
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     plugin.app.vault.on = vi.fn(
@@ -530,16 +927,20 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
     handlers.modify?.({ path: ".rss-dashboard-data/feeds/some-feed.json" });
     await vi.runAllTimersAsync();
 
-    expect(loadSpy).toHaveBeenCalledTimes(1);
-    expect(refreshSpy).toHaveBeenCalledTimes(0);
+    expect(loadSpy).toHaveBeenCalledTimes(2);
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 
@@ -553,8 +954,12 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -576,8 +981,12 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -603,8 +1012,12 @@ describe("onload() initialization", () => {
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -620,20 +1033,26 @@ describe("onload() initialization", () => {
 
   it("reloads on rename when watched new path matches", async () => {
     vi.useFakeTimers();
-    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    const renameHandlers: Array<(...args: unknown[]) => void> = [];
     plugin.app.vault.on = vi.fn(
       (event: string, callback: (...args: unknown[]) => void) => {
-        handlers[event] = callback;
+        if (event === "rename") renameHandlers.push(callback);
         return {};
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
-    handlers.rename?.({ path: ".rss-dashboard-data/data.json" }, "other.json");
+    for (const handler of renameHandlers) {
+      handler({ path: ".rss-dashboard-data/data.json" }, "other.json");
+    }
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
@@ -643,74 +1062,30 @@ describe("onload() initialization", () => {
 
   it("reloads on rename when watched old path matches", async () => {
     vi.useFakeTimers();
-    const handlers: Record<string, (...args: unknown[]) => void> = {};
+    const renameHandlers: Array<(...args: unknown[]) => void> = [];
     plugin.app.vault.on = vi.fn(
       (event: string, callback: (...args: unknown[]) => void) => {
-        handlers[event] = callback;
+        if (event === "rename") renameHandlers.push(callback);
         return {};
       },
     );
 
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const loadSpy = vi
+      .spyOn(plugin, "loadSettings")
+      .mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
-    handlers.rename?.(
-      { path: "unrelated.md" },
-      ".rss-dashboard-data/data.json",
-    );
+    for (const handler of renameHandlers) {
+      handler({ path: "unrelated.md" }, ".rss-dashboard-data/data.json");
+    }
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
     expect(refreshSpy).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-  });
-
-  it("clears watcher timer on unload", async () => {
-    vi.useFakeTimers();
-    const handlers: Record<string, (...args: unknown[]) => void> = {};
-    plugin.app.vault.on = vi.fn(
-      (event: string, callback: (...args: unknown[]) => void) => {
-        handlers[event] = callback;
-        return {};
-      },
-    );
-
-    await plugin.onload();
-
-    handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
-    plugin.onunload();
-
-    expect(plugin["vaultMetadataReloadTimer"]).toBeNull();
-    vi.useRealTimers();
-  });
-
-  it("suppresses watcher for plugin-originated user-state write", async () => {
-    vi.useFakeTimers();
-    const handlers: Record<string, (...args: unknown[]) => void> = {};
-    plugin.app.vault.on = vi.fn(
-      (event: string, callback: (...args: unknown[]) => void) => {
-        handlers[event] = callback;
-        return {};
-      },
-    );
-
-    const loadSpy = vi.spyOn(plugin, "loadSettings").mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
-
-    await plugin.onload();
-
-    // Simulate plugin writing user-state (which sets suppression window)
-    (plugin as unknown as { suppressWatcherUntil: number }).suppressWatcherUntil = Date.now() + 5000;
-
-    handlers.modify?.({ path: ".rss-dashboard-data/user-state.json" });
-    await vi.runAllTimersAsync();
-
-    // Watcher should be suppressed, no reload triggered
-    expect(loadSpy).toHaveBeenCalledTimes(1);
-    expect(refreshSpy).toHaveBeenCalledTimes(0);
-
     vi.useRealTimers();
   });
 
@@ -753,9 +1128,10 @@ describe("onload() initialization", () => {
     const adapter = plugin.app.vault.adapter as unknown as {
       write: (path: string, content: string) => Promise<void>;
     };
-    vi.spyOn(adapter, "write").mockImplementation((path) => {
+    const realWrite = adapter.write.bind(adapter);
+    vi.spyOn(adapter, "write").mockImplementation(async (path, content) => {
+      await realWrite(path, content);
       handlers.modify?.({ path });
-      return Promise.resolve();
     });
 
     await plugin.saveSettings();
@@ -780,7 +1156,9 @@ describe("onload() initialization", () => {
     const loadSpy = vi
       .spyOn(plugin, "loadSettings")
       .mockResolvedValue(undefined);
-    const refreshSpy = vi.spyOn(plugin, "refreshDashboardViews").mockResolvedValue(undefined);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshDashboardViews")
+      .mockResolvedValue(undefined);
 
     await plugin.onload();
 
@@ -822,26 +1200,47 @@ describe("onload() initialization", () => {
     expect(plugin.feedParser).toBeDefined();
   });
 
-  it("defers saved-article startup validation until layout is ready", async () => {
-    const validateSpy = vi.spyOn(
-      plugin as unknown as PluginPrivateAPI,
-      "validateSavedArticles",
-    );
+  it("does not inspect a valid saved-note path during startup or layout readiness", async () => {
+    const item: FeedItem = {
+      title: "Saved article",
+      link: "https://example.com/article",
+      description: "",
+      pubDate: "2026-01-01T00:00:00Z",
+      guid: "saved-article",
+      read: false,
+      starred: false,
+      tags: [{ name: "Saved", color: "blue" }],
+      feedTitle: "Feed",
+      feedUrl: "https://example.com/feed.xml",
+      coverImage: "",
+      saved: true,
+      savedFilePath: "Saved/missing.md",
+    };
+    plugin.loadData = vi.fn().mockResolvedValue({
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      startupRefreshDelaySeconds: 3600,
+      feeds: [
+        {
+          title: "Feed",
+          url: item.feedUrl,
+          folder: "Uncategorized",
+          items: [item],
+          lastUpdated: 0,
+        },
+      ],
+    });
+    const lookupSpy = vi.spyOn(app.vault, "getAbstractFileByPath");
 
     await plugin.onload();
-
-    expect(validateSpy).not.toHaveBeenCalled();
-    expect(
-      (plugin as unknown as PluginPrivateAPI).articleSaver.fixSavedFilePaths,
-    ).not.toHaveBeenCalled();
-
     app.workspace.triggerLayoutReady();
     await flushPromises();
 
-    expect(
-      (plugin as unknown as PluginPrivateAPI).articleSaver.fixSavedFilePaths,
-    ).toHaveBeenCalledTimes(1);
-    expect(validateSpy).toHaveBeenCalledTimes(1);
+    expect(lookupSpy).not.toHaveBeenCalledWith("Saved/missing.md");
+    expect(plugin.settings.feeds[0]?.items[0]).toMatchObject({
+      saved: true,
+      savedFilePath: "Saved/missing.md",
+    });
   });
 
   it("persists savedFilePath when an article is saved", async () => {
@@ -1337,9 +1736,9 @@ describe("addFeed()", () => {
     mockParseFeed.mockClear();
   });
 
-    it("rejects duplicate feed URLs", async () => {
-      // Given: Feed URL that already exists
-      const existingUrl = sampleFeed.url;
+  it("rejects duplicate feed URLs", async () => {
+    // Given: Feed URL that already exists
+    const existingUrl = sampleFeed.url;
 
     // When: addFeed is called with duplicate URL
     const result = await plugin.addFeed(
@@ -1348,69 +1747,11 @@ describe("addFeed()", () => {
       "Uncategorized",
     );
 
-      // Then: Should return false
-      expect(result).toBe(false);
-    });
+    // Then: Should return false
+    expect(result).toBe(false);
+  });
 
-    it("refuses a URL that another subscription is still parsing", async () => {
-      const newUrl = "https://example.com/concurrent-feed.xml";
-      let finishFirstParse: (feed: Feed) => void = () => {};
-      mockParseFeed.mockImplementationOnce(
-        () =>
-          new Promise<Feed>((resolve) => {
-            finishFirstParse = resolve;
-          }),
-      );
-      mockParseFeed.mockResolvedValueOnce({
-        ...sampleFeed,
-        title: "New Feed",
-        url: newUrl,
-      });
-
-      const firstAdd = plugin.addFeed(
-        "New Feed",
-        newUrl,
-        "Uncategorized",
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        { showNotice: false },
-      );
-      await vi.waitFor(() => expect(mockParseFeed).toHaveBeenCalledTimes(1));
-
-      const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
-      const duplicateAdd = await plugin.addFeed(
-        "New Feed",
-        newUrl,
-        "Uncategorized",
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        { showNotice: false, globalOperation: true },
-      );
-
-      finishFirstParse({ ...sampleFeed, title: "New Feed", url: newUrl });
-      expect(duplicateAdd).toBe(false);
-      expect(await firstAdd).toBe(true);
-      expect(mockParseFeed).toHaveBeenCalledTimes(1);
-      expect(
-        plugin.settings.feeds.filter((feed) => feed.url === newUrl),
-      ).toHaveLength(1);
-      expect(noticeSpy).toHaveBeenCalledWith(
-        "[Stub Notice]",
-        "This feed URL already exists",
-      );
-    });
-
-    it("adds feed when URL is unique", async () => {
+  it("adds feed when URL is unique", async () => {
     // Given: New unique URL
     const newUrl = "https://example.com/new-feed.xml";
 
@@ -1430,63 +1771,6 @@ describe("addFeed()", () => {
     // Then: Should return true and add feed to settings
     expect(result).toBe(true);
     expect(plugin.settings.feeds).toHaveLength(2);
-  });
-
-  it("refreshes the dashboard after a newly added feed finishes warming preview images", async () => {
-    const newUrl = "https://example.com/discovered-feed.xml";
-    let finishCaching: ((cached: boolean) => void) | undefined;
-    const cacheUrl = vi.fn(
-      () =>
-        new Promise<boolean>((resolve) => {
-          finishCaching = resolve;
-        }),
-    );
-    const refresh = vi.fn();
-    plugin.settings.display.allowImageCaching = true;
-    plugin.settings.display.showCoverImage = true;
-    vi.mocked(plugin.getActiveDashboardView).mockResolvedValue({
-      refresh,
-    } as unknown as Awaited<ReturnType<typeof plugin.getActiveDashboardView>>);
-    (
-      plugin as unknown as {
-        imageCacheService: {
-          cacheUrl: (url: string, force: boolean) => Promise<boolean>;
-        };
-      }
-    ).imageCacheService = { cacheUrl };
-    mockParseFeed.mockResolvedValue({
-      title: "Discovered Feed",
-      url: newUrl,
-      folder: "Uncategorized",
-      items: [
-        {
-          ...sampleFeed.items[0],
-          feedUrl: newUrl,
-          feedTitle: "Discovered Feed",
-          coverImage: "https://example.com/discovered-cover.jpg",
-        },
-      ],
-      lastUpdated: Date.now(),
-      mediaType: "article",
-    });
-
-    const added = await plugin.addFeed(
-      "Discovered Feed",
-      newUrl,
-      "Uncategorized",
-    );
-
-    expect(added).toBe(true);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(cacheUrl).toHaveBeenCalledWith(
-      "https://example.com/discovered-cover.jpg",
-      true,
-    );
-
-    finishCaching?.(true);
-    await flushPromises();
-
-    expect(refresh).toHaveBeenCalledTimes(2);
   });
 
   it("detects media type based on folder (YouTube)", async () => {
@@ -2412,12 +2696,75 @@ describe("loadSettings() vault metadata guard", () => {
 
     const adapter = plugin.app.vault.adapter as unknown as {
       read: (path: string) => Promise<string>;
+      write: (path: string, data: string) => Promise<void>;
     };
     vi.spyOn(adapter, "read").mockRejectedValue(new Error("ENOENT"));
+    const writeSpy = vi.spyOn(adapter, "write");
 
     await plugin.loadSettings();
+    expect(plugin.settings.folders).not.toBe(DEFAULT_SETTINGS.folders);
+    expect(plugin.settings.availableTags).not.toBe(
+      DEFAULT_SETTINGS.availableTags,
+    );
+    const defaultFolderName = DEFAULT_SETTINGS.folders[0]?.name;
+    if (plugin.settings.folders[0]) {
+      plugin.settings.folders[0].name = "Changed fallback";
+    }
+    expect(DEFAULT_SETTINGS.folders[0]?.name).toBe(defaultFolderName);
+    plugin.settings.storageMode = "legacy-json";
+    await plugin.saveSettings();
 
     expect(plugin.saveData).not.toHaveBeenCalled();
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it("blocks saves while unreadable vault metadata is still hydrating", async () => {
+    (plugin.loadData as ReturnType<typeof vi.fn>).mockResolvedValue({
+      metadataStorageMode: "vault-location",
+      metadataStorageFolder: ".rss-dashboard-data",
+      metadataStorageSchemaVersion: 2,
+    });
+    vi.spyOn(plugin.app.vault.adapter, "read").mockRejectedValue(
+      new Error("ENOENT"),
+    );
+
+    let resolveHydration:
+      | ((result: {
+          didChange: boolean;
+          shardCount: number;
+          userStateLoaded: boolean;
+        }) => void)
+      | undefined;
+    const hydration = new Promise<{
+      didChange: boolean;
+      shardCount: number;
+      userStateLoaded: boolean;
+    }>((resolve) => {
+      resolveHydration = resolve;
+    });
+    const repository = (
+      plugin as unknown as {
+        feedStorageRepository: {
+          hydrateSettings: () => typeof hydration;
+        };
+      }
+    ).feedStorageRepository;
+    const hydrateSpy = vi
+      .spyOn(repository, "hydrateSettings")
+      .mockReturnValue(hydration);
+
+    const loading = plugin.loadSettings();
+    await vi.waitFor(() => expect(hydrateSpy).toHaveBeenCalled());
+    plugin.settings.storageMode = "legacy-json";
+    await plugin.saveSettings();
+
+    expect(plugin.saveData).not.toHaveBeenCalled();
+    resolveHydration?.({
+      didChange: false,
+      shardCount: 0,
+      userStateLoaded: true,
+    });
+    await loading;
   });
 });
 

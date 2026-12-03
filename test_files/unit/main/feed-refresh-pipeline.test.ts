@@ -6,7 +6,6 @@ import {
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
-import { FEED_REQUEST_TIMEOUT_MS } from "../../../src/services/feed-timeout";
 
 let consoleLogSpy: ReturnType<typeof vi.spyOn>;
 
@@ -73,12 +72,7 @@ interface TestPlugin {
     intent?: "global" | "targeted" | "due" | "failed",
   ) => Promise<void>;
   refreshFailedFeeds: () => Promise<void>;
-  activeRefreshState: Map<string, unknown>;
   getActiveDashboardView: ReturnType<typeof vi.fn>;
-  validateSavedArticles: ReturnType<typeof vi.fn>;
-  cancelGlobalRefresh: () => void;
-  isGlobalRefreshCancellable: boolean;
-  globalRefreshProgress: { completed: number; total: number };
 }
 
 function createPluginWithSettings(feeds: Feed[]): TestPlugin {
@@ -105,7 +99,6 @@ function createPluginWithSettings(feeds: Feed[]): TestPlugin {
   };
 
   testPlugin.getActiveDashboardView = vi.fn();
-  testPlugin.validateSavedArticles = vi.fn();
 
   return testPlugin;
 }
@@ -172,8 +165,52 @@ describe("refreshFeeds() pipeline behavior", () => {
     expect(refreshSpy).not.toHaveBeenCalled();
     expect(plugin.feedParser.refreshFeed).not.toHaveBeenCalled();
     expect(getNoticeMessages(consoleLogSpy)).toContain(
-      "No failed feeds to retry.",
+      "No failed refreshes to retry.",
     );
+  });
+
+  it("points to Retry import instead of claiming there are no failed feeds when only a background import failed", async () => {
+    const importFailed = createFeed({
+      title: "Import Failed Feed",
+      url: "https://example.com/import-failed.xml",
+      importStatus: "failed",
+      importError: "Request failed, status 500",
+    });
+    const plugin = createPluginWithSettings([importFailed]);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshFeeds")
+      .mockResolvedValue(undefined);
+
+    await plugin.refreshFailedFeeds();
+
+    expect(refreshSpy).not.toHaveBeenCalled();
+    const notices = getNoticeMessages(consoleLogSpy);
+    expect(notices).toContain(
+      "No failed refreshes to retry. 1 feed import failed; choose Retry import from the feed's menu.",
+    );
+    expect(notices).not.toContain("No failed feeds to retry.");
+  });
+
+  it("still retries only the fetch failures when an import-failed feed is present", async () => {
+    const fetchFailed = createFeed({
+      title: "Fetch Failed Feed",
+      url: "https://example.com/fetch-failed.xml",
+      lastFetchError: "network down",
+    });
+    const importFailed = createFeed({
+      title: "Import Failed Feed",
+      url: "https://example.com/import-failed.xml",
+      importStatus: "failed",
+      importError: "Request failed, status 500",
+    });
+    const plugin = createPluginWithSettings([fetchFailed, importFailed]);
+    const refreshSpy = vi
+      .spyOn(plugin, "refreshFeeds")
+      .mockResolvedValue(undefined);
+
+    await plugin.refreshFailedFeeds();
+
+    expect(refreshSpy).toHaveBeenCalledWith([fetchFailed], "failed");
   });
 
   it("keeps global completion unchanged while successful and repeated failed retries update their errors", async () => {
@@ -244,61 +281,6 @@ describe("refreshFeeds() pipeline behavior", () => {
     await plugin.refreshFeeds([selected]);
 
     expect(plugin.settings.lastGlobalRefreshCompletedAt).toBe(123);
-  });
-
-  it("updates per-feed refresh status while other batch feeds are still active", async () => {
-    vi.useFakeTimers();
-    const firstFeed = createFeed({
-      title: "First feed",
-      url: "https://example.com/first.xml",
-    });
-    const secondFeed = createFeed({
-      title: "Second feed",
-      url: "https://example.com/second.xml",
-    });
-    const plugin = createPluginWithSettings([firstFeed, secondFeed]);
-    const refreshStatusSpy = vi
-      .spyOn(
-        plugin as unknown as {
-          notifySidebarRefreshStatusChanged: () => Promise<void>;
-        },
-        "notifySidebarRefreshStatusChanged",
-      )
-      .mockResolvedValue(undefined);
-
-    const resolvers: Record<string, (feed: Feed) => void> = {};
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      (feed: Feed) =>
-        new Promise<Feed>((resolve) => {
-          resolvers[feed.url] = resolve;
-        }),
-    );
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(250);
-
-    expect(refreshStatusSpy).toHaveBeenCalledTimes(1);
-    expect(plugin.activeRefreshState.has(firstFeed.url)).toBe(true);
-    expect(plugin.activeRefreshState.has(secondFeed.url)).toBe(true);
-
-    resolvers[firstFeed.url]?.(firstFeed);
-    await flushMicrotasks();
-
-    expect(plugin.activeRefreshState.has(firstFeed.url)).toBe(false);
-    expect(plugin.activeRefreshState.has(secondFeed.url)).toBe(true);
-    expect(refreshStatusSpy).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(250);
-
-    expect(refreshStatusSpy).toHaveBeenCalledTimes(2);
-
-    resolvers[secondFeed.url]?.(secondFeed);
-    await refreshPromise;
   });
 
   it("refreshes multi-feed selections with bounded concurrency, incremental merges, and a final save + refresh", async () => {
@@ -416,7 +398,6 @@ describe("refreshFeeds() pipeline behavior", () => {
       ],
     };
 
-    const validateSpy = vi.spyOn(plugin, "validateSavedArticles");
     const viewRefreshSpy = vi.fn();
     const sidebarRefreshSpy = vi.fn();
     const progressRefreshSpy = vi.fn();
@@ -505,7 +486,6 @@ describe("refreshFeeds() pipeline behavior", () => {
       "https://example.com/e.xml",
     ]);
 
-    expect(validateSpy).toHaveBeenCalledTimes(1);
     expect(plugin.saveData).toHaveBeenCalledTimes(1);
     expect(sidebarRefreshSpy).toHaveBeenCalledTimes(1);
     expect(progressRefreshSpy).toHaveBeenCalled();
@@ -518,93 +498,6 @@ describe("refreshFeeds() pipeline behavior", () => {
     expect(notices.some((notice) => notice.includes("Shift+click"))).toBe(
       false,
     );
-  });
-
-  it("does not rebuild the dashboard when an image-cache batch finishes during a global refresh", async () => {
-    const feedA = createFeed({
-      title: "Feed A",
-      url: "https://example.com/a.xml",
-    });
-    const feedB = createFeed({
-      title: "Feed B",
-      url: "https://example.com/b.xml",
-    });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-    plugin.settings.display = {
-      ...plugin.settings.display,
-      allowImageCaching: true,
-      showCoverImage: true,
-    };
-
-    const viewRefreshSpy = vi.fn();
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue({
-      refreshSidebarOnly: vi.fn(),
-      refreshFilterStatusBarOnly: vi.fn(),
-      refresh: viewRefreshSpy,
-    } as unknown as Awaited<
-      ReturnType<typeof RssDashboardPlugin.prototype.getActiveDashboardView>
-    >);
-
-    const cacheUrlSpy = vi.fn().mockResolvedValue(false);
-    (plugin as unknown as {
-      imageCacheService: {
-        cacheUrl: ReturnType<typeof vi.fn>;
-      };
-    }).imageCacheService = {
-      cacheUrl: cacheUrlSpy,
-    };
-
-    const resolvers = new Map<string, (feed: Feed) => void>();
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      (feed) =>
-        new Promise<Feed>((resolve) => {
-          resolvers.set(feed.url, resolve);
-        }),
-    );
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    resolvers.get(feedA.url)?.({
-      ...feedA,
-      items: [
-        createItem({
-          feedUrl: feedA.url,
-          coverImage: "https://example.com/a.jpg",
-        }),
-      ],
-    });
-    await flushMicrotasks();
-
-    expect(viewRefreshSpy).not.toHaveBeenCalled();
-
-    resolvers.get(feedB.url)?.(feedB);
-    await refreshPromise;
-
-    expect(viewRefreshSpy).toHaveBeenCalledTimes(1);
-
-    viewRefreshSpy.mockClear();
-    cacheUrlSpy.mockResolvedValue(true);
-    (
-      plugin as unknown as {
-        queuePreviewImageCaching: (feed: Feed) => void;
-      }
-    ).queuePreviewImageCaching({
-      ...feedB,
-      items: [
-        createItem({
-          feedUrl: feedB.url,
-          coverImage: "https://example.com/b.jpg",
-        }),
-      ],
-    });
-    await flushMicrotasks();
-
-    expect(viewRefreshSpy).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes a single feed via the direct path and does not require an active dashboard view", async () => {
@@ -635,10 +528,9 @@ describe("refreshFeeds() pipeline behavior", () => {
 
     await plugin.refreshFeeds([feedB]);
 
-    expect(plugin.feedParser.refreshFeed).toHaveBeenCalledWith(
-      feedB,
-      undefined,
-    );
+    expect(plugin.feedParser.refreshFeed).toHaveBeenCalledWith(feedB, {
+      signal: expect.any(AbortSignal),
+    });
     expect(plugin.feedParser.refreshAllFeeds).not.toHaveBeenCalled();
     expect(plugin.settings.feeds[0].lastUpdated).toBe(100);
     expect(plugin.settings.feeds[1].lastUpdated).toBe(777);
@@ -647,62 +539,6 @@ describe("refreshFeeds() pipeline behavior", () => {
     const notices = getNoticeMessages(consoleLogSpy);
     expect(notices[0]).toBe("Refreshing Feed B...");
     expect(notices.some((m) => m.startsWith("Feeds refreshed:"))).toBe(false);
-  });
-
-  it("times out a stalled feed without blocking the rest of a multi-feed refresh", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({
-      title: "Feed A",
-      url: "https://example.com/a.xml",
-      lastUpdated: 100,
-    });
-    const feedB = createFeed({
-      title: "Feed B",
-      url: "https://example.com/b.xml",
-      lastUpdated: 200,
-    });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-    const viewRefreshSpy = vi.fn();
-    const sidebarRefreshSpy = vi.fn();
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue({
-      refreshSidebarOnly: sidebarRefreshSpy,
-      refresh: viewRefreshSpy,
-    } as unknown as Awaited<
-      ReturnType<typeof RssDashboardPlugin.prototype.getActiveDashboardView>
-    >);
-
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation((feed: Feed) => {
-      if (feed.url === feedA.url) {
-        return new Promise<Feed>(() => undefined);
-      }
-
-      return Promise.resolve({
-        ...feedB,
-        lastUpdated: 777,
-      });
-    });
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(FEED_REQUEST_TIMEOUT_MS);
-    await refreshPromise;
-
-    expect(plugin.settings.feeds[0].lastUpdated).toBe(100);
-    expect(plugin.settings.feeds[1].lastUpdated).toBe(777);
-    expect(plugin.saveData).toHaveBeenCalledTimes(1);
-    expect(sidebarRefreshSpy).toHaveBeenCalledTimes(1);
-    expect(viewRefreshSpy).toHaveBeenCalledTimes(1);
-    expect(plugin.activeRefreshState.size).toBe(0);
-
-    const notices = getNoticeMessages(consoleLogSpy);
-    expect(notices[0]).toBe("Refreshing 2 feeds...");
-    expect(notices).toContain(
-      "Feeds refreshed: 2 feeds (1 timed out) Shift+click Refresh all feeds to retry failed feeds.",
-    );
   });
 
   it("swallows direct refresh errors and shows an error Notice", async () => {
@@ -757,250 +593,6 @@ describe("refreshFeeds() pipeline behavior", () => {
 
   // ── TDD red: cancellable global/due refresh ────────────────────────────────
 
-  it("exposes cancelGlobalRefresh as a method on the plugin", () => {
-    const plugin = createPluginWithSettings([createFeed()]);
-    expect(typeof plugin.cancelGlobalRefresh).toBe("function");
-  });
-
-  it("reports isGlobalRefreshCancellable as false before a refresh starts", () => {
-    const plugin = createPluginWithSettings([createFeed()]);
-    expect(plugin.isGlobalRefreshCancellable).toBe(false);
-  });
-
-  it("reports isGlobalRefreshCancellable as true during a multi-feed global refresh", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({ url: "https://example.com/a.xml" });
-    const feedB = createFeed({ url: "https://example.com/b.xml" });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      () =>
-        new Promise<Feed>((resolve) =>
-          resolvers.push(() => resolve(createFeed())),
-        ),
-    );
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(true);
-    expect(plugin.globalRefreshProgress).toEqual({ completed: 0, total: 2 });
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-    await refreshPromise;
-    vi.useRealTimers();
-  });
-
-  it("keeps a one-feed global refresh cancellable", async () => {
-    vi.useFakeTimers();
-    const feed = createFeed({ url: "https://example.com/only.xml" });
-    const plugin = createPluginWithSettings([feed]);
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      () =>
-        new Promise<Feed>((resolve) =>
-          resolvers.push(() => resolve({ ...feed, lastUpdated: 999 })),
-        ),
-    );
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(true);
-    expect(plugin.feedParser.refreshFeed.mock.calls[0]?.[1]).toEqual(
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-
-    plugin.cancelGlobalRefresh();
-    resolvers.forEach((resolve) => resolve());
-    await flushMicrotasks();
-    await refreshPromise;
-    vi.useRealTimers();
-  });
-
-  it("does not offer cancellation for due refresh intent", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({ url: "https://example.com/a.xml" });
-    const feedB = createFeed({ url: "https://example.com/b.xml" });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      () =>
-        new Promise<Feed>((resolve) =>
-          resolvers.push(() => resolve(createFeed())),
-        ),
-    );
-
-    const refreshPromise = plugin.refreshFeeds([feedA, feedB], "due");
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(false);
-    expect(plugin.feedParser.refreshFeed.mock.calls[0]?.[1]).toEqual({
-      signal: undefined,
-    });
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-    vi.clearAllTimers();
-    vi.useRealTimers();
-    await refreshPromise;
-  });
-
-  it("does not offer cancellation for retry-failed refresh intent", async () => {
-    vi.useFakeTimers();
-    const failed1 = createFeed({
-      url: "https://example.com/failed1.xml",
-      lastFetchError: "network down",
-    });
-    const failed2 = createFeed({
-      url: "https://example.com/failed2.xml",
-      lastFetchError: "network down",
-    });
-    const plugin = createPluginWithSettings([failed1, failed2]);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      () =>
-        new Promise<Feed>((resolve) =>
-          resolvers.push(() => resolve(createFeed())),
-        ),
-    );
-
-    const refreshPromise = plugin.refreshFailedFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(false);
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-    vi.clearAllTimers();
-    vi.useRealTimers();
-    await refreshPromise;
-  });
-
-  it("cancelGlobalRefresh stops an in-flight global refresh, prevents late commits, and protects lastGlobalRefreshCompletedAt", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({
-      url: "https://example.com/a.xml",
-      lastUpdated: 100,
-    });
-    const feedB = createFeed({
-      url: "https://example.com/b.xml",
-      lastUpdated: 200,
-    });
-    const feedC = createFeed({
-      url: "https://example.com/c.xml",
-      lastUpdated: 300,
-    });
-
-    const plugin = createPluginWithSettings([feedA, feedB, feedC]);
-    plugin.settings.lastGlobalRefreshCompletedAt = 42;
-
-    const viewRefreshSpy = vi.fn();
-    const sidebarRefreshSpy = vi.fn();
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue({
-      refreshSidebarOnly: sidebarRefreshSpy,
-      refresh: viewRefreshSpy,
-    } as unknown as Awaited<
-      ReturnType<typeof RssDashboardPlugin.prototype.getActiveDashboardView>
-    >);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation((feed: Feed) => {
-      return new Promise<Feed>((resolve) => {
-        resolvers.push(() => resolve({ ...feed, lastUpdated: 999 }));
-      });
-    });
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(true);
-    expect(plugin.globalRefreshProgress.total).toBe(3);
-
-    plugin.cancelGlobalRefresh();
-
-    expect(plugin.globalRefreshProgress.total).toBe(3);
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-
-    await refreshPromise;
-
-    expect(plugin.settings.feeds[0].lastUpdated).toBe(100);
-    expect(plugin.settings.feeds[1].lastUpdated).toBe(200);
-    expect(plugin.settings.feeds[2].lastUpdated).toBe(300);
-
-    expect(plugin.settings.lastGlobalRefreshCompletedAt).toBe(42);
-
-    expect(plugin.saveData).toHaveBeenCalled();
-
-    const notices = getNoticeMessages(consoleLogSpy);
-    expect(notices).toContain("Refreshing 3 feeds...");
-    expect(notices).toContain("Refresh stopped.");
-    expect(notices.some((n) => n.startsWith("Feeds refreshed:"))).toBe(false);
-
-    vi.useRealTimers();
-  });
-
-  it("stops a scheduled global refresh promptly when a feed ignores its abort signal", async () => {
-    vi.useFakeTimers();
-    const feed = createFeed({ url: "https://example.com/slow.xml" });
-    const plugin = createPluginWithSettings([feed]);
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue(null);
-
-    let resolveFeed: ((value: Feed) => void) | undefined;
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation(
-      () =>
-        new Promise<Feed>((resolve) => {
-          resolveFeed = resolve;
-        }),
-    );
-
-    const refreshPromise = plugin.refreshFeeds(undefined, "global");
-    await flushMicrotasks();
-    plugin.cancelGlobalRefresh();
-    await vi.advanceTimersByTimeAsync(0);
-    await flushMicrotasks();
-
-    try {
-      expect(plugin.isGlobalRefreshCancellable).toBe(false);
-      expect(plugin.activeRefreshState.size).toBe(0);
-    } finally {
-      resolveFeed?.(feed);
-      await refreshPromise;
-      vi.clearAllTimers();
-      vi.useRealTimers();
-    }
-  });
-
   it("forwards an abort signal to feedParser.refreshFeed during a cancellable global refresh", async () => {
     vi.useFakeTimers();
     const feedA = createFeed({ url: "https://example.com/a.xml" });
@@ -1028,134 +620,6 @@ describe("refreshFeeds() pipeline behavior", () => {
     ).toBeInstanceOf(AbortSignal);
 
     await refreshPromise;
-    vi.useRealTimers();
-  });
-
-  it("tracks globalRefreshProgress as feeds complete during a global refresh", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({
-      url: "https://example.com/a.xml",
-      lastUpdated: 100,
-    });
-    const feedB = createFeed({
-      url: "https://example.com/b.xml",
-      lastUpdated: 200,
-    });
-    const feedC = createFeed({
-      url: "https://example.com/c.xml",
-      lastUpdated: 300,
-    });
-
-    const plugin = createPluginWithSettings([feedA, feedB, feedC]);
-
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue(null);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation((feed: Feed) => {
-      return new Promise<Feed>((resolve) => {
-        resolvers.push(() => resolve({ ...feed, lastUpdated: 999 }));
-      });
-    });
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.globalRefreshProgress).toEqual({ completed: 0, total: 3 });
-
-    resolvers[0]?.();
-    await flushMicrotasks();
-    expect(plugin.globalRefreshProgress.completed).toBe(1);
-    expect(plugin.globalRefreshProgress.total).toBe(3);
-
-    resolvers[1]?.();
-    resolvers[2]?.();
-    await flushMicrotasks();
-    await refreshPromise;
-
-    expect(plugin.globalRefreshProgress.total).toBe(0);
-    vi.useRealTimers();
-  });
-
-  it("does not reset lastGlobalRefreshCompletedAt on a new global refresh when cancelled", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({ url: "https://example.com/a.xml" });
-    const feedB = createFeed({ url: "https://example.com/b.xml" });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-    plugin.settings.lastGlobalRefreshCompletedAt = 42;
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation((feed: Feed) => {
-      return new Promise<Feed>((resolve) => {
-        resolvers.push(() => resolve(feed));
-      });
-    });
-
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue(null);
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    plugin.cancelGlobalRefresh();
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-    await refreshPromise;
-
-    expect(plugin.settings.lastGlobalRefreshCompletedAt).toBe(42);
-    vi.useRealTimers();
-  });
-
-  it("completes normally without cancellation, updating lastGlobalRefreshCompletedAt", async () => {
-    vi.useFakeTimers();
-    const feedA = createFeed({
-      url: "https://example.com/a.xml",
-      lastUpdated: 100,
-    });
-    const feedB = createFeed({
-      url: "https://example.com/b.xml",
-      lastUpdated: 200,
-    });
-    const plugin = createPluginWithSettings([feedA, feedB]);
-    vi.spyOn(Date, "now").mockReturnValue(5_000);
-
-    const resolvers: Array<() => void> = [];
-    (
-      plugin.feedParser.refreshFeed as unknown as {
-        mockImplementation: (fn: (feed: Feed) => Promise<Feed>) => void;
-      }
-    ).mockImplementation((feed: Feed) => {
-      return new Promise<Feed>((resolve) => {
-        resolvers.push(() => resolve({ ...feed, lastUpdated: 999 }));
-      });
-    });
-
-    vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue(null);
-
-    const refreshPromise = plugin.refreshFeeds();
-    await flushMicrotasks();
-
-    expect(plugin.isGlobalRefreshCancellable).toBe(true);
-
-    resolvers.forEach((r) => r?.());
-    await flushMicrotasks();
-    await refreshPromise;
-
-    expect(plugin.settings.feeds[0].lastUpdated).toBe(999);
-    expect(plugin.settings.feeds[1].lastUpdated).toBe(999);
-    expect(plugin.settings.lastGlobalRefreshCompletedAt).toBe(5_000);
-
-    const notices = getNoticeMessages(consoleLogSpy);
-    expect(notices).toContain("Refreshing 2 feeds...");
-    expect(notices).toContain("Feeds refreshed: 2 feeds");
-    expect(notices).not.toContain("Refresh stopped.");
     vi.useRealTimers();
   });
 });

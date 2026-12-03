@@ -1,20 +1,32 @@
-import { setIcon, Setting } from "obsidian";
+import { Notice, setIcon, Setting } from "obsidian";
 import type {
   RssDashboardSettings,
   Feed,
   FeedMetadata,
   FeedIngestionCandidate,
   FeedIngestionOptions,
+  FeedIngestionResult,
+  Folder,
 } from "../types/types";
 import { OpmlManager } from "./opml-manager";
-import { getFeedErrorMessage } from "./feed-parser";
+import {
+  computeBackgroundImportCadence,
+  createImportStatusBarItem,
+  finishBackgroundImportRun,
+  importBackgroundFeed,
+  renderBackgroundImportProgress,
+  shouldPersistBackgroundImport,
+  shouldRenderBackgroundImport,
+} from "./background-import-runner";
 import {
   BACKGROUND_IMPORT_FEED_REQUEST_TIMEOUT_MS,
   BACKGROUND_IMPORT_TIMEOUT_RETRY_COUNT,
   FEED_SOFT_TIMEOUT_MS,
   MAX_CONCURRENT_FETCHES,
+  TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
+import type { ImportBatchSummary } from "./import-announcements";
 import { setCssProps } from "../utils/platform-utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -48,7 +60,7 @@ interface FeedParserLike {
  * @property {Function} [endGlobalOperation] Ends the active global operation
  * @property {Function} [isGlobalOperationCancelled] Returns true if the active global operation was cancelled
  * @property {Function} [onFeedImported] Called each time a queued feed finishes importing successfully
- * @property {Function} [onImportQueueDrained] Called once the background import queue finishes draining (unless the run was cancelled), with the number of feeds processed. Callers use this to surface a completion Notice — the service itself never shows one.
+ * @property {Function} [onImportQueueDrained] Called once the background import queue finishes draining (unless the run was cancelled), with the batch's processed and failed counts. Callers use this to surface a completion Notice and one failure message per batch — the service itself never shows one.
  */
 export interface BackgroundImportServiceDeps {
   feedParser: FeedParserLike;
@@ -65,7 +77,7 @@ export interface BackgroundImportServiceDeps {
   endGlobalOperation?: () => Promise<void>;
   isGlobalOperationCancelled?: () => boolean;
   onFeedImported?: (feed: Feed) => void;
-  onImportQueueDrained?: (processedCount: number) => void;
+  onImportQueueDrained?: (summary: ImportBatchSummary) => void;
 }
 
 // ── Service ──────────────────────────────────────────────────────────────────
@@ -94,7 +106,7 @@ export class BackgroundImportService {
   private readonly endGlobalOperation?: () => Promise<void>;
   private readonly isGlobalOperationCancelled?: () => boolean;
   private readonly onFeedImported?: (feed: Feed) => void;
-  private readonly onImportQueueDrained?: (processedCount: number) => void;
+  private readonly onImportQueueDrained?: (summary: ImportBatchSummary) => void;
 
   // ── State ──────────────────────────────────────────────────────────────────
 
@@ -106,9 +118,11 @@ export class BackgroundImportService {
   private backgroundImportPendingIngestionUrls = new Set<string>();
   private backgroundImportProcessedCount = 0;
   private backgroundImportTotalCount = 0;
+  private backgroundImportFailedCount = 0;
+  private backgroundImportTimedOutCount = 0;
+  private backgroundImportLastError: string | undefined = undefined;
   private backgroundImportPersistMode:
-    | RssDashboardSettings["storageMode"]
-    | null = null;
+    RssDashboardSettings["storageMode"] | null = null;
   private backgroundImportSignal: AbortSignal | null = null;
   private ownsGlobalOperation = false;
 
@@ -178,6 +192,28 @@ export class BackgroundImportService {
   }
 
   /**
+   * Queue the placeholders of an import that was interrupted before their
+   * first fetch, such as by the plugin unloading, as a new global operation.
+   * @returns {number} Number of feeds queued; 0 when none are pending or another global operation is running
+   */
+  public resumePendingImports(): number {
+    const pendingFeeds = this.getSettings().feeds.filter(
+      (feed) =>
+        feed.importPending === true && !this.isFeedPendingImport(feed.url),
+    );
+    if (pendingFeeds.length === 0) return 0;
+
+    if (this.beginGlobalOperation) {
+      const signal = this.beginGlobalOperation(pendingFeeds.length);
+      if (!signal) return 0;
+      this.backgroundImportSignal = signal;
+      this.ownsGlobalOperation = true;
+    }
+    this.startBackgroundImport(pendingFeeds);
+    return pendingFeeds.length;
+  }
+
+  /**
    * Check whether a feed URL is anywhere in the background import pipeline —
    * pending ingestion, queued, or currently being fetched.
    * @param {string} url Feed URL to check
@@ -192,6 +228,37 @@ export class BackgroundImportService {
   }
 
   /**
+   * Re-import a feed whose background import failed, by queueing it for the
+   * background import pipeline again. This is an explicit, per-feed action, so
+   * it ignores `excludeFromRefresh`, which only governs ordinary refreshes.
+   * The feed's import state moves back to `pending` with its old error cleared
+   * — so the sidebar stops showing the failure while the retry runs — and
+   * `importPending` is set again so an interrupted retry resumes next load. A
+   * queued retry is skipped with a Notice when that feed is already in the
+   * pipeline.
+   * @param {Feed} feed Feed to re-import; matched to settings by URL
+   * @returns {void}
+   */
+  public retryFeedImport(feed: Feed): void {
+    const storedFeed = this.getSettings().feeds.find(
+      (candidate) => candidate.url === feed.url,
+    );
+    if (!storedFeed) {
+      return;
+    }
+    if (this.isFeedPendingImport(storedFeed.url)) {
+      new Notice(`Already importing "${storedFeed.title}".`);
+      return;
+    }
+
+    storedFeed.importStatus = "pending";
+    delete storedFeed.importError;
+    storedFeed.importPending = true;
+    this.startBackgroundImport([storedFeed]);
+    new Notice(`Re-importing "${storedFeed.title}"...`);
+  }
+
+  /**
    * Create placeholder feed entries for the given candidates, persist them to
    * settings, and queue them for background import. Candidates whose URL
    * already exists (either in settings or elsewhere in the candidate list)
@@ -199,91 +266,56 @@ export class BackgroundImportService {
    * before ingestion; otherwise new folders are merged into the existing set.
    * @param {FeedIngestionCandidate[]} candidates Feeds to ingest, keyed by URL
    * @param {FeedIngestionOptions} [options] Ingestion mode, folder merge data, progress callback, and whether to register a cancellable global operation
-   * @returns {Promise<{addedCount: number, skippedCount: number, queuedFeeds: Feed[]}>} Count of placeholders added, count of candidates skipped as duplicates, and the placeholder feeds that were queued
+   * @returns {Promise<FeedIngestionResult>} Count of placeholders added, count of candidates skipped as duplicates, and the placeholder feeds that were queued (or refused: true if busy)
    * @throws {Error} If persisting the placeholder feeds via `saveSettings` fails
    */
   public async ingestFeedsForBackgroundImport(
     candidates: FeedIngestionCandidate[],
     options?: FeedIngestionOptions,
-  ): Promise<{
-    addedCount: number;
-    skippedCount: number;
-    queuedFeeds: Feed[];
-  }> {
+  ): Promise<FeedIngestionResult> {
     const mode = options?.mode || "update";
-    const importPersistMode = this.getSettings().storageMode;
-    const placeholders: Feed[] = [];
-    let skippedCount = 0;
-    const seenUrls = new Set<string>();
-
-    if (mode === "overwrite") {
-      this.getSettings().feeds = [];
-      if (options?.folders) {
-        this.getSettings().folders = options.folders;
-      }
-    } else if (options?.folders) {
-      this.getSettings().folders = OpmlManager.mergeFolders(
-        this.getSettings().folders,
-        options.folders,
-      );
-    }
-
-    const existingUrls = new Set(
-      this.getSettings().feeds.map((feed) => feed.url),
+    const { toAdd, skippedCount } = this.partitionIngestionCandidates(
+      candidates,
+      mode,
     );
-    const totalCandidates = candidates.length;
 
-    for (const candidate of candidates) {
-      if (existingUrls.has(candidate.url) || seenUrls.has(candidate.url)) {
-        skippedCount += 1;
-        options?.onProgress?.(
-          placeholders.length + skippedCount,
-          totalCandidates,
-        );
-        continue;
+    if (options?.globalOperation && toAdd.length > 0) {
+      const signal = this.beginGlobalOperation?.(toAdd.length);
+      if (!signal) {
+        return {
+          addedCount: 0,
+          skippedCount,
+          queuedFeeds: [],
+          refused: true,
+        };
       }
-
-      const placeholder = this.createPlaceholderFeed(candidate);
-      placeholders.push(placeholder);
-      this.getSettings().feeds.push(placeholder);
-      this.backgroundImportPendingIngestionUrls.add(candidate.url);
-      existingUrls.add(candidate.url);
-      seenUrls.add(candidate.url);
-
-      if (placeholder.folder) {
-        await this.ensureFolderExists(placeholder.folder, {
-          saveSettings: false,
-          refreshView: false,
-        });
-      }
-
-      options?.onProgress?.(
-        placeholders.length + skippedCount,
-        totalCandidates,
-      );
+      this.backgroundImportSignal = signal;
+      this.ownsGlobalOperation = true;
     }
 
+    let placeholders: Feed[] = [];
     try {
+      const importPersistMode = this.getSettings().storageMode;
+      if (mode === "overwrite") {
+        this.getSettings().feeds = [];
+      }
+      this.applyImportFolders(mode, options?.folders);
+
+      placeholders = await this.processCandidates(
+        candidates,
+        mode,
+        options?.onProgress,
+      );
+
       await this.saveSettingsWithMode(importPersistMode);
       const view = await this.getView();
-      if (view) {
-        view.refresh?.();
-      }
+      view?.refresh?.();
 
       this.backgroundImportPersistMode = importPersistMode;
-      if (options?.globalOperation && placeholders.length > 0) {
-        const signal = this.beginGlobalOperation?.(placeholders.length);
-        if (!signal) {
-          return {
-            addedCount: placeholders.length,
-            skippedCount,
-            queuedFeeds: placeholders,
-          };
-        }
-        this.backgroundImportSignal = signal;
-        this.ownsGlobalOperation = true;
-      }
       this.startBackgroundImport(placeholders);
+    } catch (err) {
+      await this.cleanupGlobalOperationOnError();
+      throw err;
     } finally {
       for (const placeholder of placeholders) {
         this.backgroundImportPendingIngestionUrls.delete(placeholder.url);
@@ -295,6 +327,96 @@ export class BackgroundImportService {
       skippedCount,
       queuedFeeds: placeholders,
     };
+  }
+
+  private async cleanupGlobalOperationOnError(): Promise<void> {
+    if (this.ownsGlobalOperation && this.endGlobalOperation) {
+      this.ownsGlobalOperation = false;
+      this.backgroundImportSignal = null;
+      await this.endGlobalOperation();
+    }
+  }
+
+  private async processCandidates(
+    candidates: FeedIngestionCandidate[],
+    mode: "update" | "overwrite",
+    onProgress?: (completed: number, total: number) => void,
+  ): Promise<Feed[]> {
+    const placeholders: Feed[] = [];
+    const totalCandidates = candidates.length;
+    const existingUrls =
+      mode === "overwrite"
+        ? new Set<string>()
+        : new Set(this.getSettings().feeds.map((feed) => feed.url));
+    const seenUrls = new Set<string>();
+    let processedCount = 0;
+
+    for (const candidate of candidates) {
+      if (existingUrls.has(candidate.url) || seenUrls.has(candidate.url)) {
+        processedCount += 1;
+        onProgress?.(processedCount, totalCandidates);
+        continue;
+      }
+
+      seenUrls.add(candidate.url);
+      const placeholder = this.createPlaceholderFeed(candidate);
+      placeholders.push(placeholder);
+      this.getSettings().feeds.push(placeholder);
+      this.backgroundImportPendingIngestionUrls.add(candidate.url);
+
+      if (placeholder.folder) {
+        await this.ensureFolderExists(placeholder.folder, {
+          saveSettings: false,
+          refreshView: false,
+        });
+      }
+
+      processedCount += 1;
+      onProgress?.(processedCount, totalCandidates);
+    }
+
+    return placeholders;
+  }
+
+  private partitionIngestionCandidates(
+    candidates: FeedIngestionCandidate[],
+    mode: "update" | "overwrite",
+  ): { toAdd: FeedIngestionCandidate[]; skippedCount: number } {
+    const existingUrls =
+      mode === "overwrite"
+        ? new Set<string>()
+        : new Set(this.getSettings().feeds.map((feed) => feed.url));
+    const seenUrls = new Set<string>();
+    const toAdd: FeedIngestionCandidate[] = [];
+    let skippedCount = 0;
+
+    for (const candidate of candidates) {
+      if (existingUrls.has(candidate.url) || seenUrls.has(candidate.url)) {
+        skippedCount += 1;
+      } else {
+        seenUrls.add(candidate.url);
+        toAdd.push(candidate);
+      }
+    }
+
+    return { toAdd, skippedCount };
+  }
+
+  private applyImportFolders(
+    mode: "update" | "overwrite",
+    folders?: Folder[],
+  ): void {
+    if (!folders) {
+      return;
+    }
+    if (mode === "overwrite") {
+      this.getSettings().folders = folders;
+    } else {
+      this.getSettings().folders = OpmlManager.mergeFolders(
+        this.getSettings().folders,
+        folders,
+      );
+    }
   }
 
   // ── Private orchestration ──────────────────────────────────────────────────
@@ -315,35 +437,13 @@ export class BackgroundImportService {
     this.isBackgroundImporting = true;
 
     if (!this.importStatusBarItem) {
-      this.importStatusBarItem = this.addStatusBarItem();
-      this.importStatusBarItem.textContent = "";
-      const iconSpan = this.importStatusBarItem.createSpan({
-        cls: "rss-dashboard-import-statusbar-icon",
-      });
-      setIcon(iconSpan, "rss");
-      this.importStatusBarItem.createSpan({
-        cls: "import-statusbar-text",
-      });
+      this.importStatusBarItem = createImportStatusBarItem(
+        this.addStatusBarItem,
+      );
     }
 
-    const totalFeeds = this.backgroundImportTotalCount;
-    const saveEvery =
-      totalFeeds >= 20000
-        ? 200
-        : totalFeeds >= 5000
-          ? 100
-          : totalFeeds >= 1000
-            ? 25
-            : 5;
-    const renderEvery =
-      totalFeeds >= 20000
-        ? 500
-        : totalFeeds >= 5000
-          ? 150
-          : totalFeeds >= 1000
-            ? 40
-            : 3;
-    const shouldRenderDuringImport = totalFeeds < 5000;
+    const { saveEvery, renderEvery, shouldRenderDuringImport } =
+      computeBackgroundImportCadence(this.backgroundImportTotalCount);
     const workerCount = Math.min(
       MAX_CONCURRENT_FETCHES,
       this.backgroundImportQueue.length,
@@ -363,15 +463,24 @@ export class BackgroundImportService {
       );
       await Promise.all(backgroundPromises);
 
-      await this.saveSettingsWithMode(this.getPersistModeForBackgroundImport());
-      const view = await this.getView();
-      if (view) {
-        view.render();
-      }
-
-      if (!this.isGlobalOperationCancelled?.()) {
-        this.onImportQueueDrained?.(this.backgroundImportProcessedCount);
-      }
+      await finishBackgroundImportRun({
+        isCancelled: () => this.isGlobalOperationCancelled?.() ?? false,
+        persist: () =>
+          this.saveSettingsWithMode(this.getPersistModeForBackgroundImport()),
+        render: async () => {
+          const view = await this.getView();
+          if (view) {
+            view.render();
+          }
+        },
+        onDrained: () =>
+          this.onImportQueueDrained?.({
+            processedCount: this.backgroundImportProcessedCount,
+            failed: this.backgroundImportFailedCount,
+            timedOut: this.backgroundImportTimedOutCount,
+            lastError: this.backgroundImportLastError,
+          }),
+      });
     } finally {
       if (this.importStatusBarItem) {
         this.importStatusBarItem.remove();
@@ -400,6 +509,9 @@ export class BackgroundImportService {
       this.isBackgroundImporting = false;
       this.backgroundImportProcessedCount = 0;
       this.backgroundImportTotalCount = 0;
+      this.backgroundImportFailedCount = 0;
+      this.backgroundImportTimedOutCount = 0;
+      this.backgroundImportLastError = undefined;
       this.backgroundImportInFlightUrls.clear();
       this.backgroundImportSignal = null;
 
@@ -467,15 +579,33 @@ export class BackgroundImportService {
         globalFetchSemaphore.release();
       });
 
+      const softTimeout = this.waitForSoftTimeout(
+        this.backgroundImportSignal ?? undefined,
+      );
       const winner = await Promise.race([
-        importPromise.then(() => "fetch"),
-        this.waitForSoftTimeout().then(() => "timeout"),
+        importPromise.then(() => "fetch" as const),
+        softTimeout.promise,
       ]);
+      softTimeout.cancel();
 
       if (winner === "timeout") {
         backgroundPromises.push(importPromise);
       }
+      if (winner === "cancelled") return;
     }
+  }
+
+  /**
+   * Whether the current background import run is cancelled, by either the
+   * global operation's abort signal or the tracker's cancellation flag. Gates
+   * the merge, the per-feed error record, and the save/render cadence.
+   * @returns {boolean} true when the run is aborted or cancelled
+   */
+  private backgroundImportIsCancelled(): boolean {
+    return (
+      (this.backgroundImportSignal?.aborted ?? false) ||
+      (this.isGlobalOperationCancelled?.() ?? false)
+    );
   }
 
   /**
@@ -500,56 +630,25 @@ export class BackgroundImportService {
     this.backgroundImportInFlightUrls.add(feedMetadata.url);
 
     try {
-      feedMetadata.importStatus = "processing";
-      this.updateBackgroundImportProgress(
-        this.backgroundImportProcessedCount,
-        this.backgroundImportTotalCount,
-        feedMetadata.title,
-      );
-
-      const parsedFeed = await this.parseFeedWithTimeout(
-        feedMetadata.url,
-        this.backgroundImportSignal ?? undefined,
-      );
-      const wasCancelled =
-        this.backgroundImportSignal?.aborted ||
-        this.isGlobalOperationCancelled?.();
-      if (!wasCancelled) {
-        const importedFeed = this.mergeBackgroundImportedFeed(
-          feedMetadata,
-          parsedFeed,
-        );
-        if (importedFeed) {
-          this.onFeedImported?.(importedFeed);
-        }
-        feedMetadata.importStatus = "completed";
-      }
-    } catch (error) {
-      if (
-        this.backgroundImportSignal?.aborted ||
-        this.isGlobalOperationCancelled?.()
-      ) {
-        feedMetadata.importStatus = "pending";
-        delete feedMetadata.importError;
-      } else if (error instanceof Error && error.message === "Timed out") {
-        feedMetadata.importStatus = "timed_out";
-      } else {
-        feedMetadata.importStatus = "failed";
-      }
-      if (
-        !this.backgroundImportSignal?.aborted &&
-        !this.isGlobalOperationCancelled?.()
-      ) {
-        feedMetadata.importError = getFeedErrorMessage(
-          error instanceof Error ? error : new Error(String(error)),
-        );
-        // Intentionally not rethrown: a single feed's fetch/parse failure must
-        // not abort the rest of the batch. The error is logged for debugging
-        // and recorded on the placeholder so the UI can surface it per-feed.
-        console.error(
-          `[RSS Dashboard] Background import failed for feed "${feedMetadata.url}": ${feedMetadata.importError}`,
-        );
-      }
+      await importBackgroundFeed(feedMetadata, {
+        isCancelled: () => this.backgroundImportIsCancelled(),
+        updateProgress: (currentFeedTitle) =>
+          this.updateBackgroundImportProgress(
+            this.backgroundImportProcessedCount,
+            this.backgroundImportTotalCount,
+            currentFeedTitle,
+          ),
+        parseFeed: (url) =>
+          this.parseFeedWithTimeout(
+            url,
+            this.backgroundImportSignal ?? undefined,
+          ),
+        merge: (metadata, parsedFeed) =>
+          this.mergeBackgroundImportedFeed(metadata, parsedFeed),
+        onImported: (feed) => this.onFeedImported?.(feed),
+        recordImportFailure: (feedMetadata) =>
+          this.recordImportFailure(feedMetadata),
+      });
     } finally {
       this.backgroundImportInFlightUrls.delete(feedMetadata.url);
       this.backgroundImportProcessedCount += 1;
@@ -559,24 +658,25 @@ export class BackgroundImportService {
       );
     }
 
-    if (this.backgroundImportProcessedCount % saveEvery === 0) {
-      await this.saveSettingsWithMode(
-        this.getPersistModeForBackgroundImport(),
-      );
+    if (
+      shouldPersistBackgroundImport(
+        this.backgroundImportProcessedCount,
+        saveEvery,
+        this.backgroundImportIsCancelled(),
+      )
+    ) {
+      await this.saveSettingsWithMode(this.getPersistModeForBackgroundImport());
     }
 
     if (
-      shouldRenderDuringImport &&
-      this.backgroundImportProcessedCount % renderEvery === 0
+      shouldRenderBackgroundImport(
+        this.backgroundImportProcessedCount,
+        renderEvery,
+        shouldRenderDuringImport,
+        this.backgroundImportIsCancelled(),
+      )
     ) {
-      const view = await this.getView();
-      if (view) {
-        if (typeof view.refreshSidebarOnly === "function") {
-          view.refreshSidebarOnly();
-        } else {
-          view.render();
-        }
-      }
+      renderBackgroundImportProgress(await this.getView());
     }
   }
 
@@ -585,10 +685,53 @@ export class BackgroundImportService {
    * feed fetch so a slow feed doesn't block the worker pool.
    * @returns {Promise<void>} Resolves after the soft timeout elapses
    */
-  private async waitForSoftTimeout(): Promise<void> {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, FEED_SOFT_TIMEOUT_MS);
+  private waitForSoftTimeout(signal?: AbortSignal): {
+    promise: Promise<"timeout" | "cancelled">;
+    cancel: () => void;
+  } {
+    let timeoutId: number | null = null;
+    let abortHandler: (() => void) | null = null;
+    let resolveTimeout: (result: "timeout" | "cancelled") => void = () => {};
+
+    const promise = new Promise<"timeout" | "cancelled">((resolve) => {
+      resolveTimeout = resolve;
+      const finish = (result: "timeout" | "cancelled"): void => {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        timeoutId = null;
+        if (abortHandler && signal) {
+          signal.removeEventListener("abort", abortHandler);
+          abortHandler = null;
+        }
+        resolve(result);
+      };
+
+      if (signal?.aborted) {
+        finish("cancelled");
+        return;
+      }
+
+      timeoutId = window.setTimeout(
+        () => finish("timeout"),
+        FEED_SOFT_TIMEOUT_MS,
+      );
+      if (signal) {
+        abortHandler = () => finish("cancelled");
+        signal.addEventListener("abort", abortHandler, { once: true });
+      }
     });
+
+    return {
+      promise,
+      cancel: () => {
+        if (timeoutId !== null) window.clearTimeout(timeoutId);
+        timeoutId = null;
+        if (abortHandler && signal) {
+          signal.removeEventListener("abort", abortHandler);
+          abortHandler = null;
+        }
+        resolveTimeout("cancelled");
+      },
+    };
   }
 
   /**
@@ -618,7 +761,7 @@ export class BackgroundImportService {
         lastError = normalizedError;
 
         const shouldRetry =
-          normalizedError.message === "Timed out" &&
+          normalizedError.message === TIMED_OUT_MESSAGE &&
           attempt < BACKGROUND_IMPORT_TIMEOUT_RETRY_COUNT;
 
         if (!shouldRetry) {
@@ -627,7 +770,7 @@ export class BackgroundImportService {
       }
     }
 
-    throw lastError ?? new Error("Timed out");
+    throw lastError ?? new Error(TIMED_OUT_MESSAGE);
   }
 
   /**
@@ -660,7 +803,7 @@ export class BackgroundImportService {
         new Promise<Feed>((_, reject) => {
           timeoutId = window.setTimeout(() => {
             abortController.abort();
-            reject(new Error("Timed out"));
+            reject(new Error(TIMED_OUT_MESSAGE));
           }, BACKGROUND_IMPORT_FEED_REQUEST_TIMEOUT_MS);
         }),
       ]);
@@ -702,6 +845,7 @@ export class BackgroundImportService {
       title: parsedFeed.title || existingFeed.title || feedMetadata.title,
       author: parsedFeed.author ?? existingFeed.author,
       siteUrl: parsedFeed.siteUrl ?? existingFeed.siteUrl,
+      language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
       items: parsedFeed.items.slice(
@@ -710,6 +854,9 @@ export class BackgroundImportService {
       ),
       lastUpdated: Date.now(),
     };
+    delete importedFeed.importPending;
+    delete importedFeed.importStatus;
+    delete importedFeed.importError;
     settings.feeds[feedIndex] = importedFeed;
     return importedFeed;
   }
@@ -785,7 +932,41 @@ export class BackgroundImportService {
         includeLogic: "AND",
         rules: [],
       },
+      importPending: true,
     };
+  }
+
+  /**
+   * Record a failed background import on the feed the sidebar renders. The
+   * import queue holds a copy of each feed, so the status and error must be
+   * written back onto the settings feed by URL; otherwise the failure would
+   * live only on the discarded copy and the feed would look like an ordinary
+   * empty one (GH #1140).
+   *
+   * The same call tallies the batch: the failure is counted here whether or not
+   * the feed is still in settings, because the batch really did fail a feed.
+   * @param {FeedMetadata} feedMetadata Queued import entry that has already been updated with its failure status and error
+   * @returns {void}
+   */
+  private recordImportFailure(feedMetadata: FeedMetadata): void {
+    if (feedMetadata.importStatus === "timed_out") {
+      this.backgroundImportTimedOutCount += 1;
+    } else {
+      this.backgroundImportFailedCount += 1;
+    }
+    if (feedMetadata.importError) {
+      this.backgroundImportLastError = feedMetadata.importError;
+    }
+
+    const feed = this.getSettings().feeds.find(
+      (candidate) => candidate.url === feedMetadata.url,
+    );
+    if (!feed) {
+      return;
+    }
+    delete feed.importPending;
+    feed.importStatus = feedMetadata.importStatus;
+    feed.importError = feedMetadata.importError;
   }
 
   /**

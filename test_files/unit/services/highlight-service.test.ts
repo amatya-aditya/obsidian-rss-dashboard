@@ -54,16 +54,78 @@ describe("HighlightService", () => {
     it("should highlight case-insensitive partial words by default", () => {
       const text = "Very ImPoRtAnT things to read.";
       const result = service.highlightText(text);
-      expect(result).toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ffff00\">ImPoRtAnT</mark>");
+      expect(result).toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ffff00">ImPoRtAnT</mark>',
+      );
     });
 
     it("should highlight case-sensitive whole words correctly", () => {
       // "Critical" matches text, but "critical" should not, and "Critically" shouldn't (whole word)
-      const text = "A Critical situation, very critical indeed. Critically speaking.";
+      const text =
+        "A Critical situation, very critical indeed. Critically speaking.";
       const result = service.highlightText(text);
-      expect(result).toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ff0000\">Critical</mark>");
-      expect(result).not.toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ff0000\">critical</mark>");
-      expect(result).not.toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ff0000\">Critically</mark>");
+      expect(result).toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ff0000">Critical</mark>',
+      );
+      expect(result).not.toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ff0000">critical</mark>',
+      );
+      expect(result).not.toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ff0000">Critically</mark>',
+      );
+    });
+  });
+
+  describe("whole-word boundary matching", () => {
+    function markedSegments(html: string): string[] {
+      return [...html.matchAll(/<mark[^>]*>([\s\S]*?)<\/mark>/g)].map(
+        (match) => match[1],
+      );
+    }
+
+    function useWord(text: string, wholeWord: boolean): void {
+      settings.words = [
+        {
+          id: "w",
+          text,
+          enabled: true,
+          wholeWord,
+          caseSensitive: false,
+          createdAt: Date.now(),
+        },
+      ];
+      service = new HighlightService(settings);
+    }
+
+    it("highlights a whole word at the start, middle, and end of a string", () => {
+      useWord("cat", true);
+
+      const result = service.highlightText("cat and a cat, then cat.");
+
+      expect(markedSegments(result)).toEqual(["cat", "cat", "cat"]);
+    });
+
+    it("does not highlight a whole word embedded inside a longer word", () => {
+      useWord("cat", true);
+
+      const text = "scatter concatenate Bobcat";
+      expect(service.highlightText(text)).toBe(text);
+    });
+
+    it("treats digits as word characters for whole-word boundaries", () => {
+      useWord("cat", true);
+
+      const result = service.highlightText("3cat cat3 /cat/");
+
+      expect(markedSegments(result)).toEqual(["cat"]);
+    });
+
+    it("highlights a substring when wholeWord is disabled", () => {
+      useWord("cat", false);
+
+      const result = service.highlightText("scatter");
+
+      expect(markedSegments(result)).toEqual(["cat"]);
     });
   });
 
@@ -106,7 +168,7 @@ describe("HighlightService", () => {
 
     it("should reject elements that should be skipped", () => {
       const container = createDiv();
-      
+
       // We know "shouldSkipElement" ignores code, pre, script, etc.
       container.innerHTML = ""; // Clear
       const div = createDiv();
@@ -116,12 +178,12 @@ describe("HighlightService", () => {
       const code = createEl("code");
       code.textContent = "Let important = true;";
       container.append(div, pre, code);
-      
+
       service.highlightElement(container);
       const marks = container.querySelectorAll("mark");
       // Only the first one should be highlighted, 'pre' and 'code' should be skipped
       expect(marks.length).toBe(1);
-      
+
       // Let's verify skipped elements stayed the same
       expect(pre.innerHTML).toBe("Important pre");
       expect(code.innerHTML).toBe("Let important = true;");
@@ -131,14 +193,32 @@ describe("HighlightService", () => {
   describe("Regex compilation and caching", () => {
     it("should safely escape regex tokens", () => {
       settings.words = [
-        { id: "3", text: "c++", enabled: true, wholeWord: false, caseSensitive: false, createdAt: Date.now() },
-        { id: "4", text: "v1.2", enabled: true, wholeWord: false, caseSensitive: false, createdAt: Date.now() }
+        {
+          id: "3",
+          text: "c++",
+          enabled: true,
+          wholeWord: false,
+          caseSensitive: false,
+          createdAt: Date.now(),
+        },
+        {
+          id: "4",
+          text: "v1.2",
+          enabled: true,
+          wholeWord: false,
+          caseSensitive: false,
+          createdAt: Date.now(),
+        },
       ];
       service = new HighlightService(settings);
-      
+
       const result = service.highlightText("using c++ v1.2 today");
-      expect(result).toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ffff00\">c++</mark>");
-      expect(result).toContain("<mark class=\"rss-highlight\" style=\"--highlight-color: #ffff00\">v1.2</mark>");
+      expect(result).toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ffff00">c++</mark>',
+      );
+      expect(result).toContain(
+        '<mark class="rss-highlight" style="--highlight-color: #ffff00">v1.2</mark>',
+      );
     });
   });
 });

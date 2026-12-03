@@ -1,4 +1,7 @@
-import { isLatexFormulaImageElement } from "./image-url-utils";
+import {
+  extractHighestResolutionFromSrcset,
+  isLatexFormulaImageElement,
+} from "./image-url-utils";
 import { normalizeSubstackImageUrl } from "./substack-image-url";
 import { hostMatches, hostPathMatches } from "./url-host";
 
@@ -9,7 +12,8 @@ export interface ResolvedImageSource {
   externalHref?: string;
 }
 
-const COMMON_IMAGE_EXTENSIONS = /\.(?:jpe?g|png|webp|gif|avif|svg|bmp)(?:[?#]|$)/i;
+const COMMON_IMAGE_EXTENSIONS =
+  /\.(?:jpe?g|png|webp|gif|avif|svg|bmp)(?:[?#]|$)/i;
 
 function isSubstackImageFetchUrl(url: string): boolean {
   const absolute = url.startsWith("//") ? `https:${url}` : url;
@@ -20,8 +24,14 @@ function isSubstackImageFetchUrl(url: string): boolean {
  * Checks whether an image element in reader content should trigger the full-resolution lightbox.
  * Filters out LaTeX formulas, 1x1 tracking pixels, and UI elements.
  */
-export function isLightboxEligibleImage(img: HTMLImageElement | null | undefined): boolean {
-  if (!img || typeof img.tagName !== "string" || img.tagName.toLowerCase() !== "img") {
+export function isLightboxEligibleImage(
+  img: HTMLImageElement | null | undefined,
+): boolean {
+  if (
+    !img ||
+    typeof img.tagName !== "string" ||
+    img.tagName.toLowerCase() !== "img"
+  ) {
     return false;
   }
 
@@ -62,50 +72,6 @@ export function isLightboxEligibleImage(img: HTMLImageElement | null | undefined
 }
 
 /**
- * Parses a srcset attribute and returns the URL corresponding to the highest width or density.
- */
-export function extractHighestResolutionFromSrcset(srcset: string | null | undefined): string | null {
-  const trimmed = (srcset || "").trim();
-  if (!trimmed) return null;
-
-  const entries = trimmed
-    .split(/,\s+(?=(?:https?:\/\/|data:image\/|\/))/i)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-
-  if (entries.length === 0) return null;
-
-  let bestUrl: string | null = null;
-  let bestScore = -1;
-
-  for (const entry of entries) {
-    const parts = entry.split(/\s+/);
-    const url = parts[0];
-    const descriptor = parts[1] || "";
-
-    let score = 1;
-    if (descriptor.endsWith("w")) {
-      const width = parseInt(descriptor.slice(0, -1), 10);
-      if (!Number.isNaN(width)) {
-        score = width;
-      }
-    } else if (descriptor.endsWith("x")) {
-      const density = parseFloat(descriptor.slice(0, -1));
-      if (!Number.isNaN(density)) {
-        score = density * 1000;
-      }
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestUrl = url ?? null;
-    }
-  }
-
-  return bestUrl;
-}
-
-/**
  * Strips common CDN image downscaling and resizing query/path parameters to restore the original full size.
  */
 export function stripCdnResizeParameters(rawUrl: string): string {
@@ -134,13 +100,22 @@ export function stripCdnResizeParameters(rawUrl: string): string {
     }
 
     // Cloudinary /upload/w_...,c_scale/
-    if (hostMatches(trimmed, "cloudinary.com") && url.pathname.includes("/upload/")) {
-      url.pathname = url.pathname.replace(/\/upload\/[a-z]_[^/]+\//i, "/upload/");
+    if (
+      hostMatches(trimmed, "cloudinary.com") &&
+      url.pathname.includes("/upload/")
+    ) {
+      url.pathname = url.pathname.replace(
+        /\/upload\/[a-z]_[^/]+\//i,
+        "/upload/",
+      );
       return url.toString();
     }
 
     // Brightspot / NPR CDN resize
-    if (hostMatches(trimmed, "brightspotcdn.com") || hostMatches(trimmed, "media.npr.org")) {
+    if (
+      hostMatches(trimmed, "brightspotcdn.com") ||
+      hostMatches(trimmed, "media.npr.org")
+    ) {
       url.pathname = url.pathname.replace(/\/resize\/\d+x\d*!?\//g, "/");
       return url.toString();
     }
@@ -170,7 +145,9 @@ export function stripCdnResizeParameters(rawUrl: string): string {
 /**
  * Resolves the full-resolution image source and any enclosing external link for a reader image element.
  */
-export function resolveFullResolutionImageSource(img: HTMLImageElement): ResolvedImageSource {
+export function resolveFullResolutionImageSource(
+  img: HTMLImageElement,
+): ResolvedImageSource {
   const previewUrl = img.currentSrc || img.getAttribute("src") || "";
   const altText = img.getAttribute("alt") || "";
 
@@ -194,7 +171,9 @@ export function resolveFullResolutionImageSource(img: HTMLImageElement): Resolve
 
   // 2. Inspect srcset for highest resolution candidate if no direct image anchor link found
   if (!candidateUrl) {
-    const srcsetCandidate = extractHighestResolutionFromSrcset(img.getAttribute("srcset"));
+    const srcsetCandidate = extractHighestResolutionFromSrcset(
+      img.getAttribute("srcset"),
+    );
     if (srcsetCandidate) {
       candidateUrl = srcsetCandidate;
     }

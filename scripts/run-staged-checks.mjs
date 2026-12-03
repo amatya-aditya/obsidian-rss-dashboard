@@ -1,6 +1,6 @@
 // Fast pre-commit gate: lint only the staged files and run only the unit tests
-// that exercise them. The full lint, type-check, and test suite run in the
-// pre-push hook and in CI, so this hook trades breadth for a short loop.
+// that exercise them. CI runs the full lint, type-check, and test suite, so
+// this hook trades breadth for a short loop.
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -16,6 +16,7 @@ const WHOLE_SUITE_TRIGGERS = [
   /(?:^|\/)tsconfig\.json$/,
   /^test_files\/stubs\//,
   /^test_files\/unit\/vitest\.setup\.ts$/,
+  /^test_files\/unit\/vitest\.shared-environment\.setup\.ts$/,
   /^test_files\/unit\/test-dom-polyfills\.ts$/,
   /^test_files\/(?!.*\.ts$)/,
 ];
@@ -27,9 +28,7 @@ const MAX_EXPLICIT_LINT_FILES = 150;
 export function planStagedChecks(stagedPaths) {
   const paths = stagedPaths.map((p) => p.replace(/\\/g, "/"));
 
-  const lint = paths.filter(
-    (p) => LINTABLE.test(p) || p === "package.json",
-  );
+  const lint = paths.filter((p) => LINTABLE.test(p) || p === "package.json");
 
   if (paths.some((p) => WHOLE_SUITE_TRIGGERS.some((re) => re.test(p)))) {
     return { lint, tests: { mode: "all", files: [] } };
@@ -46,7 +45,10 @@ export function planStagedChecks(stagedPaths) {
 
   return {
     lint,
-    tests: files.length > 0 ? { mode: "related", files } : { mode: "none", files: [] },
+    tests:
+      files.length > 0
+        ? { mode: "related", files }
+        : { mode: "none", files: [] },
   };
 }
 
@@ -63,12 +65,41 @@ function stagedPaths() {
   return result.stdout.split("\0").filter(Boolean);
 }
 
+// A passing step costs one line; a failing step replays everything it printed.
+// Set PRECOMMIT_VERBOSE=1 to stream every step's output as it runs.
+export function summarizeStep(label, result, elapsedMs) {
+  if (result.status === 0) {
+    return {
+      ok: true,
+      text: `[pre-commit] ${label} ok (${(elapsedMs / 1000).toFixed(1)}s)\n`,
+    };
+  }
+  const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+  return {
+    ok: false,
+    text: `[pre-commit] ${label} FAILED\n${output}`,
+  };
+}
+
 function runNode(label, script, args) {
-  process.stdout.write(`[pre-commit] ${label}\n`);
+  if (process.env.PRECOMMIT_VERBOSE === "1") {
+    process.stdout.write(`[pre-commit] ${label}\n`);
+    const result = spawnSync(process.execPath, [script, ...args], {
+      stdio: "inherit",
+    });
+    if (result.status !== 0) {
+      process.exit(result.status ?? 1);
+    }
+    return;
+  }
+  const started = Date.now();
   const result = spawnSync(process.execPath, [script, ...args], {
-    stdio: "inherit",
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
   });
-  if (result.status !== 0) {
+  const summary = summarizeStep(label, result, Date.now() - started);
+  process.stdout.write(summary.text);
+  if (!summary.ok) {
     process.exit(result.status ?? 1);
   }
 }
@@ -79,16 +110,22 @@ function main() {
   if (plan.lint.length > 0) {
     const targets =
       plan.lint.length > MAX_EXPLICIT_LINT_FILES ? ["."] : plan.lint;
-    runNode(`Linting ${plan.lint.length} staged file(s)...`, "node_modules/eslint/bin/eslint.js", [
-      "--max-warnings=0",
-      "--no-warn-ignored",
-      "--cache",
-      "--cache-strategy",
-      "content",
-      "--cache-location",
-      "node_modules/.cache/eslint/",
-      ...targets,
-    ]);
+    runNode(
+      `Linting ${plan.lint.length} staged file(s)...`,
+      "node_modules/eslint/bin/eslint.js",
+      [
+        "--max-warnings=0",
+        "--no-warn-ignored",
+        "--suppressions-location",
+        "scripts/eslint-suppressions.json",
+        "--cache",
+        "--cache-strategy",
+        "content",
+        "--cache-location",
+        "node_modules/.cache/eslint/",
+        ...targets,
+      ],
+    );
   }
 
   const vitest = "node_modules/vitest/vitest.mjs";

@@ -64,12 +64,10 @@ export function migrateDefaultFilterToDashboardMultiFilters(
         logic?: string;
       },
 ): void {
-  const statusFiltersRaw = (
-    dashboardMultiFilters as Record<string, unknown>
-  ).statusFilters;
-  const tagFiltersRaw = (
-    dashboardMultiFilters as Record<string, unknown>
-  ).tagFilters;
+  const statusFiltersRaw = (dashboardMultiFilters as Record<string, unknown>)
+    .statusFilters;
+  const tagFiltersRaw = (dashboardMultiFilters as Record<string, unknown>)
+    .tagFilters;
 
   const statusFilters = Array.isArray(statusFiltersRaw)
     ? statusFiltersRaw.filter((v): v is string => typeof v === "string")
@@ -235,6 +233,38 @@ export function migrateKeywordRulesSettings(
   return changed;
 }
 
+/**
+ * Removes settings keys dropped in #919 so an older data.json, or an import
+ * bundle that still carries them, does not keep re-writing keys the plugin no
+ * longer reads. `media.autoTagVideos` is derived into `defaultVideoTag` before
+ * this runs. Returns true when anything was removed.
+ */
+export function removeObsoleteSettingsKeys(
+  settings: Record<string, unknown>,
+): boolean {
+  let changed = false;
+  const media = isRecord(settings.media) ? settings.media : undefined;
+  const display = isRecord(settings.display) ? settings.display : undefined;
+
+  if (settings.customProxyUrls !== undefined) {
+    delete settings.customProxyUrls;
+    changed = true;
+  }
+  if (media && media.autoTagVideos !== undefined) {
+    delete media.autoTagVideos;
+    changed = true;
+  }
+  if (media && media.openInSplitView !== undefined) {
+    delete media.openInSplitView;
+    changed = true;
+  }
+  if (display && display.useDomainIconsYouTube !== undefined) {
+    delete display.useDomainIconsYouTube;
+    changed = true;
+  }
+  return changed;
+}
+
 export function migrateMediaVideoTagSettings(
   settings: Record<string, unknown>,
 ): boolean {
@@ -248,6 +278,9 @@ export function migrateMediaVideoTagSettings(
 
   const media = settings.media as Record<string, unknown>;
   if (typeof media.defaultVideoTag !== "string") {
+    // Legacy installs stored `autoTagVideos`. It is no longer a setting, but
+    // keep reading it from raw data so a user who turned video auto-tagging
+    // off still loads with an empty `defaultVideoTag` (#919).
     if (media.autoTagVideos === false) {
       media.defaultVideoTag = "";
     } else {
@@ -258,6 +291,16 @@ export function migrateMediaVideoTagSettings(
 
   if (typeof media.rememberPlaybackProgress !== "boolean") {
     media.rememberPlaybackProgress = true;
+    changed = true;
+  }
+
+  if (typeof media.youtubeFocusMode !== "boolean") {
+    media.youtubeFocusMode = false;
+    changed = true;
+  }
+  if ("hideYouTubeDescriptions" in media) {
+    delete (media as { hideYouTubeDescriptions?: unknown })
+      .hideYouTubeDescriptions;
     changed = true;
   }
 

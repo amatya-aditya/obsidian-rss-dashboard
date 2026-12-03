@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { findContentToggle } from "../test-reader-toggle-helpers";
 import { ReaderView } from "../../../src/views/reader-view";
+import { stripNavigationChromeFromHtml } from "../../../src/utils/reader-html-cleanup";
 import {
   FeedItem,
   RssDashboardSettings,
@@ -22,7 +24,6 @@ type ReaderViewInternals = {
   contentEl: HTMLElement;
   readingContainer: HTMLElement;
   fetchFullArticleContent: ReturnType<typeof vi.fn>;
-  stripNavigationChromeFromHtml: (html: string) => string;
 };
 
 function getInternals(view: ReaderView): ReaderViewInternals {
@@ -94,9 +95,14 @@ describe("ReaderView full-article nav/breadcrumb stripping", () => {
 
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(html);
+      .mockResolvedValue({ content: html, failureType: "none" });
 
     await readerView.displayItem(makeItem());
+    const fullArticleToggle = findContentToggle(
+      getInternals(readerView).contentEl,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const container = getInternals(readerView).readingContainer;
     const content = container.querySelector<HTMLElement>(
@@ -123,9 +129,14 @@ describe("ReaderView full-article nav/breadcrumb stripping", () => {
 
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(html);
+      .mockResolvedValue({ content: html, failureType: "none" });
 
     await readerView.displayItem(makeItem());
+    const fullArticleToggle = findContentToggle(
+      getInternals(readerView).contentEl,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const container = getInternals(readerView).readingContainer;
     const content = container.querySelector<HTMLElement>(
@@ -141,8 +152,7 @@ describe("ReaderView full-article nav/breadcrumb stripping", () => {
       <p>Keep me</p>
     `;
 
-    const cleaned =
-      getInternals(readerView).stripNavigationChromeFromHtml(html);
+    const cleaned = stripNavigationChromeFromHtml(html);
     const doc = new DOMParser().parseFromString(cleaned, "text/html");
     expect(doc.body.querySelector("nav")).toBeNull();
     expect(doc.body.textContent || "").toContain("Keep me");

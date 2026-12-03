@@ -1,18 +1,16 @@
 import type { ParsedFeed } from "../types.js";
-import { isLatexFormulaImage } from "../../../utils/image-url-utils.js";
+import { debugLog } from "../../../utils/debug-logger.js";
+import {
+  isLatexFormulaImage,
+  isTrackingPixelTag,
+} from "../../../utils/image-url-utils.js";
 import { hostMatches } from "../../../utils/url-host.js";
 import {
   decodeHtmlEntities as decodeHtmlEntitiesUtil,
   sanitizeCDATA as sanitizeCDATAUtil,
+  stripTitleFormattingTags as stripTitleFormattingTagsUtil,
 } from "./xml-html-utils.js";
-import {
-  extractRssContent,
-  fallbackParse,
-  preprocessXmlContent,
-} from "./xml-preprocessing.js";
-import { parseAtom } from "./atom-parser.js";
-import { parseJSON } from "./json-feed-parser.js";
-import { parseRSS, parseRSS1 } from "./rss-parser.js";
+import { routeFeedDocument } from "./feed-document-router.js";
 
 export class CustomXMLParser {
   private parseXML(xmlString: string): Document {
@@ -29,80 +27,80 @@ export class CustomXMLParser {
     element: Element | null,
     tagName: string,
     isHtml: boolean = false,
+    directChildOnly: boolean = false,
   ): string {
     if (!element) return "";
-    let el: Element | null = null;
-
-    if (tagName.includes("\\:")) {
-      el = element.querySelector(tagName);
-    } else if (tagName.includes(":")) {
-      const [namespace, localName] = tagName.split(":");
-      if (!namespace || !localName) {
-        return "";
-      }
-
-      // 1. Try namespaced selector with backslash
-      try {
-        el = element.querySelector(`${namespace}\\:${localName}`);
-      } catch {
-        /* ignore */
-      }
-
-      // 2. Try getElementsByTagNameNS if not found
-      if (!el) {
-        try {
-          const elements = element.getElementsByTagNameNS("*", localName);
-          el = elements[0] ?? null;
-        } catch {
-          /* ignore */
-        }
-      }
-
-      // 3. Try local name only if still not found
-      if (!el) {
-        try {
-          el = element.querySelector(localName);
-        } catch {
-          /* ignore */
-        }
-      }
-
-      // 4. Try local-name() selector if still not found
-      if (!el) {
-        try {
-          el = element.querySelector(`*[local-name()="${localName}"]`);
-        } catch {
-          /* ignore */
-        }
-      }
-    } else {
-      // Basic tag
-      el = element.querySelector(tagName);
-      if (!el) {
-        try {
-          const tagEls = element.getElementsByTagName(tagName);
-          el = tagEls[0] ?? null;
-        } catch {
-          /* ignore */
-        }
-      }
-    }
-
+    const el = directChildOnly
+      ? this.getDirectChild(element, tagName)
+      : this.getDescendant(element, tagName);
     if (!el) return "";
     const textContent = el.textContent?.trim() || "";
     return textContent ? sanitizeCDATAUtil(textContent, isHtml) : "";
+  }
+
+  private getDescendant(element: Element, tagName: string): Element | null {
+    if (tagName.includes("\\:")) return element.querySelector(tagName);
+    if (tagName.includes(":")) {
+      return this.getNamespacedDescendant(element, tagName);
+    }
+
+    const match = element.querySelector(tagName);
+    if (match) return match;
+    try {
+      return element.getElementsByTagName(tagName)[0] ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private getNamespacedDescendant(
+    element: Element,
+    tagName: string,
+  ): Element | null {
+    const [namespace, localName] = tagName.split(":");
+    if (!namespace || !localName) return null;
+
+    try {
+      const match = element.querySelector(`${namespace}\\:${localName}`);
+      if (match) return match;
+    } catch {
+      /* ignore */
+    }
+
+    try {
+      const match = element.getElementsByTagNameNS("*", localName)[0];
+      if (match) return match;
+    } catch {
+      /* ignore */
+    }
+
+    try {
+      const match = element.querySelector(localName);
+      if (match) return match;
+    } catch {
+      /* ignore */
+    }
+
+    try {
+      return element.querySelector(`*[local-name()="${localName}"]`);
+    } catch {
+      return null;
+    }
   }
 
   private getAttribute(
     element: Element | null,
     tagName: string,
     attribute: string,
+    directChildOnly: boolean = false,
   ): string {
     if (!element) return "";
 
     let el: Element | null = null;
 
-    if (tagName.includes("\\:")) {
+    if (directChildOnly) {
+      el = this.getDirectChild(element, tagName);
+    } else if (tagName.includes("\\:")) {
       try {
         el = element.querySelector(tagName);
       } catch {
@@ -145,6 +143,19 @@ export class CustomXMLParser {
     }
 
     return el?.getAttribute(attribute) || "";
+  }
+
+  private getDirectChild(element: Element, tagName: string): Element | null {
+    const normalizedTagName = tagName.replace("\\:", ":");
+    const children = Array.from(element.children);
+    const exactMatch =
+      children.find((child) => child.tagName === normalizedTagName) ?? null;
+    if (exactMatch) return exactMatch;
+
+    // Fall back to the local name so a namespace prefix is ignored: a prefixed
+    // `<ns6:title>` is the `title` element the callers mean (#1338).
+    const localName = normalizedTagName.split(":").pop() ?? normalizedTagName;
+    return children.find((child) => child.localName === localName) ?? null;
   }
 
   private getMediaImageUrl(item: Element): string {
@@ -424,11 +435,17 @@ export class CustomXMLParser {
       for (const imageTag of imageTags) {
         const imageUrl = imageTag.match(/\bsrc=["']([^"']+)["']/i)?.[1] ?? "";
         const className = imageTag.match(/\bclass=["']([^"']*)["']/i)?.[1];
-        if (!imageUrl || isLatexFormulaImage(imageUrl, className)) continue;
+        if (
+          !imageUrl ||
+          isLatexFormulaImage(imageUrl, className) ||
+          isTrackingPixelTag(imageTag)
+        ) {
+          continue;
+        }
 
         // Debug: log image URL extraction for troubleshooting
         if (imageUrl.includes("%25")) {
-          console.debug(
+          debugLog(
             `[RSS Dashboard] extractImageFromContent: Found double-encoded URL: ${imageUrl}`,
           );
         }
@@ -463,6 +480,7 @@ export class CustomXMLParser {
 
   private getRssParserDeps() {
     return {
+      getDirectChild: this.getDirectChild.bind(this),
       getTextContent: this.getTextContent.bind(this),
       getAttribute: this.getAttribute.bind(this),
       getMediaImageUrl: this.getMediaImageUrl.bind(this),
@@ -491,84 +509,24 @@ export class CustomXMLParser {
   }
 
   parseString(xmlString: string): ParsedFeed {
-    try {
-      if (xmlString.trim().startsWith("{")) {
-        return parseJSON(xmlString, {
-          transformSageUrl: this.transformSageUrl.bind(this),
-        });
-      }
+    const parsed = routeFeedDocument(xmlString, {
+      transformSageUrl: this.transformSageUrl.bind(this),
+      parseXML: (xml) => this.parseXML(xml),
+      validateFeedStructure: (doc) => this.validateFeedStructure(doc),
+      getRssParserDeps: () => this.getRssParserDeps(),
+      getAtomParserDeps: () => this.getAtomParserDeps(),
+      getFallbackParseDeps: () => this.getFallbackParseDeps(),
+    });
 
-      const cleanedXml = preprocessXmlContent(xmlString.trim());
-
-      const doc = this.parseXML(cleanedXml);
-
-      const parserError = doc.querySelector("parsererror");
-      if (parserError) {
-        const extractedXml = extractRssContent(xmlString);
-        if (extractedXml !== xmlString) {
-          try {
-            const extractedDoc = this.parseXML(extractedXml);
-            const extractedParserError =
-              extractedDoc.querySelector("parsererror");
-            if (
-              !extractedParserError &&
-              this.validateFeedStructure(extractedDoc)
-            ) {
-              const rootElement = extractedDoc.documentElement;
-              const isRDF =
-                rootElement && rootElement.tagName.toLowerCase() === "rdf:rdf";
-              if (isRDF) {
-                return parseRSS1(extractedDoc, this.getRssParserDeps());
-              } else if (extractedDoc.querySelector("rss")) {
-                return parseRSS(extractedDoc, this.getRssParserDeps());
-              } else if (extractedDoc.querySelector("feed")) {
-                return parseAtom(extractedDoc, this.getAtomParserDeps());
-              }
-            }
-          } catch (extractError) {
-            console.error(
-              "[RSS dashboard] parseString: Error in fallback extraction",
-              extractError,
-            );
-          }
-        }
-
-        return fallbackParse(xmlString, this.getFallbackParseDeps());
-      }
-
-      if (!this.validateFeedStructure(doc)) {
-        return fallbackParse(xmlString, this.getFallbackParseDeps());
-      }
-
-      const rootElement = doc.documentElement;
-      const isRDF =
-        rootElement &&
-        (rootElement.tagName.toLowerCase() === "rdf:rdf" ||
-          rootElement.getAttribute("xmlns") === "http://purl.org/rss/1/");
-
-      if (isRDF) {
-        return parseRSS1(doc, this.getRssParserDeps());
-      } else if (doc.querySelector("rss")) {
-        return parseRSS(doc, this.getRssParserDeps());
-      } else if (doc.querySelector("feed")) {
-        return parseAtom(doc, this.getAtomParserDeps());
-      } else {
-        return fallbackParse(xmlString, this.getFallbackParseDeps());
-      }
-    } catch (error) {
-      console.error("[RSS dashboard] parseString error:", error);
-      try {
-        return fallbackParse(xmlString, this.getFallbackParseDeps());
-      } catch (fallbackError) {
-        const errorMsg = error instanceof Error ? error.message : String(error);
-        const fallbackMsg =
-          fallbackError instanceof Error
-            ? fallbackError.message
-            : String(fallbackError);
-        throw new Error(
-          `All parsing attempts failed: ${errorMsg}. Fallback error: ${fallbackMsg}`,
-        );
-      }
-    }
+    // Atom `type="html"` titles and escaped RSS titles decode to literal tags.
+    // Normalizing here keeps every parser path and consumer on plain text.
+    return {
+      ...parsed,
+      title: stripTitleFormattingTagsUtil(parsed.title),
+      items: parsed.items.map((item) => ({
+        ...item,
+        title: stripTitleFormattingTagsUtil(item.title),
+      })),
+    };
   }
 }

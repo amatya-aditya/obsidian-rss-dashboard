@@ -1,5 +1,6 @@
 import type { FeedItem, RssDashboardSettings } from "../../../types/types";
 import type { HighlightService } from "../../../services/highlight-service";
+import type { TagAppearanceSettings } from "../../../utils/tag-colors";
 
 export interface ViewCallbacks {
   onArticleClick: (article: FeedItem) => void;
@@ -17,6 +18,19 @@ export interface ViewDeps {
     mode: "full" | "minimal-read",
   ): void;
   showArticleContextMenu(event: MouseEvent, article: FeedItem): void;
+  /**
+   * Fetches the article page's cover image and stores it (#1314). Resolves true
+   * when a usable image was stored. Absent when the dashboard cannot fetch.
+   */
+  fetchCoverImage?(article: FeedItem): Promise<boolean>;
+  /**
+   * Puts the feed's own cover image back after a manual fetch replaced it
+   * (#1330). Local and offline; resolves true when the article was rewritten.
+   * Absent when the dashboard cannot restore.
+   */
+  restoreCoverImage?(article: FeedItem): Promise<boolean>;
+  /** Rebuilds one article's rendered element in place, after its data changed. */
+  replaceArticle?(article: FeedItem): void;
   scheduleMathRendering?(element: HTMLElement): void;
   scheduleCardTagLayout?(card: HTMLElement): void;
   onToggleFeedSectionCollapse?(
@@ -35,6 +49,7 @@ export interface BaseViewContext {
     articleGroupBy?: RssDashboardSettings["articleGroupBy"];
     collapsedFeedSections?: string[];
   };
+  tagAppearanceSettings?: TagAppearanceSettings;
   resolveCachedImageUrl?: (remoteUrl: string) => string | null;
   highlightService: HighlightService | null;
   callbacks: ViewCallbacks;

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { migrateDisplaySettings } from "../../../src/utils/settings-migration";
 import { migrateMediaVideoTagSettings } from "../../../src/utils/settings-migration";
+import {
+  loadAndNormalizeSettings,
+  migrateSettings,
+} from "../../../src/utils/settings-loader";
+import {
+  DEFAULT_SETTINGS,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+import type { DeepPartial } from "../../../src/types/deep-partial";
 
 describe("migrateMediaVideoTagSettings", () => {
   it("adds defaultVideoTag default and Video tag when missing", () => {
@@ -18,6 +27,9 @@ describe("migrateMediaVideoTagSettings", () => {
     expect(
       (settings.media as Record<string, unknown>).rememberPlaybackProgress,
     ).toBe(true);
+    expect((settings.media as Record<string, unknown>).youtubeFocusMode).toBe(
+      false,
+    );
     expect((settings.media as Record<string, unknown>).defaultYouTubeTag).toBe(
       "Video",
     );
@@ -141,6 +153,7 @@ describe("migrateMediaVideoTagSettings", () => {
       media: {
         defaultVideoTag: "",
         rememberPlaybackProgress: true,
+        youtubeFocusMode: false,
         defaultMastodonFolder: "Mastodon",
         useDomainIconsMastodon: false,
         defaultYouTubeTag: "Video",
@@ -153,6 +166,106 @@ describe("migrateMediaVideoTagSettings", () => {
     expect(changed).toBe(false);
     expect((settings.media as Record<string, unknown>).defaultVideoTag).toBe(
       "",
+    );
+  });
+  it("carries a dev-build hideYouTubeDescriptions value through loading into Focus mode", () => {
+    const loaded = loadAndNormalizeSettings({
+      media: { hideYouTubeDescriptions: true },
+    } as unknown as DeepPartial<RssDashboardSettings>);
+    migrateSettings(loaded);
+
+    const media = loaded.media as unknown as Record<string, unknown>;
+    expect(media.youtubeFocusMode).toBe(true);
+    expect("hideYouTubeDescriptions" in media).toBe(false);
+  });
+
+  it("keeps an existing Focus mode value over a stale old key", () => {
+    const loaded = loadAndNormalizeSettings({
+      media: { youtubeFocusMode: false, hideYouTubeDescriptions: true },
+    } as unknown as DeepPartial<RssDashboardSettings>);
+    migrateSettings(loaded);
+
+    const media = loaded.media as unknown as Record<string, unknown>;
+    expect(media.youtubeFocusMode).toBe(false);
+    expect("hideYouTubeDescriptions" in media).toBe(false);
+  });
+});
+
+describe("removed settings load cleanly (#919)", () => {
+  it("derives an empty defaultVideoTag from legacy autoTagVideos false", () => {
+    const settings: Record<string, unknown> = {
+      media: { autoTagVideos: false },
+      availableTags: [{ name: "Video", color: "#d04747" }],
+    };
+
+    const changed = migrateMediaVideoTagSettings(settings);
+
+    expect(changed).toBe(true);
+    expect((settings.media as Record<string, unknown>).defaultVideoTag).toBe(
+      "",
+    );
+  });
+
+  it("derives an empty defaultVideoTag through the real load path", () => {
+    // Pins the ordering bug the migration had: loadAndNormalizeSettings fills
+    // defaults before migrateSettings runs, so the legacy key must be read
+    // during normalization (#919).
+    const loaded = loadAndNormalizeSettings({
+      media: { autoTagVideos: false },
+    } as unknown as DeepPartial<RssDashboardSettings>);
+    migrateSettings(loaded);
+
+    expect(loaded.media.defaultVideoTag).toBe("");
+    expect(
+      (loaded.media as unknown as Record<string, unknown>).autoTagVideos,
+    ).toBeUndefined();
+  });
+
+  it("keeps the Video default when legacy autoTagVideos was on or absent", () => {
+    const withTrue: Record<string, unknown> = {
+      media: { autoTagVideos: true },
+      availableTags: [],
+    };
+    migrateMediaVideoTagSettings(withTrue);
+    expect((withTrue.media as Record<string, unknown>).defaultVideoTag).toBe(
+      "Video",
+    );
+
+    const absent: Record<string, unknown> = { media: {}, availableTags: [] };
+    migrateMediaVideoTagSettings(absent);
+    expect((absent.media as Record<string, unknown>).defaultVideoTag).toBe(
+      "Video",
+    );
+  });
+
+  it("drops the removed fields carried by raw settings", () => {
+    const loaded = loadAndNormalizeSettings({
+      customProxyUrls: ["https://proxy.example"],
+      display: { useDomainIconsYouTube: true },
+      media: { autoTagVideos: true, openInSplitView: true },
+    } as unknown as DeepPartial<RssDashboardSettings>);
+
+    migrateSettings(loaded);
+
+    const topLevel = loaded as unknown as Record<string, unknown>;
+    const media = loaded.media as unknown as Record<string, unknown>;
+    const display = loaded.display as unknown as Record<string, unknown>;
+    expect(topLevel.customProxyUrls).toBeUndefined();
+    expect(media.autoTagVideos).toBeUndefined();
+    expect(media.openInSplitView).toBeUndefined();
+    expect(display.useDomainIconsYouTube).toBeUndefined();
+    // Defaults for the surviving fields are still filled.
+    expect(loaded.media.defaultVideoTag).toBe("Video");
+    expect(loaded.media.rememberPlaybackProgress).toBe(true);
+    expect(typeof loaded.media.youtubeFocusMode).toBe("boolean");
+  });
+
+  it("no longer ships the removed fields in the defaults", () => {
+    expect(DEFAULT_SETTINGS).not.toHaveProperty("customProxyUrls");
+    expect(DEFAULT_SETTINGS.media).not.toHaveProperty("autoTagVideos");
+    expect(DEFAULT_SETTINGS.media).not.toHaveProperty("openInSplitView");
+    expect(DEFAULT_SETTINGS.display).not.toHaveProperty(
+      "useDomainIconsYouTube",
     );
   });
 });

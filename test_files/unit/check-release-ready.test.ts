@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findAuditIssue,
   findChangelogHeadingIssue,
   findPrematureBumpIssue,
   findPublicReleaseNotesIssue,
@@ -24,9 +25,23 @@ describe("isValidTargetVersion", () => {
   });
 });
 
+describe("findAuditIssue", () => {
+  it("passes when npm audit exits clean", () => {
+    expect(findAuditIssue("production", 0)).toBeNull();
+  });
+
+  it("flags a failing audit before the tag is pushed", () => {
+    expect(findAuditIssue("all", 1)).toEqual({
+      filePath: "package-lock.json",
+      reason: expect.stringContaining("npm audit (all)"),
+    });
+  });
+});
+
 describe("findChangelogHeadingIssue", () => {
   it("passes once the release heading exists", () => {
-    const changelog = "## 2.7.0 - September 22, 2026\n\n### Features\n\n- Thing\n";
+    const changelog =
+      "## 2.7.0 - September 22, 2026\n\n### Features\n\n- Thing\n";
 
     expect(findChangelogHeadingIssue(changelog, "2.7.0")).toBeNull();
   });

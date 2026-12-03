@@ -91,17 +91,94 @@
   width: 100%;
 }
 
-.rss-dashboard-variable-list {
-  margin: 8px 0 0 16px;
-  padding: 0;
-  list-style-type: none;
-  font-family: var(--font-monospace);
+.rss-dashboard-template-help .rss-dashboard-variable-list {
+  margin: 8px 0 0;
+  padding: 0 0 0 24px;
+  list-style-type: disc;
+  list-style-position: outside;
   font-size: 13px;
   color: var(--text-normal);
 }
 
 .rss-dashboard-variable-list li {
-  margin-bottom: 2px;
+  margin-bottom: 6px;
+}
+
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  height: auto;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip
+  code {
+  padding: 1px 4px;
+  background-color: var(--background-modifier-hover);
+  border-radius: var(--radius-s);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip.is-inline
+  code {
+  padding-inline: 0;
+}
+
+.is-phone
+  .rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip {
+  position: relative;
+}
+
+.is-phone
+  .rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip::after {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
+}
+
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip:hover
+  code,
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip:focus-visible
+  code {
+  background-color: var(--background-modifier-border);
+}
+
+.rss-dashboard-template-help
+  .rss-dashboard-variable-list
+  .rss-dashboard-variable-chip:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+.rss-dashboard-template-help .rss-dashboard-variable-group-heading {
+  margin: 12px 0 0;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
 }
 
 .rss-dashboard-template-btn-row {
@@ -112,8 +189,6 @@
 }
 
 .rss-dashboard-template-btn {
-  background: var(--background-modifier-border);
-  color: var(--text-normal);
   padding: 6px 12px;
   border-radius: 4px;
   font-size: 13px;
@@ -122,7 +197,57 @@
   cursor: pointer;
 }
 
-.rss-dashboard-template-btn:hover {
+.rss-dashboard-template-btn:not(:is(.mod-warning, .mod-destructive)) {
+  background: var(--background-modifier-border);
+  color: var(--text-normal);
+}
+
+.rss-dashboard-template-status {
+  margin-top: 8px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+.rss-dashboard-template-btn-row .rss-dashboard-template-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rss-dashboard-template-btn-row .rss-dashboard-custom-save-button-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.rss-dashboard-template-btn-row .rss-dashboard-custom-save-button-icon svg {
+  width: var(--icon-size, 1em);
+  height: var(--icon-size, 1em);
+}
+
+.rss-dashboard-template-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Obsidian dims button[aria-disabled="true"] to 0.7; this state stays bright. */
+.rss-dashboard-template-btn-row .rss-dashboard-template-btn.is-default {
+  opacity: 1;
+  cursor: default;
+}
+
+.rss-dashboard-template-btn-row
+  .rss-dashboard-template-btn.is-default
+  .rss-dashboard-custom-save-button-icon {
+  color: var(--color-green);
+}
+
+.rss-dashboard-template-btn:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-dashboard-template-btn:not(:is(.mod-warning, .mod-destructive)):hover {
   background: var(--background-modifier-hover);
   border-color: var(--interactive-accent);
 }
@@ -201,6 +326,50 @@
   width: 72px;
 }
 
+.rss-dashboard-settings-tab-content
+  .rss-dashboard-storage-path-setting.setting-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rss-dashboard-settings-tab-content
+  .rss-dashboard-storage-path-setting
+  .setting-item-info {
+  width: 100%;
+  padding-inline-end: 0;
+}
+
+.rss-dashboard-settings-tab-content
+  .rss-dashboard-storage-path-setting
+  .setting-item-control {
+  width: 100%;
+  max-width: 100%;
+  margin-inline-start: 0;
+}
+
+.rss-dashboard-settings-tab-content
+  .rss-dashboard-storage-path-setting
+  .setting-item-control
+  > .rss-input-clear-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.rss-dashboard-settings-tab-content
+  .rss-dashboard-storage-path-setting
+  .setting-item-control
+  > .rss-input-clear-wrap
+  > input {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .rss-dashboard-startup-filters-button {
   max-width: 220px;
   min-width: 0;
@@ -213,20 +382,33 @@
  * 5. Responsive Overrides
  * ============================================ */
 
-@media (max-width: 1024px) {
-  .rss-dashboard-settings-two-row.setting-item {
+@media (max-width: 1200px) and (hover: none) and (pointer: coarse) {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .setting-item:not(.setting-item-heading) {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .rss-dashboard-settings-two-row .setting-item-info {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .setting-item:not(.setting-item-heading)
+    .setting-item-info {
     width: 100%;
-    padding-right: 0;
+    padding-inline-end: 0;
   }
 
-  .rss-dashboard-settings-two-row .setting-item-control {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .setting-item:not(.setting-item-heading)
+    .setting-item-control {
     width: 100%;
+    max-width: 100%;
+    margin-inline-start: 0;
     justify-content: flex-start;
     flex-wrap: wrap;
     gap: 8px;
@@ -236,29 +418,108 @@
    * iOS WebView/Safari can fail to apply flex gap in some settings contexts.
    * Add explicit sibling spacing so slider/color controls do not collapse.
    */
-  .rss-dashboard-settings-two-row .setting-item-control > * + * {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .rss-dashboard-settings-two-row
+    .setting-item-control
+    > *
+    + * {
     margin-top: 8px;
   }
 
-  .rss-dashboard-settings-two-row .dropdown {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .rss-dashboard-settings-two-row
+    .setting-item-control
+    .dropdown {
     width: 100%;
   }
 
-  .rss-dashboard-sidebar-badge-setting .setting-item-control {
+  .rss-dashboard-settings-tab-content:where(
+      :not(.rss-dashboard-settings-reviewed)
+    )
+    .rss-dashboard-sidebar-badge-setting
+    .setting-item-control {
     width: 100%;
     justify-content: flex-start;
   }
+}
 
-  .rss-dashboard-sidebar-badge-setting
+@media (max-width: 1200px) {
+  .rss-dashboard-settings-tab-content
     .setting-item-control
-    .rss-dashboard-color-hex-input {
+    > .rss-input-clear-wrap:not(
+      :has(> input.rss-dashboard-settings-number-input),
+      :has(> input.rss-dashboard-color-hex-input)
+    ),
+  .rss-dashboard-settings-tab-content
+    .setting-item-control
+    > .rss-input-clear-fill {
+    display: flex;
+    flex: 1 1 100%;
     width: 100%;
-    min-width: 120px;
-    flex: 1 1 140px;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .rss-dashboard-settings-tab-content
+    .setting-item-control
+    > .rss-input-clear-wrap
+    > input:not(
+      .rss-dashboard-settings-number-input,
+      .rss-dashboard-color-hex-input
+    ),
+  .rss-dashboard-settings-tab-content
+    .setting-item-control
+    > .rss-input-clear-fill
+    > input,
+  .rss-dashboard-settings-tab-content
+    .setting-item-control
+    > input:is([type="text"], [type="search"], [type="url"]):not(
+      .rss-dashboard-settings-number-input,
+      .rss-dashboard-color-hex-input
+    ),
+  .rss-dashboard-settings-tab-content
+    .setting-item-control
+    > input:not([type]):not(
+      .rss-dashboard-settings-number-input,
+      .rss-dashboard-color-hex-input
+    ) {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .rss-dashboard-modal
+    .setting-item-control
+    > .rss-input-clear-wrap:not(
+      :has(> input.rss-dashboard-settings-number-input),
+      :has(> input.rss-dashboard-color-hex-input)
+    ) {
+    display: flex;
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .rss-dashboard-modal
+    .rss-input-clear-wrap
+    > input:not(
+      .rss-dashboard-settings-number-input,
+      .rss-dashboard-color-hex-input
+    ) {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px) and (hover: none) and (pointer: coarse) {
   .rss-dashboard-import-export-actions.setting-item,
   .rss-dashboard-storage-actions.setting-item {
     flex-direction: column;
@@ -278,6 +539,57 @@
   .rss-dashboard-storage-actions .setting-item-control button {
     width: 100%;
   }
+}
+
+/* ================ Tag list ================ */
+
+.rss-dashboard-settings-tag-chip {
+  display: inline-block;
+  vertical-align: middle;
+  font-weight: 500;
+}
+
+/* Before / after list inside the confirm dialogs (Reset all tags to defaults). */
+.rss-dashboard-confirm-preview {
+  display: grid;
+  gap: 8px;
+  max-height: 240px;
+  margin: 0 0 16px;
+  padding: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+
+.rss-dashboard-confirm-preview-heading,
+.rss-dashboard-confirm-preview-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.rss-dashboard-confirm-preview-heading {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-confirm-preview-row .rss-dashboard-tag-badge {
+  justify-self: start;
+}
+
+.rss-dashboard-confirm-preview-arrow {
+  display: inline-flex;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-confirm-preview-empty,
+.rss-dashboard-confirm-preview-more {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
 }
 
 /* ================ Tag multi-select dropdown control ================ */
@@ -455,4 +767,457 @@
   color: var(--interactive-accent);
   padding: 4px 10px;
   cursor: pointer;
+}
+
+/* ============================================
+ * Tag shape control (Tags tab, #663)
+ *
+ * Each preview reads the chip radius from
+ * --rss-dashboard-tag-chip-radius, set on the element itself, so the
+ * preview shows the shape without touching the real chips.
+ * ============================================ */
+
+.rss-dashboard-tag-shape {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--input-height);
+  padding: 8px 12px;
+  border: 2px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-option:hover {
+  background: var(--background-modifier-hover);
+}
+
+/* Selected: accent outline plus a check mark, so color is not the only cue. */
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-option.is-selected {
+  border-color: var(--interactive-accent);
+  background: var(--background-secondary);
+}
+
+/* Focus: a dashed ring set apart from the box, unlike the solid selected edge. */
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-option:focus-visible {
+  outline: 2px dashed var(--text-normal);
+  outline-offset: 4px;
+}
+
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-chip {
+  border-radius: var(--rss-dashboard-tag-chip-radius, 999px);
+}
+
+.rss-dashboard-tag-shape .rss-dashboard-tag-shape-check {
+  visibility: hidden;
+  color: var(--interactive-accent);
+  font-weight: 700;
+}
+
+.rss-dashboard-tag-shape
+  .rss-dashboard-tag-shape-option.is-selected
+  .rss-dashboard-tag-shape-check {
+  visibility: visible;
+}
+
+/* Live preview of the tag being created, between the name field and Add tag. */
+.rss-dashboard-tag-new-preview {
+  flex: 0 0 auto;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On a phone the name card stacks into four rows: the label, the name field,
+ * the live preview and the Add tag button. */
+@media (max-width: 520px) and (hover: none) and (pointer: coarse) {
+  .rss-dashboard-tag-new-name-setting.setting-item {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .rss-dashboard-tag-new-name-setting .setting-item-control {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .rss-dashboard-tag-new-name-setting .setting-item-control input[type="text"],
+  .rss-dashboard-tag-new-name-setting .setting-item-control button {
+    width: 100%;
+  }
+
+  .rss-dashboard-tag-new-name-setting .rss-dashboard-tag-new-preview {
+    align-self: flex-start;
+    max-width: 100%;
+  }
+}
+
+/* Purpose-based settings layout for the tabs reviewed in #1819. */
+.rss-dashboard-settings-reviewed {
+  container: rss-dashboard-settings / inline-size;
+}
+
+/* The control column is sized by its own text and the label gives way, the way
+ * core lays out its settings rows; the row wraps only when the pair cannot fit
+ * beside each other. */
+.rss-dashboard-settings-reviewed .setting-item {
+  flex-wrap: wrap;
+}
+
+.rss-dashboard-settings-reviewed .setting-item-info {
+  flex: 1 1 0;
+  min-width: min(12rem, 100%);
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-settings-reviewed .setting-item-control {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rss-dashboard-settings-reviewed
+  .setting-item-control
+  > :is(select, button, input) {
+  max-width: 100%;
+}
+
+/* Selects and buttons keep the width their text needs, so a percentage-based or
+ * shrinking floor cannot clip the value. */
+.rss-dashboard-settings-reviewed .setting-item-control > :is(select, button) {
+  flex: 0 0 auto;
+}
+
+.rss-dashboard-settings-reviewed .setting-item-control > .checkbox-container {
+  flex: 0 0 auto;
+}
+
+.rss-dashboard-settings-reviewed
+  .setting-item:has(> .setting-item-control > .checkbox-container:only-child) {
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+
+.rss-dashboard-settings-reviewed
+  .setting-item-control:has(> .checkbox-container:only-child) {
+  flex: 0 0 auto;
+  width: auto;
+  margin-inline-start: 0;
+}
+
+.rss-dashboard-settings-reviewed .rss-dashboard-settings-number-input {
+  width: 86px;
+  flex: 0 0 auto;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(
+    .rss-dashboard-settings-slider,
+    .rss-dashboard-settings-full-width
+  ).setting-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(.rss-dashboard-settings-slider, .rss-dashboard-settings-full-width)
+  .setting-item-control {
+  width: 100%;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-settings-full-width
+  .rss-input-clear-wrap,
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-settings-full-width
+  .rss-input-clear-wrap
+  > input {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-settings-slider
+  input[type="range"] {
+  flex: 1 1 112px;
+  min-width: min(100%, 112px);
+  width: auto;
+}
+
+.rss-dashboard-settings-reviewed .rss-dashboard-settings-slider-reset {
+  flex: 0 0 auto;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(
+    .rss-dashboard-sidebar-badge-setting,
+    .rss-dashboard-highlight-word-setting
+  ).setting-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(
+    .rss-dashboard-sidebar-badge-setting,
+    .rss-dashboard-highlight-word-setting
+  )
+  .setting-item-control {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
+  margin-inline-start: 0;
+  justify-content: flex-start;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(
+    .rss-dashboard-sidebar-badge-setting,
+    .rss-dashboard-highlight-word-setting
+  )
+  .setting-item-info {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(
+    .rss-dashboard-sidebar-badge-setting,
+    .rss-dashboard-highlight-word-setting
+  )
+  > .checkbox-container {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.rss-dashboard-settings-reviewed .rss-dashboard-badge-colors,
+.rss-dashboard-settings-reviewed .rss-dashboard-highlight-word-actions,
+.rss-dashboard-settings-reviewed .rss-dashboard-settings-export-pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rss-dashboard-settings-reviewed
+  :is(.rss-dashboard-badge-colors, .rss-dashboard-highlight-word-setting)
+  input[type="color"] {
+  flex: 0 0 auto;
+  width: 36px;
+  max-width: 36px;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-badge-colors
+  .rss-input-clear-wrap {
+  flex: 0 1 7rem;
+  width: 7rem;
+  min-width: 0;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-badge-colors
+  .rss-dashboard-color-hex-input {
+  width: 100%;
+  min-width: 0;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-import-export-actions
+  .setting-item-control {
+  max-width: 100%;
+}
+
+.rss-dashboard-settings-reviewed .rss-dashboard-settings-export-pair > button {
+  max-width: 100%;
+}
+
+.rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-setting.setting-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
+  gap: 8px 14px;
+  align-items: start;
+}
+
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-auto-tag-setting
+  .setting-item-control {
+  max-width: 100%;
+  width: 100%;
+  margin-inline-start: 0;
+}
+
+.rss-dashboard-auto-tag-field.rss-dashboard-tag-multi-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+}
+
+.rss-dashboard-auto-tag-field .rss-dashboard-auto-tag-selected:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rss-dashboard-auto-tag-selected > li,
+.rss-dashboard-auto-tag-selected .rss-dashboard-settings-tag-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.rss-dashboard-auto-tag-field .rss-dashboard-auto-tag-add {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: start;
+  width: auto;
+  white-space: nowrap;
+}
+
+.rss-dashboard-auto-tag-options {
+  display: grid;
+  gap: 8px;
+}
+
+.rss-dashboard-auto-tag-options > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-template-variables {
+  margin-block: 10px;
+}
+
+.rss-dashboard-template-variables > summary {
+  cursor: pointer;
+  font-weight: var(--font-semibold);
+}
+
+/* Touch changes two things only: roomier targets and, via the pane width below,
+ * the row layout. Rows keep core's own setting-item background so the grouping
+ * matches every other Settings tab on the same device - a card painted with the
+ * page colour made the grouping vanish on mobile. */
+@media (hover: none) and (pointer: coarse) {
+  .rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-add {
+    min-height: 44px;
+  }
+}
+
+/* One pane-width breakpoint for the reviewed rows. A 400px pane is a settings
+ * window of roughly 665 CSS px, close to where core's own settings rows stack
+ * (core tests a 400px container that includes the pane's 32px side padding).
+ * Wider panes - including a tablet-sized one - keep label and control beside
+ * each other, on mouse and touch alike. */
+@container rss-dashboard-settings (max-width: 400px) {
+  .rss-dashboard-settings-reviewed
+    .setting-item:has(> .setting-item-control > select) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .setting-item:has(> .setting-item-control > select)
+    .setting-item-control {
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+
+  .rss-dashboard-settings-reviewed .setting-item-control > select {
+    flex: 1 1 auto;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .rss-dashboard-auto-tag-setting.setting-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rss-dashboard-settings-reviewed
+    .setting-item:has(> .setting-item-control > button:only-child) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .setting-item-control:has(> button:only-child) {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .rss-dashboard-settings-reviewed .setting-item-control > button:only-child {
+    flex: 1 1 auto;
+  }
+
+  .rss-dashboard-settings-reviewed .rss-dashboard-highlight-word-actions {
+    flex-basis: 100%;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .rss-dashboard-import-export-actions
+    .setting-item-control {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .rss-dashboard-settings-export-pair
+    > button {
+    width: auto;
+  }
+
+  .rss-dashboard-settings-reviewed
+    .rss-dashboard-settings-export-pair
+    > :first-child {
+    flex: 1 1 auto;
+  }
 }

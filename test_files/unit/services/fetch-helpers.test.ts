@@ -17,6 +17,7 @@ import { setRequestUrlHandler, type RequestUrlParam } from "obsidian";
 import * as platformUtils from "../../../src/utils/platform-utils";
 import { robustFetchDetailed } from "../../../src/utils/platform-utils";
 import {
+  classifyFetchRefusal,
   isBlockedResponse,
   isRestrictedSignal,
   fetchWithProxyFallback,
@@ -103,6 +104,38 @@ ${"<p>placeholder content to make this long enough to pass length check</p>".rep
 </body></html>`;
     expect(isBlockedResponse(html)).toBe(false);
   });
+
+  const longArticleBody = `<article><h1>Rocket Report</h1>${"<p>A normal paragraph of article text that is long enough to be real content.</p>".repeat(6)}</article>`;
+
+  it("ignores paywall wording that only appears in a script's data (Ars Technica)", () => {
+    const html = `<!DOCTYPE html><html><head><title>Rocket Report</title>
+<script id="__NEXT_DATA__" type="application/json">{"props":{"accessPaywall":undefined,"login":"401 unauthorized"}}</script>
+<style>.paywall { display: none }</style></head><body>${longArticleBody}</body></html>`;
+
+    expect(isBlockedResponse(html)).toBe(false);
+  });
+
+  it("ignores paywall wording that appears only in a markup attribute (Rolling Stone)", () => {
+    const html = `<!DOCTYPE html><html><head><title>Story</title></head><body>
+<div class="pmc-paywall"><div id="piano-paywall" data-paywall="true">${longArticleBody}</div></div></body></html>`;
+
+    expect(isBlockedResponse(html)).toBe(false);
+  });
+
+  it("still blocks a page whose visible text mentions a paywall", () => {
+    const html = `<!DOCTYPE html><html><head><title>Story</title></head><body>
+<script>var a = 1;</script><p>Subscribe to continue reading this story.</p>${longArticleBody}</body></html>`;
+
+    expect(isBlockedResponse(html)).toBe(true);
+  });
+
+  it("still blocks a challenge page that names its marker inside a script", () => {
+    const html = `<!DOCTYPE html><html><head><title>Attention</title>
+<script>window._cf_chl_opt = { cType: "cf-challenge" };</script></head>
+<body>${longArticleBody}</body></html>`;
+
+    expect(isBlockedResponse(html)).toBe(true);
+  });
 });
 
 describe("isRestrictedSignal", () => {
@@ -120,6 +153,90 @@ describe("isRestrictedSignal", () => {
     expect(isRestrictedSignal("socket timeout while fetching article")).toBe(
       false,
     );
+  });
+
+  // The bare status Obsidian puts on a thrown 4xx says nothing about a gate;
+  // a bot-challenge block arrives through the same path (#1347).
+  it("returns false for the bare 403 status message", () => {
+    expect(isRestrictedSignal("Request failed, status 403")).toBe(false);
+  });
+});
+
+// ── classifyFetchRefusal — unit tests (#1347) ──────────────────────────────
+
+describe("classifyFetchRefusal", () => {
+  const CHALLENGE_BODY = `<!DOCTYPE html><html><head><title>Just a moment...</title></head>
+<body><span id="challenge-platform">Checking your browser before accessing.</span>
+<p>Enable JavaScript and cookies to continue.</p>${"x".repeat(220)}</body></html>`;
+
+  it("treats Cloudflare's challenge header on a 403 as a block", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 403,
+        headers: { "cf-mitigated": "challenge" },
+      }),
+    ).toBe("blocked");
+  });
+
+  it("matches the challenge header case-insensitively", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 403,
+        headers: { "Cf-Mitigated": "Challenge" },
+      }),
+    ).toBe("blocked");
+  });
+
+  it("treats a challenge body served with 200 as a block", () => {
+    expect(classifyFetchRefusal({ status: 200, body: CHALLENGE_BODY })).toBe(
+      "blocked",
+    );
+  });
+
+  it("keeps a 401 without a challenge signal restricted", () => {
+    expect(classifyFetchRefusal({ status: 401 })).toBe("restricted");
+  });
+
+  it("keeps a 403 that prints paywall wording restricted", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 403,
+        body: `403 Forbidden. Subscription required. ${"x".repeat(220)}`,
+      }),
+    ).toBe("restricted");
+  });
+
+  it("prefers a named challenge page over paywall wording in the same body", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 403,
+        body: `${CHALLENGE_BODY}<p>Subscribe to continue reading.</p>`,
+      }),
+    ).toBe("blocked");
+  });
+
+  it("treats visible paywall wording at 200 as restricted", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 200,
+        body: `<html><body><p>Subscribe to continue reading this story.</p>${"x".repeat(220)}</body></html>`,
+      }),
+    ).toBe("restricted");
+  });
+
+  it("treats a thrown 401 message as restricted", () => {
+    expect(classifyFetchRefusal({ message: "request failed 401" })).toBe(
+      "restricted",
+    );
+  });
+
+  it("treats a plain page as a network failure", () => {
+    expect(
+      classifyFetchRefusal({
+        status: 200,
+        body: "<html><body>Tiny</body></html>",
+      }),
+    ).toBe("network");
   });
 });
 
@@ -210,6 +327,40 @@ describe("fetchWithProxyFallback", () => {
     );
     // Content from the proxied page should be returned
     expect(result).toContain("Test Headline");
+  });
+
+  it("resolves auto to the built-in proxies instead of requesting the literal prefix", async () => {
+    robustFetchMock.mockResolvedValueOnce(CLOUDFLARE_RESPONSE); // direct
+    robustFetchMock.mockResolvedValueOnce(CLOUDFLARE_RESPONSE); // proxy 1
+    robustFetchMock.mockResolvedValueOnce(ARTICLE_RESPONSE); // proxy 2
+    const articleUrl = "https://example.com/some article?x=1";
+
+    const result = await fetchWithProxyFallback(articleUrl, "auto");
+
+    expect(result).toContain("Test Headline");
+    const requested = robustFetchMock.mock.calls.map((call) => call[0]);
+    expect(requested).toHaveLength(3);
+    expect(requested.some((target) => target.startsWith("auto"))).toBe(false);
+    expect(requested[1]).toBe(
+      "https://api.allorigins.win/raw?url=" + encodeURIComponent(articleUrl),
+    );
+    expect(requested[2].startsWith("https://api.codetabs.com/")).toBe(true);
+  });
+
+  it("keeps using a custom proxy URL as the only proxy", async () => {
+    robustFetchMock.mockResolvedValueOnce(CLOUDFLARE_RESPONSE);
+    robustFetchMock.mockResolvedValueOnce(CLOUDFLARE_RESPONSE);
+
+    await fetchWithProxyFallback(
+      "https://example.com/article",
+      "https://proxy.example.com/?url=",
+    );
+
+    expect(robustFetchMock).toHaveBeenCalledTimes(2);
+    expect(robustFetchMock.mock.calls[1][0]).toBe(
+      "https://proxy.example.com/?url=" +
+        encodeURIComponent("https://example.com/article"),
+    );
   });
 
   it("returns empty string when direct fetch returns empty and no proxy is configured", async () => {
@@ -313,7 +464,10 @@ describe("fetchWithProxyFallbackDetailed", () => {
 
   it("classifies blocked paywall content as restricted", async () => {
     const restrictedHtml = `<html><body>403 forbidden. subscription required. ${"x".repeat(220)}</body></html>`;
-    robustFetchMock.mockResolvedValueOnce({ text: restrictedHtml, status: 403 });
+    robustFetchMock.mockResolvedValueOnce({
+      text: restrictedHtml,
+      status: 403,
+    });
 
     const result = await fetchWithProxyFallbackDetailed(
       "https://example.com/restricted",
@@ -356,6 +510,96 @@ describe("fetchWithProxyFallbackDetailed", () => {
     );
 
     expect(result).toEqual({ content: "", failureType: "restricted" });
+  });
+
+  describe("page metadata (#247 slice 3)", () => {
+    const META_DESCRIPTION =
+      "A publisher description that is comfortably longer than forty characters";
+    const PAGE_HTML = `<!DOCTYPE html><html lang="en-GB"><head><title>Test Article</title>
+<meta name="description" content="${META_DESCRIPTION}">
+<link rel="canonical" href="https://example.com/canonical">
+<script type="application/ld+json">{"@type":"Article","author":{"@type":"Person","name":"Json Writer"}}</script>
+</head><body><article><h1>Test Headline</h1>
+<p>This is meaningful article content that is long enough for Readability to extract.
+It contains several sentences and paragraphs to ensure the parser considers it valid content.
+Psychology Today articles often have this kind of rich text body with many paragraphs.</p>
+<p>Second paragraph with more content to satisfy Readability minimum thresholds for content
+extraction. The article continues with interesting information about the topic at hand.</p>
+</article></body></html>`;
+
+    it("fills pageMetadata from the fetched page on success", async () => {
+      robustFetchMock.mockResolvedValueOnce({ text: PAGE_HTML, status: 200 });
+
+      const result = await fetchWithProxyFallbackDetailed(
+        "https://example.com/article",
+      );
+
+      expect(result.failureType).toBe("none");
+      expect(result.content).toContain("meaningful article content");
+      expect(result.pageMetadata).toMatchObject({
+        metaDescription: META_DESCRIPTION,
+        htmlLang: "en-GB",
+        canonicalUrl: "https://example.com/canonical",
+      });
+    });
+
+    it("extracts before Readability, which strips script tags from the document", async () => {
+      robustFetchMock.mockResolvedValueOnce({ text: PAGE_HTML, status: 200 });
+
+      const result = await fetchWithProxyFallbackDetailed(
+        "https://example.com/article",
+      );
+
+      // JSON-LD lives in a <script>; Readability removes it while parsing.
+      expect(result.pageMetadata?.jsonLdAuthors).toEqual(["Json Writer"]);
+    });
+
+    it("carries the head metadata of a restricted page that has no readable body", async () => {
+      const paywalled = `<html lang="de"><head>
+<meta name="description" content="${META_DESCRIPTION}"></head>
+<body>subscription required. ${"x".repeat(220)}</body></html>`;
+      robustFetchMock.mockResolvedValueOnce({ text: paywalled, status: 403 });
+
+      const result = await fetchWithProxyFallbackDetailed(
+        "https://example.com/restricted",
+      );
+
+      expect(result.content).toBe("");
+      expect(result.failureType).toBe("restricted");
+      expect(result.pageMetadata).toMatchObject({
+        metaDescription: META_DESCRIPTION,
+        htmlLang: "de",
+      });
+    });
+
+    it("carries the declared page image of a restricted page (#1342)", async () => {
+      const paywalled = `<html><head>
+<meta property="og:image" content="/img/teaser.jpg"></head>
+<body>subscription required. ${"x".repeat(220)}</body></html>`;
+      robustFetchMock.mockResolvedValueOnce({ text: paywalled, status: 403 });
+
+      const result = await fetchWithProxyFallbackDetailed(
+        "https://example.com/restricted",
+      );
+
+      expect(result.content).toBe("");
+      expect(result.failureType).toBe("restricted");
+      expect(result.pageImage).toBe("https://example.com/img/teaser.jpg");
+    });
+
+    it("prefers the proxy page's metadata when the proxy retry succeeds", async () => {
+      const challenge = `<html><head><title>Just a moment...</title></head><body>cf-challenge ${"x".repeat(220)}</body></html>`;
+      robustFetchMock.mockResolvedValueOnce({ text: challenge, status: 200 });
+      robustFetchMock.mockResolvedValueOnce({ text: PAGE_HTML, status: 200 });
+
+      const result = await fetchWithProxyFallbackDetailed(
+        "https://example.com/article",
+        "https://proxy.example.com/?url=",
+      );
+
+      expect(result.failureType).toBe("none");
+      expect(result.pageMetadata?.metaDescription).toBe(META_DESCRIPTION);
+    });
   });
 });
 
@@ -439,5 +683,74 @@ describe("fetchWithProxyFallbackDetailed with Obsidian requestUrl errors", () =>
 
     expect(requestedUrls).toEqual([ARTICLE_URL]);
     expect(result).toEqual({ content: "", failureType: "network" });
+  });
+
+  /** Serves Cloudflare's managed challenge: a 403 that names itself (#1347). */
+  function serveChallenge(): void {
+    setRequestUrlHandler((param: RequestUrlParam) => {
+      requestedUrls.push(param.url);
+      return {
+        status: 403,
+        headers: { "cf-mitigated": "challenge" },
+        text: "",
+      };
+    });
+  }
+
+  it("reports a Cloudflare challenge 403 as a blocked fetch, not restricted", async () => {
+    serveChallenge();
+
+    const result = await fetchWithProxyFallbackDetailed(ARTICLE_URL);
+
+    expect(requestedUrls).toEqual([ARTICLE_URL]);
+    expect(result).toEqual({
+      content: "",
+      failureType: "network",
+      failureReason: "blocked",
+    });
+  });
+
+  it("retries a challenge 403 through the proxy and stays blocked when the proxy is challenged too", async () => {
+    serveChallenge();
+
+    const result = await fetchWithProxyFallbackDetailed(
+      ARTICLE_URL,
+      PROXY_BASE,
+    );
+
+    expect(requestedUrls).toEqual([
+      ARTICLE_URL,
+      PROXY_BASE + encodeURIComponent(ARTICLE_URL),
+    ]);
+    expect(result).toEqual({
+      content: "",
+      failureType: "network",
+      failureReason: "blocked",
+    });
+  });
+
+  it("keeps the block when the direct fetch is challenged and the proxy then fails", async () => {
+    setRequestUrlHandler((param: RequestUrlParam) => {
+      requestedUrls.push(param.url);
+      if (param.url.startsWith(PROXY_BASE)) {
+        throw new Error("proxy unreachable");
+      }
+      return {
+        status: 403,
+        headers: { "cf-mitigated": "challenge" },
+        text: "",
+      };
+    });
+
+    const result = await fetchWithProxyFallbackDetailed(
+      ARTICLE_URL,
+      PROXY_BASE,
+    );
+
+    expect(result).toEqual({
+      content: "",
+      failureType: "network",
+      failureReason: "blocked",
+    });
   });
 });

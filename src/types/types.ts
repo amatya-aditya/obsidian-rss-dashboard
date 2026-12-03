@@ -1,6 +1,13 @@
+import { DEFAULT_TAG_CHIP_RADIUS } from "../utils/tag-chip-radius";
+
 export interface FeedItem {
   title: string;
   link: string;
+  /**
+   * The feed-supplied item blurb, rewritten on every refresh: RSS `<description>`,
+   * Atom `<summary>`, or JSON Feed `summary`. The body is `content`. See the
+   * "Feed description" entry in CONTEXT.md and #666 for why the name stays.
+   */
   description: string;
   pubDate: string;
   guid: string;
@@ -10,6 +17,14 @@ export interface FeedItem {
   feedTitle: string;
   feedUrl: string;
   coverImage: string;
+  /**
+   * Set while `coverImage` holds an image the manual cover-image fetch took
+   * from the article page (#1330); absent means the cover is the feed's own.
+   * Every writer that puts a feed image back — the refresh, the YouTube
+   * thumbnail step, and the restore action itself — clears it, and a cover the
+   * item never fetched carries no marker, so stored items need no migration.
+   */
+  coverImageFromPage?: boolean;
   fallbackIconUrl?: string;
 
   mediaType?: "article" | "video" | "podcast";
@@ -20,8 +35,32 @@ export interface FeedItem {
   audioUrl?: string;
   duration?: string;
   author?: string;
+  /** Author names, one per entry; `author` holds them joined with ", " (#247). */
+  authors?: string[];
   summary?: string;
   content?: string;
+  /**
+   * The description resolved from the article page, or the guarded feed blurb
+   * when the page had none (#247, ADR 0007). Stored beside `description`, never
+   * over it. Written once, with the other metadata fields below.
+   */
+  publisherDescription?: string;
+  /** BCP-47 language code from the article page or feed; unset when unresolved. */
+  language?: string;
+  languageSource?: "page" | "feed";
+  /** The page's `<link rel="canonical">`. */
+  canonicalUrl?: string;
+  /**
+   * The image the article page declares for itself (`og:image`, else
+   * `twitter:image`), stored when the Reader fetches the page (#812). It is the
+   * hero of the Fetched content version, ranked above the feed's own cover; the
+   * RSS version and the card keep reading `coverImage`/`image`, so neither
+   * changes. First-write-wins on its own presence — kept once set — so an item
+   * stored before this field existed still gains one, and a refresh keeps it.
+   */
+  pageImage?: string;
+  /** When the metadata fields were written; once set they are never overwritten. */
+  metadataFetchedAt?: number;
   saved?: boolean;
   savedFilePath?: string;
   playbackProgress?: {
@@ -57,6 +96,17 @@ export interface FeedItem {
    * Used to trigger inline banner in the reader.
    */
   restrictedReason?: string;
+
+  /**
+   * Set when the reader's full-article fetch failed on a network error or
+   * timeout (#1110). While present the reader does not auto-fetch this article
+   * on open; it shows a banner with "Try again". Cleared by a retry.
+   */
+  fullContentFetchFailure?: {
+    reason: "timeout" | "network" | "blocked" | "unsupported";
+    /** Epoch milliseconds of the failed attempt. */
+    at: number;
+  };
 
   /**
    * Full-content fetch state for an article imported from a starred.json
@@ -99,6 +149,9 @@ export interface FeedItem {
 
 export type FeedEncoding = "auto" | "windows-1251";
 
+/** Which version of an article a feed's reader opens on (#1748). */
+export type ArticleContentFirst = "rss" | "fetched";
+
 export interface Feed {
   feedId?: string;
   title: string;
@@ -107,6 +160,12 @@ export interface Feed {
    * Canonical website/homepage URL for the feed (not the RSS URL).
    */
   siteUrl?: string;
+  /**
+   * The language the feed declares (`<language>`, `xml:lang`, JSON Feed
+   * `language`), as the feed wrote it. It is the fallback for an article's
+   * language when the page has none (#246, ADR 0007).
+   */
+  language?: string;
   folder: string;
   items: FeedItem[];
   lastUpdated: number;
@@ -118,6 +177,11 @@ export interface Feed {
   customFolder?: string;
   customTags?: string[];
   feedEncoding?: FeedEncoding;
+  /**
+   * Which version the reader opens this feed's articles on. Absent follows the
+   * Show fetched content first setting (#1748).
+   */
+  articleContentFirst?: ArticleContentFirst;
 
   autoDeleteDuration?: number;
   maxItemsLimit?: number;
@@ -136,13 +200,31 @@ export interface Feed {
    * Cleared (set to undefined) on the next successful fetch.
    */
   lastFetchError?: string;
+  /**
+   * True while a background import placeholder is waiting for its first
+   * fetch. Persisted so an import interrupted by an unload resumes on the
+   * next load; cleared once the fetch succeeds or fails.
+   */
+  importPending?: boolean;
+  /**
+   * Status of this feed's most recent background import. Written to the feed
+   * the UI renders so a failed or timed-out import can be surfaced per-feed
+   * (the queued import entry is a throwaway copy, see GH #1140).
+   */
+  importStatus?: FeedImportStatus;
+  /**
+   * User-readable error message from the most recent failed background
+   * import. Preserved for diagnostics and shown in the sidebar; cleared when
+   * a later fetch succeeds.
+   */
+  importError?: string;
 }
 
+export type FeedImportStatus =
+  "pending" | "processing" | "completed" | "failed" | "timed_out";
+
 export type FeedRefreshStatus =
-  | "pending"
-  | "processing"
-  | "timed_out"
-  | "failed";
+  "pending" | "processing" | "timed_out" | "failed";
 
 export interface FeedRefreshState {
   status: FeedRefreshStatus;
@@ -175,12 +257,7 @@ export interface FeedMetadata {
   scanInterval?: number;
   excludeFromRefresh?: boolean;
   lastRefreshAttemptCompletedAt?: number;
-  importStatus?:
-    | "pending"
-    | "processing"
-    | "completed"
-    | "failed"
-    | "timed_out";
+  importStatus?: FeedImportStatus;
   importError?: string;
 }
 
@@ -208,9 +285,17 @@ export interface FeedIngestionOptions {
   globalOperation?: boolean;
 }
 
+export interface FeedIngestionResult {
+  addedCount: number;
+  skippedCount: number;
+  queuedFeeds: Feed[];
+  refused?: boolean;
+}
+
 export interface Tag {
   name: string;
-  color: string;
+  color?: string;
+  textColor?: string;
 }
 
 export interface Folder {
@@ -222,12 +307,7 @@ export interface Folder {
   autoTags?: Tag[];
 }
 
-export type ViewLocation =
-  | "main"
-  | "right-sidebar"
-  | "left-sidebar"
-  | "inline"
-  | "external-browser";
+export type ViewLocation = "main" | "right-sidebar" | "left-sidebar" | "inline";
 
 export type PodcastTheme =
   | "obsidian"
@@ -242,8 +322,9 @@ export type PodcastTheme =
   | "tokyonight";
 
 export interface MediaSettings {
-  autoTagVideos: boolean;
   rememberPlaybackProgress: boolean;
+  /** Show only the YouTube video: omit the description and related list; stored data is untouched. */
+  youtubeFocusMode: boolean;
   defaultMastodonFolder: string;
   defaultYouTubeFolder: string;
   defaultVideoTag: string;
@@ -260,17 +341,35 @@ export interface MediaSettings {
   defaultSmallwebTags: string[];
   defaultMastodonTag: string;
   defaultMastodonTags: string[];
-  openInSplitView: boolean;
   podcastTheme: PodcastTheme;
   enableApplePodcastsOpen?: boolean;
   defaultPlaySpeed: number;
+  /** Show chapter markers parsed from an episode's notes on the seek bar. */
+  showPodcastChapterMarkers?: boolean;
+  /** Show the sleep timer's projected stop as a band on the seek bar. */
+  showPodcastSleepTimerBand?: boolean;
 }
 
 export interface SavedTemplate {
   id: string;
   name: string;
   template: string;
+  /** Folder used by Reader when this template is selected; absent on older templates. */
+  defaultFolder?: string;
+  /** Optional filename stem pattern; the `.md` extension is added automatically. */
+  filenamePattern?: string;
+  /**
+   * Which version this template's saves write; absent on older templates and
+   * on templates that follow the Default save version setting (#1185).
+   */
+  saveVersion?: SaveVersion;
 }
+
+/**
+ * Which version of an article a save writes: the feed item's own content
+ * (`rss`) or the fetched article page (`fetched`).
+ */
+export type SaveVersion = "rss" | "fetched";
 
 export interface ArticleSavingSettings {
   addSavedTag: boolean;
@@ -278,21 +377,37 @@ export interface ArticleSavingSettings {
   defaultTemplate: string;
   includeFrontmatter: boolean;
   frontmatterTemplate: string;
-  saveFullContent: boolean;
+  /** Default save version; replaces the boolean `saveFullContent` (see `migrateSaveVersionSetting`). */
+  saveVersion: SaveVersion;
   fetchTimeout: number;
   savedTemplates: SavedTemplate[];
+  /** Saved template used when the feed has no template assignment. */
+  globalDefaultTemplateId?: string;
 }
 
 export const IMAGE_CACHE_LIMIT_MIN_MIB = 1;
 export const IMAGE_CACHE_LIMIT_MAX_MIB = 1_024;
 
+/** Article title size, as a percentage of each view's normal title size. */
+export const ARTICLE_TITLE_SCALE_MIN = 50;
+export const ARTICLE_TITLE_SCALE_MAX = 200;
+export const ARTICLE_TITLE_SCALE_STEP = 5;
+export const ARTICLE_TITLE_SCALE_DEFAULT = 100;
+
 export interface DisplaySettings {
   showCoverImage: boolean;
+  /**
+   * Shows the header button that fetches cover images for every card on the
+   * page (#1702). The button also needs `showCoverImage`, since a fetched
+   * cover has nowhere to appear otherwise.
+   */
+  showFetchAllCoversButton: boolean;
   allowImageCaching: boolean;
   imageCacheLimitMiB: number;
   imageCacheUnlimited: boolean;
   showSummary: boolean;
   showFilterStatusBar: boolean;
+  showVersionInStatusBar: boolean;
   paginationPosition: "top" | "bottom";
   showAllFeedsUnreadBadges: boolean;
   showFolderUnreadBadges: boolean;
@@ -307,20 +422,16 @@ export interface DisplaySettings {
   mobileShowCardToolbar: boolean;
   mobileShowListToolbar: boolean;
   mobileListToolbarStyle: "left-grid" | "bottom-row" | "minimal";
+  /** Opt-in: horizontal swipes move between sidebar, dashboard, and reader on mobile. */
+  swipeBetweenPanels: boolean;
+  /** CSS border-radius shared by every plugin-rendered tag chip (#663). */
+  tagChipRadius: string;
   defaultFilter:
-    | "all"
-    | "starred"
-    | "unread"
-    | "read"
-    | "saved"
-    | "videos"
-    | "podcasts";
+    "all" | "starred" | "unread" | "read" | "saved" | "videos" | "podcasts";
   hiddenFilters: string[];
-  useDomainFavicons: boolean;
   useDomainIconsPodcast: boolean;
   useDomainIconsMastodon: boolean;
   useDomainIconsRss: boolean;
-  useDomainIconsYouTube: boolean;
   hideDefaultRssIcon: boolean;
   autoMarkReadOnOpen: boolean;
   sidebarRowSpacing: number;
@@ -329,6 +440,10 @@ export interface DisplaySettings {
   sidebarItemPaddingRight: number;
   cardColumnsPerRow: number;
   cardSpacing: number;
+  articleTitleScale: number;
+  cardPressAnimation: boolean;
+  /** Open articles on the fetched page instead of the RSS content (#1748). */
+  showFetchedContentFirst: boolean;
   hideEmptyFeeds: boolean;
   hideFeedFetchErrorBadges: boolean;
 
@@ -423,9 +538,7 @@ export interface AutoBackupSettings {
 }
 
 export type FeedStorageMode =
-  | "legacy-json"
-  | "vault-shards"
-  | "vault-shards-v2";
+  "legacy-json" | "vault-shards" | "vault-shards-v2";
 
 export interface ArticleUserState {
   read?: boolean;
@@ -443,6 +556,22 @@ export interface ArticleUserState {
 export interface UserStateFile {
   version: number;
   states: Record<string, ArticleUserState>;
+  /**
+   * Highest device-local journal sequence already folded into this snapshot,
+   * written as the max across devices for readers that only understand the
+   * legacy single counter (#1386). Prefer {@link checkpointByDevice}: replay
+   * skips a record only when its own device's checkpoint covers it. Absent on
+   * older snapshots and treated as 0.
+   */
+  checkpointSequence?: number;
+  /**
+   * Per-device folded sequence floor (#1380). A journal record is skipped on
+   * replay only when `record.seq <= checkpointByDevice[record.deviceId]`, so
+   * one device's checkpoint never suppresses another device's pending records.
+   * Absent on v3/v4 snapshots, which are read best-effort by treating
+   * `checkpointSequence` as this device's own checkpoint.
+   */
+  checkpointByDevice?: Record<string, number>;
   /**
    * Bare-GUID state from a pre-#278 `user-state.json` that has not yet been
    * attributed to a `feedId:guid` key in `states` because its owning feed
@@ -485,12 +614,7 @@ export type PersistedFeedConfig = Omit<Feed, "items"> & {
 };
 
 export type ArticleGroupByOption =
-  | "none"
-  | "feed"
-  | "date"
-  | "folder"
-  | "date_feed"
-  | "folder_feed";
+  "none" | "feed" | "date" | "folder" | "date_feed" | "folder_feed";
 
 export interface FeedRetentionProtections {
   protectStarred?: boolean;
@@ -539,6 +663,9 @@ export interface RssDashboardSettings {
   savedArticlesPageSize: number;
   starredArticlesPageSize: number;
   availableTags: Tag[];
+  /** Global appearance values used when a tag has no stored override. */
+  defaultTagColor?: string;
+  defaultTagTextColor?: string;
   folderSortOrder?: {
     by: "name" | "created" | "modified" | "custom";
     ascending: boolean;
@@ -560,7 +687,6 @@ export interface RssDashboardSettings {
 
   corsProxyEnabled: boolean;
   corsProxyUrl: string;
-  customProxyUrls: string[];
 
   readerFormat: ReaderFormatSettings;
 
@@ -736,6 +862,8 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     { name: "Video", color: "#d04747" },
     { name: "Podcast", color: "#8e44ad" },
   ],
+  defaultTagColor: "#8a5cf5",
+  defaultTagTextColor: "#ffffff",
   folderSortOrder: { by: "name", ascending: true },
   feedSortOrder: { by: "name", ascending: true },
   folderFeedSortOrders: {},
@@ -745,7 +873,6 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
   useWebViewer: true,
   corsProxyEnabled: true,
   corsProxyUrl: "auto",
-  customProxyUrls: [],
   readerFormat: {
     textAlign: "justify",
     paragraphWidth: 100,
@@ -755,15 +882,15 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     paragraphSpacing: "default",
   },
   media: {
-    autoTagVideos: true,
     rememberPlaybackProgress: true,
+    youtubeFocusMode: false,
     defaultMastodonFolder: "Mastodon",
     defaultYouTubeFolder: "Videos",
     defaultVideoTag: "Video",
     defaultVideoTags: ["Video"],
     defaultYouTubeTag: "Video",
     defaultYouTubeTags: ["Video"],
-    defaultPodcastFolder: "Podcast",
+    defaultPodcastFolder: "Podcasts",
     defaultPodcastTags: ["podcast"],
     defaultRssFolder: "RSS",
     defaultRssTag: "RSS",
@@ -773,54 +900,59 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     defaultSmallwebTags: ["smallweb"],
     defaultMastodonTag: "",
     defaultMastodonTags: [],
-    openInSplitView: true,
     podcastTheme: "obsidian",
     enableApplePodcastsOpen: false,
     defaultPlaySpeed: 1,
+    showPodcastChapterMarkers: true,
+    showPodcastSleepTimerBand: true,
   },
   articleSaving: {
     addSavedTag: true,
     defaultFolder: "RSS articles/",
     defaultTemplate: `---
- title: "{{title}}"
- date: "{{date}}"
- tags: [{{tags}}]
- source: "{{source}}"
- link: "{{link}}"
- author: "{{author}}"
- feedTitle: "{{feedTitle}}"
- summary: "{{summary}}"
- guid: "{{guid}}"
+title: "{{title}}"
+date: "{{date}}"
+tags: [{{tags}}]
+source: "{{source}}"
+contentSource: "{{contentSource}}"
+link: "{{link}}"
+author: "{{author}}"
+feedTitle: "{{feedTitle}}"
+summary: "{{summary}}"
+guid: "{{guid}}"
 ---
-
 # {{title}}
 
 {{content}}
 
-  [Source]({{link}})`,
+[Source]({{link}})`,
     includeFrontmatter: true,
     frontmatterTemplate: `---
- title: "{{title}}"
- date: "{{date}}"
- tags: [{{tags}}]
- source: "{{source}}"
- link: "{{link}}"
- author: "{{author}}"
- feedTitle: "{{feedTitle}}"
- summary: "{{summary}}"
- guid: "{{guid}}"
+title: "{{title}}"
+date: "{{date}}"
+tags: [{{tags}}]
+source: "{{source}}"
+contentSource: "{{contentSource}}"
+link: "{{link}}"
+author: "{{author}}"
+feedTitle: "{{feedTitle}}"
+summary: "{{summary}}"
+guid: "{{guid}}"
 ---`,
-    saveFullContent: true,
+    saveVersion: "fetched",
     fetchTimeout: 10,
     savedTemplates: [],
+    globalDefaultTemplateId: undefined,
   },
   display: {
     showCoverImage: true,
+    showFetchAllCoversButton: true,
     allowImageCaching: false,
     imageCacheLimitMiB: 100,
     imageCacheUnlimited: false,
     showSummary: true,
     showFilterStatusBar: true,
+    showVersionInStatusBar: false,
     paginationPosition: "bottom",
     showAllFeedsUnreadBadges: true,
     showFolderUnreadBadges: true,
@@ -835,13 +967,12 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     mobileShowCardToolbar: true,
     mobileShowListToolbar: true,
     mobileListToolbarStyle: "minimal",
+    swipeBetweenPanels: false,
     defaultFilter: "all",
     hiddenFilters: [],
-    useDomainFavicons: true,
     useDomainIconsPodcast: false,
     useDomainIconsMastodon: false,
     useDomainIconsRss: false,
-    useDomainIconsYouTube: false,
     hideDefaultRssIcon: false,
     autoMarkReadOnOpen: false,
     sidebarRowSpacing: 10,
@@ -850,6 +981,9 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     sidebarItemPaddingRight: 2,
     cardColumnsPerRow: 0,
     cardSpacing: 15,
+    articleTitleScale: ARTICLE_TITLE_SCALE_DEFAULT,
+    cardPressAnimation: true,
+    showFetchedContentFirst: false,
     hideEmptyFeeds: false,
     hideFeedFetchErrorBadges: false,
     hideIconDashboard: false,
@@ -877,6 +1011,7 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
       "settings",
     ],
     articleDateStyle: "relative",
+    tagChipRadius: DEFAULT_TAG_CHIP_RADIUS,
   },
   highlights: {
     enabled: false,

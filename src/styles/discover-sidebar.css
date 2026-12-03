@@ -23,13 +23,6 @@
   flex-shrink: 0;
 }
 
-.rss-discover-filter-container {
-  position: sticky;
-  top: -10px;
-  background: var(--background-primary);
-  border-radius: 6px;
-}
-
 .rss-discover-header {
   display: flex;
   justify-content: space-between;
@@ -61,6 +54,8 @@
   line-height: 1.1;
   text-align: center;
   white-space: nowrap;
+  height: auto;
+  box-shadow: none;
   transition:
     background 0.15s ease,
     border-color 0.15s ease,
@@ -87,9 +82,10 @@
   white-space: nowrap;
 }
 
+/* Scrolls away with the page like a page header. Kept positioned so the
+   filter menu inside it (z-index 120) still stacks above the feed cards. */
 .rss-discover-controls-container {
-  position: sticky;
-  top: 0;
+  position: relative;
   background: var(--background-primary);
   z-index: 100;
 }
@@ -144,42 +140,11 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
 .rss-discover-tag-search {
   width: 100%;
   padding: 8px 12px;
-  padding-right: 36px;
   border: 1px solid var(--background-modifier-border);
   border-radius: 4px;
   background: var(--background-primary);
   color: var(--text-normal);
   font-size: 14px;
-}
-.rss-discover-search-input-wrapper .rss-discover-search-clear {
-  position: absolute;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  cursor: pointer;
-  color: var(--rss-color-danger);
-  background-color: var(--rss-color-danger-bg);
-  border-radius: 4px;
-  transition: all 0.15s ease;
-}
-.rss-discover-search-input-wrapper .rss-discover-search-clear-hidden {
-  display: none;
-}
-.rss-discover-search-input-wrapper .rss-discover-search-clear:hover {
-  color: var(--rss-color-danger-hover);
-  background-color: var(--rss-color-danger-bg-hover);
-  transform: scale(1.08);
-}
-.rss-discover-search-input-wrapper .rss-discover-search-clear:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-.rss-discover-search-input-wrapper .rss-discover-search-clear svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 2.5;
 }
 
 /* ============================================
@@ -196,6 +161,17 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
   align-items: center;
   padding: 6px 0;
   gap: 8px;
+  cursor: pointer;
+}
+/* The whole row activates the filter, so the row carries the hover and the
+ * focus of its checkbox. */
+.rss-discover-type-item:hover,
+.rss-discover-tag-item:hover,
+.rss-discover-type-item:focus-within,
+.rss-discover-tag-item:focus-within,
+.rss-discover-category-row:hover,
+.rss-discover-category-row:focus-within {
+  background-color: var(--background-modifier-hover);
 }
 .rss-discover-tag-color-dot {
   width: 10px;
@@ -211,7 +187,6 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
 .rss-discover-tag-item label {
   flex: 1;
   font-size: 14px;
-  cursor: pointer;
 }
 .rss-discover-type-count,
 .rss-discover-tag-count {
@@ -261,6 +236,7 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
+  cursor: pointer;
 }
 .rss-discover-category-main {
   display: flex;
@@ -275,7 +251,6 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
 .rss-discover-category-row label {
   flex: 1;
   font-size: 14px;
-  cursor: pointer;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -331,10 +306,6 @@ body .rss-discover-controls-container.is-narrow .rss-discover-mobile-header {
   .rss-discover-sidebar {
     border-right: none;
     border-bottom: 1px solid var(--background-modifier-border);
-  }
-
-  .rss-discover-filter-container {
-    flex: none;
   }
 
   .modal.rss-mobile-discover-filters-modal .rss-discover-sidebar-content {

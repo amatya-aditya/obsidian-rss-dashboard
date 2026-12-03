@@ -1,9 +1,10 @@
-import { App, Modal, Platform } from "obsidian";
+import { App, Platform } from "obsidian";
+import { AccessibleModal } from "../utils/accessible-modal";
 import { DiscoverSidebar } from "../components/discover-sidebar";
 import type RssDashboardPlugin from "../../main";
 import { DiscoverFilters, FeedMetadata } from "../types/discover-types";
 
-export class MobileDiscoverFiltersModal extends Modal {
+export class MobileDiscoverFiltersModal extends AccessibleModal {
   private sidebar!: DiscoverSidebar;
 
   constructor(
@@ -17,6 +18,11 @@ export class MobileDiscoverFiltersModal extends Modal {
     super(app);
   }
 
+  // The sheet shows the Discover sidebar and no heading of its own.
+  protected getDialogLabel(): string {
+    return "Discover filters";
+  }
+
   onOpen() {
     const { contentEl } = this;
     contentEl.empty();
@@ -25,6 +31,7 @@ export class MobileDiscoverFiltersModal extends Modal {
       "rss-mobile-platform-ios",
       "rss-mobile-platform-android",
     );
+    // Keep the Android marker as a platform hook; it has no built-in CSS rules.
     this.modalEl.classList.add(
       Platform.isAndroidApp
         ? "rss-mobile-platform-android"

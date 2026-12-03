@@ -32,7 +32,6 @@ vi.mock("../../../src/services/feed-parser", () => ({
 
 vi.mock("../../../src/services/article-saver", () => ({
   ArticleSaver: class ArticleSaver {
-    fixSavedFilePaths = vi.fn().mockResolvedValue(undefined);
     constructor(_app?: unknown, _settings?: unknown) {}
   },
 }));
@@ -42,6 +41,7 @@ vi.mock("../../../src/utils/settings-migration", () => ({
   migrateDefaultFilterToDashboardMultiFilters: vi.fn(),
   migrateKeywordRulesSettings: vi.fn().mockReturnValue(false),
   migrateMediaVideoTagSettings: vi.fn().mockReturnValue(false),
+  removeObsoleteSettingsKeys: vi.fn().mockReturnValue(false),
 }));
 
 interface PluginWithInternal {
@@ -73,7 +73,7 @@ function createPlugin(): RssDashboardPlugin {
     feeds: [],
   };
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
-  
+
   const pluginInternal = plugin as unknown as PluginWithInternal;
   pluginInternal.addStatusBarItem = vi.fn(() => createDiv());
   pluginInternal.feedParser = {
@@ -90,12 +90,6 @@ function createPlugin(): RssDashboardPlugin {
     saveSettings: () => plugin.saveSettings(),
     ensureFolderExists: vi.fn().mockResolvedValue(false),
     addStatusBarItem: () => pluginInternal.addStatusBarItem(),
-    onFeedImported: (feed) =>
-      (
-        plugin as unknown as {
-          queuePreviewImageCaching(importedFeed: Feed): void;
-        }
-      ).queuePreviewImageCaching(feed),
   });
 
   return plugin;
@@ -157,17 +151,6 @@ describe("background import orchestration", () => {
       ],
     } satisfies Feed;
     plugin.settings.feeds = [existingFeed];
-    plugin.settings.display = {
-      ...plugin.settings.display,
-      allowImageCaching: true,
-      showCoverImage: true,
-    };
-    const cacheUrl = vi.fn().mockResolvedValue(true);
-    (
-      plugin as unknown as {
-        imageCacheService: { cacheUrl: typeof cacheUrl };
-      }
-    ).imageCacheService = { cacheUrl };
 
     let resolveInitialSave: (() => void) | undefined;
     vi.mocked(plugin.saveData)
@@ -253,17 +236,15 @@ describe("background import orchestration", () => {
       { timeout: 3000 },
     );
 
-    expect(plugin.settings.feeds.find((feed) => feed.url === existingFeed.url)?.items)
-      .toEqual(existingFeed.items);
+    expect(
+      plugin.settings.feeds.find((feed) => feed.url === existingFeed.url)
+        ?.items,
+    ).toEqual(existingFeed.items);
     expect(
       plugin.settings.feeds.find(
         (feed) => feed.url === "https://example.com/discovered.xml",
       )?.items,
     ).toEqual([importedArticle]);
-    expect(cacheUrl).toHaveBeenCalledWith(
-      "https://example.com/discovered-cover.jpg",
-      true,
-    );
     expect(mockRefreshFeed).not.toHaveBeenCalledWith(
       expect.objectContaining({ url: "https://example.com/discovered.xml" }),
       expect.anything(),
@@ -287,8 +268,9 @@ describe("background import orchestration", () => {
         }),
     );
 
-    const feeds = Array.from({ length: MAX_CONCURRENT_FETCHES + 2 }, (_, index) =>
-      createPlaceholderFeed(`https://example.com/${index}.xml`),
+    const feeds = Array.from(
+      { length: MAX_CONCURRENT_FETCHES + 2 },
+      (_, index) => createPlaceholderFeed(`https://example.com/${index}.xml`),
     );
     plugin.settings.feeds = [...feeds];
 
@@ -309,7 +291,9 @@ describe("background import orchestration", () => {
 
     await vi.waitFor(
       () => {
-        expect((plugin as unknown as PluginWithInternal).isBackgroundImporting).toBe(false);
+        expect(
+          (plugin as unknown as PluginWithInternal).isBackgroundImporting,
+        ).toBe(false);
       },
       { timeout: 3000 },
     );
@@ -335,8 +319,9 @@ describe("background import orchestration", () => {
         }),
     );
 
-    const feeds = Array.from({ length: MAX_CONCURRENT_FETCHES + 1 }, (_, index) =>
-      createPlaceholderFeed(`https://example.com/${index}.xml`),
+    const feeds = Array.from(
+      { length: MAX_CONCURRENT_FETCHES + 1 },
+      (_, index) => createPlaceholderFeed(`https://example.com/${index}.xml`),
     );
     plugin.settings.feeds = [...feeds];
 
@@ -363,7 +348,9 @@ describe("background import orchestration", () => {
 
     await vi.waitFor(
       () => {
-        expect((plugin as unknown as PluginWithInternal).isBackgroundImporting).toBe(false);
+        expect(
+          (plugin as unknown as PluginWithInternal).isBackgroundImporting,
+        ).toBe(false);
       },
       { timeout: 3000 },
     );
@@ -412,7 +399,9 @@ describe("background import orchestration", () => {
     expect(renderSpy).toHaveBeenCalledTimes(1);
     // No mid-import full renders; sidebar-only path used for progress
     expect(sidebarOnlySpy).not.toHaveBeenCalled();
-    expect((plugin as unknown as PluginWithInternal).isBackgroundImporting).toBe(false);
+    expect(
+      (plugin as unknown as PluginWithInternal).isBackgroundImporting,
+    ).toBe(false);
   });
 
   it("uses refreshSidebarOnly for mid-import progress renders and render() only once at completion", async () => {
@@ -444,7 +433,9 @@ describe("background import orchestration", () => {
     // Wait for the fire-and-forget import to fully complete
     await vi.waitFor(
       () => {
-        expect((plugin as unknown as PluginWithInternal).isBackgroundImporting).toBe(false);
+        expect(
+          (plugin as unknown as PluginWithInternal).isBackgroundImporting,
+        ).toBe(false);
       },
       { timeout: 3000 },
     );
@@ -555,8 +546,8 @@ describe("background import orchestration", () => {
   it("stops excluding feeds from a later global refresh once a cancelled background-import run finishes draining", async () => {
     // Regression test: a cancelled worker used to return without ever
     // shifting its claimed feed off backgroundImportQueue, leaving those
-    // URLs marked "pending import" forever — getRefreshableFeeds() (used by
-    // refreshFeeds()) would then silently exclude them from every future
+    // URLs marked "pending import" forever — the refresh eligibility check in
+    // refreshFeeds() would then silently exclude them from every future
     // global refresh, with no way to recover short of manually refreshing
     // each feed individually.
     const plugin = createPlugin();
@@ -590,14 +581,48 @@ describe("background import orchestration", () => {
       ),
     );
 
-    const getRefreshableFeeds = (
-      plugin as unknown as { getRefreshableFeeds(feeds: Feed[]): Feed[] }
-    ).getRefreshableFeeds.bind(plugin);
+    mockRefreshFeed.mockImplementation((feed: Feed) => Promise.resolve(feed));
+    await plugin.refreshFeeds();
 
-    expect(getRefreshableFeeds([feedA, feedB]).map((f) => f.url)).toEqual([
-      feedA.url,
-      feedB.url,
-    ]);
+    expect(
+      mockRefreshFeed.mock.calls.map(([feed]) => (feed as Feed).url),
+    ).toEqual([feedA.url, feedB.url]);
+  });
+
+  it("re-imports a feed whose background import failed and clears the failure", async () => {
+    const plugin = createPlugin();
+    const failed: Feed = {
+      ...createPlaceholderFeed("https://example.com/broken.xml"),
+      importStatus: "failed",
+      importError: "Request failed, status 500",
+    };
+    plugin.settings.feeds = [failed];
+    mockParseFeed.mockResolvedValue({
+      ...failed,
+      items: [
+        {
+          title: "Article",
+          link: "https://example.com/article",
+          description: "",
+          pubDate: "2026-01-01T00:00:00.000Z",
+          guid: "article-1",
+          read: false,
+          starred: false,
+          tags: [],
+          feedTitle: failed.title,
+          feedUrl: failed.url,
+          coverImage: "",
+        },
+      ],
+    });
+
+    plugin.retryFeedImport(failed);
+
+    expect(plugin.settings.feeds[0]?.importStatus).toBe("pending");
+    expect(plugin.settings.feeds[0]?.importError).toBeUndefined();
+    await vi.waitFor(() =>
+      expect(plugin.settings.feeds[0]?.importStatus).toBeUndefined(),
+    );
+    expect(plugin.settings.feeds[0]?.items).toHaveLength(1);
   });
 });
-

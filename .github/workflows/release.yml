@@ -18,9 +18,9 @@ jobs:
           persist-credentials: false
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: "22.x"
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -30,7 +30,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
       - name: Audit all dependencies
-        run: npm audit --audit-level=high
+        run: node scripts/check-npm-audit.mjs
 
       - name: Lint and build plugin
         run: npm run build
@@ -48,8 +48,14 @@ jobs:
           # Copy main files
           cp main.js manifest.json styles.css release/
 
+      # esbuild bundles only production dependencies into main.js, so the
+      # SBOM leaves out dev dependencies. It's published with the release and
+      # attested against the release assets below.
+      - name: Generate SBOM for bundled dependencies
+        run: npm sbom --omit dev --sbom-format spdx --sbom-type library > release/rss-dashboard.spdx.json
+
       - name: Upload release assets
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rss-dashboard-release
           path: release/
@@ -65,7 +71,7 @@ jobs:
       id-token: write
     steps:
       - name: Download release assets
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rss-dashboard-release
           path: release
@@ -76,14 +82,24 @@ jobs:
           test -s release/main.js
           test -s release/manifest.json
           test -s release/styles.css
+          test -s release/rss-dashboard.spdx.json
 
       - name: Attest build provenance for release assets
-        uses: actions/attest-build-provenance@8beda2b7ed98355c0e97c0a63bec38ae472e66c4 # v4
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: |
             release/main.js
             release/styles.css
             release/manifest.json
+
+      - name: Attest SBOM for release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            release/main.js
+            release/styles.css
+            release/manifest.json
+          sbom-path: release/rss-dashboard.spdx.json
 
       - name: Create release
         env:
@@ -112,4 +128,5 @@ jobs:
             "${release_flags[@]}" \
             release/main.js \
             release/manifest.json \
-            release/styles.css
+            release/styles.css \
+            release/rss-dashboard.spdx.json

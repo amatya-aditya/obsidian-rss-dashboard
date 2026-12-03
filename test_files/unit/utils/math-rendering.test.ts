@@ -30,10 +30,10 @@ describe("Math Rendering Utilities", () => {
       async (_app, markdown, container) => {
         const display = markdown.startsWith("$$");
         const delimiterLength = display ? 2 : 1;
-        const source = markdown
-          .slice(delimiterLength, -delimiterLength)
-          .trim();
-        const el = container.ownerDocument.win.createEl(display ? "div" : "span");
+        const source = markdown.slice(delimiterLength, -delimiterLength).trim();
+        const el = container.ownerDocument.win.createEl(
+          display ? "div" : "span",
+        );
         el.className = `math ${display ? "math-block" : "math-inline"}`;
         const mathJax = container.ownerDocument.win.createEl("mjx-container");
         mathJax.textContent = `[RENDERED: ${source}]`;
@@ -168,7 +168,11 @@ describe("Math Rendering Utilities", () => {
       expect(rendered?.getAttribute("data-math")).toBe(
         String.raw`\[\displaystyle x^2\]`,
       );
-      expectRenderedMath(rendered as HTMLElement, String.raw`\displaystyle x^2`, true);
+      expectRenderedMath(
+        rendered as HTMLElement,
+        String.raw`\displaystyle x^2`,
+        true,
+      );
     });
 
     it("restores the original WordPress formula image when rendering fails", async () => {
@@ -279,6 +283,25 @@ describe("Math Rendering Utilities", () => {
       expect(renderedParagraph?.querySelectorAll("span.math").length).toBe(0);
     });
 
+    it("keeps parenthesized currency as text while rendering following math", async () => {
+      const container = createDiv();
+      const paragraph = createEl("p");
+      paragraph.textContent =
+        "One company ($778.8 million); another ($403.1 million). Formula $2+2$.";
+      container.appendChild(paragraph);
+      document.body.appendChild(container);
+
+      await processMathElements(container, getContext());
+
+      const renderedParagraph = container.querySelector("p");
+      const mathSpans = renderedParagraph?.querySelectorAll("span.math");
+      expect(mathSpans).toHaveLength(1);
+      expect(mathSpans?.[0].getAttribute("data-math")).toBe("$2+2$");
+      expect(renderedParagraph?.textContent).toContain(
+        "One company ($778.8 million); another ($403.1 million). Formula",
+      );
+    });
+
     it("ignores already rendered math spans to prevent double parsing", async () => {
       const container = createDiv();
       const existingSpan = createSpan();
@@ -308,11 +331,9 @@ describe("Math Rendering Utilities", () => {
         mathSpan.appendChild(document.createTextNode("$X$"));
         container.appendChild(mathSpan);
 
-        const scheduled = scheduleProcessMathElements(
-          container,
-          getContext(),
-          { maxAttachAttempts: 2 },
-        );
+        const scheduled = scheduleProcessMathElements(container, getContext(), {
+          maxAttachAttempts: 2,
+        });
 
         await vi.advanceTimersToNextTimerAsync();
         expect(obsidian.MarkdownRenderer.render).not.toHaveBeenCalled();
@@ -328,9 +349,9 @@ describe("Math Rendering Utilities", () => {
           "",
           component,
         );
-        expect(container.querySelector("span.math")?.getAttribute("data-math")).toBe(
-          "$X$",
-        );
+        expect(
+          container.querySelector("span.math")?.getAttribute("data-math"),
+        ).toBe("$X$");
       } finally {
         window.requestAnimationFrame = requestAnimationFrame;
         vi.useRealTimers();
@@ -441,9 +462,9 @@ describe("Math Rendering Utilities", () => {
         "",
         component,
       );
-      expect(container.querySelector("span.math")?.getAttribute("data-math")).toBe(
-        String.raw`$1<p<\infty$`,
-      );
+      expect(
+        container.querySelector("span.math")?.getAttribute("data-math"),
+      ).toBe(String.raw`$1<p<\infty$`);
     });
 
     it("restores the original feed span when fragment rendering fails", async () => {
@@ -524,6 +545,38 @@ describe("Math Rendering Utilities", () => {
       expect(spans.length).toBe(2);
       expect(spans[0].getAttribute("data-math")).toBe("$a_1$");
       expect(spans[1].getAttribute("data-math")).toBe("$$b_2$$");
+    });
+
+    it("detects inline dollar math only when the inner text has no edge whitespace", () => {
+      const spans = getMathSpans("<p>$x$ and $a b$ and $ y$ and $z $</p>");
+
+      expect(
+        Array.from(spans, (span) => span.getAttribute("data-math")),
+      ).toEqual(["$x$", "$a b$"]);
+    });
+
+    it("still finds a valid inline pair after one with a whitespace edge", () => {
+      const spans = getMathSpans("<p>$a $b$</p>");
+
+      expect(
+        Array.from(spans, (span) => span.getAttribute("data-math")),
+      ).toEqual(["$b$"]);
+    });
+
+    it("detects display and backslash-delimited math", () => {
+      const spans = getMathSpans(
+        String.raw`<p>$$d_d$$ and \[e_e\] and \(f_f\)</p>`,
+      );
+
+      expect(
+        Array.from(spans, (span) => span.getAttribute("data-math")),
+      ).toEqual(["$$d_d$$", String.raw`\[e_e\]`, String.raw`\(f_f\)`]);
+    });
+
+    it("does not treat currency or a lone dollar as math", () => {
+      const spans = getMathSpans("<p>Costs $10 and $20, or just $</p>");
+
+      expect(spans).toHaveLength(0);
     });
 
     it("normalizes existing math spans and math-container spans", () => {

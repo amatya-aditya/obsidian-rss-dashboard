@@ -1,3 +1,5 @@
+import type { FullArticleFetchResult } from "../../../src/utils/fetch-helpers";
+import { findContentToggle } from "../test-reader-toggle-helpers";
 /**
  * Regression tests for summary de-duplication in ArticleRenderer.
  *
@@ -52,7 +54,9 @@ function makeItem(overrides: Partial<FeedItem> = {}): FeedItem {
 
 interface ArticleRendererWithPrivate {
   render(container: HTMLElement, item: FeedItem): Promise<void>;
-  fetchFullArticleContent: Mock<(url?: string) => Promise<string>>;
+  fetchFullArticleContent: Mock<
+    (url?: string) => Promise<FullArticleFetchResult>
+  >;
 }
 
 describe("ArticleRenderer – summary de-duplication", () => {
@@ -75,7 +79,9 @@ describe("ArticleRenderer – summary de-duplication", () => {
 
     // Prevent outbound HTTP — content comes from item fields only
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
-    rendererInternal.fetchFullArticleContent = vi.fn().mockResolvedValue("");
+    rendererInternal.fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: "", failureType: "none" });
 
     container = document.body.appendChild(createDiv());
   });
@@ -86,8 +92,7 @@ describe("ArticleRenderer – summary de-duplication", () => {
   });
 
   it("renders a stale WordPress formula cover as native math instead of a hero", async () => {
-    const formulaUrl =
-      "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
+    const formulaUrl = "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
     const item = makeItem({
       coverImage: formulaUrl,
       image: formulaUrl,
@@ -123,9 +128,12 @@ describe("ArticleRenderer – summary de-duplication", () => {
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
     rendererInternal.fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = container.querySelector<HTMLElement>(
       ".rss-reader-article-content",
@@ -207,9 +215,12 @@ describe("ArticleRenderer – summary de-duplication", () => {
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
     rendererInternal.fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const callout = container.querySelector(".rss-reader-description-callout");
     const heroImg = container.querySelector<HTMLImageElement>(
@@ -226,6 +237,63 @@ describe("ArticleRenderer – summary de-duplication", () => {
     expect(body?.textContent || "").not.toContain("Truthiness");
     expect(body?.textContent || "").not.toContain(summarySentence);
     expect(body?.textContent || "").toContain(realBodySnippet);
+  });
+
+  it("keeps linked story text when the body image is removed from the hero slot", async () => {
+    const heroUrl = "https://img.example.com/images/hero.jpg";
+    const leadText =
+      "The first paragraph of the story, which the reader came for. ".repeat(2);
+    const moreText = "Further article text remains visible. ".repeat(8);
+    const item = makeItem({
+      coverImage: heroUrl,
+      content: `<a href="/story"><div><img src="${heroUrl}"><p>${leadText}</p></div></a><p>${moreText}</p>`,
+    });
+
+    await renderer.render(container, item);
+
+    const body = container.querySelector<HTMLElement>(
+      ".rss-reader-article-content",
+    );
+    const leadParagraph = body?.querySelector("a p");
+    expect(body?.querySelector("img")).toBeNull();
+    expect(leadParagraph).not.toBeNull();
+    expect(leadParagraph?.textContent).toContain(
+      "The first paragraph of the story",
+    );
+    expect(body?.textContent).toContain(
+      "Further article text remains visible.",
+    );
+  });
+
+  it("keeps linked story text when removing a duplicate lead image from fetched HTML", async () => {
+    const heroUrl = "https://img.example.com/images/hero.jpg";
+    const leadText =
+      "The first paragraph of the story, which the reader came for. ".repeat(2);
+    const moreText = "Further article text remains visible. ".repeat(8);
+    const item = makeItem({ coverImage: heroUrl, content: "" });
+    const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
+    rendererInternal.fetchFullArticleContent = vi.fn().mockResolvedValue({
+      content: `<a href="/story"><div><img src="${heroUrl}"><p>${leadText}</p></div></a><p>${moreText}</p>`,
+      failureType: "none",
+    });
+
+    await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
+
+    const body = container.querySelector<HTMLElement>(
+      ".rss-reader-article-content",
+    );
+    const leadParagraph = body?.querySelector("a p");
+    expect(body?.querySelector("img")).toBeNull();
+    expect(leadParagraph).not.toBeNull();
+    expect(leadParagraph?.textContent).toContain(
+      "The first paragraph of the story",
+    );
+    expect(body?.textContent).toContain(
+      "Further article text remains visible.",
+    );
   });
 
   // --------------------------------------------------------------- CONTROL ---
@@ -248,15 +316,22 @@ describe("ArticleRenderer – summary de-duplication", () => {
   it("omits the feed description callout when the description is missing", async () => {
     const item = makeItem({
       description: "",
-      content: "<p>Extended body paragraph that should still render in the article body.</p>",
+      content:
+        "<p>Extended body paragraph that should still render in the article body.</p>",
     });
 
     await renderer.render(container, item);
 
-    const body = container.querySelector<HTMLElement>(".rss-reader-article-content");
+    const body = container.querySelector<HTMLElement>(
+      ".rss-reader-article-content",
+    );
 
-    expect(container.querySelector(".rss-reader-description-callout")).toBeNull();
-    expect(container.textContent || "").not.toContain("No feed description available.");
+    expect(
+      container.querySelector(".rss-reader-description-callout"),
+    ).toBeNull();
+    expect(container.textContent || "").not.toContain(
+      "No feed description available.",
+    );
     expect(body?.textContent || "").toContain(
       "Extended body paragraph that should still render in the article body.",
     );
@@ -265,14 +340,19 @@ describe("ArticleRenderer – summary de-duplication", () => {
   it("omits the feed description callout when the description is only an ellipsis placeholder", async () => {
     const item = makeItem({
       description: "<p>...</p>",
-      content: "<p>Extended body paragraph that should still render in the article body.</p>",
+      content:
+        "<p>Extended body paragraph that should still render in the article body.</p>",
     });
 
     await renderer.render(container, item);
 
-    const body = container.querySelector<HTMLElement>(".rss-reader-article-content");
+    const body = container.querySelector<HTMLElement>(
+      ".rss-reader-article-content",
+    );
 
-    expect(container.querySelector(".rss-reader-description-callout")).toBeNull();
+    expect(
+      container.querySelector(".rss-reader-description-callout"),
+    ).toBeNull();
     expect(body?.textContent || "").toContain(
       "Extended body paragraph that should still render in the article body.",
     );
@@ -337,9 +417,12 @@ describe("ArticleRenderer – summary de-duplication", () => {
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
     rendererInternal.fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = container.querySelector<HTMLElement>(
       ".rss-reader-article-content",
@@ -363,8 +446,13 @@ describe("ArticleRenderer – summary de-duplication", () => {
       "Additional article context follows after the image with enough prose to satisfy the meaningful-content threshold used by the renderer. ".repeat(
         3,
       );
+    // The long paragraph opens the article so the picture below is not lead
+    // media: with a hero set, a media block ahead of the first substantial
+    // paragraph is stripped (see the #1304 lead-media case). This test is about
+    // the srcset rewriting, which needs the picture to survive.
     const fetchedHtml = `
       <article>
+        <p>${longTailText}</p>
         <p>Lead-in text before image.</p>
         <div class="captioned-image-container">
           <figure>
@@ -390,7 +478,6 @@ describe("ArticleRenderer – summary de-duplication", () => {
           </figure>
         </div>
         <p>Body text after image.</p>
-        <p>${longTailText}</p>
       </article>
     `;
 
@@ -405,9 +492,12 @@ describe("ArticleRenderer – summary de-duplication", () => {
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
     rendererInternal.fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = container.querySelector<HTMLElement>(
       ".rss-reader-article-content",
@@ -433,13 +523,14 @@ describe("ArticleRenderer – summary de-duplication", () => {
     expect(body?.querySelector("button.view-image")).toBeNull();
   });
 
-  it("preserves non-duplicate early Substack image blocks before the first substantial paragraph", async () => {
+  it("drops early Substack image blocks before the first substantial paragraph when a hero is set", async () => {
     const heroUrl =
       "https://substackcdn.com/image/fetch/$s_!hero!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2Fhero_1024x562.png";
     const firstBodyImageUrl =
       "https://substackcdn.com/image/fetch/$s_!hPfO!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F08b8bdc3-afab-4e51-a14e-b18d6374384c_513x478.png";
     const secondBodyImageUrl =
       "https://substackcdn.com/image/fetch/$s_!YDr_!,w_1456,c_limit,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F78bc0b7f-5818-4597-b47e-9178ac5df0f2_513x478.png";
+    const tailImageUrl = "https://cdn.example.com/images/tail.jpg";
     const decodedHeroUrl =
       "https://substack-post-media.s3.amazonaws.com/public/images/hero_1024x562.png";
     const decodedFirstBodyImageUrl =
@@ -474,6 +565,15 @@ describe("ArticleRenderer – summary de-duplication", () => {
           </figure>
         </div>
         <p>${longParagraph}</p>
+        <div class="captioned-image-container">
+          <figure>
+            <div class="image2-inset">
+              <picture>
+                <img src="${tailImageUrl}" alt="Tail body image" />
+              </picture>
+            </div>
+          </figure>
+        </div>
       </article>
     `;
 
@@ -488,9 +588,12 @@ describe("ArticleRenderer – summary de-duplication", () => {
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
     rendererInternal.fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await renderer.render(container, item);
+    const fullArticleToggle = findContentToggle(container);
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = container.querySelector<HTMLElement>(
       ".rss-reader-article-content",
@@ -500,12 +603,16 @@ describe("ArticleRenderer – summary de-duplication", () => {
     );
 
     expect(heroImg?.getAttribute("src")).toBe(decodedHeroUrl);
+    // Every media block before the first substantial paragraph is lead media
+    // once the fetched page's wrapper is hoisted (#1304), hero-matching or not;
+    // one after the body start stays.
     expect(
       body?.querySelector(`img[src="${decodedFirstBodyImageUrl}"]`),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(
       body?.querySelector(`img[src="${decodedSecondBodyImageUrl}"]`),
-    ).toBeTruthy();
+    ).toBeNull();
+    expect(body?.querySelector(`img[src="${tailImageUrl}"]`)).toBeTruthy();
     expect(body?.textContent || "").toContain("first substantial block");
   });
 
@@ -539,9 +646,10 @@ describe("ArticleRenderer – summary de-duplication", () => {
     });
 
     const rendererInternal = renderer as unknown as ArticleRendererWithPrivate;
-    rendererInternal.fetchFullArticleContent = vi
-      .fn()
-      .mockResolvedValue("<p>Fetched content that should not be used.</p>");
+    rendererInternal.fetchFullArticleContent = vi.fn().mockResolvedValue({
+      content: "<p>Fetched content that should not be used.</p>",
+      failureType: "none",
+    });
 
     await renderer.render(container, item);
 

@@ -2,15 +2,59 @@
 
 The vocabulary used for user-facing RSS Dashboard behavior, including its podcast player.
 
+## Accessibility
+
+**Plugin accessibility scope**:
+The RSS Dashboard views, controls, and content whose interaction and presentation the plugin owns across desktop, mobile, and popout use. Obsidian's host interface and third-party article content are outside that direct scope, though their integration and known barriers still matter to users.
+_Avoid_: Obsidian accessibility (unqualified), all content
+
+## Article footer
+
+**Article footer**:
+The row at the bottom of an article in card view and feed view that holds the article's action buttons (read, save, star, tags) and its date. In the standard layout the buttons come first at the left, with Mark read leftmost, and the date sits at the right. List view has its own footer arrangements and is not covered by this term.
+_Avoid_: Card footer (when feed view is also meant), toolbar (the buttons alone)
+
+**Article action button**:
+One of the per-article controls for reading, saving, starring, or managing tags, available in Dashboard card, feed, and list presentations and in Reader views. Its action and selected-state meaning stay consistent across presentations, while its size and placement follow the containing view.
+_Avoid_: Article footer (the row), favorite button (use star button)
+
+**Mirrored footer**:
+The [[Article footer]] with its order reversed: Mark read at the far right, the other buttons extending leftward from it, and the date at the left. Offered as the "Left-handed layout" setting, kept per device. Mark read stays the first footer Tab stop, so keyboard focus starts at the primary action and moves leftward through the other buttons.
+_Avoid_: Left-handed mode, RTL layout, flipped footer
+
 ## Podcast player
 
 **Active episode**:
 The episode currently loaded in the podcast player's audio element. It anchors the visible episode-list range whenever the player selects or advances to an episode.
 _Avoid_: Current article, selected row
 
+**Audio URL**:
+The publisher-provided URL for an article's audio media. In templates, `{{audioUrl}}` expands to this URL when available and is empty when unavailable; it identifies the source address, not a downloaded local copy.
+_Avoid_: Downloaded audio, local audio file
+
 **Episode list**:
 A bounded, ordered set of episode rows from one feed. It is read-only and does not imply a saved or customizable playlist.
 _Avoid_: Playlist, queue
+
+**Chapter list**:
+The ordered, titled start times of the [[Active episode]], read from the timestamps in the episode's notes text. A list needs at least three ascending timestamps inside the episode's duration; anything shorter is treated as no chapters.
+_Avoid_: Timestamps (the raw text), table of contents
+
+**Chapter marker**:
+A read-only tick on the player's seek bar at one chapter's start, built from the [[Chapter list]]. Activating it seeks to that start and leaves play or pause as it was; its preview shows the start time, title, and chapter length as plain text. Distinct from a [[Note marker]].
+_Avoid_: Bookmark, tick (unqualified), chapter button
+
+**Note marker**:
+A tick on the seek bar that comes from a timestamp in the user's own saved note rather than from the publisher. Defined by the media-notes ticket (#1357); this term reserves the name so it is never confused with a [[Chapter marker]].
+_Avoid_: Chapter marker (the publisher-supplied kind), bookmark
+
+**Sleep timer**:
+A player setting that stops playback either after a set time (timed) or at the end of the [[Active episode]]. A timed sleep timer counts wall-clock time, keeps running while playback is paused, and is unaffected by playback speed.
+_Avoid_: Auto-stop, countdown
+
+**Sleep timer band**:
+The part of the seek bar from the playhead to the point where an active [[Sleep timer]] is projected to stop playback, drawn in the sleep timer's colour beside the played fill. It is a projection, clamped to the [[Active episode]], and is recalculated on play, seek and speed change.
+_Avoid_: Sleep timer overlay, expiry marker, timer bar
 
 **Episode order**:
 The current sequence of episodes after the player's selected sort or shuffle behavior has been applied. It determines an episode's before and after neighbors.
@@ -34,6 +78,10 @@ _Avoid_: Global refresh status, fetch progress
 One user-initiated refresh of the eligible feed set. It remains active until every selected feed has settled; its progress control is independent of each [[Per-feed refresh status]].
 _Avoid_: Feed refresh, all feeds spinner
 
+**Global feed operation**:
+A cancellable operation over many feeds whose progress and Stop control appear on the sidebar's All feeds row: a refresh of all feeds (started by the user or by the schedule), or adding feeds from Discover or an OPML import and fetching their articles. It shares one lock with every other refresh of several feeds: a new one the user starts is refused with a notice, and a scheduled refresh waits until the lock is free. See [ADR 0015](docs/adr/0015-main-ts-decomposition.md).
+_Avoid_: Global operation (unqualified), bulk job, background task
+
 **Sidebar selection**:
 The active group of feeds and folders selected in the sidebar via click, modifier-click, or range-selection.
 _Avoid_: Active feeds, multi-selection target, highlighted list
@@ -42,7 +90,85 @@ _Avoid_: Active feeds, multi-selection target, highlighted list
 Relocating multiple selected feeds or folders together into a target destination folder or root in a single operation.
 _Avoid_: Bulk drag, mass reorder, multi-drop
 
+**Feed error**:
+A stored, user-readable message recording why a feed last failed, shown on its sidebar row and in the feed's details dialog. Two kinds: a [[Refresh failure]] and an [[Import failure]]. One feed holds at most one of each.
+_Avoid_: Fetch error (unqualified), refresh error (when either kind is meant)
+
+**Refresh failure**:
+The [[Feed error]] from the most recent failed fetch, stored on `lastFetchError`, cleared on the next successful fetch.
+_Avoid_: Fetch error (when only the refresh kind is meant)
+
+**Import failure**:
+The [[Feed error]] from the feed's most recent failed background import, stored on `importError` alongside `importStatus` `failed` or `timed_out`; cleared by a successful import or refresh.
+_Avoid_: Fetch error, import error (when the concept is meant)
+
+**Failing feed**:
+A feed currently holding a [[Refresh failure]] and/or an [[Import failure]]. Counted once however many kinds it holds. Storage-health warnings are not feed errors.
+_Avoid_: Failed feed (when only a fetch failure is meant)
+
+**Feed error dialog**:
+The dialog presenting one feed's refresh details and its [[Feed error]]s, with a copy action. Opened from the sidebar error badge, or from the feed's `Refresh details` and `View fetch error` menu items; titled `Feed error` from the badge and `View fetch error`, and `Refresh details` from the `Refresh details` item.
+_Avoid_: Fetch error dialog, refresh details modal (when the merged dialog is meant)
+
+## Sidebar search
+
+**Sidebar search**:
+A search over the sidebar's feeds, folders, and individual tags. It does not search article titles or article body text. The hamburger menu has a separate article-title search.
+_Avoid_: Global search, full-text search
+
+**Sidebar search qualifier**:
+An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them.
+_Avoid_: Required search prefix, tag operator (when describing the general Dashboard qualifier)
+
 ## Reader view
+
+**Reader view**:
+RSS Dashboard's article-reading experience, including dedicated views and the inline presentation inside the dashboard. Use a location-qualified term when the specific presentation matters. External browser is a separate destination, not a Reader view.
+_Avoid_: Dashboard preview, inline article preview, dedicated Reader view (when referring to the general experience)
+
+**RSS content**:
+The article content supplied by the subscribed feed, including RSS, Atom, and JSON Feed. It may already contain the complete article. The Reader uses this label to distinguish the feed-provided version from [[Fetched content]], not to imply a summary or incomplete version. Distinct from [[Feed content]], the existing storage term. See proposed [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+_Avoid_: Partial content, summary (when naming the reading version), Feed content (the storage term)
+
+**Fetched content**:
+The article content extracted from the linked page, offered as another reading version alongside [[RSS content]]. The source label does not promise a complete, longer, or better article; extraction may produce less useful content than the feed provides. See proposed [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+_Avoid_: Full content, full article (when naming the reading version), complete version
+
+**Reader view location**:
+The setting that chooses where clicked articles and media open: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same four in-app locations without the external browser destination.
+_Avoid_: Reader view (unqualified when a location matters), article location
+
+**Reader view (main)**:
+A dedicated Reader view opened in Obsidian's main view area. This corresponds to the "Main view (split)" option in Reader view location settings.
+_Avoid_: Main Reader (when the setting label matters)
+
+**Last closed Main Reader article**:
+The most recently closed article from a [[Reader view (main)]], remembered for the current plugin session so a dashboard swipe-left can reopen it in a new Reader tab. Closing another Main Reader replaces it; the close route does not matter.
+_Avoid_: Last Reader (ambiguous about location and whether the view or article is remembered)
+
+**Reader view (right sidebar)**:
+The Reader view presentation opened in Obsidian's right sidebar.
+_Avoid_: Right Reader, sidebar preview
+
+**Reader view (left sidebar)**:
+The Reader view presentation opened in Obsidian's left sidebar.
+_Avoid_: Left Reader, sidebar preview
+
+**Reader view (inline)**:
+The article-reading presentation rendered inside the dashboard view instead of a separate Obsidian view. It is also available as a Saved article open location.
+_Avoid_: Inline article preview, inline reader (when a precise term is needed)
+
+**Reader reading position**:
+The current location within the article body shown by a [[Reader view]], distinct from the dashboard article-list position. Preserving it keeps the reader on the same part of the article while read, star, or tag state changes are applied.
+_Avoid_: Scroll position (when referring to the article rather than the dashboard list)
+
+**Saved article open location**:
+The setting that chooses where a saved article opens: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
+_Avoid_: Reader view location (when referring to this separate setting)
+
+**External browser destination**:
+The Reader view location option that opens an article or media in the external browser instead of a plugin-owned Reader view.
+_Avoid_: External Reader view
 
 **Reader lightbox**:
 The modal overlay presented over the reader view to display an article or hero image in its full resolution with pan and zoom capabilities.
@@ -52,6 +178,36 @@ _Avoid_: Modal dialog, photo popup, preview card, photo gallery
 The unconstrained original media URL extracted by resolving direct image links, selecting the highest-resolution candidate in a srcset, or stripping CDN resize transformations.
 _Avoid_: Thumbnail, cached preview, compressed version
 
+**Remote image load failure**:
+A third-party image resource that the host application cannot load. By itself, this does not mean the plugin failed; the host may report the resource failure independently.
+_Avoid_: Plugin image error
+
+**Video placeholder**:
+The click-to-play block the Reader shows in place of a recognized YouTube embed before the reader plays it: a play control, the video's title, and a [[Video embed|Watch on YouTube]] button-styled link. Nothing is requested from YouTube or Obsidian's embed host until the reader chooses to play. Also the reusable unit the fetched version can place when a page names a video.
+_Avoid_: Video thumbnail, preview card, embedded player
+
+**Video embed**:
+A recognized YouTube video played inline in article content, built only from the validated 11-character video ID through Obsidian's embed host; the feed's own iframe markup is never copied. Shown in the Reader's [[RSS content]] and in [[Reader view (inline)]]. The "Watch on YouTube" link sits beneath the player as the always-working fallback. Unchanged in [[Fetched content]]. A [[Saved note]] does not hold this unit: the save writes a native Markdown video embed that Obsidian renders itself, with the watch link beside it. A video item saves that same native embed, led by the item's own validated video ID rather than by feed markup.
+_Avoid_: iframe passthrough, inline iframe
+
+**Full-view video player**:
+The Reader's dedicated player for a YouTube feed item (the Reader's video view), shown instead of article content. It plays through the same https embed host as a [[Video embed]] and keeps a "Watch on YouTube" link beneath it. It resumes from a saved position through the host's `start` parameter; live playback-progress events cannot reach the host, so this player does not save new progress. Distinct from a [[Video embed]], which appears inside article content.
+_Avoid_: YouTube player (unqualified), embedded player
+
+## Full-article fetch
+
+**Site-specific extractor**:
+Code that builds the [[Fetched content]] of one site's pages from data the fetched page already carries, where Readability finds no usable article. It reads only the page the fetch returned: no extra request, no added header. When the data is absent it returns nothing and the Readability output is used unchanged. Its result is trusted, so the Reader's 200-character substantial-body gate does not apply to it. Current extractors: GitHub issue pages and Bluesky post pages. See [ADR 0037](docs/adr/0037-read-site-specific-content-only-from-the-fetched-page.md).
+_Avoid_: Scraper, site parser, special case
+
+**Blocked fetch**:
+A [[Fetched content]] fetch the site refused with a bot challenge (a WAF or bot check) instead of serving the page, so the Reader keeps [[RSS content]] and offers Try again. Reported as a fetch failure with its own message, never as a paywall. See [ADR 0034](docs/adr/0034-treat-a-bot-challenge-as-a-blocked-fetch.md).
+_Avoid_: Restricted fetch, paywalled, 403 error, bot check
+
+**Restricted fetch**:
+A [[Fetched content]] fetch the site answered as a content or auth gate, so the Reader keeps [[RSS content]] and shows the restriction banner. Distinct from a [[Blocked fetch]], where the site's own bot check refused the request rather than a gate on its content.
+_Avoid_: Paywalled fetch, blocked fetch (a different refusal)
+
 ## Article state
 
 **Starred state**:
@@ -59,8 +215,72 @@ A per-article boolean, independent of tags, toggled solely by the star action. T
 _Avoid_: Favorite, bookmarked, pinned
 
 **Article tag**:
-A user-assigned classification on an article, added or removed only through a tag action. A tag named "Favorite" or "Starred" carries no reserved meaning and behaves like any other tag. See [ADR 0011](docs/adr/0011-decouple-starred-state-from-tags.md).
+A user-assigned classification on an article, normally added or removed through a tag action; the [[Saved tag]] is an exception cleared with Saved state. A tag named "Favorite" or "Starred" carries no reserved meaning and behaves like any other ordinary tag. See [ADR 0011](docs/adr/0011-decouple-starred-state-from-tags.md).
 _Avoid_: Label (reserved for imported Inoreader labels; see [[Label-derived tag]])
+
+## Saving articles
+
+**Default save**:
+Saving an article to a note with the resolved folder and template and no per-save overrides. [[Default save version]] decides which version the note holds.
+_Avoid_: Quick save, simple save
+
+**Default save version**:
+The setting that decides which version a save writes: [[RSS content]] (the feed item's content, falling back to the feed description, then the summary) or [[Fetched content]] (the article page, falling back to RSS content when the fetch fails). A save surface names the version its save will write; the version is switched in this setting or in a saved template's [[Save version]] field, never per save. See [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+_Avoid_: Save full content (the retired toggle), full content
+
+**Custom save**:
+A one-time save where the user chooses the folder, template, and filename pattern in the save dialog. It may also change the feed's template assignment. Offered on every Save button beside [[Default save]]; the keyboard save action is always a Default save.
+_Avoid_: Advanced save, save as
+
+**Save version**:
+Which version of an article a save writes, and so what the saved note holds. The [[Default save version]] setting decides it, optionally overridden by the [[Saved template]] applied to the article. A note records the version it holds through the `{{contentSource}}` row, which names the version written rather than the version requested: a Fetched content save that fell back to the feed item's own text records [[RSS content]]. The row is written only when the template that saved the note holds `{{contentSource}}`, so a [[Default article template]] saved before the row existed records it once the user adds the variable or resets the template. See [ADR 0029](docs/adr/0029-record-the-version-a-save-wrote-in-the-note.md).
+_Avoid_: Full content (the retired toggle), summary mode
+
+**Saved template**:
+A named reusable article-note body with per-template save options such as a folder and filename pattern.
+
+**Global default template**:
+The saved template selected for article saves that have no feed-specific template assignment.
+
+**Default article template**:
+The editable fallback note template used for article saves that have no feed-assigned or global default saved template.
+_Avoid_: global template (when referring to this fallback rather than a saved template).
+
+**Feed-assigned template**:
+A saved template selected for future article saves from one configured feed. It takes precedence over the global default for that feed.
+
+**Filename pattern**:
+An optional saved-template expression that produces the filename stem for an article note, using supported article metadata placeholders but not the article body.
+
+**Filename stem**:
+The sanitized filename portion before the automatically added `.md` extension.
+
+**Filename pattern override**:
+A one-save replacement for the selected saved template's filename pattern. It changes the name used for that saved note without changing the saved template.
+
+**Saved note**:
+A vault note associated with a feed article through the article's save action.
+_Avoid_: Saved article (when referring to the note rather than the feed article), article backup
+
+**Saved-note association**:
+The recorded relationship between a feed article and its current saved note. An observed rename or move preserves that relationship; opening a saved note does not establish a different association by matching its filename.
+_Avoid_: Filename match, recovered article
+
+**Saved state**:
+The article state recording its association with a saved note. A missing association, observed note deletion, or confirmed absence during an explicit saved-note open clears it; unobserved changes can leave it stale.
+_Avoid_: Backed up, protected forever
+
+**Saved tag**:
+The case-insensitive Saved article-tag assignment used as a convenience indicator for saved articles. It is cleared with Saved state, including manually assigned variants, because assignment provenance is not distinguished.
+_Avoid_: Saved state (the tag is a separate indicator), starred tag
+
+**Tag definition**:
+A named tag in the available-tag collection, with a color and which can be assigned to articles. Deleting a tag definition from a tag-management control also removes its [[Tag assignment|assignments]] from every article. See [ADR 0020](docs/adr/0020-keep-tag-changes-consistent-across-reader-views.md).
+_Avoid_: Tag palette entry (when discussing the tag itself rather than its color)
+
+**Tag assignment**:
+The association between a [[Tag definition]] and one article. Removing an assignment from an article leaves the definition and assignments on other articles intact; deleting the definition removes every assignment.
+_Avoid_: Tag definition, tag palette entry
 
 ## Data retention and article lifecycle
 
@@ -114,25 +334,29 @@ A tag on a starred-imported article that came from mapping one of the export's I
 _Avoid_: Imported tag, bulk tag
 
 **Manually-assigned tag**:
-A tag added or removed on a candidate article by hand, via its per-article tag chip in the import preview. Independent of label-derived tags and of the "Import labels as tags" toggle — it always carries through to the imported item regardless of that toggle's state.
+A tag added or removed on a candidate article by hand, via its per-article tag chip in the import preview. Independent of [[Label-derived tag|Label-derived tags]] and of the "Import labels as tags" toggle — it always carries through to the imported item regardless of that toggle's state.
 _Avoid_: Ad hoc tag, user tag, manual tag override
 
 ## Article metadata pipeline
+
+**Preview**:
+The text shown under an article's title on cards and in the feed view, and the text a keyword rule's **Preview** field matches. It is the guarded [[Feed description]] blurb when the article also ships a body, otherwise the summary, description, then content, cut at 420 characters. Shown only when the Show summary display setting is on, but a keyword rule matches it either way. Its setting label and keyword-rule field keep the stored name `applyToSummary`; **Summary** stays reserved for the legacy `{{summary}}` value.
+_Avoid_: Summary (the frozen legacy `{{summary}}` value), excerpt (the derived metadata fallback)
 
 **Summary**:
 The legacy `{{summary}}` template variable and its `extractSummary(...)`-derived value: the first ~220 characters of the feed's own `content`/`description` HTML, stripped to text. Frozen byte-identical forever — it never cascades to [[Description tier|description]] or [[Excerpt tier|excerpt]] even once those exist, and the name is not reserved for a future real-summarization feature. Distinct from [[Description tier|description]] (publisher-authored) and [[Excerpt tier|excerpt]] (the new derived fallback) — despite the shared etymology, `summary` names only this one frozen value.
 _Avoid_: Using "summary" for a publisher description or the new excerpt fallback; description, excerpt
 
 **Description**:
-A publisher-authored description of the article, resolved via the [[Description tier]] precedence chain (`meta[name=description]` -> `og:description` -> `twitter:description` -> guarded feed description) and exposed as `{{description}}` and `ResolvedArticleMetadata.description`. Never a truncation of the article body — that is what [[Excerpt tier|excerpt]] is for. A candidate that turns out to be truncated body text is caught by the [[Degenerate description value]] guard and rejected from this tier.
-_Avoid_: Summary, excerpt, using "description" for any RSS-supplied value that hasn't passed the guard
+A publisher-authored description of the article, resolved via the [[Description tier]] precedence chain (`meta[name=description]` -> `og:description` -> `twitter:description` -> guarded feed description) exposed as `{{description}}` and `ResolvedArticleMetadata.description`, and persisted as `FeedItem.publisherDescription`. Never a truncation of the article body — that is what [[Excerpt tier|excerpt]] is for. A candidate that turns out to be truncated body text is caught by the [[Degenerate description value]] guard and rejected from this tier.
+_Avoid_: Summary, excerpt, using "description" for any RSS-supplied value that hasn't passed the guard, `FeedItem.description` (that field holds the [[Feed description]])
 
 **Excerpt**:
 A derived, non-publisher-authored preview of the article, resolved via the [[Excerpt tier]] fallback chain and exposed as `{{excerpt}}`. Reached only once every [[Description tier]] candidate is exhausted or rejected. Distinct from [[Summary]] (the frozen legacy value) even though both are derived rather than publisher-authored — they resolve independently and can differ.
 _Avoid_: Summary (a different, frozen value), description (publisher-authored, a different tier)
 
 **Feed description**:
-The raw `<description>`/`<content>` value the RSS/Atom feed entry itself supplies, before any resolver precedence or guard is applied. One input to both the [[Description tier]] (as its lowest-precedence, guarded candidate) and the [[Excerpt tier]] (as a fallback), never itself the resolved output. Historically the only source for the Reader's "Feed description" label, which should not be shown for a value that actually came from a page-level [[Description tier]] signal.
+The raw item blurb the feed entry itself supplies (RSS `<description>`, Atom `<summary>`, JSON Feed `summary`; the body is `content`, a separate field), before any resolver precedence or guard is applied. Stored on `FeedItem.description`, which every refresh rewrites; the resolved [[Description tier|description]] is stored separately, as `publisherDescription` (the audit in #666 decided to keep the `description` name). One input to both the [[Description tier]] (as its lowest-precedence, guarded candidate) and the [[Excerpt tier]] (as a fallback), never itself the resolved output. Historically the only source for the Reader's "Feed description" label, which should not be shown for a value that actually came from a page-level [[Description tier]] signal.
 _Avoid_: Description (the resolved, publisher-authored output — a feed description is only ever a candidate for it), RSS description
 
 **Page metadata**:
@@ -151,8 +375,41 @@ _Avoid_: Extracted metadata, page signals
 One value per metadata field (description, language) after precedence is applied across [[Raw article metadata]] and [[Feed metadata]]. Produced by `resolveArticleMetadata`, held only for the current render or save — not a `FeedItem` shape itself. Individual fields may be copied onto `FeedItem` by the ticket that defines that field; the object as a whole is never persisted wholesale.
 _Avoid_: Final metadata, merged metadata
 
+**Cover image**:
+The image a card or a feed-view hero shows for an article, stored on the feed item in the `coverImage` field. It normally comes from the feed's own markup (media tags, an enclosure, or the first image in the blurb); after a [[Cover image fetch]] or the automatic card fill it may instead be a page image. The Reader's "hero" names a layout region, not a separate image: the [[RSS content]] version shows the [[Feed hero]], and the [[Fetched content]] version shows the [[Page image]]. See [ADR 0031](docs/adr/0031-store-a-manually-fetched-page-cover-image-in-coverimage.md) and [ADR 0032](docs/adr/0032-record-fetched-cover-image-provenance-and-restore-it.md).
+_Avoid_: Preview image (the documentation's older name), hero image (the Reader layout region), card image, thumbnail
+
+**Feed cover image**:
+The image the feed's own markup supplies for an item, resolved with the parser's precedence: the blurb scan first, then `itunes.image`, then `image`, then an image `enclosure`. It is what a [[Cover image]] holds unless a page image replaced it — by a [[Cover image fetch]] or the automatic card fill — and what a [[Cover image restore]] puts back, from the fields the item already stores, with no request. Set while the item carries no `coverImageFromPage` marker.
+_Avoid_: Feed image, original image, RSS image
+
+**Feed hero**:
+The hero of the [[RSS content]] version: the item's [[Feed cover image]]. While the [[Cover image]] came from the feed it is that value; once a page image replaced the cover ([[Cover image provenance]]), it is recomputed from the item's stored fields the way a [[Cover image restore]] does, never read from `coverImage`. A [[Page image]] or [[Page cover image]] is never a candidate, so fetching a page image cannot displace the feed's picture in the feed's own version. When the feed supplies no image, the first non-formula image in the feed body still fills the slot. See [ADR 0033](docs/adr/0033-use-the-pages-own-image-as-the-fetched-heros-source.md).
+_Avoid_: RSS cover, cover image (the displayed field it may diverge from), feed-view hero
+
+**Cover image provenance**:
+The optional `coverImageFromPage` marker on a feed item, set while its [[Cover image]] is a page image rather than the feed's own: the [[Page cover image]] a [[Cover image fetch]] stored, or the [[Page image]] the automatic card fill copied when the feed supplied no picture. An absent marker means the cover is the feed's own, so items stored before it existed need no migration. Every writer that supplies a [[Feed cover image]] — the refresh, the YouTube-thumbnail step, the feed's shared-logo blanking, the settings dedupe, and the [[Cover image restore]] — clears it.
+_Avoid_: Cover source, image origin, fetched flag
+
+**Page cover image**:
+The image an article page declares for itself through `og:image`, falling back to `twitter:image`, resolved against the article URL. Read by a [[Cover image fetch]]; never at refresh or render time, and never by scanning the page body, where the first image is usually a byline avatar or a site logo. The automatic card fill reuses the full fetch's [[Page image]] instead of reading this signal again. A formula image, a tracking pixel, a `data:` URL, and any non-`http(s)` value are refused. See [ADR 0031](docs/adr/0031-store-a-manually-fetched-page-cover-image-in-coverimage.md).
+_Avoid_: og image, social image, page hero, article thumbnail
+
+**Page image**:
+The page's own declared image (`og:image`, else `twitter:image`, else a JSON-LD `image`), read during the Reader's full-article fetch and kept on the item as `pageImage`. A restricted or blocked page's `<head>` declares one too, so that response yields it as well; a formula image, a tracking pixel, the feed's own icon, and a known avatar host (such as `avatars.githubusercontent.com`) are refused. It is the hero of the [[Fetched content]] version, ranked above the [[Feed hero]], and the hero of a note saved from the fetched version. Distinct from a [[Page cover image|page cover image]], which the manual [[Cover image fetch]] writes into `coverImage` for every cover surface. The automatic card fill may copy it into `coverImage` with the [[Cover image provenance]] marker when the feed supplied no picture, but the [[RSS content]] version never reads it or that copy: the [[Feed hero]] stays the feed's own. First-write-wins, like the other [[Persisted article metadata]], and never rewritten by a refresh. See [ADR 0033](docs/adr/0033-use-the-pages-own-image-as-the-fetched-heros-source.md).
+_Avoid_: Page cover image (the manual fetch's value, stored in `coverImage`), cover image (the feed's), hero image (the displayed slot, not the source)
+
+**Cover image fetch**:
+The manual dashboard action that reads an article page's [[Page cover image]] and stores it as the item's [[Cover image]], offered in an article's context menu, as a control in a card's tag row, and from the dashboard's `Shift+C` shortcut on the selected article, in Card and Feed views while cover-image display is on. One request per activation, sharing a request already in flight for the same link; it stores no page content and changes no other article field. It changes the card, the feed-view hero and `{{image}}`, not the Reader's [[Feed hero]]: the [[RSS content]] version keeps the feed's own picture. Distinct from the Reader's fetch that produces [[Fetched content]]. See [ADR 0031](docs/adr/0031-store-a-manually-fetched-page-cover-image-in-coverimage.md).
+_Avoid_: Fetch card image, image fetch, full fetch, article fetch (the Reader's fetch)
+
+**Cover image restore**:
+The dashboard action that puts the article's [[Feed cover image]] back after a [[Cover image fetch]] replaced it, recomputed from the fields the item already stores. Local and offline: it makes no request, warms no cache, and touches no other field. When the feed supplies no image it clears the [[Cover image]] instead, which the control labels **Remove fetched cover image**. It drops the [[Cover image provenance]] marker, so the control returns to the fetch labels. Reachable from the same control and context menu as the fetch, and from the dashboard's `Shift+C` shortcut on the selected article, and never from List view, which shows no cover. See [ADR 0032](docs/adr/0032-record-fetched-cover-image-provenance-and-restore-it.md).
+_Avoid_: Unfetch cover, reset image, revert cover image, remove cover image (the feed still wins on the next refresh)
+_Avoid_: Fetch card image, image fetch, full fetch, article fetch (the Reader's fetch)
+
 **Persisted article metadata**:
-The subset of [[Resolved article metadata]] fields written onto `FeedItem` once a full-article fetch resolves them: `description` (overwrites the feed-derived value), `language`, `author` (`string[]`; overrides the feed-derived value only when the feed side resolved to a single author entry), `canonicalUrl`, `metadataFetchedAt`, and `languageSource`. First-write-wins — once `metadataFetchedAt` is set on an item, a later feed refresh never overwrites these fields, since [[Feed metadata]] is the pre-fetch fallback, not a rival source. Distinct from `excerpt`, `siteName`, `modifiedAt`, and `descriptionSource`, which stay unpersisted (transient [[Resolved article metadata]] only).
+The subset of [[Resolved article metadata]] fields written onto `FeedItem` once a full-article fetch resolves them: `publisherDescription` (stored beside `FeedItem.description`, which keeps the [[Feed description]]), `language`, `authors` (`string[]`; overrides the feed-derived value only when the feed side resolved to a single author entry, while `FeedItem.author` stays a string holding the same names joined with `", "`), `canonicalUrl`, `metadataFetchedAt`, `languageSource`, and `pageImage` (the [[Page image]]). First-write-wins — once `metadataFetchedAt` is set on an item, a later feed refresh never overwrites these fields, since [[Feed metadata]] is the pre-fetch fallback, not a rival source. `pageImage` is the exception: it is first-write-wins on its own presence rather than the `metadataFetchedAt` gate, so an item stored before the field existed still gains its page image on the next open, and a refresh keeps it either way. Distinct from `excerpt`, `siteName`, `modifiedAt`, and `descriptionSource`, which stay unpersisted (transient [[Resolved article metadata]] only).
 _Avoid_: Enriched metadata (doesn't distinguish transient from persisted), saved metadata
 
 **Metadata provenance**:
@@ -181,14 +438,15 @@ _Avoid_: Restated intro, redundant description, duplicate lead
 A low-write recovery copy of the current legacy backup artifacts. Until the
 [[Portable data bundle]] backup supersedes them, it exists to preserve a
 recoverable snapshot without mirroring every persistence write. A plugin
-session writes one snapshot after its first meaningful change and a second,
-final snapshot on unload only when a later meaningful change made the first
-snapshot stale. Every successful settings persistence is a meaningful change
-for this transitional mechanism. A storage migration forces a pre-migration
+session writes one snapshot once its settings have loaded, so the snapshot
+holds the state as loaded, and a second, final snapshot on unload only when a
+later meaningful change made the first snapshot stale. Every successful
+settings persistence after the load is a meaningful change for this
+transitional mechanism. A storage migration forces a pre-migration
 snapshot and makes that snapshot current for the session. A snapshot is current
 only after every enabled artifact writes successfully; a failure stays stale and
 retries on a later save or unload. Snapshot writes are serialized.
-Unload requests a final stale snapshot on a best-effort basis; the first-change
+Unload requests a final stale snapshot on a best-effort basis; the loaded-state
 snapshot is the reliable recovery baseline.
 _Avoid_: Continuous persistence, write-through backup
 
@@ -197,20 +455,68 @@ Where and how feed content (articles and episodes) is persisted, independent of 
 _Avoid_: Storage (unqualified), article storage
 
 **Metadata storage**:
-Where the plugin's `data.json` (settings, feed definitions, folder organization, cleanup rules) is persisted: either the plugin's own directory or a user-chosen vault folder. Configured independently of feed storage, though Shard storage v2 forces it to a vault folder.
+Where the plugin's `data.json` (settings, feed definitions, folder organization, cleanup rules) is persisted: either the plugin's own directory or a user-chosen vault folder. Configured independently of feed storage. Shard storage v2 uses the plugin folder by default, and a vault folder is the supported setup for sync.
 _Avoid_: Storage (unqualified), config storage
+
+**Own write**:
+A change to a watched file (`data.json` or `user-state.json` in [[Metadata storage]], or a feed shard in [[Shard storage]] v2) whose comparable content matches what this device last wrote or loaded there. Comparable content ignores key order, `_syncNonce` and `_syncPad`. The plugin skips reloading an own write and reloads every other change. It is recognized by content, never by timing. One record, keyed by normalized path, holds them all; the plugin's own `saveData`/`loadData` baseline stays separate.
+_Avoid_: Suppression window, echo
+
+**Ancestor**:
+The `data.json` state this device last knew to be shared with the others: what the last [[Sync delivery]] it loaded held, never what it last saved. A delivery is merged against it per entry, so an edit made here survives a delivery that never saw it. It is device-local and never synced. Without one, the delivery wins whole (#1452).
+_Avoid_: Common base, last synced copy
+
+**Sync delivery**:
+A file that Sync writes to disk from outside Obsidian, so the plugin sees it as a change behind the vault adapter. A delivery of [[Shard storage]] v2 can be `data.json`, `user-state.json`, feed shards, or any mix of them.
+_Avoid_: Sync event, synced write
+
+**Arrival order**:
+The sequence in which the v2 files of a [[Sync delivery]] land on disk, for example a shard after `data.json`, or `user-state.json` last. Sync gives no completion signal, so the plugin cannot assume any order.
+_Avoid_: Sync order, write order
+
+**Local wins on shard delete**:
+When another device's delete of a feed shard reaches this device and the feed is still in its feed list, the plugin keeps the feed and its articles, and the next save rewrites the shard from memory. A shard's absence never removes a feed or its articles; only the feed list in `data.json` does, as a [[Feed removal]] (ADR 0010: "absence alone never authorizes removal"). The plugin deliberately has no `delete` listener: a reload would empty the feed, and a prompt rewrite could bring back the shard of a feed whose removal has not yet reached `data.json` (#1440).
+_Avoid_: Shard delete sync, shard tombstone
+
+**Real Sync pass**:
+An approved, attended run of [[Sync delivery]] scenarios against real Obsidian Sync, in the maintainer's real vault with [[Device B]] on the same remote, after a verified backup. It observes what no mock can show: Sync's real merge, timing, conflict files, and event delivery. The agent attaches over CDP to the real profile within bounded actions. See [ADR 0035](docs/adr/0035-test-real-obsidian-sync-in-the-real-vault.md) and the [Real Sync runbook](docs/development/real-sync-runbook.md).
+_Avoid_: Sync test, live sync run
+
+**Device B**:
+The second local vault on the same PC, connected to the same Sync remote as the real vault, so a [[Real Sync pass]] can read both sides over CDP. The maintainer signs it in, and the plugin stays disabled there until the Sync activity log shows "Fully synced". That text means Sync is idle on that side, not that every file has been delivered, so a [[Real Sync pass]] confirms a delivery by reading the expected file on disk.
+_Avoid_: Test vault, fixture vault
+
+**Bootstrap pointer**:
+The plugin's own `data.json` when Metadata storage is a vault folder. It holds only the metadata mode and folder, so the plugin can find the full `data.json` at startup.
+_Avoid_: Pointer file, stub data.json
 
 **Shard storage**:
 A feed storage mode that persists one file per feed in a vault folder instead of one monolithic `data.json`, improving sync behavior over Legacy JSON. Comes in two versions: v1 keeps each article's state inside its feed's shard file; v2 moves article state into a separate file, leaving only feed content in the shard. v2 is the supported version; v1 is a [[deprecated storage mode]].
 _Avoid_: Vault Shards, vault storage
 
 **Deprecated storage mode**:
-A feed storage mode the plugin still reads but will stop writing to when 3.0 ships: Legacy JSON and Shard storage v1. A vault on one of these still opens and displays its articles, but no longer refreshes feeds, records stars, tags, or saves, or auto-deletes by retention rule. Export remains available, and migrating to Shard storage v2 remains possible after the cutoff. See [ADR 0006](docs/adr/0006-deprecate-legacy-json-and-shard-storage-v1.md).
+A feed storage mode the plugin still reads but will stop writing to when 3.0 ships: Legacy JSON and Shard storage v1. Its arrival at 3.0 is the [[Storage cutoff]], after which a vault on one of these is a [[Read-only vault]]: it opens and displays its articles, but refreshes nothing and records nothing — not stars, tags, saves, retention auto-deletes, or any other setting. Export remains available, and migrating to Shard storage v2 remains possible through the [[Frozen importer]]. See [ADR 0006](docs/adr/0006-deprecate-legacy-json-and-shard-storage-v1.md).
 _Avoid_: Unsupported mode, legacy mode, read-only mode
+
+**Storage cutoff**:
+The release that turns the [[deprecated storage mode]]s read-only: 3.0. It is keyed to the release rather than a date, because a major release ships when its contents are ready. Users below the [[declared floor]] never receive it and keep writable deprecated modes. See [ADR 0006](docs/adr/0006-deprecate-legacy-json-and-shard-storage-v1.md).
+_Avoid_: Cutoff date, sunset, deprecation release
+
+**Read-only vault**:
+A vault whose feed storage is a [[deprecated storage mode]] on a release carrying the [[storage cutoff]]. It displays its articles, marks read state in memory for the session, exports a [[portable data bundle]], and can migrate to Shard storage v2. It writes nothing else; preference changes made while read-only are lost on quit, exactly like read marks. The state is enforced at the persistence choke point and is distinct from a failed settings load. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).
+_Avoid_: Read-only mode (that names a [[deprecated storage mode]], not a vault), frozen vault, locked vault
+
+**Orphan shard**:
+A shard file on disk for a feed that the device's feed list no longer contains. When this device last wrote or read that exact file, the next save after the removing feed list arrives deletes it (**removal-arrival cleanup**). Any other orphan shard, for example one changed by another device or left over from before a restart, is kept and is the subject of the storage health check (#318). Distinct from a missing shard, which is a feed in the list whose file is gone.
+_Avoid_: stray shard, leftover shard
 
 **Feed content**:
 The article or episode data (title, body, media, publish date) written into a feed's shard file under Shard storage v2. Distinct from that feed's article state, which v2 stores separately.
 _Avoid_: Shard content, feed data
+
+**Hydration**:
+Reading each feed's [[Feed content]] from its shard file into memory when settings load, then overlaying [[Article state]]. A feed is **hydrated** once a valid read of its shard succeeds; a missing or unreadable shard leaves it unhydrated, and absence never authorizes removal. Hydration is complete when every feed in the list has been read. See [ADR 0010](docs/adr/0010-hydration-gated-user-state-garbage-collection.md).
+_Avoid_: Loading articles, shard load, warm-up
 
 **Article state**:
 The per-article interaction data — read, starred, tags, saved-to-vault, playback progress — that Shard storage v2 stores in a separate `user-state.json` rather than inside the feed's shard file. The same states referenced by [[retention protection]].
@@ -233,20 +539,24 @@ An export containing feeds, folders, tags, articles, and article state, with no 
 _Avoid_: Feed data bundle, subscriptions export
 
 **Settings bundle**:
-An export containing app preferences only (display, retention, storage config, auto-backup, etc.), with no feeds, folders, tags, or articles. The re-scoped counterpart to the [[Feed bundle]] that together make up the [[Portable data bundle]]; matches the existing `usersettings.json` shape. Introduced by ADR 0005.
+An export containing app preferences, including storage settings (display, retention, auto-backup, etc.), with no feeds, folders, tags, or articles. The re-scoped counterpart to the [[Feed bundle]] that together make up the [[Portable data bundle]]; matches the existing `usersettings.json` shape. Introduced by ADR 0005.
 _Avoid_: usersettings bundle, preferences export
 
 **Replacing import**:
-An import that discards the current feeds, folders, tags, articles, and article state and puts the file's in their place: a [[Portable data bundle]], a [[Feed bundle]], or a user preferences file that carries feeds, folders, or tags. What the user had before and did not export is gone once it completes.
+An import that discards the current feeds, folders, tags, articles, and article state and puts the file's in their place: a [[Portable data bundle]], a [[Feed bundle]], or a user preferences file that carries feeds, folders, or tags. An OPML import in **Replace** mode is also a Replacing import: it replaces every feed and folder with the file's, though it brings no articles or article state. What the user had before and did not export is gone once it completes. Its preferences still merge rather than replace: each preference the file carries is applied and every [[Omitted key]] keeps its current value, exactly as for an [[Overwriting import]].
 _Avoid_: Restore, overwrite (reserved for [[Overwriting import]])
 
 **Overwriting import**:
-An import that sets each app preference present in the file to the file's value and leaves every preference the file omits unchanged: a [[Settings bundle]], or a user preferences file with no feeds, folders, or tags. Never touches feeds, articles, or article state.
+An import that sets each app preference present in the file to the file's value and leaves every [[Omitted key]] unchanged: a [[Settings bundle]], or a user preferences file with no feeds, folders, or tags. Never touches feeds, articles, or article state.
 _Avoid_: Replace, settings restore
 
 **Merging import**:
-An import that adds to the current feeds or articles without removing any: OPML and starred-article imports.
+An import that adds to the current feeds or articles without removing any: an OPML import in **Update** mode and starred-article imports.
 _Avoid_: Append, sync
+
+**Omitted key**:
+A preference key an import file does not carry. It keeps its current value, so only the keys the file carries change; a settings group the file omits keeps its current value whole.
+_Avoid_: Missing setting, skipped setting, defaulted setting
 
 **Import confirmation**:
 The last-chance prompt shown after an import file has been read and validated, and before anything is written, for every [[Replacing import]] and [[Overwriting import]]. It compares what the user has now with what the file brings, names any change to the storage location, and lets the user cancel or export a [[Portable data bundle]] first. Cancelling leaves every setting, shard file, and article state exactly as it was.
@@ -256,17 +566,41 @@ _Avoid_: Import preview (reserved for the feed-selection preview of OPML imports
 Moving feed content from its current feed storage mode into shard files for the first time, or upgrading from Shard storage v1 to v2. Distinct from storage repair and storage revert.
 _Avoid_: Migrate, storage change
 
+**Frozen importer**:
+The one-way path that reads a Legacy JSON or Shard storage v1 vault and writes Shard storage v2. It is exempt from the [[read-only vault]] invariant, is tested once against committed samples of both deprecated shapes, and is then not changed, so migration stays possible after the [[storage cutoff]] without keeping the deprecated write paths. The exemption is enforced by an import allowlist rather than convention. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).
+_Avoid_: Converter, upgrader, migration tool
+
 **Storage repair**:
-Force-regenerating all shard files from the current in-memory feed data without changing feed storage mode, used to recover from an out-of-sync or incomplete shard folder. Distinct from storage migration and storage revert.
+Force-regenerating the shard files of every feed whose articles are loaded in memory, skipping feeds with none, without changing feed storage mode, used to recover from an out-of-sync or incomplete shard folder. Applies to Shard storage v2 only: repair writes, so a [[read-only vault]] is never repaired. Distinct from storage migration and storage revert.
 _Avoid_: Rebuild, resync
 
 **Storage revert**:
-Switching feed storage back to Legacy JSON, writing all feed content back into `data.json` and optionally deleting the shard folder. Distinct from storage migration and storage repair.
+Switching feed storage back to Legacy JSON, writing all feed content back into `data.json` and optionally deleting the shard folder. Removed at the [[storage cutoff]], so a [[read-only vault]] cannot be returned to a writable deprecated mode. Distinct from storage migration and storage repair.
 _Avoid_: Rollback, downgrade
 
 **Metadata cleanup**:
-The user's choice, offered right after a metadata storage move succeeds, to delete or keep the `data.json` copy left behind at the previous location.
+The user's choice, offered right after a metadata storage move succeeds, to delete or keep the `data.json` copy left behind at the previous location. Clearing the Metadata location is a move back to the plugin folder: it first asks the user to confirm moving the vault `data.json` to the trash, and Metadata cleanup is offered afterward only for any other copy left behind, such as `user-state.json` under Shard storage v2.
 _Avoid_: Backup cleanup, orphan file
+
+## CORS proxy
+
+**Proxy check**:
+The on-demand diagnostic in **Settings → RSS Dashboard → General → Proxy** that asks each proxy to fetch one fixed neutral page (`https://example.com/`) and reports that proxy's response time. It answers "which proxy is slow, and does this one still work at all?" for the full-article fetch; feed refresh keeps its own hardcoded proxy list, so a green board says nothing about it. A result is **fast** under 2 s, **slow** up to the shared 5 s deadline, **timed out** past it, or **failed** with the reason, and the fastest is marked. Results last for the session only — the next run replaces them and a reload drops them — and nothing is scored, reordered, or persisted. No request is sent until a button is pressed.
+_Avoid_: Ping (the check times a complete response body, not time to first byte), proxy health, proxy benchmark
+
+## Version support
+
+**Declared floor**:
+The oldest Obsidian app version the plugin declares support for, stated in `manifest.json` `minAppVersion` and mirrored by the matching `versions.json` entry and by `MINIMUM_SUPPORTED_APP_VERSION` in `scripts/check-release-compatibility.mjs`. Obsidian serves a user the newest plugin release whose declared floor their app version satisfies, so raising it is what stops an older app receiving updates. It is also the number `obsidianmd/no-unsupported-api` measures API calls against. See [ADR 0023](docs/adr/0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md).
+_Avoid_: Minimum version, minver, supported version
+
+**Feature floor**:
+The Obsidian version that first provides an API a feature needs. Distinct from the [[declared floor]]: a feature floor above it is reachable by checking the version at runtime, which the linter accepts, but that choice obliges the plugin to define and maintain what users below that version get instead.
+_Avoid_: Required version, API version
+
+**Guarded feature**:
+A feature whose API sits at a [[feature floor]] above the [[declared floor]], offered only after a runtime version check. It obligates the plugin to define the below-floor behavior for as long as that floor is declared. Distinct from a feature gated by the [[declared floor]] alone, where users below it receive no release carrying the feature at all.
+_Avoid_: Backwards-compatible feature, versioned feature
 
 ## Update notifications
 

@@ -79,7 +79,11 @@ export function resolvePodcastOpenDestinations(
 
   const episodeUrl = item.link?.trim() ?? "";
   if (episodeUrl && episodeUrl !== "#" && isOpenableHttpUrl(episodeUrl)) {
-    destinations.push({ id: "episode", title: "Episode page", url: episodeUrl });
+    destinations.push({
+      id: "episode",
+      title: "Episode page",
+      url: episodeUrl,
+    });
   }
 
   const guidUrl = item.guid?.trim() ?? "";
@@ -115,7 +119,7 @@ export function resolvePodcastOpenDestinations(
     }
   }
 
-  const audioUrl = (item.audioUrl || item.enclosure?.url || "").trim();
+  const audioUrl = (item.audioUrl?.trim() || item.enclosure?.url || "").trim();
   if (audioUrl && audioUrl !== "#" && isOpenableHttpUrl(audioUrl)) {
     destinations.push({ id: "audio", title: "Audio file", url: audioUrl });
   }

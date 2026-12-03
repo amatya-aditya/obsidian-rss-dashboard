@@ -6,10 +6,7 @@ import {
   Platform,
   requireApiVersion,
   TFolder,
-  type EventRef,
   type ObsidianProtocolData,
-  normalizePath,
-  requestUrl,
 } from "obsidian";
 
 import {
@@ -20,8 +17,6 @@ import {
 import {
   RssDashboardSettings,
   DEFAULT_SETTINGS,
-  IMAGE_CACHE_LIMIT_MAX_MIB,
-  IMAGE_CACHE_LIMIT_MIN_MIB,
   Feed,
   FeedItem,
   FeedMetadata,
@@ -29,6 +24,8 @@ import {
   FeedKeywordRulesSettings,
   FeedIngestionCandidate,
   FeedIngestionOptions,
+  FeedIngestionResult,
+  ArticleContentFirst,
   FeedEncoding,
   FeedShardHealth,
 } from "./src/types/types";
@@ -46,11 +43,7 @@ import {
   RSS_SMALLWEB_VIEW_TYPE,
 } from "./src/views/kagi-smallweb-view";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
-import {
-  FeedParser,
-  applyFeedRetentionLimits,
-  formatFeedParseNoticeMessage,
-} from "./src/services/feed-parser";
+import { FeedParser } from "./src/services/feed-parser";
 import { ArticleSaver } from "./src/services/article-saver";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
@@ -68,7 +61,6 @@ import {
   ImportExportService,
   type ImportConfirmation,
   type ImportDecision,
-  type ImportKind,
   type ImportResult,
 } from "./src/services/import-export-service";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
@@ -76,34 +68,64 @@ import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
 import { FeedRefreshScheduler } from "./src/services/feed-refresh-scheduler";
 import {
-  FEED_REQUEST_TIMEOUT_MS,
-  FEED_SOFT_TIMEOUT_MS,
-  MAX_CONCURRENT_FETCHES,
-} from "./src/services/feed-timeout";
-import { globalFetchSemaphore } from "./src/services/feed-parser/fetch-semaphore";
+  hasImportFailures,
+  importBatchFailureMessage,
+} from "./src/services/import-announcements";
+import { REFRESH_ANNOUNCEMENT_EVENT } from "./src/services/refresh-announcements";
 import { OpmlManager } from "./src/services/opml-manager";
-import { MediaService } from "./src/services/media-service";
-import { ImageCacheService } from "./src/services/image-cache-service";
-import { resolveArticlePreviewImage } from "./src/components/article-list/utils/article-preview-utils";
+import { PreviewImageCache } from "./src/services/preview-image-cache";
+import {
+  PageCoverImageService,
+  createPageCoverFetch,
+  type PageCoverImageResult,
+} from "./src/services/page-cover-image-service";
+import { FeedOperationTracker } from "./src/services/feed-operation-tracker";
+import {
+  FeedRefreshRunner,
+  type FeedRefreshIntent,
+} from "./src/services/feed-refresh-runner";
+import { FeedSubscriptionService } from "./src/services/feed-subscription-service";
+import { SettingsImportApplier } from "./src/services/settings-import-applier";
+import { SettingsStore } from "./src/services/settings-store";
+import { TagChipRadiusSync } from "./src/services/tag-chip-radius-sync";
+import {
+  UriActionHandler,
+  type AddFeedUriRequest,
+} from "./src/services/uri-action-handler";
+import { getMetadataPath } from "./src/services/metadata-location";
 
 import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
+import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
 import { shouldShowStorageDeprecationPrompt } from "./src/utils/storage-deprecation-prompt";
 import { decideWhatsNew } from "./src/utils/whats-new";
 import {
   getReleaseNoteForVersion,
   hasExactReleaseNoteForVersion,
 } from "./src/release-notes";
-import { isValidUrl } from "./src/utils/validation";
 import {
-  dedupeAndNormalizeFeedItems,
-  loadAndNormalizeSettings,
+  FACTORY_RESET_LOCAL_STORAGE_KEYS,
   migrateSettings,
 } from "./src/utils/settings-loader";
+import {
+  isArticleStateOnlyUpdate,
+  resolvePlaybackTarget,
+  snapshotArticleFields,
+  type ArticleStateChange,
+} from "./src/utils/article-update";
+import {
+  articleStateChanges,
+  articleStateJournalChanges,
+  savedAssociationJournalChanges,
+} from "./src/services/article-state-journal";
 import { applyAutomaticArticleTags } from "./src/utils/tag-utils";
+import { ProxyCheckStore } from "./src/utils/proxy-check";
+import { registerPaletteCommands } from "./src/commands/palette-commands";
+import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
+import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
 
 export interface FiltersUpdatedEventPayload {
   source: string;
@@ -129,6 +151,7 @@ type VaultAdapterPathAccess = {
 type LegacyLocalStorageApi = {
   loadLocalStorage?: (key: string) => unknown;
   removeLocalStorage?: (key: string) => void;
+  saveLocalStorage?: (key: string, value: unknown) => void;
 };
 type LegacyPlaybackProgressEntry = {
   position: number;
@@ -145,7 +168,11 @@ function isLegacyPlaybackProgressEntry(
   return (
     isRecord(value) &&
     typeof value.position === "number" &&
-    typeof value.duration === "number"
+    Number.isFinite(value.position) &&
+    value.position >= 0 &&
+    typeof value.duration === "number" &&
+    Number.isFinite(value.duration) &&
+    value.duration > 0
   );
 }
 
@@ -178,122 +205,9 @@ export type {
   FeedIngestionOptions,
 } from "./src/types/types";
 
-/**
- * Resolves the full vault path for metadata storage based on current mode.
- * - "plugin-default": returns undefined (uses Plugin.saveData())
- * - "vault-location": returns normalized vault folder path
- */
-function getMetadataPath(settings: RssDashboardSettings): string | undefined {
-  if (settings.metadataStorageMode === "plugin-default") {
-    return undefined; // Use Plugin.saveData()
-  }
-
-  // Normalize path: remove leading/trailing slashes, default to .rss-dashboard-data if empty
-  let folder = settings.metadataStorageFolder.trim();
-  if (!folder) {
-    folder = ".rss-dashboard-data";
-  }
-  folder = folder.replace(/^\/+|\/+$/g, ""); // Remove leading/trailing slashes
-  return folder;
-}
-
-/**
- * Loads metadata from the appropriate location based on mode.
- */
-async function loadMetadata(
-  app: App,
-  mode: "plugin-default" | "vault-location",
-  folder: string,
-): Promise<RssDashboardSettings | null> {
-  if (mode === "plugin-default") {
-    return null; // Will be loaded via Plugin.loadData() in the plugin class
-  }
-
-  // Try to load from vault location
-  const metadataPath = getMetadataPath({
-    ...DEFAULT_SETTINGS,
-    metadataStorageMode: mode,
-    metadataStorageFolder: folder,
-  });
-  if (!metadataPath) {
-    return null;
-  }
-
-  try {
-    const dataFilePath = `${metadataPath}/data.json`;
-    const content = await app.vault.adapter.read(dataFilePath);
-    return JSON.parse(content) as RssDashboardSettings;
-  } catch (error) {
-    storageLog(
-      "Failed to load metadata from vault location, will fall back to plugin default",
-      error,
-    );
-    return null; // Fall back to plugin-default
-  }
-}
-
-/**
- * Ensures metadata folder exists (idempotent).
- * - If folder exists and is a folder: returns success
- * - If folder doesn't exist: creates it
- * - If path is a file: throws error
- * - If createFolder race condition occurs: checks again and continues if now a folder
- */
-async function ensureMetadataFolderExists(
-  app: App,
-  settings: RssDashboardSettings,
-): Promise<void> {
-  const folderPath = getMetadataPath(settings);
-  if (!folderPath) {
-    return; // Plugin-default mode, no folder needed
-  }
-
-  const normalized = folderPath.replace(/^\/+|\/+$/g, "");
-
-  try {
-    // Check if path already exists in vault cache
-    const existing = app.vault.getAbstractFileByPath(normalized);
-    if (existing) {
-      if (existing instanceof TFolder) {
-        return; // Folder already exists, idempotent success
-      } else {
-        throw new Error(
-          `Metadata storage path points to a file, not a folder: ${normalized}`,
-        );
-      }
-    }
-
-    // Also check via adapter (covers folders not yet indexed in vault cache)
-    const existsOnDisk = await app.vault.adapter.exists(normalized);
-    if (existsOnDisk) {
-      return; // Folder exists on disk (cache lag), treat as success
-    }
-
-    // Folder doesn't exist, create it
-    await app.vault.createFolder(normalized);
-  } catch (error) {
-    // Handle race condition: createFolder throws "Folder already exists" or similar
-    if (
-      error instanceof Error &&
-      error.message.toLowerCase().includes("already exists")
-    ) {
-      return; // Folder exists (race condition or cache lag), treat as success
-    }
-    throw error;
-  }
-}
-
 export default class RssDashboardPlugin extends Plugin {
-  private static readonly FACTORY_RESET_LOCAL_STORAGE_KEYS = [
-    "rss-discover-filters",
-    "rss-podcast-progress",
-    "rss-first-launch-coachmark-shown",
-  ] as const;
-  private static readonly URI_ACTION_ADD_FEED = "add-feed";
-
   settings!: RssDashboardSettings;
   feedParser!: FeedParser;
-  private readonly pendingFeedUrls = new Set<string>();
   articleSaver!: ArticleSaver;
   private backupService!: BackupService;
   private readonly autoBackupCoordinator: AutoBackupCoordinator;
@@ -302,32 +216,30 @@ export default class RssDashboardPlugin extends Plugin {
   private backgroundImportService!: BackgroundImportService;
   public activeRefreshState = new Map<string, FeedRefreshState>();
   public settingTab: RssDashboardSettingTab | null = null;
-  private isMultiFeedRefreshRunning = false;
-  private isGlobalRefreshCancelled = false;
-  private globalRefreshAbortController: AbortController | null = null;
-  private globalRefreshTotal = 0;
-  private globalRefreshCompleted = 0;
+  public versionStatusBar: VersionStatusBarFeature | null = null;
+  /**
+   * The last on-demand proxy check, for this session only (#1298). Held here
+   * so the General tab can redraw it across a settings-tab switch; it is never
+   * persisted and nothing runs on its own.
+   */
+  public readonly proxyCheckStore = new ProxyCheckStore();
+  private tagChipRadiusSync: TagChipRadiusSync | null = null;
   public vaultAbsolutePath = "";
-  private hasCompletedStartupSavedArticleValidation = false;
   private hasShownStorageDeprecationPromptThisSession = false;
   private whatsNewHandledThisSession = false;
-  private wasNullSettingsLoad = false;
-  private settingsLoadFailed = false;
-  private vaultMetadataReloadTimer: number | null = null;
   private startupRefreshTimeoutId: number | null = null;
-  private progressSaveDebounce: number | null = null;
-  private refreshStatusRenderTimeoutId: number | null = null;
   private autoRefreshScheduler: FeedRefreshScheduler | null = null;
-  private suppressWatcherUntil = 0;
-  private static readonly FEED_REFRESH_RENDER_THROTTLE_MS = 250;
   private readonly feedStorageRepository: FeedStorageRepository;
-  private imageCacheService: ImageCacheService | null = null;
-  private imageCacheQueue: string[] = [];
-  private readonly queuedImageCacheUrls = new Set<string>();
-  private readonly imageCacheChangeListeners = new Set<() => void>();
-  private imageCacheWorkers = 0;
-  private imageCacheBatchHasUsableEntries = false;
-  private suppressNextImageCacheDashboardRefresh = false;
+  private readonly settingsStore: SettingsStore;
+  private readonly uriActionHandler: UriActionHandler;
+  private readonly feedOperationTracker: FeedOperationTracker;
+  private readonly previewImageCache: PreviewImageCache;
+  private readonly pageCoverImageService: PageCoverImageService;
+  private readonly feedRefreshRunner: FeedRefreshRunner;
+  private readonly feedSubscriptionService: FeedSubscriptionService;
+  private readonly settingsImportApplier: SettingsImportApplier;
+  private readonly savedArticleAssociationService =
+    new SavedArticleAssociationService();
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
@@ -337,22 +249,144 @@ export default class RssDashboardPlugin extends Plugin {
         const autoBackup = this.settings.autoBackup;
         return Boolean(
           autoBackup &&
-            (autoBackup.backupDataJson ||
-              autoBackup.backupOpml ||
-              autoBackup.backupUserdata),
+          (autoBackup.backupDataJson ||
+            autoBackup.backupOpml ||
+            autoBackup.backupUserdata),
         );
       },
     });
     this.feedStorageRepository = new FeedStorageRepository(app, {
-      writeWrapper: (fn) => this.writeWithWatcherSuppressed(fn),
+      writeWrapper: (target, fn) =>
+        this.settingsStore.writeMetadataFile(target.path, target.content, fn),
+      onFileRead: (path, text) =>
+        this.settingsStore.recordMetadataFileRead(path, text),
       onUserStateHealthChange: () => {
         void this.notifyRefreshStatusChanged();
       },
     });
+    this.settingsStore = new SettingsStore(app, {
+      manifest,
+      feedStorageRepository: this.feedStorageRepository,
+      autoBackupCoordinator: this.autoBackupCoordinator,
+      getSettings: () => this.settings,
+      setSettings: (settings) => {
+        this.settings = settings;
+      },
+      loadData: () => this.loadData(),
+      saveData: (data) => this.saveData(data),
+      loadSettings: () => this.loadSettings(),
+      saveSettings: (...args) => this.saveSettings(...args),
+      migrateLegacySettings: () => this.migrateLegacySettings(),
+      repairMissingFolderPathsForFeeds: () =>
+        this.repairMissingFolderPathsForFeeds(),
+      hasFolderService: () => Boolean(this.folderService),
+      hasBackupService: () => Boolean(this.backupService),
+      bindSettingsBackedServices: () => this.bindSettingsBackedServices(),
+      initializeSettingsBackedServices: () =>
+        this.initializeSettingsBackedServices(),
+      getAutoRefreshScheduler: () => this.autoRefreshScheduler,
+      refreshDashboardViews: () => this.refreshDashboardViews(),
+      clearMissingSavedArticlePaths: () =>
+        this.savedArticleAssociationService.clearMissingRecordedPaths(
+          this.settings.feeds,
+        ),
+      notifySavedArticleAssociationUpdates: async (updates) => {
+        for (const update of updates) {
+          await this.syncSavedArticleAssociationUpdate(
+            update.feedUrl,
+            update.guid,
+          );
+        }
+      },
+    });
+    this.uriActionHandler = new UriActionHandler({
+      pluginId: manifest.id,
+      openAddFeed: (request) => this.openAddFeedFromUri(request),
+      getDefaultRssFolder: () => this.settings.media.defaultRssFolder,
+    });
+    this.feedOperationTracker = new FeedOperationTracker(app, {
+      activeRefreshState: this.activeRefreshState,
+      renderStatus: () => this.notifyRefreshStatusChanged(),
+      renderSidebar: () => this.notifySidebarRefreshStatusChanged(),
+      renderSidebarStatus: () => this.notifySidebarFeedStatusChanged(),
+      onCancelled: () => this.autoRefreshScheduler?.deferGlobalRefresh(),
+    });
+    this.previewImageCache = new PreviewImageCache(app, {
+      manifest,
+      getSettings: () => this.settings,
+      saveSettings: () => this.saveSettings(),
+      isRefreshBatchRunning: () => this.feedOperationTracker.isRunning,
+      getDashboardView: () => this.getActiveDashboardView(),
+    });
+    this.pageCoverImageService = new PageCoverImageService({
+      fetchPage: createPageCoverFetch(() => this.settings),
+    });
+    this.feedRefreshRunner = new FeedRefreshRunner({
+      feedOperationTracker: this.feedOperationTracker,
+      previewImageCache: this.previewImageCache,
+      getSettings: () => this.settings,
+      getFeedParser: () => this.feedParser,
+      getBackgroundImportService: () => this.backgroundImportService,
+      getAutoRefreshScheduler: () => this.autoRefreshScheduler,
+      saveSettings: () => this.saveSettings(),
+      clearFeedShardHealth: (feed) => this.clearFeedShardHealth(feed),
+      getActiveDashboardView: () => this.getActiveDashboardView(),
+      announce: (message) =>
+        this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message),
+      refreshFeeds: (selectedFeeds, intent) =>
+        this.refreshFeeds(selectedFeeds, intent),
+    });
+    this.feedSubscriptionService = new FeedSubscriptionService({
+      feedOperationTracker: this.feedOperationTracker,
+      previewImageCache: this.previewImageCache,
+      getSettings: () => this.settings,
+      getFeedParser: () => this.feedParser,
+      saveSettings: () => this.saveSettings(),
+      ensureFolderExists: (folderPath, options) =>
+        this.ensureFolderExists(folderPath, options),
+      getActiveDashboardView: () => this.getActiveDashboardView(),
+    });
+    this.settingsImportApplier = new SettingsImportApplier({
+      getSettings: () => this.settings,
+      setSettings: (settings) => {
+        this.settings = settings;
+      },
+      isSettingsLoadFailed: () => this.settingsLoadFailed,
+      getFeedStorageRepository: () => this.feedStorageRepository,
+      getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
+      saveSettings: (...args) => this.saveSettings(...args),
+      migrateLegacySettings: () => this.migrateLegacySettings(),
+      initializeSettingsBackedServices: () =>
+        this.initializeSettingsBackedServices(),
+      refreshSettingTab: () => this.settingTab?.refresh(),
+      refreshDashboardViews: async () => {
+        await this.refreshDashboardViews();
+        await this.applyVideoFocusMode(this.settings.media.youtubeFocusMode);
+      },
+      renderDiscoverView: async () => {
+        const discoverView = await this.getActiveDiscoverView();
+        discoverView?.render();
+      },
+    });
+  }
+
+  /** Forwards to the settings store, which owns the load-failure flag. */
+  private get settingsLoadFailed(): boolean {
+    return this.settingsStore.settingsLoadFailed;
+  }
+
+  private set settingsLoadFailed(value: boolean) {
+    this.settingsStore.settingsLoadFailed = value;
+  }
+
+  private get wasNullSettingsLoad(): boolean {
+    return this.settingsStore.wasNullSettingsLoad;
   }
 
   private initializeSettingsBackedServices(): void {
     this.bindSettingsBackedServices();
+    // Import, reset and reload replace settings wholesale, so republish the radius.
+    this.tagChipRadiusSync?.apply();
     this.backgroundImportService = new BackgroundImportService({
       // Forward to the current parser so a rebind after a settings reload
       // reaches an import that is already running.
@@ -366,18 +400,27 @@ export default class RssDashboardPlugin extends Plugin {
       ensureFolderExists: (folder, opts) =>
         this.ensureFolderExists(folder, opts),
       addStatusBarItem: () => this.addStatusBarItem(),
-      beginGlobalOperation: (total) => this.beginGlobalOperation(total),
-      updateGlobalOperationProgress: (completed, total) => {
-        this.globalRefreshCompleted = completed;
-        this.globalRefreshTotal = total;
-        void this.notifyRefreshStatusChanged();
-      },
-      endGlobalOperation: () => this.endGlobalOperation(),
-      isGlobalOperationCancelled: () => this.isGlobalRefreshCancelled,
-      onFeedImported: (feed) => this.queuePreviewImageCaching(feed),
-      onImportQueueDrained: (processedCount) => {
+      beginGlobalOperation: (total) => this.feedOperationTracker.begin(total),
+      updateGlobalOperationProgress: (completed, total) =>
+        this.feedOperationTracker.updateProgress(completed, total),
+      endGlobalOperation: () => this.feedOperationTracker.end(),
+      isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
+      onFeedImported: (feed) => this.previewImageCache.warmFeed(feed),
+      onImportQueueDrained: (summary) => {
+        // One message per batch. A batch in which a feed's import failed or
+        // timed out is reported on both surfaces — the Notice for sighted
+        // users, the same workspace event the refresh announcements use for
+        // screen readers — so neither stays silent (#1308). Import failures are
+        // deliberately not part of the refresh run tally; this is their own
+        // report.
+        if (hasImportFailures(summary)) {
+          const message = importBatchFailureMessage(summary);
+          new Notice(message);
+          this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
+          return;
+        }
         new Notice(
-          `Background import completed. Processed ${processedCount} feeds.`,
+          `Background import completed. Processed ${summary.processedCount} feeds.`,
         );
       },
     });
@@ -405,22 +448,28 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.articleSaver = new ArticleSaver(
       this.app,
-      this.settings.articleSaving,
+      () => this.settings.articleSaving,
       undefined,
       () => this.settings.useFirstSeenDateFallback,
+      () => this.settings.feeds,
     );
     this.importExportService = new ImportExportService({
       settings: this.settings,
       isMobile: Platform.isMobileApp,
       getPortableDataBundle: () => this.getPortableDataBundle(),
       importPortableDataBundle: (bundle) =>
-        this.applyPortableDataBundleImport(bundle),
+        this.settingsImportApplier.applyPortableDataBundleImport(bundle),
       getFeedBundle: () => this.getFeedBundle(),
-      importFeedBundle: (bundle) => this.applyFeedBundleImport(bundle),
+      importFeedBundle: (bundle) =>
+        this.settingsImportApplier.applyFeedBundleImport(bundle),
       getSettingsBundle: () => this.getSettingsBundle(),
-      importSettingsBundle: (bundle) => this.applySettingsBundleImport(bundle),
+      importSettingsBundle: (bundle) =>
+        this.settingsImportApplier.applySettingsBundleImport(bundle),
       importUserPreferences: (preferences, kind) =>
-        this.applyUserPreferencesImport(preferences, kind),
+        this.settingsImportApplier.applyUserPreferencesImport(
+          preferences,
+          kind,
+        ),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
     });
@@ -434,206 +483,48 @@ export default class RssDashboardPlugin extends Plugin {
     this.folderService = new FolderService(this.settings);
   }
 
-  private async initializeImageCache(): Promise<void> {
-    if (this.imageCacheService) return;
-    if (!this.settings.display.allowImageCaching) return;
-
-    const adapter = this.app.vault.adapter;
-    if (
-      typeof adapter.readBinary !== "function" ||
-      typeof adapter.writeBinary !== "function" ||
-      typeof adapter.getResourcePath !== "function"
-    ) {
-      return;
-    }
-
-    this.imageCacheService = new ImageCacheService({
-      adapter,
-      cacheRoot: normalizePath(
-        `${this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/image-cache`,
-      ),
-      fetchImage: async (url) => {
-        const response = await requestUrl({ url, method: "GET" });
-        return {
-          status: response.status,
-          headers: response.headers,
-          arrayBuffer: response.arrayBuffer,
-        };
-      },
-      maxCacheBytes: this.getImageCacheLimitBytes(),
-      onChange: () => this.notifyImageCacheChanged(),
-    });
-    await this.imageCacheService.initialize();
+  public resolveCachedImageUrl(remoteUrl: string): string | null {
+    return this.previewImageCache.resolveCachedUrl(remoteUrl);
   }
 
-  public resolveCachedImageUrl(remoteUrl: string): string | null {
-    if (!this.settings.display.allowImageCaching) return null;
-    return this.imageCacheService?.resolveCachedUrl(remoteUrl) ?? null;
+  /**
+   * Reads the article page's declared cover image for the manual dashboard
+   * action (#1314). Shares one request per link while one is in flight.
+   */
+  public fetchPageCoverImage(link: string): Promise<PageCoverImageResult> {
+    return this.pageCoverImageService.fetch(link);
+  }
+
+  /** Caches a just-fetched cover image immediately (#1314). */
+  public warmCoverImage(remoteUrl: string): void {
+    void this.previewImageCache.warmUrl(remoteUrl);
   }
 
   public getImageCacheSizeBytes(): number {
-    return this.imageCacheService?.getSizeBytes() ?? 0;
+    return this.previewImageCache.getSizeBytes();
   }
 
   public onImageCacheChanged(listener: () => void): () => void {
-    this.imageCacheChangeListeners.add(listener);
-    return () => this.imageCacheChangeListeners.delete(listener);
+    return this.previewImageCache.onChange(listener);
   }
 
-  public async setImageCacheLimit(
+  public setImageCacheLimit(
     limitMiB: number,
     unlimited: boolean,
   ): Promise<void> {
-    const normalizedLimit = Number.isInteger(limitMiB)
-      ? Math.min(
-          IMAGE_CACHE_LIMIT_MAX_MIB,
-          Math.max(IMAGE_CACHE_LIMIT_MIN_MIB, limitMiB),
-        )
-      : DEFAULT_SETTINGS.display.imageCacheLimitMiB;
-    this.settings.display.imageCacheLimitMiB = normalizedLimit;
-    this.settings.display.imageCacheUnlimited = unlimited;
-    await this.imageCacheService?.setMaxCacheBytes(
-      this.getImageCacheLimitBytes(),
-    );
-    await this.saveSettings();
+    return this.previewImageCache.setLimit(limitMiB, unlimited);
   }
 
-  public async clearImageCache(): Promise<{ cleared: number; failed: number }> {
-    this.imageCacheQueue = [];
-    this.queuedImageCacheUrls.clear();
-    this.imageCacheBatchHasUsableEntries = false;
-    this.suppressNextImageCacheDashboardRefresh = false;
-    this.imageCacheService?.cancelPendingWrites();
-    return (await this.imageCacheService?.clear()) ?? { cleared: 0, failed: 0 };
+  public clearImageCache(): Promise<{ cleared: number; failed: number }> {
+    return this.previewImageCache.clear();
   }
 
-  public async removeCachedImagesForDeletedFeed(feed: Feed): Promise<void> {
-    const deletedFeedPreviewUrls = this.getPreviewImageUrls(feed);
-    if (deletedFeedPreviewUrls.size === 0) return;
-
-    this.imageCacheQueue = this.imageCacheQueue.filter(
-      (url) => !deletedFeedPreviewUrls.has(url),
-    );
-    for (const url of deletedFeedPreviewUrls) {
-      this.queuedImageCacheUrls.delete(url);
-    }
-
-    const retainedPreviewUrls = new Set(
-      this.settings.feeds.flatMap((remainingFeed) => [
-        ...this.getPreviewImageUrls(remainingFeed),
-      ]),
-    );
-    const orphanedPreviewUrls = Array.from(deletedFeedPreviewUrls).filter(
-      (url) => !retainedPreviewUrls.has(url),
-    );
-    await this.imageCacheService?.removeUrls(orphanedPreviewUrls);
+  public removeCachedImagesForDeletedFeed(feed: Feed): Promise<void> {
+    return this.previewImageCache.forgetFeed(feed);
   }
 
-  public async setImageCachingEnabled(enabled: boolean): Promise<void> {
-    this.settings.display.allowImageCaching = enabled;
-    if (enabled) {
-      await this.initializeImageCache();
-    } else {
-      await this.clearImageCache();
-      await this.imageCacheService?.destroy();
-      this.imageCacheService = null;
-    }
-    await this.saveSettings();
-  }
-
-  private getImageCacheLimitBytes(): number | null {
-    if (this.settings.display.imageCacheUnlimited) return null;
-    return this.settings.display.imageCacheLimitMiB * 1_024 * 1_024;
-  }
-
-  private notifyImageCacheChanged(): void {
-    for (const listener of this.imageCacheChangeListeners) {
-      listener();
-    }
-  }
-
-  private queuePreviewImageCaching(feed: Feed): void {
-    if (
-      !this.settings.display.allowImageCaching ||
-      !this.settings.display.showCoverImage ||
-      !this.imageCacheService
-    ) {
-      return;
-    }
-
-    let queuedImage = false;
-    for (const previewUrl of this.getPreviewImageUrls(feed)) {
-      if (!this.queuedImageCacheUrls.has(previewUrl)) {
-        this.queuedImageCacheUrls.add(previewUrl);
-        this.imageCacheQueue.push(previewUrl);
-        queuedImage = true;
-      }
-    }
-
-    if (queuedImage && this.isMultiFeedRefreshRunning) {
-      this.suppressNextImageCacheDashboardRefresh = true;
-    }
-
-    this.startImageCacheWorkers();
-  }
-
-  private getPreviewImageUrls(feed: Feed): Set<string> {
-    const previewUrls = new Set<string>();
-    for (const item of feed.items) {
-      for (const fieldOrder of [
-        ["coverImage", "image"],
-        ["image", "coverImage"],
-      ] as const) {
-        const previewUrl = resolveArticlePreviewImage(item, fieldOrder);
-        if (previewUrl) previewUrls.add(previewUrl);
-      }
-    }
-    return previewUrls;
-  }
-
-  private startImageCacheWorkers(): void {
-    while (this.imageCacheWorkers < 2 && this.imageCacheQueue.length > 0) {
-      this.imageCacheWorkers += 1;
-      void this.runImageCacheWorker();
-    }
-  }
-
-  private async runImageCacheWorker(): Promise<void> {
-    try {
-      while (
-        this.settings.display.allowImageCaching &&
-        this.settings.display.showCoverImage
-      ) {
-        const previewUrl = this.imageCacheQueue.shift();
-        if (!previewUrl) return;
-
-        this.queuedImageCacheUrls.delete(previewUrl);
-        const cached = await this.imageCacheService?.cacheUrl(previewUrl, true);
-        if (cached) {
-          this.imageCacheBatchHasUsableEntries = true;
-        }
-      }
-    } finally {
-      this.imageCacheWorkers -= 1;
-      this.startImageCacheWorkers();
-      if (this.imageCacheWorkers === 0 && this.imageCacheQueue.length === 0) {
-        const shouldRefreshDashboard =
-          this.imageCacheBatchHasUsableEntries &&
-          !this.suppressNextImageCacheDashboardRefresh;
-        this.imageCacheBatchHasUsableEntries = false;
-        this.suppressNextImageCacheDashboardRefresh = false;
-        if (shouldRefreshDashboard) {
-          void this.refreshDashboardAfterImageCacheBatch();
-        }
-      }
-    }
-  }
-
-  private async refreshDashboardAfterImageCacheBatch(): Promise<void> {
-    const view = await this.getActiveDashboardView();
-    if (view) {
-      void view.refresh();
-    }
+  public setImageCachingEnabled(enabled: boolean): Promise<void> {
+    return this.previewImageCache.setEnabled(enabled);
   }
 
   private cloneFactoryResetFolders(
@@ -671,7 +562,7 @@ export default class RssDashboardPlugin extends Plugin {
       saveLocalStorage?: (key: string, value: unknown) => void;
     };
 
-    for (const key of RssDashboardPlugin.FACTORY_RESET_LOCAL_STORAGE_KEYS as readonly string[]) {
+    for (const key of FACTORY_RESET_LOCAL_STORAGE_KEYS) {
       if (typeof appWithLocalStorage.removeLocalStorage === "function") {
         appWithLocalStorage.removeLocalStorage(key);
         continue;
@@ -700,18 +591,6 @@ export default class RssDashboardPlugin extends Plugin {
     return this.backgroundImportService?.isBackgroundImporting ?? false;
   }
 
-  public async writeWithWatcherSuppressed<T>(
-    writeFn: () => Promise<T>,
-    windowMs = 3000,
-  ): Promise<T> {
-    this.suppressWatcherUntil = Date.now() + windowMs;
-    try {
-      return await writeFn();
-    } finally {
-      // leave suppression window to expire; don't clear explicitly
-    }
-  }
-
   private ensureAutoRefreshScheduler(): FeedRefreshScheduler {
     if (!this.autoRefreshScheduler) {
       this.autoRefreshScheduler = new FeedRefreshScheduler({
@@ -719,44 +598,14 @@ export default class RssDashboardPlugin extends Plugin {
         getGlobalIntervalMinutes: () => this.settings.refreshInterval,
         getLastGlobalRefreshCompletedAt: () =>
           this.settings.lastGlobalRefreshCompletedAt,
-        isBatchRunning: () => this.isMultiFeedRefreshRunning,
+        isBatchRunning: () => this.feedOperationTracker.isRunning,
         requestGlobalRefresh: async () =>
-          await this.refreshFeeds(undefined, "global"),
+          await this.refreshFeeds(undefined, "scheduled"),
         requestDueFeeds: async (feeds) => await this.refreshFeeds(feeds, "due"),
       });
     }
 
     return this.autoRefreshScheduler;
-  }
-
-  private async reconcileSavedArticlesOnStartup(): Promise<void> {
-    if (this.hasCompletedStartupSavedArticleValidation) {
-      return;
-    }
-
-    this.hasCompletedStartupSavedArticleValidation = true;
-
-    const allArticles = this.getAllArticles();
-    await this.articleSaver.fixSavedFilePaths(allArticles);
-    await this.migrateMediaProgressOnStartup();
-
-    await this.validateSavedArticles();
-  }
-
-  private scheduleStartupSavedArticleValidation(): void {
-    const workspaceWithLayoutReady = this.app
-      .workspace as typeof this.app.workspace & {
-      onLayoutReady?: (callback: () => void) => void;
-    };
-
-    if (typeof workspaceWithLayoutReady.onLayoutReady === "function") {
-      workspaceWithLayoutReady.onLayoutReady(() => {
-        void this.reconcileSavedArticlesOnStartup();
-      });
-      return;
-    }
-
-    void this.reconcileSavedArticlesOnStartup();
   }
 
   /**
@@ -772,7 +621,9 @@ export default class RssDashboardPlugin extends Plugin {
     if (!this.settings) {
       return;
     }
-    if (!shouldShowStorageDeprecationPrompt(this.settings, this.manifest.version)) {
+    if (
+      !shouldShowStorageDeprecationPrompt(this.settings, this.manifest.version)
+    ) {
       return;
     }
 
@@ -803,7 +654,9 @@ export default class RssDashboardPlugin extends Plugin {
     // The storage warning takes precedence even if it has not opened yet, so
     // the two never stack. Marking it handled here is what keeps What's New
     // from being queued behind the warning for this session.
-    if (shouldShowStorageDeprecationPrompt(this.settings, this.manifest.version)) {
+    if (
+      shouldShowStorageDeprecationPrompt(this.settings, this.manifest.version)
+    ) {
       this.whatsNewHandledThisSession = true;
       return;
     }
@@ -900,23 +753,18 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  /** Coalesces sidebar-only status redraws without delaying final settlement. */
-  private scheduleRefreshStatusChanged(flush = false): void {
-    if (flush) {
-      if (this.refreshStatusRenderTimeoutId !== null) {
-        window.clearTimeout(this.refreshStatusRenderTimeoutId);
-        this.refreshStatusRenderTimeoutId = null;
+  /** Applies per-feed refresh status in place, so open sidebars keep scrolling. */
+  private async notifySidebarFeedStatusChanged(): Promise<void> {
+    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    for (const leaf of leaves) {
+      if (requireApiVersion("1.7.2")) {
+        await leaf.loadIfDeferred();
       }
-      void this.notifySidebarRefreshStatusChanged();
-      return;
+      const view = leaf.view;
+      if (view instanceof RssDashboardView) {
+        view.refreshSidebarStatusOnly();
+      }
     }
-
-    if (this.refreshStatusRenderTimeoutId !== null) return;
-
-    this.refreshStatusRenderTimeoutId = window.setTimeout(() => {
-      this.refreshStatusRenderTimeoutId = null;
-      void this.notifySidebarRefreshStatusChanged();
-    }, RssDashboardPlugin.FEED_REFRESH_RENDER_THROTTLE_MS);
   }
 
   public get isUserStateUnreadable(): boolean {
@@ -928,54 +776,27 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public get isMultiFeedRefreshActive(): boolean {
-    return this.isMultiFeedRefreshRunning;
+    return this.feedOperationTracker.isRunning;
   }
 
   public get isGlobalRefreshCancellable(): boolean {
-    return (
-      this.isMultiFeedRefreshRunning &&
-      this.globalRefreshAbortController !== null
-    );
+    return this.feedOperationTracker.isCancellable;
   }
 
   public get globalRefreshProgress(): { completed: number; total: number } {
-    return {
-      completed: this.globalRefreshCompleted,
-      total: this.globalRefreshTotal,
-    };
+    return this.feedOperationTracker.progress;
   }
 
-  private beginGlobalOperation(total: number): AbortSignal | null {
-    if (this.isMultiFeedRefreshRunning) {
-      new Notice("A feed operation is already in progress.");
-      return null;
-    }
-
-    this.isMultiFeedRefreshRunning = true;
-    this.globalRefreshAbortController = new AbortController();
-    this.isGlobalRefreshCancelled = false;
-    this.globalRefreshTotal = total;
-    this.globalRefreshCompleted = 0;
-    void this.notifyRefreshStatusChanged();
-    return this.globalRefreshAbortController.signal;
-  }
-
-  private async endGlobalOperation(): Promise<void> {
-    this.activeRefreshState.clear();
-    this.isMultiFeedRefreshRunning = false;
-    this.globalRefreshAbortController = null;
-    this.isGlobalRefreshCancelled = false;
-    this.globalRefreshTotal = 0;
-    this.globalRefreshCompleted = 0;
-    await this.notifyRefreshStatusChanged();
+  /**
+   * The refresh runner's monotonic attempt count (#1353). Dashboard views read
+   * it read-only to keep a dismissed error icon hidden until the next attempt.
+   */
+  public get refreshAttemptGeneration(): number {
+    return this.feedRefreshRunner.refreshAttemptGeneration;
   }
 
   public cancelGlobalRefresh(): void {
-    if (!this.isGlobalRefreshCancellable) return;
-    this.isGlobalRefreshCancelled = true;
-    this.autoRefreshScheduler?.deferGlobalRefresh();
-    this.globalRefreshAbortController?.abort();
-    new Notice("Refresh stopped.");
+    this.feedOperationTracker.cancel();
   }
 
   public notifyFiltersUpdated(payload: FiltersUpdatedEventPayload): void {
@@ -996,7 +817,14 @@ export default class RssDashboardPlugin extends Plugin {
     return null;
   }
 
+  /**
+   * The focused Reader when one is active, else the first open Reader. Several
+   * Readers can be open at once (a playing podcast keeps its own), so the
+   * first leaf is not necessarily the one the user is working in.
+   */
   public async getActiveReaderView(): Promise<ReaderView | null> {
+    const focused = this.app.workspace.getActiveViewOfType(ReaderView);
+    if (focused) return focused;
     const leaves = this.app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE);
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
@@ -1008,6 +836,100 @@ export default class RssDashboardPlugin extends Plugin {
       }
     }
     return null;
+  }
+
+  /**
+   * Visits every open Reader and dashboard, the two views that own a podcast
+   * player. Shared by the media settings that apply to open players.
+   */
+  private async forEachPlayerHostView(
+    run: (view: ReaderView | RssDashboardView) => void,
+  ): Promise<void> {
+    const types = [RSS_READER_VIEW_TYPE, RSS_DASHBOARD_VIEW_TYPE];
+    for (const type of types) {
+      for (const leaf of this.app.workspace.getLeavesOfType(type)) {
+        if (requireApiVersion("1.7.2")) {
+          await leaf.loadIfDeferred();
+        }
+        const view = leaf.view;
+        if (view instanceof ReaderView || view instanceof RssDashboardView) {
+          run(view);
+        }
+      }
+    }
+  }
+
+  /** Applies reader formatting to every open Reader and Dashboard view. */
+  public async applyReaderFormatToOpenViews(): Promise<void> {
+    await this.forEachPlayerHostView((view) => {
+      try {
+        if (view instanceof ReaderView) {
+          const readerView = view as unknown as {
+            applyReaderFormat?: () => void;
+          };
+          readerView.applyReaderFormat?.();
+        } else {
+          view.applyInlineReaderFormat();
+        }
+      } catch {
+        // Best-effort refresh for settings-driven format changes.
+      }
+    });
+  }
+
+  public async applyVideoFocusMode(hide: boolean): Promise<void> {
+    await this.forEachPlayerHostView((view) => view.setVideoFocusMode(hide));
+  }
+
+  /**
+   * Flips Video Focus mode, applies it to every open Reader and dashboard,
+   * persists it, refreshes an open settings tab, and announces the new state.
+   * The palette command and the `Shift+F` keymap action both delegate here, so
+   * they stay in step with the Settings → Media toggle (#1538).
+   */
+  public async toggleVideoFocusMode(): Promise<boolean> {
+    const hide = !this.settings.media.youtubeFocusMode;
+    this.settings.media.youtubeFocusMode = hide;
+    await this.applyVideoFocusMode(hide);
+    await this.saveSettings();
+    this.settingTab?.refresh();
+    new Notice(hide ? "Video focus mode on" : "Video focus mode off");
+    return hide;
+  }
+
+  /**
+   * Applies the chapter-marker setting to every open Reader and dashboard so
+   * a player already on screen updates without reloading.
+   */
+  public async applyPodcastChapterMarkers(enabled: boolean): Promise<void> {
+    await this.forEachPlayerHostView((view) =>
+      view.setPodcastChapterMarkers(enabled),
+    );
+  }
+
+  /**
+   * Flips podcast chapter markers, applies the change to every open player,
+   * persists it, refreshes an open settings tab, and announces the new state.
+   * The palette command and the Settings → Media toggle share this path.
+   */
+  public async togglePodcastChapterMarkers(): Promise<boolean> {
+    const enabled = !this.settings.media.showPodcastChapterMarkers;
+    this.settings.media.showPodcastChapterMarkers = enabled;
+    await this.applyPodcastChapterMarkers(enabled);
+    await this.saveSettings();
+    this.settingTab?.refresh();
+    new Notice(enabled ? "Chapter markers on" : "Chapter markers off");
+    return enabled;
+  }
+
+  /**
+   * Applies the sleep timer band setting to every open Reader and dashboard so
+   * a player already on screen updates without reloading.
+   */
+  public async applyPodcastSleepTimerBand(enabled: boolean): Promise<void> {
+    await this.forEachPlayerHostView((view) =>
+      view.setPodcastSleepTimerBand(enabled),
+    );
   }
 
   public async refreshOpenTagColorViews(): Promise<void> {
@@ -1040,8 +962,7 @@ export default class RssDashboardPlugin extends Plugin {
   public async performFactoryReset(): Promise<void> {
     const resetSettings = this.buildFactoryResetSettings();
     this.settings = resetSettings;
-    this.activeRefreshState.clear();
-    this.isMultiFeedRefreshRunning = false;
+    this.feedOperationTracker.markIdle();
     this.initializeSettingsBackedServices();
     this.clearFactoryResetLocalStorage();
 
@@ -1101,6 +1022,14 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  /**
+   * Opens the keyboard shortcut reference modal. Reached from the command
+   * palette, the Settings → General row, the dashboard header menu, and `?`.
+   */
+  public openShortcutHelp(): void {
+    new ShortcutHelpModal(this.app, this.settings).open();
+  }
+
   async onload() {
     const adapter = this.app.vault.adapter as unknown as VaultAdapterPathAccess;
     if (typeof adapter.getBasePath === "function") {
@@ -1110,206 +1039,55 @@ export default class RssDashboardPlugin extends Plugin {
     }
 
     await this.loadSettings();
-    await this.initializeImageCache();
-    this.registerVaultMetadataChangeListeners();
-
-    const view = await this.getActiveDashboardView();
-    if (view) {
-      view.render();
-    }
+    this.tagChipRadiusSync = new TagChipRadiusSync({
+      workspace: this.app.workspace,
+      getRadius: () => this.settings.display.tagChipRadius,
+      registerEvent: (ref) => this.registerEvent(ref),
+    });
+    this.tagChipRadiusSync.start();
+    this.versionStatusBar = new VersionStatusBarFeature({
+      version: this.manifest.version,
+      enabled: this.settings.display.showVersionInStatusBar,
+      addStatusBarItem: Platform.isMobile
+        ? undefined
+        : () => this.addStatusBarItem(),
+      openDashboard: () => this.activateView(),
+      saveEnabled: async (enabled) => {
+        this.settings.display.showVersionInStatusBar = enabled;
+        await this.saveSettings();
+      },
+      addCommand: (command) => this.addCommand(command),
+    });
+    await this.previewImageCache.initialize();
+    this.settingsStore.registerVaultMetadataChangeListeners(
+      (ref) => this.registerEvent(ref),
+      (file, oldPath, isFolder) =>
+        this.handleSavedArticleVaultRename(file, oldPath, isFolder),
+    );
 
     try {
       this.initializeSettingsBackedServices();
+      await this.repairMissingFolderPathsForFeeds();
+      this.registerSavedArticleDeleteListener();
+
+      const view = await this.getActiveDashboardView();
+      if (view) {
+        view.render();
+      }
+
       const autoRefreshScheduler = this.ensureAutoRefreshScheduler();
 
       if (Platform.isMobile) {
         this.applyMobileOptimizations();
       }
 
-      this.scheduleStartupSavedArticleValidation();
-
-      // What's New is gated on the dashboard being the active tab, unlike the
-      // storage warning's own trigger. A restored session can already have the
-      // dashboard active without an `active-leaf-change`, so check both.
-      this.registerEvent(
-        this.app.workspace.on("active-leaf-change", () => {
-          this.maybeShowWhatsNewForActiveDashboard();
-        }),
-      );
-      this.app.workspace.onLayoutReady(() => {
-        this.maybeShowWhatsNewForActiveDashboard();
-      });
-
-      this.registerObsidianProtocolHandler(
-        this.manifest.id,
-        (params: ObsidianProtocolData) => {
-          void this.dispatchUriAction(params);
-        },
-      );
-
-      this.registerView(
-        RSS_DASHBOARD_VIEW_TYPE,
-        (leaf) => new RssDashboardView(leaf, this),
-      );
-
-      this.registerView(
-        RSS_DISCOVER_VIEW_TYPE,
-        (leaf) => new DiscoverView(leaf, this),
-      );
-
-      this.registerView(
-        RSS_READER_VIEW_TYPE,
-        (leaf) =>
-          new ReaderView(
-            leaf,
-            this.settings,
-            this.articleSaver,
-            (item: FeedItem) => {
-              void this.onArticleSaved(item);
-            },
-            (
-              item: FeedItem,
-              updates: Partial<FeedItem>,
-              shouldRerender?: boolean,
-            ) => {
-              void this.updateArticleFromReader(item, updates, shouldRerender);
-            },
-            {
-              onPlaybackProgress: (item, position, duration, flush) => {
-                this.updatePlaybackProgress(
-                  item.feedUrl,
-                  item.guid,
-                  position,
-                  duration,
-                  flush,
-                  item,
-                );
-              },
-            },
-          ),
-      );
-
-      this.registerView(
-        RSS_SMALLWEB_VIEW_TYPE,
-        (leaf) => new KagiSmallwebView(leaf, this),
-      );
-
-      this.addRibbonIcon("compass", "RSS dashboard", () => {
-        void this.activateView();
-      });
-
-      this.settingTab = new RssDashboardSettingTab(this.app, this);
-      this.addSettingTab(this.settingTab);
-
-      this.addCommand({
-        id: "open-dashboard",
-        name: "Open dashboard",
-        callback: () => {
-          void this.activateView();
-        },
-      });
-
-      this.addCommand({
-        id: "open-discover",
-        name: "Open discover",
-        callback: () => {
-          void this.activateDiscoverView();
-        },
-      });
-
-      this.addCommand({
-        id: "refresh-feeds",
-        name: "Refresh feeds",
-        callback: () => {
-          this.cancelPendingStartupRefresh();
-          void this.refreshFeeds();
-        },
-      });
-
-      this.addCommand({
-        id: "import-opml",
-        name: "Import OPML/XML",
-        callback: () => {
-          new ImportOpmlModal(this.app, this).open();
-        },
-      });
-
-      this.addCommand({
-        id: "import-starred",
-        name: "Import starred articles",
-        callback: () => {
-          new ImportStarredModal(this.app, this).open();
-        },
-      });
-
-      this.addCommand({
-        id: "export-opml",
-        name: "Export OPML",
-        callback: () => {
-          void this.exportOpml();
-        },
-      });
-
-      this.addCommand({
-        id: "import-usersettings-json",
-        name: "Import user preferences",
-        callback: () => {
-          this.importUserSettingsJson();
-        },
-      });
-
-      this.addCommand({
-        id: "export-usersettings-json",
-        name: "Export user preferences",
-        callback: () => {
-          void this.exportUserSettingsJson();
-        },
-      });
-
-      this.addCommand({
-        id: "apply-feed-limits",
-        name: "Apply feed limits to all feeds",
-        callback: () => {
-          void this.applyFeedLimitsToAllFeeds();
-        },
-      });
-
-      this.addCommand({
-        id: "toggle-sidebar",
-        name: "Toggle sidebar",
-        checkCallback: (checking: boolean) => {
-          const leaves = this.app.workspace.getLeavesOfType(
-            RSS_DASHBOARD_VIEW_TYPE,
-          );
-          if (leaves.length > 0) {
-            if (!checking) {
-              void (async () => {
-                const view = await this.getActiveDashboardView();
-                if (view) {
-                  this.settings.sidebarCollapsed =
-                    !this.settings.sidebarCollapsed;
-                  await this.saveSettings();
-                  view.render();
-                }
-              })();
-            }
-            return true;
-          }
-          return false;
-        },
-      });
-
-      const delay = Number.isFinite(this.settings.startupRefreshDelaySeconds)
-        ? this.settings.startupRefreshDelaySeconds
-        : DEFAULT_SETTINGS.startupRefreshDelaySeconds;
-      if (delay > 0) {
-        this.startupRefreshTimeoutId = window.setTimeout(() => {
-          this.startupRefreshTimeoutId = null;
-          autoRefreshScheduler.start();
-        }, delay * 1000);
-      } else {
-        autoRefreshScheduler.start();
-      }
+      this.scheduleStartupMediaProgressMigration();
+      this.registerWhatsNewTriggers();
+      this.registerProtocolHandler();
+      this.registerViews();
+      this.registerRibbonIconAndSettingTab();
+      this.registerCommands();
+      this.scheduleStartupRefresh(autoRefreshScheduler);
     } catch (err: unknown) {
       if (err instanceof Error) {
         console.error("[RSS Dashboard] onload initialization failed:", err);
@@ -1323,134 +1101,260 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  private registerWhatsNewTriggers(): void {
+    // What's New is gated on the dashboard being the active tab, unlike the
+    // storage warning's own trigger. A restored session can already have the
+    // dashboard active without an `active-leaf-change`, so check both.
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", () => {
+        this.maybeShowWhatsNewForActiveDashboard();
+      }),
+    );
+    this.app.workspace.onLayoutReady(() => {
+      this.maybeShowWhatsNewForActiveDashboard();
+    });
+  }
+
+  private registerProtocolHandler(): void {
+    this.registerObsidianProtocolHandler(
+      this.manifest.id,
+      (params: ObsidianProtocolData) => {
+        void this.dispatchUriAction(params);
+      },
+    );
+  }
+
+  private registerViews(): void {
+    this.registerView(
+      RSS_DASHBOARD_VIEW_TYPE,
+      (leaf) => new RssDashboardView(leaf, this),
+    );
+
+    this.registerView(
+      RSS_DISCOVER_VIEW_TYPE,
+      (leaf) => new DiscoverView(leaf, this),
+    );
+
+    this.registerView(
+      RSS_READER_VIEW_TYPE,
+      (leaf) =>
+        new ReaderView(
+          leaf,
+          () => this.settings,
+          () => this.articleSaver,
+          (item: FeedItem) => {
+            void this.onArticleSaved(item);
+          },
+          (
+            item: FeedItem,
+            updates: Partial<FeedItem>,
+            shouldRerender?: boolean,
+          ) => {
+            return this.updateArticleFromReader(item, updates, shouldRerender);
+          },
+          {
+            saveSettings: () => this.saveSettings(),
+            flushPendingWrites: () => this.flushPendingWrites(),
+            onPlaybackProgress: (item, position, duration, flush) => {
+              this.updatePlaybackProgress(
+                item.feedUrl,
+                item.guid,
+                position,
+                duration,
+                flush,
+                item,
+              );
+            },
+          },
+        ),
+    );
+
+    this.registerView(
+      RSS_SMALLWEB_VIEW_TYPE,
+      (leaf) => new KagiSmallwebView(leaf, this),
+    );
+  }
+
+  private registerRibbonIconAndSettingTab(): void {
+    this.addRibbonIcon("compass", "RSS dashboard", () => {
+      void this.activateView();
+    });
+
+    this.settingTab = new RssDashboardSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
+  }
+
+  private registerCommands(): void {
+    this.addCommand({
+      id: "open-dashboard",
+      name: "Open dashboard",
+      callback: () => {
+        void this.activateView();
+      },
+    });
+
+    this.addCommand({
+      id: "open-discover",
+      name: "Open discover",
+      callback: () => {
+        void this.activateDiscoverView();
+      },
+    });
+
+    this.addCommand({
+      id: "refresh-feeds",
+      name: "Refresh feeds",
+      callback: () => {
+        this.cancelPendingStartupRefresh();
+        void this.refreshFeeds();
+      },
+    });
+
+    this.addCommand({
+      id: "import-opml",
+      name: "Import OPML/XML",
+      callback: () => {
+        new ImportOpmlModal(this.app, this).open();
+      },
+    });
+
+    this.addCommand({
+      id: "import-starred",
+      name: "Import starred articles",
+      callback: () => {
+        new ImportStarredModal(this.app, this).open();
+      },
+    });
+
+    this.addCommand({
+      id: "export-opml",
+      name: "Export OPML",
+      callback: () => {
+        void this.exportOpml();
+      },
+    });
+
+    this.addCommand({
+      id: "import-usersettings-json",
+      name: "Import user preferences",
+      callback: () => {
+        this.importUserSettingsJson();
+      },
+    });
+
+    this.addCommand({
+      id: "export-usersettings-json",
+      name: "Export user preferences",
+      callback: () => {
+        void this.exportUserSettingsJson();
+      },
+    });
+
+    this.addCommand({
+      id: "apply-feed-limits",
+      name: "Apply feed limits to all feeds",
+      callback: () => {
+        void this.applyFeedLimitsToAllFeeds();
+      },
+    });
+
+    this.addCommand({
+      id: "toggle-sidebar",
+      name: "Toggle sidebar",
+      checkCallback: (checking: boolean) => {
+        const leaves = this.app.workspace.getLeavesOfType(
+          RSS_DASHBOARD_VIEW_TYPE,
+        );
+        if (leaves.length > 0) {
+          if (!checking) {
+            void (async () => {
+              const view = await this.getActiveDashboardView();
+              if (view) {
+                this.settings.sidebarCollapsed =
+                  !this.settings.sidebarCollapsed;
+                await this.saveSettings();
+                view.render();
+              }
+            })();
+          }
+          return true;
+        }
+        return false;
+      },
+    });
+
+    this.versionStatusBar?.registerCommand();
+    registerPaletteCommands(this);
+  }
+
+  private scheduleStartupMediaProgressMigration(): void {
+    const workspaceWithLayoutReady = this.app
+      .workspace as typeof this.app.workspace & {
+      onLayoutReady?: (callback: () => void) => void;
+    };
+
+    if (typeof workspaceWithLayoutReady.onLayoutReady === "function") {
+      workspaceWithLayoutReady.onLayoutReady(() => {
+        void this.migrateMediaProgressOnStartup();
+      });
+      return;
+    }
+
+    void this.migrateMediaProgressOnStartup();
+  }
+
+  private scheduleStartupRefresh(
+    autoRefreshScheduler: FeedRefreshScheduler,
+  ): void {
+    const delay = Number.isFinite(this.settings.startupRefreshDelaySeconds)
+      ? this.settings.startupRefreshDelaySeconds
+      : DEFAULT_SETTINGS.startupRefreshDelaySeconds;
+    if (delay > 0) {
+      this.startupRefreshTimeoutId = window.setTimeout(() => {
+        this.startupRefreshTimeoutId = null;
+        this.backgroundImportService.resumePendingImports();
+        autoRefreshScheduler.start();
+      }, delay * 1000);
+    } else {
+      this.backgroundImportService.resumePendingImports();
+      autoRefreshScheduler.start();
+    }
+  }
+
   private async dispatchUriAction(params: ObsidianProtocolData): Promise<void> {
-    const action = this.resolveRequestedUriAction(params);
-
-    if (!action) {
-      new Notice(
-        "Missing URI action. Use action=add-feed with a URL parameter.",
-      );
-      return;
-    }
-
-    try {
-      switch (action) {
-        case RssDashboardPlugin.URI_ACTION_ADD_FEED:
-          await this.handleAddFeedUriAction(params);
-          return;
-        default:
-          new Notice(`Unsupported RSS Dashboard URI action: ${action}`);
-      }
-    } catch (error) {
-      console.error("[RSS Dashboard] URI action failed:", error);
-      new Notice(
-        `RSS Dashboard URI action failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
+    return this.uriActionHandler.dispatch(params);
   }
 
-  private resolveRequestedUriAction(params: ObsidianProtocolData): string {
-    const routeAction = (params.action ?? "").trim().toLowerCase();
-    const queryAction =
-      typeof params.uriAction === "string"
-        ? params.uriAction.trim().toLowerCase()
-        : "";
-
-    if (queryAction) {
-      return queryAction;
-    }
-
-    // Obsidian protocol reserves `action` for the route itself.
-    // For links like `obsidian://rss-dashboard?...`, infer add-feed when a URL
-    // parameter is present so browser-triggered links work reliably.
-    if (
-      routeAction === this.manifest.id.toLowerCase() &&
-      typeof params.url === "string" &&
-      params.url.trim().length > 0
-    ) {
-      return RssDashboardPlugin.URI_ACTION_ADD_FEED;
-    }
-
-    if (routeAction === this.manifest.id.toLowerCase()) {
-      return "";
-    }
-
-    return routeAction;
-  }
-
-  private decodeUriFeedUrl(rawUrl: string): string {
-    const candidate = rawUrl.trim();
-    if (!candidate) {
-      throw new Error("Missing required URL parameter for add-feed.");
-    }
-
-    if (!candidate.includes("%")) {
-      return candidate;
-    }
-
-    try {
-      return decodeURIComponent(candidate);
-    } catch {
-      throw new Error(
-        "Feed URL is malformed. Ensure the url parameter is URL-encoded.",
-      );
-    }
-  }
-
-  private buildUriAddFeedTitle(feedUrl: string): string {
-    try {
-      const parsed = new URL(feedUrl);
-      const hostname = parsed.hostname.replace(/^www\./i, "").trim();
-      return hostname || feedUrl;
-    } catch {
-      return feedUrl;
-    }
-  }
-
-  private async handleAddFeedUriAction(
-    params: ObsidianProtocolData,
-  ): Promise<void> {
-    const rawUrl = typeof params.url === "string" ? params.url : "";
-    if (!rawUrl.trim()) {
-      new Notice("Missing required URL parameter for add-feed.");
-      return;
-    }
-
-    const decodedUrl = this.decodeUriFeedUrl(rawUrl);
-    const urlValidation = isValidUrl(decodedUrl);
-    if (!urlValidation.valid) {
-      new Notice(urlValidation.error ?? "Invalid feed URL.");
-      return;
-    }
-
-    const defaultFolder = this.settings.media.defaultRssFolder?.trim() || "RSS";
-
+  private async openAddFeedFromUri(request: AddFeedUriRequest): Promise<void> {
     await this.activateView();
 
     new AddFeedModal(
       this.app,
       this.settings.folders,
-      async (request) =>
+      async (addRequest) =>
         await this.addFeed(
-          request.title,
-          request.url,
-          request.folder,
-          request.autoDeleteDuration,
-          request.maxItemsLimit,
-          request.scanInterval,
-          request.feedKeywordRules,
-          request.customTemplate,
-          request.excludeFromRefresh,
-          request.customTags,
-          { feedEncoding: request.feedEncoding },
+          addRequest.title,
+          addRequest.url,
+          addRequest.folder,
+          addRequest.autoDeleteDuration,
+          addRequest.maxItemsLimit,
+          addRequest.scanInterval,
+          addRequest.feedKeywordRules,
+          addRequest.customTemplate,
+          addRequest.excludeFromRefresh,
+          addRequest.customTags,
+          {
+            feedEncoding: addRequest.feedEncoding,
+            articleContentFirst: addRequest.articleContentFirst,
+          },
         ),
       () => {
         void this.refreshDashboardViews();
       },
-      defaultFolder,
+      request.defaultFolder,
       this,
-      decodedUrl,
-      this.buildUriAddFeedTitle(decodedUrl),
+      request.url,
+      request.title,
     ).open();
   }
 
@@ -1557,66 +1461,52 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private async onArticleSaved(item: FeedItem): Promise<void> {
-    if (item.feedUrl) {
-      const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-      if (feed) {
-        const originalItem = feed.items.find((i) => i.guid === item.guid);
-        if (originalItem) {
-          originalItem.saved = true;
-          originalItem.savedFilePath = item.savedFilePath;
+    // Match updateArticleFromReader: a missing or stale feedUrl falls back to guid.
+    const feed =
+      this.settings.feeds.find((f) => f.url === item.feedUrl) ||
+      this.settings.feeds.find((f) =>
+        f.items.some((candidate) => candidate.guid === item.guid),
+      );
+    const originalItem = feed?.items.find((i) => i.guid === item.guid);
+    if (!feed || !originalItem) return;
 
-          if (this.settings.articleSaving.addSavedTag) {
-            if (!originalItem.tags) {
-              originalItem.tags = [];
-            }
+    Object.assign(
+      originalItem,
+      applyAutomaticArticleTags(
+        originalItem,
+        { saved: true, savedFilePath: item.savedFilePath },
+        this.settings,
+      ),
+    );
 
-            if (
-              !originalItem.tags.some((t) => t.name.toLowerCase() === "saved")
-            ) {
-              const savedTag = this.settings.availableTags.find(
-                (t) => t.name.toLowerCase() === "saved",
-              );
-              if (savedTag) {
-                originalItem.tags.push({ ...savedTag });
-              } else {
-                originalItem.tags.push({ name: "saved", color: "#3498db" });
-              }
-            }
-          }
+    // Saved-note association is article state: journal it, queue the checkpoint,
+    // and wait for this one flush so the new path is on disk before the save
+    // flow reports success.
+    void this.queueArticleStateSave([
+      { feedUrl: feed.url, guid: originalItem.guid, changes: originalItem },
+    ]);
+    await this.flushPendingWrites();
 
-          await this.saveSettings();
-
-          await this.syncDashboardArticleUpdate(
-            item.guid,
-            item.feedUrl,
-            {
-              saved: true,
-              savedFilePath: originalItem.savedFilePath,
-              tags: originalItem.tags ? [...originalItem.tags] : [],
-            },
-            false,
-          );
-          await this.syncReaderArticleUpdate(item.guid, {
-            saved: true,
-            savedFilePath: originalItem.savedFilePath,
-            tags: originalItem.tags ? [...originalItem.tags] : [],
-          });
-        }
-      }
-    }
+    // Resolve the association after persistence and each deferred leaf load.
+    await this.syncSavedArticleAssociationUpdate(feed.url, item.guid);
   }
 
+  /**
+   * Applies a Reader mutation to open views, then persists it. Returns false
+   * when the save rejected; the change is then rolled back in every open view
+   * so no view keeps showing a state that was never persisted.
+   */
   private async updateArticleFromReader(
     item: FeedItem,
     updates: Partial<FeedItem>,
     shouldRerender?: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const resolvedFeed =
       this.settings.feeds.find((f) => f.url === item.feedUrl) ||
       this.settings.feeds.find((f) =>
         f.items.some((candidate) => candidate.guid === item.guid),
       );
-    if (!resolvedFeed) return;
+    if (!resolvedFeed) return true;
 
     const resolvedFeedUrl = resolvedFeed.url;
     item.feedUrl = resolvedFeedUrl;
@@ -1627,27 +1517,106 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings,
     );
     const originalItem = resolvedFeed.items.find((i) => i.guid === item.guid);
-    if (!originalItem) return;
+    if (!originalItem) return true;
+
+    const previousValues = snapshotArticleFields(
+      originalItem,
+      normalizedUpdates,
+    );
 
     // Reflect updates in open dashboard/reader views immediately, then persist.
     Object.assign(originalItem, normalizedUpdates);
-    await this.syncDashboardArticleUpdate(
+    try {
+      await this.syncDashboardArticleUpdate(
+        item.guid,
+        resolvedFeedUrl,
+        normalizedUpdates,
+        !!shouldRerender,
+      );
+      await this.syncReaderArticleUpdate(
+        item.guid,
+        resolvedFeedUrl,
+        normalizedUpdates,
+      );
+      const descriptors: ArticleStateChange[] = [
+        {
+          feedUrl: resolvedFeedUrl,
+          guid: originalItem.guid,
+          changes: normalizedUpdates,
+        },
+      ];
+      if (isArticleStateOnlyUpdate(normalizedUpdates)) {
+        // The Reader rolls its controls back when a write fails, so this path
+        // keeps an awaited, article-state-scoped write instead of the
+        // fire-and-forget queue the dashboard uses. It is still not a full
+        // feed pass (#1385), and the change is journaled before the write
+        // (#1387).
+        await this.saveArticleStateNow(descriptors);
+      } else {
+        await this.settingsStore.recordArticleStateChanges(
+          articleStateJournalChanges(this.settings.feeds, descriptors),
+        );
+        await this.saveSettings();
+      }
+    } catch (error) {
+      console.error("Failed to save Reader article update", error);
+      await this.rollbackReaderArticleUpdate(
+        originalItem,
+        resolvedFeedUrl,
+        previousValues,
+        !!shouldRerender,
+      );
+      // The journal already holds the failed intent. Journal the restored
+      // fields too, so replay lands on the rolled-back state instead of
+      // resurrecting a change the user was told was not saved (#1380).
+      await this.settingsStore.recordArticleStateChanges(
+        articleStateJournalChanges(this.settings.feeds, [
+          {
+            feedUrl: resolvedFeedUrl,
+            guid: originalItem.guid,
+            changes: previousValues,
+          },
+        ]),
+      );
+      return false;
+    }
+
+    await this.syncReaderArticleUpdate(
       item.guid,
       resolvedFeedUrl,
       normalizedUpdates,
-      !!shouldRerender,
     );
-    await this.syncReaderArticleUpdate(item.guid, normalizedUpdates);
-    await this.updateArticle(
-      item.guid,
-      resolvedFeedUrl,
-      normalizedUpdates,
-      false,
-    );
+    return true;
+  }
+
+  private async rollbackReaderArticleUpdate(
+    article: FeedItem,
+    feedUrl: string,
+    previousValues: Partial<FeedItem>,
+    shouldRerender: boolean,
+  ): Promise<void> {
+    for (const key of Object.keys(previousValues) as (keyof FeedItem)[]) {
+      if (previousValues[key] === undefined) {
+        delete article[key];
+      }
+    }
+    Object.assign(article, previousValues);
+    try {
+      await this.syncDashboardArticleUpdate(
+        article.guid,
+        feedUrl,
+        previousValues,
+        shouldRerender,
+      );
+      await this.syncReaderArticleUpdate(article.guid, feedUrl, previousValues);
+    } catch (error) {
+      console.error("Failed to roll back Reader article update", error);
+    }
   }
 
   private async syncReaderArticleUpdate(
     articleGuid: string,
+    feedUrl: string,
     updates: Partial<FeedItem>,
   ): Promise<void> {
     const leaves = this.app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE);
@@ -1657,7 +1626,7 @@ export default class RssDashboardPlugin extends Plugin {
       }
       const view = leaf.view;
       if (view instanceof ReaderView) {
-        view.applyExternalUpdate(articleGuid, updates);
+        view.applyExternalUpdate(articleGuid, updates, feedUrl);
       }
     }
   }
@@ -1685,155 +1654,31 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  async refreshFeeds(
+  refreshFeeds(
     selectedFeeds?: Feed[],
-    intent: "global" | "targeted" | "due" | "failed" = selectedFeeds
-      ? "targeted"
-      : "global",
-  ) {
-    try {
-      const candidateFeeds = selectedFeeds || this.settings.feeds;
-      if (candidateFeeds.length === 0) {
-        return;
-      }
-
-      const feedsToRefresh = this.getRefreshableFeeds(candidateFeeds);
-      if (feedsToRefresh.length === 0) {
-        new Notice(
-          selectedFeeds
-            ? "All selected feeds are excluded from refresh."
-            : "All feeds are excluded from refresh.",
-        );
-        return;
-      }
-
-      if (!this.feedParser) {
-        console.warn(
-          "[RSS dashboard] Feed parser not initialized; skipping refresh.",
-        );
-        return;
-      }
-
-      let feedNoticeText = "";
-      if (feedsToRefresh.length === 1) {
-        const singleFeed = feedsToRefresh[0];
-        if (!singleFeed) {
-          return;
-        }
-        feedNoticeText = singleFeed.title;
-      } else {
-        feedNoticeText = `${feedsToRefresh.length} feeds`;
-      }
-
-      new Notice(`Refreshing ${feedNoticeText}...`);
-      if (feedsToRefresh.length === 1 && intent !== "global") {
-        const singleFeed = feedsToRefresh[0];
-        if (!singleFeed) {
-          return;
-        }
-        await this.refreshSingleFeed(singleFeed, feedNoticeText, false);
-        return;
-      }
-
-      await this.refreshFeedBatch(feedsToRefresh, feedNoticeText, intent);
-    } catch (error) {
-      console.error(`[RSS dashboard] Error refreshing feeds:`, error);
-      new Notice(
-        `Error refreshing  ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
+    intent?: FeedRefreshIntent,
+  ): Promise<void> {
+    return this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
   }
 
-  async refreshFailedFeeds(): Promise<void> {
-    const failedFeeds = this.settings.feeds.filter(
-      (feed) =>
-        Boolean(feed.lastFetchError) && !this.isFeedExcludedFromRefresh(feed),
-    );
-
-    if (failedFeeds.length === 0) {
-      new Notice("No failed feeds to retry.");
-      return;
-    }
-
-    await this.refreshFeeds(failedFeeds, "failed");
+  refreshFailedFeeds(): Promise<void> {
+    return this.feedRefreshRunner.refreshFailedFeeds();
   }
 
   /**
    * Apply feed limits (maxItemsLimit and autoDeleteDuration) to all feeds
    * This is useful when users want to apply their current settings to existing feeds
    */
-  async applyFeedLimitsToAllFeeds() {
-    try {
-      let updatedCount = 0;
-
-      for (const feed of this.settings.feeds) {
-        const originalCount = feed.items.length;
-        const updated = applyFeedRetentionLimits(feed, {
-          protections: {
-            protectStarred: this.settings.protectStarred,
-            protectSaved: this.settings.protectSaved,
-            protectTagged: this.settings.protectTagged,
-            protectUnread: this.settings.protectUnread,
-          },
-          useFirstSeenDateFallback: this.settings.useFirstSeenDateFallback,
-        });
-        feed.items = updated.items;
-
-        if (feed.items.length !== originalCount) {
-          updatedCount++;
-        }
-      }
-
-      await this.saveSettings();
-      const view = await this.getActiveDashboardView();
-      if (view) {
-        view.refresh();
-      }
-
-      if (updatedCount > 0) {
-        new Notice(`Applied limits to ${updatedCount} feeds`);
-      } else {
-        new Notice("No feeds needed limit adjustments");
-      }
-    } catch (error) {
-      new Notice(
-        `Error applying feed limits: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
+  applyFeedLimitsToAllFeeds(): Promise<void> {
+    return this.feedSubscriptionService.applyFeedLimitsToAllFeeds();
   }
 
-  async refreshSelectedFeed(feed: Feed) {
-    try {
-      if (!this.feedParser) {
-        console.warn(
-          "[RSS dashboard] Feed parser not initialized; skipping refresh.",
-        );
-        return;
-      }
-
-      new Notice(`Refreshing ${feed.title}...`);
-      await this.refreshSingleFeed(feed, feed.title, false);
-    } catch (error) {
-      console.error(`[RSS dashboard] Error refreshing feeds:`, error);
-      new Notice(
-        `Error refreshing  ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
+  refreshSelectedFeed(feed: Feed): Promise<void> {
+    return this.feedRefreshRunner.refreshSelectedFeed(feed);
   }
 
-  async refreshFeedsInFolder(folderPath: string) {
-    const feedsInFolder = this.settings.feeds.filter((feed) => {
-      if (!feed.folder) return false;
-      return (
-        feed.folder === folderPath || feed.folder.startsWith(folderPath + "/")
-      );
-    });
-
-    if (feedsInFolder.length > 0) {
-      await this.refreshFeeds(feedsInFolder);
-    } else {
-      new Notice("No feeds found in the selected folder");
-    }
+  refreshFeedsInFolder(folderPath: string): Promise<void> {
+    return this.feedRefreshRunner.refreshFeedsInFolder(folderPath);
   }
 
   async updateArticle(
@@ -1850,7 +1695,22 @@ export default class RssDashboardPlugin extends Plugin {
 
     Object.assign(article, updates);
 
-    await this.saveSettings();
+    // Article state goes through the coalesced queue, so a dashboard click is
+    // never held on a full settings pass. Feed-content fields (cover image,
+    // restricted reason) still need the full save that writes shards (#1385).
+    // The changed identity and fields are journaled at the mutation site, so a
+    // checkpoint never has to scan the feed list to derive them (#1387).
+    const descriptors: ArticleStateChange[] = [
+      { feedUrl, guid: article.guid, changes: updates },
+    ];
+    if (isArticleStateOnlyUpdate(updates)) {
+      void this.queueArticleStateSave(descriptors);
+    } else {
+      await this.settingsStore.recordArticleStateChanges(
+        articleStateJournalChanges(this.settings.feeds, descriptors),
+      );
+      await this.saveSettings();
+    }
 
     if (shouldRefreshView) {
       const view = await this.getActiveDashboardView();
@@ -1859,7 +1719,129 @@ export default class RssDashboardPlugin extends Plugin {
       }
     }
 
-    await this.syncReaderArticleUpdate(articleGuid, updates);
+    await this.syncReaderArticleUpdate(articleGuid, feedUrl, updates);
+  }
+
+  private registerSavedArticleDeleteListener(): void {
+    if (typeof this.app.vault.on !== "function") return;
+
+    this.registerEvent(
+      this.app.vault.on("delete", (file) => {
+        void this.handleSavedArticlePathDeleted(file).catch(
+          (error: unknown) => {
+            console.error(
+              "[RSS Dashboard] Failed to update deleted saved notes:",
+              error,
+            );
+          },
+        );
+      }),
+    );
+  }
+
+  private handleSavedArticleVaultRename(
+    file: { path: string },
+    oldPath: string,
+    isFolder: boolean,
+  ): void {
+    void this.handleSavedArticlePathRenamed(file, oldPath, isFolder).catch(
+      (error: unknown) => {
+        console.error(
+          "[RSS Dashboard] Failed to update renamed saved notes:",
+          error,
+        );
+      },
+    );
+  }
+
+  private async handleSavedArticlePathRenamed(
+    file: { path: string },
+    oldPath: string,
+    isFolder: boolean,
+  ): Promise<void> {
+    const updates = this.savedArticleAssociationService.renameTrackedPath(
+      this.settings.feeds,
+      oldPath,
+      file.path,
+      isFolder,
+    );
+    if (updates.length === 0) return;
+
+    for (const update of updates) {
+      await this.syncSavedArticleAssociationUpdate(update.feedUrl, update.guid);
+    }
+
+    // The renamed note's saved association is article state (#1385).
+    void this.settingsStore.queueArticleStateSave(
+      savedAssociationJournalChanges(this.settings.feeds, updates),
+    );
+    await this.flushPendingWrites();
+  }
+
+  private async handleSavedArticlePathDeleted(file: {
+    path: string;
+  }): Promise<void> {
+    const updates = this.savedArticleAssociationService.clearDeletedPath(
+      this.settings.feeds,
+      file.path,
+      file instanceof TFolder,
+    );
+    if (updates.length === 0) return;
+
+    for (const update of updates) {
+      await this.syncSavedArticleAssociationUpdate(update.feedUrl, update.guid);
+    }
+
+    // Clearing a deleted note's association is article state (#1385).
+    void this.settingsStore.queueArticleStateSave(
+      savedAssociationJournalChanges(this.settings.feeds, updates),
+    );
+    await this.flushPendingWrites();
+  }
+
+  private async syncSavedArticleAssociationUpdate(
+    feedUrl: string,
+    articleGuid: string,
+  ): Promise<void> {
+    const getCurrentUpdates = (): Partial<FeedItem> | undefined => {
+      const article = this.settings.feeds
+        .find((feed) => feed.url === feedUrl)
+        ?.items.find((item) => item.guid === articleGuid);
+      if (!article) return undefined;
+
+      return {
+        saved: article.saved ?? false,
+        savedFilePath: article.savedFilePath,
+        tags: article.tags?.map((tag) => ({ ...tag })) ?? [],
+      };
+    };
+
+    const dashboardLeaves = this.app.workspace.getLeavesOfType(
+      RSS_DASHBOARD_VIEW_TYPE,
+    );
+    for (const leaf of dashboardLeaves) {
+      if (requireApiVersion("1.7.2")) {
+        await leaf.loadIfDeferred();
+      }
+      const view = leaf.view;
+      const updates = getCurrentUpdates();
+      if (view instanceof RssDashboardView && updates) {
+        view.applyExternalArticleUpdate(articleGuid, feedUrl, updates);
+      }
+    }
+
+    const readerLeaves =
+      this.app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE);
+    for (const leaf of readerLeaves) {
+      if (requireApiVersion("1.7.2")) {
+        await leaf.loadIfDeferred();
+      }
+      const view = leaf.view;
+      const updates = getCurrentUpdates();
+      if (view instanceof ReaderView && updates) {
+        view.applyExternalUpdate(articleGuid, updates, feedUrl);
+      }
+    }
   }
 
   importOpml(): void {
@@ -1879,6 +1861,9 @@ export default class RssDashboardPlugin extends Plugin {
             },
           );
 
+          if (result.refused) {
+            return;
+          }
           if (result.addedCount === 0) {
             new Notice("No new feeds found in the file.");
             return;
@@ -1915,14 +1900,19 @@ export default class RssDashboardPlugin extends Plugin {
     this.backgroundImportService.startBackgroundImport(feeds);
   }
 
+  /**
+   * Re-import one feed whose background import failed (#1309): a thin facade
+   * over BackgroundImportService, which owns the re-import and its Notices.
+   * The sidebar's "Retry import" action calls this; it is not a refresh.
+   */
+  public retryFeedImport(feed: Feed): void {
+    this.backgroundImportService.retryFeedImport(feed);
+  }
+
   public async ingestFeedsForBackgroundImport(
     candidates: FeedIngestionCandidate[],
     options?: FeedIngestionOptions,
-  ): Promise<{
-    addedCount: number;
-    skippedCount: number;
-    queuedFeeds: Feed[];
-  }> {
+  ): Promise<FeedIngestionResult> {
     return this.backgroundImportService.ingestFeedsForBackgroundImport(
       candidates,
       options,
@@ -1950,121 +1940,14 @@ export default class RssDashboardPlugin extends Plugin {
     input.click();
   }
 
-  public async importUserSettingsJsonFromFile(file: File): Promise<ImportResult> {
+  public async importUserSettingsJsonFromFile(
+    file: File,
+  ): Promise<ImportResult> {
     const result =
       await this.importExportService.importUserPreferencesFromFile(file);
     if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }
-
-  private async applyUserPreferencesImport(
-    parsed: Partial<RssDashboardSettings>,
-    kind: ImportKind,
-  ): Promise<void> {
-    const parsedWithCollections = parsed as Partial<RssDashboardSettings> & {
-      feeds?: unknown;
-      folders?: unknown;
-      availableTags?: unknown;
-    };
-
-    if (kind === "replacing") {
-      this.settings = Object.assign(
-        {},
-        DEFAULT_SETTINGS,
-        this.settings,
-        parsed,
-      );
-      // A file without a feed list keeps the current feeds, as it keeps
-      // the current folders and tags (issue #386).
-      const importedFeeds = parsedWithCollections.feeds;
-      const replacesFeedList = Array.isArray(importedFeeds);
-      if (replacesFeedList) {
-        this.settings.feeds = importedFeeds;
-      }
-      this.settings.folders = Array.isArray(parsedWithCollections.folders)
-        ? parsedWithCollections.folders
-        : this.settings.folders;
-      this.settings.availableTags = Array.isArray(
-        parsedWithCollections.availableTags,
-      )
-        ? parsedWithCollections.availableTags
-        : this.settings.availableTags;
-
-      this.migrateLegacySettings();
-      for (const feed of this.settings.feeds) {
-        if (!feed.keywordRules) {
-          feed.keywordRules = {
-            overrideGlobalRules: false,
-            includeLogic: "AND",
-            rules: [],
-          };
-          continue;
-        }
-        feed.keywordRules = Object.assign(
-          {},
-          {
-            overrideGlobalRules: false,
-            includeLogic: "AND",
-            rules: [],
-          },
-          feed.keywordRules,
-        );
-
-        // Migrate legacy feeds: apply default auto-delete and maxItems if not set
-        // This ensures feeds imported before the fix will respect the global defaults
-        if (typeof feed.autoDeleteDuration !== "number") {
-          feed.autoDeleteDuration = this.settings.defaultAutoDeleteDuration;
-        }
-        if (typeof feed.maxItemsLimit !== "number") {
-          feed.maxItemsLimit = this.settings.maxItems;
-        }
-      }
-
-      this.initializeSettingsBackedServices();
-      // When the imported file replaces the feed list, feeds it lacks keep
-      // their article state rather than counting as removed (issue #374).
-      await this.saveSettings({ replacesFeedList });
-      await this.refreshDashboardViews();
-      const discoverView = await this.getActiveDiscoverView();
-      discoverView?.render();
-
-      new Notice("Imported JSON with feeds and settings");
-      return;
-    }
-
-    const {
-      feeds: _feeds,
-      folders: _folders,
-      availableTags: _availableTags,
-      ...settingsOnly
-    } = parsed as Partial<RssDashboardSettings> & {
-      feeds?: unknown;
-      folders?: unknown;
-      availableTags?: unknown;
-    };
-    void _feeds;
-    void _folders;
-    void _availableTags;
-
-    this.settings = Object.assign(
-      {},
-      DEFAULT_SETTINGS,
-      this.settings,
-      settingsOnly,
-    );
-
-    // Keep legacy keys and nested defaults normalized after import.
-    this.migrateLegacySettings();
-
-    this.initializeSettingsBackedServices();
-    await this.saveSettings();
-    await this.refreshDashboardViews();
-    const discoverView = await this.getActiveDiscoverView();
-    discoverView?.render();
-
-    new Notice("Imported rss-dashboard-user-preferences.json");
-  }
-
 
   // ✅ ImportExportService extracted — delegates to service
   public getUserSettingsJson(): string {
@@ -2081,115 +1964,6 @@ export default class RssDashboardPlugin extends Plugin {
 
   public getSettingsBundle() {
     return this.feedStorageRepository.buildSettingsBundle(this.settings);
-  }
-
-  private async applyPortableDataBundleImport(bundle: unknown): Promise<void> {
-    storageLog("Plugin portable bundle import requested", {
-      currentMode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-      feedCount: this.settings.feeds.length,
-    });
-
-    try {
-      await this.feedStorageRepository.importPortableDataBundle(
-        bundle,
-        this.settings,
-        (data) => this.saveData(data),
-      );
-      this.migrateLegacySettings();
-      this.initializeSettingsBackedServices();
-
-      if (this.settingTab) {
-        this.settingTab.refresh();
-      }
-
-      await this.refreshDashboardViews();
-      const discoverView = await this.getActiveDiscoverView();
-      discoverView?.render();
-
-      storageLog("Plugin portable bundle import completed", {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-        feedCount: this.settings.feeds.length,
-      });
-    } catch (error) {
-      storageError("Plugin portable bundle import failed", error, {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-      });
-      throw error instanceof Error ? error : new Error(String(error));
-    }
-  }
-
-  private async applyFeedBundleImport(bundle: unknown): Promise<void> {
-    storageLog("Plugin Feed bundle import requested", {
-      currentMode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-      feedCount: this.settings.feeds.length,
-    });
-
-    try {
-      await this.feedStorageRepository.importFeedBundle(
-        bundle,
-        this.settings,
-        (data) => this.saveData(data),
-      );
-      this.migrateLegacySettings();
-      this.initializeSettingsBackedServices();
-
-      if (this.settingTab) {
-        this.settingTab.refresh();
-      }
-
-      await this.refreshDashboardViews();
-      const discoverView = await this.getActiveDiscoverView();
-      discoverView?.render();
-
-      storageLog("Plugin Feed bundle import completed", {
-        feedCount: this.settings.feeds.length,
-      });
-    } catch (error) {
-      storageError("Plugin Feed bundle import failed", error, {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-      });
-      throw error instanceof Error ? error : new Error(String(error));
-    }
-  }
-
-  private async applySettingsBundleImport(bundle: unknown): Promise<void> {
-    storageLog("Plugin Settings bundle import requested", {
-      currentMode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-    });
-
-    try {
-      await this.feedStorageRepository.importSettingsBundle(
-        bundle,
-        this.settings,
-        (data) => this.saveData(data),
-      );
-      this.migrateLegacySettings();
-      this.initializeSettingsBackedServices();
-
-      if (this.settingTab) {
-        this.settingTab.refresh();
-      }
-
-      await this.refreshDashboardViews();
-      const discoverView = await this.getActiveDiscoverView();
-      discoverView?.render();
-
-      storageLog("Plugin Settings bundle import completed", {
-        mode: this.settings.storageMode,
-      });
-    } catch (error) {
-      storageError("Plugin Settings bundle import failed", error, {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-      });
-      throw error instanceof Error ? error : new Error(String(error));
-    }
   }
 
   /**
@@ -2259,17 +2033,22 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async exportDataJson(): Promise<void> {
+    await this.flushPendingWrites();
     const result = await this.importExportService.exportDataJson();
     this.showExportNotice(result, "data.json");
   }
 
   public async exportPortableDataBundle(): Promise<void> {
+    await this.flushPendingWrites();
     const result = await this.importExportService.exportPortableDataBundle();
     this.showExportNotice(result, "rss-dashboard-portable-bundle.json");
   }
 
-  public async importPortableDataBundleFromFile(file: File): Promise<ImportResult> {
-    const result = await this.importExportService.importPortableDataBundleFromFile(file);
+  public async importPortableDataBundleFromFile(
+    file: File,
+  ): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importPortableDataBundleFromFile(file);
     if (result === "canceled") {
       this.showImportCanceledNotice();
     } else {
@@ -2279,12 +2058,14 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async exportFeedBundle(): Promise<void> {
+    await this.flushPendingWrites();
     const result = await this.importExportService.exportFeedBundle();
     this.showExportNotice(result, "rss-dashboard-feed-bundle.json");
   }
 
   public async importFeedBundleFromFile(file: File): Promise<ImportResult> {
-    const result = await this.importExportService.importFeedBundleFromFile(file);
+    const result =
+      await this.importExportService.importFeedBundleFromFile(file);
     if (result === "canceled") {
       this.showImportCanceledNotice();
     } else {
@@ -2299,7 +2080,8 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async importSettingsBundleFromFile(file: File): Promise<ImportResult> {
-    const result = await this.importExportService.importSettingsBundleFromFile(file);
+    const result =
+      await this.importExportService.importSettingsBundleFromFile(file);
     if (result === "canceled") {
       this.showImportCanceledNotice();
     } else {
@@ -2316,6 +2098,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async copyDataJsonToClipboard(): Promise<void> {
+    await this.flushPendingWrites();
     const result = await this.importExportService.copyDataJsonToClipboard();
     this.showCopyNotice(result, "data.json");
   }
@@ -2426,16 +2209,17 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async migrateToVaultStorage(): Promise<void> {
+    if (this.settingsLoadFailed) return;
+    await this.flushPendingWrites();
     storageLog("Plugin migration requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
       feedCount: this.settings.feeds.length,
     });
-
     try {
       await this.feedStorageRepository.migrateToVaultShards(
         this.settings,
-        (data) => this.saveData(data),
+        this.getMetadataSaveCallback(),
       );
       this.initializeSettingsBackedServices();
       await this.refreshDashboardViews();
@@ -2455,12 +2239,13 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async migrateToVaultShardsV2(): Promise<void> {
+    if (this.settingsLoadFailed) return;
+    await this.flushPendingWrites();
     storageLog("Plugin migration v2 requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
       feedCount: this.settings.feeds.length,
     });
-
     try {
       await this.feedStorageRepository.migrateToVaultShardsV2(
         this.settings,
@@ -2484,6 +2269,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async backupAndMigrateStorageToV2(): Promise<void> {
+    if (this.settingsLoadFailed) return;
     storageLog("Running backup before migrating to vault-shards-v2");
     try {
       await this.autoBackupCoordinator.backupBeforeMigration();
@@ -2503,16 +2289,19 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async repairVaultShards(): Promise<RepairResult> {
+    if (this.settingsLoadFailed) {
+      return { skippedFeedCount: this.settings.feeds.length };
+    }
+    await this.flushPendingWrites();
     storageLog("Plugin repair requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
       feedCount: this.settings.feeds.length,
     });
-
     try {
       const result = await this.feedStorageRepository.repairVaultShards(
         this.settings,
-        (data) => this.saveData(data),
+        this.getMetadataSaveCallback(),
       );
       if (this.settingTab) {
         this.settingTab.refresh();
@@ -2540,13 +2329,14 @@ export default class RssDashboardPlugin extends Plugin {
   public async revertToLegacyJsonStorageWithOptions(options?: {
     deleteShardFolder?: boolean;
   }): Promise<void> {
+    if (this.settingsLoadFailed) return;
+    await this.flushPendingWrites();
     storageLog("Plugin revert requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
       feedCount: this.settings.feeds.length,
       deleteShardFolder: Boolean(options?.deleteShardFolder),
     });
-
     try {
       await this.feedStorageRepository.revertToLegacyJson(
         this.settings,
@@ -2615,10 +2405,6 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  private folderPathExists(folderPath: string): boolean {
-    return this.folderService.folderPathExists(folderPath);
-  }
-
   private async repairMissingFolderPathsForFeeds(): Promise<void> {
     if (!this.folderService) return; // guard: service not yet initialized during first loadSettings()
     // ✅ FolderService extracted — delegates to service
@@ -2651,32 +2437,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   // ✅ FolderService extracted — all 865 tests passing
 
-  private reserveFeedUrl(
-    url: string,
-    showNotice: boolean,
-    reportPendingDuplicate: boolean,
-  ): (() => void) | null {
-    if (this.settings.feeds.some((feed) => feed.url === url)) {
-      if (showNotice) {
-        new Notice("This feed URL already exists");
-      }
-      return null;
-    }
-
-    if (this.pendingFeedUrls.has(url)) {
-      if (showNotice || reportPendingDuplicate) {
-        new Notice("This feed URL already exists");
-      }
-      return null;
-    }
-
-    this.pendingFeedUrls.add(url);
-    return () => {
-      this.pendingFeedUrls.delete(url);
-    };
-  }
-
-  async addFeed(
+  addFeed(
     title: string,
     url: string,
     folder: string,
@@ -2690,441 +2451,63 @@ export default class RssDashboardPlugin extends Plugin {
     options?: {
       showNotice?: boolean;
       feedEncoding?: FeedEncoding;
+      articleContentFirst?: ArticleContentFirst;
       globalOperation?: boolean;
     },
-  ) {
-    const showNotice = options?.showNotice !== false;
-    let releaseReservation = () => {};
-    try {
-      const reservation = this.reserveFeedUrl(
-        url,
-        showNotice,
-        options?.globalOperation === true,
-      );
-      if (!reservation) return false;
-      releaseReservation = reservation;
-
-      let mediaType: "article" | "video" | "podcast" = "article";
-      if (folder === this.settings.media.defaultYouTubeFolder) {
-        mediaType = "video";
-      } else if (folder === this.settings.media.defaultPodcastFolder) {
-        mediaType = "podcast";
-      }
-
-      const newFeed: Feed = {
-        title,
-        url,
-        folder,
-        items: [],
-        lastUpdated: Date.now(),
-        autoDeleteDuration:
-          typeof autoDeleteDuration === "number"
-            ? autoDeleteDuration
-            : this.settings.defaultAutoDeleteDuration,
-        maxItemsLimit:
-          typeof maxItemsLimit === "number"
-            ? maxItemsLimit
-            : this.settings.maxItems,
-        scanInterval: typeof scanInterval === "number" ? scanInterval : 0,
-        excludeFromRefresh: excludeFromRefresh === true,
-        mediaType: mediaType,
-        customTemplate: customTemplate || undefined,
-        customTags:
-          Array.isArray(customTags) && customTags.length > 0
-            ? [...customTags]
-            : undefined,
-        feedEncoding:
-          options?.feedEncoding === "windows-1251"
-            ? options.feedEncoding
-            : undefined,
-        keywordRules: feedKeywordRules || {
-          overrideGlobalRules: false,
-          includeLogic: "AND",
-          rules: [],
-        },
-      };
-
-      const operationSignal = options?.globalOperation
-        ? this.beginGlobalOperation(1)
-        : null;
-      if (options?.globalOperation && !operationSignal) {
-        return false;
-      }
-
-      // Try to parse the feed BEFORE adding it to settings
-      try {
-        const parsedFeed = await this.feedParser.parseFeed(url, newFeed, {
-          allowEmpty: true,
-          signal: operationSignal ?? undefined,
-        });
-        if (operationSignal?.aborted || this.isGlobalRefreshCancelled) {
-          return false;
-        }
-        const feedToStore: Feed = {
-          ...newFeed,
-          ...parsedFeed,
-          autoDeleteDuration:
-            typeof parsedFeed.autoDeleteDuration === "number"
-              ? parsedFeed.autoDeleteDuration
-              : newFeed.autoDeleteDuration,
-          maxItemsLimit:
-            typeof parsedFeed.maxItemsLimit === "number"
-              ? parsedFeed.maxItemsLimit
-              : newFeed.maxItemsLimit,
-          scanInterval:
-            typeof parsedFeed.scanInterval === "number"
-              ? parsedFeed.scanInterval
-              : newFeed.scanInterval,
-          excludeFromRefresh:
-            parsedFeed.excludeFromRefresh ?? newFeed.excludeFromRefresh,
-          customTemplate: parsedFeed.customTemplate ?? newFeed.customTemplate,
-          customTags: parsedFeed.customTags ?? newFeed.customTags,
-          keywordRules: parsedFeed.keywordRules ?? newFeed.keywordRules,
-        };
-        if (feedToStore.folder) {
-          await this.ensureFolderExists(feedToStore.folder, {
-            saveSettings: false,
-            refreshView: false,
-          });
-        }
-
-        // Re-apply tags after ensureFolderExists so folder auto-tags resolve
-        // against the current folder tree (parseFeed also tags, but may run
-        // before missing folder paths are created).
-        const feedWithTags = MediaService.applyMediaTags(
-          feedToStore,
-          this.settings.availableTags,
-          this.settings.media,
-          this.settings.folders,
-        );
-
-        // Only add to settings if parsing succeeded
-        this.settings.feeds.push(feedWithTags);
-        await this.saveSettings();
-        this.queuePreviewImageCaching(feedWithTags);
-
-        const view = await this.getActiveDashboardView();
-        if (view) {
-          void view.refresh();
-        }
-        if (showNotice) {
-          new Notice(`Feed "${title}" added`);
-        }
-        return true;
-      } catch (error) {
-        if (showNotice) {
-          new Notice(formatFeedParseNoticeMessage(error));
-        }
-        return false;
-      } finally {
-        if (operationSignal) {
-          await this.endGlobalOperation();
-        }
-      }
-    } catch (error) {
-      if (showNotice) {
-        new Notice(
-          `Error adding feed: ${error instanceof Error ? error.message : "Unknown error"}`,
-        );
-      }
-      return false;
-    } finally {
-      releaseReservation();
-    }
-  }
-
-  async addYouTubeFeed(input: string, customTitle?: string) {
-    try {
-      const feedUrl = await MediaService.getYouTubeRssFeed(input);
-
-      if (!feedUrl) {
-        new Notice("Unable to determine YouTube feed URL from input");
-        return;
-      }
-
-      if (this.settings.feeds.some((f) => f.url === feedUrl)) {
-        new Notice("This YouTube feed already exists");
-        return;
-      }
-
-      const title = customTitle || `YouTube: ${input}`;
-      await this.addFeed(
-        title,
-        feedUrl,
-        this.settings.media.defaultYouTubeFolder,
-      );
-    } catch (error) {
-      new Notice(
-        `Error adding YouTube feed: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
-    }
-  }
-
-  async addSubfolder(parentFolderName: string, subfolderName: string) {
-    const parentFolder = this.settings.folders.find(
-      (f) => f.name === parentFolderName,
+  ): Promise<boolean> {
+    return this.feedSubscriptionService.addFeed(
+      title,
+      url,
+      folder,
+      autoDeleteDuration,
+      maxItemsLimit,
+      scanInterval,
+      feedKeywordRules,
+      customTemplate,
+      excludeFromRefresh,
+      customTags,
+      options,
     );
-
-    if (parentFolder) {
-      if (!parentFolder.subfolders.some((sf) => sf.name === subfolderName)) {
-        parentFolder.subfolders.push({
-          name: subfolderName,
-          subfolders: [],
-        });
-
-        await this.saveSettings();
-
-        const view = await this.getActiveDashboardView();
-        if (view) {
-          void view.refresh();
-          new Notice(
-            `Subfolder "${subfolderName}" created under "${parentFolderName}"`,
-          );
-        }
-      } else {
-        new Notice(
-          `Subfolder "${subfolderName}" already exists in "${parentFolderName}"`,
-        );
-      }
-    }
   }
 
-  async editFeed(
+  addSubfolder(parentFolderName: string, subfolderName: string): Promise<void> {
+    return this.feedSubscriptionService.addSubfolder(
+      parentFolderName,
+      subfolderName,
+    );
+  }
+
+  editFeed(
     feed: Feed,
     newTitle: string,
     newUrl: string,
     newFolder: string,
-  ) {
-    if (newFolder) {
-      await this.ensureFolderExists(newFolder, {
-        saveSettings: false,
-        refreshView: false,
-      });
-    }
-
-    const oldTitle = feed.title;
-    const oldUrl = feed.url;
-    feed.title = newTitle;
-    feed.url = newUrl;
-    feed.folder = newFolder;
-
-    if (oldUrl !== newUrl) {
-      feed.lastRefreshAttemptCompletedAt = 0;
-      feed.lastFetchError = undefined;
-    }
-
-    // Update feedTitle for all articles in this feed when the title changes
-    if (oldTitle !== newTitle) {
-      for (const item of feed.items) {
-        item.feedTitle = newTitle;
-      }
-    }
-
-    await this.saveSettings();
-
-    const view = await this.getActiveDashboardView();
-    if (view) {
-      void view.refresh();
-      new Notice(`Feed "${newTitle}" updated`);
-    }
-  }
-
-  async loadSettings() {
-    this.wasNullSettingsLoad = false;
-    this.settingsLoadFailed = false;
-    try {
-      storageLog("Loading plugin settings");
-
-      // Step 1: load bootstrap pointer from plugin-default location
-      let data = (await this.loadData()) as RssDashboardSettings | null;
-
-      let vaultMetadataUnreadable = false;
-
-      // Step 2: if pointer indicates vault-location mode, load full
-      // settings from the vault path stored in the pointer
-      if (data?.metadataStorageMode === "vault-location") {
-        const vaultData = await loadMetadata(
-          this.app,
-          "vault-location",
-          data.metadataStorageFolder,
-        );
-        if (vaultData) {
-          data = vaultData;
-          storageLog("Metadata loaded from vault location", {
-            folder: data.metadataStorageFolder,
-          });
-        } else {
-          // The pointer names a vault file we cannot read. Falling through
-          // here would load DEFAULT_SETTINGS and then save them over the
-          // user's config, so treat it like a null load instead.
-          vaultMetadataUnreadable = true;
-          new Notice(
-            "Could not read plugin metadata from the configured vault folder. Settings were not loaded and nothing has been overwritten.",
-          );
-        }
-      }
-
-      // Track whether we bootstrapped from null (possible pending sync)
-      const wasNullLoad = data === null || vaultMetadataUnreadable;
-      this.wasNullSettingsLoad = wasNullLoad;
-
-      const mergedSettings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
-      const originalSettingsJson = JSON.stringify(mergedSettings);
-
-      this.settings = loadAndNormalizeSettings(data);
-      // A fresh install has no data.json yet. Record the installed release
-      // in memory so the first real save stores it, and What's New does not
-      // treat a brand-new user as upgrading on their next launch. A synced
-      // data.json that arrives later replaces these settings entirely.
-      if (data === null) {
-        this.settings.lastShownVersion = this.manifest.version;
-      }
-      // A reload after startup (e.g. a synced data.json) replaces the settings
-      // object, so services built from the previous one must follow it.
-      if (this.folderService) {
-        this.bindSettingsBackedServices();
-      }
-      // A fresh install keeps its feed shards and article state inside the
-      // plugin folder, so uninstalling the plugin removes them too. Only a
-      // null load is changed: existing installs keep the vault folder they
-      // already use, and a synced data.json that arrives later replaces this.
-      if (data === null) {
-        const pluginDir = normalizePath(
-          this.manifest.dir ??
-            `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
-        );
-        this.settings.metadataStorageFolder = `${pluginDir}/data`;
-        this.settings.storageFolder = `${pluginDir}/data/feeds`;
-      }
-      const didMigrateKeywordRules = this.migrateLegacySettings();
-      await this.repairMissingFolderPathsForFeeds();
-      const hydrated = await this.feedStorageRepository.hydrateSettings(
-        this.settings,
-      );
-      storageLog("Settings hydrated", {
-        mode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-        feedCount: this.settings.feeds.length,
-        hydratedShardCount: hydrated.shardCount,
-      });
-
-      const didNormalizeAndDedupeItems = dedupeAndNormalizeFeedItems(
-        this.settings.feeds,
-        { useFirstSeenDateFallback: this.settings.useFirstSeenDateFallback },
-      );
-
-      // Guard: skip the early write if we loaded from null defaults.
-      // A null load on a synced vault likely means sync hasn't delivered
-      // data.json yet — writing empty defaults here would clobber it.
-      // The vault modify listener in onload() will trigger loadSettings()
-      // again once sync delivers the real data.
-      // Similarly, skip if we are in v2 mode and user-state.json is missing.
-      const isV2 = this.settings.storageMode === "vault-shards-v2";
-      const isMissingUserState = isV2 && hydrated.userStateLoaded === false;
-
-      const shouldSave =
-        !wasNullLoad &&
-        !isMissingUserState &&
-        (didMigrateKeywordRules ||
-          hydrated.didChange ||
-          didNormalizeAndDedupeItems ||
-          JSON.stringify(this.settings) !== originalSettingsJson);
-
-      if (shouldSave) {
-        // On the first load, onload() has not initialized the services yet,
-        // and this save's backup snapshot needs the backup service.
-        if (!this.backupService) {
-          this.initializeSettingsBackedServices();
-        }
-        await this.saveSettings();
-      }
-      this.autoRefreshScheduler?.reschedule();
-    } catch (error) {
-      storageError("Error loading plugin settings", error);
-      new Notice(
-        `Error loading settings: ${
-          error instanceof Error ? error.message : "Unknown error"
-        }`,
-      );
-      this.settings = DEFAULT_SETTINGS;
-      this.settingsLoadFailed = true;
-    }
-  }
-
-  private getVaultFilePath(fileOrPath?: unknown): string {
-    if (typeof fileOrPath === "string") return fileOrPath;
-    if (isRecord(fileOrPath) && typeof fileOrPath.path === "string") {
-      return fileOrPath.path;
-    }
-    return "";
-  }
-
-  private isWatchedMetadataPath(filePath: string): boolean {
-    // When running in tests the settings.metadataStorageMode may be
-    // "plugin-default" but tests expect the watcher to consider the
-    // default vault folder (.rss-dashboard-data). Use the resolved
-    // metadataFolder when available, otherwise fall back to the
-    // conventional default folder name so tests behave deterministically.
-    const metadataFolder = getMetadataPath(this.settings ?? DEFAULT_SETTINGS);
-    const folderToCheck = metadataFolder ?? ".rss-dashboard-data";
-
-    const normalizedBase = filePath.replace(/^\/+|\/+$/g, "");
-    const normalizedFolder = folderToCheck.replace(/^\/+|\/+$/g, "");
-
-    return (
-      normalizedBase === `${normalizedFolder}/data.json` ||
-      normalizedBase === `${normalizedFolder}/user-state.json`
+  ): Promise<void> {
+    return this.feedSubscriptionService.editFeed(
+      feed,
+      newTitle,
+      newUrl,
+      newFolder,
     );
   }
 
-  private registerVaultMetadataChangeListeners(): void {
-    const vault = this.app.vault as unknown as {
-      on?: (event: string, callback: (...args: unknown[]) => void) => EventRef;
-    };
-    if (typeof vault.on !== "function") return;
+  loadSettings(): Promise<void> {
+    return this.settingsStore.loadSettings();
+  }
 
-    const scheduleReload = (file?: unknown, oldPath?: unknown): void => {
-      if (Date.now() < this.suppressWatcherUntil) return;
-
-      const candidatePaths: string[] = [];
-      const filePath = this.getVaultFilePath(file);
-      if (filePath) {
-        candidatePaths.push(filePath);
-      }
-      if (typeof oldPath === "string") {
-        candidatePaths.push(oldPath);
-      }
-
-      const watched = candidatePaths.some((candidatePath) =>
-        this.isWatchedMetadataPath(candidatePath),
-      );
-
-      if (!watched) return;
-
-      if (this.vaultMetadataReloadTimer !== null) {
-        window.clearTimeout(this.vaultMetadataReloadTimer);
-      }
-
-      this.vaultMetadataReloadTimer = window.setTimeout(() => {
-        this.vaultMetadataReloadTimer = null;
-        void (async () => {
-          await this.loadSettings();
-          await this.refreshDashboardViews();
-        })();
-      }, 1500);
-    };
-
-    this.registerEvent(vault.on("modify", (file) => scheduleReload(file)));
-    this.registerEvent(vault.on("create", (file) => scheduleReload(file)));
-    this.registerEvent(
-      vault.on("rename", (file, oldPath) => scheduleReload(file, oldPath)),
-    );
+  onExternalSettingsChange(): Promise<void> {
+    return this.settingsStore.handleExternalSettingsChange();
   }
 
   private migrateLegacySettings(): boolean {
     return migrateSettings(this.settings);
   }
 
+  /**
+   * Finds the stored item a player reports progress for. The matching policy
+   * lives in `resolvePlaybackTarget`; the composition root only supplies the
+   * current feed list (#1380).
+   */
   public updatePlaybackProgress(
     feedUrl: string,
     itemGuid: string,
@@ -3137,98 +2520,48 @@ export default class RssDashboardPlugin extends Plugin {
       return;
     }
 
-    let item: FeedItem | undefined;
+    const target = resolvePlaybackTarget(
+      this.settings.feeds,
+      feedUrl,
+      itemGuid,
+      sourceItem,
+    );
+    if (!target) return;
 
-    const resolveVideoMatch = (
-      candidateFeed?: (typeof this.settings.feeds)[number],
-    ) => {
-      if (!sourceItem || sourceItem.mediaType !== "video") {
-        return undefined;
-      }
-
-      const feedsToSearch = candidateFeed
-        ? [candidateFeed]
-        : this.settings.feeds;
-
-      for (const feed of feedsToSearch) {
-        const exactRef = feed.items.find((entry) => entry === sourceItem);
-        if (exactRef) {
-          return exactRef;
-        }
-
-        const byVideoId = sourceItem.videoId
-          ? feed.items.find((entry) => entry.videoId === sourceItem.videoId)
-          : undefined;
-        if (byVideoId) {
-          return byVideoId;
-        }
-
-        if (sourceItem.link) {
-          const byLink = feed.items.find(
-            (entry) => entry.link === sourceItem.link,
-          );
-          if (byLink) {
-            return byLink;
-          }
-        }
-      }
-
-      return undefined;
-    };
-
-    if (feedUrl) {
-      const feed = this.settings.feeds.find((f) => f.url === feedUrl);
-      item = feed?.items.find((i) => i.guid === itemGuid);
-      if (!item) {
-        item = resolveVideoMatch(feed);
-      }
-    }
-
-    if (!item) {
-      for (const feed of this.settings.feeds) {
-        const match = feed.items.find((i) => i.guid === itemGuid);
-        if (match) {
-          item = match;
-          break;
-        }
-      }
-    }
-
-    if (!item) {
-      item = resolveVideoMatch();
-    }
-
-    if (!item) return;
-
+    const { feed: feedForItem, item } = target;
     if (!(duration > 0) || position < 0) return;
 
     item.playbackProgress = { position, duration, lastUpdated: Date.now() };
+    // A dashboard card holds a copy of the stored item and hands that copy to
+    // the Reader. With the Reader in a split or sidebar the dashboard is not
+    // re-rendered, so a reopen reads the copy: it must carry the new position
+    // too, or the video resumes where it was first opened (#1236).
+    if (sourceItem && sourceItem !== item) {
+      sourceItem.playbackProgress = { ...item.playbackProgress };
+    }
+
+    const changes = articleStateChanges(feedForItem.feedId, item.guid, {
+      playbackProgress: { ...item.playbackProgress },
+    });
+    const journalChange = changes[0];
+    if (journalChange) {
+      // Progress events are coalesced by article before the journal append, so
+      // continuous playback does not add one write per event (#1380).
+      this.settingsStore.recordPlaybackProgressChange(journalChange);
+    }
 
     if (flush) {
-      if (this.progressSaveDebounce !== null) {
-        window.clearTimeout(this.progressSaveDebounce);
-        this.progressSaveDebounce = null;
-      }
-      void this.saveSettings();
+      void this.queueArticleStateSave();
+      void this.flushPendingWrites();
       return;
     }
 
-    // Throttle progress persistence: schedule one save at a time.
-    // A reset-on-every-event debounce can starve saves during active playback.
-    if (this.progressSaveDebounce === null) {
-      this.progressSaveDebounce = window.setTimeout(() => {
-        void this.saveSettings();
-        this.progressSaveDebounce = null;
-      }, 2000);
-    }
+    // One coalesced article-state queue owns playback progress persistence, so
+    // a burst of progress events shares one write after the interaction.
+    void this.queueArticleStateSave();
   }
 
   public async clearPlaybackProgress(): Promise<number> {
-    if (this.progressSaveDebounce !== null) {
-      window.clearTimeout(this.progressSaveDebounce);
-      this.progressSaveDebounce = null;
-    }
-
     let clearedCount = 0;
     for (const feed of this.settings.feeds) {
       for (const item of feed.items) {
@@ -3252,7 +2585,8 @@ export default class RssDashboardPlugin extends Plugin {
     }
 
     if (clearedCount > 0) {
-      await this.saveSettings();
+      void this.queueArticleStateSave();
+      await this.flushPendingWrites();
     }
 
     return clearedCount;
@@ -3269,16 +2603,15 @@ export default class RssDashboardPlugin extends Plugin {
     const legacyProgress = appWithLocalStorage.loadLocalStorage(
       "rss-podcast-progress",
     );
-    if (!isRecord(legacyProgress)) return;
-
+    const migrationProgress = isRecord(legacyProgress) ? legacyProgress : {};
     let migratedCount = 0;
-    for (const guid in legacyProgress) {
-      const data = legacyProgress[guid];
+    for (const guid in migrationProgress) {
+      const data = migrationProgress[guid];
       if (!isLegacyPlaybackProgressEntry(data)) continue;
 
       for (const feed of this.settings.feeds) {
         const item = feed.items.find((i) => i.guid === guid);
-        if (!item) continue;
+        if (!item || item.playbackProgress) continue;
 
         item.playbackProgress = {
           position: data.position,
@@ -3289,7 +2622,6 @@ export default class RssDashboardPlugin extends Plugin {
         break;
       }
     }
-
     if (migratedCount > 0) {
       storageLog(
         `[RSS Dashboard] Migrated ${migratedCount} media progress items.`,
@@ -3299,556 +2631,62 @@ export default class RssDashboardPlugin extends Plugin {
 
     if (typeof appWithLocalStorage.removeLocalStorage === "function") {
       appWithLocalStorage.removeLocalStorage("rss-podcast-progress");
-    }
-  }
-
-  /**
-   * Creates a save callback that persists metadata to the appropriate location
-   * based on the current metadataStorageMode.
-   */
-  public getMetadataSaveCallback(): (data: unknown) => Promise<void> {
-    return async (data: unknown): Promise<void> => {
-      const settingsData = data as RssDashboardSettings;
-      const metadataPath = getMetadataPath(this.settings);
-      if (metadataPath) {
-        try {
-          await ensureMetadataFolderExists(this.app, this.settings);
-          const dataFilePath = `${metadataPath}/data.json`;
-          const jsonContent = JSON.stringify(settingsData, null, 2);
-          await this.writeWithWatcherSuppressed(
-            async () =>
-              await this.app.vault.adapter.write(dataFilePath, jsonContent),
-          );
-          storageLog("Metadata saved to vault location", {
-            path: dataFilePath,
-          });
-          // Bootstrap pointer only — just enough for loadSettings to
-          // find the vault data.json on restart. Does NOT write full
-          // settings to .obsidian, preventing the stale-read bug on mobile.
-          await this.saveData({
-            metadataStorageMode: this.settings.metadataStorageMode,
-            metadataStorageFolder: this.settings.metadataStorageFolder,
-            metadataStorageSchemaVersion:
-              this.settings.metadataStorageSchemaVersion,
-          });
-        } catch (error) {
-          storageError("Failed to save metadata to vault location", error);
-          throw error;
-        }
-      } else {
-        await this.saveData(settingsData);
-        storageLog("Metadata saved to plugin default location");
-      }
-    };
-  }
-
-  async saveSettings(options: PersistSettingsOptions = {}) {
-    storageLog("saveSettings invoked", {
-      mode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-      metadataMode: this.settings.metadataStorageMode,
-      feedCount: this.settings.feeds.length,
-    });
-
-    try {
-      const result = await this.feedStorageRepository.persistSettings(
-        this.settings,
-        this.getMetadataSaveCallback(),
-        options,
-      );
-      storageLog("saveSettings completed", result);
-      try {
-        await this.autoBackupCoordinator.recordPersistedChange();
-      } catch (error) {
-        console.error("[RSS Dashboard] Backup after save failed:", error);
-      }
-      this.autoRefreshScheduler?.reschedule();
-    } catch (error) {
-      storageError("saveSettings failed", error, {
-        mode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-        metadataMode: this.settings.metadataStorageMode,
-      });
-      throw error;
-    }
-  }
-
-  /**
-   * Migrate metadata from plugin-default location to user-configured vault folder.
-   * Steps:
-   * 1. Ensure metadata folder exists (idempotent)
-   * 2. Write settings to new vault location
-   * 3. Update metadataStorageMode to "vault-location"
-   * 4. Persist updated settings
-   */
-  async migrateMetadataToVaultLocation(): Promise<void> {
-    if (this.settings.metadataStorageMode === "vault-location") {
-      new Notice("Already using vault location for metadata storage");
-      return;
-    }
-
-    try {
-      // Resolve the target path using vault-location mode (before updating mode in settings)
-      const targetSettingsForPath: RssDashboardSettings = {
-        ...this.settings,
-        metadataStorageMode: "vault-location",
-      };
-      const metadataPath = getMetadataPath(targetSettingsForPath);
-      if (!metadataPath) {
-        throw new Error("Failed to resolve metadata storage path");
-      }
-
-      // Ensure the target folder exists
-      await ensureMetadataFolderExists(this.app, targetSettingsForPath);
-
-      // Write current settings to vault location as JSON
-      const settingsJson = JSON.stringify(this.settings, null, 2);
-      const dataFilePath = `${metadataPath}/data.json`;
-      await this.app.vault.adapter.write(dataFilePath, settingsJson);
-
-      // Update mode and persist using the dual-mode save callback
-      this.settings.metadataStorageMode = "vault-location";
-      await this.saveSettings();
-
-      new Notice(`Metadata migrated to vault location: ${metadataPath}`);
-    } catch (error) {
-      storageError("Metadata migration failed", error);
-      // Revert mode on error (no partial state)
-      this.settings.metadataStorageMode = "plugin-default";
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      new Notice(`Vault migration failed: ${errorMessage}`);
-      throw error;
-    }
-  }
-
-  /**
-   * Revert metadata from vault-location back to plugin-default location.
-   * Steps:
-   * 1. Read settings from current vault location (already in memory)
-   * 2. Write back to plugin-default location via Plugin.saveData()
-   * 3. Update metadataStorageMode to "plugin-default"
-   * 4. Optionally clean up vault-location data.json
-   */
-  async revertMetadataToPluginDefault(): Promise<void> {
-    if (this.settings.metadataStorageMode === "plugin-default") {
-      new Notice("Already using plugin default for metadata storage");
-      return;
-    }
-
-    try {
-      // Current settings are already in memory, just switch the mode
-      this.settings.metadataStorageMode = "plugin-default";
-
-      // Save using Plugin.saveData() (plugin-default location)
-      await this.saveData(this.settings);
-
-      // Optionally clean up the vault-location file
-      const oldMetadataPath = this.settings.metadataStorageFolder;
-      if (oldMetadataPath) {
-        try {
-          const dataFilePath = `${oldMetadataPath}/data.json`;
-          const file = this.app.vault.getAbstractFileByPath(dataFilePath);
-          if (file && !(file instanceof TFolder)) {
-            await this.app.fileManager.trashFile(file);
-            storageLog("Deleted old vault metadata file", {
-              path: dataFilePath,
-            });
-          }
-        } catch (cleanupError) {
-          storageLog(
-            "Cleanup of vault metadata file failed (non-fatal)",
-            cleanupError,
-          );
-        }
-      }
-
-      await this.saveSettings();
-      new Notice("Metadata reverted to plugin default location");
-    } catch (error) {
-      storageError("Metadata revert failed", error);
-      // Restore mode on error (no partial state)
-      this.settings.metadataStorageMode = "vault-location";
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      new Notice(`Revert failed: ${errorMessage}`);
-      throw error;
-    }
-  }
-
-  private isFeedExcludedFromRefresh(feed: Feed): boolean {
-    return feed.excludeFromRefresh === true;
-  }
-
-  private getRefreshableFeeds(feeds: Feed[]): Feed[] {
-    return feeds.filter(
-      (feed) =>
-        !this.isFeedExcludedFromRefresh(feed) &&
-        !this.backgroundImportService?.isFeedPendingImport(feed.url),
-    );
-  }
-
-  private mergeRefreshedFeed(updatedFeed: Feed): void {
-    const index = this.settings.feeds.findIndex(
-      (f) => f.url === updatedFeed.url,
-    );
-    if (index >= 0) {
-      const storedFeed = this.settings.feeds[index];
-      if (!storedFeed) {
-        return;
-      }
-      this.settings.feeds[index] = {
-        ...updatedFeed,
-        feedId: updatedFeed.feedId ?? storedFeed.feedId,
-        excludeFromRefresh:
-          updatedFeed.excludeFromRefresh ?? storedFeed.excludeFromRefresh,
-      };
-    }
-  }
-
-  private finalizeRefreshAttempt(
-    feed: Feed,
-    updatedFeed?: Feed,
-    error?: unknown,
-  ): void {
-    const completedAt = Date.now();
-    if (updatedFeed) {
-      this.mergeRefreshedFeed({
-        ...updatedFeed,
-        lastRefreshAttemptCompletedAt: completedAt,
-        lastFetchError: updatedFeed.lastFetchError,
-      });
-      if (!updatedFeed.lastFetchError) {
-        this.clearFeedShardHealth(feed);
-      }
-      this.queuePreviewImageCaching(updatedFeed);
-      return;
-    }
-
-    const index = this.settings.feeds.findIndex(
-      (storedFeed) => storedFeed === feed || storedFeed.url === feed.url,
-    );
-    if (index < 0) {
-      return;
-    }
-
-    const storedFeed = this.settings.feeds[index];
-    if (!storedFeed) {
-      return;
-    }
-
-    this.settings.feeds[index] = {
-      ...storedFeed,
-      lastRefreshAttemptCompletedAt: completedAt,
-      lastFetchError: error instanceof Error ? error.message : String(error),
-    };
-  }
-
-  private async refreshSingleFeed(
-    feed: Feed,
-    feedNoticeText: string,
-    isExplicitGlobalRefresh: boolean,
-  ): Promise<void> {
-    this.activeRefreshState.set(feed.url, {
-      status: "processing",
-      startedAt: Date.now(),
-    });
-    await this.notifyRefreshStatusChanged();
-    try {
-      const updatedFeed = await this.refreshFeedWithTimeout(feed);
-      this.finalizeRefreshAttempt(feed, updatedFeed);
-    } catch (error) {
-      this.finalizeRefreshAttempt(feed, undefined, error);
-      if (isExplicitGlobalRefresh) {
-        this.settings.lastGlobalRefreshCompletedAt = Date.now();
-      }
-      await this.saveSettings();
-      this.autoRefreshScheduler?.reschedule();
-      throw error;
-    } finally {
-      this.activeRefreshState.delete(feed.url);
-      await this.notifyRefreshStatusChanged();
-    }
-
-    await this.validateSavedArticles();
-    if (isExplicitGlobalRefresh) {
-      this.settings.lastGlobalRefreshCompletedAt = Date.now();
-    }
-    await this.saveSettings();
-    this.autoRefreshScheduler?.reschedule();
-    const view = await this.getActiveDashboardView();
-    if (view) {
-      view.refresh();
-      new Notice(`Feeds refreshed: ${feedNoticeText}`);
-    }
-  }
-
-  private async refreshFeedBatch(
-    feedsToRefresh: Feed[],
-    feedNoticeText: string,
-    intent: "global" | "targeted" | "due" | "failed",
-  ): Promise<void> {
-    if (this.isMultiFeedRefreshRunning) {
-      new Notice("A multi-feed refresh is already in progress.");
-      return;
-    }
-
-    this.isMultiFeedRefreshRunning = true;
-    this.activeRefreshState.clear();
-
-    const isCancellableIntent = intent === "global";
-    if (isCancellableIntent) {
-      this.globalRefreshAbortController = new AbortController();
-      this.isGlobalRefreshCancelled = false;
-      this.globalRefreshTotal = feedsToRefresh.length;
-      this.globalRefreshCompleted = 0;
     } else {
-      this.globalRefreshAbortController = null;
-      this.isGlobalRefreshCancelled = false;
-    }
-    const cancelSignal = this.globalRefreshAbortController?.signal;
-
-    const refreshSummary = {
-      failed: 0,
-      timedOut: 0,
-    };
-
-    for (const feed of feedsToRefresh) {
-      this.activeRefreshState.set(feed.url, {
-        status: "pending",
-        startedAt: Date.now(),
-      });
-    }
-
-    let nextFeedIndex = 0;
-    let lastRenderAt = 0;
-
-    const refreshView = async (force = false): Promise<void> => {
-      const now = Date.now();
-      if (
-        !force &&
-        now - lastRenderAt < RssDashboardPlugin.FEED_REFRESH_RENDER_THROTTLE_MS
-      ) {
-        return;
-      }
-
-      const view = await this.getActiveDashboardView();
-      if (view) {
-        if (force) {
-          if (typeof view.refreshSidebarOnly === "function") {
-            view.refreshSidebarOnly();
-            if (typeof view.refreshFilterStatusBarOnly === "function") {
-              view.refreshFilterStatusBarOnly();
-            }
-          } else {
-            view.refresh();
-          }
-        } else if (
-          typeof view.refreshGlobalRefreshProgressOnly === "function"
-        ) {
-          view.refreshGlobalRefreshProgressOnly();
-        }
-      }
-      lastRenderAt = now;
-    };
-
-    const backgroundPromises: Promise<void>[] = [];
-
-    const worker = async (): Promise<void> => {
-      while (true) {
-        await globalFetchSemaphore.acquire();
-
-        if (this.isGlobalRefreshCancelled) {
-          globalFetchSemaphore.release();
-          return;
-        }
-
-        const currentFeed = feedsToRefresh[nextFeedIndex];
-        nextFeedIndex += 1;
-        if (!currentFeed) {
-          globalFetchSemaphore.release();
-          return;
-        }
-
-        const refreshPromise = this.processRefreshBatchFeed(
-          currentFeed,
-          refreshSummary,
-          refreshView,
-          cancelSignal,
-        ).finally(() => {
-          globalFetchSemaphore.release();
-        });
-
-        const winner = await Promise.race([
-          refreshPromise.then(() => "fetch"),
-          this.waitForFeedSoftTimeout().then(() => "timeout"),
-        ]);
-
-        if (winner === "timeout") {
-          backgroundPromises.push(refreshPromise);
-        }
-      }
-    };
-
-    const workerCount = Math.min(MAX_CONCURRENT_FETCHES, feedsToRefresh.length);
-
-    try {
-      const workers = Array.from({ length: workerCount }, () => worker());
-      await refreshView(true);
-      await Promise.all(workers);
-      await Promise.all(backgroundPromises);
-
-      await this.validateSavedArticles();
-      if (intent === "global" && !this.isGlobalRefreshCancelled) {
-        this.settings.lastGlobalRefreshCompletedAt = Date.now();
-      }
-      await this.saveSettings();
-      this.autoRefreshScheduler?.reschedule();
-      this.activeRefreshState.clear();
-      this.isMultiFeedRefreshRunning = false;
-      const view = await this.getActiveDashboardView();
-      if (view) {
-        view.refresh();
-      }
-
-      if (!this.isGlobalRefreshCancelled) {
-        const failureSuffix = this.buildRefreshFailureSummary(
-          refreshSummary,
-          intent === "global",
-        );
-        new Notice(`Feeds refreshed: ${feedNoticeText}${failureSuffix}`);
-      }
-    } finally {
-      this.activeRefreshState.clear();
-      this.isMultiFeedRefreshRunning = false;
-      this.globalRefreshAbortController = null;
-      this.isGlobalRefreshCancelled = false;
-      this.globalRefreshTotal = 0;
-      this.globalRefreshCompleted = 0;
-      await this.notifyRefreshStatusChanged();
+      appWithLocalStorage.saveLocalStorage?.("rss-podcast-progress", null);
     }
   }
 
-  private buildRefreshFailureSummary(
-    summary: { failed: number; timedOut: number },
-    includeRetryHint: boolean,
-  ): string {
-    const parts: string[] = [];
-    if (summary.timedOut > 0) {
-      parts.push(`${summary.timedOut} timed out`);
-    }
-    if (summary.failed > 0) {
-      parts.push(`${summary.failed} failed`);
-    }
-
-    if (parts.length === 0) {
-      return "";
-    }
-
-    const suffix = ` (${parts.join(", ")})`;
-    return includeRetryHint
-      ? `${suffix} Shift+click Refresh all feeds to retry failed feeds.`
-      : suffix;
+  public getMetadataSaveCallback(): (data: unknown) => Promise<void> {
+    return this.settingsStore.getMetadataSaveCallback();
   }
 
-  private async processRefreshBatchFeed(
-    currentFeed: Feed,
-    refreshSummary: { failed: number; timedOut: number },
-    refreshView: () => Promise<void>,
-    signal?: AbortSignal,
+  saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
+    return this.settingsStore.saveSettings(options);
+  }
+
+  /**
+   * Queues a UI-facing article-state change (read, starred, tags, saved,
+   * playback) for one coalesced write. Views know a feed by URL; the facade
+   * maps the descriptor to the journal's device-local identity. The change is
+   * appended to the device-local journal before the interaction returns, so an
+   * abrupt close keeps it. Callers update memory and the UI first and never
+   * await persistence here (#1380).
+   */
+  public queueArticleStateSave(
+    changes: readonly ArticleStateChange[] = [],
   ): Promise<void> {
-    this.activeRefreshState.set(currentFeed.url, {
-      status: "processing",
-      startedAt: Date.now(),
-    });
-    this.scheduleRefreshStatusChanged();
-
-    try {
-      const updatedFeed = await this.refreshFeedWithTimeout(currentFeed, {
-        signal,
-      });
-      this.globalRefreshCompleted += 1;
-      if (!this.isGlobalRefreshCancelled) {
-        this.finalizeRefreshAttempt(currentFeed, updatedFeed);
-      }
-    } catch (error) {
-      this.globalRefreshCompleted += 1;
-      if (!this.isGlobalRefreshCancelled) {
-        this.finalizeRefreshAttempt(currentFeed, undefined, error);
-      }
-      const isTimedOut =
-        error instanceof Error && error.message === "Timed out";
-      if (isTimedOut) {
-        refreshSummary.timedOut += 1;
-      } else {
-        refreshSummary.failed += 1;
-      }
-
-      console.error(
-        `[RSS dashboard] Error refreshing feed ${currentFeed.title}:`,
-        error,
-      );
-    } finally {
-      this.activeRefreshState.delete(currentFeed.url);
-      this.scheduleRefreshStatusChanged(this.activeRefreshState.size === 0);
-      await refreshView();
-    }
+    return this.settingsStore.queueArticleStateSave(
+      articleStateJournalChanges(this.settings.feeds, changes),
+    );
   }
 
-  private async waitForFeedSoftTimeout(): Promise<void> {
-    return new Promise((resolve) => {
-      window.setTimeout(resolve, FEED_SOFT_TIMEOUT_MS);
-    });
+  /** Writes queued article-state changes now and resolves after they land. */
+  public flushPendingWrites(): Promise<void> {
+    return this.settingsStore.flushPendingWrites();
   }
 
-  private async refreshFeedWithTimeout(
-    feed: Feed,
-    options?: { signal?: AbortSignal },
-  ): Promise<Feed> {
-    let timeoutId: number | null = null;
-    let abortHandler: (() => void) | null = null;
-
-    try {
-      return await Promise.race([
-        this.refreshFeedDirect(feed, options),
-        new Promise<Feed>((_, reject) => {
-          timeoutId = window.setTimeout(
-            () => reject(new Error("Timed out")),
-            FEED_REQUEST_TIMEOUT_MS,
-          );
-        }),
-        new Promise<Feed>((_, reject) => {
-          const signal = options?.signal;
-          if (!signal) return;
-          if (signal.aborted) {
-            reject(new Error("Refresh stopped"));
-            return;
-          }
-
-          abortHandler = () => reject(new Error("Refresh stopped"));
-          signal.addEventListener("abort", abortHandler, { once: true });
-        }),
-      ]);
-    } finally {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId);
-      }
-      if (abortHandler && options?.signal) {
-        options.signal.removeEventListener("abort", abortHandler);
-      }
-    }
+  /**
+   * Writes article state now for a caller that must know the write failed (the
+   * Reader rolls its controls back). Dashboard changes use the coalesced queue
+   * instead. The changed fields are journaled before the write. Goes through
+   * `saveSettings` so the scope and the suppressed-write gate match the queue,
+   * and shard v1 keeps its full save.
+   */
+  async saveArticleStateNow(
+    changes: readonly ArticleStateChange[] = [],
+  ): Promise<void> {
+    await this.settingsStore.recordArticleStateChanges(
+      articleStateJournalChanges(this.settings.feeds, changes),
+    );
+    await this.saveSettings(this.settingsStore.articleStatePersistOptions());
   }
 
-  private async refreshFeedDirect(
-    feed: Feed,
-    options?: { signal?: AbortSignal },
-  ): Promise<Feed> {
-    if (typeof this.feedParser.refreshFeed === "function") {
-      return await this.feedParser.refreshFeed(feed, options);
-    }
+  migrateMetadataToVaultLocation(): Promise<void> {
+    return this.settingsStore.migrateMetadataToVaultLocation();
+  }
 
-    const updatedFeeds = await this.feedParser.refreshAllFeeds([feed]);
-    return updatedFeeds[0] ?? feed;
+  revertMetadataToPluginDefault(): Promise<void> {
+    return this.settingsStore.revertMetadataToPluginDefault();
   }
 
   /**
@@ -3861,28 +2699,22 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   onunload() {
+    this.tagChipRadiusSync?.dispose();
+    this.tagChipRadiusSync = null;
+    this.versionStatusBar?.dispose();
+    this.versionStatusBar = null;
     this.autoRefreshScheduler?.stop();
     const flushBackups = async (): Promise<void> => {
-      if (this.progressSaveDebounce !== null) {
-        window.clearTimeout(this.progressSaveDebounce);
-        this.progressSaveDebounce = null;
-        await this.saveSettings();
-      }
-
+      await this.flushPendingWrites();
       await this.autoBackupCoordinator.flushOnUnload();
     };
 
-    if (this.vaultMetadataReloadTimer !== null) {
-      window.clearTimeout(this.vaultMetadataReloadTimer);
-      this.vaultMetadataReloadTimer = null;
-    }
+    this.settingsStore.dispose();
 
-    if (this.refreshStatusRenderTimeoutId !== null) {
-      window.clearTimeout(this.refreshStatusRenderTimeoutId);
-      this.refreshStatusRenderTimeoutId = null;
-    }
+    this.previewImageCache.dispose();
+    this.feedOperationTracker.dispose();
 
-    this.cancelPendingStartupRefresh();
+    this.cancelPendingStartupRefresh(true);
 
     // Obsidian does not await onunload. Request the final stale snapshot on a
     // best-effort basis after any pending progress persistence completes.
@@ -3891,50 +2723,13 @@ export default class RssDashboardPlugin extends Plugin {
     });
   }
 
-  public cancelPendingStartupRefresh(): void {
-    if (this.startupRefreshTimeoutId !== null) {
-      window.clearTimeout(this.startupRefreshTimeoutId);
-      this.startupRefreshTimeoutId = null;
+  public cancelPendingStartupRefresh(isUnloading = false): void {
+    if (this.startupRefreshTimeoutId === null) return;
+    window.clearTimeout(this.startupRefreshTimeoutId);
+    this.startupRefreshTimeoutId = null;
+    if (!isUnloading) {
+      this.backgroundImportService?.resumePendingImports();
+      this.autoRefreshScheduler?.start();
     }
-  }
-
-  private async validateSavedArticles(): Promise<void> {
-    let updatedCount = 0;
-
-    for (const feed of this.settings.feeds) {
-      for (const item of feed.items) {
-        if (item.saved) {
-          const fileExists = this.articleSaver.checkSavedFileExists(item);
-          if (!fileExists) {
-            item.saved = false;
-            item.savedFilePath = undefined;
-
-            if (item.tags) {
-              item.tags = item.tags.filter(
-                (tag) => tag.name.toLowerCase() !== "saved",
-              );
-            }
-            updatedCount++;
-          }
-        }
-      }
-    }
-
-    if (updatedCount > 0) {
-      await this.saveSettings();
-
-      const view = await this.getActiveDashboardView();
-      if (view) {
-        view.render();
-      }
-    }
-  }
-
-  private getAllArticles(): FeedItem[] {
-    let allArticles: FeedItem[] = [];
-    for (const feed of this.settings.feeds) {
-      allArticles = allArticles.concat(feed.items);
-    }
-    return allArticles;
   }
 }

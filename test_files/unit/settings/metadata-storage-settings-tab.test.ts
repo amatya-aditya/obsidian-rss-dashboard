@@ -100,6 +100,27 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
     expect(names).toContain("Default folders");
   });
 
+  it("states that an empty default folder means the vault root for every folder field", () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createPlugin();
+
+    renderStorageSettingsTab(containerEl, plugin);
+
+    const folderNames = [
+      "Default Mastodon folder",
+      "Default YouTube folder",
+      "Default podcast folder",
+      "Default RSS folder",
+      "Default smallweb folder",
+    ];
+
+    for (const name of folderNames) {
+      const setting = getSettingByName(containerEl, name);
+      expect(setting.textContent).toContain("Existing feeds keep their folder");
+      expect(setting.textContent).toContain("vault root");
+    }
+  });
+
   it("renders and persists the supported default folder settings", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const settings = cloneSettings();
@@ -195,7 +216,9 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
     renderStorageSettingsTab(containerEl, plugin);
 
     const resetSetting = getSettingByName(containerEl, "Reset folder names");
-    const resetButton = resetSetting.querySelector("button") as HTMLButtonElement;
+    const resetButton = resetSetting.querySelector(
+      "button",
+    ) as HTMLButtonElement;
     resetButton.click();
     await flushPromises();
 
@@ -237,6 +260,25 @@ async function applyMetadataLocation(
   await flushPromises();
 }
 
+function findDialogByHeading(heading: string): HTMLElement | null {
+  const match = Array.from(document.querySelectorAll(".modal h2")).find(
+    (el) => el.textContent === heading,
+  );
+  return (match?.closest(".modal") as HTMLElement | null) ?? null;
+}
+
+function clickDialogButton(dialog: HTMLElement, text: string): void {
+  const button = Array.from(dialog.querySelectorAll("button")).find(
+    (el) => el.textContent === text,
+  );
+  if (!button) {
+    throw new Error(`Button not found: ${text}`);
+  }
+  button.click();
+}
+
+const CLEAR_LOCATION_HEADING = "Move metadata data.json to the trash?";
+
 describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
   function findCleanupModal(): HTMLElement | null {
     const heading = Array.from(document.querySelectorAll(".modal h2")).find(
@@ -268,6 +310,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     const { vault } = plugin.app;
     await vault.createFolder(".rss-meta");
     await vault.create(".rss-meta/data.json", "{}");
+    await vault.create(".rss-meta/user-state.json", "{}");
 
     renderStorageSettingsTab(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta2");
@@ -278,6 +321,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await flushPromises();
 
     expect(await vault.adapter.exists(".rss-meta/data.json")).toBe(false);
+    expect(await vault.adapter.exists(".rss-meta/user-state.json")).toBe(false);
   });
 
   it("offers to delete the previous copy in a visible vault folder", async () => {
@@ -286,6 +330,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     const { vault } = plugin.app;
     await vault.createFolder("rss-meta");
     await vault.create("rss-meta/data.json", "{}");
+    await vault.create("rss-meta/user-state.json", "{}");
 
     renderStorageSettingsTab(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta2");
@@ -296,6 +341,61 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await flushPromises();
 
     expect(await vault.adapter.exists("rss-meta/data.json")).toBe(false);
+    expect(await vault.adapter.exists("rss-meta/user-state.json")).toBe(false);
+  });
+
+  it("keeps orphaned user state when cleaning up outside Shard storage v2", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createVaultLocationPlugin("rss-meta");
+    plugin.settings.storageMode = "legacy-json";
+    const { vault } = plugin.app;
+    await vault.createFolder("rss-meta");
+    await vault.create("rss-meta/data.json", "{}");
+    await vault.create("rss-meta/user-state.json", "{}");
+
+    renderStorageSettingsTab(containerEl, plugin);
+    await applyMetadataLocation(containerEl, "rss-meta2");
+
+    const modal = findCleanupModal();
+    expect(modal).not.toBeNull();
+    clickModalButton(modal as HTMLElement, "Delete previous copy");
+    await flushPromises();
+
+    expect(await vault.adapter.exists("rss-meta/data.json")).toBe(false);
+    expect(await vault.adapter.exists("rss-meta/user-state.json")).toBe(true);
+  });
+
+  it("offers to delete the old user-state file after reverting metadata storage", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createVaultLocationPlugin("rss-meta");
+    const { vault } = plugin.app;
+    await vault.createFolder("rss-meta");
+    await vault.create("rss-meta/data.json", "{}");
+    await vault.create("rss-meta/user-state.json", "{}");
+    vi.mocked(plugin.revertMetadataToPluginDefault).mockImplementation(
+      async () => {
+        const oldDataFile = vault.getAbstractFileByPath("rss-meta/data.json");
+        if (oldDataFile) {
+          await plugin.app.fileManager.trashFile(oldDataFile);
+        }
+      },
+    );
+
+    renderStorageSettingsTab(containerEl, plugin);
+    await applyMetadataLocation(containerEl, "");
+    clickDialogButton(
+      findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
+      "Move to trash",
+    );
+    await flushPromises();
+
+    const modal = findCleanupModal();
+    expect(modal).not.toBeNull();
+    clickModalButton(modal as HTMLElement, "Delete previous copy");
+    await flushPromises();
+
+    expect(await vault.adapter.exists("rss-meta/data.json")).toBe(false);
+    expect(await vault.adapter.exists("rss-meta/user-state.json")).toBe(false);
   });
 
   it("never offers to delete the plugin-default data.json, which becomes the bootstrap pointer", async () => {
@@ -315,13 +415,11 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
   });
 });
 
-// Known issue #474: a bundle import made while metadata is in a vault folder
-// is lost if Obsidian closes before the next settings save. Users who move the
-// metadata into a vault folder are warned when they apply the move.
-describe("renderStorageSettingsTab() - vault folder import warning", () => {
-  const WARNING =
-    "Known issue: with metadata in a vault folder, an import can be lost if Obsidian closes before anything else is saved. After importing, change a setting or mark an article as read before closing.";
+function findCleanupModal(): HTMLElement | null {
+  return findDialogByHeading("Delete previous metadata copy?");
+}
 
+describe("renderStorageSettingsTab() - metadata folder changes", () => {
   // The Notice stub reports each notice through console.debug.
   function spyOnNotices() {
     const spy = vi.spyOn(console, "debug").mockImplementation(() => {});
@@ -331,49 +429,101 @@ describe("renderStorageSettingsTab() - vault folder import warning", () => {
         .map(([, message]) => message as string);
   }
 
-  it("warns about imports after metadata moves into a vault folder", async () => {
+  it("migrates metadata when a vault folder is applied", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
-    const notices = spyOnNotices();
 
     renderStorageSettingsTab(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta");
 
     expect(vi.mocked(plugin.migrateMetadataToVaultLocation)).toHaveBeenCalled();
-    expect(notices()).toContain(WARNING);
+    expect(plugin.settings.metadataStorageFolder).toBe("rss-meta");
   });
 
-  it("does not warn when the location is cleared back to the plugin folder", async () => {
+  it("reverts metadata when the vault folder is cleared", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
     plugin.settings.metadataStorageMode = "vault-location";
     plugin.settings.metadataStorageFolder = "rss-meta";
-    const notices = spyOnNotices();
+
+    renderStorageSettingsTab(containerEl, plugin);
+    await applyMetadataLocation(containerEl, "");
+    clickDialogButton(
+      findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
+      "Move to trash",
+    );
+    await flushPromises();
+
+    expect(vi.mocked(plugin.revertMetadataToPluginDefault)).toHaveBeenCalled();
+    expect(plugin.settings.metadataStorageFolder).toBe(".rss-dashboard-data");
+    expect(vi.mocked(plugin.saveSettings)).toHaveBeenCalled();
+  });
+
+  // Clearing the field trashes the vault data.json (#919), so it asks first.
+  it("asks before clearing the vault location and moves nothing until confirmed", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createPlugin();
+    plugin.settings.metadataStorageMode = "vault-location";
+    plugin.settings.metadataStorageFolder = "rss-meta";
 
     renderStorageSettingsTab(containerEl, plugin);
     await applyMetadataLocation(containerEl, "");
 
-    expect(vi.mocked(plugin.revertMetadataToPluginDefault)).toHaveBeenCalled();
-    expect(notices()).not.toContain(WARNING);
+    const dialog = findDialogByHeading(CLEAR_LOCATION_HEADING);
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("rss-meta");
+    expect(
+      vi.mocked(plugin.revertMetadataToPluginDefault),
+    ).not.toHaveBeenCalled();
+    expect(plugin.settings.metadataStorageFolder).toBe("rss-meta");
   });
 
-  it("does not warn when the move fails", async () => {
+  it("keeps the vault location and data.json when the clear is cancelled", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createPlugin();
+    plugin.settings.metadataStorageMode = "vault-location";
+    plugin.settings.metadataStorageFolder = "rss-meta";
+    const { vault } = plugin.app;
+    await vault.createFolder("rss-meta");
+    await vault.create("rss-meta/data.json", "{}");
+
+    renderStorageSettingsTab(containerEl, plugin);
+    await applyMetadataLocation(containerEl, "");
+    clickDialogButton(
+      findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
+      "Cancel",
+    );
+    await flushPromises();
+
+    expect(
+      vi.mocked(plugin.revertMetadataToPluginDefault),
+    ).not.toHaveBeenCalled();
+    expect(plugin.settings.metadataStorageMode).toBe("vault-location");
+    expect(plugin.settings.metadataStorageFolder).toBe("rss-meta");
+    expect(await vault.adapter.exists("rss-meta/data.json")).toBe(true);
+    expect(findCleanupModal()).toBeNull();
+  });
+
+  it("restores the previous location and reports a migration failure", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
     vi.mocked(plugin.migrateMetadataToVaultLocation).mockRejectedValueOnce(
       new Error("disk full"),
     );
     const notices = spyOnNotices();
-    // The failed apply rethrows out of the click handler's promise.
     const ignoreRejection = () => {};
     process.on("unhandledRejection", ignoreRejection);
 
-    renderStorageSettingsTab(containerEl, plugin);
-    await applyMetadataLocation(containerEl, "rss-meta");
-    await flushPromises();
-    process.off("unhandledRejection", ignoreRejection);
+    try {
+      renderStorageSettingsTab(containerEl, plugin);
+      await applyMetadataLocation(containerEl, "rss-meta");
+      await flushPromises();
+    } finally {
+      process.off("unhandledRejection", ignoreRejection);
+    }
 
+    expect(plugin.settings.metadataStorageMode).toBe("plugin-default");
+    expect(plugin.settings.metadataStorageFolder).toBe(".rss-dashboard-data");
     expect(notices()).toContain("Metadata storage update failed: disk full");
-    expect(notices()).not.toContain(WARNING);
   });
 });

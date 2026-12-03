@@ -20,6 +20,9 @@ import {
   ATOM_BASIC,
   ATOM_WITH_AUTHOR,
   ATOM_WITH_LOGO,
+  ATOM_PREFIXED,
+  RSS2_PREFIXED,
+  RSS1_PREFIXED,
   JSON_FEED_BASIC,
   JSON_FEED_EMPTY_ITEMS,
   JSON_FEED_WITHOUT_DATE,
@@ -223,6 +226,155 @@ describe("CustomXMLParser - RSS 2.0 Parsing", () => {
   });
 });
 
+describe("CustomXMLParser - channel metadata boundaries", () => {
+  it("does not take RSS 2.0 channel metadata from item descendants", () => {
+    const parser = new CustomXMLParser();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <item>
+      <title>Item title</title>
+      <link>https://example.com/item</link>
+      <description>Item description</description>
+      <author>Item author</author>
+      <image><url>https://example.com/item.png</url></image>
+      <itunes:image href="https://example.com/item-itunes.png" />
+    </item>
+  </channel>
+</rss>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("");
+    expect(result.link).toBe("");
+    expect(result.description).toBe("");
+    expect(result.author).toBe("");
+    expect(result.image).toBeUndefined();
+    expect(result.feedImageUrl).toBe("");
+    expect(result.feedItunesImage).toBe("");
+    expect(result.items[0]?.title).toBe("Item title");
+    expect(result.items[0]?.author).toBe("Item author");
+  });
+
+  it("keeps channel metadata out of item descendants in the regex fallback", () => {
+    const parser = new CustomXMLParser();
+    // The unclosed <oops> element makes the document malformed, so parseString
+    // rejects the DOM path and takes the regex fallback. The fallback must keep
+    // channel metadata out of item descendants, like the DOM path above.
+    const xml = `<rss version="2.0"><channel><item><title>Only an item</title><link>https://example.com/item</link><description>Item description</description><guid>item-1</guid></item><oops></channel></rss>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("Unknown feed");
+    expect(result.link).toBe("");
+    expect(result.description).toBe("");
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].title).toBe("Only an item");
+  });
+
+  it("keeps channel metadata declared before items in the regex fallback", () => {
+    const parser = new CustomXMLParser();
+    const xml = `<rss version="2.0"><channel><title>Channel title</title><link>https://example.com</link><description>Channel description</description><item><title>Item title</title><link>https://example.com/item</link><description>Item description</description></item><oops></channel></rss>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("Channel title");
+    expect(result.link).toBe("https://example.com");
+    expect(result.description).toBe("Channel description");
+    expect(result.items[0]?.title).toBe("Item title");
+  });
+
+  it("keeps RSS 2.0 metadata declared directly on the channel", () => {
+    const parser = new CustomXMLParser();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Channel title</title>
+    <link>https://example.com</link>
+    <description>Channel description</description>
+    <dc:creator>Channel author</dc:creator>
+    <image><url>https://example.com/channel.png</url></image>
+    <itunes:image href="https://example.com/channel-itunes.png" />
+    <item>
+      <title>Item title</title>
+      <link>https://example.com/item</link>
+      <description>Item description</description>
+      <author>Item author</author>
+      <image><url>https://example.com/item.png</url></image>
+      <itunes:image href="https://example.com/item-itunes.png" />
+    </item>
+  </channel>
+</rss>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("Channel title");
+    expect(result.link).toBe("https://example.com");
+    expect(result.description).toBe("Channel description");
+    expect(result.author).toBe("Channel author");
+    expect(result.image?.url).toBe("https://example.com/channel-itunes.png");
+    expect(result.feedImageUrl).toBe("https://example.com/channel.png");
+    expect(result.feedItunesImage).toBe(
+      "https://example.com/channel-itunes.png",
+    );
+  });
+
+  it("does not take RSS 1.0 channel metadata from item descendants", () => {
+    const parser = new CustomXMLParser();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <item rdf:about="https://example.com/item">
+      <title>Item title</title>
+      <link>https://example.com/item</link>
+      <description>Item description</description>
+      <dc:creator>Item author</dc:creator>
+      <image rdf:resource="https://example.com/item.png" />
+    </item>
+  </channel>
+</rdf:RDF>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("Unknown feed");
+    expect(result.link).toBe("");
+    expect(result.description).toBe("");
+    expect(result.author).toBeUndefined();
+    expect(result.image).toBeUndefined();
+    expect(result.items[0]?.title).toBe("Item title");
+  });
+
+  it("keeps RSS 1.0 metadata declared directly on the channel", () => {
+    const parser = new CustomXMLParser();
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Channel title</title>
+    <link>https://example.com</link>
+    <description>Channel description</description>
+    <dc:creator>Channel author</dc:creator>
+    <image rdf:resource="https://example.com/channel.png" />
+  </channel>
+  <item rdf:about="https://example.com/item">
+    <title>Item title</title>
+    <link>https://example.com/item</link>
+    <description>Item description</description>
+    <dc:creator>Item author</dc:creator>
+  </item>
+</rdf:RDF>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.title).toBe("Channel title");
+    expect(result.link).toBe("https://example.com");
+    expect(result.description).toBe("Channel description");
+    expect(result.author).toBe("Channel author");
+    expect(result.image?.url).toBe("https://example.com/channel.png");
+    expect(result.items[0]?.title).toBe("Item title");
+    expect(result.items[0]?.author).toBe("Item author");
+  });
+});
+
 describe("content:encoded HTML entity preservation", () => {
   let parser: CustomXMLParser;
 
@@ -376,6 +528,84 @@ describe("CustomXMLParser - Atom Parsing", () => {
     expect(
       resolveAbsoluteHttpUrl(result.link, "https://example.com/atom.xml"),
     ).toBe("https://example.com");
+  });
+});
+
+describe("CustomXMLParser - namespace-prefixed feeds", () => {
+  let parser: CustomXMLParser;
+
+  beforeEach(() => {
+    parser = new CustomXMLParser();
+  });
+
+  it("parses an Atom feed whose elements carry a namespace prefix", () => {
+    const result = parser.parseString(ATOM_PREFIXED);
+
+    expect(result.type).toBe("atom");
+    expect(result.title).toBe("Prefixed Atom Feed");
+    expect(result.items).toHaveLength(1);
+
+    const entry = result.items[0];
+    expect(entry.title).toBe("Prefixed Atom Entry");
+    expect(entry.link).toBe("https://example.com/prefixed-entry");
+    expect(entry.guid).toBe("https://example.com/prefixed-entry");
+    expect(entry.pubDate).toBe("2024-01-01T00:00:00Z");
+    expect(entry.description).toBe("Prefixed entry summary");
+    expect(entry.author).toBe("Ada Lovelace");
+    expect(entry.authors).toEqual(["Ada Lovelace"]);
+  });
+
+  it("parses an RSS 2.0 feed whose elements carry a namespace prefix", () => {
+    const result = parser.parseString(RSS2_PREFIXED);
+
+    expect(result.type).toBe("rss");
+    expect(result.title).toBe("Prefixed RSS Feed");
+    expect(result.link).toBe("https://example.com");
+    expect(result.image).toEqual({ url: "https://example.com/logo.png" });
+    expect(result.items).toHaveLength(1);
+
+    const item = result.items[0];
+    expect(item.title).toBe("Prefixed Item");
+    expect(item.link).toBe("https://example.com/prefixed-1");
+    expect(item.pubDate).toBe("Mon, 01 Jan 2024 00:00:00 GMT");
+    expect(item.category).toBe("News");
+    expect(item.author).toBe("Ada Lovelace");
+    expect(item.authors).toEqual(["Ada Lovelace"]);
+  });
+
+  it("parses an RSS 1.0 feed whose elements carry a namespace prefix", () => {
+    const result = parser.parseString(RSS1_PREFIXED);
+
+    expect(result.type).toBe("rss");
+    expect(result.title).toBe("Prefixed RSS 1.0 Feed");
+    expect(result.image).toEqual({ url: "https://example.com/logo.png" });
+    expect(result.items).toHaveLength(1);
+
+    const item = result.items[0];
+    expect(item.title).toBe("Prefixed RDF Item");
+    expect(item.link).toBe("https://example.com/prefixed-rdf-1");
+    expect(item.author).toBe("Grace Hopper");
+    expect(item.authors).toEqual(["Grace Hopper"]);
+  });
+
+  it("does not collect a prefixed <item> nested inside a description", () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<ns6:rss version="2.0" xmlns:ns6="http://backend.userland.com/rss2">
+  <ns6:channel>
+    <ns6:title>Nested Item Feed</ns6:title>
+    <ns6:link>https://example.com</ns6:link>
+    <ns6:item>
+      <ns6:title>Outer</ns6:title>
+      <ns6:link>https://example.com/outer</ns6:link>
+      <ns6:description>Body with <ns6:item><ns6:title>Inner</ns6:title></ns6:item> markup</ns6:description>
+    </ns6:item>
+  </ns6:channel>
+</ns6:rss>`;
+
+    const result = parser.parseString(xml);
+
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].title).toBe("Outer");
   });
 });
 

@@ -25,7 +25,9 @@ function flushPromises(): Promise<void> {
 }
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
-  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as typeof DEFAULT_SETTINGS;
+  return JSON.parse(
+    JSON.stringify(DEFAULT_SETTINGS),
+  ) as typeof DEFAULT_SETTINGS;
 }
 
 function createContainerEl(): HTMLDivElement {
@@ -53,19 +55,27 @@ function createPlugin() {
     saveSettings: vi.fn(async () => {}),
     exportDataJson: vi.fn(async () => {}),
     copyDataJsonToClipboard: vi.fn(async () => {}),
-    importUserSettingsJsonFromFile: vi.fn(async (): Promise<ImportResult> => "committed"),
+    importUserSettingsJsonFromFile: vi.fn(
+      async (): Promise<ImportResult> => "committed",
+    ),
     exportUserSettingsJson: vi.fn(async () => {}),
     copyUserSettingsJsonToClipboard: vi.fn(async () => {}),
     exportOpml: vi.fn(async () => {}),
     copyOpmlToClipboard: vi.fn(async () => {}),
     exportPortableDataBundle: vi.fn(async () => {}),
-    importPortableDataBundleFromFile: vi.fn(async (): Promise<ImportResult> => "committed"),
+    importPortableDataBundleFromFile: vi.fn(
+      async (): Promise<ImportResult> => "committed",
+    ),
     copyPortableDataBundleToClipboard: vi.fn(async () => {}),
     exportFeedBundle: vi.fn(async () => {}),
-    importFeedBundleFromFile: vi.fn(async (): Promise<ImportResult> => "committed"),
+    importFeedBundleFromFile: vi.fn(
+      async (): Promise<ImportResult> => "committed",
+    ),
     copyFeedBundleToClipboard: vi.fn(async () => {}),
     exportSettingsBundle: vi.fn(async () => {}),
-    importSettingsBundleFromFile: vi.fn(async (): Promise<ImportResult> => "committed"),
+    importSettingsBundleFromFile: vi.fn(
+      async (): Promise<ImportResult> => "committed",
+    ),
     copySettingsBundleToClipboard: vi.fn(async () => {}),
     getActiveDashboardView: vi.fn(async () => null),
     performFactoryReset: vi.fn(async () => {}),
@@ -130,6 +140,8 @@ describe("Auto Backup Helpers", () => {
         "rss-discover-filters",
         "rss-podcast-progress",
         "rss-first-launch-coachmark-shown",
+        "rss-left-handed-layout",
+        "rss-settings-ancestor",
       ]);
     });
 
@@ -161,51 +173,58 @@ describe("Auto Backup Helpers", () => {
   });
 
   describe("renderImportExportSettingsTab() factory reset section", () => {
-    it("renders shard data actions", () => {
+    it("renders portable data bundle actions", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const portableSetting = getSettingByName(
         containerEl,
-        "Shard data",
+        "Portable data bundle",
       );
-      expect(portableSetting.textContent).toContain(
-        "cross-device migration",
-      );
+      expect(portableSetting.textContent).toContain("cross-device migration");
 
       const buttons = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
       ).map((button) => button.textContent?.trim());
-      expect(buttons).toContain("Import shard data");
-      expect(buttons).toContain("Export shard data");
+      expect(buttons).toContain("Import portable data bundle");
+      expect(buttons).toContain("Export portable data bundle");
     });
 
-    it("calls shard data export when Export shard data is clicked", () => {
+    it("calls portable data bundle export when Export portable data bundle is clicked", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const exportButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
       ).find(
-        (button) => button.textContent === "Export shard data",
+        (button) => button.textContent === "Export portable data bundle",
       ) as HTMLButtonElement;
 
       exportButton.click();
       expect(plugin.exportPortableDataBundle).toHaveBeenCalledTimes(1);
     });
 
-    it("calls shard data clipboard copy when its copy button is clicked", () => {
+    it("calls portable data bundle clipboard copy when its copy button is clicked", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const copyButton = containerEl.querySelector<HTMLButtonElement>(
-        'button[aria-label="Copy shard data to clipboard"]',
+        'button[aria-label="Copy portable data bundle to clipboard"]',
       );
       expect(copyButton).not.toBeNull();
 
@@ -217,7 +236,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const feedBundleSetting = getSettingByName(containerEl, "Feed bundle");
       expect(feedBundleSetting.textContent).toContain("no app settings");
@@ -236,7 +258,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const copyButton = containerEl.querySelector<HTMLButtonElement>(
         'button[aria-label="Copy feed bundle to clipboard"]',
@@ -251,7 +276,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const exportButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -263,16 +291,24 @@ describe("Auto Backup Helpers", () => {
       expect(plugin.exportFeedBundle).toHaveBeenCalledTimes(1);
     });
 
-    it("renders Settings bundle actions", () => {
+    it("renders App preferences actions for the settings bundle", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const settingsBundleSetting = getSettingByName(
         containerEl,
-        "Settings bundle",
+        "App preferences",
       );
+      // The heading must not repeat "settings" inside the settings tab (#1021).
+      const headingName =
+        settingsBundleSetting.querySelector(".setting-item-name")
+          ?.textContent ?? "";
+      expect(headingName.toLowerCase()).not.toContain("settings");
       expect(settingsBundleSetting.textContent).toContain("app preferences");
       expect(settingsBundleSetting.textContent).toContain(
         "rss-dashboard-settings-bundle.json",
@@ -289,7 +325,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const copyButton = containerEl.querySelector<HTMLButtonElement>(
         'button[aria-label="Copy settings bundle to clipboard"]',
@@ -304,7 +343,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const exportButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -320,7 +362,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const userPreferencesSetting = getSettingByName(
         containerEl,
@@ -341,7 +386,10 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const exportButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -361,7 +409,7 @@ describe("Auto Backup Helpers", () => {
 
     describe("a canceled Replacing or Overwriting import (issue #377)", () => {
       const imports = [
-        ["Import shard data", "importPortableDataBundleFromFile"],
+        ["Import portable data bundle", "importPortableDataBundleFromFile"],
         ["Import feed bundle", "importFeedBundleFromFile"],
         ["Import settings bundle", "importSettingsBundleFromFile"],
         ["Import user preferences", "importUserSettingsJsonFromFile"],
@@ -424,13 +472,17 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
-
-      const starredSetting = getSettingByName(
+      renderImportExportSettingsTab(
         containerEl,
-        "Starred imports",
+        plugin as unknown as RssDashboardPlugin,
       );
+
+      const starredSetting = getSettingByName(containerEl, "Starred imports");
       expect(starredSetting.textContent).toContain("starred.json");
+      // The produced tags are the "Label-derived tag" term (CONTEXT.md); the
+      // toggle label "Import labels as tags" stays because it names the action.
+      expect(starredSetting.textContent).toContain("Label-derived tag");
+      expect(starredSetting.textContent).toContain("Import labels as tags");
 
       const buttons = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -445,19 +497,22 @@ describe("Auto Backup Helpers", () => {
       );
     });
 
-    it("renders Factory Reset after the Auto backups section", () => {
+    it("renders Factory Reset after the Automatic backups section", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const settingNames = Array.from(
         containerEl.querySelectorAll<HTMLElement>(".setting-item-name"),
       ).map((el) => el.textContent?.trim());
 
-      expect(settingNames.indexOf("Auto backups")).toBeGreaterThan(-1);
+      expect(settingNames.indexOf("Automatic backups")).toBeGreaterThan(-1);
       expect(settingNames.indexOf("Factory reset")).toBeGreaterThan(
-        settingNames.indexOf("Auto backups"),
+        settingNames.indexOf("Automatic backups"),
       );
 
       const resetSetting = getSettingByName(containerEl, "Factory reset");
@@ -478,7 +533,10 @@ describe("Auto Backup Helpers", () => {
         "waitForClose",
       ).mockResolvedValue(false);
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const resetButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -506,7 +564,10 @@ describe("Auto Backup Helpers", () => {
         "waitForClose",
       ).mockResolvedValue(true);
 
-      renderImportExportSettingsTab(containerEl, plugin as unknown as RssDashboardPlugin);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
 
       const resetButton = Array.from(
         containerEl.querySelectorAll<HTMLButtonElement>("button"),

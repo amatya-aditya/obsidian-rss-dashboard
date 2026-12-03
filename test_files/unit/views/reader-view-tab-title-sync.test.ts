@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findContentToggle } from "../test-reader-toggle-helpers";
 import { ReaderView } from "../../../src/views/reader-view";
 import {
   DEFAULT_SETTINGS,
@@ -92,32 +93,44 @@ describe("ReaderView tab title sync", () => {
 
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("");
+      .mockResolvedValue({ content: "", failureType: "none" });
 
     await readerView.displayItem(itemA);
     expect(readerView.getDisplayText()).toBe("Article A");
-    expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(2);
+    expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(1);
 
     await readerView.displayItem(itemB);
 
     expect(readerView.getDisplayText()).toBe("Article B");
-    expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(4);
+    expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(2);
   });
 
-  it("refreshes the tab title again when fetched full article content provides a better title", async () => {
+  it("changes the tab title only after selecting the fetched full article", async () => {
     const item = makeItem({
       title: "Feed Title",
       link: "https://example.com/full-article",
       guid: "guid-full",
     });
 
-    getInternals(readerView).fetchFullArticleContent = vi.fn()
-      .mockResolvedValue(`
+    getInternals(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({
+        content: `
       <h1>Fetched Full Article Title</h1>
       <p>${"x".repeat(260)}</p>
-    `);
+    `,
+        failureType: "none",
+      });
 
     await readerView.displayItem(item);
+
+    expect(readerView.getDisplayText()).toBe("Feed Title");
+    expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(1);
+    const fullArticleToggle = findContentToggle(
+      getInternals(readerView).contentEl,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     expect(readerView.getDisplayText()).toBe("Fetched Full Article Title");
     expect(mockLeaf.updateHeader).toHaveBeenCalledTimes(2);

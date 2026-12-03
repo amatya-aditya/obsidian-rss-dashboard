@@ -10,7 +10,11 @@ accepted
 
 ## Date
 
-2026-09-25
+2026-09-25. Amended 2026-10-12: the behavioral drift check is a local, manual
+step; 2026-10-13: an app-free canary complements it; 2026-10-16: the canary's
+design record moved out of a plan file and into the script header, this ADR,
+and the probe ledger (see _Amendments, 2026-10-12_, _2026-10-13_ and
+_2026-10-16_).
 
 ## Context and problem
 
@@ -58,6 +62,83 @@ imitate, and what to do when a more faithful stub makes existing tests fail.
    The stub is not weakened again to make it pass. If the underlying bug does
    not reproduce in real Obsidian, the contract expectation is wrong and is
    corrected, with a note explaining what was observed.
+
+### Amendment, 2026-10-12
+
+The **behavioral** drift check named above is a local, manual step, and stays
+that way deliberately.
+
+The check re-observes real Obsidian behavior to keep the stub's recorded
+expectations true. CI has no Obsidian install and no desktop app to observe, so
+it cannot re-observe anything. What CI does cover is the half that needs no app:
+it runs the contract test (`obsidian.contract.test.ts`), which fails when the
+stub stops matching the expectations the contract records. Re-observing those
+expectations — after an Obsidian update or a reference-pin bump — needs a real
+desktop release and remains a local step.
+
+The command and the runbook live with the records they refresh:
+
+- `npm run stub:probes` (`scripts/run-stub-probes.mjs`) re-runs the whole probe
+  library, the version guard first, over the CDP harness
+  (`scripts/obsidian-cdp.mjs`).
+- [Re-running these probes (drift check)](../../test_files/stubs/obsidian-console-probes.md#re-running-these-probes-drift-check)
+  in the probe ledger is the runbook: the setup, the diff rule, and the
+  triggers.
+
+A driver's changed output is a new finding under this ADR, not a test to fix
+silently. This amendment clarifies how the drift check runs; it does not change
+the decision above.
+
+### Amendment, 2026-10-13
+
+An app-free canary now complements the manual probes
+([#1063](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1063)).
+`npm run check:stub-drift` downloads the public `obsidian-<version>.asar.gz`
+release asset and fails when a string the stub pins — a distinctive
+error-message literal or a CSS class name — is gone from the certified baseline
+(`test_files/stubs/obsidian-baseline.json`). It needs no Obsidian install, and
+it is not a required gate: a weekly workflow files at most one
+`obsidian-update` issue when it finds drift.
+
+It detects a _removed_ string only, so it never re-observes behavior, and the
+probe library above stays the check that confirms what the stub imitates. The
+reference pin and the baseline still move only after a probe session and a green
+contract test.
+
+### Amendment, 2026-10-16
+
+The canary's plan file retired
+([#1234](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1234)):
+a document that serves exactly one issue does not earn a file, and this one's
+issue closed before its own verification ran. Its design record now lives in
+`scripts/check-stub-drift.mjs`'s header, in this amendment, and in the probe
+ledger, per [ADR 0028](0028-plan-lives-in-its-issue-body.md). What moves here is
+what no other record held:
+
+- **The baseline is the single record of the certified release** (DEC-005).
+  `test_files/stubs/obsidian-baseline.json` carries the release and its facts;
+  nothing else asserts which release the stub's pinned strings were confirmed
+  against.
+- **The `ENOENT`/`EPERM` message shapes stay out of the catalog, on evidence.**
+  Node builds those messages from `fs` at run time, so a full-file scan of the
+  1.14.4 asar finds `no such file or directory` and `operation not permitted`
+  zero times: no release artifact can confirm them, and they remain with the
+  contract test and the device probe.
+- **No Obsidian-derived source enters the repository.** The baseline carries
+  fact ids, match strings, and source file names only; nothing under
+  `test_files/` or `scripts/` reproduces Obsidian's own code. This is a review
+  obligation, not an automated check.
+- **The one dependency is read-only and app-free.** `@electron/asar` (MIT) reads
+  the archive, and it is a devDependency, so `THIRD-PARTY.md` needs no entry and
+  `npm audit --audit-level=high` reports no new advisory. Its `glob@13`
+  dependency sets an `engines` floor of Node >= 22.12, above the repository's
+  `engines.node` (>= 20.19); `.nvmrc` (22) and CI satisfy it, and only
+  `check:stub-drift` needs the package. `@electron/asar@3.x` avoids that floor
+  only by pulling the deprecated `glob@7`.
+
+The release-cut rule that acts on the canary's findings stays manual, and the
+reason is recorded with the rule in
+`docs/development/pre-release-checklist.md`.
 
 ## Consequences
 
@@ -136,4 +217,4 @@ instead of re-deriving it.
   — type-checking test files against the real API
 - [GitHub Issue #253](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/253)
   — architecture drift guardrails
-- [Plan: Obsidian test stub fidelity](../plans/372-stub-fidelity.md)
+- [Plan: Obsidian test stub fidelity](../archive/plans/v2.7.0/372-stub-fidelity.md)

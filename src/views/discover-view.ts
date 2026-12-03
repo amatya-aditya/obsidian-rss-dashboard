@@ -14,10 +14,12 @@ import { MobileDiscoverFiltersModal } from "../modals/mobile-discover-filters-mo
 import type RssDashboardPlugin from "../../main";
 import {
   TABLET_LAYOUT_MAX_WIDTH,
+  isNarrowViewport,
   shouldUseMobileSidebarLayout,
-  attachInputClearButton,
   windowInstanceOf,
 } from "../utils/platform-utils";
+import { addInputClearButton } from "../utils/input-clear-button";
+import { createIconButton } from "../utils/icon-button";
 import {
   getPageSizeOptions,
   PAGE_SIZE_OPTIONS,
@@ -66,6 +68,7 @@ export class DiscoverView extends ItemView {
   private isAddingAllFeeds = false;
   private bulkAddCompletedCount = 0;
   private bulkAddTotalCount = 0;
+  private readonly addingFeedUrls = new Set<string>();
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -150,8 +153,7 @@ export class DiscoverView extends ItemView {
 
           feed.area.forEach((area) => {
             const subdomainObj = domainCategories[subdomain] as
-              | Record<string, unknown>
-              | undefined;
+              Record<string, unknown> | undefined;
             if (!subdomainObj) {
               return;
             }
@@ -602,33 +604,20 @@ export class DiscoverView extends ItemView {
     });
 
     // Return Home button - navigates to Dashboard
-    const dashboardBtn = navContainer.createDiv({
+    const dashboardBtn = createIconButton({
+      parent: navContainer,
       cls: "rss-dashboard-nav-button clickable-icon rss-discover-return-home",
-      attr: {
-        "aria-label": "Return to Dashboard",
-        role: "button",
-        tabindex: "0",
-      },
+      label: "Return to dashboard",
+      icon: "arrow-left",
+      onClick: () => void this.plugin.activateView(),
     });
-    setIcon(dashboardBtn, "arrow-left");
 
-    // Add "Return Home" text span
+    // Add "Return home" text span
     const _returnHomeText = dashboardBtn.createSpan({
       cls: "rss-discover-return-home-text",
-      text: "Return Home",
+      text: "Return home",
     });
     void _returnHomeText;
-
-    dashboardBtn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        dashboardBtn.click();
-      }
-    });
-    dashboardBtn.addEventListener(
-      "click",
-      () => void this.plugin.activateView(),
-    );
   }
 
   private renderMobileHeader(container: HTMLElement): void {
@@ -671,17 +660,21 @@ export class DiscoverView extends ItemView {
     });
     searchInput.addClass("rss-discover-search-input");
 
-    attachInputClearButton(searchInputWrapper, searchInput, () => {
-      this.filters.query = "";
-      this.currentPage = 1;
-      this.filterFeeds();
-      this.saveFilterState();
-      const contentEl = this.containerEl.querySelector(
-        ".rss-discover-content",
-      ) as HTMLElement;
-      if (contentEl) {
-        this.renderContent(contentEl);
-      }
+    addInputClearButton(searchInput, {
+      container: searchInputWrapper,
+      label: "Clear search",
+      onClear: () => {
+        this.filters.query = "";
+        this.currentPage = 1;
+        this.filterFeeds();
+        this.saveFilterState();
+        const contentEl = this.containerEl.querySelector(
+          ".rss-discover-content",
+        ) as HTMLElement;
+        if (contentEl) {
+          this.renderContent(contentEl);
+        }
+      },
     });
 
     searchInput.addEventListener("input", (e) => {
@@ -1090,16 +1083,6 @@ export class DiscoverView extends ItemView {
       cls: "rss-discover-filter-header-right",
     });
 
-    // Smallweb navigation button
-    const smallwebBtn = rightSection.createDiv({
-      cls: "rss-dashboard-nav-button",
-    });
-    smallwebBtn.appendText("✦ Smallweb");
-    smallwebBtn.addEventListener("click", () => {
-      void this.plugin.activateSmallwebView();
-    });
-    smallwebBtn.remove();
-
     const desktopFilterControls = rightSection.createDiv({
       cls: "rss-discover-filter-controls",
     });
@@ -1114,21 +1097,11 @@ export class DiscoverView extends ItemView {
     const mobileFiltersMenu = rightSection.createDiv({
       cls: "rss-discover-mobile-filters-menu",
     });
-    const mobileFiltersButton = mobileFiltersMenu.createDiv({
+    const mobileFiltersButton = createIconButton({
+      parent: mobileFiltersMenu,
       cls: "rss-discover-mobile-filters-button clickable-icon",
-      attr: {
-        "aria-label": "Toggle discover filters menu",
-        role: "button",
-        tabindex: "0",
-      },
-    });
-    setIcon(mobileFiltersButton, "menu");
-
-    mobileFiltersButton.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        mobileFiltersButton.click();
-      }
+      label: "Toggle discover filters menu",
+      icon: "menu",
     });
 
     const mobileFiltersDropdown = mobileFiltersMenu.createDiv({
@@ -1476,8 +1449,7 @@ export class DiscoverView extends ItemView {
       const addToBtn = rightSection.createEl("button", {
         cls: "rss-discover-card-add-btn rss-discover-card-add-to-btn",
       });
-      setIcon(addToBtn, "plus");
-      addToBtn.createSpan({ text: " Add to..." });
+      this.renderAddToButtonContent(addToBtn, feed.url);
 
       const defaultFolder = "Uncategorized";
       addToBtn.addEventListener("click", () => {
@@ -1490,6 +1462,51 @@ export class DiscoverView extends ItemView {
           },
         });
       });
+    }
+  }
+
+  /**
+   * Draw the card's add button. While that feed's add runs — or a later render
+   * catches it in flight — the button is disabled and shows a spinner.
+   */
+  private renderAddToButtonContent(
+    button: HTMLButtonElement,
+    feedUrl: string,
+  ): void {
+    button.empty();
+    if (this.addingFeedUrls.has(feedUrl)) {
+      button.disabled = true;
+      button.addClass("is-processing");
+      const spinner = button.createSpan({
+        cls: "rss-discover-add-all-spinner",
+      });
+      setIcon(spinner, "loader-2");
+      button.createSpan({ text: " Adding..." });
+      return;
+    }
+
+    button.disabled = false;
+    button.removeClass("is-processing");
+    setIcon(button, "plus");
+    button.createSpan({ text: " Add to..." });
+  }
+
+  /** Track a single add in flight and repaint that card's button if it is drawn. */
+  private setFeedAddingState(feedUrl: string, adding: boolean): void {
+    if (adding) {
+      this.addingFeedUrls.add(feedUrl);
+    } else {
+      this.addingFeedUrls.delete(feedUrl);
+    }
+
+    const card = Array.from(
+      this.containerEl.querySelectorAll<HTMLElement>(".rss-discover-card"),
+    ).find((element) => element.dataset.feedUrl === feedUrl);
+    const button = card?.querySelector<HTMLButtonElement>(
+      ".rss-discover-card-add-to-btn",
+    );
+    if (button) {
+      this.renderAddToButtonContent(button, feedUrl);
     }
   }
 
@@ -1534,6 +1551,7 @@ export class DiscoverView extends ItemView {
     titleAndUrl.createDiv({
       cls: "rss-discover-card-title",
       text: feed.title,
+      attr: { role: "heading", "aria-level": "3" },
     });
 
     const content = card.createDiv({ cls: "rss-discover-card-content" });
@@ -1679,6 +1697,10 @@ export class DiscoverView extends ItemView {
         },
       );
 
+      if (result.refused) {
+        return;
+      }
+
       this.refreshViewAfterFollowStateChange();
       new Notice(
         `Added ${result.addedCount} feeds. Articles will be fetched in the background. Skipped ${skippedAlreadyFollowed + result.skippedCount} already-followed feeds.`,
@@ -1704,6 +1726,14 @@ export class DiscoverView extends ItemView {
       return;
     }
 
+    if (this.plugin.isMultiFeedRefreshActive) {
+      new Notice(
+        "Another feed operation is in progress. Please try again in a moment.",
+      );
+      return;
+    }
+
+    this.setFeedAddingState(feed.url, true);
     try {
       await this.plugin.ensureFolderExists(folderName);
 
@@ -1739,6 +1769,8 @@ export class DiscoverView extends ItemView {
       new Notice(
         `Failed to add feed: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
+    } finally {
+      this.setFeedAddingState(feed.url, false);
     }
   }
 
@@ -1927,27 +1959,18 @@ export class DiscoverView extends ItemView {
       setIcon(searchFilter, "search");
       searchFilter.appendText(` "${this.filters.query}"`);
 
-      const removeBtn = searchFilter.createDiv({
+      createIconButton({
+        parent: searchFilter,
         cls: "rss-discover-selected-filter-remove",
-        attr: {
-          "aria-label": "Remove search filter",
-          role: "button",
-          tabindex: "0",
+        label: "Remove search filter",
+        icon: "x",
+        onClick: () => {
+          this.filters.query = "";
+          this.currentPage = 1;
+          this.filterFeeds();
+          this.saveFilterState();
+          void this.render();
         },
-      });
-      setIcon(removeBtn, "x");
-      removeBtn.addEventListener("click", () => {
-        this.filters.query = "";
-        this.currentPage = 1;
-        this.filterFeeds();
-        this.saveFilterState();
-        void this.render();
-      });
-      removeBtn.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          removeBtn.click();
-        }
       });
     }
 
@@ -1958,29 +1981,20 @@ export class DiscoverView extends ItemView {
       setIcon(typeFilter, "tag");
       typeFilter.appendText(` ${type}`);
 
-      const removeBtn = typeFilter.createDiv({
+      createIconButton({
+        parent: typeFilter,
         cls: "rss-discover-selected-filter-remove",
-        attr: {
-          "aria-label": `Remove type filter: ${type}`,
-          role: "button",
-          tabindex: "0",
+        label: `Remove type filter: ${type}`,
+        icon: "x",
+        onClick: () => {
+          this.filters.selectedTypes = this.filters.selectedTypes.filter(
+            (t) => t !== type,
+          );
+          this.currentPage = 1;
+          this.filterFeeds();
+          this.saveFilterState();
+          void this.render();
         },
-      });
-      setIcon(removeBtn, "x");
-      removeBtn.addEventListener("click", () => {
-        this.filters.selectedTypes = this.filters.selectedTypes.filter(
-          (t) => t !== type,
-        );
-        this.currentPage = 1;
-        this.filterFeeds();
-        this.saveFilterState();
-        void this.render();
-      });
-      removeBtn.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          removeBtn.click();
-        }
       });
     });
 
@@ -1994,35 +2008,26 @@ export class DiscoverView extends ItemView {
         .join(" > ");
       pathFilter.appendText(` ${pathText}`);
 
-      const removeBtn = pathFilter.createDiv({
+      createIconButton({
+        parent: pathFilter,
         cls: "rss-discover-selected-filter-remove",
-        attr: {
-          "aria-label": `Remove category filter: ${pathText}`,
-          role: "button",
-          tabindex: "0",
+        label: `Remove category filter: ${pathText}`,
+        icon: "x",
+        onClick: () => {
+          this.filters.selectedPaths = this.filters.selectedPaths.filter(
+            (p) =>
+              !(
+                p.domain === path.domain &&
+                p.subdomain === path.subdomain &&
+                p.area === path.area &&
+                p.topic === path.topic
+              ),
+          );
+          this.currentPage = 1;
+          this.filterFeeds();
+          this.saveFilterState();
+          void this.render();
         },
-      });
-      setIcon(removeBtn, "x");
-      removeBtn.addEventListener("click", () => {
-        this.filters.selectedPaths = this.filters.selectedPaths.filter(
-          (p) =>
-            !(
-              p.domain === path.domain &&
-              p.subdomain === path.subdomain &&
-              p.area === path.area &&
-              p.topic === path.topic
-            ),
-        );
-        this.currentPage = 1;
-        this.filterFeeds();
-        this.saveFilterState();
-        void this.render();
-      });
-      removeBtn.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          removeBtn.click();
-        }
       });
     });
 
@@ -2034,29 +2039,20 @@ export class DiscoverView extends ItemView {
       tagFilter.appendText(` ${tag}`);
       tagFilter.style.setProperty("--tag-color", this.getTagColor(tag));
 
-      const removeBtn = tagFilter.createDiv({
+      createIconButton({
+        parent: tagFilter,
         cls: "rss-discover-selected-filter-remove",
-        attr: {
-          "aria-label": `Remove tag filter: ${tag}`,
-          role: "button",
-          tabindex: "0",
+        label: `Remove tag filter: ${tag}`,
+        icon: "x",
+        onClick: () => {
+          this.filters.selectedTags = this.filters.selectedTags.filter(
+            (t) => t !== tag,
+          );
+          this.currentPage = 1;
+          this.filterFeeds();
+          this.saveFilterState();
+          void this.render();
         },
-      });
-      setIcon(removeBtn, "x");
-      removeBtn.addEventListener("click", () => {
-        this.filters.selectedTags = this.filters.selectedTags.filter(
-          (t) => t !== tag,
-        );
-        this.currentPage = 1;
-        this.filterFeeds();
-        this.saveFilterState();
-        void this.render();
-      });
-      removeBtn.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          removeBtn.click();
-        }
       });
     });
   }
@@ -2090,7 +2086,7 @@ export class DiscoverView extends ItemView {
     const isMobile =
       typeof activeWindow !== "undefined" &&
       typeof activeWindow.matchMedia === "function"
-        ? activeWindow.matchMedia("(max-width: 768px)").matches
+        ? isNarrowViewport(activeWindow)
         : false;
     const maxPagesToShow = isMobile ? 3 : 5;
     const padding = isMobile ? 1 : 2;

@@ -488,7 +488,7 @@ describe("MediaService.detectAndProcessFeed", () => {
     ]);
   });
 
-  it("falls back to legacy defaultYouTubeTag when defaultYouTubeTags is empty", () => {
+  it("falls back to legacy defaultYouTubeTag when defaultYouTubeTags is absent", () => {
     const ytFeed = createFeed([
       createItem({
         guid: "yt-legacy-fallback",
@@ -504,7 +504,6 @@ describe("MediaService.detectAndProcessFeed", () => {
       {
         defaultVideoTag: "",
         defaultYouTubeTag: "Legacy YouTube",
-        defaultYouTubeTags: [],
       },
     );
 
@@ -641,7 +640,7 @@ describe("MediaService.detectAndProcessFeed", () => {
     );
   });
 
-  it("falls back to 'podcast' if defaultPodcastTags is empty", () => {
+  it("falls back to 'podcast' if defaultPodcastTags is absent", () => {
     const podcastFeed = createFeed([
       createItem({
         guid: "podcast-2",
@@ -659,7 +658,7 @@ describe("MediaService.detectAndProcessFeed", () => {
     const tagged = MediaService.applyMediaTags(
       detected,
       [{ name: "Podcast", color: "#8e44ad" }],
-      { defaultPodcastTags: [] },
+      {},
     );
 
     const item = tagged.items[0];
@@ -706,6 +705,44 @@ describe("MediaService.detectAndProcessFeed", () => {
 
     const item = tagged.items[0];
     expect(item.tags).toEqual([]);
+  });
+});
+
+describe("MediaService.processYouTubeFeed cover provenance (#1330)", () => {
+  const VIDEO_LINK = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+
+  it("clears the marker when the thumbnail replaces a page cover", () => {
+    const processed = MediaService.processYouTubeFeed(
+      createFeed([
+        createItem({
+          link: VIDEO_LINK,
+          coverImage: "https://page.example.com/hero.jpg",
+          coverImageFromPage: true,
+        }),
+      ]),
+    );
+
+    expect(processed.items[0]?.coverImage).toContain(
+      "https://img.youtube.com/vi/dQw4w9WgXcQ/",
+    );
+    expect(processed.items[0]?.coverImageFromPage).toBeUndefined();
+  });
+
+  it("keeps the marker when the item names no video", () => {
+    const processed = MediaService.processYouTubeFeed(
+      createFeed([
+        createItem({
+          link: "https://example.com/an-article",
+          coverImage: "https://page.example.com/hero.jpg",
+          coverImageFromPage: true,
+        }),
+      ]),
+    );
+
+    expect(processed.items[0]?.coverImage).toBe(
+      "https://page.example.com/hero.jpg",
+    );
+    expect(processed.items[0]?.coverImageFromPage).toBe(true);
   });
 });
 
@@ -804,5 +841,46 @@ describe("MediaService.shouldShowFeedIcon", () => {
         defaultDisplaySettings({ useDomainIconsRss: true }),
       ),
     ).toBe(false);
+  });
+});
+
+describe("MediaService.detectAndProcessFeed with a Twitch channel feed (#1539)", () => {
+  // twitchrss.appspot.com/vod/<channel> lists the live link ahead of the VODs.
+  const liveLink = "https://www.twitch.tv/riotgames";
+  const vodLink = "https://www.twitch.tv/videos/2904335457";
+
+  it("types the live channel entry as video so it reaches the player", () => {
+    const result = MediaService.detectAndProcessFeed(
+      createFeed([
+        createItem({ guid: "live", link: liveLink }),
+        createItem({ guid: "vod", link: vodLink }),
+      ]),
+    );
+
+    expect(result.items.find((i) => i.guid === "live")?.mediaType).toBe(
+      "video",
+    );
+    expect(result.items.find((i) => i.guid === "vod")?.mediaType).toBe("video");
+  });
+
+  it("types a feed that lists only the live entry as video", () => {
+    const result = MediaService.detectAndProcessFeed(
+      createFeed([createItem({ guid: "live", link: liveLink })]),
+    );
+
+    expect(result.mediaType).toBe("video");
+    expect(result.items[0].mediaType).toBe("video");
+  });
+
+  it.each([
+    "https://www.twitch.tv/directory",
+    "https://www.twitch.tv/riotgames/about",
+    "https://example.com/riotgames",
+  ])("leaves a feed item linking to %s as an article", (link) => {
+    const result = MediaService.detectAndProcessFeed(
+      createFeed([createItem({ link })]),
+    );
+
+    expect(result.items[0].mediaType).toBe("article");
   });
 });

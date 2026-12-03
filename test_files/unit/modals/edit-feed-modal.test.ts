@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import { EditFeedModal } from "../../../src/modals/feed-manager/edit-feed-modal";
 import { applyFeedRetentionLimits } from "../../../src/services/feed-parser";
 import * as feedPreviewLoader from "../../../src/modals/feed-manager/feed-preview-loader";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { lucideIconId } from "../test-icon-helpers";
 import type { Feed, FeedItem, Tag } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
 
@@ -36,6 +37,7 @@ type ArticleTestFixture = {
 type PluginTestFixture = {
   app: MockApp;
   settings: {
+    feeds: Feed[];
     folders: unknown[];
     maxItems: number;
     storageMode?: string;
@@ -244,6 +246,244 @@ beforeEach(() => {
 });
 
 describe("EditFeedModal", () => {
+  it("removes the native close button in the mobile layout", () => {
+    Object.defineProperty(window, "innerWidth", {
+      value: 500,
+      configurable: true,
+    });
+    const app = createMockApp();
+    const feed: Feed = {
+      title: "Example feed",
+      url: "https://example.com/feed.xml",
+      folder: "Tech",
+      items: [],
+      lastUpdated: 0,
+    };
+    const plugin = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+
+    modal.open();
+
+    expect(modal.modalEl.querySelector(".modal-header-button")).toBeNull();
+    expect(modal.containerEl.isConnected).toBe(true);
+  });
+
+  it("keeps the native close button in the desktop layout", () => {
+    const app = createMockApp();
+    const feed: Feed = {
+      title: "Example feed",
+      url: "https://example.com/feed.xml",
+      folder: "Tech",
+      items: [],
+      lastUpdated: 0,
+    };
+    const plugin = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+
+    modal.open();
+
+    expect(modal.modalEl.querySelector(".modal-header-button")).not.toBeNull();
+  });
+
+  it.each([false, true])(
+    "keeps duplicate URL edits open without changing data, and lets the user correct the URL (pre-existing duplicate: %s)",
+    async (hasDuplicate) => {
+      const app = createMockApp();
+      const feed: Feed = {
+        title: "Existing feed",
+        url: "https://example.com/feed.xml",
+        folder: "Tech",
+        items: [makeArticle("one", "2026-09-01T00:00:00Z")],
+        lastUpdated: 0,
+        lastRefreshAttemptCompletedAt: 123,
+        lastFetchError: "Timed out",
+      };
+      const other: Feed = {
+        ...feed,
+        url: "https://example.com/other.xml",
+        items: [],
+      };
+      const plugin: PluginTestFixture = {
+        app,
+        settings: {
+          feeds: [feed, other],
+          folders: [],
+          maxItems: 50,
+          corsProxyEnabled: false,
+          corsProxyUrl: "",
+          articleSaving: { savedTemplates: [] },
+        },
+        ensureFolderExists: vi.fn(async () => {}),
+        saveSettings: vi.fn(async () => {}),
+        notifyFiltersUpdated: vi.fn(),
+      };
+      if (hasDuplicate) {
+        plugin.settings.feeds.push({
+          ...feed,
+          title: "Duplicate feed",
+          items: [],
+        });
+      }
+      const before = structuredClone(plugin.settings);
+      const onSave = vi.fn();
+      const modal = new EditFeedModal(
+        app,
+        asRssDashboardPlugin(plugin),
+        feed,
+        onSave,
+      );
+      const close = vi.spyOn(modal, "close");
+      const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
+      modal.open();
+
+      for (const [name, value] of [
+        ["Feed URL", other.url],
+        ["Title", "Edited title"],
+        ["Folder", "New folder"],
+      ]) {
+        const input = getTextInputBySettingName(modal.contentEl, name);
+        input.value = value;
+        input.dispatchEvent(new Event("input"));
+      }
+      const excludeToggle = getToggleBySettingName(
+        modal.contentEl,
+        "Exclude from refresh",
+      );
+      excludeToggle.checked = true;
+      excludeToggle.dispatchEvent(new Event("change"));
+      getButtonByText(modal.contentEl, "Save").click();
+      await flushPromises();
+
+      expect(notice).toHaveBeenCalledWith(
+        "[Stub Notice]",
+        "This feed URL already exists",
+      );
+      expect(plugin.settings).toEqual(before);
+      expect(plugin.ensureFolderExists).not.toHaveBeenCalled();
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+      expect(plugin.notifyFiltersUpdated).not.toHaveBeenCalled();
+      expect(onSave).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+
+      const urlInput = getTextInputBySettingName(modal.contentEl, "Feed URL");
+      urlInput.value = feed.url;
+      urlInput.dispatchEvent(new Event("input"));
+      getButtonByText(modal.contentEl, "Save").click();
+      await flushPromises();
+
+      expect(feed).toMatchObject({
+        title: "Edited title",
+        url: before.feeds[0].url,
+        folder: "New folder",
+        excludeFromRefresh: true,
+        lastRefreshAttemptCompletedAt: 123,
+        lastFetchError: "Timed out",
+      });
+      expect(plugin.settings.feeds.slice(1)).toEqual(before.feeds.slice(1));
+      expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("persists the Article content shown first choice and clears it", async () => {
+    const app = createMockApp();
+    const feed: Feed = {
+      title: "Example feed",
+      url: "https://example.com/feed.xml",
+      folder: "Tech",
+      items: [],
+      lastUpdated: 0,
+    };
+    const plugin: PluginTestFixture = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      refreshSelectedFeed: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+    const select = getSelectBySettingName(
+      modal.contentEl,
+      "Article content shown first",
+    );
+    expect(select.value).toBe("");
+    select.value = "rss";
+    select.dispatchEvent(new Event("change"));
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+    expect(feed.articleContentFirst).toBe("rss");
+
+    const reopened = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    reopened.open();
+    const again = getSelectBySettingName(
+      reopened.contentEl,
+      "Article content shown first",
+    );
+    expect(again.value).toBe("rss");
+    again.value = "";
+    again.dispatchEvent(new Event("change"));
+    getButtonByText(reopened.contentEl, "Save").click();
+    await flushPromises();
+    expect(feed.articleContentFirst).toBeUndefined();
+  });
+
   it("persists an encoding change and immediately refreshes the feed", async () => {
     const app = createMockApp();
     const feed: Feed = {
@@ -257,6 +497,7 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -305,6 +546,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -354,6 +596,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         storageMode: "vault-shards",
@@ -405,6 +648,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         storageMode: "vault-shards",
@@ -435,6 +679,52 @@ describe("EditFeedModal", () => {
     expect(writeTextSpy).toHaveBeenCalledWith("RSS Data/Feeds/feed-123.json");
   });
 
+  it("renders the copy-address control as a native button", () => {
+    const app = createMockApp();
+    const feed: Feed = {
+      title: "Old title",
+      url: "https://example.com/old.xml",
+      folder: "Tech",
+      items: [],
+      lastUpdated: 0,
+    };
+    const plugin = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        storageMode: "vault-shards",
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      getFeedLocalStorageAddress: vi.fn(() => ({
+        mode: "vault-shards",
+        address: "RSS Data/Feeds/feed-123.json",
+      })),
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+
+    const button = getLocalStorageCopyButton(modal.contentEl);
+    expect(button.tagName).toBe("BUTTON");
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe(
+      "Copy local storage address",
+    );
+    expect(button.hasAttribute("role")).toBe(false);
+    expect(button.hasAttribute("tabindex")).toBe(false);
+  });
+
   it("opens with the per-feed controls expanded and highlighted when requested", () => {
     const app = createMockApp();
     const feed: Feed = {
@@ -448,6 +738,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -501,6 +792,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -547,6 +839,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -594,6 +887,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -641,6 +935,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -688,6 +983,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -735,6 +1031,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -784,6 +1081,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -839,12 +1137,7 @@ describe("EditFeedModal", () => {
       initialItems: getItemsForDuration(30),
       selections: ["0"],
       expectedDuration: 0,
-      expectedGuids: [
-        "recent-read",
-        "mid-read",
-        "old-unread",
-        "very-old-read",
-      ],
+      expectedGuids: ["recent-read", "mid-read", "old-unread", "very-old-read"],
     },
     {
       label:
@@ -904,6 +1197,7 @@ describe("EditFeedModal", () => {
       const plugin = {
         app,
         settings: {
+          feeds: [feed],
           folders: [],
           maxItems: 50,
           corsProxyEnabled: false,
@@ -980,6 +1274,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -1039,6 +1334,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -1067,8 +1363,6 @@ describe("EditFeedModal", () => {
     expect(closeSpy).toHaveBeenCalledTimes(1);
   });
 
-
-
   it("shows a Mastodon conversion notice and routes to the configured Mastodon folder in Edit", async () => {
     const app = createMockApp();
     const feed: Feed = {
@@ -1092,6 +1386,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -1156,6 +1451,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         corsProxyEnabled: false,
@@ -1206,6 +1502,7 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         availableTags: [
@@ -1252,6 +1549,7 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         availableTags: [
@@ -1312,6 +1610,7 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         availableTags: [
@@ -1372,6 +1671,7 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         availableTags: [
@@ -1431,6 +1731,7 @@ describe("EditFeedModal", () => {
     const plugin = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 100,
         corsProxyEnabled: false,
@@ -1442,32 +1743,54 @@ describe("EditFeedModal", () => {
       notifyFiltersUpdated: vi.fn(),
     };
 
-    const modal = new EditFeedModal(app, asRssDashboardPlugin(plugin), feed, vi.fn());
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
     modal.open();
 
     expect(modal.modalEl.classList.contains("rss-edit-feed-modal")).toBe(true);
 
-    const actionsContainer = modal.contentEl.querySelector(".rss-edit-feed-actions");
+    const actionsContainer = modal.contentEl.querySelector(
+      ".rss-edit-feed-actions",
+    );
     expect(actionsContainer).not.toBeNull();
 
-    const saveBtn = modal.contentEl.querySelector(".rss-edit-feed-save-button") as HTMLButtonElement;
+    const saveBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-save-button",
+    ) as HTMLButtonElement;
     expect(saveBtn).not.toBeNull();
     expect(saveBtn.textContent).toBe("Save");
-    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(true);
+    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(
+      true,
+    );
 
-    const cancelBtn = modal.contentEl.querySelector(".rss-edit-feed-cancel-button") as HTMLButtonElement;
+    const cancelBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-cancel-button",
+    ) as HTMLButtonElement;
     expect(cancelBtn).not.toBeNull();
     expect(cancelBtn.textContent).toBe("Cancel");
-    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(true);
-    expect(cancelBtn.classList.contains("rss-dashboard-danger-button")).toBe(false);
+    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(
+      true,
+    );
+    expect(cancelBtn.classList.contains("rss-dashboard-danger-button")).toBe(
+      false,
+    );
 
-    const deleteBtn = modal.contentEl.querySelector(".rss-edit-feed-delete-button") as HTMLButtonElement;
+    const deleteBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-delete-button",
+    ) as HTMLButtonElement;
     expect(deleteBtn).not.toBeNull();
-    expect(deleteBtn.classList.contains("rss-dashboard-danger-button")).toBe(true);
+    expect(deleteBtn.classList.contains("rss-dashboard-danger-button")).toBe(
+      true,
+    );
 
     const iconSpan = deleteBtn.querySelector(".rss-edit-feed-delete-icon");
     expect(iconSpan).not.toBeNull();
-    expect((iconSpan as HTMLElement).dataset.icon).toBe("trash");
+    // Obsidian resolves "trash" to its lucide id "trash-2".
+    expect(lucideIconId(iconSpan as HTMLElement)).toBe("trash-2");
     expect(deleteBtn.textContent).toContain("Delete");
   });
 
@@ -1497,23 +1820,38 @@ describe("EditFeedModal", () => {
       notifyFiltersUpdated: vi.fn(),
     };
 
-    const modal = new EditFeedModal(app, asRssDashboardPlugin(plugin), feed, vi.fn(), {
-      onDelete,
-    });
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+      {
+        onDelete,
+      },
+    );
     const closeModalSpy = vi.spyOn(modal, "close");
     modal.open();
 
-    const deleteBtn = modal.contentEl.querySelector(".rss-edit-feed-delete-button") as HTMLButtonElement;
+    const deleteBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-delete-button",
+    ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
 
     // Confirm modal should be open in document body
-    const confirmModalEl = document.body.querySelector(".rss-dashboard-confirm-modal");
+    const confirmModalEl = document.body.querySelector(
+      ".rss-dashboard-confirm-modal",
+    );
     expect(confirmModalEl).not.toBeNull();
-    expect(confirmModalEl?.textContent).toContain('Are you sure you want to delete the feed "My Feed"?');
+    expect(confirmModalEl?.textContent).toContain(
+      'Are you sure you want to delete the feed "My Feed"?',
+    );
 
     // Click Cancel in the confirm modal
-    const cancelConfirmBtn = getButtonByText(confirmModalEl as HTMLElement, "Cancel");
+    const cancelConfirmBtn = getButtonByText(
+      confirmModalEl as HTMLElement,
+      "Cancel",
+    );
     cancelConfirmBtn.click();
     await flushPromises();
 
@@ -1548,18 +1886,31 @@ describe("EditFeedModal", () => {
       notifyFiltersUpdated: vi.fn(),
     };
 
-    const modal = new EditFeedModal(app, asRssDashboardPlugin(plugin), feed, vi.fn(), {
-      onDelete,
-    });
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+      {
+        onDelete,
+      },
+    );
     const closeModalSpy = vi.spyOn(modal, "close");
     modal.open();
 
-    const deleteBtn = modal.contentEl.querySelector(".rss-edit-feed-delete-button") as HTMLButtonElement;
+    const deleteBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-delete-button",
+    ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
 
-    const confirmModalEl = document.body.querySelector(".rss-dashboard-confirm-modal");
-    const confirmDeleteBtn = getButtonByText(confirmModalEl as HTMLElement, "Delete");
+    const confirmModalEl = document.body.querySelector(
+      ".rss-dashboard-confirm-modal",
+    );
+    const confirmDeleteBtn = getButtonByText(
+      confirmModalEl as HTMLElement,
+      "Delete",
+    );
     confirmDeleteBtn.click();
     await flushPromises();
 
@@ -1595,16 +1946,28 @@ describe("EditFeedModal", () => {
       notifyFiltersUpdated: vi.fn(),
     };
 
-    const modal = new EditFeedModal(app, asRssDashboardPlugin(plugin), feed, onSave);
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      onSave,
+    );
     const closeModalSpy = vi.spyOn(modal, "close");
     modal.open();
 
-    const deleteBtn = modal.contentEl.querySelector(".rss-edit-feed-delete-button") as HTMLButtonElement;
+    const deleteBtn = modal.contentEl.querySelector(
+      ".rss-edit-feed-delete-button",
+    ) as HTMLButtonElement;
     deleteBtn.click();
     await flushPromises();
 
-    const confirmModalEl = document.body.querySelector(".rss-dashboard-confirm-modal");
-    const confirmDeleteBtn = getButtonByText(confirmModalEl as HTMLElement, "Delete");
+    const confirmModalEl = document.body.querySelector(
+      ".rss-dashboard-confirm-modal",
+    );
+    const confirmDeleteBtn = getButtonByText(
+      confirmModalEl as HTMLElement,
+      "Delete",
+    );
     confirmDeleteBtn.click();
     await flushPromises();
 
@@ -1621,24 +1984,63 @@ describe("EditFeedModal", () => {
     const undatedItem = makeArticle("undated-item", "", {
       firstSeenMs: 1700000000000, // Timestamp between mid-item and recent-item
     }) as unknown as FeedItem;
-    const veryOldItem = makeArticle("very-old-item", "2015-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem1 = makeArticle("old-item-1", "2018-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem2 = makeArticle("old-item-2", "2019-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem3 = makeArticle("old-item-3", "2020-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem1 = makeArticle("mid-item-1", "2021-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem2 = makeArticle("mid-item-2", "2022-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem3 = makeArticle("mid-item-3", "2023-01-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem1 = makeArticle("recent-item-1", "2024-01-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem2 = makeArticle("recent-item-2", "2024-08-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem3 = makeArticle("recent-item-3", "2024-12-01T00:00:00Z") as unknown as FeedItem;
+    const veryOldItem = makeArticle(
+      "very-old-item",
+      "2015-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem1 = makeArticle(
+      "old-item-1",
+      "2018-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem2 = makeArticle(
+      "old-item-2",
+      "2019-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem3 = makeArticle(
+      "old-item-3",
+      "2020-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem1 = makeArticle(
+      "mid-item-1",
+      "2021-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem2 = makeArticle(
+      "mid-item-2",
+      "2022-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem3 = makeArticle(
+      "mid-item-3",
+      "2023-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem1 = makeArticle(
+      "recent-item-1",
+      "2024-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem2 = makeArticle(
+      "recent-item-2",
+      "2024-08-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem3 = makeArticle(
+      "recent-item-3",
+      "2024-12-01T00:00:00Z",
+    ) as unknown as FeedItem;
 
     const feed: Feed = {
       title: "Test feed",
       url: "https://example.com/feed.xml",
       folder: "Tech",
       items: [
-        veryOldItem, oldItem1, oldItem2, oldItem3, midItem1, midItem2,
-        undatedItem, midItem3, recentItem1, recentItem2, recentItem3,
+        veryOldItem,
+        oldItem1,
+        oldItem2,
+        oldItem3,
+        midItem1,
+        midItem2,
+        undatedItem,
+        midItem3,
+        recentItem1,
+        recentItem2,
+        recentItem3,
       ],
       lastUpdated: 0,
       maxItemsLimit: 0,
@@ -1647,13 +2049,16 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         useFirstSeenDateFallback: true,
         corsProxyEnabled: false,
         corsProxyUrl: "",
         articleSaving: { savedTemplates: [] },
-      } as PluginTestFixture["settings"] & { useFirstSeenDateFallback: boolean },
+      } as PluginTestFixture["settings"] & {
+        useFirstSeenDateFallback: boolean;
+      },
       ensureFolderExists: vi.fn(async () => {}),
       saveSettings: vi.fn(async () => {}),
       notifyFiltersUpdated: vi.fn(),
@@ -1693,26 +2098,72 @@ describe("EditFeedModal", () => {
   it("truncates fully-dated feeds using pubDate (regression test)", async () => {
     const app = createMockApp();
     // Create 12 fully-dated items to verify sorting and truncation works correctly
-    const veryOldItem = makeArticle("very-old-item", "2015-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem1 = makeArticle("old-item-1", "2018-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem2 = makeArticle("old-item-2", "2019-01-01T00:00:00Z") as unknown as FeedItem;
-    const oldItem3 = makeArticle("old-item-3", "2020-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem1 = makeArticle("mid-item-1", "2021-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem2 = makeArticle("mid-item-2", "2022-01-01T00:00:00Z") as unknown as FeedItem;
-    const midItem3 = makeArticle("mid-item-3", "2023-01-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem1 = makeArticle("recent-item-1", "2024-01-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem2 = makeArticle("recent-item-2", "2024-08-01T00:00:00Z") as unknown as FeedItem;
-    const recentItem3 = makeArticle("recent-item-3", "2024-12-01T00:00:00Z") as unknown as FeedItem;
-    const extraItem1 = makeArticle("extra-item-1", "2024-07-01T00:00:00Z") as unknown as FeedItem;
-    const extraItem2 = makeArticle("extra-item-2", "2024-06-01T00:00:00Z") as unknown as FeedItem;
+    const veryOldItem = makeArticle(
+      "very-old-item",
+      "2015-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem1 = makeArticle(
+      "old-item-1",
+      "2018-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem2 = makeArticle(
+      "old-item-2",
+      "2019-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const oldItem3 = makeArticle(
+      "old-item-3",
+      "2020-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem1 = makeArticle(
+      "mid-item-1",
+      "2021-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem2 = makeArticle(
+      "mid-item-2",
+      "2022-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const midItem3 = makeArticle(
+      "mid-item-3",
+      "2023-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem1 = makeArticle(
+      "recent-item-1",
+      "2024-01-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem2 = makeArticle(
+      "recent-item-2",
+      "2024-08-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const recentItem3 = makeArticle(
+      "recent-item-3",
+      "2024-12-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const extraItem1 = makeArticle(
+      "extra-item-1",
+      "2024-07-01T00:00:00Z",
+    ) as unknown as FeedItem;
+    const extraItem2 = makeArticle(
+      "extra-item-2",
+      "2024-06-01T00:00:00Z",
+    ) as unknown as FeedItem;
 
     const feed: Feed = {
       title: "Test feed",
       url: "https://example.com/feed.xml",
       folder: "Tech",
       items: [
-        veryOldItem, oldItem1, oldItem2, oldItem3, midItem1, midItem2,
-        midItem3, recentItem1, extraItem1, extraItem2, recentItem2, recentItem3,
+        veryOldItem,
+        oldItem1,
+        oldItem2,
+        oldItem3,
+        midItem1,
+        midItem2,
+        midItem3,
+        recentItem1,
+        extraItem1,
+        extraItem2,
+        recentItem2,
+        recentItem3,
       ],
       lastUpdated: 0,
       maxItemsLimit: 0,
@@ -1721,13 +2172,16 @@ describe("EditFeedModal", () => {
     const plugin: PluginTestFixture = {
       app,
       settings: {
+        feeds: [feed],
         folders: [],
         maxItems: 50,
         useFirstSeenDateFallback: false,
         corsProxyEnabled: false,
         corsProxyUrl: "",
         articleSaving: { savedTemplates: [] },
-      } as PluginTestFixture["settings"] & { useFirstSeenDateFallback: boolean },
+      } as PluginTestFixture["settings"] & {
+        useFirstSeenDateFallback: boolean;
+      },
       ensureFolderExists: vi.fn(async () => {}),
       saveSettings: vi.fn(async () => {}),
       notifyFiltersUpdated: vi.fn(),
@@ -1767,3 +2221,225 @@ describe("EditFeedModal", () => {
   });
 });
 
+describe("EditFeedModal article template replacement", () => {
+  function openWithAssignedTemplate() {
+    const app = createMockApp();
+    const feed: Feed = {
+      title: "Example feed",
+      url: "https://example.com/feed.xml",
+      folder: "Tech",
+      items: [],
+      lastUpdated: 0,
+      customTemplate: "one",
+    };
+    const plugin = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: {
+          savedTemplates: [
+            { id: "one", name: "Current", template: "Current body" },
+            { id: "two", name: "Selected", template: "Selected body" },
+          ],
+        },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+    const select = getSelectBySettingName(modal.contentEl, "Article template");
+    select.value = "two";
+    select.dispatchEvent(new Event("change"));
+    return { modal, feed, select };
+  }
+
+  function replacementDialog(): HTMLElement {
+    const dialog = document.body.querySelector<HTMLElement>(
+      ".rss-dashboard-template-dialog",
+    );
+    if (!dialog) throw new Error("Replacement dialog was not opened");
+    return dialog;
+  }
+
+  it("asks before replacing the feed's template, naming the feed and both templates", () => {
+    openWithAssignedTemplate();
+
+    expect(replacementDialog().textContent).toContain(
+      'Replace "Current" with "Selected" for Example feed?',
+    );
+  });
+
+  it("keeps the current template, in the dropdown and after Save, when the replacement is declined", async () => {
+    const { modal, feed, select } = openWithAssignedTemplate();
+
+    getButtonByText(replacementDialog(), "Keep current template").click();
+    await flushPromises();
+
+    expect(select.value).toBe("one");
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+    expect(feed.customTemplate).toBe("one");
+  });
+
+  it("assigns the selected template after Save when the replacement is confirmed", async () => {
+    const { modal, feed, select } = openWithAssignedTemplate();
+
+    getButtonByText(replacementDialog(), "Replace template").click();
+    await flushPromises();
+
+    expect(select.value).toBe("two");
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+    expect(feed.customTemplate).toBe("two");
+  });
+});
+
+describe("EditFeedModal stored feed errors", () => {
+  afterEach(() => {
+    // Close through the host's own button first, so AccessibleModal releases
+    // its focus-trap listener and MutationObserver.
+    document
+      .querySelectorAll<HTMLElement>(".modal-container .modal-header-button")
+      .forEach((button) => button.click());
+    document.querySelectorAll(".modal-container").forEach((el) => el.remove());
+  });
+
+  function openWith(feed: Feed): EditFeedModal {
+    const app = createMockApp();
+    const plugin = {
+      app,
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const modal = new EditFeedModal(
+      app,
+      asRssDashboardPlugin(plugin),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+    return modal;
+  }
+
+  function errorSection(modal: EditFeedModal): HTMLElement | null {
+    return modal.contentEl.querySelector<HTMLElement>(
+      ".rss-dashboard-feed-error-section",
+    );
+  }
+
+  it("shows no error area for a feed with no stored failure", () => {
+    const modal = openWith({
+      title: "Healthy feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+    });
+
+    expect(errorSection(modal)).toBeNull();
+  });
+
+  it("shows the stored refresh failure, labelled, without re-checking the feed", () => {
+    const modal = openWith({
+      title: "Failed feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      lastFetchError: "HTTP 500",
+    });
+
+    const section = errorSection(modal);
+    expect(section?.textContent).toContain("Last refresh failed");
+    expect(section?.textContent).toContain("HTTP 500");
+  });
+
+  it("shows the stored import failure, which survives a restart", () => {
+    const modal = openWith({
+      title: "Import-failed feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      importStatus: "timed_out",
+      importError: "Timed out",
+    });
+
+    const section = errorSection(modal);
+    expect(section?.textContent).toContain("Import failed");
+    expect(section?.textContent).toContain("Timed out");
+  });
+
+  it("shows both kinds when both are stored, refresh first", () => {
+    const modal = openWith({
+      title: "Doubly failed feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      lastFetchError: "HTTP 500",
+      importStatus: "failed",
+      importError: "merge failed",
+    });
+
+    const labels = Array.from(
+      modal.contentEl.querySelectorAll(".rss-dashboard-feed-error-kind-label"),
+    ).map((el) => el.textContent);
+
+    expect(labels).toEqual(["Last refresh failed", "Import failed"]);
+  });
+
+  it("labels each stored error as a named read-only group", () => {
+    const modal = openWith({
+      title: "Failed feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      lastFetchError: "HTTP 500",
+    });
+
+    const group = modal.contentEl.querySelector<HTMLElement>(
+      '.rss-dashboard-feed-error-kind[role="group"]',
+    );
+    const labelId = group?.getAttribute("aria-labelledby") ?? "";
+    expect(labelId).not.toBe("");
+    expect(modal.contentEl.querySelector(`h4#${labelId}`)?.textContent).toBe(
+      "Last refresh failed",
+    );
+  });
+
+  it("keeps the error area separate from the Load Status line", () => {
+    const modal = openWith({
+      title: "Failed feed",
+      url: "https://example.com/feed.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      lastFetchError: "HTTP 500",
+    });
+
+    const statusSetting = getSettingByName(modal.contentEl, "Status");
+    expect(statusSetting.textContent).not.toContain("HTTP 500");
+  });
+});

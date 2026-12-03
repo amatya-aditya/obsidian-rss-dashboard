@@ -9,8 +9,10 @@ import {
   ImportStarredModal,
 } from "../../../src/modals/import-starred-modal";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { isToggleOn, setToggle } from "../test-toggle-helpers";
 import type { FullArticleFetchResult } from "../../../src/utils/fetch-helpers";
 import type { Tag } from "../../../src/types/types";
+import { DEFAULT_TAG_COLOR } from "../../../src/utils/tag-colors";
 
 const fetchFullArticleContentWithOutcomeMock = vi.hoisted(() => vi.fn());
 
@@ -63,6 +65,9 @@ interface TestModal {
   contentEl: HTMLElement;
   open: () => void;
   handleFileSelection: (file: File) => Promise<void>;
+  previewModel?: {
+    getCandidate: (guid: string) => { item: { tags?: Tag[] } } | undefined;
+  };
 }
 
 function readFixture(): string {
@@ -86,7 +91,9 @@ function flushPromises(): Promise<void> {
 }
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
-  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as typeof DEFAULT_SETTINGS;
+  return JSON.parse(
+    JSON.stringify(DEFAULT_SETTINGS),
+  ) as typeof DEFAULT_SETTINGS;
 }
 
 function makeFeed(url: string, title: string): Feed {
@@ -224,9 +231,8 @@ describe("ImportStarredModal", () => {
       file: File,
     ): Promise<void> {
       content.querySelector<HTMLButtonElement>(".import-file-button")!.click();
-      const picker = document.body.querySelector<HTMLInputElement>(
-        'input[type="file"]',
-      )!;
+      const picker =
+        document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
       Object.defineProperty(picker, "files", { value: [file] });
       picker.dispatchEvent(new Event("change"));
       await flushPromises();
@@ -277,9 +283,40 @@ describe("ImportStarredModal", () => {
         new File([readFixture()], "starred.json"),
       );
 
-      await chooseFileViaPicker(content, new File(["not json"], "starred.json"));
+      await chooseFileViaPicker(
+        content,
+        new File(["not json"], "starred.json"),
+      );
 
       expect(instructionsHidden(content)).toBe(false);
+    });
+
+    it("renders each feed group's collapse toggle as a native button that collapses and expands the group", async () => {
+      const content = openModal();
+      await chooseFileViaPicker(
+        content,
+        new File([readFixture()], "starred.json"),
+      );
+      const toggle = content.querySelector<HTMLElement>(
+        '[aria-label="Collapse feed"]',
+      )!;
+
+      expect(toggle.tagName).toBe("BUTTON");
+      expect(toggle.getAttribute("type")).toBe("button");
+      expect(toggle.hasAttribute("role")).toBe(false);
+      expect(toggle.hasAttribute("tabindex")).toBe(false);
+
+      const rowsBefore = content.querySelectorAll(
+        ".import-preview-row--feed",
+      ).length;
+      toggle.click();
+      expect(
+        content.querySelectorAll(".import-preview-row--feed").length,
+      ).toBeLessThan(rowsBefore);
+      content.querySelector<HTMLElement>('[aria-label="Expand feed"]')!.click();
+      expect(content.querySelectorAll(".import-preview-row--feed").length).toBe(
+        rowsBefore,
+      );
     });
 
     it("expands every feed group again when a new file is chosen from the picker", async () => {
@@ -289,7 +326,9 @@ describe("ImportStarredModal", () => {
         new File([readFixture()], "starred.json"),
       );
       const collapseAll = Array.from(
-        content.querySelectorAll<HTMLButtonElement>(".import-preview-toolbar button"),
+        content.querySelectorAll<HTMLButtonElement>(
+          ".import-preview-toolbar button",
+        ),
       ).find((button) => button.textContent === "Collapse all")!;
       collapseAll.click();
       expect(
@@ -301,7 +340,9 @@ describe("ImportStarredModal", () => {
         new File([readFixture()], "starred.json"),
       );
 
-      expect(content.querySelectorAll('[aria-label="Expand feed"]')).toHaveLength(0);
+      expect(
+        content.querySelectorAll('[aria-label="Expand feed"]'),
+      ).toHaveLength(0);
     });
   });
 
@@ -408,7 +449,6 @@ describe("ImportStarredModal", () => {
     });
   });
 
-
   it("creates the missing source feed, assigns it to the default folder, and inserts its starred item immediately without waiting on the fetch, when the metadata-refresh toggle is on", async () => {
     const app = createMockApp();
     const settings = cloneSettings();
@@ -431,7 +471,7 @@ describe("ImportStarredModal", () => {
     );
 
     const content = (modal as unknown as TestModal).contentEl;
-    getMetadataRefreshToggle(content).click();
+    setToggle(getMetadataRefreshToggle(content), true);
 
     const importButton = content.querySelector<HTMLButtonElement>(
       ".rss-dashboard-modal-buttons .rss-dashboard-primary-button",
@@ -483,9 +523,9 @@ describe("ImportStarredModal", () => {
     );
     expect(mergedFeed?.title).toBe("Not Subscribed Source (Live)");
     expect(mergedFeed?.items).toHaveLength(1);
-    expect((plugin.saveSettings as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThan(
-      savesBeforeResolve,
-    );
+    expect(
+      (plugin.saveSettings as ReturnType<typeof vi.fn>).mock.calls.length,
+    ).toBeGreaterThan(savesBeforeResolve);
   });
 
   it("never renames or migrates an existing 'Inoreader starred imports' folder or feed now that the default folder is generalized to 'Starred imports' (GH Issue #337)", async () => {
@@ -568,13 +608,13 @@ describe("ImportStarredModal", () => {
     const optionsIndex = Array.from(preview.children).indexOf(
       optionsPanel as Element,
     );
-    const headerIndex = Array.from(preview.children).findIndex((child) =>
-      child.querySelector("h4")?.textContent === "Preview",
+    const headerIndex = Array.from(preview.children).findIndex(
+      (child) => child.querySelector("h4")?.textContent === "Preview",
     );
     expect(optionsIndex).toBeGreaterThanOrEqual(0);
     expect(headerIndex).toBeGreaterThan(optionsIndex);
 
-    expect(getMetadataRefreshToggle(content).checked).toBe(false);
+    expect(isToggleOn(getMetadataRefreshToggle(content))).toBe(false);
   });
 
   it("dims the metadata-refresh toggle's description while off, and un-dims it once switched on", async () => {
@@ -602,7 +642,7 @@ describe("ImportStarredModal", () => {
       ),
     ).toBe(true);
 
-    getMetadataRefreshToggle(content).click();
+    setToggle(getMetadataRefreshToggle(content), true);
 
     expect(
       getMetadataRefreshDescription(content).classList.contains(
@@ -811,7 +851,9 @@ describe("ImportStarredModal", () => {
   it("renders an 'unable to import' section listing entries with no source feed or no article url, never dropping them silently", async () => {
     const app = createMockApp();
     const settings = cloneSettings();
-    settings.feeds = [makeFeed("https://example-feed.test/rss", "Example Feed")];
+    settings.feeds = [
+      makeFeed("https://example-feed.test/rss", "Example Feed"),
+    ];
     const plugin = createTestPlugin(settings);
     const modal = new ImportStarredModal(
       app,
@@ -962,7 +1004,9 @@ describe("ImportStarredModal", () => {
     const runImport = async () => {
       const modal = new ImportStarredModal(
         app,
-        plugin as unknown as ConstructorParameters<typeof ImportStarredModal>[1],
+        plugin as unknown as ConstructorParameters<
+          typeof ImportStarredModal
+        >[1],
       );
       (modal as unknown as TestModal).open();
       await (modal as unknown as TestModal).handleFileSelection(
@@ -980,7 +1024,8 @@ describe("ImportStarredModal", () => {
     await runImport();
     settings.feeds[0].items[0].read = true;
     settings.feeds[0].items[0].saved = true;
-    settings.feeds[0].items[0].savedFilePath = "Articles/existing-feed-article-one.md";
+    settings.feeds[0].items[0].savedFilePath =
+      "Articles/existing-feed-article-one.md";
 
     // Re-running the same export must not duplicate the article, and must
     // leave the locally-edited fields untouched even though the export
@@ -1060,9 +1105,7 @@ describe("ImportStarredModal", () => {
     expect(
       content.querySelector(".import-fetch-full-content-failures"),
     ).toBeNull();
-    expect(content.textContent).not.toContain(
-      "could not be fetched",
-    );
+    expect(content.textContent).not.toContain("could not be fetched");
   });
 
   it("shows the tag-import toggle in the Options panel, on by default, alongside the metadata-refresh toggle", async () => {
@@ -1086,7 +1129,12 @@ describe("ImportStarredModal", () => {
     const content = (modal as unknown as TestModal).contentEl;
     const optionsPanel = content.querySelector(".import-options-panel");
     expect(optionsPanel?.textContent).toContain("Import labels as tags");
-    expect(getTagImportToggle(content).checked).toBe(true);
+    // The description names the produced tags with the "Label-derived tag"
+    // term (CONTEXT.md) while the toggle label keeps naming the action.
+    expect(getTagImportDescription(content).textContent).toContain(
+      "Label-derived tag",
+    );
+    expect(isToggleOn(getTagImportToggle(content))).toBe(true);
   });
 
   it("dims the tag-import toggle's description once switched off", async () => {
@@ -1114,7 +1162,7 @@ describe("ImportStarredModal", () => {
       ),
     ).toBe(false);
 
-    getTagImportToggle(content).click();
+    setToggle(getTagImportToggle(content), false);
 
     expect(
       getTagImportDescription(content).classList.contains(
@@ -1204,7 +1252,7 @@ describe("ImportStarredModal", () => {
     );
 
     const content = (modal as unknown as TestModal).contentEl;
-    getTagImportToggle(content).click();
+    setToggle(getTagImportToggle(content), false);
 
     expect(getNewTagsSection(content)).toBeNull();
 
@@ -1268,7 +1316,9 @@ describe("ImportStarredModal", () => {
       const plugin = createTestPlugin(settings);
       const modal = new ImportStarredModal(
         app,
-        plugin as unknown as ConstructorParameters<typeof ImportStarredModal>[1],
+        plugin as unknown as ConstructorParameters<
+          typeof ImportStarredModal
+        >[1],
       );
       (modal as unknown as TestModal).open();
       await (modal as unknown as TestModal).handleFileSelection(
@@ -1278,6 +1328,9 @@ describe("ImportStarredModal", () => {
         settings,
         plugin,
         content: (modal as unknown as TestModal).contentEl,
+        candidateTags: (guid: string) =>
+          (modal as unknown as TestModal).previewModel?.getCandidate(guid)?.item
+            .tags,
       };
     }
 
@@ -1334,8 +1387,9 @@ describe("ImportStarredModal", () => {
     it("the portal's tag-settings button opens the plugin's Tags settings instead of doing nothing", async () => {
       const { plugin, content } = await setUpModal();
       const openTagsSettings = vi.fn(async () => {});
-      (plugin as unknown as { openTagsSettings: () => Promise<void> })
-        .openTagsSettings = openTagsSettings;
+      (
+        plugin as unknown as { openTagsSettings: () => Promise<void> }
+      ).openTagsSettings = openTagsSettings;
 
       getItemTagsControl(content, labeledGuid).click();
 
@@ -1389,19 +1443,14 @@ describe("ImportStarredModal", () => {
       };
       const previous = call.item.tags!.find((t) => t.name === "Design")!;
       expect(call.onTagEdited).toBeTypeOf("function");
-      call.onTagEdited?.(
-        { ...previous },
-        { name: "Design", color: "#00ff00" },
-      );
+      call.onTagEdited?.({ ...previous }, { name: "Design", color: "#00ff00" });
 
       const designChip = Array.from(
         getItemTagsControl(content, labeledGuid).querySelectorAll<HTMLElement>(
           ".rss-dashboard-tag-badge",
         ),
       ).find((el) => el.textContent === "Design");
-      expect(designChip?.style.getPropertyValue("--tag-color")).toBe(
-        "#00ff00",
-      );
+      expect(designChip?.style.getPropertyValue("--tag-color")).toBe("#00ff00");
 
       content
         .querySelector<HTMLButtonElement>(
@@ -1413,9 +1462,9 @@ describe("ImportStarredModal", () => {
       const importedItem = settings.feeds
         .flatMap((feed) => feed.items)
         .find((item) => item.guid === labeledGuid);
-      expect(
-        importedItem?.tags?.find((t) => t.name === "Design")?.color,
-      ).toBe("#00ff00");
+      expect(importedItem?.tags?.find((t) => t.name === "Design")?.color).toBe(
+        "#00ff00",
+      );
       expect(
         settings.availableTags.find((t) => t.name === "Design")?.color,
       ).toBe("#00ff00");
@@ -1438,16 +1487,30 @@ describe("ImportStarredModal", () => {
       };
       const previous = call.item.tags!.find((t) => t.name === "Design")!;
       expect(newTagChip("Design")?.style.getPropertyValue("--tag-color")).toBe(
-        previous.color,
+        DEFAULT_TAG_COLOR,
       );
 
-      call.onTagEdited?.(
-        { ...previous },
-        { name: "Design", color: "#00ff00" },
-      );
+      call.onTagEdited?.({ ...previous }, { name: "Design", color: "#00ff00" });
 
       expect(newTagChip("Design")?.style.getPropertyValue("--tag-color")).toBe(
         "#00ff00",
+      );
+    });
+
+    it("renders inherited appearance in the starred-import tag chips", async () => {
+      const settings = cloneSettings();
+      settings.defaultTagColor = "#345678";
+      settings.defaultTagTextColor = "#fef3c7";
+      const { content } = await setUpModal(settings);
+
+      const designChip = Array.from(
+        getItemTagsControl(content, labeledGuid).querySelectorAll<HTMLElement>(
+          ".rss-dashboard-tag-badge",
+        ),
+      ).find((el) => el.textContent === "Design");
+      expect(designChip?.style.getPropertyValue("--tag-color")).toBe("#345678");
+      expect(designChip?.style.getPropertyValue("--tag-text-color")).toBe(
+        "#fef3c7",
       );
     });
 
@@ -1463,6 +1526,11 @@ describe("ImportStarredModal", () => {
         ).find((el) => el.textContent === name);
 
       newTagChip("Design")!.click();
+      document
+        .querySelector<HTMLInputElement>(
+          ".rss-dashboard-tag-modal-background-default",
+        )!
+        .click();
       document.querySelector<HTMLInputElement>(
         ".rss-dashboard-tag-modal-color-picker",
       )!.value = "#00ff00";
@@ -1473,7 +1541,9 @@ describe("ImportStarredModal", () => {
         .click();
       await flushPromises();
 
-      expect(document.querySelector(".rss-dashboard-tag-modal-form")).toBeNull();
+      expect(
+        document.querySelector(".rss-dashboard-tag-modal-form"),
+      ).toBeNull();
       expect(newTagChip("Design")?.style.getPropertyValue("--tag-color")).toBe(
         "#00ff00",
       );
@@ -1483,6 +1553,38 @@ describe("ImportStarredModal", () => {
         ),
       ).find((el) => el.textContent === "Design");
       expect(rowChip?.style.getPropertyValue("--tag-color")).toBe("#00ff00");
+    });
+
+    it("renders each new-tag chip as a native, named button that opens the tag editor", async () => {
+      vi.spyOn(console, "debug").mockImplementation(() => {});
+      const { content } = await setUpModal();
+      const chip = getNewTagsSection(content)!.querySelector<HTMLElement>(
+        ".import-new-tags-chip",
+      )!;
+
+      expect(chip.tagName).toBe("BUTTON");
+      expect(chip.getAttribute("type")).toBe("button");
+      expect(chip.getAttribute("aria-label")).toBe(
+        `Edit "${chip.textContent}" tag`,
+      );
+      expect(chip.hasAttribute("role")).toBe(false);
+      expect(chip.hasAttribute("tabindex")).toBe(false);
+
+      chip.click();
+      expect(document.querySelector(".rss-dashboard-tag-modal-form")).not.toBe(
+        null,
+      );
+    });
+
+    it("renders each article row's Manage tags control as a native, named button", async () => {
+      const { content } = await setUpModal();
+      const control = getItemTagsControl(content, labeledGuid);
+
+      expect(control.tagName).toBe("BUTTON");
+      expect(control.getAttribute("type")).toBe("button");
+      expect(control.getAttribute("aria-label")).toBe("Manage tags");
+      expect(control.hasAttribute("role")).toBe(false);
+      expect(control.hasAttribute("tabindex")).toBe(false);
     });
 
     describe("'New tags (N)' color buttons", () => {
@@ -1499,9 +1601,10 @@ describe("ImportStarredModal", () => {
         );
       const rowChipColor = (content: HTMLElement, name: string) =>
         Array.from(
-          getItemTagsControl(content, labeledGuid).querySelectorAll<HTMLElement>(
-            ".rss-dashboard-tag-badge",
-          ),
+          getItemTagsControl(
+            content,
+            labeledGuid,
+          ).querySelectorAll<HTMLElement>(".rss-dashboard-tag-badge"),
         )
           .find((el) => el.textContent === name)
           ?.style.getPropertyValue("--tag-color");
@@ -1526,6 +1629,47 @@ describe("ImportStarredModal", () => {
         ]);
       });
 
+      it("offers palette controls beside the bulk set-color picker", async () => {
+        const { content } = await setUpModal();
+        const setColor = button(content, ".import-new-tags-set-color");
+
+        expect(setColor.querySelector("input[type='color']")).not.toBeNull();
+        expect(
+          setColor.querySelector(
+            ".rss-dashboard-tag-color-palette-control select",
+          ),
+        ).not.toBeNull();
+        expect(
+          setColor.querySelector(
+            ".rss-dashboard-tag-color-palette-control-color-trigger",
+          ),
+        ).not.toBeNull();
+        expect(
+          setColor.querySelector(
+            ".rss-dashboard-tag-color-palette-control-label",
+          ),
+        ).toBeNull();
+        expect(
+          setColor.querySelector(
+            ".rss-dashboard-tag-color-palette-control-value-readout",
+          ),
+        ).toBeNull();
+      });
+
+      it.each([
+        [".import-new-tags-randomize", "Randomize tag colors"],
+        [".import-new-tags-reset", "Reset tag colors"],
+      ])("renders %s as a native, named button", async (cls, name) => {
+        const { content } = await setUpModal();
+        const el = button(content, cls);
+
+        expect(el.tagName).toBe("BUTTON");
+        expect(el.getAttribute("type")).toBe("button");
+        expect(el.getAttribute("aria-label")).toBe(name);
+        expect(el.hasAttribute("role")).toBe(false);
+        expect(el.hasAttribute("tabindex")).toBe(false);
+      });
+
       it("gives each chip and button a single tooltip source (aria-label, never also title)", async () => {
         const { content } = await setUpModal();
         const section = getNewTagsSection(content)!;
@@ -1540,23 +1684,41 @@ describe("ImportStarredModal", () => {
       });
 
       it("reset sets every new tag back to the default color, on the chips and the article rows", async () => {
-        const { content } = await setUpModal();
+        const { content, candidateTags } = await setUpModal();
+        const opacityDisclosure = getNewTagsSection(content)!.querySelector(
+          ".rss-dashboard-tag-opacity",
+        ) as HTMLDetailsElement;
+        opacityDisclosure.open = true;
         button(content, ".import-new-tags-randomize").click();
+        expect(
+          getNewTagsSection(content)!.querySelector<HTMLDetailsElement>(
+            ".rss-dashboard-tag-opacity",
+          )?.open,
+        ).toBe(true);
         expect(Object.values(newTagChipColors(content))).not.toContain(
           "#8a5cf5",
         );
 
         button(content, ".import-new-tags-reset").click();
+        expect(
+          getNewTagsSection(content)!.querySelector<HTMLDetailsElement>(
+            ".rss-dashboard-tag-opacity",
+          )?.open,
+        ).toBe(true);
 
         expect(newTagChipColors(content)).toEqual({
           Design: "#8a5cf5",
           art: "#8a5cf5",
         });
         expect(rowChipColor(content, "Design")).toBe("#8a5cf5");
+        expect(candidateTags(labeledGuid)).toEqual([
+          { name: "Design" },
+          { name: "art" },
+        ]);
       });
 
       it("dice gives the new tags fresh, distinct colors, on the chips and the article rows", async () => {
-        const { content } = await setUpModal();
+        const { content, candidateTags } = await setUpModal();
         const before = newTagChipColors(content);
 
         button(content, ".import-new-tags-randomize").click();
@@ -1565,12 +1727,20 @@ describe("ImportStarredModal", () => {
         expect(after.Design).not.toBe(before.Design);
         expect(after.Design).not.toBe(after.art);
         expect(rowChipColor(content, "Design")).toBe(after.Design);
+        expect(
+          candidateTags(labeledGuid)?.find((tag) => tag.name === "Design"),
+        ).toEqual({ name: "Design", color: after.Design });
       });
 
       it("the palette picker applies one chosen color to every new tag when it closes", async () => {
-        const { content } = await setUpModal();
-        const picker = button(content, ".import-new-tags-set-color input[type='color']");
-        expect(picker.getAttribute("value") ?? (picker as HTMLInputElement).value).toBe("#8a5cf5");
+        const { content, candidateTags } = await setUpModal();
+        const picker = button(
+          content,
+          ".import-new-tags-set-color input[type='color']",
+        );
+        expect(
+          picker.getAttribute("value") ?? (picker as HTMLInputElement).value,
+        ).toBe("#8a5cf5");
 
         (picker as HTMLInputElement).value = "#123456";
         picker.dispatchEvent(new Event("change"));
@@ -1580,6 +1750,100 @@ describe("ImportStarredModal", () => {
           art: "#123456",
         });
         expect(rowChipColor(content, "Design")).toBe("#123456");
+        expect(
+          candidateTags(labeledGuid)?.find((tag) => tag.name === "Design"),
+        ).toEqual({ name: "Design", color: "#123456" });
+      });
+
+      it("keeps bulk opacity as a preview draft until the bulk Set action", async () => {
+        const { content, candidateTags } = await setUpModal();
+        const opacity = getNewTagsSection(
+          content,
+        )!.querySelector<HTMLInputElement>('input[type="range"]')!;
+        const disclosure = opacity.closest("details") as HTMLDetailsElement;
+        disclosure.open = true;
+        opacity.value = "50";
+        opacity.dispatchEvent(new Event("input", { bubbles: true }));
+
+        expect(newTagChipColors(content)).toEqual({
+          Design: "rgba(138, 92, 245, 0.5)",
+          art: "rgba(138, 92, 245, 0.5)",
+        });
+        expect(rowChipColor(content, "Design")).toBe("#8a5cf5");
+        expect(candidateTags(labeledGuid)).toEqual([
+          { name: "Design" },
+          { name: "art" },
+        ]);
+
+        button(content, ".rss-dashboard-tag-opacity-row button").click();
+        expect(
+          getNewTagsSection(content)!.querySelector<HTMLDetailsElement>(
+            ".rss-dashboard-tag-opacity",
+          )?.open,
+        ).toBe(true);
+        expect(rowChipColor(content, "Design")).toBe("rgba(138, 92, 245, 0.5)");
+        expect(candidateTags(labeledGuid)).toEqual([
+          { name: "Design", color: "rgba(138, 92, 245, 0.5)" },
+          { name: "art", color: "rgba(138, 92, 245, 0.5)" },
+        ]);
+
+        const picker = button(
+          content,
+          ".import-new-tags-set-color input[type='color']",
+        ) as HTMLInputElement;
+        picker.value = "#123456";
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+        expect(
+          getNewTagsSection(content)!.querySelector<HTMLDetailsElement>(
+            ".rss-dashboard-tag-opacity",
+          )?.open,
+        ).toBe(true);
+
+        expect(newTagChipColors(content)).toEqual({
+          Design: "rgba(18, 52, 86, 0.5)",
+          art: "rgba(18, 52, 86, 0.5)",
+        });
+        expect(rowChipColor(content, "Design")).toBe("rgba(18, 52, 86, 0.5)");
+        expect(candidateTags(labeledGuid)).toEqual([
+          { name: "Design", color: "rgba(18, 52, 86, 0.5)" },
+          { name: "art", color: "rgba(18, 52, 86, 0.5)" },
+        ]);
+      });
+
+      it("choosing a named preset recolors every new tag in the import preview", async () => {
+        const { content, candidateTags } = await setUpModal();
+        const setColor = button(content, ".import-new-tags-set-color");
+        const trigger = setColor.querySelector<HTMLButtonElement>(
+          ".rss-dashboard-tag-color-palette-control-color-trigger",
+        )!;
+
+        const opacityDisclosure = getNewTagsSection(content)!.querySelector(
+          ".rss-dashboard-tag-opacity",
+        ) as HTMLDetailsElement;
+        opacityDisclosure.open = true;
+        trigger.click();
+        Array.from(
+          setColor.querySelectorAll<HTMLButtonElement>("[role=option]"),
+        )
+          .find(
+            (option) => option.getAttribute("aria-label") === "Green #34C759",
+          )
+          ?.click();
+
+        expect(
+          getNewTagsSection(content)!.querySelector<HTMLDetailsElement>(
+            ".rss-dashboard-tag-opacity",
+          )?.open,
+        ).toBe(true);
+
+        expect(newTagChipColors(content)).toEqual({
+          Design: "#34c759",
+          art: "#34c759",
+        });
+        expect(rowChipColor(content, "Design")).toBe("#34c759");
+        expect(
+          candidateTags(labeledGuid)?.find((tag) => tag.name === "Design"),
+        ).toEqual({ name: "Design", color: "#34c759" });
       });
 
       it("the palette picker opens on the tags' shared color, or the default when they differ", async () => {
@@ -1597,6 +1861,18 @@ describe("ImportStarredModal", () => {
 
         button(content, ".import-new-tags-randomize").click();
         expect(pickerValue().value).toBe("#8a5cf5");
+      });
+
+      it("uses the inherited background as the new-tags color indicator", async () => {
+        const settings = cloneSettings();
+        settings.defaultTagColor = "#345678";
+        const { content } = await setUpModal(settings);
+        const picker = button(
+          content,
+          ".import-new-tags-set-color input[type='color']",
+        ) as HTMLInputElement;
+
+        expect(picker.value).toBe("#345678");
       });
     });
 
@@ -1650,7 +1926,10 @@ describe("ImportStarredModal", () => {
         onTagAssignmentChange: (tag: Tag, checked: boolean) => void;
       };
       // Remove the bulk-imported labels first so only the ad hoc tag is in play.
-      firstCall.onTagAssignmentChange({ name: "Design", color: "#111111" }, false);
+      firstCall.onTagAssignmentChange(
+        { name: "Design", color: "#111111" },
+        false,
+      );
       firstCall.onTagAssignmentChange({ name: "art", color: "#222222" }, false);
       expect(getNewTagsSection(content)).toBeNull();
 
@@ -1675,12 +1954,14 @@ describe("ImportStarredModal", () => {
     it("hides label-derived chips when 'Import labels as tags' is off, but keeps a tag added by hand through the chip's portal", async () => {
       const { settings, content } = await setUpModal();
 
-      getTagImportToggle(content).click();
+      setToggle(getTagImportToggle(content), false);
 
       // "Design" and "art" are label-derived (234-04's mapping), so they're
       // hidden from the chip once the bulk toggle is off.
       const control = getItemTagsControl(content, labeledGuid);
-      expect(control.querySelectorAll(".rss-dashboard-tag-badge")).toHaveLength(0);
+      expect(control.querySelectorAll(".rss-dashboard-tag-badge")).toHaveLength(
+        0,
+      );
 
       control.click();
       const call = createTagsDropdownPortalMock.mock.calls[

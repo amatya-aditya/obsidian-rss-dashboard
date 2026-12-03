@@ -1,5 +1,5 @@
-import { setIcon } from "obsidian";
 import type { SidebarIconConfig } from "../types/types";
+import { createIconButton } from "./icon-button";
 
 export const SIDEBAR_ICONS: SidebarIconConfig[] = [
   {
@@ -13,19 +13,19 @@ export const SIDEBAR_ICONS: SidebarIconConfig[] = [
   {
     id: "divider",
     label: "Divider",
-    lucideIcon: "minus-vertical",
+    lucideIcon: "separator-vertical",
     settingKey: "hideIconDivider",
     isDivider: true,
   },
   {
     id: "addFeed",
-    label: "Add Feed",
+    label: "Add feed",
     lucideIcon: "plus-circle",
     settingKey: "hideIconAddFeed",
   },
   {
     id: "manageFeeds",
-    label: "Manage Feeds",
+    label: "Manage feeds",
     lucideIcon: "pencil",
     settingKey: "hideIconManageFeeds",
   },
@@ -43,7 +43,7 @@ export const SIDEBAR_ICONS: SidebarIconConfig[] = [
   },
   {
     id: "addFolder",
-    label: "Add Folder",
+    label: "Add folder",
     lucideIcon: "folder-plus",
     settingKey: "hideIconAddFolder",
   },
@@ -55,7 +55,7 @@ export const SIDEBAR_ICONS: SidebarIconConfig[] = [
   },
   {
     id: "collapseAll",
-    label: "Collapse All",
+    label: "Collapse all",
     lucideIcon: "chevrons-up-down",
     settingKey: "hideIconCollapseAll",
   },
@@ -78,28 +78,17 @@ export function getIconById(id: string): SidebarIconConfig | undefined {
 }
 
 /**
- * Creates a toolbar button element following the Obsidian clickable-icon pattern.
- * Attaches click and keyboard (Enter/Space) handlers.
+ * Creates a native toolbar button following the Obsidian clickable-icon pattern.
+ * Clicks pass their MouseEvent to `onClick`.
  */
 export function createToolbarButton(
   icon: SidebarIconConfig,
-  onClick: () => void,
+  onClick: (e?: MouseEvent) => void,
 ): HTMLElement {
-  const btn = activeWindow.createDiv();
-  btn.className = "clickable-icon";
-  btn.setAttribute("role", "button");
-  btn.setAttribute("tabindex", "0");
-  btn.setAttribute("aria-label", icon.label);
-
-  setIcon(btn, icon.lucideIcon);
-
-  btn.addEventListener("click", onClick);
-  btn.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      onClick();
-    }
+  return createIconButton({
+    label: icon.label,
+    icon: icon.lucideIcon,
+    cls: "clickable-icon",
+    onClick: (e) => onClick(e),
   });
-
-  return btn;
 }

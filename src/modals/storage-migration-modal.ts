@@ -1,4 +1,5 @@
-import { Modal, App, Setting, Notice } from "obsidian";
+import { App, Setting, Notice } from "obsidian";
+import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
 import {
   DEPRECATION_TRIGGER_RELEASE,
@@ -14,7 +15,7 @@ import {
  * prompt can always be postponed to the next load but can never be silenced
  * for good ahead of a cutoff the user would otherwise meet as breakage.
  */
-export class StorageMigrationModal extends Modal {
+export class StorageMigrationModal extends AccessibleModal {
   private plugin: RssDashboardPlugin;
 
   constructor(app: App, plugin: RssDashboardPlugin) {
@@ -28,8 +29,11 @@ export class StorageMigrationModal extends Modal {
 
     this.modalEl.addClass("rss-dashboard-modal");
     this.modalEl.addClass("rss-dashboard-modal-container");
+    this.modalEl.addClass("rss-dashboard-storage-migration-modal");
 
-    new Setting(contentEl).setName("Storage mode is being retired").setHeading();
+    new Setting(contentEl)
+      .setName("Storage mode is being retired")
+      .setHeading();
 
     const modeLabel = describeStorageMode(this.plugin.settings.storageMode);
 

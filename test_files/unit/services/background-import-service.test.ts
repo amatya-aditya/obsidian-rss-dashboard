@@ -22,6 +22,7 @@ import {
   BackgroundImportService,
   type BackgroundImportServiceDeps,
 } from "../../../src/services/background-import-service";
+import type { ImportBatchSummary } from "../../../src/services/import-announcements";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 // Testable interface for accessing private members of BackgroundImportService
@@ -47,6 +48,7 @@ interface TestableBackgroundImportService {
   backgroundImportTotalCount: number;
   backgroundImportInFlightUrls: Set<string>;
   backgroundImportProcessedCount: number;
+  backgroundImportSignal: AbortSignal | null;
   importStatusBarItem: HTMLElement | null;
   ownsGlobalOperation: boolean;
 }
@@ -89,6 +91,16 @@ describe("BackgroundImportService", () => {
       addStatusBarItem: vi.fn(() => createDiv()),
       _settings: settings, // exposed for test assertions
     };
+  }
+
+  /** A completion callback that resolves once the import queue drains. */
+  function drained(): {
+    promise: Promise<void>;
+    onImportQueueDrained: () => void;
+  } {
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, onImportQueueDrained: () => resolve() };
   }
 
   beforeEach(() => {
@@ -313,7 +325,11 @@ describe("BackgroundImportService", () => {
       expect(onFeedImported).toHaveBeenCalledWith(
         expect.objectContaining({
           url: "https://example.com/imported.xml",
-          items: [expect.objectContaining({ coverImage: "https://example.com/cover.jpg" })],
+          items: [
+            expect.objectContaining({
+              coverImage: "https://example.com/cover.jpg",
+            }),
+          ],
         }),
       );
     });
@@ -437,6 +453,49 @@ describe("BackgroundImportService", () => {
       expect(deps._settings.feeds[0].items).toHaveLength(1);
     });
 
+    it.each([
+      [
+        "carries the parsed feed language onto the stored feed",
+        undefined,
+        "de-DE",
+        "de-DE",
+      ],
+      [
+        "keeps the stored language when the parse has none",
+        "fr-CA",
+        undefined,
+        "fr-CA",
+      ],
+      [
+        "prefers the parsed language over the stored one",
+        "fr-CA",
+        "de-DE",
+        "de-DE",
+      ],
+    ] as const)("%s", (_name, storedLanguage, parsedLanguage, expected) => {
+      const url = "https://example.com/feed.xml";
+      const base: Feed = {
+        title: "Feed",
+        url,
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+      };
+      const deps = makeDeps();
+      deps._settings.feeds = [{ ...base, language: storedLanguage }];
+      const service = new BackgroundImportService(deps);
+
+      (
+        service as unknown as TestableBackgroundImportService
+      ).mergeBackgroundImportedFeed(
+        { title: "Feed", url, folder: "Inbox", lastUpdated: 0 },
+        { ...base, language: parsedLanguage },
+      );
+
+      expect(deps._settings.feeds[0].language).toBe(expected);
+    });
+
     it("is a no-op when the feed URL is not in settings.feeds", async () => {
       const deps = makeDeps();
       deps._settings.feeds = [];
@@ -538,10 +597,257 @@ describe("BackgroundImportService", () => {
     });
   });
 
+  // ── background import failure surfacing ─────────────────────────────────────
+  //
+  // GH #1140: startBackgroundImport queues a *copy* of each feed, and
+  // importBackgroundFeed records importStatus/importError on that copy.
+  // The copy is shifted off the queue and discarded, so the feed the sidebar
+  // renders keeps no failure state and looks like an ordinary empty feed.
+
+  describe("background import failure surfacing", () => {
+    function placeholder(overrides: Partial<Feed> = {}): Feed {
+      return {
+        title: "Local fail",
+        url: "http://127.0.0.1:8791/fail",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+        importPending: true,
+        ...overrides,
+      };
+    }
+
+    it("records a failed import on the feed the sidebar renders, not only the queued copy", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const feed = placeholder();
+      const deps = makeDeps({ feeds: [feed] });
+      deps.feedParser.parseFeed = vi
+        .fn()
+        .mockRejectedValue(new Error("Request failed, status 500"));
+      const done = drained();
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.startBackgroundImport([feed]);
+      await done.promise;
+
+      const rendered = deps._settings.feeds[0];
+      expect(rendered.importPending).toBeUndefined();
+      expect(rendered.importStatus).toBe("failed");
+      expect(rendered.importError).toContain("status 500");
+    });
+
+    it("records a timed-out import on the feed the sidebar renders", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const feed = placeholder({ url: "http://127.0.0.1:8791/slow" });
+      const deps = makeDeps({ feeds: [feed] });
+      deps.feedParser.parseFeed = vi
+        .fn()
+        .mockRejectedValue(new Error("Timed out"));
+      const done = drained();
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.startBackgroundImport([feed]);
+      await done.promise;
+
+      const rendered = deps._settings.feeds[0];
+      expect(rendered.importStatus).toBe("timed_out");
+      expect(rendered.importError).toBe("Timed out");
+    });
+
+    it("clears a previous import failure when a later import succeeds", async () => {
+      const feed = placeholder({
+        importStatus: "failed",
+        importError: "Request failed, status 500",
+      });
+      const deps = makeDeps({ feeds: [feed] });
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({ ...feed });
+      const done = drained();
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.startBackgroundImport([feed]);
+      await done.promise;
+
+      const rendered = deps._settings.feeds[0];
+      expect(rendered.importStatus).toBeUndefined();
+      expect(rendered.importError).toBeUndefined();
+    });
+  });
+
+  // ── background import batch summary ─────────────────────────────────────────
+  //
+  // GH #1308: the batch, not each feed, is the user-meaningful import event.
+  // The service reports one summary when the queue drains, so the plugin emits
+  // a single failure message however many feeds failed.
+
+  describe("background import batch summary", () => {
+    function batchFeed(url: string): Feed {
+      return {
+        title: url,
+        url,
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+      };
+    }
+
+    it("reports one summary for the batch, counting every failing feed once", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const ok = batchFeed("https://example.com/ok.xml");
+      const failedA = batchFeed("https://example.com/a.xml");
+      const failedB = batchFeed("https://example.com/b.xml");
+      const deps = makeDeps({ feeds: [ok, failedA, failedB] });
+      const batches: ImportBatchSummary[] = [];
+      const service = new BackgroundImportService({
+        ...deps,
+        onImportQueueDrained: (summary) => batches.push(summary),
+      });
+      deps.feedParser.parseFeed = vi.fn((url: string) =>
+        url === ok.url
+          ? Promise.resolve({ ...ok })
+          : Promise.reject(new Error("Request failed, status 500")),
+      );
+
+      service.startBackgroundImport([ok, failedA, failedB]);
+
+      await vi.waitFor(() => expect(batches).toHaveLength(1));
+      expect(batches[0]).toEqual({
+        processedCount: 3,
+        failed: 2,
+        timedOut: 0,
+        lastError: "Request failed, status 500",
+      });
+    });
+
+    it("counts a timed-out feed separately from a failed one", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const failed = batchFeed("https://example.com/fail.xml");
+      const slow = batchFeed("https://example.com/slow.xml");
+      const deps = makeDeps({ feeds: [failed, slow] });
+      const batches: ImportBatchSummary[] = [];
+      const service = new BackgroundImportService({
+        ...deps,
+        onImportQueueDrained: (summary) => batches.push(summary),
+      });
+      deps.feedParser.parseFeed = vi.fn((url: string) =>
+        Promise.reject(
+          new Error(url === slow.url ? "Timed out" : "Network unreachable"),
+        ),
+      );
+
+      service.startBackgroundImport([failed, slow]);
+
+      await vi.waitFor(() => expect(batches).toHaveLength(1));
+      expect(batches[0]).toMatchObject({
+        processedCount: 2,
+        failed: 1,
+        timedOut: 1,
+      });
+    });
+
+    it("reports a clean summary for a batch that settled with no failures", async () => {
+      const feed = batchFeed("https://example.com/ok.xml");
+      const deps = makeDeps({ feeds: [feed] });
+      const batches: ImportBatchSummary[] = [];
+      const service = new BackgroundImportService({
+        ...deps,
+        onImportQueueDrained: (summary) => batches.push(summary),
+      });
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({ ...feed });
+
+      service.startBackgroundImport([feed]);
+
+      await vi.waitFor(() => expect(batches).toHaveLength(1));
+      expect(batches[0]).toEqual({
+        processedCount: 1,
+        failed: 0,
+        timedOut: 0,
+        lastError: undefined,
+      });
+    });
+
+    it("does not carry one batch's failures into the next", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const broken = batchFeed("https://example.com/broken.xml");
+      const ok = batchFeed("https://example.com/ok.xml");
+      const deps = makeDeps({ feeds: [broken, ok] });
+      const batches: ImportBatchSummary[] = [];
+      const service = new BackgroundImportService({
+        ...deps,
+        onImportQueueDrained: (summary) => batches.push(summary),
+      });
+
+      deps.feedParser.parseFeed = vi
+        .fn()
+        .mockRejectedValue(new Error("Network unreachable"));
+      service.startBackgroundImport([broken]);
+      await vi.waitFor(() => expect(batches).toHaveLength(1));
+      expect(batches[0].failed).toBe(1);
+
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({ ...ok });
+      service.startBackgroundImport([ok]);
+      await vi.waitFor(() => expect(batches).toHaveLength(2));
+      expect(batches[1]).toEqual({
+        processedCount: 1,
+        failed: 0,
+        timedOut: 0,
+        lastError: undefined,
+      });
+    });
+  });
+
   // ── processBackgroundImportQueue completion signaling ───────────────────────
 
   describe("processBackgroundImportQueue", () => {
-    it("calls onImportQueueDrained with the processed count instead of showing a Notice", async () => {
+    it("clears the import worker timers when unload cancels a pending request", async () => {
+      vi.useFakeTimers();
+      try {
+        const feed: Feed = {
+          title: "Feed",
+          url: "https://example.com/feed.xml",
+          folder: "Inbox",
+          items: [],
+          lastUpdated: 0,
+          mediaType: "article",
+        };
+        const deps = makeDeps({ feeds: [feed] });
+        const controller = new AbortController();
+        const service = new BackgroundImportService({
+          ...deps,
+          isGlobalOperationCancelled: () => controller.signal.aborted,
+        });
+        deps.feedParser.parseFeed = vi.fn(
+          (_url, _existingFeed, options) =>
+            new Promise<Feed>((_resolve, reject) => {
+              options?.signal?.addEventListener(
+                "abort",
+                () => reject(new DOMException("Aborted", "AbortError")),
+                { once: true },
+              );
+            }),
+        );
+        const testable = service as unknown as TestableBackgroundImportService;
+        testable.backgroundImportSignal = controller.signal;
+        testable.backgroundImportQueue = [{ ...feed, importStatus: "pending" }];
+        testable.backgroundImportTotalCount = 1;
+
+        const queue = testable.processBackgroundImportQueue();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(deps.feedParser.parseFeed).toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+        controller.abort();
+        await queue;
+
+        expect(vi.getTimerCount()).toBe(0);
+        expect(deps.saveSettings).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("calls onImportQueueDrained with the batch summary instead of showing a Notice", async () => {
       const onImportQueueDrained = vi.fn();
       const feed: Feed = {
         title: "Feed",
@@ -569,7 +875,12 @@ describe("BackgroundImportService", () => {
         service as unknown as TestableBackgroundImportService
       ).processBackgroundImportQueue();
 
-      expect(onImportQueueDrained).toHaveBeenCalledWith(1);
+      expect(onImportQueueDrained).toHaveBeenCalledWith({
+        processedCount: 1,
+        failed: 0,
+        timedOut: 0,
+        lastError: undefined,
+      });
     });
 
     it("does not call onImportQueueDrained when the run was cancelled", async () => {
@@ -602,6 +913,7 @@ describe("BackgroundImportService", () => {
       ).processBackgroundImportQueue();
 
       expect(onImportQueueDrained).not.toHaveBeenCalled();
+      expect(deps.saveSettings).not.toHaveBeenCalled();
     });
 
     it("does not self-restart when the run owned and cancelled the global operation, even though endGlobalOperation resets the cancellation flag", async () => {
@@ -637,7 +949,10 @@ describe("BackgroundImportService", () => {
       testable.backgroundImportQueue = [{ ...feed, importStatus: "pending" }];
       testable.backgroundImportTotalCount = 1;
 
-      const processQueueSpy = vi.spyOn(testable, "processBackgroundImportQueue");
+      const processQueueSpy = vi.spyOn(
+        testable,
+        "processBackgroundImportQueue",
+      );
 
       await testable.processBackgroundImportQueue();
       // Flush the microtask queue so a wrongful `void this.processBackgroundImportQueue()`
@@ -689,6 +1004,290 @@ describe("BackgroundImportService", () => {
         (service as unknown as TestableBackgroundImportService)
           .backgroundImportQueue,
       ).toHaveLength(0);
+    });
+  });
+
+  // ── resuming interrupted imports ─────────────────────────────────────────────
+
+  describe("resumePendingImports", () => {
+    const placeholder = (): Feed => ({
+      title: "Imported",
+      url: "https://example.com/imported.xml",
+      folder: "Inbox",
+      items: [],
+      lastUpdated: 0,
+      mediaType: "article",
+      importPending: true,
+    });
+    const parsed = (): Feed => ({
+      ...placeholder(),
+      importPending: undefined,
+      items: [
+        {
+          title: "Item",
+          link: "https://example.com/item",
+          description: "",
+          pubDate: new Date(0).toISOString(),
+          guid: "item-1",
+          read: false,
+          starred: false,
+          tags: [],
+          feedTitle: "Imported",
+          feedUrl: "https://example.com/imported.xml",
+          coverImage: "",
+        },
+      ],
+    });
+
+    it("marks new placeholders as pending until their first fetch succeeds", async () => {
+      const deps = makeDeps({ feeds: [] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue(parsed());
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      await service.ingestFeedsForBackgroundImport([
+        { title: "Imported", url: "https://example.com/imported.xml" },
+      ]);
+      await done.promise;
+
+      const feed = deps._settings.feeds[0];
+      expect(feed.items).toHaveLength(1);
+      expect(feed.importPending).toBeUndefined();
+    });
+
+    it("fetches placeholders left pending by an interrupted import", async () => {
+      const deps = makeDeps({ feeds: [placeholder()] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue(parsed());
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      expect(service.resumePendingImports()).toBe(1);
+      await done.promise;
+
+      const feed = deps._settings.feeds[0];
+      expect(vi.mocked(deps.feedParser.parseFeed).mock.calls[0]?.[0]).toBe(
+        "https://example.com/imported.xml",
+      );
+      expect(feed.items).toHaveLength(1);
+      expect(feed.importPending).toBeUndefined();
+      expect(deps.saveSettings).toHaveBeenCalled();
+    });
+
+    it("stops treating a feed as pending once its import fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const deps = makeDeps({ feeds: [placeholder()] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockRejectedValue(new Error("Gone"));
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.resumePendingImports();
+      await done.promise;
+
+      expect(deps._settings.feeds[0].importPending).toBeUndefined();
+    });
+
+    it("keeps the pending mark when an unload cancels the fetch", async () => {
+      const deps = makeDeps({ feeds: [placeholder()] });
+      const controller = new AbortController();
+      deps.feedParser.parseFeed = vi.fn(
+        (_url, _existingFeed, options) =>
+          new Promise<Feed>((_resolve, reject) => {
+            options?.signal?.addEventListener(
+              "abort",
+              () => reject(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          }),
+      );
+      const service = new BackgroundImportService({
+        ...deps,
+        beginGlobalOperation: () => controller.signal,
+        isGlobalOperationCancelled: () => controller.signal.aborted,
+      });
+
+      service.resumePendingImports();
+      await vi.waitFor(() =>
+        expect(deps.feedParser.parseFeed).toHaveBeenCalled(),
+      );
+      controller.abort();
+      await vi.waitFor(() =>
+        expect(
+          service.isFeedPendingImport("https://example.com/imported.xml"),
+        ).toBe(false),
+      );
+
+      expect(deps._settings.feeds[0].importPending).toBe(true);
+      expect(deps.saveSettings).not.toHaveBeenCalled();
+    });
+
+    it("waits for a later load when another global operation is running", () => {
+      const deps = makeDeps({ feeds: [placeholder()] });
+      const service = new BackgroundImportService({
+        ...deps,
+        beginGlobalOperation: () => null,
+      });
+
+      expect(service.resumePendingImports()).toBe(0);
+      expect(deps.feedParser.parseFeed).not.toHaveBeenCalled();
+    });
+
+    it("does nothing when no import was interrupted", () => {
+      const deps = makeDeps({
+        feeds: [{ ...placeholder(), importPending: undefined }],
+      });
+      const service = new BackgroundImportService(deps);
+
+      expect(service.resumePendingImports()).toBe(0);
+    });
+  });
+
+  // ── retrying a failed import ─────────────────────────────────────────────────
+
+  describe("retryFeedImport", () => {
+    function importFailedFeed(overrides: Partial<Feed> = {}): Feed {
+      return {
+        title: "Broken feed",
+        url: "https://example.com/broken.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+        importStatus: "failed",
+        importError: "Request failed, status 500",
+        ...overrides,
+      };
+    }
+
+    function parsedFeed(feed: Feed): Feed {
+      return {
+        ...feed,
+        importStatus: undefined,
+        importError: undefined,
+        importPending: undefined,
+        items: [
+          {
+            title: "Article",
+            link: "https://example.com/article",
+            description: "",
+            pubDate: new Date(0).toISOString(),
+            guid: "article-1",
+            read: false,
+            starred: false,
+            tags: [],
+            feedTitle: feed.title,
+            feedUrl: feed.url,
+            coverImage: "",
+          },
+        ],
+      };
+    }
+
+    it("moves an import-failed feed back to pending while the retry runs", async () => {
+      const feed = importFailedFeed();
+      const deps = makeDeps({ feeds: [feed] });
+      let resolveParse: ((value: Feed) => void) | undefined;
+      deps.feedParser.parseFeed = vi.fn(
+        () =>
+          new Promise<Feed>((resolve) => {
+            resolveParse = resolve;
+          }),
+      );
+      const service = new BackgroundImportService(deps);
+
+      service.retryFeedImport(feed);
+      await vi.waitFor(() =>
+        expect(vi.mocked(deps.feedParser.parseFeed)).toHaveBeenCalled(),
+      );
+
+      const stored = deps._settings.feeds[0];
+      expect(stored.importStatus).toBe("pending");
+      expect(stored.importError).toBeUndefined();
+      expect(stored.importPending).toBe(true);
+      expect(service.isFeedPendingImport(feed.url)).toBe(true);
+
+      resolveParse?.(parsedFeed(feed));
+      await vi.waitFor(() =>
+        expect(service.isFeedPendingImport(feed.url)).toBe(false),
+      );
+    });
+
+    it("clears the recorded failure once the retry succeeds", async () => {
+      const feed = importFailedFeed();
+      const deps = makeDeps({ feeds: [feed] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue(parsedFeed(feed));
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.retryFeedImport(feed);
+      await done.promise;
+
+      const stored = deps._settings.feeds[0];
+      expect(stored.items).toHaveLength(1);
+      expect(stored.importStatus).toBeUndefined();
+      expect(stored.importError).toBeUndefined();
+      expect(stored.importPending).toBeUndefined();
+    });
+
+    it("records the failure again when the retry fails", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const feed = importFailedFeed();
+      const deps = makeDeps({ feeds: [feed] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi
+        .fn()
+        .mockRejectedValue(new Error("Request failed, status 500"));
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.retryFeedImport(feed);
+      await done.promise;
+
+      const stored = deps._settings.feeds[0];
+      expect(stored.importStatus).toBe("failed");
+      expect(stored.importError).toContain("status 500");
+    });
+
+    it("re-imports even when the feed is excluded from ordinary refreshes", async () => {
+      const feed = importFailedFeed({ excludeFromRefresh: true });
+      const deps = makeDeps({ feeds: [feed] });
+      const done = drained();
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue(parsedFeed(feed));
+      const service = new BackgroundImportService({ ...deps, ...done });
+
+      service.retryFeedImport(feed);
+      await done.promise;
+
+      expect(vi.mocked(deps.feedParser.parseFeed)).toHaveBeenCalledWith(
+        feed.url,
+        null,
+        expect.objectContaining({ signal: expect.anything() }),
+      );
+      expect(deps._settings.feeds[0].importStatus).toBeUndefined();
+    });
+
+    it("does not start a second import for a feed already in the pipeline", async () => {
+      const feed = importFailedFeed();
+      const deps = makeDeps({ feeds: [feed] });
+      let resolveParse: ((value: Feed) => void) | undefined;
+      deps.feedParser.parseFeed = vi.fn(
+        () =>
+          new Promise<Feed>((resolve) => {
+            resolveParse = resolve;
+          }),
+      );
+      const service = new BackgroundImportService(deps);
+
+      service.retryFeedImport(feed);
+      await vi.waitFor(() =>
+        expect(vi.mocked(deps.feedParser.parseFeed)).toHaveBeenCalledTimes(1),
+      );
+
+      service.retryFeedImport(feed);
+      expect(vi.mocked(deps.feedParser.parseFeed)).toHaveBeenCalledTimes(1);
+
+      resolveParse?.(parsedFeed(feed));
+      await vi.waitFor(() =>
+        expect(service.isFeedPendingImport(feed.url)).toBe(false),
+      );
     });
   });
 });

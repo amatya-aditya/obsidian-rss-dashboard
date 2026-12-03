@@ -1,3 +1,11 @@
+---
+status: implemented
+completed: 2026-09-11
+released_in: 2.7.0
+issue: "https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/249"
+implementation: "https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/250"
+---
+
 # 04: Final validation and commit Phase 4
 
 **Parent:** #249
@@ -31,17 +39,17 @@
 - [ ] Final commit created with message:
   ```
   refactor: complete main.ts decomposition — document services and standardize error handling
-  
+
   Phase 4 of the main.ts refactor adds comprehensive JSDoc documentation to all
   exported members of the five service modules (BackupService, FolderService,
   ImportExportService, BackgroundImportService, settings-loader utilities) and
   establishes a consistent error-handling strategy across services.
-  
+
   Recoverable errors (bad input, timeouts) are thrown; callers decide on UX.
   Invariant violations are logged and thrown.
-  
+
   All 896+ tests pass; no breaking changes.
-  
+
   Closes #249.
   ```
 - [ ] GitHub issue #249 is updated with completion status and link to final commit

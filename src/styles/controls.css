@@ -91,6 +91,15 @@
   background: var(--background-secondary);
 }
 
+.rss-dashboard-articles-header button.rss-dashboard-sidebar-toggle,
+.rss-dashboard-header-icon-row button.clickable-icon {
+  appearance: none;
+  border: 0;
+  box-shadow: none;
+  font: inherit;
+  padding: 0;
+}
+
 .rss-dashboard-sidebar-toggle:hover {
   background: var(--background-modifier-hover);
 }
@@ -109,6 +118,11 @@
   top: 0;
   z-index: 10;
   padding: 10px;
+  /* The open status bar above has a fractional height, so the scroll
+     container's top edge lands on a sub-pixel and the sticky header snaps a
+     pixel lower, exposing a 1px sliver of the scrolled card above it. The
+     upward shadow paints the header background over that sliver. */
+  box-shadow: 0 -1px 0 var(--background-primary);
 }
 
 .rss-dashboard-header-left {
@@ -449,7 +463,8 @@
   border-color: var(--interactive-accent);
 }
 
-.rss-dashboard-hamburger-button {
+.rss-dashboard-hamburger-button,
+.rss-dashboard-fetch-all-covers-button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -461,8 +476,11 @@
   cursor: pointer;
   transition: all 0.2s ease;
   color: var(--text-normal);
+  padding: 0;
+  font: inherit;
 }
-.rss-dashboard-hamburger-button:hover {
+.rss-dashboard-hamburger-button:hover,
+.rss-dashboard-fetch-all-covers-button:hover {
   background: var(--background-modifier-hover);
   border-color: var(--interactive-accent);
 }
@@ -471,7 +489,8 @@
   color: var(--text-on-accent);
   border-color: var(--interactive-accent);
 }
-.rss-dashboard-hamburger-button svg {
+.rss-dashboard-hamburger-button svg,
+.rss-dashboard-fetch-all-covers-button svg {
   width: 20px;
   height: 20px;
   display: block;
@@ -485,7 +504,8 @@
 .rss-dashboard-hamburger-button.active svg {
   transform: rotate(90deg);
 }
-.rss-dashboard-hamburger-button:focus {
+.rss-dashboard-hamburger-button:focus,
+.rss-dashboard-fetch-all-covers-button:focus {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
@@ -530,6 +550,22 @@
 .rss-dashboard-mobile-filter-button:focus {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
+}
+
+/* Fetch-all-covers button (#1702): the header's cover action for the whole page. */
+.rss-dashboard-fetch-all-covers-button {
+  flex-shrink: 0;
+}
+.rss-dashboard-fetch-all-covers-button[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.rss-dashboard-fetch-all-covers-button[aria-disabled="true"]:hover {
+  background: var(--background-secondary);
+  border-color: var(--background-modifier-border);
+}
+.rss-dashboard-fetch-all-covers-button.is-running svg {
+  animation: spin 1s linear infinite;
 }
 
 .rss-dashboard-menu-backdrop {
@@ -650,12 +686,6 @@
 /* ============================================
  * 5. Media Queries & Responsive Overrides
  * ============================================ */
-.rss-dashboard-desktop-controls {
-  display: none;
-  align-items: center;
-  gap: 8px;
-}
-
 .rss-dashboard-mobile-filter-button {
   display: flex; /* default: visible; overrides the base display:none above */
 }
@@ -674,9 +704,6 @@
   .rss-discover-mobile-header {
     display: flex;
   }
-  .rss-dashboard-desktop-controls {
-    display: none;
-  }
   .rss-dashboard-articles-header {
     padding: 8px 12px;
   }
@@ -694,6 +721,10 @@
   .rss-dashboard-sidebar-toggle {
     margin-right: 8px;
   }
+  .rss-dashboard-viewing-filter-stats-text
+    .rss-dashboard-viewing-filter-stats-label {
+    display: none;
+  }
 }
 
 @media (min-width: 769px) and (max-width: 1200px) {
@@ -702,9 +733,6 @@
   }
   .rss-dashboard-hamburger-menu {
     display: block;
-  }
-  .rss-dashboard-desktop-controls {
-    display: none;
   }
   .rss-dashboard-dropdown-menu {
     width: 320px;
@@ -718,9 +746,6 @@
   .rss-dashboard-hamburger-menu {
     display: block;
   }
-  .rss-dashboard-desktop-controls {
-    display: none;
-  }
 }
 
 @media (max-width: 400px) {
@@ -733,10 +758,6 @@
 
 /* Compound selectors (.is-narrow + target) have specificity (0,2,0),
    which naturally beats the single-class root defaults above. */
-.rss-dashboard-articles-header.is-narrow .rss-dashboard-desktop-controls {
-  display: none;
-}
-
 .rss-dashboard-articles-header.is-narrow .rss-dashboard-hamburger-menu {
   display: block;
 }

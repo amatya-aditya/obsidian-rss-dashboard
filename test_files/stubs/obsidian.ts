@@ -1,13 +1,17 @@
 // =============================================================================
 // Core Obsidian API Stubs
 //
-// Reference version: Obsidian 1.13.7 desktop (installer 1.13.7, Electron 43.3.0).
+// Reference version: Obsidian 1.14.4 desktop (installer 1.14.4, Electron
+// 43.7.7). The renderer can update in place ahead of the installer, so pin both
+// by running the `Obsidian-1.14.4.exe` installer from `obsidian-releases` (see
+// obsidian-console-probes.md); re-observed on the matched 1.14.4 install.
 // The stub models observed Obsidian behavior (ADR 0014). Each modeled behavior
 // has an expectation in obsidian.contract.test.ts; the console probes used to
 // observe it live in obsidian-console-probes.md.
 // The real API's types, for checking the stub against them (#362). Type-only:
 // importing it also brings in Obsidian's global DOM helper declarations.
 import type * as ObsidianApi from "obsidian-api";
+import { renderIconMarkup } from "./lucide-icons";
 
 // =============================================================================
 
@@ -77,6 +81,199 @@ const ordinalSuffix = (value: number): string => {
   }
 };
 
+// The two-letter weekday names moment's `dd` token produces, in `getDay()`
+// order (Sunday first).
+const minWeekdayNames = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+// moment's localized formats in its `en` locale, as the tokens each expands
+// to. Only `en` is modeled (#431); another locale is documented as unmodeled
+// in `obsidian-console-probes.md`.
+const localizedMomentFormats: Record<string, string> = {
+  L: "MM/DD/YYYY",
+  LL: "MMMM D, YYYY",
+  LLL: "MMMM D, YYYY h:mm A",
+  LLLL: "dddd, MMMM D, YYYY h:mm A",
+  LT: "h:mm A",
+  LTS: "h:mm:ss A",
+};
+
+// Every format token the stub models. Real moment matches the longest token
+// at each position, so scanning longest-first reproduces it. The tokens left
+// out (`Z`/`ZZ`, `DDD`/`DDDD`, `w`/`W` week tokens, `gggg`/`GGGG`, `e`/`E`,
+// `k`/`kk`, `N`, `l`/`ll`, and so on) are documented as unmodeled in
+// `obsidian-console-probes.md`.
+const momentFormatTokens = [
+  "YYYY",
+  "YY",
+  "MMMM",
+  "MMM",
+  "MM",
+  "M",
+  "Mo",
+  "DD",
+  "D",
+  "Do",
+  "dddd",
+  "ddd",
+  "dd",
+  "d",
+  "HH",
+  "H",
+  "hh",
+  "h",
+  "mm",
+  "m",
+  "ss",
+  "s",
+  "SSS",
+  "SS",
+  "S",
+  "A",
+  "a",
+  "Q",
+  "X",
+  "x",
+  "LTS",
+  "LT",
+  "LLLL",
+  "LLL",
+  "LL",
+  "L",
+].sort((a, b) => b.length - a.length);
+
+/** The modeled token at `index`, or null when none starts there. */
+function matchMomentToken(input: string, index: number): string | null {
+  for (const token of momentFormatTokens) {
+    if (input.startsWith(token, index)) {
+      return token;
+    }
+  }
+  return null;
+}
+
+/** One modeled token's value for `date`. */
+function formatMomentToken(token: string, date: Date): string {
+  const hours = date.getHours();
+  const minutes = date.getMinutes();
+  const seconds = date.getSeconds();
+  const milliseconds = date.getMilliseconds();
+  const month = date.getMonth();
+  const day = date.getDate();
+  const year = date.getFullYear();
+  const weekday = date.getDay();
+
+  switch (token) {
+    case "YYYY":
+      return String(year);
+    case "YY":
+      return String(year).slice(-2);
+    case "MMMM":
+      // month is always 0-11 (Date.getMonth()) and monthNames has exactly 12
+      // entries, so this index is never out of bounds; the fallback only
+      // satisfies noUncheckedIndexedAccess.
+      return monthNames[month] ?? String(month);
+    case "MMM":
+      return shortMonthNames[month] ?? String(month);
+    case "MM":
+      return pad(month + 1);
+    case "M":
+      return String(month + 1);
+    case "Mo":
+      return `${month + 1}${ordinalSuffix(month + 1)}`;
+    case "DD":
+      return pad(day);
+    case "D":
+      return String(day);
+    case "Do":
+      return `${day}${ordinalSuffix(day)}`;
+    case "dddd":
+      // weekday is always 0-6 (Date.getDay()) and weekdayNames has exactly 7
+      // entries, so this index is never out of bounds; the fallback only
+      // satisfies noUncheckedIndexedAccess.
+      return weekdayNames[weekday] ?? String(weekday);
+    case "ddd":
+      return shortWeekdayNames[weekday] ?? String(weekday);
+    case "dd":
+      return minWeekdayNames[weekday] ?? String(weekday);
+    case "d":
+      return String(weekday);
+    case "HH":
+      return pad(hours);
+    case "H":
+      return String(hours);
+    case "hh":
+      return pad(hours % 12 || 12);
+    case "h":
+      return String(hours % 12 || 12);
+    case "mm":
+      return pad(minutes);
+    case "m":
+      return String(minutes);
+    case "ss":
+      return pad(seconds);
+    case "s":
+      return String(seconds);
+    case "SSS":
+      return pad(milliseconds, 3);
+    case "SS":
+      return pad(Math.floor(milliseconds / 10));
+    case "S":
+      return String(Math.floor(milliseconds / 100));
+    case "A":
+      return hours < 12 ? "AM" : "PM";
+    case "a":
+      return hours < 12 ? "am" : "pm";
+    case "Q":
+      return String(Math.floor(month / 3) + 1);
+    case "X":
+      return String(Math.floor(date.getTime() / 1000));
+    case "x":
+      return String(date.getTime());
+    default: {
+      const localized = localizedMomentFormats[token];
+      return localized === undefined
+        ? token
+        : formatMomentFormat(date, localized);
+    }
+  }
+}
+
+/**
+ * Renders `formatStr` as moment does for the modeled set: the longest token at
+ * each position, `[text]` as a literal, `[[` and `]]` as an escaped bracket,
+ * and any other character passed through.
+ */
+function formatMomentFormat(date: Date, formatStr: string): string {
+  let output = "";
+  let index = 0;
+  while (index < formatStr.length) {
+    const char = formatStr.charAt(index);
+    if (char === "[") {
+      // Observed on 1.14.4: `[text]` is literal; a `[` with no `]`, or one
+      // nested before the close, stays a literal `[`.
+      const close = formatStr.indexOf("]", index + 1);
+      const nestedOpen = formatStr.indexOf("[", index + 1);
+      if (close !== -1 && (nestedOpen === -1 || nestedOpen > close)) {
+        output += formatStr.slice(index + 1, close);
+        index = close + 1;
+        continue;
+      }
+      output += "[";
+      index += 1;
+      continue;
+    }
+    const token = matchMomentToken(formatStr, index);
+    if (token === null) {
+      output += char;
+      index += 1;
+      continue;
+    }
+    output += formatMomentToken(token, date);
+    index += token.length;
+  }
+  return output;
+}
+
 const createMoment = (input?: string | number | Date) => {
   const date =
     input instanceof Date
@@ -85,77 +282,9 @@ const createMoment = (input?: string | number | Date) => {
         ? new Date(input)
         : new Date();
 
-  const hours = date.getHours();
-  const minutes = date.getMinutes();
-  const seconds = date.getSeconds();
-  const month = date.getMonth();
-  const day = date.getDate();
-  const year = date.getFullYear();
-  const weekday = date.getDay();
-
   return {
     format(formatStr: string): string {
-      return formatStr.replace(
-        /YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|Do|HH|H|hh|h|mm|m|ss|s|A|a/g,
-        (token) => {
-          switch (token) {
-            case "YYYY":
-              return String(year);
-            case "YY":
-              return String(year).slice(-2);
-            case "MMMM":
-              // month is always 0-11 (Date.getMonth()) and monthNames has
-              // exactly 12 entries, so this index is never out of bounds;
-              // the fallback only satisfies noUncheckedIndexedAccess.
-              return monthNames[month] ?? String(month);
-            case "MMM":
-              return shortMonthNames[month] ?? String(month);
-            case "MM":
-              return pad(month + 1);
-            case "M":
-              return String(month + 1);
-            case "DD":
-              return pad(day);
-            case "D":
-              return String(day);
-            case "dddd":
-              // weekday is always 0-6 (Date.getDay()) and weekdayNames has
-              // exactly 7 entries, so this index is never out of bounds;
-              // the fallback only satisfies noUncheckedIndexedAccess.
-              return weekdayNames[weekday] ?? String(weekday);
-            case "ddd":
-              return shortWeekdayNames[weekday] ?? String(weekday);
-            case "Do":
-              return `${day}${ordinalSuffix(day)}`;
-            case "HH":
-              return pad(hours);
-            case "H":
-              return String(hours);
-            case "hh": {
-              const hour12 = hours % 12 || 12;
-              return pad(hour12);
-            }
-            case "h": {
-              const hour12 = hours % 12 || 12;
-              return String(hour12);
-            }
-            case "mm":
-              return pad(minutes);
-            case "m":
-              return String(minutes);
-            case "ss":
-              return pad(seconds);
-            case "s":
-              return String(seconds);
-            case "A":
-              return hours < 12 ? "AM" : "PM";
-            case "a":
-              return hours < 12 ? "am" : "pm";
-            default:
-              return token;
-          }
-        },
-      );
+      return formatMomentFormat(date, formatStr);
     },
   };
 };
@@ -203,7 +332,7 @@ function requestUrlImpl(
 }
 
 /**
- * Models Obsidian 1.13.7: a status of 400 or above rejects with an Error
+ * Models Obsidian 1.14.4: a status of 400 or above rejects with an Error
  * carrying own `status` and `headers` properties, unless `throw: false`.
  */
 async function requestUrlAsync(
@@ -238,6 +367,10 @@ async function requestUrlAsync(
 }
 
 const PlatformStub = {
+  // Observed on Obsidian 1.14.4 desktop (Windows): the desktop flags are
+  // true and the OS flag for the host (isWin) is true, and
+  // `resourcePathPrefix` is a per-install `app://<hash>/` URL. The stub keeps
+  // the OS flags false and a fixed prefix so no test depends on the machine.
   isDesktop: true,
   isMobile: false,
   isDesktopApp: true,
@@ -254,9 +387,41 @@ const PlatformStub = {
   resourcePathPrefix: "app://local/",
 };
 
+// Observed on Obsidian 1.14.4 desktop (Windows): setIcon empties the element,
+// then writes a lucide `<svg class="svg-icon lucide-<name>">` for a name it
+// knows and nothing for one it does not (the set-icon probe confirms both,
+// including the empty element left for "youtube"). renderIconMarkup carries the
+// icons RSS Dashboard uses and returns "" for anything else, so an icon the app
+// does not ship renders empty here too (ADR 0014).
+//
+// setIcon runs on every render, so parse each icon's markup once and clone from
+// the cache; that keeps icon-heavy renders close to the old `data-icon` cost.
+const parsedIconCache = new Map<string, Element>();
+
 function setIconImpl(el: HTMLElement, iconName: string): void {
-  el.dataset.icon = iconName;
+  const markup = renderIconMarkup(iconName);
+  if (markup === "") {
+    el.replaceChildren();
+    return;
+  }
+  let svg = parsedIconCache.get(iconName);
+  if (!svg) {
+    svg =
+      new DOMParser().parseFromString(markup, "text/html").body
+        .firstElementChild ?? undefined;
+  }
+  if (!svg) {
+    el.replaceChildren();
+    return;
+  }
+  parsedIconCache.set(iconName, svg);
+  el.replaceChildren(el.ownerDocument.importNode(svg, true));
 }
+
+// `getIcon` and `getIconIds` are not modeled: no production code imports them
+// and no test needs them. Model either when a consumer appears, the way
+// `AbstractInputSuggest` was modeled once folder suggesters needed it
+// (obsidian-console-probes.md).
 
 /** Mirrors Obsidian: the tooltip text is stored as the element's aria-label. */
 function setTooltipImpl(el: HTMLElement, tooltip: string): void {
@@ -264,7 +429,7 @@ function setTooltipImpl(el: HTMLElement, tooltip: string): void {
 }
 
 /**
- * Models Obsidian 1.13.7's `normalizePath` as read in the #372 source audit
+ * Models `normalizePath` as read in the #372 source audit
  * (the function isn't reachable from the console; `renameFile(f, "a//r3.md")`
  * yielding "a/r3.md" confirms the slash collapse). Written independently:
  * `/` and `\` are both separators, runs of them become one `/`, leading and
@@ -278,8 +443,110 @@ function normalizePathImpl(path: string): string {
   return joined.replace(/[\u00a0\u202f]/g, " ").normalize("NFC");
 }
 
-function requireApiVersionImpl(_version: string): boolean {
-  return false;
+// The pinned reference version (see the header). Observed on Obsidian 1.14.4
+// desktop (Windows): the exported `apiVersion` is the running app version
+// ("1.14.4"), and real requireApiVersion is true at or below it and false
+// above it (see obsidian-console-probes.md).
+const OBSIDIAN_REFERENCE_VERSION = "1.14.4";
+
+// Observed on Obsidian 1.14.4 desktop (Windows): `apiVersion` is a mutable
+// string export holding the running app version. Tests switch it through the
+// hooks below to exercise minimum-version paths.
+export let apiVersion: typeof ObsidianApi.apiVersion =
+  OBSIDIAN_REFERENCE_VERSION;
+
+/** Test hook (not an Obsidian API): pretend the app runs this version. */
+export function __setObsidianVersion(version: string): void {
+  apiVersion = version;
+}
+
+/** Test hook (not an Obsidian API): restore the pinned reference version. */
+export function __resetObsidianVersion(): void {
+  apiVersion = OBSIDIAN_REFERENCE_VERSION;
+}
+
+/**
+ * Compares two dot-separated numeric versions. Missing segments count as 0, so
+ * "1.14" equals "1.14.0". Only the dotted forms the probes covered are
+ * modeled; pre-release or non-numeric segments are not observed.
+ */
+function compareVersions(left: string, right: string): number {
+  const leftParts = left.split(".");
+  const rightParts = right.split(".");
+  const length = Math.max(leftParts.length, rightParts.length);
+  for (let index = 0; index < length; index += 1) {
+    const diff = Number(leftParts[index] ?? 0) - Number(rightParts[index] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+// Observed on Obsidian 1.14.4 desktop (Windows): true for every version at or
+// below the running version (1.0.0, 1.8.7, 1.13.7, 1.14.3, 1.14.4) and false
+// above it (1.14.5, 1.15.0, 2.0.0). Reads the mutable `apiVersion`, so the
+// version hook switches the branch.
+function requireApiVersionImpl(version: string): boolean {
+  return compareVersions(version, apiVersion) <= 0;
+}
+
+/**
+ * Models Obsidian's `debounce` (observed on 1.14.4 desktop, Windows; see
+ * `obsidian-console-probes.md`). Returns a callable that collapses a burst of
+ * calls into one trailing call after `timeout` ms:
+ * - `resetTimer` restarts the wait on every call, so a burst fires once, after
+ *   the last call, with that call's arguments.
+ * - Without it, the first call fixes the deadline; a later call updates the
+ *   arguments but does not push the call back.
+ * `cancel()` drops a pending call (a no-op with none pending), `run()` fires a
+ * pending call immediately and returns the callback's value, and both return
+ * the debouncer so calls can chain.
+ */
+function debounceImpl<T extends unknown[], V>(
+  cb: (...args: [...T]) => V,
+  timeout = 0,
+  resetTimer = false,
+): ObsidianApi.Debouncer<T, V> {
+  let timer: number | null = null;
+  let latestArgs: [...T] | undefined;
+
+  const fire = (): V | void => {
+    timer = null;
+    const args = latestArgs;
+    return args === undefined ? undefined : cb(...args);
+  };
+
+  const debounced = ((...args: [...T]): ObsidianApi.Debouncer<T, V> => {
+    latestArgs = args;
+    if (timer !== null && resetTimer) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    if (timer === null) {
+      // Observed: a later call with `resetTimer: false` still supplies the
+      // arguments the trailing call receives, even though it keeps the
+      // original deadline.
+      timer = window.setTimeout(() => {
+        fire();
+      }, timeout);
+    }
+    return debounced;
+  }) as ObsidianApi.Debouncer<T, V>;
+
+  debounced.cancel = (): ObsidianApi.Debouncer<T, V> => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    return debounced;
+  };
+
+  debounced.run = (): V | void => {
+    if (timer === null) return undefined;
+    window.clearTimeout(timer);
+    return fire();
+  };
+
+  return debounced;
 }
 
 function renderMathImpl(source: string, display: boolean): HTMLElement {
@@ -428,7 +695,7 @@ export class MockEvent {
 
 /**
  * A file's `name`, `basename`, and `extension`, derived from its path.
- * Observed on Obsidian 1.13.7 desktop (Windows): `basename` is the name up to
+ * Observed on Obsidian 1.14.4 desktop (Windows): `basename` is the name up to
  * its last dot and `extension` follows it ("my.file.name.md" -> "my.file.name"
  * and "md"); a name without a dot is its own basename with extension "".
  * Names starting with a dot weren't probed (Obsidian doesn't index them).
@@ -518,9 +785,39 @@ function enoentError(syscall: string, fullPath: string): Error {
   );
 }
 
+/** The size `adapter.stat` reports: the UTF-8 byte length of the content. */
+function byteLength(content: string): number {
+  return new TextEncoder().encode(content).length;
+}
+
 /** True when any segment of `path` starts with a dot (Obsidian doesn't index it). */
 function isHiddenVaultPath(path: string): boolean {
   return path.split("/").some((segment) => segment.startsWith("."));
+}
+
+/**
+ * Obsidian's default file cache limit, observed on 1.14.4 desktop (Windows) as
+ * `vault.cacheLimit` (65536 characters). Content longer than this is not held
+ * in the `cachedRead` cache.
+ */
+const FILE_CACHE_LIMIT = 65536;
+
+/** What `adapter.stat` reports for a path on disk. */
+interface MockStat {
+  type: "file" | "folder";
+  ctime: number;
+  mtime: number;
+  size: number;
+}
+
+/** A path touched during one external watcher tick, and what it was before. */
+interface ExternalChange {
+  existedBefore: boolean;
+  file: TFileStub | undefined;
+}
+
+interface VaultEventEntry {
+  callback: (...args: unknown[]) => unknown;
 }
 
 interface MockVaultAdapter {
@@ -530,11 +827,14 @@ interface MockVaultAdapter {
   read(path: string): Promise<string>;
   readBinary(path: string): Promise<ArrayBuffer>;
   write(path: string, content: string): Promise<void>;
+  append(path: string, content: string): Promise<void>;
+  rename(oldPath: string, newPath: string): Promise<void>;
   mkdir(path: string): Promise<void>;
   on(name: string, callback: (...args: unknown[]) => unknown): unknown;
   list(path: string): Promise<{ files: string[]; folders: string[] }>;
   rmdir(path: string, recursive: boolean): Promise<void>;
   remove(path: string): Promise<void>;
+  stat(path: string): Promise<MockStat | null>;
   trashSystem(path: string): Promise<boolean>;
   trashLocal(path: string): Promise<void>;
 }
@@ -545,6 +845,13 @@ export class MockDataVault {
   private root: TFolderStub;
   private adapterFiles: Map<string, string> = new Map();
   /**
+   * Obsidian's `cachedRead` content cache (1.14.4, Windows), keyed by the
+   * `TFile` object rather than its path. A successful `vault.read` fills it;
+   * `vault.cachedRead` serves it and falls back to `read` on a miss. Keying by
+   * object is why the entry outlives an `adapter.remove` of the file.
+   */
+  private fileCache: Map<TFileStub, string> = new Map();
+  /**
    * The vault's config folder. Users can rename it, but Obsidian only accepts
    * a dot-prefixed name, so it's always hidden from the vault index. The stub
    * uses a non-default name so tests read it rather than hardcoding it.
@@ -552,12 +859,17 @@ export class MockDataVault {
   configDir = ".vault-config";
   /**
    * Whether the file system distinguishes paths that differ only in case.
-   * Windows and macOS don't (the default, observed on Obsidian 1.13.7
+   * Windows and macOS don't (the default, observed on Obsidian 1.14.4
    * Windows); Linux does, so set this to model a Linux desktop.
    */
   caseSensitiveFileSystem = false;
-  on: (name: string, callback: (...args: unknown[]) => unknown) => unknown =
-    () => ({});
+  private eventHandlers = new Map<string, Set<VaultEventEntry>>();
+  /** Per-path ctime/mtime that `adapter.stat` reports; size comes from content. */
+  private fileTimes = new Map<string, { ctime: number; mtime: number }>();
+  /** Bootstrap-pointer paths (by disk key) mapped to the owner's callback. */
+  private externalSettingsHandlers = new Map<string, () => unknown>();
+  /** Set while an external watcher tick is open; flushed when it closes. */
+  private pendingExternal: Map<string, ExternalChange> | null = null;
 
   // Mirror Obsidian's `vault.adapter` surface area used by this repo
   adapter: MockVaultAdapter;
@@ -567,21 +879,22 @@ export class MockDataVault {
     this.folders.set("/", this.root);
 
     this.adapter = {
-      // Observed on Obsidian 1.13.7 desktop (Windows): `getFullPath` joins
+      // Observed on Obsidian 1.14.4 desktop (Windows): `getFullPath` joins
       // the vault path onto `getBasePath()` with OS separators. The stub is
       // OS-independent and always joins with "/". Mobile has no
       // `getBasePath` (not modeled; the stub is the desktop adapter).
       getBasePath: () => "/test/vault",
       getFullPath: (p: string) => `${this.adapter.getBasePath()}/${p}`,
       exists: async (path: string) => this.existsOnDisk(path),
-      // Observed on Obsidian 1.13.7 desktop (Windows): a missing path throws
+      // Observed on Obsidian 1.14.4 desktop (Windows): a missing path throws
       // Node's ENOENT.
       read: async (path: string) => this.readFromDisk(path),
-      // Not probed: modeled like `read`, throwing ENOENT for a missing path.
+      // Observed on Obsidian 1.14.4 desktop (Windows): `adapter.readBinary` of
+      // a missing path throws Node's ENOENT, so this models `read`.
       readBinary: async (path: string) =>
         new TextEncoder().encode(this.readFromDisk(path)).buffer,
       write: async (path: string, content: string) => {
-        // Observed on Obsidian 1.13.7 desktop (Windows): a missing parent
+        // Observed on Obsidian 1.14.4 desktop (Windows): a missing parent
         // folder throws Node's ENOENT, and a written file outside dot folders
         // joins the vault index.
         const parentPath = path.includes("/")
@@ -590,14 +903,91 @@ export class MockDataVault {
         if (parentPath && !this.folderExistsOnDisk(parentPath)) {
           throw enoentError("open", `${this.adapter.getBasePath()}/${path}`);
         }
+        this.touchFile(path, this.adapterFiles.has(path));
         this.adapterFiles.set(path, content);
         if (!this.files.has(path)) {
           this.files.set(path, new TFileStub(path));
         }
       },
-      // Observed on Obsidian 1.13.7 desktop (Windows): creates missing parent
-      // folders too. Not observed: mkdir on an existing folder is modeled as
-      // a no-op, and the new folders join the vault index like written files.
+      // Not yet observed against Obsidian: `append` creates the file when it
+      // is missing, requires the parent folder like `write`, and joins the
+      // index the same way.
+      append: async (path: string, content: string) => {
+        const parentPath = path.includes("/")
+          ? path.slice(0, path.lastIndexOf("/"))
+          : "";
+        if (parentPath && !this.folderExistsOnDisk(parentPath)) {
+          throw enoentError("open", `${this.adapter.getBasePath()}/${path}`);
+        }
+        this.touchFile(path, this.adapterFiles.has(path));
+        this.adapterFiles.set(
+          path,
+          (this.adapterFiles.get(path) ?? "") + content,
+        );
+        if (!this.files.has(path)) {
+          this.files.set(path, new TFileStub(path));
+        }
+      },
+      // Observed on Obsidian 1.14.4 desktop (Windows): the source must exist,
+      // the destination's parent must exist, and renaming onto an existing
+      // destination throws "Destination file already exists!" (unlike Node's
+      // `fs.rename`). A folder is not modeled because this repo only renames
+      // files. `test_files/stubs/obsidian-console-probes.md` records the
+      // matching `vault.rename` probe.
+      rename: async (oldPath: string, newPath: string) => {
+        const newParentPath = newPath.includes("/")
+          ? newPath.slice(0, newPath.lastIndexOf("/"))
+          : "";
+        if (newParentPath && !this.folderExistsOnDisk(newParentPath)) {
+          throw enoentError(
+            "rename",
+            `${this.adapter.getBasePath()}/${newPath}`,
+          );
+        }
+        const oldKey = this.diskKey(oldPath);
+        const sourcePath = [...this.adapterFiles.keys()].find(
+          (filePath) => this.diskKey(filePath) === oldKey,
+        );
+        if (sourcePath === undefined) {
+          throw enoentError(
+            "rename",
+            `${this.adapter.getBasePath()}/${oldPath}`,
+          );
+        }
+        if (this.folderExistsOnDisk(oldPath)) {
+          throw Object.assign(
+            new Error(
+              `EPERM: operation not permitted, rename '${this.adapter.getBasePath()}/${oldPath}'`,
+            ),
+            { code: "EPERM" },
+          );
+        }
+        const existingDestination = [...this.adapterFiles.keys()].find(
+          (filePath) =>
+            this.diskKey(filePath) === this.diskKey(newPath) &&
+            this.diskKey(newPath) !== this.diskKey(oldPath),
+        );
+        if (existingDestination !== undefined) {
+          throw new Error("Destination file already exists!");
+        }
+        const content = this.adapterFiles.get(sourcePath) ?? "";
+        const file = this.files.get(sourcePath);
+        this.adapterFiles.delete(sourcePath);
+        this.files.delete(sourcePath);
+        this.adapterFiles.set(newPath, content);
+        this.moveFileTimes(sourcePath, newPath);
+        if (file) {
+          file.path = newPath;
+          const parts = fileNameParts(newPath);
+          file.name = parts.name;
+          file.basename = parts.basename;
+          file.extension = parts.extension;
+          this.files.set(newPath, file);
+        }
+      },
+      // Observed on Obsidian 1.14.4 desktop (Windows): creates missing parent
+      // folders too, resolves on an existing folder, and the new folders join
+      // the vault index like written files.
       mkdir: async (path: string) => {
         this.makeFolders(path);
       },
@@ -638,9 +1028,12 @@ export class MockDataVault {
 
         return { files, folders };
       },
-      // Observed on Obsidian 1.13.7 desktop (Windows): a missing path throws
+      // Observed on Obsidian 1.14.4 desktop (Windows): a missing path throws
       // Node's ENOENT, and a folder throws EPERM and stays.
       remove: async (path: string) => this.removeFromDisk(path),
+      // `adapter.stat` is typed `Stat | null`; the #1403 ledger records a
+      // missing path as absent, then the new size once it exists.
+      stat: async (path: string) => this.statOnDisk(path),
       // Not yet observed against Obsidian: trashSystem is modeled as always
       // succeeding, and trashLocal as moving a file into the vault's `.trash`.
       trashSystem: async (path: string) => {
@@ -768,7 +1161,7 @@ export class MockDataVault {
   }
 
   async create(path: string, content: string): Promise<TFileStub> {
-    // Observed on Obsidian 1.13.7 desktop: an existing path, or a case variant
+    // Observed on Obsidian 1.14.4 desktop: an existing path, or a case variant
     // of one on a case-insensitive file system, throws; a missing parent
     // folder throws Node's ENOENT.
     if (this.existsOnDisk(path)) {
@@ -784,23 +1177,43 @@ export class MockDataVault {
     }
     const file = new TFileStub(path);
     this.files.set(path, file);
+    this.touchFile(path, false);
     this.adapterFiles.set(path, content);
     return file;
   }
 
-  // Observed on Obsidian 1.13.7 desktop (Windows): reading a TFile whose file
-  // was removed on disk throws Node's ENOENT.
+  // Observed on Obsidian 1.14.4 desktop (Windows): reading a TFile whose file
+  // was removed on disk throws Node's ENOENT. A successful read also caches the
+  // content for `cachedRead` (`TFile.cache`), within the cache limit.
   async read(file: TFileStub | string): Promise<string> {
     const path = typeof file === "string" ? file : file.path;
-    return this.readFromDisk(path);
+    const content = this.readFromDisk(path);
+    if (typeof file !== "string") this.cacheFile(file, content);
+    return content;
   }
 
-  // Not probed: modeled like `read`, throwing ENOENT for a missing file.
+  // Observed on Obsidian 1.14.4 desktop (Windows): `cachedRead` returns the
+  // content cached by an earlier read without touching the disk, so it still
+  // returns content after the file is removed on disk. On a cache miss it falls
+  // back to `read` (which caches on success), so a file removed before it was
+  // ever read still throws ENOENT. `create` writes to disk without caching.
   async cachedRead(file: TFileStub): Promise<string> {
-    return this.readFromDisk(file.path);
+    const cached = this.fileCache.get(file);
+    if (cached !== undefined) return cached;
+    return this.read(file);
   }
 
-  // Not probed: modeled like `read`, throwing ENOENT for a missing file.
+  /** Obsidian's `TFile.cache`: stores content within the limit, else evicts. */
+  private cacheFile(file: TFileStub, content: string): void {
+    if (content.length <= FILE_CACHE_LIMIT) {
+      this.fileCache.set(file, content);
+    } else {
+      this.fileCache.delete(file);
+    }
+  }
+
+  // Observed on Obsidian 1.14.4 desktop (Windows): a file removed on disk
+  // throws Node's ENOENT, so this models `read`.
   async readBinary(file: TFileStub): Promise<ArrayBuffer> {
     return new TextEncoder().encode(this.readFromDisk(file.path)).buffer;
   }
@@ -813,11 +1226,27 @@ export class MockDataVault {
 
   async modify(_file: TFileStub, _content: string): Promise<void> {}
 
+  /**
+   * Obsidian's `process` (API typings, `@since 1.1.0`): reads the file, passes
+   * its current content to `fn`, writes the returned value, and resolves with
+   * the text that was written. A file removed on disk throws ENOENT before the
+   * callback runs.
+   */
+  async process(
+    file: TFileStub,
+    fn: (data: string) => string,
+  ): Promise<string> {
+    const next = fn(this.readFromDisk(file.path));
+    this.touchFile(file.path, true);
+    this.adapterFiles.set(file.path, next);
+    return next;
+  }
+
   async createFolder(folderPath: string): Promise<TFolderStub> {
     const cleanPath = folderPath.replace(/^\/+|\/+$/g, "");
     if (!cleanPath) return this.root;
 
-    // Observed on Obsidian 1.13.7 desktop: an existing folder, or a case
+    // Observed on Obsidian 1.14.4 desktop: an existing folder, or a case
     // variant of one on a case-insensitive file system, throws.
     if (this.existsOnDisk(cleanPath)) {
       throw new Error("Folder already exists.");
@@ -832,6 +1261,14 @@ export class MockDataVault {
    */
   addFolderOnDisk(path: string): void {
     this.makeFolders(path);
+  }
+
+  /**
+   * Test setup, not Obsidian API: the files on disk by path, as the adapter
+   * holds them. Setting an entry writes a file without events or times.
+   */
+  get filesOnDisk(): Map<string, string> {
+    return this.adapterFiles;
   }
 
   /** Creates `path` and any missing parent folders, reusing existing ones. */
@@ -861,10 +1298,9 @@ export class MockDataVault {
       await this.delete(file);
       return;
     }
-    // Observed on Obsidian 1.13.7 desktop (Windows): trashing a folder takes
-    // its child file with it, out of the index and off disk. Not probed:
-    // descendants nested more than one level down are modeled the same way,
-    // and so is the folder itself on disk.
+    // Observed on Obsidian 1.14.4 desktop (Windows): trashing a folder takes
+    // its whole subtree out of the index and off disk, including descendants
+    // nested more than one level down and the folder itself.
     const key = this.diskKey(file.path);
     const isInside = (path: string): boolean => {
       const pathKey = this.diskKey(path);
@@ -882,7 +1318,7 @@ export class MockDataVault {
   }
 
   /**
-   * Observed on Obsidian 1.13.7 desktop (Windows): the file keeps its content
+   * Observed on Obsidian 1.14.4 desktop (Windows): the file keeps its content
    * at the new path, its name parts follow the path, and the old path leaves
    * the index; renaming onto an existing path throws "Destination file
    * already exists!". Not probed: whether `vault.rename` itself normalizes
@@ -910,6 +1346,7 @@ export class MockDataVault {
     if (content !== undefined) {
       this.adapterFiles.set(newPath, content);
     }
+    this.moveFileTimes(oldPath, newPath);
   }
 
   getAbstractFileByPath(path: string): TFileStub | TFolderStub | null {
@@ -929,6 +1366,250 @@ export class MockDataVault {
     return Array.from(this.files.values()).filter(
       (file) => !isHiddenVaultPath(file.path),
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Events (Obsidian's `Events` class: on, offref, trigger)
+  // ---------------------------------------------------------------------------
+
+  /** Registers a handler and returns the ref `offref` (or `ref.off`) detaches. */
+  on(
+    name: string,
+    callback: (...args: unknown[]) => unknown,
+  ): ObsidianApi.EventRef {
+    const entry: VaultEventEntry = { callback };
+    const entries = this.eventHandlers.get(name) ?? new Set();
+    entries.add(entry);
+    this.eventHandlers.set(name, entries);
+    const ref = {
+      e: this,
+      name,
+      fn: callback,
+      off: () => entries.delete(entry),
+    };
+    return ref as unknown as ObsidianApi.EventRef;
+  }
+
+  offref(ref: ObsidianApi.EventRef): void {
+    const off = (ref as unknown as { off?: unknown } | undefined)?.off;
+    if (typeof off === "function") off();
+  }
+
+  /** Calls every handler registered for `name`. */
+  trigger(name: string, ...args: unknown[]): void {
+    for (const entry of [...(this.eventHandlers.get(name) ?? [])]) {
+      entry.callback(...args);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // External writes (test setup, not Obsidian API). Modeled on the #1403
+  // ledger, "External writes and vault events", observed on 1.14.4 desktop.
+  // The helpers change the adapter's files the way an Obsidian Sync delivery
+  // does and fire only the events the ledger recorded. The stub's own
+  // `modify`/`create`/`delete`/`rename` fire nothing yet. Not modeled: the
+  // delays (a rename's `delete` is synchronous here, about 100 ms later in
+  // Obsidian), the several `raw` events per operation, the parent folder's
+  // `raw`, and the plugin's reload.
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Treats the changes `fn` makes as one watcher tick. Events fire when it
+   * returns, per path: created, modified or deleted by comparing the path
+   * before and after, so a delete then a create of one path is one `modify`.
+   * A helper called alone is its own tick.
+   */
+  externalTick(fn: () => void): void {
+    if (this.pendingExternal) {
+      fn();
+      return;
+    }
+    const pending = new Map<string, ExternalChange>();
+    this.pendingExternal = pending;
+    try {
+      fn();
+    } finally {
+      this.pendingExternal = null;
+    }
+    this.flushExternal(pending);
+  }
+
+  /**
+   * Writes `content` to `path` from outside Obsidian (create or modify). The
+   * file's mtime is now unless `times` sets it, as a Sync delivery keeps the
+   * sender's (ledger "Real Sync pass, run 1").
+   */
+  externalWrite(
+    path: string,
+    content: string,
+    times?: { ctime?: number; mtime?: number },
+  ): void {
+    this.externalTick(() => this.writeExternally(path, content, times));
+  }
+
+  /**
+   * Test setup, not Obsidian API: the times recorded for the file at `path`,
+   * or `undefined` when none were (a file set through `filesOnDisk`).
+   */
+  fileTimesOnDisk(path: string): { ctime: number; mtime: number } | undefined {
+    const stored = this.storedDiskPath(path);
+    return stored === undefined ? undefined : this.fileTimes.get(stored);
+  }
+
+  /** Deletes the file at `path` from outside Obsidian. */
+  externalDelete(path: string): void {
+    this.externalTick(() => this.deleteExternally(path));
+  }
+
+  /**
+   * Renames a file from outside Obsidian. It arrives as a `create` at the new
+   * path, then a `delete` at the old one, and never as a `rename`.
+   */
+  externalRename(oldPath: string, newPath: string): void {
+    this.externalTick(() => {
+      const content = this.readFromDisk(oldPath);
+      this.writeExternally(newPath, content);
+      this.deleteExternally(oldPath);
+    });
+  }
+
+  /**
+   * Test setup, not Obsidian API: the callback Obsidian runs as the plugin's
+   * `onExternalSettingsChange` when the file at `pointerPath` (the plugin's
+   * `<configDir>/plugins/<id>/data.json`) changes behind the plugin. A plugin
+   * stub with a `manifest.dir` registers itself.
+   */
+  watchExternalSettings(pointerPath: string, onChange: () => unknown): void {
+    this.externalSettingsHandlers.set(this.diskKey(pointerPath), onChange);
+  }
+
+  private writeExternally(
+    path: string,
+    content: string,
+    keep?: { ctime?: number; mtime?: number },
+  ): void {
+    const parentPath = path.includes("/")
+      ? path.slice(0, path.lastIndexOf("/"))
+      : "";
+    if (parentPath && !this.folderExistsOnDisk(parentPath)) {
+      throw enoentError("open", `${this.adapter.getBasePath()}/${path}`);
+    }
+    const stored = this.storedDiskPath(path) ?? path;
+    const existed = this.adapterFiles.has(stored);
+    this.markExternal(stored, existed, this.files.get(stored));
+    this.adapterFiles.set(stored, content);
+    const touched = this.touchFile(stored, existed);
+    const times = {
+      ctime: keep?.ctime ?? keep?.mtime ?? touched.ctime,
+      mtime: keep?.mtime ?? touched.mtime,
+    };
+    this.fileTimes.set(stored, times);
+    let file = this.files.get(stored);
+    if (!file) {
+      file = new TFileStub(stored);
+      this.files.set(stored, file);
+    }
+    file.stat = { ...times, size: byteLength(content) };
+    this.trigger("raw", stored);
+  }
+
+  private deleteExternally(path: string): void {
+    const stored = this.storedDiskPath(path);
+    if (stored === undefined) {
+      throw enoentError("unlink", `${this.adapter.getBasePath()}/${path}`);
+    }
+    this.markExternal(stored, true, this.files.get(stored));
+    this.adapterFiles.delete(stored);
+    this.files.delete(stored);
+    this.fileTimes.delete(stored);
+    this.trigger("raw", stored);
+  }
+
+  private markExternal(
+    path: string,
+    existedBefore: boolean,
+    file: TFileStub | undefined,
+  ): void {
+    const pending = this.pendingExternal;
+    if (pending && !pending.has(path)) {
+      pending.set(path, { existedBefore, file });
+    }
+  }
+
+  private flushExternal(pending: Map<string, ExternalChange>): void {
+    for (const [path, { existedBefore, file }] of pending) {
+      const existsAfter = this.adapterFiles.has(path);
+      // The bootstrap pointer is signalled by the callback alone. Only a
+      // write was observed, so only a path that still exists calls it.
+      const onSettingsChange = this.externalSettingsHandlers.get(
+        this.diskKey(path),
+      );
+      if (onSettingsChange) {
+        if (existsAfter) onSettingsChange();
+        continue;
+      }
+      // Nothing under a dot folder fires a `vault.on` event, only `raw`.
+      if (isHiddenVaultPath(path)) continue;
+      if (existsAfter) {
+        this.trigger(existedBefore ? "modify" : "create", this.files.get(path));
+      } else if (existedBefore) {
+        this.trigger("delete", file);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // File times behind `adapter.stat`
+  // ---------------------------------------------------------------------------
+
+  /** The key `adapterFiles` holds for `path`, found as the file system finds it. */
+  private storedDiskPath(path: string): string | undefined {
+    const key = this.diskKey(path);
+    return [...this.adapterFiles.keys()].find(
+      (filePath) => this.diskKey(filePath) === key,
+    );
+  }
+
+  /**
+   * Stamps `path` as written now. The mtime moves on every write, even for
+   * identical bytes (ledger a5), and never repeats, so a write in the same
+   * millisecond as the last one is still a change.
+   */
+  private touchFile(
+    path: string,
+    existedBefore: boolean,
+  ): { ctime: number; mtime: number } {
+    const previous = this.fileTimes.get(path);
+    const now = Date.now();
+    const times = {
+      ctime: existedBefore && previous ? previous.ctime : now,
+      mtime: Math.max(now, (previous?.mtime ?? 0) + 1),
+    };
+    this.fileTimes.set(path, times);
+    return times;
+  }
+
+  private moveFileTimes(oldPath: string, newPath: string): void {
+    const times = this.fileTimes.get(oldPath);
+    this.fileTimes.delete(oldPath);
+    if (times) this.fileTimes.set(newPath, times);
+  }
+
+  private statOnDisk(path: string): MockStat | null {
+    const stored = this.storedDiskPath(path);
+    if (stored !== undefined) {
+      const times = this.fileTimes.get(stored) ?? { ctime: 0, mtime: 0 };
+      return {
+        type: "file",
+        ...times,
+        size: byteLength(this.adapterFiles.get(stored) ?? ""),
+      };
+    }
+    // Not probed: a folder's times.
+    if (this.folderExistsOnDisk(path)) {
+      return { type: "folder", ctime: 0, mtime: 0, size: 0 };
+    }
+    return null;
   }
 
   // Event system
@@ -968,6 +1649,11 @@ export class MockWorkspace {
     });
   }
 
+  /** Visits every tracked leaf, as Obsidian's iterateAllLeaves does. */
+  iterateAllLeaves(callback: (leaf: WorkspaceLeafStub) => void): void {
+    this.leaves.forEach((leaf) => callback(leaf));
+  }
+
   revealLeaf(_leaf: ObsidianApi.WorkspaceLeaf): Promise<void> {
     return Promise.resolve();
   }
@@ -1003,8 +1689,24 @@ export class MockWorkspace {
     callbacks.forEach((callback) => callback());
   }
 
-  on(_name: string, _callback: (...args: unknown[]) => unknown): unknown {
-    return {};
+  private readonly eventHandlers = new Map<
+    string,
+    Set<(...args: unknown[]) => unknown>
+  >();
+
+  /** Registers a handler. The returned ref's `off` detaches it again. */
+  on(name: string, callback: (...args: unknown[]) => unknown): unknown {
+    const handlers = this.eventHandlers.get(name) ?? new Set();
+    handlers.add(callback);
+    this.eventHandlers.set(name, handlers);
+    return { off: () => handlers.delete(callback) };
+  }
+
+  /** Calls every handler registered for `name`, as Obsidian's trigger does. */
+  trigger(name: string, ...args: unknown[]): void {
+    for (const callback of [...(this.eventHandlers.get(name) ?? [])]) {
+      callback(...args);
+    }
   }
 
   getActiveViewOfType(_type: unknown): unknown {
@@ -1039,7 +1741,7 @@ class AppStub {
       trashFile: async (file: TFileStub | TFolderStub) => {
         await this.vault.trashAbstractFile(file);
       },
-      // Observed on Obsidian 1.13.7 desktop (Windows): the new path is
+      // Observed on Obsidian 1.14.4 desktop (Windows): the new path is
       // normalized ("a//r3.md" -> "a/r3.md"). Updating links in other notes
       // isn't modeled.
       renameFile: async (file: TFileStub, newPath: string) => {
@@ -1134,9 +1836,12 @@ class ComponentStub {
     return id;
   }
 
-  // Not probed. The stub's EventRefs carry no emitter to detach from, so
-  // there is nothing to clean up on unload.
-  registerEvent(_evt: EventRef): void {}
+  // Not probed. A ref from MockWorkspace.on carries an `off` that detaches the
+  // handler on unload; refs from other stubs carry none and need no cleanup.
+  registerEvent(evt: EventRef): void {
+    const off = (evt as { off?: unknown } | undefined)?.off;
+    if (typeof off === "function") this.register(() => off());
+  }
 }
 
 class PluginStub extends ComponentStub {
@@ -1150,6 +1855,14 @@ class PluginStub extends ComponentStub {
     // Obsidian loads a plugin from its folder, so the folder exists on disk.
     if (manifest.dir) {
       app.vault.addFolderOnDisk(manifest.dir);
+      // Obsidian calls the plugin's `onExternalSettingsChange` when its
+      // `data.json` changes behind it; looked up at call time so a subclass
+      // method or a test's override is the one that runs.
+      app.vault.watchExternalSettings(`${manifest.dir}/data.json`, () =>
+        (
+          this as unknown as { onExternalSettingsChange?: () => unknown }
+        ).onExternalSettingsChange?.(),
+      );
     }
   }
 
@@ -1203,9 +1916,55 @@ class PluginSettingTabStub {
 // UI Components
 // =============================================================================
 
+/**
+ * Observed on Obsidian 1.14.4 desktop (Windows): a `Notice` instance has the
+ * own keys `timerId`, `buttonContainerEl`, `win`, `containerEl`, `noticeEl`
+ * and `messageEl`, and its prototype has `setMessage`, `setAutoHide`,
+ * `addButton` and `hide`. `noticeEl` has class `notice-message` and holds the
+ * message text (see obsidian-console-probes.md, "Notice"). The `console.debug`
+ * line is stub tooling, not an Obsidian behavior: many tests watch it to see
+ * which notices a code path shows.
+ */
 class NoticeStub {
-  constructor(message: string, _timeout?: number) {
+  timerId: number | null;
+  buttonContainerEl: HTMLDivElement;
+  win: Window;
+  containerEl: HTMLDivElement;
+  // Deprecated in obsidian.d.ts; `messageEl` is the modern alias.
+  noticeEl: HTMLDivElement;
+  messageEl: HTMLDivElement;
+
+  constructor(message: string | DocumentFragment, _timeout?: number) {
+    this.timerId = null;
+    this.buttonContainerEl = createDiv();
+    this.win = activeWindow;
+    this.containerEl = createDiv();
+    this.containerEl.appendChild(this.buttonContainerEl);
+    this.noticeEl = this.containerEl.createDiv({ cls: "notice-message" });
+    this.messageEl = this.noticeEl;
+    this.setMessage(message);
     console.debug("[Stub Notice]", message);
+  }
+
+  // From obsidian.d.ts ("Change the message of this notice.").
+  setMessage(message: string | DocumentFragment): this {
+    if (message instanceof DocumentFragment) {
+      this.messageEl.empty();
+      this.messageEl.appendChild(message);
+    } else {
+      this.messageEl.textContent = message;
+    }
+    return this;
+  }
+
+  setAutoHide(_autoHide: boolean): this {
+    return this;
+  }
+
+  addButton(cb: (component: ObsidianApi.ButtonComponent) => unknown): this {
+    const component = new ButtonComponentStub(this.buttonContainerEl);
+    cb(component as unknown as ObsidianApi.ButtonComponent);
+    return this;
   }
 
   hide(): void {}
@@ -1220,6 +1979,15 @@ class WorkspaceLeafStub {
   }
 
   updateHeader(): void {}
+
+  /**
+   * Not probed: whether a deferred view loads synchronously or after a tick.
+   * The stub's views load synchronously, so this resolves immediately. The
+   * `Promise<void>` return is from the API typings (obsidian.d.ts).
+   */
+  loadIfDeferred(): Promise<void> {
+    return Promise.resolve();
+  }
 }
 
 class ItemViewStub extends ComponentStub {
@@ -1266,17 +2034,41 @@ class MenuStub extends ComponentStub {
   }
   showAtPosition(): void {}
   showAtMouseEvent(_event: MouseEvent): void {}
+  hide(): this {
+    return this;
+  }
+  close(): void {}
 }
 
 class MenuItemStub {
   title = "";
+  /** The icon id the item was given, as `setIcon` received it. */
+  icon = "";
+  // Observed on Obsidian 1.14.4 desktop (Windows): a fresh item has
+  // `checked: null` and `disabled: false`.
+  checked: boolean | null = null;
+  disabled = false;
+  isWarning = false;
   callback: ((evt: MouseEvent) => unknown) | undefined;
 
   setTitle(title: string | DocumentFragment): this {
     this.title = typeof title === "string" ? title : (title.textContent ?? "");
     return this;
   }
-  setIcon(): this {
+  setIcon(icon: string | null): this {
+    this.icon = icon ?? "";
+    return this;
+  }
+  setChecked(checked: boolean | null): this {
+    this.checked = checked;
+    return this;
+  }
+  setDisabled(disabled: boolean): this {
+    this.disabled = disabled;
+    return this;
+  }
+  setWarning(isWarning: boolean): this {
+    this.isWarning = isWarning;
     return this;
   }
   onClick(cb: (evt: MouseEvent) => unknown): this {
@@ -1289,7 +2081,82 @@ class MenuItemStub {
   }
 }
 
-type SettingComponent = object;
+/**
+ * A control added to a Setting row. Real Obsidian's `Setting.setDisabled`
+ * forwards to every component already added, so each stub component exposes a
+ * `setDisabled`.
+ */
+interface SettingComponent {
+  setDisabled(disabled: boolean): unknown;
+}
+
+/**
+ * A button control, the shape shared by `Setting.addButton` and
+ * `Notice.addButton`. Observed on Obsidian 1.14.4 desktop (Windows): it wraps
+ * a `<button>` in the given container and disables through
+ * `buttonEl.disabled`.
+ */
+class ButtonComponentStub implements SettingComponent {
+  buttonEl: HTMLButtonElement;
+  private clickHandler: ((evt: MouseEvent) => void) | null = null;
+
+  constructor(container: HTMLElement) {
+    this.buttonEl = container.createEl("button");
+  }
+
+  setButtonText(text: string): this {
+    this.buttonEl.textContent = text;
+    return this;
+  }
+
+  setIcon(icon: string): this {
+    setIconImpl(this.buttonEl, icon);
+    return this;
+  }
+
+  setTooltip(tooltip: string): this {
+    this.buttonEl.setAttribute("aria-label", tooltip);
+    return this;
+  }
+
+  onClick(handler: (evt: MouseEvent) => void): this {
+    this.clickHandler = handler;
+    this.buttonEl.addEventListener("click", handler);
+    return this;
+  }
+
+  // Observed on Obsidian 1.14.4 desktop (Windows): disabling a button
+  // writes `buttonEl.disabled`.
+  setDisabled(disabled: boolean): this {
+    this.buttonEl.disabled = disabled;
+    return this;
+  }
+
+  setCta(): this {
+    this.buttonEl.classList.add("mod-cta");
+    return this;
+  }
+
+  // Observed on Obsidian 1.14.4 desktop (Windows): setWarning is
+  // `setDestructive().setCta()`, so it adds `mod-destructive mod-cta` and
+  // never `mod-warning`.
+  setWarning(): this {
+    return this.setDestructive().setCta();
+  }
+
+  setDestructive(): this {
+    this.buttonEl.classList.add("mod-destructive");
+    return this;
+  }
+
+  _triggerClick(evt?: MouseEvent): void {
+    if (this.clickHandler) {
+      this.clickHandler(evt ?? new MouseEvent("click"));
+    } else {
+      this.buttonEl.click();
+    }
+  }
+}
 
 class SettingStub {
   settingEl: HTMLDivElement;
@@ -1340,118 +2207,162 @@ class SettingStub {
     }
     return this;
   }
+  // Observed on Obsidian 1.14.4 desktop (Windows): setHeading adds the heading
+  // class and leaves the name, description and empty control in place.
   setHeading(): this {
+    this.settingEl.addClass("setting-item-heading");
     return this;
   }
+  // Observed on Obsidian 1.14.4 desktop (Windows): setClass splits on spaces
+  // and adds every non-empty class.
   setClass(_cls?: string): this {
+    const classes = _cls?.split(" ").filter(Boolean) ?? [];
+    if (classes.length > 0) {
+      this.settingEl.addClass(...classes);
+    }
     return this;
   }
+  // Observed on Obsidian 1.14.4 desktop (Windows): the tooltip lands on the
+  // name element, not the row, description or control.
   setTooltip(_tooltip?: string): this {
+    if (_tooltip !== undefined) {
+      setTooltipImpl(this.nameEl, _tooltip);
+    }
     return this;
   }
+  // Observed on Obsidian 1.14.4 desktop (Windows): setDisabled toggles
+  // `is-disabled` on the row and forwards the flag to every component already
+  // added, so its reach is order-dependent; components added afterwards stay
+  // interactive (see #1028 for the plugin call that relies on this).
   setDisabled(_disabled?: boolean): this {
+    const disabled = _disabled ?? false;
+    this.settingEl.toggleClass("is-disabled", disabled);
+    for (const component of this.components) {
+      component.setDisabled(disabled);
+    }
     return this;
   }
   addButton(cb: (component: ObsidianApi.ButtonComponent) => unknown): this {
-    class ButtonComponent {
-      buttonEl: HTMLButtonElement;
-      private clickHandler: ((evt: MouseEvent) => void) | null = null;
-
-      constructor(container: HTMLElement) {
-        this.buttonEl = container.createEl("button");
-      }
-
-      setButtonText(text: string): this {
-        this.buttonEl.textContent = text;
-        return this;
-      }
-
-      setIcon(icon: string): this {
-        this.buttonEl.dataset.icon = icon;
-        return this;
-      }
-
-      setTooltip(tooltip: string): this {
-        this.buttonEl.setAttribute("aria-label", tooltip);
-        return this;
-      }
-
-      onClick(handler: (evt: MouseEvent) => void): this {
-        this.clickHandler = handler;
-        this.buttonEl.addEventListener("click", handler);
-        return this;
-      }
-
-      setCta(): this {
-        this.buttonEl.classList.add("mod-cta");
-        return this;
-      }
-
-      setWarning(): this {
-        this.buttonEl.classList.add("mod-warning");
-        return this;
-      }
-
-      setDestructive(): this {
-        this.buttonEl.classList.add("mod-destructive");
-        return this;
-      }
-
-      _triggerClick(evt?: MouseEvent): void {
-        if (this.clickHandler) {
-          this.clickHandler(evt ?? new MouseEvent("click"));
-        } else {
-          this.buttonEl.click();
-        }
-      }
-    }
-
-    const component = new ButtonComponent(this.controlEl);
-    return this.attach(component, cb);
+    return this.attach(new ButtonComponentStub(this.controlEl), cb);
   }
 
   addExtraButton(
     cb: (component: ObsidianApi.ExtraButtonComponent) => unknown,
   ): this {
-    return this.addButton((component) =>
-      cb(component as unknown as ObsidianApi.ExtraButtonComponent),
-    );
+    class ExtraButtonComponent {
+      extraSettingsEl: HTMLElement;
+
+      constructor(container: HTMLElement) {
+        this.extraSettingsEl = container.createDiv({
+          cls: "clickable-icon extra-setting-button",
+        });
+        this.extraSettingsEl.tabIndex = 0;
+        // Observed on Obsidian 1.14.4 desktop (Windows): the icon defaults to
+        // `lucide-settings` until setIcon replaces it.
+        setIconImpl(this.extraSettingsEl, "settings");
+      }
+
+      setIcon(icon: string): this {
+        setIconImpl(this.extraSettingsEl, icon);
+        return this;
+      }
+
+      setTooltip(tooltip: string): this {
+        setTooltipImpl(this.extraSettingsEl, tooltip);
+        return this;
+      }
+
+      onClick(handler: (evt: MouseEvent) => void): this {
+        this.extraSettingsEl.addEventListener("click", handler);
+        return this;
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling adds
+      // `is-disabled` and removes the `tabindex`. The re-enable direction was
+      // not observed, so the stub leaves the attribute as-is.
+      setDisabled(disabled: boolean): this {
+        this.extraSettingsEl.toggleClass("is-disabled", disabled);
+        if (disabled) {
+          this.extraSettingsEl.removeAttribute("tabindex");
+        }
+        return this;
+      }
+    }
+
+    const component = new ExtraButtonComponent(this.controlEl);
+    return this.attach(component, cb);
   }
 
   addSlider(cb: (component: ObsidianApi.SliderComponent) => unknown): this {
     class SliderComponent {
       sliderEl: HTMLInputElement;
+      valueEl: HTMLSpanElement;
+      private displayFormat: (value: number) => string = (value) =>
+        String(value);
       private changeHandler: ((value: number) => void) | null = null;
 
       constructor(container: HTMLElement) {
-        this.sliderEl = container.createEl("input", { type: "range" });
-        this.sliderEl.addEventListener("input", () => {
-          const value = Number(this.sliderEl.value);
-          this.changeHandler?.(value);
+        // Observed on Obsidian 1.14.4 desktop (Windows): the `slider-value`
+        // span is inserted before the range input, which carries the `slider`
+        // class and `data-ignore-swipe`.
+        this.valueEl = container.createSpan({ cls: "slider-value" });
+        this.sliderEl = container.createEl("input", {
+          cls: "slider",
+          type: "range",
         });
+        this.sliderEl.setAttribute("data-ignore-swipe", "true");
+        this.sliderEl.addEventListener("input", () => {
+          this.updateDisplay();
+          this.changeHandler?.(this.getValue());
+        });
+        this.updateDisplay();
+      }
+
+      private updateDisplay(): void {
+        this.valueEl.textContent = this.displayFormat(this.getValue());
       }
 
       setLimits(min: number, max: number, step: number): this {
         this.sliderEl.min = String(min);
         this.sliderEl.max = String(max);
         this.sliderEl.step = String(step);
+        // Observed on Obsidian 1.14.4 desktop (Windows): setLimits refreshes
+        // the value display.
+        this.updateDisplay();
         return this;
       }
 
+      // Observed on Obsidian 1.14.4 desktop (Windows): setValue fires onChange
+      // only when the value actually changes.
       setValue(value: number): this {
-        this.sliderEl.value = String(value);
+        if (this.getValue() !== value) {
+          this.sliderEl.value = String(value);
+          this.updateDisplay();
+          this.changeHandler?.(value);
+        }
         return this;
       }
 
+      // Observed on Obsidian 1.14.4 desktop (Windows): getValue reads
+      // `valueAsNumber`.
       getValue(): number {
-        return Number(this.sliderEl.value);
+        return this.sliderEl.valueAsNumber;
       }
 
-      setDisplayFormat(_format: (value: number) => string): this {
+      setDisplayFormat(format: (value: number) => string): this {
+        this.displayFormat = format;
+        this.updateDisplay();
         return this;
       }
 
       setDynamicTooltip(): this {
+        return this;
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling a slider
+      // writes `sliderEl.disabled`.
+      setDisabled(disabled: boolean): this {
+        this.sliderEl.disabled = disabled;
         return this;
       }
 
@@ -1467,32 +2378,39 @@ class SettingStub {
 
   addColorPicker(cb: (component: ObsidianApi.ColorComponent) => unknown): this {
     class ColorComponent {
-      inputEl: HTMLInputElement;
+      colorPickerEl: HTMLInputElement;
       private changeHandler: ((value: string) => void) | null = null;
 
       constructor(container: HTMLElement) {
-        this.inputEl = container.createEl("input", { type: "color" });
-        this.inputEl.addEventListener("input", () => {
-          this.changeHandler?.(this.inputEl.value);
+        this.colorPickerEl = container.createEl("input", { type: "color" });
+        this.colorPickerEl.addEventListener("input", () => {
+          this.changeHandler?.(this.colorPickerEl.value);
         });
       }
 
       setValue(value: string): this {
-        this.inputEl.value = value;
+        this.colorPickerEl.value = value;
         return this;
       }
 
       getValue(): string {
-        return this.inputEl.value;
+        return this.colorPickerEl.value;
       }
 
       setPlaceholder(value: string): this {
-        this.inputEl.placeholder = value;
+        this.colorPickerEl.placeholder = value;
         return this;
       }
 
       onChange(handler: (value: string) => void): this {
         this.changeHandler = handler;
+        return this;
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling the color
+      // picker writes `colorPickerEl.disabled`.
+      setDisabled(disabled: boolean): this {
+        this.colorPickerEl.disabled = disabled;
         return this;
       }
     }
@@ -1502,18 +2420,45 @@ class SettingStub {
   }
   addToggle(cb: (component: ObsidianApi.ToggleComponent) => unknown): this {
     class ToggleComponent {
-      toggleEl: HTMLInputElement;
+      toggleEl: HTMLElement;
+      private inputEl: HTMLInputElement;
+      private value = false;
       private changeHandler: ((value: boolean) => void) | null = null;
 
       constructor(container: HTMLElement) {
-        this.toggleEl = container.createEl("input", { type: "checkbox" });
-        this.toggleEl.addEventListener("change", () => {
-          this.changeHandler?.(this.toggleEl.checked);
+        // Observed on Obsidian 1.14.4 desktop (Windows): the toggle is a
+        // `label.checkbox-container[tabindex=0]` wrapping an
+        // `input[type=checkbox][tabindex=-1]`.
+        this.toggleEl = container.createEl("label", {
+          cls: "checkbox-container",
+        });
+        this.toggleEl.tabIndex = 0;
+        this.inputEl = this.toggleEl.createEl("input", { type: "checkbox" });
+        this.inputEl.tabIndex = -1;
+        this.inputEl.addEventListener("change", () => {
+          this.setValue(this.inputEl.checked);
+          this.changeHandler?.(this.inputEl.checked);
         });
       }
 
+      // Observed on Obsidian 1.14.4 desktop (Windows): setValue toggles
+      // `is-enabled` on the label and does not set the inner input's `checked`.
       setValue(value: boolean): this {
-        this.toggleEl.checked = value;
+        this.value = value;
+        this.toggleEl.toggleClass("is-enabled", value);
+        return this;
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): getValue returns the
+      // value that was set.
+      getValue(): boolean {
+        return this.value;
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling toggles
+      // `is-disabled` on the label.
+      setDisabled(disabled: boolean): this {
+        this.toggleEl.toggleClass("is-disabled", disabled);
         return this;
       }
 
@@ -1523,13 +2468,17 @@ class SettingStub {
       }
 
       _triggerChange(value: boolean): void {
-        this.toggleEl.checked = value;
-        this.toggleEl.dispatchEvent(new Event("change"));
+        this.inputEl.checked = value;
+        this.inputEl.dispatchEvent(new Event("change"));
       }
     }
 
     const component = new ToggleComponent(this.controlEl);
-    return this.attach(component, cb);
+    this.attach(component, cb);
+    // Observed on Obsidian 1.14.4 desktop (Windows): addToggle also marks the
+    // row with `mod-toggle`.
+    this.settingEl.addClass("mod-toggle");
+    return this;
   }
   addText(cb: (component: ObsidianApi.TextComponent) => unknown): this {
     class TextComponent {
@@ -1566,10 +2515,20 @@ class SettingStub {
         this.inputEl.value = value;
         this.inputEl.dispatchEvent(new Event("input"));
       }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling a text input
+      // writes `inputEl.disabled`.
+      setDisabled(disabled: boolean): this {
+        this.inputEl.disabled = disabled;
+        return this;
+      }
     }
 
     const component = new TextComponent(this.controlEl);
     return this.attach(component, cb);
+  }
+  addSearch(cb: (component: ObsidianApi.SearchComponent) => unknown): this {
+    return this.attach(new SearchComponentStub(this.controlEl), cb);
   }
   addDropdown(cb: (component: ObsidianApi.DropdownComponent) => unknown): this {
     class DropdownComponent {
@@ -1601,6 +2560,13 @@ class SettingStub {
       _triggerChange(value: string): void {
         this.selectEl.value = value;
         this.selectEl.dispatchEvent(new Event("change"));
+      }
+
+      // Observed on Obsidian 1.14.4 desktop (Windows): disabling a dropdown
+      // writes `selectEl.disabled`.
+      setDisabled(disabled: boolean): this {
+        this.selectEl.disabled = disabled;
+        return this;
       }
     }
 
@@ -1640,19 +2606,82 @@ class TextComponentStub {
   }
 }
 
+// Observed in the Obsidian 1.14.4 and 1.8.7 app bundles (app.js, app.css):
+// `SearchComponent` builds `div.search-input-container` holding
+// `input[type=search][enterkeyhint=search]` and a sibling
+// `div.search-input-clear-button`. The clear button swallows `mousedown` so
+// the input keeps focus; a click empties the input, runs the change handler,
+// and focuses the input. app.css draws the button's filled circle-x and hides
+// it while the input shows its placeholder, so it never renders an icon.
+class SearchComponentStub {
+  containerEl: HTMLDivElement;
+  inputEl: HTMLInputElement;
+  clearButtonEl: HTMLDivElement;
+  private changeHandler: ((value: string) => void) | null = null;
+
+  constructor(container: HTMLElement) {
+    this.containerEl = container.createDiv("search-input-container");
+    this.inputEl = this.containerEl.createEl("input", {
+      type: "search",
+      attr: { enterkeyhint: "search" },
+    });
+    this.inputEl.addEventListener("input", () => this.onChanged());
+    this.clearButtonEl = this.containerEl.createDiv(
+      "search-input-clear-button",
+    );
+    this.clearButtonEl.addEventListener("mousedown", (event) =>
+      event.preventDefault(),
+    );
+    this.clearButtonEl.addEventListener("click", () => {
+      if (this.inputEl.disabled) return;
+      this.inputEl.value = "";
+      this.onChanged();
+      this.inputEl.focus();
+    });
+  }
+
+  onChanged(): void {
+    this.changeHandler?.(this.inputEl.value);
+  }
+
+  setValue(value: string): this {
+    this.inputEl.value = value;
+    return this;
+  }
+
+  setPlaceholder(value: string): this {
+    this.inputEl.placeholder = value;
+    return this;
+  }
+
+  getValue(): string {
+    return this.inputEl.value;
+  }
+
+  onChange(handler: (value: string) => void): this {
+    this.changeHandler = handler;
+    return this;
+  }
+
+  setDisabled(disabled: boolean): this {
+    this.inputEl.disabled = disabled;
+    return this;
+  }
+}
+
 class ModalStub {
   app: AppStub;
   scope: ScopeStub;
   containerEl: HTMLDivElement;
   modalEl: HTMLDivElement;
-  /** Not in obsidian.d.ts (1.13.1), but present in 1.13.7. */
+  /** Not in obsidian.d.ts (1.13.1), but present in 1.13.7 and 1.14.4. */
   headerEl: HTMLDivElement;
   titleEl: HTMLDivElement;
   contentEl: HTMLDivElement;
   constructor(app: AppStub) {
     this.app = app;
     this.scope = new ScopeStub();
-    // Observed on Obsidian 1.13.7 desktop (Windows): containerEl is
+    // Observed on Obsidian 1.14.4 desktop (Windows): containerEl is
     // `modal-container mod-dim`, and modalEl holds the close button, the
     // header (with the title), and the content, in that order.
     this.containerEl = createDiv({ cls: "modal-container mod-dim" });
@@ -1682,27 +2711,235 @@ class ModalStub {
   }
 
   close(): void {
-    // Observed on Obsidian 1.13.7 desktop (Windows): the container is
+    // Observed on Obsidian 1.14.4 desktop (Windows): the container is
     // detached before onClose runs, synchronously.
     this.containerEl.remove();
     this.onClose();
   }
 }
 
+/**
+ * jsdom has no layout, so "shown" is approximated: connected, with no
+ * `display: none` on the element or an ancestor.
+ */
+function isInputShown(el: HTMLElement): boolean {
+  if (!el.isConnected) return false;
+  const view = el.ownerDocument.defaultView;
+  for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+    if (view?.getComputedStyle(node).display === "none") return false;
+  }
+  return true;
+}
+
+/**
+ * Models `AbstractInputSuggest` as probed on Obsidian 1.14.4 desktop (Windows),
+ * `probes/abstract-input-suggest.repl`, with the running implementation read
+ * over the same connection (obsidian-console-probes.md, "Step 3:
+ * AbstractInputSuggest"). `PopoverSuggest` is folded in, because a consumer
+ * only ever extends the combined class.
+ *
+ * Not modeled: reposition geometry (`reposition` and `autoReposition` do
+ * nothing, so the container carries no `left`/`top` style), the open
+ * animation, `PageUp`/`PageDown`, the touch-device deferral of
+ * `onInputFocus`, the app keymap's scope stack, and the 500 ms poll that
+ * closes the popover once the input leaves the document.
+ */
 class AbstractInputSuggestStub<T> {
   app: AppStub;
-  protected inputEl: HTMLInputElement;
-  constructor(app: AppStub, inputEl: HTMLInputElement) {
+  scope: ScopeStub;
+  /** Limit to the number of elements rendered at once; 0 disables it. */
+  limit = 100;
+  isOpen = false;
+  /** The real class names its input `textInputEl`; it has no `inputEl`. */
+  textInputEl: HTMLInputElement | HTMLDivElement;
+  suggestEl: HTMLDivElement;
+  suggestInnerEl: HTMLDivElement;
+  /** Set by the 1.14.4 renderer: hovering a row (mousemove) selects it. */
+  selectOnHover = true;
+  autoReposition = (): void => {};
+  private suggestionValues: T[] = [];
+  private selectedItem = 0;
+  private selectCb:
+    ((value: T, evt: MouseEvent | KeyboardEvent) => unknown) | null = null;
+  private pendingQuery: { cancelled: boolean } | null = null;
+
+  // `getSuggestions` and `renderSuggestion` are abstract in the real class:
+  // its prototype has neither, so a subclass that omits one throws a
+  // TypeError the first time it is needed. Declared without a body to match.
+  declare protected getSuggestions: (query: string) => T[] | Promise<T[]>;
+  declare renderSuggestion: (value: T, el: HTMLElement) => void;
+
+  constructor(app: AppStub, textInputEl: HTMLInputElement | HTMLDivElement) {
     this.app = app;
-    this.inputEl = inputEl;
+    this.textInputEl = textInputEl;
+    // The real scope's parent is the app scope; the stub has no app keymap.
+    this.scope = new ScopeStub();
+    this.suggestEl = createDiv({ cls: "suggestion-container" });
+    this.suggestInnerEl = this.suggestEl.createDiv({ cls: "suggestion" });
+
+    // Observed on 1.14.4: the listeners are bound at construction through the
+    // instance, so a subclass override of `onInputChange`, `onInputFocus` or
+    // `close` takes part. The blur listener is `close`.
+    textInputEl.addEventListener("input", this.onInputChange.bind(this));
+    textInputEl.addEventListener("focus", this.onInputFocus.bind(this));
+    textInputEl.addEventListener("blur", this.close.bind(this));
+    // A mousedown on a row is cancelled, so the input keeps focus.
+    this.suggestEl.addEventListener("mousedown", (evt) => {
+      if (
+        evt.target instanceof Element &&
+        evt.target.closest(".suggestion-item")
+      ) {
+        evt.preventDefault();
+      }
+    });
+    this.registerKeys();
   }
 
-  protected getSuggestions(_query: string): T[] {
-    return [];
+  setValue(value: string): void {
+    if (this.textInputEl instanceof HTMLInputElement) {
+      this.textInputEl.value = value;
+    } else {
+      // The real class sets `innerText`, which jsdom does not implement.
+      this.textInputEl.textContent = value;
+    }
   }
-  renderSuggestion(_value: T, _el: HTMLElement): void {}
-  selectSuggestion(_value: T, _evt: MouseEvent | KeyboardEvent): void {}
-  close(): void {}
+
+  getValue(): string {
+    return this.textInputEl instanceof HTMLInputElement
+      ? this.textInputEl.value
+      : (this.textInputEl.textContent ?? "");
+  }
+
+  /** Runs on `input`, but only while the input is the active element. */
+  onInputChange(): void {
+    if (this.textInputEl.ownerDocument.activeElement !== this.textInputEl) {
+      return;
+    }
+    if (this.pendingQuery) this.pendingQuery.cancelled = true;
+    const query = { cancelled: false };
+    this.pendingQuery = query;
+    const result = this.getSuggestions(this.getValue());
+    if (Array.isArray(result)) {
+      this.showSuggestions(result);
+      return;
+    }
+    // A falsy non-array result is ignored: the popover is left as it was. The
+    // type forbids it, but a subclass can return `undefined` or `null`.
+    const pending = result as Promise<T[]> | null | undefined;
+    if (!pending) return;
+    // A query superseded by a newer one is dropped when it resolves.
+    void pending.then((values) => {
+      if (!query.cancelled) this.showSuggestions(values);
+    });
+  }
+
+  /** Runs on `focus`. Touch devices without a keyboard defer it; not modeled. */
+  onInputFocus(): void {
+    this.onInputChange();
+  }
+
+  /**
+   * Renders the values (selecting the first row), then opens the popover. An
+   * empty list closes it; an input that is not shown does nothing.
+   */
+  showSuggestions(values: T[]): void {
+    if (values.length === 0) {
+      this.close();
+      return;
+    }
+    if (!isInputShown(this.textInputEl)) return;
+    this.setSuggestions(this.limit > 0 ? values.slice(0, this.limit) : values);
+    this.open();
+  }
+
+  selectSuggestion(value: T, evt: MouseEvent | KeyboardEvent): void {
+    // The base implementation only calls the `onSelect` callback: it neither
+    // sets the input's value nor closes the popover, so a consumer does both.
+    this.selectCb?.(value, evt);
+  }
+
+  /** A second call replaces the first callback. */
+  onSelect(
+    callback: (value: T, evt: MouseEvent | KeyboardEvent) => unknown,
+  ): this {
+    this.selectCb = callback;
+    return this;
+  }
+
+  open(): void {
+    if (this.isOpen) return;
+    this.isOpen = true;
+    activeDocument.body.appendChild(this.suggestEl);
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    this.isOpen = false;
+    this.setSuggestions([]);
+    this.suggestEl.remove();
+  }
+
+  reposition(_rect?: unknown): void {}
+
+  onEscapeKey(_evt: KeyboardEvent): void {
+    this.close();
+  }
+
+  private setSuggestions(values: T[]): void {
+    this.suggestionValues = values;
+    this.suggestInnerEl.replaceChildren();
+    values.forEach((value, index) => {
+      const item = this.suggestInnerEl.createDiv({ cls: "suggestion-item" });
+      this.renderSuggestion(value, item);
+      item.addEventListener("click", (evt) => {
+        this.setSelectedItem(index);
+        this.selectSuggestion(value, evt);
+      });
+      item.addEventListener("mousemove", () => {
+        if (this.selectOnHover) this.setSelectedItem(index);
+      });
+    });
+    this.setSelectedItem(0);
+  }
+
+  /** An index past either end wraps to the other end. */
+  private setSelectedItem(index: number): void {
+    const count = this.suggestionValues.length;
+    if (count === 0) return;
+    this.selectedItem = index < 0 ? count - 1 : index >= count ? 0 : index;
+    Array.from(this.suggestInnerEl.children).forEach((row, rowIndex) => {
+      row.classList.toggle("is-selected", rowIndex === this.selectedItem);
+    });
+  }
+
+  private registerKeys(): void {
+    const move = (delta: number) => (): false => {
+      this.setSelectedItem(this.selectedItem + delta);
+      return false;
+    };
+    this.scope.register([], "ArrowUp", move(-1));
+    this.scope.register([], "ArrowDown", move(1));
+    this.scope.register([], "Home", () => {
+      this.setSelectedItem(0);
+      return false;
+    });
+    this.scope.register([], "End", () => {
+      this.setSelectedItem(this.suggestionValues.length - 1);
+      return false;
+    });
+    this.scope.register(["Ctrl"], "P", move(-1));
+    this.scope.register(["Ctrl"], "N", move(1));
+    this.scope.register([], "Enter", (evt) => {
+      if (evt.isComposing) return undefined;
+      const value = this.suggestionValues[this.selectedItem];
+      if (value !== undefined) this.selectSuggestion(value, evt);
+      return false;
+    });
+    this.scope.register([], "Escape", (evt) => {
+      this.onEscapeKey(evt);
+      return false;
+    });
+  }
 }
 class ScopeStub {
   public handlers: ObsidianApi.KeymapEventHandler[] = [];
@@ -1712,8 +2949,10 @@ class ScopeStub {
     key: string | null,
     func: ObsidianApi.KeymapEventListener,
   ): ObsidianApi.KeymapEventHandler {
-    // Not yet observed: real Obsidian stores `modifiers` as a string; the stub
-    // keeps the array that tests inspect (Track B, #372).
+    // Observed on Obsidian 1.14.4 desktop (Windows): real Obsidian stores
+    // `modifiers` as a comma-joined string with `Mod` resolved to the platform
+    // key (`["Mod", "Shift"]` → "Ctrl,Shift" on Windows). The stub keeps the
+    // array that tests inspect; the string form is not modeled (#431).
     const handler = {
       scope: this,
       modifiers,
@@ -1755,11 +2994,13 @@ export const normalizePath: typeof ObsidianApi.normalizePath =
   normalizePathImpl;
 export const requireApiVersion: typeof ObsidianApi.requireApiVersion =
   requireApiVersionImpl;
+export const debounce: typeof ObsidianApi.debounce = debounceImpl;
 export const renderMath: typeof ObsidianApi.renderMath = renderMathImpl;
 export const finishRenderMath: typeof ObsidianApi.finishRenderMath =
   finishRenderMathImpl;
 export type ObsidianProtocolData = ObsidianApi.ObsidianProtocolData;
 export type ButtonComponent = ObsidianApi.ButtonComponent;
+export type SliderComponent = ObsidianApi.SliderComponent;
 export type { MenuItemStub };
 
 export type MarkdownRenderer = ObsidianApi.MarkdownRenderer;
@@ -1800,9 +3041,13 @@ export type MenuItem = ObsidianApi.MenuItem;
 export const MenuItem = MenuItemStub as unknown as typeof ObsidianApi.MenuItem;
 export type Setting = ObsidianApi.Setting;
 export const Setting = SettingStub as unknown as typeof ObsidianApi.Setting;
+export type DropdownComponent = ObsidianApi.DropdownComponent;
 export type TextComponent = ObsidianApi.TextComponent;
 export const TextComponent =
   TextComponentStub as unknown as typeof ObsidianApi.TextComponent;
+export type SearchComponent = ObsidianApi.SearchComponent;
+export const SearchComponent =
+  SearchComponentStub as unknown as typeof ObsidianApi.SearchComponent;
 export type Modal = ObsidianApi.Modal;
 export const Modal = ModalStub as unknown as typeof ObsidianApi.Modal;
 export type AbstractInputSuggest<T> = ObsidianApi.AbstractInputSuggest<T>;
@@ -1827,6 +3072,7 @@ export type StubSignatureChecks = [
   StubMatches<ObsidianApi.MenuItem, MenuItemStub>,
   StubMatches<ObsidianApi.Setting, SettingStub>,
   StubMatches<ObsidianApi.TextComponent, TextComponentStub>,
+  StubMatches<ObsidianApi.SearchComponent, SearchComponentStub>,
   StubMatches<ObsidianApi.Modal, ModalStub>,
   StubMatches<
     ObsidianApi.AbstractInputSuggest<unknown>,

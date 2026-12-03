@@ -10,7 +10,7 @@ Only the feeds you need. Stream the world's knowledge into your vault: RSS, podc
 [![License](https://img.shields.io/github/license/amatya-aditya/obsidian-rss-dashboard)](https://github.com/amatya-aditya/obsidian-rss-dashboard/blob/main/LICENSE)
 ![Total downloads](https://img.shields.io/github/downloads/amatya-aditya/obsidian-rss-dashboard/total)
 
-**[Install](#installation)** · **[Documentation](docs/)** · **[Discord](https://discord.gg/9bu7V9BBbs)** · **[Latest Release](https://github.com/amatya-aditya/obsidian-rss-dashboard/releases/latest)** · **[Contributing](CONTRIBUTING.md)**
+**[Install](#installation)** · **[Documentation](docs/)** · **[Accessibility](ACCESSIBILITY.md)** · **[Discord](https://discord.gg/9bu7V9BBbs)** · **[Latest Release](https://github.com/amatya-aditya/obsidian-rss-dashboard/releases/latest)** · **[Contributing](CONTRIBUTING.md)**
 
 ![RSS Dashboard reader view](assets/2.2/2.2_Dashboard_reader.jpg)
 
@@ -30,11 +30,13 @@ Want to help shape the next release? [Join Discord](https://discord.gg/9bu7V9BBb
 
 Full article content fetched and rendered right in Obsidian. No ads, no distracting sidebars—just the text you came to read. Track your progress through articles, videos, and podcasts. Resume where you left off, distraction-free.
 
+Podcast episodes whose description lists timestamped chapters get clickable markers on the player's seek bar. Hover or focus one to preview the start time, title, and chapter length, and click or press Enter to jump there. Turn the markers off under **Settings → Media → Podcast player → Show chapter markers on the seek bar**, or run **Toggle podcast chapter markers** from the command palette. Many shows list no timestamps, so most episodes show no markers.
+
 ## Build Your Reading System
 
 Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
 
-![RSS Dashboard dashboard and organization](assets/2.2/2.2_Dashboard.jpg)
+![RSS Dashboard dashboard and organization](assets/2.8/2.8_card_view_brain.png)
 
 ## Keep What Matters
 
@@ -42,11 +44,11 @@ Save articles directly to your vault as Markdown. Customize what gets saved with
 
 ## Own Your Data
 
-Completely local. Completely open source. No ads, no tracking, no paywalls—just your data, stored on your device. Full control over what you read and how it's organized.
+Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see feed URLs: the CORS proxy fallback (on by default) and favicon requests. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
 
 ## Move Your Data Freely
 
-Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds, YouTube channels, podcasts, and Mastodon accounts. Migrating from Inoreader or FreshRSS? [Import your starred articles](docs/starred-import-guide.md) directly. Switch tools anytime—your data comes with you.
+Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds, YouTube channels, podcasts, and Mastodon accounts. Migrating from Inoreader or FreshRSS? [Import your starred articles](docs/user/starred-import-guide.md) directly. Switch tools anytime—your data comes with you.
 
 ## Screenshots
 
@@ -55,11 +57,9 @@ Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds,
 
 ![RSS Dashboard Discover page](assets/2.2/2.2_Discover.jpg)
 
-## Version 2.2.0 Demo
+## [Version 2.8.0](https://www.youtube.com/watch?v=4p_czLGbdaU)
 
-Version 2.2.0 demo (core experience remains similar).
-
-[![What's New in 2.2.0?](assets/2.2/video_thumbnail/2.2_Dashboard_video_thumbnail_youtube_icon.png)](https://www.youtube.com/watch?v=Lq2TRCZlqlQ)
+[![Watch what's new in RSS Dashboard 2.8.0](assets/2.8/2.8_thumbnail_for_youtube_video_with_play_button.png)](https://www.youtube.com/watch?v=4p_czLGbdaU)
 
 ## Installation
 
@@ -69,7 +69,7 @@ Version 2.2.0 demo (core experience remains similar).
 4. Search **RSS Dashboard** and click **Install**.
 5. Enable the plugin in Community plugins list.
 
-For BRAT beta testing or manual installation, see [Installation Methods](docs/installation.md).
+For BRAT beta testing or manual installation, see [Installation Methods](docs/user/installation.md).
 
 ## Getting Started
 
@@ -78,7 +78,11 @@ For BRAT beta testing or manual installation, see [Installation Methods](docs/in
 3. Click an article to read in the built-in reader.
 4. Optionally save articles to your vault.
 
-For detailed workflows, see [Getting Started Guide](docs/getting-started.md).
+For detailed workflows, see [Getting Started Guide](docs/user/getting-started.md).
+
+## Keyboard shortcuts
+
+Press `?` while the dashboard or reader has focus, run **Show keyboard shortcuts** from the command palette, open the dashboard ☰ menu, or use **Settings → General → Keyboard shortcuts → View** to open the shortcut reference. See the [keyboard shortcuts guide](docs/user/keyboard-shortcuts.md) for the full list.
 
 ## Documentation
 
@@ -86,13 +90,14 @@ Complete guides, workflows, and reference: [Read the Docs](docs/)
 
 ## Roadmap
 
-Feature direction and what's being explored: [Public Roadmap](docs/plans/public-roadmap.md)
+Feature direction and what's being explored: [Public Roadmap](docs/planning/public-roadmap.md)
 
 ## Support & Community
 
+- ♿ [Accessibility](ACCESSIBILITY.md)
 - 💬 [Discord Community](https://discord.gg/9bu7V9BBbs)
 - 🐛 [GitHub Issues](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues)
-- ❓ [Troubleshooting](docs/troubleshooting.md)
+- ❓ [Troubleshooting](docs/user/troubleshooting.md)
 
 ## Contributing
 
@@ -108,3 +113,6 @@ If you find this plugin useful:
 ## License
 
 MIT. See [LICENSE](LICENSE) for details.
+
+The production bundle includes third-party code with its own license terms. See
+[THIRD-PARTY.md](THIRD-PARTY.md) for the bundled dependencies and their notices.

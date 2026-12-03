@@ -1,4 +1,5 @@
-import { Modal, App, Setting, Notice, setIcon } from "obsidian";
+import { App, Setting, Notice, setIcon } from "obsidian";
+import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
 import type { Feed, Tag } from "../types/types";
 import {
@@ -19,9 +20,19 @@ import {
 } from "../components/article-list/utils/tag-layout-utils";
 import { createTagsDropdownPortal } from "../utils/tags-dropdown-portal";
 import { DEFAULT_TAG_COLOR, randomTagColors } from "../utils/tag-colors";
+import { mergeTagUpdate } from "../utils/tag-settings";
+import { createIconButton } from "../utils/icon-button";
 import { showEditTagModal, updateTagInSettings } from "../utils/tag-utils";
 import { FolderSuggest } from "../components/folder-suggest";
 import { decorateFolderSelectorInput } from "./feed-manager/folder-selector-field";
+import { addTagColorPaletteControl } from "../components/tag-color-palette-control";
+import { addTagOpacityControl } from "../components/tag-opacity-control";
+import {
+  applyTagAppearance,
+  colorOpacity,
+  colorRgb,
+  colorWithOpacity,
+} from "../utils/tag-colors";
 
 /**
  * Default target folder for every feed created by a starred-article import.
@@ -91,13 +102,14 @@ export const DEFAULT_NEW_FEED_FOLDER = "Starred imports";
  * mapping — so a later ad hoc per-article tagging ticket (234-12) can feed
  * the same section without restructuring it.
  */
-export class ImportStarredModal extends Modal {
+export class ImportStarredModal extends AccessibleModal {
   plugin: RssDashboardPlugin;
   private readonly onImportStarted?: () => void;
 
   private validationErrorKind:
     "invalid_extension" | "invalid_json" | "missing_items" | null = null;
   private previewModel: StarredImportPreviewModel | null = null;
+  private newTagsOpacityOpen = false;
   private unimportableEntries: StarredImportUnimportableEntry[] = [];
   private collapsedFeedUrls = new Set<string>();
   private newFeedFolder = DEFAULT_NEW_FEED_FOLDER;
@@ -162,9 +174,7 @@ export class ImportStarredModal extends Modal {
     }
 
     contentEl.empty();
-    new Setting(contentEl)
-      .setName("Import starred articles")
-      .setHeading();
+    new Setting(contentEl).setName("Import starred articles").setHeading();
 
     const subtitle = contentEl.createDiv({ cls: "add-feed-subtitle" });
     subtitle.textContent =
@@ -311,6 +321,7 @@ export class ImportStarredModal extends Modal {
     // to the top on every checkbox toggle, not just the inner list.
     const previousContentScrollTop = this.contentEl.scrollTop;
 
+    this.captureNewTagsOpacityOpenState();
     this.previewContainer.removeClass("import-hidden");
     this.previewContainer.addClass("import-visible");
     this.previewContainer.empty();
@@ -446,7 +457,7 @@ export class ImportStarredModal extends Modal {
     const tagImportSetting = new Setting(panel)
       .setName("Import labels as tags")
       .setDesc(
-        "Labels become tags on each starred article, reusing a matching tag's color when your palette already has one. Any new tags this creates appear below before you import.",
+        "Label-derived tags come from the export's Inoreader labels, reusing a matching tag's color when your palette already has one. Any new tags this creates appear below before you import.",
       )
       .addToggle((toggle) => {
         toggle.setValue(this.tagImportEnabled).onChange((value) => {
@@ -637,24 +648,26 @@ export class ImportStarredModal extends Modal {
       text: `New tags (${newTags.length})`,
     });
     this.renderNewTagsColorActions(header, newTags);
+    const opacityDisclosure = section.querySelector<HTMLDetailsElement>(
+      ".rss-dashboard-tag-opacity",
+    );
+    if (opacityDisclosure) {
+      opacityDisclosure.open = this.newTagsOpacityOpen;
+      opacityDisclosure.addEventListener("toggle", () => {
+        this.newTagsOpacityOpen = opacityDisclosure.open;
+      });
+    }
 
     const list = section.createDiv({ cls: "import-new-tags-list" });
     for (const tag of newTags) {
-      const chip = createTagChip(list, tag);
+      const chip = createTagChip(list, tag, "button", this.plugin.settings);
       chip.addClass("import-new-tags-chip");
-      chip.setAttr("role", "button");
-      chip.setAttr("tabindex", "0");
+      chip.setAttr("type", "button");
       chip.setAttr("aria-label", `Edit "${tag.name}" tag`);
-      const openEditor = (e: Event) => {
+      chip.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
         this.showNewTagEditor(tag, newTags);
-      };
-      chip.addEventListener("click", openEditor);
-      chip.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          openEditor(e);
-        }
       });
     }
   }
@@ -681,84 +694,148 @@ export class ImportStarredModal extends Modal {
     const setColor = actions.createDiv({
       cls: "import-new-tags-action clickable-icon import-new-tags-set-color",
     });
-    setIcon(setColor, "palette");
+    const nativePicker = setColor.createDiv({
+      cls: "import-new-tags-native-color-picker",
+    });
+    setIcon(nativePicker, "palette");
     const firstColor = newTags[0]?.color;
     const sharedColor = newTags.every((tag) => tag.color === firstColor)
       ? firstColor
       : undefined;
-    const colorInput = setColor.createEl("input", {
+    const colorInput = nativePicker.createEl("input", {
       cls: "import-new-tags-color-input",
       attr: {
         type: "color",
-        value: sharedColor ?? DEFAULT_TAG_COLOR,
+        value: colorRgb(
+          sharedColor ??
+            this.plugin.settings.defaultTagColor ??
+            DEFAULT_TAG_COLOR,
+        ),
         "aria-label": "Set one color for all new tags",
       },
     });
     colorInput.addEventListener("change", () => {
+      bulkOpacity.setColor(colorInput.value);
       this.recolorNewTags(
         newTags,
-        newTags.map(() => colorInput.value),
+        newTags.map(() => bulkOpacity.value()),
       );
     });
-
-    const randomize = this.createNewTagsActionButton(
-      actions,
-      "import-new-tags-randomize",
-      "dices",
-      "Randomize tag colors",
+    const initialOpacity = newTags.every(
+      (tag) =>
+        colorOpacity(tag.color ?? "#000000") ===
+        colorOpacity(firstColor ?? "#000000"),
+    )
+      ? colorOpacity(
+          firstColor ??
+            this.plugin.settings.defaultTagColor ??
+            DEFAULT_TAG_COLOR,
+        )
+      : 100;
+    const bulkOpacity = addTagOpacityControl(
+      header.parentElement ?? actions,
+      colorWithOpacity(colorInput.value, initialOpacity),
+      "Background opacity",
+      () => {
+        this.previewNewTagsColors(
+          newTags,
+          newTags.map(() => bulkOpacity.value()),
+        );
+      },
+      "Background opacity",
+      () =>
+        this.recolorNewTags(
+          newTags,
+          newTags.map(() => bulkOpacity.value()),
+        ),
     );
-    this.onActivate(randomize, () =>
-      this.recolorNewTags(newTags, randomTagColors(newTags.length)),
+    colorInput.addEventListener("input", () =>
+      bulkOpacity.setColor(colorInput.value),
     );
-
-    const reset = this.createNewTagsActionButton(
-      actions,
-      "import-new-tags-reset",
-      "rotate-ccw",
-      "Reset tag colors",
+    colorInput.addEventListener("change", () =>
+      bulkOpacity.setColor(colorInput.value),
     );
-    this.onActivate(reset, () =>
-      this.recolorNewTags(
-        newTags,
-        newTags.map(() => DEFAULT_TAG_COLOR),
-      ),
-    );
-  }
-
-  private createNewTagsActionButton(
-    parent: HTMLElement,
-    cls: string,
-    icon: string,
-    label: string,
-  ): HTMLElement {
-    const button = parent.createDiv({
-      cls: `import-new-tags-action clickable-icon ${cls}`,
+    addTagColorPaletteControl({
+      container: setColor,
+      input: colorInput,
+      fieldName: "Background",
+      showFieldLabels: false,
+      showValueReadout: false,
     });
-    button.setAttr("role", "button");
-    button.setAttr("tabindex", "0");
-    button.setAttr("aria-label", label);
-    setIcon(button, icon);
-    return button;
-  }
 
-  private onActivate(el: HTMLElement, action: () => void): void {
-    el.addEventListener("click", (e) => {
-      e.preventDefault();
-      action();
-    });
-    el.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    createIconButton({
+      parent: actions,
+      cls: "import-new-tags-action clickable-icon import-new-tags-randomize",
+      label: "Randomize tag colors",
+      icon: "dices",
+      onClick: (e) => {
         e.preventDefault();
-        action();
-      }
+        this.recolorNewTags(
+          newTags,
+          randomTagColors(newTags.length).map((color, index) =>
+            colorWithOpacity(
+              color,
+              colorOpacity(
+                newTags[index]?.color ??
+                  this.plugin.settings.defaultTagColor ??
+                  DEFAULT_TAG_COLOR,
+              ),
+            ),
+          ),
+        );
+      },
+    });
+
+    createIconButton({
+      parent: actions,
+      cls: "import-new-tags-action clickable-icon import-new-tags-reset",
+      label: "Reset tag colors",
+      icon: "rotate-ccw",
+      onClick: (e) => {
+        e.preventDefault();
+        this.resetNewTagsAppearance(newTags);
+      },
     });
   }
 
-  private recolorNewTags(tags: readonly Tag[], colors: readonly string[]): void {
+  private recolorNewTags(
+    tags: readonly Tag[],
+    colors: readonly string[],
+  ): void {
     tags.forEach((tag, index) => {
       const color = colors[index];
       if (color) this.applyTagEditToCandidates(tag, { ...tag, color });
     });
+    this.redrawCandidateTags();
+  }
+
+  private previewNewTagsColors(
+    tags: readonly Tag[],
+    colors: readonly string[],
+  ): void {
+    const chips = this.previewContainer.querySelectorAll<HTMLElement>(
+      ".import-new-tags-section .import-new-tags-chip",
+    );
+    tags.forEach((tag, index) => {
+      const color = colors[index];
+      if (!color) return;
+      const previewTag = { ...tag, color };
+      chips.forEach((chip) => {
+        if (chip.textContent?.trim() === tag.name) {
+          applyTagAppearance(chip, previewTag, this.plugin.settings);
+        }
+      });
+    });
+  }
+
+  private resetNewTagsAppearance(tags: readonly Tag[]): void {
+    for (const tag of tags) {
+      this.applyTagEditToCandidates(tag, {
+        name: tag.name,
+        color: undefined,
+        textColor: undefined,
+      });
+    }
     this.redrawCandidateTags();
   }
 
@@ -772,6 +849,7 @@ export class ImportStarredModal extends Modal {
   private showNewTagEditor(tag: Tag, pendingTags: readonly Tag[]): void {
     const previous = { ...tag };
     showEditTagModal({
+      app: this.app,
       settings: {
         ...this.plugin.settings,
         availableTags: [...this.plugin.settings.availableTags, ...pendingTags],
@@ -790,10 +868,18 @@ export class ImportStarredModal extends Modal {
    * the portal itself stays open for further edits.
    */
   private refreshNewTagsSection(): void {
+    this.captureNewTagsOpacityOpenState();
     this.previewContainer
       .querySelectorAll(".import-new-tags-section")
       .forEach((el) => el.remove());
     this.renderNewTagsSection(this.previewContainer);
+  }
+
+  private captureNewTagsOpacityOpenState(): void {
+    const disclosure = this.previewContainer?.querySelector<HTMLDetailsElement>(
+      ".import-new-tags-section .rss-dashboard-tag-opacity",
+    );
+    if (disclosure) this.newTagsOpacityOpen = disclosure.open;
   }
 
   private renderGroup(
@@ -843,16 +929,6 @@ export class ImportStarredModal extends Modal {
     meta.textContent = `${selectedCount}/${group.items.length}`;
 
     const collapsed = this.collapsedFeedUrls.has(group.feedUrl);
-    const toggle = groupRow.createDiv({
-      cls: "clickable-icon import-preview-toggle",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": collapsed ? "Expand feed" : "Collapse feed",
-      },
-    });
-    setIcon(toggle, collapsed ? "chevron-right" : "chevron-down");
-
     const toggleCollapse = () => {
       if (this.collapsedFeedUrls.has(group.feedUrl)) {
         this.collapsedFeedUrls.delete(group.feedUrl);
@@ -862,15 +938,15 @@ export class ImportStarredModal extends Modal {
       this.renderPreview();
     };
 
-    toggle.addEventListener("click", (e) => {
-      e.preventDefault();
-      toggleCollapse();
-    });
-    toggle.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    createIconButton({
+      parent: groupRow,
+      cls: "clickable-icon import-preview-toggle",
+      label: collapsed ? "Expand feed" : "Collapse feed",
+      icon: collapsed ? "chevron-right" : "chevron-down",
+      onClick: (e) => {
         e.preventDefault();
         toggleCollapse();
-      }
+      },
     });
 
     if (collapsed) return;
@@ -937,27 +1013,20 @@ export class ImportStarredModal extends Modal {
     row: HTMLElement,
     candidate: StarredImportCandidate,
   ): void {
-    const control = row.createDiv({
+    const control = row.createEl("button", {
       cls: "import-preview-meta import-preview-tags-control rss-dashboard-tag-container",
       attr: {
-        role: "button",
-        tabindex: "0",
+        type: "button",
         "aria-label": "Manage tags",
       },
     });
 
     this.renderItemTagsChips(control, candidate);
 
-    const openPortal = (e: Event) => {
+    control.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
       this.showItemTagsDropdown(control, candidate);
-    };
-    control.addEventListener("click", openPortal);
-    control.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        openPortal(e);
-      }
     });
   }
 
@@ -982,7 +1051,7 @@ export class ImportStarredModal extends Modal {
       setIcon(placeholder, "tag");
       return;
     }
-    renderSingleRowCardTagChips(control, tags);
+    renderSingleRowCardTagChips(control, tags, this.plugin.settings);
   }
 
   /**
@@ -1028,6 +1097,7 @@ export class ImportStarredModal extends Modal {
     };
 
     const cleanup = createTagsDropdownPortal({
+      app: this.app,
       anchor,
       settings: portalSettings,
       item: candidateItem,
@@ -1091,7 +1161,7 @@ export class ImportStarredModal extends Modal {
         const candidate = model.getCandidate(guid);
         if (!candidate?.item.tags) continue;
         candidate.item.tags = candidate.item.tags.map((tag) =>
-          tag.name === previous.name ? { ...tag, ...updated } : tag,
+          tag.name === previous.name ? mergeTagUpdate(tag, updated) : tag,
         );
         candidate.labelDerivedTagNames = candidate.labelDerivedTagNames?.map(
           (name) =>
@@ -1159,7 +1229,11 @@ export class ImportStarredModal extends Modal {
         const lowerName = tag.name.toLowerCase();
         if (existingByLowerName.has(lowerName)) continue;
 
-        const newTag: Tag = { name: tag.name, color: tag.color };
+        const newTag: Tag = {
+          name: tag.name,
+          ...(tag.color === undefined ? {} : { color: tag.color }),
+          ...(tag.textColor === undefined ? {} : { textColor: tag.textColor }),
+        };
         availableTags.push(newTag);
         existingByLowerName.set(lowerName, newTag);
       }

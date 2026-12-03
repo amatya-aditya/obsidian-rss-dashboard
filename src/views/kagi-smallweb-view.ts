@@ -1,7 +1,15 @@
-import { ItemView, WorkspaceLeaf, Notice, setIcon, requestUrl } from "obsidian";
+import {
+  ItemView,
+  WorkspaceLeaf,
+  Notice,
+  setIcon,
+  requestUrl,
+  debounce,
+} from "obsidian";
 import { Feed } from "../types/types";
 import type RssDashboardPlugin from "../../main";
-import { setCssProps, attachInputClearButton } from "../utils/platform-utils";
+import { setCssProps } from "../utils/platform-utils";
+import { addInputClearButton } from "../utils/input-clear-button";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
 
 export const RSS_SMALLWEB_VIEW_TYPE = "rss-smallweb-view";
@@ -34,8 +42,16 @@ export class KagiSmallwebView extends ItemView {
   private smallwebIsLoading = false;
   private smallwebError: string | null = null;
   private smallwebSearchQuery = "";
-  private smallwebSearchDebounceTimer: number | null = null;
   private smallwebFeedUpdatedAt: Date | null = null;
+  private readonly debouncedSmallwebSearch = debounce(
+    (query: string) => {
+      this.smallwebSearchQuery = query;
+      this.filterSmallwebEntries();
+      this.render();
+    },
+    150,
+    true,
+  );
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -62,9 +78,7 @@ export class KagiSmallwebView extends ItemView {
   }
 
   async onClose(): Promise<void> {
-    if (this.smallwebSearchDebounceTimer) {
-      window.clearTimeout(this.smallwebSearchDebounceTimer);
-    }
+    this.debouncedSmallwebSearch.cancel();
     await super.onClose();
   }
 
@@ -274,8 +288,9 @@ export class KagiSmallwebView extends ItemView {
     const header = container.createDiv({ cls: "rss-smallweb-header" });
 
     // Back button
-    const backBtn = header.createDiv({
+    const backBtn = header.createEl("button", {
       cls: "rss-dashboard-nav-button",
+      attr: { type: "button" },
     });
     backBtn.appendText("← Discover");
     backBtn.addEventListener("click", () => {
@@ -388,10 +403,15 @@ export class KagiSmallwebView extends ItemView {
     });
     searchInput.addClass("rss-discover-search-input");
 
-    attachInputClearButton(searchWrapper, searchInput, () => {
-      this.smallwebSearchQuery = "";
-      this.filterSmallwebEntries();
-      this.render();
+    addInputClearButton(searchInput, {
+      container: searchWrapper,
+      label: "Clear search",
+      onClear: () => {
+        this.debouncedSmallwebSearch.cancel();
+        this.smallwebSearchQuery = "";
+        this.filterSmallwebEntries();
+        this.render();
+      },
     });
 
     searchInput.addEventListener("input", (e) => {
@@ -406,17 +426,6 @@ export class KagiSmallwebView extends ItemView {
         text: `${this.smallwebFilteredEntries.length} results`,
       });
     }
-  }
-
-  private debouncedSmallwebSearch(query: string): void {
-    if (this.smallwebSearchDebounceTimer) {
-      window.clearTimeout(this.smallwebSearchDebounceTimer);
-    }
-    this.smallwebSearchDebounceTimer = window.setTimeout(() => {
-      this.smallwebSearchQuery = query;
-      this.filterSmallwebEntries();
-      this.render();
-    }, 150);
   }
 
   private filterSmallwebEntries(): void {
@@ -471,6 +480,7 @@ export class KagiSmallwebView extends ItemView {
     titleArea.createDiv({
       cls: "rss-discover-card-title",
       text: this.truncateTitle(entry.blogName, 50),
+      attr: { role: "heading", "aria-level": "3" },
     });
 
     if (entry.postTitle && entry.postTitle !== entry.blogName) {
@@ -489,13 +499,17 @@ export class KagiSmallwebView extends ItemView {
     });
     typeEl.textContent = "Smallweb";
 
-    const domainTag = metaTop.createDiv({ cls: "rss-discover-card-tag" });
+    const domainTag = metaTop.createDiv({
+      cls: "rss-discover-card-tag rss-smallweb-meta-tag",
+    });
     domainTag.textContent = entry.domain;
     setCssProps(domainTag, {
       "--tag-color": this.getSmallwebTagColor(entry.domain),
     });
 
-    const timeTag = metaTop.createDiv({ cls: "rss-discover-card-tag" });
+    const timeTag = metaTop.createDiv({
+      cls: "rss-discover-card-tag rss-smallweb-meta-tag",
+    });
     timeTag.textContent = this.getSmallwebRelativeTime(entry.updatedAt);
     setCssProps(timeTag, { "--tag-color": "hsl(210, 60%, 75%)" });
 

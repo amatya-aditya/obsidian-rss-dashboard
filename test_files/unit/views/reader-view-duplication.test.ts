@@ -1,10 +1,20 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+  vi,
+  type Mock,
+} from "vitest";
+import { findContentToggle } from "../test-reader-toggle-helpers";
 import { ReaderView } from "../../../src/views/reader-view";
 import {
   FeedItem,
   RssDashboardSettings,
   DEFAULT_SETTINGS,
 } from "../../../src/types/types";
+import type { RawArticleMetadata } from "../../../src/utils/article-metadata";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 // Install polyfills globally for the test
@@ -24,6 +34,8 @@ type ReaderViewHarness = {
   contentEl: HTMLElement;
   readingContainer: HTMLElement;
   fetchFullArticleContent: ReturnType<typeof vi.fn>;
+  currentFullContent?: string;
+  currentContentIsFullArticle: boolean;
   buildReaderSaveMarkdown(item: FeedItem): string;
 };
 
@@ -80,8 +92,7 @@ describe("ReaderView Image Duplication", () => {
   });
 
   it("renders WordPress native math and promotes a later photo to hero", async () => {
-    const formulaUrl =
-      "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
+    const formulaUrl = "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
     const photoUrl = "https://example.com/article-photo.jpg";
     const item: FeedItem = {
       title: "WordPress math article",
@@ -120,9 +131,9 @@ describe("ReaderView Image Duplication", () => {
 
     expect(heroImg?.getAttribute("src")).toBe(photoUrl);
     expect(body?.querySelector("img.latex")).toBeNull();
-    expect(body?.querySelector("span.math-inline")?.getAttribute("data-math")).toBe(
-      String.raw`\({x}\)`,
-    );
+    expect(
+      body?.querySelector("span.math-inline")?.getAttribute("data-math"),
+    ).toBe(String.raw`\({x}\)`);
     expect(body?.querySelector(`img[src="${photoUrl}"]`)).toBeNull();
   });
 
@@ -152,12 +163,19 @@ describe("ReaderView Image Duplication", () => {
     };
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await readerView.onOpen();
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
-    const body = getHarness(readerView).readingContainer.querySelector<HTMLElement>(
+    const body = getHarness(
+      readerView,
+    ).readingContainer.querySelector<HTMLElement>(
       ".rss-reader-article-content",
     );
     await vi.waitFor(() => {
@@ -169,8 +187,7 @@ describe("ReaderView Image Duplication", () => {
   });
 
   it("does not prepend a stale formula hero when building saved Markdown", () => {
-    const formulaUrl =
-      "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
+    const formulaUrl = "https://s0.wp.com/latex.php?latex=%7Bx%7D&bg=ffffff";
     const item: FeedItem = {
       title: "Saved WordPress math article",
       link: "https://example.com/saved-math",
@@ -196,8 +213,7 @@ describe("ReaderView Image Duplication", () => {
   });
 
   it("serializes WordPress formula images with Obsidian math delimiters", () => {
-    const formulaUrl =
-      "https://s0.wp.com/latex.php?latex=%7Ba_1%7D&bg=ffffff";
+    const formulaUrl = "https://s0.wp.com/latex.php?latex=%7Ba_1%7D&bg=ffffff";
     const item: FeedItem = {
       title: "Saved native WordPress math",
       link: "https://example.com/saved-native-math",
@@ -219,6 +235,85 @@ describe("ReaderView Image Duplication", () => {
 
     expect(markdown).toContain("Let ${a_1}$ be fixed.");
     expect(markdown).not.toContain(formulaUrl);
+  });
+
+  it("keeps the link when a save anchor wraps only an image", () => {
+    const target = "https://example.com/story";
+    const imageUrl = "https://example.com/photo.png";
+    const item: FeedItem = {
+      title: "Linked image save",
+      link: target,
+      description: `<p><a href="${target}"><img src="${imageUrl}" alt="Photo" /></a></p>`,
+      content: "",
+      pubDate: new Date().toISOString(),
+      guid: "linked-image-save",
+      read: false,
+      starred: false,
+      tags: [],
+      feedTitle: "Test feed",
+      feedUrl: "https://example.com/feed.rss",
+      coverImage: "",
+      mediaType: "article",
+      saved: false,
+    };
+
+    const markdown = getHarness(readerView).buildReaderSaveMarkdown(item);
+
+    expect(markdown).toContain(`[![Photo](${imageUrl})](${target})`);
+  });
+
+  it("keeps the image and the caption when a save anchor wraps both", () => {
+    const target = "https://example.com/story";
+    const imageUrl = "https://example.com/photo.png";
+    const item: FeedItem = {
+      title: "Mixed image and caption save",
+      link: target,
+      description: `<p><a href="${target}"><img src="${imageUrl}" alt="Photo" />Caption</a></p>`,
+      content: "",
+      pubDate: new Date().toISOString(),
+      guid: "mixed-image-caption-save",
+      read: false,
+      starred: false,
+      tags: [],
+      feedTitle: "Test feed",
+      feedUrl: "https://example.com/feed.rss",
+      coverImage: "",
+      mediaType: "article",
+      saved: false,
+    };
+
+    const markdown = getHarness(readerView).buildReaderSaveMarkdown(item);
+
+    expect(markdown).toContain(`[![Photo](${imageUrl})](${target}) Caption`);
+  });
+
+  it("decodes a Substack image-fetch href when building save Markdown", () => {
+    const rawSubstackLink =
+      "https://substackcdn.com/image/fetch/$s_!GtED!,f_auto,q_auto:good,fl_progressive:steep/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fpublic%2Fimages%2F108fc67d-1f88-4d55-bb47-e44613e67b2a_1632x656.png";
+    const decodedImageUrl =
+      "https://substack-post-media.s3.amazonaws.com/public/images/108fc67d-1f88-4d55-bb47-e44613e67b2a_1632x656.png";
+    const item: FeedItem = {
+      title: "Substack linked image save",
+      link: "https://example.com/substack",
+      description: `<figure><a href="${rawSubstackLink}"><img src="${decodedImageUrl}" alt="Photo" /></a></figure>`,
+      content: "",
+      pubDate: new Date().toISOString(),
+      guid: "substack-linked-image-save",
+      read: false,
+      starred: false,
+      tags: [],
+      feedTitle: "Test feed",
+      feedUrl: "https://example.com/feed.rss",
+      coverImage: "",
+      mediaType: "article",
+      saved: false,
+    };
+
+    const markdown = getHarness(readerView).buildReaderSaveMarkdown(item);
+
+    expect(markdown).toContain(
+      `[![Photo](${decodedImageUrl})](${decodedImageUrl})`,
+    );
   });
 
   it("should extract hero image and remove it from content (Reproduction)", async () => {
@@ -315,6 +410,13 @@ describe("ReaderView Image Duplication", () => {
 describe("ReaderView – summary de-duplication", () => {
   let readerView: ReaderView;
   let mockSettings: RssDashboardSettings;
+  let onArticleUpdate: Mock<
+    (
+      item: FeedItem,
+      updates: Partial<FeedItem>,
+      shouldRerender?: boolean,
+    ) => void
+  >;
 
   beforeEach(async () => {
     const mockApp = {
@@ -327,6 +429,7 @@ describe("ReaderView – summary de-duplication", () => {
     };
 
     const mockLeaf = new MockLeaf(mockApp);
+    onArticleUpdate = vi.fn();
     mockSettings = { ...DEFAULT_SETTINGS, useWebViewer: false };
 
     readerView = new ReaderView(
@@ -334,14 +437,14 @@ describe("ReaderView – summary de-duplication", () => {
       mockSettings,
       { saveArticle: vi.fn() } as never,
       vi.fn(),
-      vi.fn(),
+      onArticleUpdate,
     );
 
     getHarness(readerView).contentEl = createDiv();
     // Prevent outbound HTTP — content comes from item fields only
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("");
+      .mockResolvedValue({ content: "", failureType: "none" });
     await readerView.onOpen();
   });
 
@@ -366,6 +469,62 @@ describe("ReaderView – summary de-duplication", () => {
   }
 
   // ------------------------------------------------------------------ RED ---
+
+  it("drops the lead credit caption and its repeated paragraph from the saved Markdown (#1323)", () => {
+    const hero = "https://img.example.com/images/hero.jpg";
+    const credit = "Photo credit: Jane Doe";
+    const otherCredit = "Photo credit: John Roe";
+    const bodyText = "Body sentence of the article. ".repeat(8);
+    const harness = getHarness(readerView);
+    // The fetched page as Readability returns it: one root element around the
+    // lead credit caption, the repeated credit, a different credit, the body,
+    // and a trailing repeated credit (#1304).
+    harness.currentFullContent = `<div id="readability-page-1" class="page">
+      <figure><figcaption>${credit}</figcaption></figure>
+      <p>${credit}</p>
+      <p>${otherCredit}</p>
+      <p>${bodyText}</p>
+      <p>${credit}</p>
+    </div>`;
+    harness.currentContentIsFullArticle = true;
+
+    const markdown = harness.buildReaderSaveMarkdown(
+      makeItem({ coverImage: hero }),
+    );
+
+    // The note body follows the body the Reader shows: the caption's figure and
+    // the repeated lead credit are gone, and the differing credit and the
+    // trailing one stay (#1305, #1323).
+    expect(markdown.match(/Photo credit: Jane Doe/g)).toHaveLength(1);
+    expect(markdown).toContain(otherCredit);
+    expect(markdown).toContain(bodyText.trim());
+    expect(markdown).toContain(`![Hero image](${hero})`);
+  });
+
+  it("drops the publisher's image-expand control from a saved fetched note (#1362)", () => {
+    const hero = "https://img.example.com/images/hero.jpg";
+    const imageUrl = "https://img.example.com/images/medium-photo.jpg";
+    const label = "Press enter or click to view image in full size";
+    const bodyText = "Body sentence of the article. ".repeat(8);
+    const harness = getHarness(readerView);
+    harness.currentFullContent = `<p>${bodyText}</p>
+      <figure>
+        <div role="button" tabindex="0">
+          <span>${label}</span>
+          <picture><source srcset="${imageUrl} 640w"><img src="${imageUrl}" alt=""></picture>
+        </div>
+        <figcaption>A caption under the picture</figcaption>
+      </figure>`;
+    harness.currentContentIsFullArticle = true;
+
+    const markdown = harness.buildReaderSaveMarkdown(
+      makeItem({ coverImage: hero }),
+    );
+
+    expect(markdown).not.toContain(label);
+    expect(markdown).toContain(imageUrl);
+    expect(markdown).toContain("A caption under the picture");
+  });
 
   it("RED: no callout when description equals content except for HTML entity encoding", async () => {
     const item = makeItem({
@@ -417,9 +576,14 @@ describe("ReaderView – summary de-duplication", () => {
 
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const rc = getHarness(readerView).readingContainer;
     const callout = rc.querySelector(".rss-reader-description-callout");
@@ -465,9 +629,10 @@ describe("ReaderView – summary de-duplication", () => {
       content: feedHtml,
     });
 
-    getHarness(readerView).fetchFullArticleContent = vi
-      .fn()
-      .mockResolvedValue("<p>Fetched content that should not be used.</p>");
+    getHarness(readerView).fetchFullArticleContent = vi.fn().mockResolvedValue({
+      content: "<p>Fetched content that should not be used.</p>",
+      failureType: "none",
+    });
 
     await readerView.displayItem(item);
 
@@ -495,8 +660,13 @@ describe("ReaderView – summary de-duplication", () => {
       "Additional article context follows after the image with enough prose to satisfy the meaningful-content threshold used by the reader. ".repeat(
         3,
       );
+    // The long paragraph opens the article so the picture below is not lead
+    // media: with a hero set, a media block ahead of the first substantial
+    // paragraph is stripped (see the #1304 lead-media case). This test is about
+    // the srcset rewriting, which needs the picture to survive.
     const fetchedHtml = `
       <article>
+        <p>${longTailText}</p>
         <p>Lead-in text before image.</p>
         <div class="captioned-image-container">
           <figure>
@@ -522,7 +692,6 @@ describe("ReaderView – summary de-duplication", () => {
           </figure>
         </div>
         <p>Body text after image.</p>
-        <p>${longTailText}</p>
       </article>
     `;
     const item = makeItem({
@@ -535,9 +704,14 @@ describe("ReaderView – summary de-duplication", () => {
 
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
 
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const rc = getHarness(readerView).readingContainer;
     const heroImg = rc.querySelector<HTMLImageElement>(
@@ -583,7 +757,8 @@ describe("ReaderView – summary de-duplication", () => {
   it("omits the feed description callout when the description is missing", async () => {
     const item = makeItem({
       description: "",
-      content: "<p>Extended body paragraph that should still render in the article body.</p>",
+      content:
+        "<p>Extended body paragraph that should still render in the article body.</p>",
     });
 
     await readerView.displayItem(item);
@@ -592,7 +767,9 @@ describe("ReaderView – summary de-duplication", () => {
     const body = rc.querySelector<HTMLElement>(".rss-reader-article-content");
 
     expect(rc.querySelector(".rss-reader-description-callout")).toBeNull();
-    expect(rc.textContent || "").not.toContain("No feed description available.");
+    expect(rc.textContent || "").not.toContain(
+      "No feed description available.",
+    );
     expect(body?.textContent || "").toContain(
       "Extended body paragraph that should still render in the article body.",
     );
@@ -601,7 +778,8 @@ describe("ReaderView – summary de-duplication", () => {
   it("omits the feed description callout when the description is only an ellipsis placeholder", async () => {
     const item = makeItem({
       description: "<p>...</p>",
-      content: "<p>Extended body paragraph that should still render in the article body.</p>",
+      content:
+        "<p>Extended body paragraph that should still render in the article body.</p>",
     });
 
     await readerView.displayItem(item);
@@ -658,8 +836,13 @@ describe("ReaderView – summary de-duplication", () => {
 
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = getHarness(
       readerView,
@@ -688,6 +871,7 @@ describe("ReaderView – summary de-duplication", () => {
       <div id="readability-page-1" class="page">
         <div id="main">
           <article>
+            <p>Ars Technica staff</p>
             <header>
               <div>
                 <p>${descriptionText}</p>
@@ -706,8 +890,13 @@ describe("ReaderView – summary de-duplication", () => {
 
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const body = getHarness(readerView).readingContainer.querySelector(
       ".rss-reader-article-content",
@@ -722,6 +911,194 @@ describe("ReaderView – summary de-duplication", () => {
     expect(body.textContent).toContain("Sam was broke");
     // Callout should still be rendered (description is kept in the callout)
     expect(callout).toBeTruthy();
+  });
+
+  // --------- #247 slice 2: prefix match from the shared duplicate-intro test ---
+
+  it("hides the description callout when the article opens with it, and keeps the opening", async () => {
+    const descriptionText =
+      "The council voted on Tuesday to approve the new harbor budget";
+    const fetchedHtml = `
+      <div id="readability-page-1" class="page">
+        <article>
+          <header><div><p>${descriptionText}</p></div></header>
+          <p>${"Members of the public lined up to speak. ".repeat(6)}</p>
+        </article>
+      </div>
+    `;
+    const item = makeItem({
+      description: `<p>${descriptionText}…</p>`,
+      content: "",
+      link: "https://example.com/harbor-budget",
+    });
+
+    getHarness(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
+    await readerView.displayItem(item);
+
+    const container = getHarness(readerView).readingContainer;
+    const body = container.querySelector(
+      ".rss-reader-article-content",
+    ) as HTMLElement;
+    expect(container.querySelector(".rss-reader-description-callout")).toBe(
+      null,
+    );
+    expect(body.textContent?.split(descriptionText).length).toBe(2);
+  });
+
+  it("keeps the description callout for a lightly reworded opening", async () => {
+    const descriptionText =
+      "The council voted on Tuesday to approve the new harbor budget";
+    const fetchedHtml = `<div><p>The council voted on Tuesday to quickly approve the new harbor budget. ${"More detail follows here. ".repeat(8)}</p></div>`;
+    const item = makeItem({
+      description: `<p>${descriptionText}</p>`,
+      content: "",
+      link: "https://example.com/harbor-budget",
+    });
+
+    getHarness(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
+    await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
+
+    expect(
+      getHarness(readerView).readingContainer.querySelector(
+        ".rss-reader-description-callout",
+      ),
+    ).toBeTruthy();
+  });
+
+  describe("description callout and persisted metadata (#247 slice 4)", () => {
+    const FETCHED = `<div><p>${"A completely different opening paragraph. ".repeat(6)}</p></div>`;
+    const PAGE_DESCRIPTION =
+      "The publisher's own summary of the harbor budget story, written for search results";
+    const rawPage = (overrides: Partial<RawArticleMetadata> = {}) => ({
+      metaDescription: "",
+      ogDescription: "",
+      twitterDescription: "",
+      htmlLang: "",
+      metaAuthor: "",
+      jsonLdAuthors: [],
+      microdataAuthors: [],
+      relAuthors: [],
+      canonicalUrl: "",
+      ogImage: "",
+      twitterImage: "",
+      readabilityExcerpt: "",
+      ...overrides,
+    });
+    const callout = () =>
+      getHarness(readerView).readingContainer.querySelector(
+        ".rss-reader-description-callout",
+      );
+
+    function fetchReturning(html: string, page?: RawArticleMetadata) {
+      getHarness(readerView).fetchFullArticleContent = vi
+        .fn()
+        .mockResolvedValue({
+          content: html,
+          failureType: "none",
+          pageMetadata: page,
+        });
+    }
+
+    it("labels the raw feed blurb 'Feed description' and drops its footer", async () => {
+      const blurb =
+        "The council approved the harbor budget after a long and tense session";
+      const item = makeItem({
+        description: `<p>${blurb}</p><p>The post <a href="https://x.test">Test Article</a> appeared first on <a href="https://x.test">Blog</a>.</p>`,
+      });
+      fetchReturning(FETCHED);
+      await readerView.displayItem(item);
+      const fullArticleToggle = findContentToggle(
+        getHarness(readerView).readingContainer,
+      );
+      expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+      fullArticleToggle?.click();
+
+      expect(callout()?.querySelector("summary")?.textContent).toBe(
+        "Feed description",
+      );
+      expect(callout()?.textContent).toContain(blurb);
+      expect(callout()?.textContent).not.toContain("appeared first on");
+      expect(item.description).toContain("appeared first on");
+    });
+
+    it("shows a fetched page's description, labelled 'Description', and stores it", async () => {
+      const item = makeItem({ description: "<p>Short feed blurb</p>" });
+      fetchReturning(FETCHED, rawPage({ metaDescription: PAGE_DESCRIPTION }));
+      await readerView.displayItem(item);
+      const fullArticleToggle = findContentToggle(
+        getHarness(readerView).readingContainer,
+      );
+      expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+      fullArticleToggle?.click();
+
+      expect(item.publisherDescription).toBe(PAGE_DESCRIPTION);
+      expect(item.description).toBe("<p>Short feed blurb</p>");
+      expect(callout()?.querySelector("summary")?.textContent).toBe(
+        "Description",
+      );
+      expect(callout()?.textContent).toContain(PAGE_DESCRIPTION);
+      expect(onArticleUpdate).toHaveBeenCalledWith(
+        item,
+        expect.objectContaining({
+          publisherDescription: PAGE_DESCRIPTION,
+          metadataFetchedAt: expect.any(Number),
+        }),
+        false,
+      );
+    });
+
+    it("never overwrites stored metadata on a later fetch", async () => {
+      const item = makeItem({
+        description: "<p>Short feed blurb</p>",
+        publisherDescription: "Stored description of the harbor budget story",
+        metadataFetchedAt: 5,
+      });
+      fetchReturning(FETCHED, rawPage({ metaDescription: PAGE_DESCRIPTION }));
+      await readerView.displayItem(item);
+
+      expect(item.publisherDescription).toBe(
+        "Stored description of the harbor budget story",
+      );
+      expect(item.metadataFetchedAt).toBe(5);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    });
+
+    it("writes nothing when the fetch yields no article", async () => {
+      const item = makeItem({ description: "<p>Short feed blurb</p>" });
+      fetchReturning("", rawPage({ metaDescription: PAGE_DESCRIPTION }));
+      await readerView.displayItem(item);
+
+      expect(item.metadataFetchedAt).toBeUndefined();
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    });
+
+    it("hides a stored description that the article opens with", async () => {
+      const item = makeItem({
+        description: "<p>Short feed blurb</p>",
+        publisherDescription: PAGE_DESCRIPTION,
+        metadataFetchedAt: 5,
+      });
+      fetchReturning(
+        `<div><p>${PAGE_DESCRIPTION}. ${"More. ".repeat(20)}</p></div>`,
+      );
+      await readerView.displayItem(item);
+      const fullArticleToggle = findContentToggle(
+        getHarness(readerView).readingContainer,
+      );
+      expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+      fullArticleToggle?.click();
+
+      expect(callout()).toBeNull();
+    });
   });
 
   it("removes skip-link and lead media/caption duplicates while keeping kicker text", async () => {
@@ -772,8 +1149,13 @@ describe("ReaderView – summary de-duplication", () => {
 
     getHarness(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(fetchedHtml);
+      .mockResolvedValue({ content: fetchedHtml, failureType: "none" });
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getHarness(readerView).readingContainer,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const rc = getHarness(readerView).readingContainer;
     const body = rc.querySelector(".rss-reader-article-content") as HTMLElement;

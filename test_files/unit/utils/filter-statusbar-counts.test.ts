@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   DEFAULT_SETTINGS,
+  type Feed,
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
@@ -67,6 +68,7 @@ function cloneSettings(): RssDashboardSettings {
 interface TestPlugin {
   settings: RssDashboardSettings;
   saveSettings: ReturnType<typeof vi.fn>;
+  queueArticleStateSave: ReturnType<typeof vi.fn>;
   openSettingsToTab?: ReturnType<typeof vi.fn>;
 }
 
@@ -74,7 +76,11 @@ interface TestView {
   activeStatusFilters: Set<string>;
   activeTagFilters: Set<string>;
   filterLogic?: "AND" | "OR";
-  dashboardMultiFilterCounts?: { shown: number; filteredOut: number; total: number };
+  dashboardMultiFilterCounts?: {
+    shown: number;
+    filteredOut: number;
+    total: number;
+  };
   keywordFilterStats?: {
     articlesRetrieved: number;
     globalExcluded: number;
@@ -93,10 +99,19 @@ interface TestView {
     updateArticleInPlace?: ReturnType<typeof vi.fn>;
   };
   refreshFilterStatusBarOnly?: ReturnType<typeof vi.fn>;
-  handleFilterChange?: (opts: { type: string; value: unknown; checked: boolean }) => void;
-  computeDashboardMultiFilterCounts?: (items: FeedItem[]) => { shown: number; filteredOut: number; total: number };
+  render?: () => void;
+  handleFilterChange?: (opts: {
+    type: string;
+    value: unknown;
+    checked: boolean;
+  }) => void;
+  computeDashboardMultiFilterCounts?: (items: FeedItem[]) => {
+    shown: number;
+    filteredOut: number;
+    total: number;
+  };
   renderFilterSubheader?: (container: HTMLElement) => void;
-  syncArticleListAfterUpdate?: (article: FeedItem) => void;
+  syncArticleListAfterUpdate?: (article: FeedItem, feed: Feed) => void;
 }
 
 function makeItem(overrides: Partial<FeedItem>): FeedItem {
@@ -131,6 +146,7 @@ describe("Filter Status Bar counts (TDD)", () => {
     const plugin: TestPlugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      queueArticleStateSave: vi.fn(),
     };
 
     const leaf = {} as unknown as import("obsidian").WorkspaceLeaf;
@@ -159,6 +175,7 @@ describe("Filter Status Bar counts (TDD)", () => {
     const plugin: TestPlugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      queueArticleStateSave: vi.fn(),
       openSettingsToTab: vi.fn(async () => {}),
     };
 
@@ -189,7 +206,9 @@ describe("Filter Status Bar counts (TDD)", () => {
     document.body.appendChild(container);
     view.renderFilterSubheader!(container);
 
-    const subheader = container.querySelector(".rss-dashboard-filter-subheader");
+    const subheader = container.querySelector(
+      ".rss-dashboard-filter-subheader",
+    );
     expect(subheader).toBeTruthy();
 
     const spans = Array.from(subheader?.querySelectorAll("span") ?? []);
@@ -206,6 +225,7 @@ describe("Filter Status Bar counts (TDD)", () => {
     const plugin: TestPlugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      queueArticleStateSave: vi.fn(),
       openSettingsToTab: vi.fn(async () => {}),
     };
 
@@ -236,7 +256,9 @@ describe("Filter Status Bar counts (TDD)", () => {
     document.body.appendChild(container);
     view.renderFilterSubheader!(container);
 
-    const subheader = container.querySelector(".rss-dashboard-filter-subheader");
+    const subheader = container.querySelector(
+      ".rss-dashboard-filter-subheader",
+    );
     expect(subheader).toBeTruthy();
 
     const spans = Array.from(subheader?.querySelectorAll("span") ?? []);
@@ -253,6 +275,7 @@ describe("Filter Status Bar counts (TDD)", () => {
     const plugin: TestPlugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      queueArticleStateSave: vi.fn(),
     };
 
     const leaf = {} as unknown as import("obsidian").WorkspaceLeaf;
@@ -276,6 +299,7 @@ describe("Filter Status Bar counts (TDD)", () => {
     const plugin: TestPlugin = {
       settings,
       saveSettings: vi.fn(async () => {}),
+      queueArticleStateSave: vi.fn(),
     };
 
     const leaf = {} as unknown as import("obsidian").WorkspaceLeaf;
@@ -289,6 +313,9 @@ describe("Filter Status Bar counts (TDD)", () => {
     view.filterLogic = "OR";
 
     view.refreshFilterStatusBarOnly = vi.fn();
+    // Removing the only filtered row rebuilds for the empty state (#1385);
+    // this test only covers the status bar, so keep the rebuild out of it.
+    view.render = vi.fn();
     view.articleList = {
       removeArticleInPlace: vi.fn(),
       hasArticle: vi.fn(() => true),
@@ -296,17 +323,23 @@ describe("Filter Status Bar counts (TDD)", () => {
     };
 
     const article = makeItem({ read: false, guid: "sync-1" });
+    const feed: Feed = {
+      title: "Fixture",
+      url: article.feedUrl,
+      folder: "",
+      items: [article],
+      lastUpdated: 0,
+    };
 
-    view.syncArticleListAfterUpdate!(article);
-    expect(view.articleList.updateArticleInPlace).toHaveBeenCalledTimes(
-      1,
-    );
+    view.syncArticleListAfterUpdate!(article, feed);
+    expect(view.articleList.updateArticleInPlace).toHaveBeenCalledTimes(1);
     expect(view.refreshFilterStatusBarOnly).toHaveBeenCalledTimes(1);
 
     article.read = true;
-    view.syncArticleListAfterUpdate!(article);
+    view.syncArticleListAfterUpdate!(article, feed);
     expect(view.articleList.removeArticleInPlace).toHaveBeenCalledWith(
       "sync-1",
+      article.feedUrl,
     );
     expect(view.refreshFilterStatusBarOnly).toHaveBeenCalledTimes(2);
   });

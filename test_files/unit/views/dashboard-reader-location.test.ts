@@ -7,6 +7,8 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { deleteTagFromSettings } from "../../../src/utils/tag-settings";
+import { updateTagInSettings } from "../../../src/utils/tag-settings";
 import { ReaderView } from "../../../src/views/reader-view";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 
@@ -14,6 +16,11 @@ vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
   ensureUtf8Meta: (html: string) => html,
   shouldUseMobileSidebarLayout: () => false,
+  setCssProps: (element: HTMLElement, props: Record<string, string>) => {
+    for (const [property, value] of Object.entries(props)) {
+      element.style.setProperty(property, value);
+    }
+  },
 }));
 
 vi.mock("../../../src/components/article-list", () => ({
@@ -71,15 +78,17 @@ vi.mock("../../../src/views/reader-view", () => ({
 
 type MockReaderView = {
   setReturnLeaf: ReturnType<typeof vi.fn>;
-  displayItem: ReturnType<typeof vi.fn>;
+  displayItem: ReturnType<typeof vi.fn<ReaderView["displayItem"]>>;
   focusReaderView: ReturnType<typeof vi.fn>;
   isPodcastPlaying: ReturnType<typeof vi.fn>;
 };
 
 type TestDashboardView = {
   app: App;
+  containerEl: HTMLElement;
   render: ReturnType<typeof vi.fn>;
   inlineArticle: import("../../../src/types/types").FeedItem | null;
+  currentFolder: string | null;
   handleArticleClick: (
     item: import("../../../src/types/types").FeedItem,
   ) => Promise<void>;
@@ -93,6 +102,20 @@ type TestDashboardView = {
     file: TFile,
     article?: import("../../../src/types/types").FeedItem,
   ) => Promise<void>;
+  renderInlineArticle: (container: HTMLElement) => void;
+  applyInlineReaderFormat: () => void;
+  applyExternalArticleUpdate: (
+    articleGuid: string,
+    feedUrl: string,
+    updates: Partial<FeedItem>,
+    shouldRerender?: boolean,
+  ) => void;
+  handleArticleUpdate: (
+    item: FeedItem,
+    updates: Partial<FeedItem>,
+    shouldRerender?: boolean,
+  ) => Promise<void>;
+  actionMarkAllAsRead: () => void;
   articleList: {
     setSelectedArticle: ReturnType<typeof vi.fn>;
     scheduleCardTopAnchorOnResize: ReturnType<typeof vi.fn>;
@@ -140,18 +163,22 @@ type MockLeaf = {
   view: MockReaderView;
   setViewState: ReturnType<typeof vi.fn>;
   loadIfDeferred: ReturnType<typeof vi.fn>;
+  getRoot: ReturnType<typeof vi.fn>;
 };
 
-function createReaderLeaf(app: App, id: string): MockLeaf {
+/** `root` is the workspace split the leaf lives in; unique per leaf if omitted. */
+function createReaderLeaf(app: App, id: string, root?: object): MockLeaf {
   // Cast through unknown to bypass constructor argument requirements —
   // at runtime ReaderView is the zero-arg mock class registered above.
   const view = new (ReaderView as unknown as new () => MockReaderView)();
+  const leafRoot = root ?? { id: `root-${id}` };
   return {
     id,
     app,
     view,
     setViewState: vi.fn(async () => {}),
     loadIfDeferred: vi.fn(async () => {}),
+    getRoot: vi.fn(() => leafRoot),
   };
 }
 
@@ -171,6 +198,7 @@ async function createDashboardView(
     settings,
     saveSettings: vi.fn(async () => {}),
     updateArticle: vi.fn(async () => {}),
+    queueArticleStateSave: vi.fn(),
   };
   const dashboardLeaf = {
     app,
@@ -194,6 +222,79 @@ describe("Dashboard reader location", () => {
     installObsidianDomPolyfills();
     document.body.empty();
     Platform.isMobile = false;
+  });
+
+  it.each([
+    ["default", 100, "1em"],
+    ["custom", 125, "1.25em"],
+  ])(
+    "applies the %s Reader body size to Inline Reader content",
+    async (_label, fontScalePct, expectedReaderBodyFontSize) => {
+      const settings = cloneSettings();
+      settings.readerFormat.fontScalePct = fontScalePct;
+      const { view } = await createDashboardView(settings);
+      view.inlineArticle = makeFeed("https://example.com/feed", [{}]).items[0];
+
+      const container = createDiv();
+      view.renderInlineArticle(container);
+      const body = container.querySelector<HTMLElement>(
+        ".inline-reader-content",
+      );
+
+      expect(body?.style.getPropertyValue("--rss-reader-body-font-size")).toBe(
+        expectedReaderBodyFontSize,
+      );
+    },
+  );
+
+  it.each([
+    ["default", "justify", 160, "1.6"],
+    ["custom", "left", 180, "1.8"],
+  ] as const)(
+    "applies the %s Reader alignment and line height to Inline Reader content",
+    async (_label, textAlign, lineHeightPct, expectedLineHeight) => {
+      const settings = cloneSettings();
+      settings.readerFormat.textAlign = textAlign;
+      settings.readerFormat.lineHeightPct = lineHeightPct;
+      const { view } = await createDashboardView(settings);
+      view.inlineArticle = makeFeed("https://example.com/feed", [{}]).items[0];
+
+      const container = createDiv();
+      view.renderInlineArticle(container);
+      const body = container.querySelector<HTMLElement>(
+        ".inline-reader-content",
+      );
+
+      expect(body?.dataset.rssReaderAlign).toBe(textAlign);
+      expect(body?.style.getPropertyValue("--rss-reader-line-height")).toBe(
+        expectedLineHeight,
+      );
+    },
+  );
+
+  it("updates formatting in place when Reader preferences change", async () => {
+    const settings = cloneSettings();
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = makeFeed("https://example.com/feed", [{}]).items[0];
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const body = container.querySelector<HTMLElement>(".inline-reader-content");
+    expect(body?.dataset.rssReaderAlign).toBe("justify");
+    expect(body?.style.getPropertyValue("--rss-reader-line-height")).toBe(
+      "1.6",
+    );
+
+    settings.readerFormat.textAlign = "left";
+    settings.readerFormat.lineHeightPct = 180;
+    view.applyInlineReaderFormat();
+
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body?.dataset.rssReaderAlign).toBe("left");
+    expect(body?.style.getPropertyValue("--rss-reader-line-height")).toBe(
+      "1.8",
+    );
   });
 
   it("opens article clicks in the main split when readerViewLocation is main", async () => {
@@ -310,6 +411,65 @@ describe("Dashboard reader location", () => {
     expect(existingLeaf.view.focusReaderView).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["new main split", "existing main split", "right sidebar"] as const)(
+    "focuses the %s before display finishes and never steals focus on completion",
+    async (location) => {
+      const settings = cloneSettings();
+      const feed = makeFeed("https://example.com/feed", [{}]);
+      settings.feeds = [feed];
+      settings.display.autoMarkReadOnOpen = false;
+      settings.readerViewLocation =
+        location === "right sidebar" ? "right-sidebar" : "main";
+      const readerLeaf = createReaderLeaf(new App(), "reader");
+      let resolveDisplay!: () => void;
+      const displaying = new Promise<void>((resolve) => {
+        resolveDisplay = resolve;
+      });
+      let notifyDisplayStarted!: () => void;
+      const displayStarted = new Promise<void>((resolve) => {
+        notifyDisplayStarted = resolve;
+      });
+      readerLeaf.view.displayItem.mockImplementation(() => {
+        notifyDisplayStarted();
+        return displaying;
+      });
+      const readerControl = document.body.createEl("button", {
+        text: "Reader",
+      });
+      const otherPaneControl = document.body.createEl("button", {
+        text: "Other pane",
+      });
+      readerLeaf.view.focusReaderView.mockImplementation(() =>
+        readerControl.focus(),
+      );
+      const { view } = await createDashboardView(settings, {
+        getLeavesOfType: vi.fn(() =>
+          location === "existing main split" ? [readerLeaf] : [],
+        ),
+        getLeaf: vi.fn(() => readerLeaf),
+        getLeftLeaf: vi.fn(),
+        getRightLeaf: vi.fn(() => readerLeaf),
+        revealLeaf: vi.fn(async () => {}),
+      });
+
+      const opening = view.handleArticleClick(feed.items[0]);
+      await displayStarted;
+      expect(readerLeaf.view.displayItem).toHaveBeenCalledWith(
+        feed.items[0],
+        [],
+      );
+      expect(readerLeaf.view.focusReaderView).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(readerControl);
+
+      // A user can leave the Reader while its full article is still loading.
+      otherPaneControl.focus();
+      resolveDisplay();
+      await opening;
+      expect(readerLeaf.view.focusReaderView).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(otherPaneControl);
+    },
+  );
+
   it("moves focus to the reader when opening from the dashboard", async () => {
     const settings = cloneSettings();
     const feed = makeFeed("https://example.com/feed", [{}]);
@@ -347,7 +507,6 @@ describe("Dashboard reader location", () => {
     const feed = makeFeed("https://example.com/feed", [{}]);
     settings.feeds = [feed];
     settings.readerViewLocation = "right-sidebar";
-    settings.media.openInSplitView = false;
     const rightLeaf = createReaderLeaf(new App(), "right");
     const windowOpenSpy = vi
       .spyOn(window, "open")
@@ -398,6 +557,34 @@ describe("Dashboard reader location", () => {
     });
   });
 
+  it("uses the main reader on mobile for a saved sidebar location", async () => {
+    Platform.isMobile = true;
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    settings.readerViewLocation = "right-sidebar";
+    const mainLeaf = createReaderLeaf(new App(), "mobile-main");
+    const getLeaf = vi.fn(() => mainLeaf);
+    const getRightLeaf = vi.fn();
+    const { view } = await createDashboardView(settings, {
+      getLeavesOfType: vi.fn(() => []),
+      getLeaf,
+      getLeftLeaf: vi.fn(),
+      getRightLeaf,
+      revealLeaf: vi.fn(async () => {}),
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(getLeaf).toHaveBeenCalledWith("tab");
+    expect(getRightLeaf).not.toHaveBeenCalled();
+    expect(mainLeaf.setViewState).toHaveBeenCalledWith({
+      type: "rss-reader-view",
+      active: true,
+    });
+    expect(settings.readerViewLocation).toBe("right-sidebar");
+  });
+
   it("reuses the reader leaf in the configured target location instead of the first existing reader leaf", async () => {
     const settings = cloneSettings();
     const feed = makeFeed("https://example.com/feed", [{}]);
@@ -417,6 +604,63 @@ describe("Dashboard reader location", () => {
 
     expect(rightLeaf.setViewState).toHaveBeenCalledTimes(1);
     expect(leftLeaf.setViewState).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["right-sidebar", "rightSplit", "getRightLeaf"],
+    ["left-sidebar", "leftSplit", "getLeftLeaf"],
+  ] as const)(
+    "reuses the Reader leaf already in the %s instead of opening another tab (#1236)",
+    async (location, splitKey, getLeafKey) => {
+      // Every extra Reader tab keeps its own VideoPlayer playing and saving
+      // into the same item, so a stale player overwrites the newer position.
+      const settings = cloneSettings();
+      const feed = makeFeed("https://example.com/feed", [{}]);
+      settings.feeds = [feed];
+      settings.readerViewLocation = location;
+      const split = { id: splitKey };
+      const existing = createReaderLeaf(new App(), "existing", split);
+      const { view } = await createDashboardView(settings, {
+        [splitKey]: split,
+        getLeavesOfType: vi.fn(() => [existing]),
+        getLeaf: vi.fn(),
+        getLeftLeaf: vi.fn(() => createReaderLeaf(new App(), "new-left")),
+        getRightLeaf: vi.fn(() => createReaderLeaf(new App(), "new-right")),
+        revealLeaf: vi.fn(async () => {}),
+      });
+
+      await view.handleArticleClick(feed.items[0]);
+
+      expect(
+        view.app.workspace[getLeafKey] as ReturnType<typeof vi.fn>,
+      ).not.toHaveBeenCalled();
+      expect(existing.setViewState).toHaveBeenCalledTimes(1);
+      expect(existing.view.displayItem).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not reuse a sidebar Reader leaf that is playing a podcast", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    settings.readerViewLocation = "right-sidebar";
+    const split = { id: "rightSplit" };
+    const playing = createReaderLeaf(new App(), "playing", split);
+    playing.view.isPodcastPlaying.mockReturnValue(true);
+    const fresh = createReaderLeaf(new App(), "fresh", split);
+    const { view } = await createDashboardView(settings, {
+      rightSplit: split,
+      getLeavesOfType: vi.fn(() => [playing]),
+      getLeaf: vi.fn(),
+      getLeftLeaf: vi.fn(),
+      getRightLeaf: vi.fn(() => fresh),
+      revealLeaf: vi.fn(async () => {}),
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(playing.setViewState).not.toHaveBeenCalled();
+    expect(fresh.setViewState).toHaveBeenCalledTimes(1);
   });
 
   it("uses readerViewLocation for explicit open-in-reader actions too", async () => {
@@ -441,78 +685,39 @@ describe("Dashboard reader location", () => {
     expect(rightLeaf.setViewState).toHaveBeenCalledTimes(1);
   });
 
-  it("opens article clicks in the external browser when readerViewLocation is external-browser", async () => {
-    const settings = cloneSettings();
-    const feed = makeFeed("https://example.com/feed", [{}]);
-    settings.feeds = [feed];
-    settings.readerViewLocation = "external-browser";
-    const windowOpenSpy = vi
-      .spyOn(window, "open")
-      .mockImplementation(() => null);
-    const { view } = await createDashboardView(settings, {
-      getLeavesOfType: vi.fn(() => []),
-      getLeaf: vi.fn(),
-      getLeftLeaf: vi.fn(),
-      getRightLeaf: vi.fn(),
-      revealLeaf: vi.fn(async () => {}),
-    });
+  it.each([
+    [false, false],
+    [true, true],
+  ])(
+    "marks the article read from Open in reader view only when Auto-mark read is %s",
+    async (autoMarkReadOnOpen, expectedRead) => {
+      const settings = cloneSettings();
+      const feed = makeFeed("https://example.com/feed", [{}]);
+      feed.items[0].read = false;
+      settings.feeds = [feed];
+      settings.readerViewLocation = "right-sidebar";
+      settings.display.autoMarkReadOnOpen = autoMarkReadOnOpen;
+      const rightLeaf = createReaderLeaf(new App(), "right");
+      const { view } = await createDashboardView(settings, {
+        getLeavesOfType: vi.fn(() => []),
+        getLeaf: vi.fn(),
+        getLeftLeaf: vi.fn(),
+        getRightLeaf: vi.fn(() => rightLeaf),
+        revealLeaf: vi.fn(async () => {}),
+      });
 
-    await view.handleArticleClick(feed.items[0]);
+      await view.handleOpenInReaderView(feed.items[0]);
 
-    expect(windowOpenSpy).toHaveBeenCalledWith(feed.items[0].link, "_blank");
-    expect(
-      view.app.workspace.getLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(
-      view.app.workspace.getRightLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(
-      view.app.workspace.getLeftLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(view.inlineArticle).toBe(null);
+      expect(feed.items[0].read).toBe(expectedRead);
+      expect(rightLeaf.setViewState).toHaveBeenCalledTimes(1);
+    },
+  );
 
-    windowOpenSpy.mockRestore();
-  });
-
-  it("uses external browser for explicit open-in-reader actions when readerViewLocation is external-browser", async () => {
-    const settings = cloneSettings();
-    const feed = makeFeed("https://example.com/feed", [{}]);
-    settings.feeds = [feed];
-    settings.readerViewLocation = "external-browser";
-    const windowOpenSpy = vi
-      .spyOn(window, "open")
-      .mockImplementation(() => null);
-    const { view } = await createDashboardView(settings, {
-      getLeavesOfType: vi.fn(() => []),
-      getLeaf: vi.fn(),
-      getLeftLeaf: vi.fn(),
-      getRightLeaf: vi.fn(),
-      revealLeaf: vi.fn(async () => {}),
-    });
-
-    await view.handleOpenInReaderView(feed.items[0]);
-
-    expect(windowOpenSpy).toHaveBeenCalledWith(feed.items[0].link, "_blank");
-    expect(
-      view.app.workspace.getLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(
-      view.app.workspace.getRightLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(
-      view.app.workspace.getLeftLeaf as ReturnType<typeof vi.fn>,
-    ).not.toHaveBeenCalled();
-    expect(view.inlineArticle).toBe(null);
-
-    windowOpenSpy.mockRestore();
-  });
-
-  it("ignores legacy media.openInSplitView when readerViewLocation targets a sidebar", async () => {
+  it("opens Open in reader view in the configured left sidebar target", async () => {
     const settings = cloneSettings();
     const feed = makeFeed("https://example.com/feed", [{}]);
     settings.feeds = [feed];
     settings.readerViewLocation = "left-sidebar";
-    settings.media.openInSplitView = false;
     const leftLeaf = createReaderLeaf(new App(), "left");
     const windowOpenSpy = vi
       .spyOn(window, "open")
@@ -606,6 +811,440 @@ describe("Dashboard reader location", () => {
 
     expect(view.inlineArticle).toBe(feed.items[0]);
     expect(view.render).toHaveBeenCalled();
+  });
+
+  it("builds the inline Reader toolbar from named native buttons with one Tab stop", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{ starred: false }]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+
+    const container = createDiv();
+    activeDocument.body.appendChild(container);
+    view.renderInlineArticle(container);
+    const toolbarButtons = [
+      ...container.querySelectorAll<HTMLElement>(".rss-reader-actions button"),
+    ];
+
+    expect(toolbarButtons.map((b) => b.getAttribute("aria-label"))).toEqual([
+      // The save button names the version this article's save will write (#1184).
+      "Save fetched content to notes",
+      "Mark as read/unread",
+      "Star/unstar article",
+      "Manage tags",
+      "Reader settings",
+      "Open in browser",
+    ]);
+    expect(
+      container.querySelectorAll(".rss-reader-actions [role='button']"),
+    ).toHaveLength(0);
+    expect(toolbarButtons.filter((b) => b.tabIndex === 0)).toEqual([
+      toolbarButtons[0],
+    ]);
+    container.remove();
+  });
+
+  it("renders the inline Reader back button as a named native button that leaves the article", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+    const renderSpy = vi
+      .spyOn(view as unknown as { render: () => Promise<void> }, "render")
+      .mockResolvedValue();
+
+    const container = createDiv();
+    activeDocument.body.appendChild(container);
+    view.renderInlineArticle(container);
+    const back = container.querySelector<HTMLElement>(
+      ".rss-reader-back-button",
+    )!;
+
+    expect(back.tagName).toBe("BUTTON");
+    expect(back.getAttribute("type")).toBe("button");
+    expect(back.getAttribute("aria-label")).toBe("Back to dashboard");
+    expect(back.hasAttribute("role")).toBe(false);
+    expect(back.classList.contains("clickable-icon")).toBe(true);
+
+    back.click();
+
+    expect(view.inlineArticle).toBeNull();
+    expect(renderSpy).toHaveBeenCalledTimes(1);
+    container.remove();
+  });
+
+  it("exposes the inline Reader star as a native toggle button", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{ starred: false }]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const starButton = container.querySelector<HTMLElement>(
+      ".rss-reader-star-toggle",
+    );
+    const body = container.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    )!;
+    body.scrollTop = 144;
+    body.createDiv({ cls: "rss-reader-body", text: "Article text" });
+    view.render.mockClear();
+
+    // A native button is keyboard-operable on its own (Enter and Space click it
+    // in a browser), so it carries no role, tabindex or keydown handler.
+    expect(starButton?.tagName).toBe("BUTTON");
+    expect(starButton?.getAttribute("type")).toBe("button");
+    expect(starButton?.hasAttribute("role")).toBe(false);
+    expect(starButton?.getAttribute("aria-pressed")).toBe("false");
+
+    for (const key of ["Enter", " "]) {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      starButton?.dispatchEvent(event);
+
+      // Not handled here: the browser's own click is the only activation.
+      expect(event.defaultPrevented).toBe(false);
+      expect(feed.items[0].starred).toBe(false);
+    }
+
+    // The click a browser synthesizes for Enter or Space.
+    starButton?.click();
+    await vi.waitFor(() => expect(feed.items[0].starred).toBe(true));
+
+    expect(view.render).not.toHaveBeenCalled();
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body.scrollTop).toBe(144);
+    expect(starButton?.getAttribute("aria-pressed")).toBe("true");
+
+    container.remove();
+    view.inlineArticle = { ...feed.items[0], starred: true };
+    const starredContainer = createDiv();
+    view.renderInlineArticle(starredContainer);
+    expect(
+      starredContainer
+        .querySelector(".rss-reader-star-toggle")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    starredContainer.remove();
+  });
+
+  it("updates an external read or star change without rebuilding the inline article", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const body = container.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    )!;
+    body.scrollTop = 208;
+    body.createDiv({ cls: "rss-reader-body", text: "Article text" });
+    view.render.mockClear();
+
+    view.applyExternalArticleUpdate(
+      feed.items[0].guid,
+      feed.url,
+      { read: true, starred: true },
+      true,
+    );
+
+    expect(view.render).not.toHaveBeenCalled();
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body.scrollTop).toBe(208);
+    expect(
+      container
+        .querySelector(".rss-reader-read-toggle svg")
+        ?.classList.contains("lucide-check-circle"),
+    ).toBe(true);
+    expect(
+      container
+        .querySelector(".rss-reader-star-toggle")
+        ?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    container.remove();
+  });
+
+  it("updates the inline read action in place", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const body = container.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    )!;
+    body.scrollTop = 176;
+    body.createDiv({ cls: "rss-reader-body", text: "Article text" });
+    const readButton = container.querySelector<HTMLElement>(
+      ".rss-reader-read-toggle",
+    )!;
+    view.render.mockClear();
+
+    readButton.click();
+    await vi.waitFor(() => expect(feed.items[0].read).toBe(true));
+
+    expect(view.render).not.toHaveBeenCalled();
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body.scrollTop).toBe(176);
+    expect(readButton.getAttribute("aria-label")).toBe("Mark as unread");
+    expect(
+      readButton
+        .querySelector("svg")
+        ?.classList.contains("lucide-check-circle"),
+    ).toBe(true);
+    container.remove();
+  });
+
+  it("keeps the inline article open when read status empties the active page", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.currentFolder = "unread";
+    view.inlineArticle = feed.items[0];
+
+    const removeArticleInPlace = vi.fn();
+    const articleList = {
+      hasArticle: vi.fn(() => true),
+      getRenderedNeighbour: vi.fn(() => null),
+      removeArticleInPlace,
+      setSelectedArticle: vi.fn(),
+    };
+    (view as unknown as { articleList: typeof articleList }).articleList =
+      articleList;
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const body = container.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    )!;
+    body.scrollTop = 96;
+    body.createDiv({ cls: "rss-reader-body", text: "Article text" });
+    view.render.mockClear();
+
+    await view.handleArticleUpdate(feed.items[0], { read: true });
+
+    expect(removeArticleInPlace).toHaveBeenCalledWith(
+      feed.items[0].guid,
+      feed.items[0].feedUrl,
+    );
+    expect(view.render).not.toHaveBeenCalled();
+    expect(view.inlineArticle).toBe(feed.items[0]);
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body.scrollTop).toBe(96);
+    container.remove();
+  });
+
+  it("keeps the inline article in place when the dashboard marks all filtered articles read", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.currentFolder = "unread";
+    view.inlineArticle = feed.items[0];
+
+    const container = createDiv();
+    view.containerEl.appendChild(container);
+    view.renderInlineArticle(container);
+    const body = container.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    )!;
+    body.scrollTop = 64;
+    body.createDiv({ cls: "rss-reader-body", text: "Article text" });
+    view.render.mockClear();
+
+    view.actionMarkAllAsRead();
+
+    expect(feed.items[0].read).toBe(true);
+    expect(view.render).not.toHaveBeenCalled();
+    expect(container.querySelector(".inline-reader-content")).toBe(body);
+    expect(body.scrollTop).toBe(64);
+    expect(
+      container
+        .querySelector(".rss-reader-read-toggle")
+        ?.getAttribute("aria-label"),
+    ).toBe("Mark as unread");
+    container.remove();
+  });
+
+  it("clears the inline Reader save control in place for a matching feed article", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [
+      { saved: true, tags: [{ name: "Saved", color: "blue" }] },
+    ]);
+    settings.feeds = [feed];
+    const { view } = await createDashboardView(settings);
+    view.inlineArticle = feed.items[0];
+
+    const inlineContainer = createDiv();
+    view.containerEl.appendChild(inlineContainer);
+    view.renderInlineArticle(inlineContainer);
+    const body = inlineContainer.querySelector(".inline-reader-content");
+    const saveButton = inlineContainer.querySelector<HTMLElement>(
+      ".inline-reader-header [data-rss-action='save']",
+    );
+    expect(saveButton?.classList.contains("saved")).toBe(true);
+
+    view.applyExternalArticleUpdate(feed.items[0].guid, feed.url, {
+      read: true,
+    });
+    expect(saveButton?.classList.contains("saved")).toBe(true);
+
+    view.applyExternalArticleUpdate(feed.items[0].guid, feed.url, {
+      saved: false,
+      savedFilePath: undefined,
+      tags: [],
+    });
+
+    expect(view.inlineArticle?.saved).toBe(false);
+    expect(saveButton?.classList.contains("saved")).toBe(false);
+    expect(inlineContainer.querySelector(".inline-reader-content")).toBe(body);
+    inlineContainer.remove();
+  });
+
+  describe("inline Reader tag chips", () => {
+    async function openInlineWithChips(
+      tags: { name: string; color: string }[],
+    ) {
+      const settings = cloneSettings();
+      settings.availableTags = tags.map((t) => ({ ...t }));
+      const feed = makeFeed("https://example.com/feed", [
+        { tags: tags.map((t) => ({ ...t })) },
+      ]);
+      settings.feeds = [feed];
+      const { view } = await createDashboardView(settings);
+      view.inlineArticle = feed.items[0];
+
+      const container = createDiv();
+      view.containerEl.appendChild(container);
+      view.renderInlineArticle(container);
+      const body = container.querySelector<HTMLElement>(
+        ".inline-reader-content",
+      )!;
+      // Mirror the article renderer's header, which the stubbed renderer skips.
+      const header = body.createDiv({ cls: "rss-reader-article-header" });
+      const bodyText = body.createDiv({ cls: "rss-reader-body", text: "Body" });
+      const tagsEl = header.createDiv({ cls: "rss-reader-tags" });
+      for (const tag of tags) {
+        const chip = tagsEl.createDiv({ cls: "rss-reader-tag" });
+        chip.textContent = tag.name;
+        chip.style.setProperty("--tag-color", tag.color);
+      }
+      return { view, settings, feed, container, body, bodyText, header };
+    }
+
+    const chips = (container: HTMLElement) =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(".rss-reader-tag"),
+      ).map((el) => [el.textContent, el.style.getPropertyValue("--tag-color")]);
+
+    it("drops a deleted tag's chip without rebuilding the article body", async () => {
+      const { view, settings, container, body, bodyText } =
+        await openInlineWithChips([
+          { name: "Video", color: "#d04747" },
+          { name: "News", color: "#3498db" },
+        ]);
+
+      deleteTagFromSettings(settings, "Video");
+      (view as unknown as { refreshTagColors: () => void }).refreshTagColors();
+
+      expect(chips(container)).toEqual([["News", "#3498db"]]);
+      expect(container.querySelector(".inline-reader-content")).toBe(body);
+      expect(body.contains(bodyText)).toBe(true);
+    });
+
+    it("removes the chip container when the last tag is deleted", async () => {
+      const { view, settings, container } = await openInlineWithChips([
+        { name: "Video", color: "#d04747" },
+      ]);
+
+      deleteTagFromSettings(settings, "Video");
+      (view as unknown as { refreshTagColors: () => void }).refreshTagColors();
+
+      expect(container.querySelector(".rss-reader-tags")).toBeNull();
+    });
+
+    it("shows a recolored tag's new color and a renamed tag's new name", async () => {
+      const { view, settings, container } = await openInlineWithChips([
+        { name: "Video", color: "#d04747" },
+        { name: "News", color: "#3498db" },
+      ]);
+
+      updateTagInSettings(settings, settings.availableTags[0], {
+        color: "#00ff00",
+      });
+      updateTagInSettings(settings, settings.availableTags[1], {
+        name: "World",
+      });
+      (view as unknown as { refreshTagColors: () => void }).refreshTagColors();
+
+      expect(chips(container)).toEqual([
+        ["Video", "#00ff00"],
+        ["World", "#3498db"],
+      ]);
+    });
+
+    it("refreshes inherited background and text defaults in the open Reader", async () => {
+      const { view, settings, feed, container } = await openInlineWithChips([
+        { name: "Inherited", color: "#123456" },
+      ]);
+      settings.availableTags = [{ name: "Inherited" }];
+      feed.items[0].tags = [{ name: "Inherited" }];
+      settings.defaultTagColor = "#345678";
+      settings.defaultTagTextColor = "#fef3c7";
+
+      (view as unknown as { refreshTagColors: () => void }).refreshTagColors();
+
+      const chip = container.querySelector<HTMLElement>(".rss-reader-tag");
+      expect(chip?.style.getPropertyValue("--tag-color")).toBe("#345678");
+      expect(chip?.style.getPropertyValue("--tag-text-color")).toBe("#fef3c7");
+      expect(view.inlineArticle?.tags).toEqual([{ name: "Inherited" }]);
+    });
+
+    it("adds a chip when an assignment arrives from another tag-edit surface", async () => {
+      const { view, feed, container } = await openInlineWithChips([]);
+      const body = container.querySelector<HTMLElement>(
+        ".inline-reader-content",
+      )!;
+      body.scrollTop = 112;
+      container.querySelector(".rss-reader-tags")?.remove();
+
+      view.applyExternalArticleUpdate(feed.items[0].guid, feed.url, {
+        tags: [{ name: "Fresh", color: "#123456" }],
+      });
+
+      expect(chips(container)).toEqual([["Fresh", "#123456"]]);
+      expect(body.scrollTop).toBe(112);
+    });
+
+    it("keeps a saved article's chips current the same way", async () => {
+      const { view, settings, feed, container } = await openInlineWithChips([
+        { name: "Video", color: "#d04747" },
+      ]);
+      feed.items[0].saved = true;
+
+      deleteTagFromSettings(settings, "Video");
+      (view as unknown as { refreshTagColors: () => void }).refreshTagColors();
+
+      expect(container.querySelector(".rss-reader-tags")).toBeNull();
+    });
   });
 
   it("exits inline mode when a feed is clicked in the sidebar", async () => {

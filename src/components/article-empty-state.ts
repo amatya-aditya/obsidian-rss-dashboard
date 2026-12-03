@@ -2,7 +2,10 @@ import { setIcon } from "obsidian";
 import type { FilterContext } from "../utils/filter-detection";
 
 interface ArticleEmptyStateOptions {
-  onAction?: () => void;
+  /** Receives the action button, so a popup it opens can hand focus back. */
+  onAction?: (button: HTMLElement) => void;
+  /** Set when the action opens a popup: the button then reports its state. */
+  hasPopup?: "dialog";
 }
 
 /**
@@ -79,6 +82,7 @@ export class ArticleEmptyState {
       emptyState,
       context.actionLabel ?? "Adjust view filters",
       options?.onAction,
+      options?.hasPopup,
     );
   }
 
@@ -103,31 +107,28 @@ export class ArticleEmptyState {
   private renderActionButton(
     emptyState: HTMLElement,
     label: string,
-    onAction?: () => void,
+    onAction?: (button: HTMLElement) => void,
+    hasPopup?: "dialog",
   ): void {
-    const button = emptyState.createDiv({
+    const button = emptyState.createEl("button", {
       cls: "rss-dashboard-empty-state-button",
       attr: {
-        role: "button",
-        tabindex: "0",
+        type: "button",
         "aria-label": label,
       },
     });
     button.textContent = label;
+    if (hasPopup && onAction) {
+      button.setAttribute("aria-haspopup", hasPopup);
+      button.setAttribute("aria-expanded", "false");
+    }
 
     if (!onAction) {
       return;
     }
 
-    button.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        onAction();
-      }
-    });
-
     button.addEventListener("click", () => {
-      onAction();
+      onAction(button);
     });
   }
 }

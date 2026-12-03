@@ -1,13 +1,32 @@
 import { setIcon, setTooltip } from "obsidian";
 import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
 import { TABLET_LAYOUT_MAX_WIDTH } from "../utils/platform-utils";
-import { ArticleFilterMenu, FilterChangeEvent } from "./article-filter-menu";
+import {
+  ArticleFilterMenu,
+  FilterChangeEvent,
+  takePendingFilterMenuOpener,
+} from "./article-filter-menu";
 import { ArticleHeaderMenu } from "./article-header-menu";
+import { COVER_IMAGE_FETCH_ICON } from "./article-list/utils/cover-image-action";
+import type { FetchAllCoversState } from "./article-list/utils/cover-image-bulk";
 import { renderHeaderFeedIcon } from "./article-list/utils/feed-icon";
+import { createIconButton } from "../utils/icon-button";
+
+const FETCH_ALL_COVERS_LABELS: Record<FetchAllCoversState, string> = {
+  idle: "Fetch cover images for all cards on this page",
+  disabled: "No cards on this page need a cover image",
+  running: "Cancel fetching cover images",
+  stopping: "Stopping after the fetches already started",
+};
+
+/** The spinner the button shows while a run is active (`loader-2`, as the other in-progress controls use). */
+const FETCH_ALL_COVERS_RUNNING_ICON = "loader-2";
+
 interface ArticleHeaderMenuController {
   destroy(): void;
   render(parent: HTMLElement): void;
   setSearchQuery(query: string): void;
+  focusSearch(): Promise<boolean>;
 }
 
 export interface ArticleHeaderCallbacks {
@@ -21,9 +40,12 @@ export interface ArticleHeaderCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
+  onShowShortcuts: () => void;
+  /** Starts the fetch-all-covers run, or cancels the one in progress (#1702). */
+  onFetchAllCovers?: () => void;
+  /** The state the fetch-all-covers button opens in. */
+  getFetchAllCoversState?: () => FetchAllCoversState;
 }
-
-type MenuOptionEntries = Array<[label: string, value: string]>;
 
 /**
  * ArticleHeader Component
@@ -48,16 +70,10 @@ export class ArticleHeader {
   private headerTitleEl: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private articleSearchQuery: string = "";
-  private articleSearchDesktopInput: HTMLInputElement | null = null;
   private headerMenu: ArticleHeaderMenuController | null = null;
-  private activePortal: HTMLElement | null = null;
-  private activePortalToggleBtn: HTMLElement | null = null;
-  private activePortalCleanup: (() => void) | null = null;
-  private documentListeners: Array<{
-    target: Document | Window;
-    type: string;
-    listener: EventListenerOrEventListenerObject;
-  }> = [];
+  private filterMenu: ArticleFilterMenu | null = null;
+  private fetchAllCoversBtn: HTMLButtonElement | null = null;
+  private fetchAllCoversIcon: string | null = null;
 
   private statusFilters: Set<string>;
   private tagFilters: Set<string>;
@@ -95,6 +111,10 @@ export class ArticleHeader {
     this.filterLogic = filterLogic;
   }
 
+  public refreshTagColors(): void {
+    this.filterMenu?.refreshTagColors();
+  }
+
   public updateTitle(title: string, tooltip: string | null): void {
     this.title = title;
     this.titleTooltip = tooltip;
@@ -115,26 +135,6 @@ export class ArticleHeader {
       (headerMenu as { destroy: () => void }).destroy();
     }
     this.headerMenu = null;
-    this.closeActivePortal();
-    this.documentListeners.forEach(({ target, type, listener }) =>
-      target.removeEventListener(type, listener),
-    );
-    this.documentListeners = [];
-  }
-
-  private closeActivePortal(): void {
-    if (this.activePortalCleanup) {
-      this.activePortalCleanup();
-      this.activePortalCleanup = null;
-    }
-    if (this.activePortal) {
-      this.activePortal.remove();
-      this.activePortal = null;
-    }
-    if (this.activePortalToggleBtn) {
-      this.activePortalToggleBtn.removeClass("active");
-      this.activePortalToggleBtn = null;
-    }
   }
 
   /**
@@ -166,9 +166,9 @@ export class ArticleHeader {
     const leftSection = articlesHeader.createDiv({
       cls: "rss-dashboard-header-left",
     });
-    const sidebarToggle = leftSection.createDiv({
+    const sidebarToggle = leftSection.createEl("button", {
       cls: "rss-dashboard-sidebar-toggle clickable-icon",
-      attr: { "aria-label": "Toggle sidebar", role: "button", tabindex: "0" },
+      attr: { type: "button", "aria-label": "Toggle sidebar" },
     });
     setIcon(sidebarToggle, "sidebar");
     sidebarToggle.addEventListener("click", () =>
@@ -188,25 +188,39 @@ export class ArticleHeader {
     this.headerTitleEl = leftSection.createDiv({
       cls: "rss-dashboard-articles-title",
       text: this.title,
-      attr: this.titleTooltip ? { title: this.titleTooltip } : undefined,
     });
+    if (this.titleTooltip) {
+      setTooltip(this.headerTitleEl, this.titleTooltip);
+    }
 
     const rightSection = articlesHeader.createDiv({
       cls: "rss-dashboard-header-right",
     });
 
+    this.renderFetchAllCoversButton(rightSection);
+
     const mobileFilterBtn = rightSection.createEl("button", {
       cls: "rss-dashboard-mobile-filter-button rss-dashboard-filter-trigger clickable-icon",
-      attr: { "aria-label": "Filters", role: "button", tabindex: "0" },
+      attr: {
+        type: "button",
+        "aria-label": "Filters",
+        "aria-haspopup": "dialog",
+        "aria-expanded": "false",
+      },
     });
     setIcon(
       mobileFilterBtn.createDiv({ cls: "rss-dashboard-mobile-filter-icon" }),
       "filter",
     );
     this.updateFilterBadge(mobileFilterBtn);
+    // A menu left open across this re-render now belongs to the new button.
+    this.filterMenu?.retarget(mobileFilterBtn);
     mobileFilterBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      this.showFiltersMenu(mobileFilterBtn);
+      this.showFiltersMenu(
+        mobileFilterBtn,
+        takePendingFilterMenuOpener(mobileFilterBtn),
+      );
     });
 
     const existingHeaderMenu: ArticleHeaderMenuController | null =
@@ -219,7 +233,7 @@ export class ArticleHeader {
       this.articleSearchQuery,
       {
         onSearch: (query) => {
-          this.syncSearch(query);
+          this.setSearchQuery(query);
           this.callbacks.onSearch(query);
         },
         onSortChange: (value) => this.callbacks.onSortChange(value),
@@ -230,324 +244,101 @@ export class ArticleHeader {
         onRefreshFeeds: () => this.callbacks.onRefreshFeeds(),
         onMarkAllAsRead: () => this.callbacks.onMarkAllAsRead(),
         onMarkAllAsUnread: () => this.callbacks.onMarkAllAsUnread(),
+        onShowShortcuts: () => this.callbacks.onShowShortcuts(),
       },
     );
     this.headerMenu.render(rightSection);
-
-    const desktopControls = rightSection.createDiv({
-      cls: "rss-dashboard-desktop-controls",
-    });
-    this.createControls(desktopControls, { includeFilter: true });
-  }
-
-  private createControls(
-    container: HTMLElement,
-    options: { includeFilter: boolean },
-  ): void {
-    const controls = container.createDiv({
-      cls: "rss-dashboard-article-controls",
-    });
-
-    if (options.includeFilter) {
-      const filterBtn = controls.createEl("button", {
-        cls: "rss-dashboard-multi-filter-btn rss-dashboard-filter-trigger",
-      });
-      setIcon(filterBtn.createDiv(), "filter");
-      filterBtn.createSpan({ text: "Filter" });
-      this.updateFilterBadge(filterBtn);
-      filterBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.showFiltersMenu(filterBtn);
-      });
-    }
-
-    const searchContainer = controls.createDiv({
-      cls: "rss-dashboard-article-search-container",
-    });
-    setIcon(
-      searchContainer.createDiv({ cls: "rss-dashboard-article-search-icon" }),
-      "search",
-    );
-    const searchInput = searchContainer.createEl("input", {
-      cls: "rss-dashboard-article-search-input",
-      attr: {
-        type: "text",
-        placeholder: "Search articles...",
-        autocomplete: "off",
-        spellcheck: "false",
-      },
-    });
-    searchInput.value = this.articleSearchQuery;
-    this.articleSearchDesktopInput = searchInput;
-
-    searchInput.addEventListener("input", (e) => {
-      const val = (e.target as HTMLInputElement).value;
-      this.syncSearch(val);
-      this.callbacks.onSearch(val);
-    });
-
-    this.createThemedSelector(
-      controls,
-      "history",
-      "Age:",
-      this.getAgeOptions(),
-      () => this.getCurrentAgeFilterValue(),
-      (val) =>
-        this.callbacks.onFilterChange({
-          type: Number(val) === 0 ? "none" : "age",
-          value: Number(val),
-        }),
-      "rss-dashboard-filter",
-    );
-
-    this.createThemedSelector(
-      controls,
-      "sort-asc",
-      "Sort:",
-      { Newest: "newest", Oldest: "oldest" },
-      () => this.settings.articleSort,
-      (val) => this.callbacks.onSortChange(val as "newest" | "oldest"),
-      "rss-dashboard-sort",
-    );
-
-    this.createThemedSelector(
-      controls,
-      "folders",
-      "Grouping:",
-      {
-        None: "none",
-        Feed: "feed",
-        Date: "date",
-        "Date > Feed": "date_feed",
-        Folder: "folder",
-        "Folder > Feed": "folder_feed",
-      },
-      () => this.settings.articleGroupBy,
-      (val) => this.callbacks.onGroupChange(val as ArticleGroupByOption),
-      "rss-dashboard-group",
-    );
-
-    const viewStyleRow = controls.createDiv({
-      cls: "rss-dashboard-view-style-row",
-    });
-    this.createViewStyleSelector(viewStyleRow);
-
-    this.createRefreshButton(controls, "");
-
-    const markAllRow = controls.createDiv({
-      cls: "rss-dashboard-mark-all-row",
-    });
-    markAllRow.createSpan({
-      text: "Mark all:",
-      cls: "rss-dashboard-mark-all-label",
-    });
-    const markAllBtns = markAllRow.createDiv({
-      cls: "rss-dashboard-mark-all-buttons-row",
-    });
-
-    const readBtn = markAllBtns.createEl("button", {
-      cls: "rss-dashboard-mark-all-button rss-dashboard-mark-read",
-    });
-    setIcon(readBtn.createDiv(), "check-circle");
-    readBtn.createSpan({ text: "Read", cls: "rss-dashboard-mark-all-text" });
-    readBtn.onclick = () => this.callbacks.onMarkAllAsRead();
-
-    const unreadBtn = markAllBtns.createEl("button", {
-      cls: "rss-dashboard-mark-all-button",
-    });
-    setIcon(unreadBtn.createDiv(), "circle");
-    unreadBtn.createSpan({
-      text: "Unread",
-      cls: "rss-dashboard-mark-all-text",
-    });
-    unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
   }
 
   /**
-   * Creates a selector that uses a custom portal menu instead of a native <select>.
-   * This is critical for Dark Mode support as native menus in portals often
-   * lose the CSS variables from the main app body.
-   * @param parent The HTMLElement to append the selector to.
-   * @param icon The icon name for the selector.
-   * @param label The text label for the selector.
-   * @param options A map of display labels to values for the selector options.
-   * @param getValue A function that returns the currently selected value.
-   * @param onChange A callback function triggered when a new value is selected.
+   * Whether this header offers the fetch-all-covers button: the dashboard
+   * supplies the action, both Display settings are on, and the view renders
+   * cover images at all. The List view does not, so a fetched cover would have
+   * nowhere to appear.
    */
-  private createThemedSelector(
-    parent: HTMLElement,
-    icon: string,
-    label: string,
-    options: Record<string, string>,
-    getValue: () => string,
-    onChange: (val: string) => void,
-    triggerClass: string,
-  ) {
-    const wrapper = parent.createDiv({
-      cls: "rss-dashboard-select-with-icon rss-dashboard-select-with-label",
-    });
-    wrapper.createSpan({ cls: "rss-dashboard-select-label", text: label });
-
-    const inner = wrapper.createDiv({ cls: "rss-dashboard-select-inner" });
-    setIcon(inner.createDiv({ cls: "rss-dashboard-select-icon" }), icon);
-
-    const trigger = inner.createDiv({
-      cls: `rss-dashboard-themed-select-trigger ${triggerClass}`,
-      attr: { role: "button", tabindex: "0" },
-    });
-    const currentVal = getValue();
-    const currentLabel =
-      Object.keys(options).find((k) => options[k] === currentVal) || currentVal;
-    trigger.createSpan({ text: currentLabel });
-    setIcon(
-      trigger.createDiv({ cls: "rss-dashboard-selector-arrow" }),
-      "chevron-down",
+  private offersFetchAllCovers(): boolean {
+    const { display, viewStyle } = this.settings;
+    return (
+      !!this.callbacks.onFetchAllCovers &&
+      !!this.callbacks.getFetchAllCoversState &&
+      !!display.showCoverImage &&
+      !!display.showFetchAllCoversButton &&
+      viewStyle !== "list"
     );
-
-    trigger.onclick = (e) => {
-      e.stopPropagation();
-      if (trigger.hasClass("active")) {
-        this.closeActivePortal();
-        return;
-      }
-      this.showThemedMenu(trigger, options, getValue(), onChange);
-    };
   }
 
-  private showThemedMenu(
-    trigger: HTMLElement,
-    options: Record<string, string> | MenuOptionEntries,
-    currentVal: string,
-    onChange: (val: string) => void,
-    icons?: Record<string, string>,
-  ) {
-    this.closeActivePortal();
-    const portal = activeDocument.body.createDiv({
-      cls: "rss-dashboard-filter-menu rss-dashboard-themed-menu-portal",
+  /**
+   * Adds the fetch-all-covers button at the left of the header's buttons, before the filter button. It
+   * carries the same icon as a card's cover control, since it runs that action
+   * on every eligible card of the page.
+   */
+  private renderFetchAllCoversButton(parent: HTMLElement): void {
+    this.fetchAllCoversBtn = null;
+    if (!this.offersFetchAllCovers()) return;
+
+    const button = createIconButton({
+      label: FETCH_ALL_COVERS_LABELS.idle,
+      icon: COVER_IMAGE_FETCH_ICON,
+      parent,
+      cls: "rss-dashboard-fetch-all-covers-button clickable-icon",
+      action: "fetch-all-covers",
+      region: "article-header",
     });
-    this.activePortal = portal;
-    this.activePortalToggleBtn = trigger;
-    trigger.addClass("active");
-
-    const entries: MenuOptionEntries = Array.isArray(options)
-      ? options
-      : Object.keys(options).map((label): [string, string] => [label, options[label] ?? label]);
-
-    entries.forEach(([label, value]) => {
-      const item = portal.createDiv({ cls: "rss-dashboard-filter-menu-item" });
-      const check = item.createDiv({ cls: "rss-dashboard-filter-menu-check" });
-      if (value === currentVal) {
-        setIcon(check, "check");
-        item.addClass("is-active");
-      }
-      // Add icon between checkbox and text if provided
-      if (icons && icons[value]) {
-        const iconDiv = item.createDiv({
-          cls: "rss-dashboard-filter-menu-icon",
-        });
-        setIcon(iconDiv, icons[value]);
-      }
-      item.createDiv({ text: label, cls: "rss-dashboard-filter-menu-text" });
-      item.onclick = () => {
-        onChange(value);
-        this.closeActivePortal();
-        void this.callbacks.onPersistSettings();
-      };
+    button.addEventListener("click", (event: MouseEvent) => {
+      event.stopPropagation();
+      // The look can be stale, so the press goes through even while unavailable.
+      this.callbacks.onFetchAllCovers?.();
     });
-
-    this.positionPortal(trigger, portal);
-    window.setTimeout(() => {
-      this.activePortalCleanup = this.addDocumentListener(
-        activeDocument,
-        "mousedown",
-        (e: Event) => {
-          const mouseEvent = e as MouseEvent;
-          if (
-            !portal.contains(mouseEvent.target as Node) &&
-            !trigger.contains(mouseEvent.target as Node)
-          )
-            this.closeActivePortal();
-        },
-      );
-    }, 0);
-  }
-
-  private createViewStyleSelector(parent: HTMLElement) {
-    const selector = parent.createDiv({
-      cls: "rss-dashboard-view-style-selector",
-      attr: { role: "button", tabindex: "0" },
-    });
-    const style = this.settings.viewStyle;
-    const icons: Record<string, string> = {
-      feed: "newspaper",
-      card: "layout-grid",
-      list: "list",
-    };
-    setIcon(
-      selector.createDiv({ cls: "rss-dashboard-selector-icon" }),
-      icons[style] || "list",
+    this.fetchAllCoversBtn = button;
+    this.fetchAllCoversIcon = COVER_IMAGE_FETCH_ICON;
+    this.setFetchAllCoversState(
+      this.callbacks.getFetchAllCoversState?.() ?? "idle",
     );
-    selector.createSpan({
-      cls: "rss-dashboard-selector-text",
-      text: style.charAt(0).toUpperCase() + style.slice(1) + " View",
-    });
-    setIcon(
-      selector.createDiv({ cls: "rss-dashboard-selector-arrow" }),
-      "chevron-down",
-    );
-
-    selector.onclick = (e) => {
-      e.stopPropagation();
-      if (selector.hasClass("active")) {
-        this.closeActivePortal();
-        return;
-      }
-      const viewIcons: Record<string, string> = {
-        feed: "newspaper",
-        card: "layout-grid",
-        list: "list",
-      };
-      this.showThemedMenu(
-        selector,
-        { "List View": "list", "Card View": "card", "Feed View": "feed" },
-        this.settings.viewStyle,
-        (val) =>
-          this.callbacks.onToggleViewStyle(val as "list" | "card" | "feed"),
-        viewIcons,
-      );
-    };
   }
 
-  private positionPortal(trigger: HTMLElement, portal: HTMLElement) {
-    const rect = trigger.getBoundingClientRect();
-    portal.style.top = `${rect.bottom + 5}px`;
-    portal.style.left = `${rect.left}px`;
-    window.requestAnimationFrame(() => {
-      const pRect = portal.getBoundingClientRect();
-      const margin = 8;
-      const maxLeft = activeWindow.innerWidth - pRect.width - margin;
-      portal.style.left = `${Math.max(margin, Math.min(rect.left, maxLeft))}px`;
-    });
-  }
+  /** Moves the fetch-all-covers button to `state` in place; a no-op when it is not offered. */
+  public setFetchAllCoversState(state: FetchAllCoversState): void {
+    const button = this.fetchAllCoversBtn;
+    if (!button) return;
 
-  private syncSearch(val: string) {
-    this.articleSearchQuery = val;
-    if (this.articleSearchDesktopInput)
-      this.articleSearchDesktopInput.value = val;
-    const headerMenu: ArticleHeaderMenuController | null = this.headerMenu;
-    if (headerMenu) {
-      (
-        headerMenu as { setSearchQuery: (query: string) => void }
-      ).setSearchQuery(val);
+    const busy = state === "running" || state === "stopping";
+    button.classList.toggle("is-running", busy);
+    if (busy) {
+      button.setAttribute("aria-busy", "true");
+    } else {
+      button.removeAttribute("aria-busy");
     }
+    if (state === "disabled") {
+      button.setAttribute("aria-disabled", "true");
+    } else {
+      button.removeAttribute("aria-disabled");
+    }
+    // Rebuilding the icon restarts the spin, and the list refreshes this often
+    // while a run is active, so only swap it when the icon itself changes.
+    const icon = busy ? FETCH_ALL_COVERS_RUNNING_ICON : COVER_IMAGE_FETCH_ICON;
+    if (this.fetchAllCoversIcon !== icon) {
+      this.fetchAllCoversIcon = icon;
+      setIcon(button, icon);
+    }
+    setTooltip(button, FETCH_ALL_COVERS_LABELS[state]);
   }
 
-  private createRefreshButton(parent: HTMLElement, cls: string) {
-    const btn = parent.createEl("button", {
-      cls: "rss-dashboard-refresh-button " + cls,
-    });
-    setIcon(btn.createDiv({ cls: "rss-dashboard-refresh-icon" }), "refresh-cw");
-    btn.onclick = () => this.callbacks.onRefreshFeeds();
+  /**
+   * Focuses the article search by opening the hamburger menu and focusing its
+   * input. Resolves false when no search input could be focused.
+   */
+  public focusSearch(): Promise<boolean> {
+    return this.headerMenu?.focusSearch() ?? Promise.resolve(false);
+  }
+
+  /**
+   * Sets the search this list is showing and pushes it into the search box.
+   * The dashboard rebuilds the list on every render, so it restores the query
+   * a previous list held through this method (#1465).
+   */
+  public setSearchQuery(query: string): void {
+    this.articleSearchQuery = query;
+    this.headerMenu?.setSearchQuery(query);
   }
 
   public updateFilterBadge(btn?: HTMLElement): void {
@@ -574,7 +365,7 @@ export class ArticleHeader {
     });
   }
 
-  private showFiltersMenu(btn: HTMLElement) {
+  private showFiltersMenu(btn: HTMLElement, opener?: HTMLElement) {
     const menu = new ArticleFilterMenu(
       this.settings,
       this.statusFilters,
@@ -584,54 +375,7 @@ export class ArticleHeader {
         onFilterChange: (f) => this.callbacks.onFilterChange(f),
       },
     );
-    menu.show(btn);
-  }
-
-  private getAgeOptions() {
-    return {
-      All: "0",
-      "1 hour": "3600000",
-      "2 hours": "7200000",
-      "4 hours": "14400000",
-      "8 hours": "28800000",
-      "24 hours": "86400000",
-      "48 hours": "172800000",
-      "3 days": "259200000",
-      "1 week": "604800000",
-      "2 weeks": "1209600000",
-      "1 month": "2592000000",
-      "6 months": "15552000000",
-      "1 year": "31536000000",
-    };
-  }
-
-  private getCurrentAgeFilterValue(): string {
-    if (this.settings.articleFilter.type !== "age") {
-      return "0";
-    }
-
-    const currentValue = this.settings.articleFilter.value;
-    if (typeof currentValue !== "number" || currentValue <= 0) {
-      return "0";
-    }
-
-    return String(currentValue);
-  }
-
-
-  private addDocumentListener(
-    target: Document | Window,
-    type: string,
-    listener: EventListenerOrEventListenerObject,
-  ) {
-    target.addEventListener(type, listener);
-    const entry = { target, type, listener };
-    this.documentListeners.push(entry);
-    return () => {
-      target.removeEventListener(type, listener);
-      this.documentListeners = this.documentListeners.filter(
-        (e) => e !== entry,
-      );
-    };
+    this.filterMenu = menu;
+    menu.show(btn, opener);
   }
 }

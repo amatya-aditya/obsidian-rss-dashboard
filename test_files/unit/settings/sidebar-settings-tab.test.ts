@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import {
   type RssDashboardSettings,
@@ -13,6 +13,7 @@ import {
 } from "../../../src/utils/domain-icon-helpers";
 import { FeedParser } from "../../../src/services/feed-parser";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { isToggleOn, setToggle } from "../test-toggle-helpers";
 import type RssDashboardPlugin from "../../../main";
 
 function flushPromises(): Promise<void> {
@@ -39,6 +40,12 @@ beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
   vi.restoreAllMocks();
+  // 1.8.7 through 1.12.x use the legacy settings controls; pin that branch.
+  obsidian.__setObsidianVersion("1.8.7");
+});
+
+afterEach(() => {
+  obsidian.__resetObsidianVersion();
 });
 
 describe("renderSidebarSettingsTab() - domain icon toggles", () => {
@@ -70,9 +77,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
   });
 
   it("renders each icon visibility setting with its icon name", () => {
-    const containerEl = document.body.appendChild(
-      createDiv(),
-    );
+    const containerEl = document.body.appendChild(createDiv());
     const plugin = {
       app: obsidian.App.createMock(),
       settings: cloneSettings(),
@@ -88,17 +93,19 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
     );
     expect(iconRows.length).toBeGreaterThan(0);
     expect(
-      iconRows.map((row) => row.querySelector(".setting-item-name")?.textContent),
+      iconRows.map(
+        (row) => row.querySelector(".setting-item-name")?.textContent,
+      ),
     ).not.toContain("[object DocumentFragment]");
     expect(
-      iconRows.map((row) => row.querySelector(".setting-item-name")?.textContent),
+      iconRows.map(
+        (row) => row.querySelector(".setting-item-name")?.textContent,
+      ),
     ).toContain("Discover");
   });
 
   it("renders and persists the RSS site icons toggle", async () => {
-    const containerEl = document.body.appendChild(
-      createDiv(),
-    );
+    const containerEl = document.body.appendChild(createDiv());
     const settings = cloneSettings();
     settings.display.useDomainIconsRss = false;
     settings.display.useDomainIconsPodcast = false;
@@ -124,8 +131,8 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
       const toggle = getSettingByName(containerEl, name).querySelector(
         'input[type="checkbox"]',
       ) as HTMLInputElement;
-      expect(toggle.checked).toBe(false);
-      toggle.click();
+      expect(isToggleOn(toggle)).toBe(false);
+      setToggle(toggle, true);
       await flushPromises();
     }
 
@@ -136,9 +143,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
   });
 
   it("renders the YouTube info message", async () => {
-    const containerEl = document.body.appendChild(
-      createDiv(),
-    );
+    const containerEl = document.body.appendChild(createDiv());
     const settings = cloneSettings();
     const plugin = {
       app: obsidian.App.createMock(),
@@ -158,9 +163,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
   });
 
   it("renders and persists the Podcast artwork toggle", async () => {
-    const containerEl = document.body.appendChild(
-      createDiv(),
-    );
+    const containerEl = document.body.appendChild(createDiv());
     const settings = cloneSettings();
     settings.media.defaultMastodonFolder = "Custom/Mastodon";
     settings.media.defaultYouTubeFolder = "Custom/YouTube";
@@ -186,15 +189,14 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
     const toggle = toggleSetting.querySelector(
       'input[type="checkbox"]',
     ) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
+    expect(isToggleOn(toggle)).toBe(false);
 
-    toggle.click();
+    setToggle(toggle, true);
     await flushPromises();
 
     expect(plugin.settings.display.useDomainIconsPodcast).toBe(true);
     expect(vi.mocked(plugin.saveSettings)).toHaveBeenCalledTimes(2);
   });
-
 });
 
 describe("DomainIconToggleConfirmModal", () => {
@@ -377,9 +379,7 @@ describe("Icon refresh helpers", () => {
 
 describe("Sidebar display settings - domain icon fields", () => {
   it("does not render the retired sidebar scrollbar toggle", () => {
-    const containerEl = document.body.appendChild(
-      createDiv(),
-    );
+    const containerEl = document.body.appendChild(createDiv());
     const plugin = {
       app: obsidian.App.createMock(),
       settings: cloneSettings(),
@@ -409,5 +409,307 @@ describe("Sidebar display settings - domain icon fields", () => {
 
     expect(settingsCopy.display.useDomainIconsRss).toBe(true);
     expect(settingsCopy.display.useDomainIconsPodcast).toBe(true);
+  });
+});
+
+// The icon visibility rows are the plugin's one parent-conditioned
+// `Setting.setDisabled` call, so they pin that the row state is observable.
+describe("renderSidebarSettingsTab() - disabled icon rows", () => {
+  it("marks the icon visibility section heading", () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+
+    const heading = containerEl.querySelector(
+      '.setting-item-heading[data-rss-settings-section="icon-visibility"]',
+    );
+    expect(heading?.querySelector(".setting-item-name")?.textContent).toBe(
+      "Icon visibility",
+    );
+  });
+
+  it("disables the icon rows when the toolbar is hidden", async () => {
+    const settings = cloneSettings();
+    settings.display.hideToolbarEntirely = false;
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+
+    const rows = Array.from(
+      containerEl.querySelectorAll(".rss-dashboard-icon-visibility-row"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.some((row) => row.classList.contains("is-disabled"))).toBe(
+      false,
+    );
+
+    const hideToggle = getSettingByName(
+      containerEl,
+      "Hide toolbar entirely",
+    ).querySelector('input[type="checkbox"]') as HTMLInputElement;
+    setToggle(hideToggle, true);
+    await flushPromises();
+
+    expect(
+      rows.every((row) => row.classList.contains("is-disabled")),
+      "every icon row follows the toolbar toggle",
+    ).toBe(true);
+  });
+
+  it("starts disabled when the toolbar is already hidden", () => {
+    const settings = cloneSettings();
+    settings.display.hideToolbarEntirely = true;
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+
+    const rows = Array.from(
+      containerEl.querySelectorAll(".rss-dashboard-icon-visibility-row"),
+    );
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((row) => row.classList.contains("is-disabled"))).toBe(
+      true,
+    );
+  });
+
+  // Obsidian's Setting.setDisabled only reaches components that already
+  // exist, so the row class alone does not make the control inert (#1028).
+  it("disables each icon toggle when the toolbar is already hidden", () => {
+    const settings = cloneSettings();
+    settings.display.hideToolbarEntirely = true;
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+
+    const toggles = Array.from(
+      containerEl.querySelectorAll(
+        ".rss-dashboard-icon-visibility-row .checkbox-container",
+      ),
+    );
+    expect(toggles.length).toBeGreaterThan(0);
+    expect(toggles.every((el) => el.classList.contains("is-disabled"))).toBe(
+      true,
+    );
+  });
+
+  it("leaves each icon toggle enabled when the toolbar is shown", () => {
+    const settings = cloneSettings();
+    settings.display.hideToolbarEntirely = false;
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+
+    const toggles = Array.from(
+      containerEl.querySelectorAll(
+        ".rss-dashboard-icon-visibility-row .checkbox-container",
+      ),
+    );
+    expect(toggles.length).toBeGreaterThan(0);
+    expect(toggles.some((el) => el.classList.contains("is-disabled"))).toBe(
+      false,
+    );
+  });
+});
+
+describe("Sidebar icon reorder controls with the toolbar hidden", () => {
+  function renderIconRowsTab(hideToolbarEntirely: boolean) {
+    const containerEl = document.body.appendChild(createDiv());
+    const settings = cloneSettings();
+    settings.display.hideToolbarEntirely = hideToolbarEntirely;
+    const saveSettings = vi.fn(async () => {});
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings,
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+    return { containerEl, plugin, saveSettings };
+  }
+
+  function getOrderButtons(containerEl: HTMLElement): HTMLButtonElement[] {
+    return Array.from(
+      containerEl.querySelectorAll<HTMLButtonElement>(
+        ".rss-dashboard-icon-order-btn",
+      ),
+    );
+  }
+
+  function getDragHandles(containerEl: HTMLElement): HTMLButtonElement[] {
+    return Array.from(
+      containerEl.querySelectorAll<HTMLButtonElement>(
+        ".rss-dashboard-icon-drag-handle",
+      ),
+    );
+  }
+
+  function getOrderButton(
+    containerEl: HTMLElement,
+    label: string,
+  ): HTMLButtonElement {
+    const match = getOrderButtons(containerEl).find(
+      (btn) => btn.getAttribute("aria-label") === label,
+    );
+    if (!match) throw new Error(`Order button not found: ${label}`);
+    return match;
+  }
+
+  function dropOnRow(
+    containerEl: HTMLElement,
+    targetId: string,
+    fromId: string,
+  ): void {
+    const row = containerEl.querySelector(
+      `.rss-dashboard-icon-visibility-row[data-icon-id="${targetId}"]`,
+    );
+    if (!row) throw new Error(`Icon row not found: ${targetId}`);
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: { getData: () => fromId },
+    });
+    row.dispatchEvent(drop);
+  }
+
+  function toggleHideToolbar(containerEl: HTMLElement, value: boolean): void {
+    const checkbox = getSettingByName(
+      containerEl,
+      "Hide toolbar entirely",
+    ).querySelector<HTMLInputElement>("input[type='checkbox']");
+    if (!checkbox) throw new Error("Hide toolbar toggle not found");
+    checkbox.checked = value;
+    checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  it("disables every arrow and drag handle when the toolbar is hidden at render time", () => {
+    const { containerEl } = renderIconRowsTab(true);
+
+    const buttons = getOrderButtons(containerEl);
+    const handles = getDragHandles(containerEl);
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(handles.length).toBeGreaterThan(0);
+    expect(buttons.every((btn) => btn.disabled)).toBe(true);
+    expect(handles.every((handle) => handle.disabled)).toBe(true);
+    expect(
+      handles.every((handle) => handle.getAttribute("draggable") === "false"),
+    ).toBe(true);
+  });
+
+  it("does not reorder or save when a disabled arrow is clicked while the toolbar is hidden", () => {
+    const { containerEl, plugin, saveSettings } = renderIconRowsTab(true);
+    const orderBefore = [...(plugin.settings.display.iconOrder ?? [])];
+
+    const firstRow = containerEl.querySelector(
+      ".rss-dashboard-icon-visibility-row",
+    );
+    const label = firstRow
+      ?.querySelector(".setting-item-name")
+      ?.textContent?.trim();
+    const down = getOrderButton(containerEl, `Move ${label} down`);
+    down.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(plugin.settings.display.iconOrder).toEqual(orderBefore);
+    expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("does not reorder or save when a row is dropped onto another while the toolbar is hidden", () => {
+    const { containerEl, plugin, saveSettings } = renderIconRowsTab(true);
+    const orderBefore = [...(plugin.settings.display.iconOrder ?? [])];
+    const [firstId, secondId] = orderBefore;
+    if (!firstId || !secondId) throw new Error("Expected default icon order");
+
+    dropOnRow(containerEl, secondId, firstId);
+
+    expect(plugin.settings.display.iconOrder).toEqual(orderBefore);
+    expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("disables the controls when the parent toggle is switched on and restores them when it is switched off", async () => {
+    const { containerEl } = renderIconRowsTab(false);
+
+    toggleHideToolbar(containerEl, true);
+    await flushPromises();
+    expect(getOrderButtons(containerEl).every((btn) => btn.disabled)).toBe(
+      true,
+    );
+    expect(getDragHandles(containerEl).every((h) => h.disabled)).toBe(true);
+    expect(
+      getDragHandles(containerEl).every(
+        (h) => h.getAttribute("draggable") === "false",
+      ),
+    ).toBe(true);
+
+    toggleHideToolbar(containerEl, false);
+    await flushPromises();
+    const buttons = getOrderButtons(containerEl);
+    const handles = getDragHandles(containerEl);
+    expect(handles.every((h) => !h.disabled)).toBe(true);
+    expect(handles.every((h) => h.getAttribute("draggable") === "true")).toBe(
+      true,
+    );
+    // Arrows come in up/down pairs per row; the first row's up and the last
+    // row's down stay disabled, every other arrow is enabled.
+    const disabledCount = buttons.filter((btn) => btn.disabled).length;
+    expect(disabledCount).toBe(2);
+    expect(buttons[0]?.disabled).toBe(true);
+    expect(buttons[buttons.length - 1]?.disabled).toBe(true);
+  });
+
+  it("still reorders and saves when the toolbar is shown", () => {
+    const { containerEl, plugin, saveSettings } = renderIconRowsTab(false);
+    const orderBefore = [...(plugin.settings.display.iconOrder ?? [])];
+    const [firstId, secondId] = orderBefore;
+    if (!firstId || !secondId) throw new Error("Expected default icon order");
+
+    const firstRowLabel = containerEl
+      .querySelector(
+        `.rss-dashboard-icon-visibility-row[data-icon-id="${firstId}"] .setting-item-name`,
+      )
+      ?.textContent?.trim();
+    getOrderButton(containerEl, `Move ${firstRowLabel} down`).dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
+
+    expect(plugin.settings.display.iconOrder?.slice(0, 2)).toEqual([
+      secondId,
+      firstId,
+    ]);
+    expect(saveSettings).toHaveBeenCalledTimes(1);
   });
 });

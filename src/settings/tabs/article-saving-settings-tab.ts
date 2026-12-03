@@ -5,12 +5,31 @@
  * Exports:
  *   - renderArticleSavingSettingsTab(containerEl, plugin, onRefresh)
  */
+import { createSettingsGroup } from "../settings-layout";
 import { Notice, Setting, normalizePath } from "obsidian";
 import type { App } from "obsidian";
-import { DEFAULT_SETTINGS, type SavedTemplate } from "../../types/types";
+import {
+  DEFAULT_SETTINGS,
+  type SavedTemplate,
+  type SaveVersion,
+} from "../../types/types";
+import {
+  isSaveVersion,
+  resolveSaveVersion,
+  SAVE_VERSION_OPTIONS,
+} from "../../utils/save-version";
 import { VaultFolderSuggest } from "../../components/folder-suggest";
-import { TemplateNameModal } from "../modals/settings-modals";
+import {
+  ConfirmActionModal,
+  SavedTemplateEditorModal,
+} from "../modals/settings-modals";
+import { clearTemplateAssignments } from "../../utils/saved-template-utils";
+import { addSettingsSlider } from "../settings-slider";
 import { settingsUiCompatibility } from "../settings-ui-compat";
+import { addActionButtonContent } from "../../utils/action-button-content";
+import { renderTemplateVariableHelp } from "../template-variable-help";
+import { addInputClearButton } from "../../utils/input-clear-button";
+import { MINIMAL_ARTICLE_TEMPLATE } from "../../utils/minimal-article-template";
 
 export interface ArticleSavingPluginLike {
   app: App;
@@ -18,13 +37,26 @@ export interface ArticleSavingPluginLike {
     articleSaving: {
       defaultFolder: string;
       addSavedTag: boolean;
-      saveFullContent: boolean;
+      saveVersion: SaveVersion;
       fetchTimeout: number | undefined;
       defaultTemplate: string;
       savedTemplates?: SavedTemplate[] | undefined;
+      globalDefaultTemplateId?: string;
     };
+    feeds: { url: string; customTemplate?: string }[];
   };
   saveSettings: () => Promise<void>;
+}
+
+const defaultTemplateHint =
+  "The built-in template. It is used when neither the feed nor the global default saved template sets one.";
+const customTemplateHint =
+  "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.";
+
+function getArticleTemplateHint(template: string): string {
+  return template === DEFAULT_SETTINGS.articleSaving.defaultTemplate
+    ? defaultTemplateHint
+    : customTemplateHint;
 }
 
 export function renderArticleSavingSettingsTab(
@@ -32,22 +64,29 @@ export function renderArticleSavingSettingsTab(
   plugin: ArticleSavingPluginLike,
   onRefresh: () => void,
 ): void {
-  new Setting(containerEl)
+  const saving = createSettingsGroup(containerEl);
+  new Setting(saving)
     .setName("Save path")
-    .setDesc("Default folder to save articles")
+    .setClass("rss-dashboard-settings-full-width")
+    .setDesc(
+      "Default folder to save articles. Leave it blank to save to the vault root.",
+    )
     .addText((text) => {
       text
         .setValue(plugin.settings.articleSaving.defaultFolder)
         .onChange(async (value) => {
-          plugin.settings.articleSaving.defaultFolder = normalizePath(value);
+          const normalized = normalizePath(value.trim());
+          plugin.settings.articleSaving.defaultFolder =
+            normalized === "/" ? "" : normalized;
           await plugin.saveSettings();
         });
       new VaultFolderSuggest(plugin.app, text.inputEl);
+      addInputClearButton(text.inputEl, { label: "Clear folder" });
     });
 
-  new Setting(containerEl)
-    .setName("Add 'saved' tag")
-    .setDesc("Automatically add a 'saved' tag to saved articles")
+  new Setting(saving)
+    .setName("Add saved tag")
+    .setDesc("Automatically add the saved tag to saved articles")
     .addToggle((toggle) =>
       toggle
         .setValue(plugin.settings.articleSaving.addSavedTag)
@@ -57,48 +96,69 @@ export function renderArticleSavingSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
-    .setName("Save full content")
+  new Setting(saving)
+    .setName("Default save version")
     .setDesc(
-      "Fetch and save the full article content from the web (instead of just the RSS summary)",
+      "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.",
     )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.articleSaving.saveFullContent)
+    .addDropdown((dropdown) => {
+      for (const option of SAVE_VERSION_OPTIONS) {
+        dropdown.addOption(option.value, option.label);
+      }
+      dropdown
+        .setValue(resolveSaveVersion(plugin.settings.articleSaving))
         .onChange(async (value) => {
-          plugin.settings.articleSaving.saveFullContent = value;
+          if (!isSaveVersion(value)) return;
+          plugin.settings.articleSaving.saveVersion = value;
           await plugin.saveSettings();
-        }),
-    );
+        });
+    });
 
-  new Setting(containerEl)
+  const timeoutSetting = new Setting(saving)
     .setName("Fetch timeout")
     .setDesc(
       "Timeout in seconds for fetching full article content (prevents hanging)",
-    )
-    .addSlider((slider) => {
-      slider
-        .setLimits(5, 30, 1)
-        .setValue(plugin.settings.articleSaving.fetchTimeout || 10)
-        .onChange(async (value) => {
-          plugin.settings.articleSaving.fetchTimeout = value;
-          await plugin.saveSettings();
-        });
-      settingsUiCompatibility.presentSliderValue(
-        slider,
-        (value) => `${value} seconds`,
-      );
-    });
+    );
+  const defaultTimeout = DEFAULT_SETTINGS.articleSaving.fetchTimeout;
+  addSettingsSlider(timeoutSetting, {
+    value: plugin.settings.articleSaving.fetchTimeout || defaultTimeout,
+    defaultValue: defaultTimeout,
+    min: 5,
+    max: 30,
+    format: (value) => `${value} seconds`,
+    apply: async (value) => {
+      plugin.settings.articleSaving.fetchTimeout = value;
+      await plugin.saveSettings();
+    },
+  });
 
+  renderDefaultTemplateSection(
+    createSettingsGroup(containerEl),
+    plugin,
+    onRefresh,
+  );
+
+  renderSavedTemplatesList(createSettingsGroup(containerEl), plugin, onRefresh);
+}
+
+function renderDefaultTemplateSection(
+  containerEl: HTMLElement,
+  plugin: ArticleSavingPluginLike,
+  onRefresh: () => void,
+): void {
   // ── Default template ──────────────────────────────────────────────────────
   new Setting(containerEl).setName("Default template").setHeading();
+  containerEl.createEl("p", {
+    cls: "rss-dashboard-settings-note",
+    text: "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.",
+  });
 
   const templateContainer = containerEl.createDiv();
 
-  new Setting(templateContainer)
+  const templateSetting = new Setting(templateContainer)
     .setName("Default article template")
     .setDesc(
-      "Template for saved articles. All frontmatter properties must start with a single space indent.",
+      getArticleTemplateHint(plugin.settings.articleSaving.defaultTemplate),
     );
 
   const templateInput = templateContainer.createEl("textarea", {
@@ -106,84 +166,206 @@ export function renderArticleSavingSettingsTab(
     cls: "rss-dashboard-template-input",
   });
   templateInput.value = plugin.settings.articleSaving.defaultTemplate;
-  templateInput.addEventListener("change", () => {
-    void (async () => {
-      plugin.settings.articleSaving.defaultTemplate = templateInput.value;
-      await plugin.saveSettings();
-    })();
-  });
+  const articleSaving = plugin.settings.articleSaving;
+  const shippedTemplate = DEFAULT_SETTINGS.articleSaving.defaultTemplate;
 
-  templateContainer.appendChild(templateInput);
+  const resolveGlobalDefaultName = (): string | undefined => {
+    const id = articleSaving.globalDefaultTemplateId;
+    if (!id) return undefined;
+    return (articleSaving.savedTemplates ?? []).find(
+      (template) => template.id === id,
+    )?.name;
+  };
 
-  const helpText = containerEl.createDiv({
-    cls: "setting-item-description rss-dashboard-template-help",
-  });
-
-  helpText.createEl("p", { text: "Available variables:" });
-  const list = helpText.createEl("ul", { cls: "rss-dashboard-variable-list" });
-  [
-    "{{title}}",
-    "{{date}} (Long format)",
-    "{{dateShort}} (YYYY-MM-DD)",
-    "{{date:FORMAT}} (Moment.js format, e.g. {{date:YYYY/MM/DD}})",
-    "{{isoDate}}",
-    "{{firstSeen}} (Date this article was first seen in the dashboard, independent of the 'Use first-seen date for undated items' display setting; falls back to the publish date if unavailable)",
-    "{{saveDate}} (Local save date YYYY-MM-DD)",
-    "{{saveTime12}} (Local save time 12-hour format, e.g. 02:45 PM)",
-    "{{saveTime24}} (Local save time 24-hour military format, e.g. 14:45)",
-    "[{{tags}}] (array of tags e.g. [tag1, tag2, ...])",
-    "{{author}}",
-    "{{feedTitle}}",
-    "{{summary}}",
-    "{{guid}}",
-    "{{content}}",
-    "{{source}}",
-    "{{link}}",
-    "{{image}}",
-  ].forEach((variable) => {
-    list.createEl("li", { text: variable });
+  const templateStatusEl = templateContainer.createDiv({
+    cls: "rss-dashboard-template-status",
+    attr: { role: "status", "aria-live": "polite" },
   });
 
   const templateBtnRow = containerEl.createDiv({
     cls: "rss-dashboard-template-btn-row",
   });
 
-  const resetBtn = templateBtnRow.createEl("button", {
-    text: "Reset to default",
-    cls: "rss-dashboard-template-btn",
-  });
-  resetBtn.onclick = async () => {
-    templateInput.value = DEFAULT_SETTINGS.articleSaving.defaultTemplate;
-    plugin.settings.articleSaving.defaultTemplate =
-      DEFAULT_SETTINGS.articleSaving.defaultTemplate;
-    await plugin.saveSettings();
-    new Notice("Template reset to default");
+  const createTemplateButton = (
+    iconName: string,
+    label: string,
+  ): HTMLButtonElement => {
+    const button = templateBtnRow.createEl("button", {
+      cls: "rss-dashboard-template-btn",
+      attr: { type: "button" },
+    });
+    addActionButtonContent(button, iconName, label);
+    return button;
   };
 
-  const saveAsTemplateBtn = templateBtnRow.createEl("button", {
-    text: "Save as template",
-    cls: "rss-dashboard-template-btn",
-  });
-  saveAsTemplateBtn.onclick = async () => {
-    const modal = new TemplateNameModal(plugin.app);
-    modal.open();
-    const name = await modal.waitForClose();
-    if (name) {
-      const newTemplate: SavedTemplate = {
-        id: `template-${Date.now()}`,
-        name,
-        template: plugin.settings.articleSaving.defaultTemplate,
-      };
-      if (!plugin.settings.articleSaving.savedTemplates) {
-        plugin.settings.articleSaving.savedTemplates = [];
-      }
-      plugin.settings.articleSaving.savedTemplates.push(newTemplate);
+  const useAsDefaultBtn = createTemplateButton(
+    "circle-check-big",
+    "Use as default",
+  );
+  const saveAsTemplateBtn = createTemplateButton("save", "Save as template");
+  const resetBtn = createTemplateButton("rotate-ccw", "Reset");
+  const clearBtn = createTemplateButton("eraser", "Clear");
+  settingsUiCompatibility.markDestructiveElement(clearBtn);
+
+  const syncTemplateState = (): void => {
+    const globalName = resolveGlobalDefaultName();
+    templateStatusEl.setText(
+      `Default saves use: ${globalName ?? "the template above"}`,
+    );
+    // Use as default stays focusable and bright while the box is already the
+    // default: `aria-disabled` plus the state class, never native `disabled`.
+    const boxIsDefault = globalName === undefined;
+    useAsDefaultBtn.toggleClass("is-default", boxIsDefault);
+    if (boxIsDefault) useAsDefaultBtn.setAttribute("aria-disabled", "true");
+    else useAsDefaultBtn.removeAttribute("aria-disabled");
+    const nextDisabled = new Map<HTMLButtonElement, boolean>([
+      [resetBtn, templateInput.value === shippedTemplate],
+      [clearBtn, templateInput.value === MINIMAL_ARTICLE_TEMPLATE],
+    ]);
+    // A focused button that disables itself drops keyboard focus to the page
+    // body (Chromium blurs it the moment `disabled` is set), so hand focus to
+    // the one button that is never a no-op first. Ask each button's own
+    // document: the settings window is another window, so the active document
+    // can differ and `instanceof` fails across realms.
+    const losesFocus = [...nextDisabled].some(
+      ([button, disabled]) =>
+        disabled && button.ownerDocument.activeElement === button,
+    );
+    if (losesFocus) saveAsTemplateBtn.focus();
+    nextDisabled.forEach((disabled, button) => {
+      button.disabled = disabled;
+    });
+    templateSetting.setDesc(getArticleTemplateHint(templateInput.value));
+  };
+  syncTemplateState();
+
+  templateInput.addEventListener("change", () => {
+    void (async () => {
+      articleSaving.defaultTemplate = templateInput.value;
+      syncTemplateState();
       await plugin.saveSettings();
-      new Notice(`Template "${name}" saved`);
-      onRefresh();
-    }
+    })();
+  });
+
+  useAsDefaultBtn.onclick = () => {
+    if (useAsDefaultBtn.getAttribute("aria-disabled") === "true") return;
+    void (async () => {
+      articleSaving.globalDefaultTemplateId = undefined;
+      syncTemplateState();
+      await plugin.saveSettings();
+    })();
   };
 
+  const confirmThenSetBox = async (
+    options: {
+      title: string;
+      message: string;
+      confirmLabel: string;
+    },
+    nextTemplate: string,
+    notice: string,
+  ): Promise<void> => {
+    const confirm = new ConfirmActionModal(plugin.app, options);
+    confirm.open();
+    const shouldApply = await confirm.waitForClose();
+    if (!shouldApply) return;
+    templateInput.value = nextTemplate;
+    articleSaving.defaultTemplate = nextTemplate;
+    syncTemplateState();
+    await plugin.saveSettings();
+    new Notice(notice);
+  };
+
+  resetBtn.onclick = () => {
+    void confirmThenSetBox(
+      {
+        title: "Reset template?",
+        message:
+          "This replaces the default article template with the built-in template. Saved templates are not changed.",
+        confirmLabel: "Reset",
+      },
+      shippedTemplate,
+      "Template reset to default",
+    );
+  };
+
+  clearBtn.onclick = () => {
+    void confirmThenSetBox(
+      {
+        title: "Clear template?",
+        message:
+          "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.",
+        confirmLabel: "Clear",
+      },
+      MINIMAL_ARTICLE_TEMPLATE,
+      "Template cleared",
+    );
+  };
+
+  saveAsTemplateBtn.onclick = () => {
+    void saveBoxAsTemplate(plugin, onRefresh);
+  };
+
+  renderTemplateVariables(containerEl);
+}
+
+/** The collapsible variable reference, expanded when the section first renders. */
+function renderTemplateVariables(containerEl: HTMLElement): void {
+  const details = containerEl.createEl("details", {
+    cls: "rss-dashboard-template-variables",
+    attr: { open: "true" },
+  });
+  details.createEl("summary", { text: "Template variables" });
+  const helpText = details.createDiv({
+    cls: "setting-item-description rss-dashboard-template-help",
+  });
+
+  renderTemplateVariableHelp(helpText);
+}
+
+async function saveBoxAsTemplate(
+  plugin: ArticleSavingPluginLike,
+  onRefresh: () => void,
+): Promise<void> {
+  const modal = new SavedTemplateEditorModal(
+    plugin.app,
+    {
+      name: "",
+      template: plugin.settings.articleSaving.defaultTemplate,
+      defaultFolder: "",
+      filenamePattern: "",
+      makeGlobalDefault: false,
+    },
+    plugin.settings.articleSaving.savedTemplates || [],
+    undefined,
+    resolveSaveVersion(plugin.settings.articleSaving),
+  );
+  modal.open();
+  const result = await modal.waitForClose();
+  if (!result) return;
+  const newTemplate: SavedTemplate = {
+    id: `template-${Date.now()}`,
+    name: result.name,
+    template: result.template,
+    defaultFolder: result.defaultFolder,
+    filenamePattern: result.filenamePattern,
+    ...(result.saveVersion ? { saveVersion: result.saveVersion } : {}),
+  };
+  const savedTemplates = (plugin.settings.articleSaving.savedTemplates ??= []);
+  savedTemplates.push(newTemplate);
+  if (result.makeGlobalDefault) {
+    plugin.settings.articleSaving.globalDefaultTemplateId = newTemplate.id;
+  }
+  await plugin.saveSettings();
+  new Notice(`Template "${newTemplate.name}" saved`);
+  onRefresh();
+}
+
+function renderSavedTemplatesList(
+  containerEl: HTMLElement,
+  plugin: ArticleSavingPluginLike,
+  onRefresh: () => void,
+): void {
   // ── Saved templates ───────────────────────────────────────────────────────
   new Setting(containerEl).setName("Saved templates").setHeading();
 
@@ -192,7 +374,7 @@ export function renderArticleSavingSettingsTab(
   if (savedTemplates.length === 0) {
     containerEl.createEl("p", {
       text: "No saved templates yet. Save the current template using the button above.",
-      cls: "rss-dashboard-settings-note",
+      cls: "rss-dashboard-settings-note rss-dashboard-no-saved-templates",
     });
   } else {
     const templatesContainer = containerEl.createDiv({
@@ -202,38 +384,85 @@ export function renderArticleSavingSettingsTab(
     savedTemplates.forEach((template, index) => {
       new Setting(templatesContainer)
         .setName(template.name)
-        .addButton((button) =>
-          button
-            .setButtonText("Load")
-            .setTooltip("Load this template into the editor")
-            .onClick(async () => {
-              templateInput.value = template.template;
-              plugin.settings.articleSaving.defaultTemplate = template.template;
-              await plugin.saveSettings();
-              new Notice(`Template "${template.name}" loaded`);
-            }),
+        .setDesc(
+          template.id === plugin.settings.articleSaving.globalDefaultTemplateId
+            ? "Global default"
+            : "",
         )
         .addButton((button) =>
-          button
-            .setButtonText("Update")
-            .setTooltip("Update this template with current editor content")
-            .onClick(async () => {
-              const templateToUpdate = plugin.settings.articleSaving.savedTemplates?.[index];
-              if (!templateToUpdate) return;
-              templateToUpdate.template = plugin.settings.articleSaving.defaultTemplate;
-              await plugin.saveSettings();
-              new Notice(`Template "${template.name}" updated`);
-            }),
+          button.setButtonText("Edit").onClick(async () => {
+            const current =
+              plugin.settings.articleSaving.savedTemplates?.[index];
+            if (!current) return;
+            const editor = new SavedTemplateEditorModal(
+              plugin.app,
+              {
+                name: current.name,
+                template: current.template,
+                defaultFolder: current.defaultFolder || "",
+                filenamePattern: current.filenamePattern || "",
+                makeGlobalDefault:
+                  current.id ===
+                  plugin.settings.articleSaving.globalDefaultTemplateId,
+                saveVersion: current.saveVersion,
+              },
+              plugin.settings.articleSaving.savedTemplates || [],
+              current.id,
+              resolveSaveVersion(plugin.settings.articleSaving),
+            );
+            editor.open();
+            const result = await editor.waitForClose();
+            if (!result) return;
+            current.name = result.name;
+            current.template = result.template;
+            current.defaultFolder = result.defaultFolder;
+            current.filenamePattern = result.filenamePattern;
+            current.saveVersion = result.saveVersion;
+            if (result.makeGlobalDefault) {
+              plugin.settings.articleSaving.globalDefaultTemplateId =
+                current.id;
+            } else if (
+              plugin.settings.articleSaving.globalDefaultTemplateId ===
+              current.id
+            ) {
+              plugin.settings.articleSaving.globalDefaultTemplateId = undefined;
+            }
+            await plugin.saveSettings();
+            new Notice(`Template "${current.name}" updated`);
+            onRefresh();
+          }),
         )
         .addButton((button) =>
           button
             .setIcon("trash")
             .setTooltip("Delete this template")
-            .onClick(async () => {
-              plugin.settings.articleSaving.savedTemplates!.splice(index, 1);
-              await plugin.saveSettings();
-              new Notice(`Template "${template.name}" deleted`);
-              onRefresh();
+            .onClick(() => {
+              void (async () => {
+                const templates = plugin.settings.articleSaving.savedTemplates;
+                if (!templates) return;
+                const confirm = new ConfirmActionModal(plugin.app, {
+                  title: "Delete this template?",
+                  message: `"${template.name}" will be removed. Feeds using it fall back to the global default.`,
+                  confirmLabel: "Delete",
+                });
+                confirm.open();
+                const shouldDelete = await confirm.waitForClose();
+                if (!shouldDelete) return;
+                const deleted = templates.splice(index, 1)[0];
+                if (
+                  deleted?.id ===
+                  plugin.settings.articleSaving.globalDefaultTemplateId
+                ) {
+                  plugin.settings.articleSaving.globalDefaultTemplateId =
+                    undefined;
+                }
+                if (deleted) {
+                  clearTemplateAssignments(plugin.settings.feeds, deleted.id);
+                }
+                await plugin.saveSettings();
+                new Notice(`Template "${template.name}" deleted`);
+                onRefresh();
+              })();
             }),
         );
     });

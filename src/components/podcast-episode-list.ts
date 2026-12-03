@@ -1,5 +1,10 @@
 import type { FeedItem } from "../types/types";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
+import {
+  applyTagAppearance,
+  DEFAULT_TAG_APPEARANCE_SETTINGS,
+  type TagAppearanceSettings,
+} from "../utils/tag-colors";
 
 const EPISODE_BATCH_SIZE = 20;
 
@@ -12,6 +17,7 @@ export interface PodcastEpisodeListOptions {
   isAutoplayEnabled?: boolean;
   visibleCount?: number;
   progressData?: ReadonlyMap<string, { position: number; duration: number }>;
+  tagAppearanceSettings?: TagAppearanceSettings;
   onEpisodeSelected: (episode: FeedItem) => void;
   onSortRequested: (order: "recent" | "oldest") => void;
   onAutoplayChanged?: (enabled: boolean) => void;
@@ -42,7 +48,9 @@ export class PodcastEpisodeList {
       return;
     }
 
-    const section = this.container.createDiv({ cls: "podcast-episode-list-section" });
+    const section = this.container.createDiv({
+      cls: "podcast-episode-list-section",
+    });
     this.section = section;
     section.setAttribute("data-podcast-theme", this.options.theme);
     const header = section.createDiv({ cls: "episode-list-header" });
@@ -54,7 +62,8 @@ export class PodcastEpisodeList {
     const autoplayLabel = autoplayRow.createEl("label", {
       cls: "podcast-autoplay-container",
       attr: {
-        "aria-label": "Continues in the current feed and selected episode order",
+        "aria-label":
+          "Continues in the current feed and selected episode order",
       },
     });
     const autoplayCheckbox = autoplayLabel.createEl("input", {
@@ -67,11 +76,19 @@ export class PodcastEpisodeList {
     autoplayLabel.createSpan({ text: "Autoplay next episode" });
 
     const statusRow = section.createDiv({ cls: "episode-list-status-row" });
-    statusRow.createDiv({
+    const rangeStatus = statusRow.createDiv({
       cls: "episode-list-range",
-      text: `Showing ${this.visibleCount} of ${this.options.episodes.length}`,
       attr: { role: "status" },
     });
+    const updateRangeStatus = () => {
+      if (!rangeStatus.isConnected) return;
+      rangeStatus.setText(
+        `Showing ${this.visibleCount} of ${this.options.episodes.length}`,
+      );
+    };
+    const ownerWindow = rangeStatus.ownerDocument.defaultView;
+    if (ownerWindow) ownerWindow.setTimeout(updateRangeStatus, 0);
+    else updateRangeStatus();
     this.renderControls(statusRow);
 
     const list = section.createDiv({ cls: "episode-list" });
@@ -84,7 +101,8 @@ export class PodcastEpisodeList {
         cls: "episode-list-load-more",
         text: `Load ${Math.min(EPISODE_BATCH_SIZE, this.options.episodes.length - this.visibleCount)} more episodes`,
       });
-      button.onclick = () => this.setVisibleCount(this.visibleCount + EPISODE_BATCH_SIZE);
+      button.onclick = () =>
+        this.setVisibleCount(this.visibleCount + EPISODE_BATCH_SIZE);
     }
   }
 
@@ -176,10 +194,17 @@ export class PodcastEpisodeList {
         cls: "episode-list-row-tag",
         text: tag.name,
       });
-      if (tag.color) tagEl.style.backgroundColor = tag.color;
+      applyTagAppearance(
+        tagEl,
+        tag,
+        this.options.tagAppearanceSettings ?? DEFAULT_TAG_APPEARANCE_SETTINGS,
+      );
     });
     if (tags.length > 3) {
-      const remainingTags = tags.slice(3).map((tag) => tag.name).join("\n");
+      const remainingTags = tags
+        .slice(3)
+        .map((tag) => tag.name)
+        .join("\n");
       tagsWrap.createSpan({
         cls: "episode-list-row-tag episode-list-row-tag-more",
         text: `+${tags.length - 3}`,

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "obsidian";
+import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
 import {
   installMediaElementPolyfills,
   installObsidianDomPolyfills,
 } from "../test-dom-polyfills";
+import { lucideIconId } from "../test-icon-helpers";
 import type { FeedItem, Tag } from "../../../src/types/types";
 
 describe("PodcastPlayer", () => {
@@ -36,6 +37,64 @@ describe("PodcastPlayer", () => {
     };
   }
 
+  describe("sleep timer button", () => {
+    function loadPlayer(): HTMLElement {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      const episode = baseEpisode();
+      player.loadEpisode(episode, [episode]);
+      return container.querySelector<HTMLElement>(".rss-sleep-timer-btn")!;
+    }
+
+    // A native button turns Enter or Space into a click with detail 0 (#1478).
+    it("opens the timer menu under the button when a key press activates it", () => {
+      const button = loadPlayer();
+      const atPosition = vi.spyOn(Menu.prototype, "showAtPosition");
+      const atMouse = vi.spyOn(Menu.prototype, "showAtMouseEvent");
+
+      button.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 0 }),
+      );
+
+      expect(atPosition).toHaveBeenCalledTimes(1);
+      expect(atMouse).not.toHaveBeenCalled();
+    });
+
+    it("opens the timer menu at the pointer when clicked", () => {
+      const button = loadPlayer();
+      const atMouse = vi.spyOn(Menu.prototype, "showAtMouseEvent");
+
+      button.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 }),
+      );
+
+      expect(atMouse).toHaveBeenCalledTimes(1);
+    });
+
+    it("checks the active timer option and leaves the rest unchecked", () => {
+      const button = loadPlayer();
+      button.click();
+
+      const byTitle = (title: string) =>
+        Menu.lastItems.find((item) => item.title === title);
+      expect(byTitle("Off")?.checked).toBe(true);
+      expect(byTitle("5 minutes")?.checked).toBeNull();
+    });
+
+    it("checks End of episode once it is selected", () => {
+      const button = loadPlayer();
+      button.click();
+      Menu.lastItems.find((item) => item.title === "End of episode")?.trigger();
+
+      button.click();
+      const byTitle = (title: string) =>
+        Menu.lastItems.find((item) => item.title === title);
+      expect(byTitle("End of episode")?.checked).toBe(true);
+      expect(byTitle("Off")?.checked).toBeNull();
+    });
+  });
+
   describe("cover artwork", () => {
     it("keeps the styled placeholder visible until cover artwork loads", () => {
       const container: HTMLDivElement = createDiv();
@@ -50,14 +109,17 @@ describe("PodcastPlayer", () => {
 
       player.loadEpisode(episode, [episode]);
 
-      expect(container.querySelector(".podcast-cover-placeholder")).not.toBeNull();
+      expect(
+        container.querySelector(".podcast-cover-placeholder"),
+      ).not.toBeNull();
       expect(container.querySelector(".podcast-cover")).toBeNull();
 
       const artwork = createElement.mock.results
         .map((result) => result.value)
         .find(
           (element): element is HTMLImageElement =>
-            element instanceof HTMLImageElement && element.classList.contains("podcast-cover"),
+            element instanceof HTMLImageElement &&
+            element.classList.contains("podcast-cover"),
         );
       artwork?.dispatchEvent(new Event("load"));
 
@@ -67,7 +129,7 @@ describe("PodcastPlayer", () => {
   });
 
   describe("sorting", () => {
-    it("renders a bounded episode list and loads additional episodes without recreating audio", () => {
+    it("renders a bounded episode list and loads additional episodes without recreating audio", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
       const app = new App();
@@ -82,20 +144,27 @@ describe("PodcastPlayer", () => {
       player.loadEpisode(episodes[4], episodes);
 
       expect(container.querySelectorAll(".episode-list-row")).toHaveLength(20);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       expect(container.querySelector(".episode-list-range")?.textContent).toBe(
         "Showing 20 of 25",
       );
-      expect(container.querySelector(".episode-list-row.active")?.getAttribute("data-episode-guid")).toBe(
-        "guid-5",
-      );
+      expect(
+        container
+          .querySelector(".episode-list-row.active")
+          ?.getAttribute("data-episode-guid"),
+      ).toBe("guid-5");
 
       const audioBeforePaging = container.querySelector("audio");
-      (container.querySelector(".episode-list-load-more") as HTMLButtonElement).click();
+      (
+        container.querySelector(".episode-list-load-more") as HTMLButtonElement
+      ).click();
       expect(container.querySelector("audio")).toBe(audioBeforePaging);
       expect(container.querySelectorAll(".episode-list-row")).toHaveLength(25);
-      expect(container.querySelector(".episode-list-row.active")?.getAttribute("data-episode-guid")).toBe(
-        "guid-5",
-      );
+      expect(
+        container
+          .querySelector(".episode-list-row.active")
+          ?.getAttribute("data-episode-guid"),
+      ).toBe("guid-5");
     });
 
     it("does not recreate the audio element when sorting the episode list", () => {
@@ -135,6 +204,93 @@ describe("PodcastPlayer", () => {
   });
 
   describe("live tag updates", () => {
+    it("renders current and playlist tags from the authoritative registry", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const settings = {
+        availableTags: [
+          { name: "Topic", color: "#234567", textColor: "#765432" },
+        ],
+      };
+      const player = new PodcastPlayer(
+        container,
+        new App(),
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        true,
+        1,
+        false,
+        undefined,
+        true,
+        true,
+      );
+      player.setTagAppearanceSettings(settings);
+      const episode = {
+        ...baseEpisode(),
+        tags: [{ name: "Topic", color: "#stale", textColor: "#stale" }],
+      };
+
+      player.loadEpisode(episode, [episode, { ...episode, guid: "other" }]);
+
+      const chips = container.querySelectorAll<HTMLElement>(
+        ".podcast-tag, .episode-list-row-tag",
+      );
+      expect(chips.length).toBeGreaterThan(1);
+      chips.forEach((chip) => {
+        expect(chip.style.getPropertyValue("--tag-color")).toBe("#234567");
+        expect(chip.style.getPropertyValue("--tag-text-color")).toBe("#765432");
+      });
+    });
+
+    it("refreshes inherited colors in the player strip and episode list", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const settings: {
+        availableTags: { name: string; color?: string; textColor?: string }[];
+        defaultTagColor: string;
+        defaultTagTextColor: string;
+      } = {
+        availableTags: [{ name: "Topic" }],
+        defaultTagColor: "#345678",
+        defaultTagTextColor: "#fef3c7",
+      };
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      player.setTagAppearanceSettings(settings);
+      const episode = { ...baseEpisode(), tags: [{ name: "Topic" }] };
+      player.loadEpisode(episode, [episode, { ...episode, guid: "other" }]);
+
+      const expectResolvedColors = (background: string, text: string) => {
+        const chips = container.querySelectorAll<HTMLElement>(
+          ".podcast-tag, .episode-list-row-tag",
+        );
+        expect(chips.length).toBeGreaterThan(1);
+        chips.forEach((chip) => {
+          expect(chip.style.getPropertyValue("--tag-color")).toBe(background);
+          expect(chip.style.getPropertyValue("--tag-text-color")).toBe(text);
+        });
+      };
+      expectResolvedColors("#345678", "#fef3c7");
+
+      settings.defaultTagColor = "#789abc";
+      settings.defaultTagTextColor = "#111827";
+      player.refreshTags();
+      player.refreshPlaylistTags(episode.guid);
+
+      expectResolvedColors("#789abc", "#111827");
+
+      settings.availableTags[0] = {
+        name: "Topic",
+        color: "#123456",
+        textColor: "#fedcba",
+      };
+      player.refreshTags();
+      player.refreshPlaylistTags(episode.guid);
+
+      expectResolvedColors("#123456", "#fedcba");
+    });
+
     it("refreshTags + refreshPlaylistTags update player strip and episode-list row", () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
@@ -344,6 +500,129 @@ describe("PodcastPlayer", () => {
     });
   });
 
+  describe("play speed reporting", () => {
+    function buildPlayer(
+      container: HTMLElement,
+      defaultPlaySpeed: number,
+      onPlaySpeedChange: (speed: number) => void,
+    ): PodcastPlayer {
+      return new PodcastPlayer(
+        container,
+        new App(),
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        true,
+        defaultPlaySpeed,
+        false,
+        onPlaySpeedChange,
+      );
+    }
+
+    function speedControl(container: HTMLElement): HTMLSelectElement {
+      return container.querySelector(".rss-speed-control") as HTMLSelectElement;
+    }
+
+    it("reports the chosen speed when the user changes the control", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const onPlaySpeedChange = vi.fn();
+      const player = buildPlayer(container, 1, onPlaySpeedChange);
+      player.loadEpisode(baseEpisode());
+
+      const control = speedControl(container);
+      control.value = "2";
+      control.dispatchEvent(new Event("change"));
+
+      expect(onPlaySpeedChange).toHaveBeenCalledTimes(1);
+      expect(onPlaySpeedChange).toHaveBeenCalledWith(2);
+    });
+
+    it("does not report a speed when an episode loads without a change", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const onPlaySpeedChange = vi.fn();
+      const player = buildPlayer(container, 1, onPlaySpeedChange);
+
+      player.loadEpisode(baseEpisode());
+
+      expect(onPlaySpeedChange).not.toHaveBeenCalled();
+    });
+
+    it("ignores a selected value that is not one of the control's options", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const onPlaySpeedChange = vi.fn();
+      const player = buildPlayer(container, 1, onPlaySpeedChange);
+      player.loadEpisode(baseEpisode());
+
+      const control = speedControl(container);
+      // jsdom stores "" for a value no option matches; `Number("")` is 0, so an
+      // unguarded handler would persist and apply 0.
+      control.value = "9";
+      control.dispatchEvent(new Event("change"));
+
+      expect(onPlaySpeedChange).not.toHaveBeenCalled();
+      const audio = (player as unknown as { audioElement: HTMLAudioElement })
+        .audioElement;
+      expect(audio.playbackRate).toBe(1);
+    });
+
+    it("keeps the chosen speed when the next episode loads in the same player", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = buildPlayer(container, 1, vi.fn());
+      player.loadEpisode(baseEpisode());
+
+      const control = speedControl(container);
+      control.value = "1.5";
+      control.dispatchEvent(new Event("change"));
+
+      player.loadEpisode({ ...baseEpisode(), guid: "guid-ep2" });
+
+      const audio = (player as unknown as { audioElement: HTMLAudioElement })
+        .audioElement;
+      expect(audio.playbackRate).toBe(1.5);
+      expect(speedControl(container).value).toBe("1.5");
+    });
+
+    it("starts a player constructed after the change at the chosen speed", () => {
+      // Mirrors the reader/dashboard wiring: the change callback persists the
+      // value, and the next player is constructed from the persisted value.
+      const settings = { media: { defaultPlaySpeed: 1 } };
+      const persist = (speed: number) => {
+        settings.media.defaultPlaySpeed = speed;
+      };
+
+      const firstContainer: HTMLDivElement = createDiv();
+      document.body.appendChild(firstContainer);
+      const first = buildPlayer(
+        firstContainer,
+        settings.media.defaultPlaySpeed,
+        persist,
+      );
+      first.loadEpisode(baseEpisode());
+      const control = speedControl(firstContainer);
+      control.value = "2";
+      control.dispatchEvent(new Event("change"));
+
+      const secondContainer: HTMLDivElement = createDiv();
+      document.body.appendChild(secondContainer);
+      const second = buildPlayer(
+        secondContainer,
+        settings.media.defaultPlaySpeed,
+        persist,
+      );
+      second.loadEpisode(baseEpisode());
+
+      const audio = (second as unknown as { audioElement: HTMLAudioElement })
+        .audioElement;
+      expect(audio.playbackRate).toBe(2);
+      expect(speedControl(secondContainer).value).toBe("2");
+    });
+  });
+
   describe("autoplay behavior", () => {
     it("stops playing by default at the end of an episode", async () => {
       const container: HTMLDivElement = createDiv();
@@ -373,7 +652,7 @@ describe("PodcastPlayer", () => {
       // Checking if playBtn is not "pause" is a proxy for stopped
       const playBtnAfter =
         container.querySelector<HTMLElement>(".rss-play-pause");
-      expect(playBtnAfter?.dataset.icon).toBe("play");
+      expect(lucideIconId(playBtnAfter)).toBe("play");
     });
 
     it("advances to next episode when Autoplay is enabled", async () => {
@@ -415,6 +694,66 @@ describe("PodcastPlayer", () => {
   });
 
   describe("playback progress persistence", () => {
+    it("shows saved episode progress in the episode list", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const app = new App();
+      const player = new PodcastPlayer(container, app, "obsidian");
+      const ep = {
+        ...baseEpisode(),
+        playbackProgress: {
+          position: 30,
+          duration: 120,
+          lastUpdated: 1,
+        },
+      };
+      const otherEpisode = {
+        ...baseEpisode(),
+        title: "Ep 2",
+        guid: "guid-ep2",
+      };
+
+      player.loadEpisode(ep, [ep, otherEpisode]);
+
+      const row = container.querySelector<HTMLElement>(
+        `.episode-list-row[data-episode-guid="${ep.guid}"]`,
+      );
+      expect(row?.classList.contains("has-progress")).toBe(true);
+      expect(row?.style.getPropertyValue("--progress-width")).toBe("25%");
+      player.destroy();
+    });
+
+    it("does not recreate the legacy key when playback progress is saved", () => {
+      vi.useFakeTimers();
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const app = new App();
+      const saveLocalStorage = vi.spyOn(app, "saveLocalStorage");
+      const player = new PodcastPlayer(container, app, "obsidian");
+      const ep = baseEpisode();
+      player.loadEpisode(ep);
+
+      const audio = container.querySelector<HTMLAudioElement>("audio");
+      expect(audio).not.toBeNull();
+      if (audio) {
+        Object.defineProperty(audio, "duration", {
+          configurable: true,
+          value: 120,
+        });
+        audio.currentTime = 12;
+        audio.dispatchEvent(new Event("play"));
+      }
+
+      vi.advanceTimersByTime(1000);
+      player.destroy();
+
+      expect(saveLocalStorage).not.toHaveBeenCalledWith(
+        "rss-podcast-progress",
+        expect.anything(),
+      );
+      vi.useRealTimers();
+    });
+
     it("starts tracking on play and flushes on pause", () => {
       vi.useFakeTimers();
 
@@ -458,6 +797,165 @@ describe("PodcastPlayer", () => {
 
       player.destroy();
       vi.useRealTimers();
+    });
+  });
+
+  describe("non-finite audio duration (live streams)", () => {
+    function loadWithDuration(
+      duration: number,
+      onPlaybackProgress?: (...args: unknown[]) => void,
+    ) {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = new PodcastPlayer(
+        container,
+        new App(),
+        "obsidian",
+        undefined,
+        undefined,
+        onPlaybackProgress,
+      );
+      const ep = baseEpisode();
+      player.loadEpisode(ep);
+      const audio = container.querySelector<HTMLAudioElement>("audio")!;
+      Object.defineProperty(audio, "duration", {
+        configurable: true,
+        value: duration,
+      });
+      return { container, player, audio, ep };
+    }
+
+    it("keeps the neutral duration label and does not throw on loadedmetadata/timeupdate", () => {
+      const { container, player, audio } = loadWithDuration(Infinity);
+
+      expect(() => {
+        audio.dispatchEvent(new Event("loadedmetadata"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      }).not.toThrow();
+
+      const label = container.querySelector(".rss-duration")!.textContent;
+      expect(label).not.toContain("Infinity");
+      expect(label).toBe("-0:00");
+      expect(
+        container.querySelector<HTMLProgressElement>(".podcast-progress-bar")!
+          .max,
+      ).toBe(1);
+
+      player.destroy();
+    });
+
+    it.each([NaN, 0, Infinity])(
+      "shows the neutral label and does not throw for duration %s",
+      (duration) => {
+        const { container, player, audio } = loadWithDuration(duration);
+
+        expect(() => {
+          audio.dispatchEvent(new Event("loadedmetadata"));
+          audio.dispatchEvent(new Event("timeupdate"));
+        }).not.toThrow();
+
+        expect(container.querySelector(".rss-duration")!.textContent).toBe(
+          "-0:00",
+        );
+
+        player.destroy();
+      },
+    );
+
+    it.each([NaN, 0, Infinity])(
+      "does not seek when the seek bar is clicked with duration %s",
+      (duration) => {
+        const { container, player, audio } = loadWithDuration(duration);
+        audio.currentTime = 5;
+
+        container
+          .querySelector<HTMLElement>(".podcast-progress-bar")!
+          .dispatchEvent(new MouseEvent("click", { clientX: 50 }));
+
+        expect(audio.currentTime).toBe(5);
+
+        player.destroy();
+      },
+    );
+
+    it("keeps the forward-30 button working with Infinity duration", () => {
+      const { container, player, audio } = loadWithDuration(Infinity);
+      audio.currentTime = 10;
+
+      container
+        .querySelector<HTMLElement>('[aria-label="Forward 30 seconds"]')!
+        .click();
+
+      expect(audio.currentTime).toBe(40);
+
+      player.destroy();
+    });
+
+    it("skips saving progress inside the last 3 seconds of a finite episode", () => {
+      vi.useFakeTimers();
+      const onPlaybackProgress = vi.fn();
+      const { player, audio } = loadWithDuration(100, onPlaybackProgress);
+
+      audio.currentTime = 98;
+      audio.dispatchEvent(new Event("play"));
+      vi.advanceTimersByTime(1000);
+
+      expect(onPlaybackProgress).not.toHaveBeenCalled();
+
+      player.destroy();
+      vi.useRealTimers();
+    });
+
+    it("still renders a finite duration label", () => {
+      const { container, player, audio } = loadWithDuration(125);
+
+      audio.dispatchEvent(new Event("loadedmetadata"));
+
+      expect(container.querySelector(".rss-duration")!.textContent).toBe(
+        "2:05",
+      );
+
+      player.destroy();
+    });
+
+    it("saves progress with a zero duration instead of Infinity", () => {
+      vi.useFakeTimers();
+      const onPlaybackProgress = vi.fn();
+      const { player, audio, ep } = loadWithDuration(
+        Infinity,
+        onPlaybackProgress,
+      );
+
+      audio.currentTime = 12;
+      audio.dispatchEvent(new Event("play"));
+      vi.advanceTimersByTime(1000);
+
+      expect(onPlaybackProgress).toHaveBeenCalledWith(ep, 12, 0, false);
+
+      player.destroy();
+      vi.useRealTimers();
+    });
+  });
+
+  describe("seek drag listeners", () => {
+    it("removes window drag listeners when the player is destroyed mid-drag", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      player.loadEpisode(baseEpisode());
+
+      const removeSpy = vi.spyOn(activeWindow, "removeEventListener");
+      const audio = container.querySelector("audio") as HTMLAudioElement;
+      Object.defineProperty(audio, "duration", { value: 100 });
+      const bar = container.querySelector(".podcast-progress-bar");
+      expect(bar).not.toBeNull();
+
+      bar?.dispatchEvent(new MouseEvent("mousedown"));
+      player.destroy();
+
+      const removed = removeSpy.mock.calls.map((call) => call[0]);
+      expect(removed).toContain("mousemove");
+      expect(removed).toContain("mouseup");
     });
   });
 });

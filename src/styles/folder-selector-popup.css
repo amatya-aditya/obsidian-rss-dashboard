@@ -25,15 +25,6 @@
   animation: rss-folder-popup-fade-in-above 0.15s ease-out;
 }
 
-/* Applied while this popup's own "Add new folder" modal is open on top of
- * it. This popup's z-index is set high enough to float above normal page
- * chrome, which also puts it above the modal's own backdrop — pointer-events
- * plus a dimmed look keeps the list behind the modal from being clickable. */
-.rss-folder-selector-popup-inert {
-  pointer-events: none;
-  opacity: 0.5;
-}
-
 @keyframes rss-folder-popup-fade-in {
   from {
     opacity: 0;
@@ -195,36 +186,4 @@ body .rss-folder-selector-input {
 
 body .rss-folder-selector-input-wrapper {
   position: relative;
-}
-
-body .rss-folder-selector-input {
-  padding-right: 32px;
-}
-
-.rss-folder-selector-clear {
-  position: absolute;
-  right: 14px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-  z-index: 10;
-}
-
-.rss-folder-selector-clear:hover {
-  background-color: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.rss-folder-selector-clear.is-hidden {
-  display: none;
 }

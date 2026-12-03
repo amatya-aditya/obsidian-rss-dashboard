@@ -53,6 +53,8 @@ Only an explicit feed removal on this device — deleting or unsubscribing a fee
 
 State for any other feed absent from the device's feed list is unrecognized, not deleted. It is retained for the same 90-day horizon and removed on a later normal state save. If the feed reappears in the device's feed list first, its marker is cleared and its state is retained. Replacing the feed list by importing a bundle, a legacy `data.json`, or a preferences file that includes feeds, which is also how a backup is restored, is not an explicit removal, so state for feeds it drops follows the horizon and matches again if those feeds return.
 
+An arriving feed list removes a feed's shard only when this device wrote or read that exact file (#1444). Hydration notes the feed and the shard content it last saw but deletes nothing; the next save that writes shards deletes the file if it still equals that content. A shard another device changed, a missing or unreadable file, and a feed that returns to the list first are left alone. The note lives in memory for the session, so an orphan shard that survives a restart is left for the storage health check (#318). A feed that a stale list hid and a later list restores comes back without articles when its shard was untouched, since the file was deleted in between. A storage-folder change that arrives with the removal records nothing, so that orphan is left for #318. This does not touch user-state: it follows the horizon above.
+
 ### Unchanged behavior
 
 An unreadable `user-state.json` is never overwritten. Cross-device write-race resolution remains outside this decision and belongs to Sync V3.
@@ -122,6 +124,8 @@ The lifecycle metadata is introduced as version 3 of the `user-state.json` forma
 - `missingSinceByStateKey` records when feed-qualified state was absent from a successfully validated shard.
 - `unattributedFirstObservedAtByGuid` records when legacy bare-GUID state was first observed without a validated owner.
 - `unrecognizedFeedSinceByFeedId` records when a feed's state was first found without the feed in the saving device's feed list. It is kept separate from `missingSinceByStateKey` so a feed that returns does not carry stale article-level timestamps.
+
+A confirmed Feed bundle or Portable data bundle restoration also invalidates prior absence evidence for every imported article, including articles with no state signal or stored baseline ([GitHub Issue #963](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/963)). `restoredUserStateKeys` is a separate in-memory exemption, not a fourth persisted map: it lasts across subsequent saves until the next `applyToFeeds` hydration clears it. That fresh hydration can establish a new absence period; importing or writing a shard never establishes hydration proof. Keys are staged until the state save succeeds (or safely needs no file), and authoritative rollback saves do not add exemptions.
 
 ## Related
 

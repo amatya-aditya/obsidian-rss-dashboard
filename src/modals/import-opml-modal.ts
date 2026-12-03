@@ -1,4 +1,5 @@
-import { Modal, App, Setting, Notice, setIcon, setTooltip } from "obsidian";
+import { App, Setting, Notice, setIcon, setTooltip } from "obsidian";
+import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
 import type { Feed, Folder } from "../types/types";
 import { OpmlManager } from "../services/opml-manager";
@@ -10,12 +11,15 @@ import {
 } from "../services/opml-import-preview-model";
 import { isValidFeedTitle, isValidFolderName } from "../utils/validation";
 import { ImporterShell } from "./importer-shell";
+import { OpmlOverwriteConfirmModal } from "./opml-overwrite-confirm-modal";
+import { addInputClearButton } from "../utils/input-clear-button";
+import { createIconButton } from "../utils/icon-button";
 
 /**
  * Import OPML Modal - Provides a preview-based import experience
  * Allows users to select, validate, preview, and import OPML files
  */
-export class ImportOpmlModal extends Modal {
+export class ImportOpmlModal extends AccessibleModal {
   plugin: RssDashboardPlugin;
   private readonly onImportStarted?: () => void;
 
@@ -69,7 +73,9 @@ export class ImportOpmlModal extends Modal {
           feeds: parsed.feeds,
           folders: parsed.folders,
           importMode: this.importMode,
-          existingUrls: new Set(this.plugin.settings.feeds.map((feed) => feed.url)),
+          existingUrls: new Set(
+            this.plugin.settings.feeds.map((feed) => feed.url),
+          ),
         });
         return this.previewModel;
       },
@@ -84,7 +90,8 @@ export class ImportOpmlModal extends Modal {
       },
       noItemsError: "No feeds found in the OPML file.",
       renderError: (container, error) => this.renderOpmlError(container, error),
-      onPreviewVisibilityChange: (visible) => this.setModeSelectorVisibility(visible),
+      onPreviewVisibilityChange: (visible) =>
+        this.setModeSelectorVisibility(visible),
       getActionState: (model) => this.getImportActionState(model),
     });
   }
@@ -159,33 +166,43 @@ export class ImportOpmlModal extends Modal {
       this.validationErrorKind = "invalid_extension";
       return {
         valid: false as const,
-        error: "Please select a valid OPML or XML file (.opml, .xml, or .backup extension required)",
+        error:
+          "Please select a valid OPML or XML file (.opml, .xml, or .backup extension required)",
       };
     }
 
-      // Basic XML validation
-      const parser = new DOMParser();
-      const xmlDoc = parser.parseFromString(content, "text/xml");
+    // Basic XML validation
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(content, "text/xml");
 
-      // Check for parsing errors
-      const parseError = xmlDoc.querySelector("parsererror");
-      if (parseError) {
-        this.validationErrorKind = "invalid_xml";
-        return { valid: false as const, error: "This is not a valid OPML file. The file contains invalid XML." };
-      }
+    // Check for parsing errors
+    const parseError = xmlDoc.querySelector("parsererror");
+    if (parseError) {
+      this.validationErrorKind = "invalid_xml";
+      return {
+        valid: false as const,
+        error: "This is not a valid OPML file. The file contains invalid XML.",
+      };
+    }
 
-      // Check for OPML structure
-      const opmlRoot = xmlDoc.querySelector("opml");
-      if (!opmlRoot) {
-        this.validationErrorKind = "missing_opml";
-        return { valid: false as const, error: "This is not a valid OPML file. Missing OPML root element." };
-      }
+    // Check for OPML structure
+    const opmlRoot = xmlDoc.querySelector("opml");
+    if (!opmlRoot) {
+      this.validationErrorKind = "missing_opml";
+      return {
+        valid: false as const,
+        error: "This is not a valid OPML file. Missing OPML root element.",
+      };
+    }
 
-      const body = xmlDoc.querySelector("body");
-      if (!body) {
-        this.validationErrorKind = "missing_body";
-        return { valid: false as const, error: "This is not a valid OPML file. Missing body element." };
-      }
+    const body = xmlDoc.querySelector("body");
+    if (!body) {
+      this.validationErrorKind = "missing_body";
+      return {
+        valid: false as const,
+        error: "This is not a valid OPML file. Missing body element.",
+      };
+    }
 
     return { valid: true as const };
   }
@@ -199,7 +216,9 @@ export class ImportOpmlModal extends Modal {
       return result;
     } catch (error) {
       this.validationErrorKind = "parse_failed";
-      throw new Error(`Failed to parse OPML: ${error instanceof Error ? error.message : "Unknown error"}`);
+      throw new Error(
+        `Failed to parse OPML: ${error instanceof Error ? error.message : "Unknown error"}`,
+      );
     }
   }
 
@@ -362,16 +381,6 @@ export class ImportOpmlModal extends Modal {
     link.setAttribute("target", "_blank");
     link.setAttribute("rel", "noopener noreferrer");
 
-    const external = row.createDiv({
-      cls: "clickable-icon import-opml-cleaner-external",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Open OPML cleaner in browser",
-      },
-    });
-    setIcon(external, "external-link");
-
     const open = () => {
       const opened = activeWindow.open(
         ImportOpmlModal.OPML_CLEANER_URL,
@@ -385,15 +394,15 @@ export class ImportOpmlModal extends Modal {
       }
     };
 
-    external.addEventListener("click", (e) => {
-      e.preventDefault();
-      open();
-    });
-    external.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    createIconButton({
+      parent: row,
+      cls: "clickable-icon import-opml-cleaner-external",
+      label: "Open OPML cleaner in browser",
+      icon: "external-link",
+      onClick: (e) => {
         e.preventDefault();
         open();
-      }
+      },
     });
   }
 
@@ -473,21 +482,15 @@ export class ImportOpmlModal extends Modal {
       setTooltip(nameText, nameValidation.error ?? "Invalid folder name");
     }
 
-    const edit = nameWrap.createDiv({
-      cls: "clickable-icon import-preview-edit",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Rename folder",
-      },
-    });
-    setIcon(edit, "pencil");
-
     const startEdit = () => {
       const input = nameText.win.createEl("input");
       input.className = "import-preview-edit-input";
       input.value = node.name;
       nameText.replaceWith(input);
+      const clearBtn = addInputClearButton(input, {
+        fill: true,
+        label: "Clear folder name",
+      });
       input.focus();
       input.select();
 
@@ -514,18 +517,25 @@ export class ImportOpmlModal extends Modal {
           this.renderPreview();
         }
       });
-      input.addEventListener("blur", () => commit());
+      // Focus moving between the input and its clear button is not a commit.
+      const onFocusLeave = (e: FocusEvent) => {
+        const next = e.relatedTarget;
+        if (next === input || next === clearBtn) return;
+        commit();
+      };
+      input.addEventListener("blur", onFocusLeave);
+      clearBtn.addEventListener("blur", onFocusLeave);
     };
 
-    edit.addEventListener("click", (e) => {
-      e.preventDefault();
-      startEdit();
-    });
-    edit.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    createIconButton({
+      parent: nameWrap,
+      cls: "clickable-icon import-preview-edit",
+      label: "Rename folder",
+      icon: "pencil",
+      onClick: (e) => {
         e.preventDefault();
         startEdit();
-      }
+      },
     });
 
     const meta = folderRow.createDiv({ cls: "import-preview-meta" });
@@ -537,19 +547,6 @@ export class ImportOpmlModal extends Modal {
     const hasChildren =
       (node.children?.length ?? 0) > 0 || node.feedUrls.length > 0;
     const collapsed = this.collapsedFolderPaths.has(node.path);
-    const toggle = folderRow.createDiv({
-      cls: "clickable-icon import-preview-toggle",
-      attr: {
-        role: "button",
-        tabindex: hasChildren ? "0" : "-1",
-        "aria-label": collapsed ? "Expand folder" : "Collapse folder",
-      },
-    });
-    setIcon(toggle, collapsed ? "chevron-right" : "chevron-down");
-    if (!hasChildren) {
-      toggle.addClass("is-disabled");
-    }
-
     const toggleCollapse = () => {
       if (!hasChildren) return;
       if (this.collapsedFolderPaths.has(node.path)) {
@@ -560,16 +557,20 @@ export class ImportOpmlModal extends Modal {
       this.renderPreview();
     };
 
-    toggle.addEventListener("click", (e) => {
-      e.preventDefault();
-      toggleCollapse();
-    });
-    toggle.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    const toggle = createIconButton({
+      parent: folderRow,
+      cls: "clickable-icon import-preview-toggle",
+      label: collapsed ? "Expand folder" : "Collapse folder",
+      icon: collapsed ? "chevron-right" : "chevron-down",
+      onClick: (e) => {
         e.preventDefault();
         toggleCollapse();
-      }
+      },
     });
+    if (!hasChildren) {
+      toggle.addClass("is-disabled");
+      toggle.disabled = true;
+    }
 
     if (collapsed) return;
 
@@ -629,21 +630,15 @@ export class ImportOpmlModal extends Modal {
       setTooltip(titleText, titleValidation.error ?? "Invalid feed title");
     }
 
-    const edit = nameWrap.createDiv({
-      cls: "clickable-icon import-preview-edit",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Rename feed",
-      },
-    });
-    setIcon(edit, "pencil");
-
     const startEdit = () => {
       const input = titleText.win.createEl("input");
       input.className = "import-preview-edit-input";
       input.value = feed.title;
       titleText.replaceWith(input);
+      const clearBtn = addInputClearButton(input, {
+        fill: true,
+        label: "Clear feed title",
+      });
       input.focus();
       input.select();
 
@@ -670,18 +665,25 @@ export class ImportOpmlModal extends Modal {
           this.renderPreview();
         }
       });
-      input.addEventListener("blur", () => commit());
+      // Focus moving between the input and its clear button is not a commit.
+      const onFocusLeave = (e: FocusEvent) => {
+        const next = e.relatedTarget;
+        if (next === input || next === clearBtn) return;
+        commit();
+      };
+      input.addEventListener("blur", onFocusLeave);
+      clearBtn.addEventListener("blur", onFocusLeave);
     };
 
-    edit.addEventListener("click", (e) => {
-      e.preventDefault();
-      startEdit();
-    });
-    edit.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
+    createIconButton({
+      parent: nameWrap,
+      cls: "clickable-icon import-preview-edit",
+      label: "Rename feed",
+      icon: "pencil",
+      onClick: (e) => {
         e.preventDefault();
         startEdit();
-      }
+      },
     });
 
     const meta = row.createDiv({ cls: "import-preview-meta" });
@@ -801,7 +803,7 @@ export class ImportOpmlModal extends Modal {
       text: "Add new feeds to your existing list (duplicates will be skipped)",
     });
 
-    // Overwrite option - click to select
+    // Replace option (import mode "overwrite") - click to select
     const overwriteOption = optionsWrapper.createDiv({
       cls: "import-mode-option",
     });
@@ -810,11 +812,11 @@ export class ImportOpmlModal extends Modal {
     });
     overwriteContent.createDiv({
       cls: "import-mode-option-title",
-      text: "Overwrite",
+      text: "Replace",
     });
     overwriteContent.createDiv({
       cls: "import-mode-option-desc",
-      text: "Replace all existing feeds with the imported feeds",
+      text: "Replace all existing feeds and folders with the imported ones",
     });
 
     // Add click handlers after elements are created
@@ -847,68 +849,15 @@ export class ImportOpmlModal extends Modal {
   }
 
   private showOverwriteWarning() {
-    // Create overlay modal that appears ON TOP of the import modal
-    const overlay = activeDocument.body.createDiv({
-      cls: "rss-dashboard-modal-overlay",
-    });
-
-    const modal = overlay.createDiv({
-      cls: "rss-dashboard-modal rss-dashboard-modal-container rss-dashboard-confirm-modal",
-    });
-    const modalContent = modal.createDiv({
-      cls: "rss-dashboard-modal-content",
-    });
-
-    new Setting(modalContent).setName("Overwrite all feeds").setHeading();
-
-    // Warning message
-    const warningDiv = modalContent.createDiv({
-      cls: "delete-all-warning",
-    });
-    warningDiv.createEl("p", {
-      text: "This action is irreversible. All your existing feeds will be permanently replaced with the imported feeds.",
-    });
-
-    // Backup recommendation
-    const backupDiv = modalContent.createDiv({
-      cls: "delete-all-backup-notice",
-    });
-    backupDiv.createEl("strong", {
-      text: "Recommended: export your feeds first",
-    });
-    backupDiv.createEl("p", {
-      text: "Before overwriting, we strongly recommend backing up your current feeds by exporting to an OPML file.",
-    });
-
-    // Button container
-    const buttonContainer = modalContent.createDiv({
-      cls: "rss-dashboard-modal-buttons",
-    });
-
-    // Export OPML button
-    const exportBtn = buttonContainer.createEl("button", {
-      text: "Export OPML",
-      cls: "rss-dashboard-primary-button export-opml-btn",
-    });
-    exportBtn.onclick = () => {
-      this.plugin.exportOpml();
-    };
-
-    const cancelButton = buttonContainer.createEl("button", {
-      text: "Cancel",
-    });
-    cancelButton.onclick = () => {
-      activeDocument.body.removeChild(overlay);
-    };
-
-    const confirmButton = buttonContainer.createEl("button", {
-      text: "Overwrite feeds",
-      cls: "rss-dashboard-danger-button",
-    });
-    confirmButton.onclick = () => {
-      activeDocument.body.removeChild(overlay);
-      void this.executeImport();
-    };
+    // Obsidian stacks this dialog on top of the import modal
+    new OpmlOverwriteConfirmModal(this.app, {
+      onExport: () => {
+        this.plugin.exportOpml();
+      },
+      onConfirm: () => {
+        void this.executeImport();
+      },
+    }).open();
   }
 
   private async executeImport() {
@@ -936,6 +885,11 @@ export class ImportOpmlModal extends Modal {
           globalOperation: true,
         },
       );
+
+      if (result.refused) {
+        this.close();
+        return;
+      }
 
       this.onImportStarted?.();
 

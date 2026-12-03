@@ -59,12 +59,17 @@ describe("Phase 8 - WebViewerIntegration", () => {
       const integration = h.integration as unknown as {
         addCustomSaveButton: () => void;
       };
-      const addSpy = vi.spyOn(integration, "addCustomSaveButton").mockImplementation(() => {});
+      const addSpy = vi
+        .spyOn(integration, "addCustomSaveButton")
+        .mockImplementation(() => {});
 
       await expect(
         h.integration.openInWebViewer("https://example.com", "My Title"),
       ).resolves.toBe(true);
-      expect(openWebpage).toHaveBeenCalledWith("https://example.com", "My Title");
+      expect(openWebpage).toHaveBeenCalledWith(
+        "https://example.com",
+        "My Title",
+      );
       expect(addSpy).not.toHaveBeenCalled();
 
       vi.advanceTimersByTime(999);
@@ -107,7 +112,9 @@ describe("Phase 8 - WebViewerIntegration", () => {
 
       h.integration.addCustomSaveButton();
 
-      const controlBar = h.webpageContainer?.querySelector(".webpage-control-bar");
+      const controlBar = h.webpageContainer?.querySelector(
+        ".webpage-control-bar",
+      );
       expect(controlBar).not.toBeNull();
       expect(h.webpageContainer?.firstElementChild).toBe(controlBar);
 
@@ -132,7 +139,9 @@ describe("Phase 8 - WebViewerIntegration", () => {
       const integration = h.integration as unknown as {
         showSaveDialog: () => void;
       };
-      const showSpy = vi.spyOn(integration, "showSaveDialog").mockImplementation(() => {});
+      const showSpy = vi
+        .spyOn(integration, "showSaveDialog")
+        .mockImplementation(() => {});
 
       h.integration.addCustomSaveButton();
 
@@ -153,7 +162,9 @@ describe("Phase 8 - WebViewerIntegration", () => {
       const h = createWebViewerIntegrationHarness({ webViewerPlugin: null });
 
       h.integration.showSaveDialog();
-      expect(document.querySelector(".rss-dashboard-modal")).toBeNull();
+      expect(
+        document.querySelector(".rss-dashboard-web-viewer-save-modal"),
+      ).toBeNull();
 
       h.cleanup();
     });
@@ -172,13 +183,15 @@ describe("Phase 8 - WebViewerIntegration", () => {
 
       h.integration.showSaveDialog();
 
-      const modal = document.querySelector<HTMLElement>(".rss-dashboard-modal");
+      const modal = document.querySelector<HTMLElement>(
+        ".rss-dashboard-web-viewer-save-modal",
+      );
       expect(modal).not.toBeNull();
 
-      const folderInput = modal?.querySelector<HTMLInputElement>(
-        'input[type="text"]',
-      );
-      const templateInput = modal?.querySelector<HTMLTextAreaElement>("textarea");
+      const folderInput =
+        modal?.querySelector<HTMLInputElement>('input[type="text"]');
+      const templateInput =
+        modal?.querySelector<HTMLTextAreaElement>("textarea");
       const frontmatterCheckbox = modal?.querySelector<HTMLInputElement>(
         "#include-frontmatter",
       );
@@ -193,7 +206,93 @@ describe("Phase 8 - WebViewerIntegration", () => {
       expect(cancelButton).not.toBeUndefined();
       cancelButton?.click();
 
-      expect(document.querySelector(".rss-dashboard-modal")).toBeNull();
+      expect(
+        document.querySelector(".rss-dashboard-web-viewer-save-modal"),
+      ).toBeNull();
+
+      rafSpy.mockRestore();
+      h.cleanup();
+    });
+
+    it("keeps an intentionally empty global-template body empty in the dialog", () => {
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((cb: FrameRequestCallback) => {
+          cb(0);
+          return 0;
+        });
+      const h = createWebViewerIntegrationHarness({
+        settings: {
+          savedTemplates: [{ id: "empty", name: "Empty", template: "" }],
+          globalDefaultTemplateId: "empty",
+        },
+      });
+
+      h.integration.showSaveDialog();
+
+      expect(
+        document
+          .querySelector<HTMLElement>(".rss-dashboard-web-viewer-save-modal")
+          ?.querySelector<HTMLTextAreaElement>("textarea")?.value,
+      ).toBe("");
+
+      rafSpy.mockRestore();
+      h.cleanup();
+    });
+
+    it("ignores a template's Save version and shows no version control (#1185)", async () => {
+      const rafSpy = vi
+        .spyOn(window, "requestAnimationFrame")
+        .mockImplementation((cb: FrameRequestCallback) => {
+          cb(0);
+          return 0;
+        });
+      const h = createWebViewerIntegrationHarness({
+        settings: {
+          includeFrontmatter: false,
+          savedTemplates: [
+            {
+              id: "releases",
+              name: "Releases",
+              template: "PFX\n{{content}}",
+              defaultFolder: "Web/",
+              saveVersion: "rss",
+            },
+          ],
+          globalDefaultTemplateId: "releases",
+        },
+      });
+
+      h.integration.showSaveDialog();
+
+      const modal = document.querySelector<HTMLElement>(
+        ".rss-dashboard-web-viewer-save-modal",
+      );
+      expect(modal).not.toBeNull();
+      // The web viewer saves a page, not a feed item, so it offers and applies
+      // no version choice even when the global default template sets one.
+      expect(modal?.textContent).not.toContain("Save version");
+      expect(
+        modal?.querySelector("#rss-saved-template-save-version"),
+      ).toBeNull();
+      expect(modal?.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
+        "PFX\n{{content}}",
+      );
+      expect(
+        modal?.querySelector<HTMLInputElement>('input[type="text"]')?.value,
+      ).toBe("Web/");
+
+      const saveButton = Array.from(
+        modal?.querySelectorAll<HTMLButtonElement>("button") ?? [],
+      ).find((button) => button.textContent === "Save");
+      saveButton?.click();
+
+      await vi.waitFor(() =>
+        expect(h.getFile("Web/Web Title.md")).not.toBeNull(),
+      );
+      const file = h.getFile("Web/Web Title.md");
+      if (!file) throw new Error("expected the saved file");
+      expect(await h.app.vault.read(file)).toContain("clean");
 
       rafSpy.mockRestore();
       h.cleanup();
@@ -217,13 +316,18 @@ describe("Phase 8 - WebViewerIntegration", () => {
           folder: string,
           template: string,
           includeFrontmatter: boolean,
-        ) => Promise<unknown>;
+          filenamePattern?: string,
+        ) => Promise<{ path: string } | null>;
       };
-      const saveSpy = vi.spyOn(integration, "saveArticle").mockResolvedValue(null);
+      const saveSpy = vi
+        .spyOn(integration, "saveArticle")
+        .mockResolvedValue(null);
 
       h.integration.showSaveDialog();
 
-      const modal = document.querySelector<HTMLElement>(".rss-dashboard-modal");
+      const modal = document.querySelector<HTMLElement>(
+        ".rss-dashboard-web-viewer-save-modal",
+      );
       const saveButton = Array.from(
         modal?.querySelectorAll<HTMLButtonElement>("button") ?? [],
       ).find((b) => b.textContent === "Save");
@@ -235,7 +339,9 @@ describe("Phase 8 - WebViewerIntegration", () => {
       await Promise.resolve();
 
       expect(saveSpy).toHaveBeenCalledTimes(1);
-      expect(document.querySelector(".rss-dashboard-modal")).toBeNull();
+      expect(
+        document.querySelector(".rss-dashboard-web-viewer-save-modal"),
+      ).toBeNull();
 
       rafSpy.mockRestore();
       h.cleanup();
@@ -263,24 +369,56 @@ describe("Phase 8 - WebViewerIntegration", () => {
           folder: string,
           template: string,
           includeFrontmatter: boolean,
-        ) => Promise<unknown>;
+          filenamePattern?: string,
+        ) => Promise<{ path: string } | null>;
       };
       const saveArticle = integration.saveArticle.bind(h.integration);
 
       const file = await saveArticle(
         item,
         "Folder",
-        'TITLE={{title}}\nCONTENT={{content}}\n',
+        "TITLE={{title}}\nCONTENT={{content}}\n",
         true,
       );
 
       expect(file).not.toBeNull();
-      expect(h.app.vault.getAbstractFileByPath("Folder/My File.md")).not.toBeNull();
+      expect(
+        h.app.vault.getAbstractFileByPath("Folder/My File.md"),
+      ).not.toBeNull();
       expect(logSpy).toHaveBeenCalledWith(
         "[Stub Notice]",
         expect.stringContaining("Article saved: My File"),
       );
 
+      h.cleanup();
+    });
+
+    it("uses the selected filename pattern in the Web Viewer save flow", async () => {
+      const h = createWebViewerIntegrationHarness();
+      const item = buildFeedItem({
+        title: "A title",
+        feedTitle: "Web viewer",
+        guid: "web-viewer-pattern",
+      });
+      const integration = h.integration as unknown as {
+        saveArticle: (
+          item: FeedItem,
+          folder: string,
+          template: string,
+          includeFrontmatter: boolean,
+          filenamePattern?: string,
+        ) => Promise<{ path: string } | null>;
+      };
+
+      const file = await integration.saveArticle(
+        item,
+        "",
+        "{{title}}",
+        false,
+        "{{source}} - {{title}}",
+      );
+
+      expect(file?.path).toBe("Web viewer - A title.md");
       h.cleanup();
     });
 
@@ -306,6 +444,7 @@ author: "{{author}}"
           folder: string,
           template: string,
           includeFrontmatter: boolean,
+          filenamePattern?: string,
         ) => Promise<unknown>;
       };
       const saveArticle = integration.saveArticle.bind(h.integration);
@@ -321,7 +460,7 @@ author: "{{author}}"
       h.cleanup();
     });
 
-    it("returns null and emits a Notice when the file already exists", async () => {
+    it("uses a numeric suffix and preserves an existing vault item", async () => {
       const logSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
       const h = createWebViewerIntegrationHarness();
@@ -336,15 +475,21 @@ author: "{{author}}"
           folder: string,
           template: string,
           includeFrontmatter: boolean,
-        ) => Promise<unknown>;
+          filenamePattern?: string,
+        ) => Promise<{ path: string } | null>;
       };
       const saveArticle = integration.saveArticle.bind(h.integration);
 
       const file = await saveArticle(item, "Folder", "{{title}}", false);
-      expect(file).toBeNull();
+      expect(file?.path).toBe("Folder/Dupe 2.md");
+      const existingFile = h.app.vault.getAbstractFileByPath("Folder/Dupe.md");
+      if (!(existingFile instanceof TFile)) {
+        throw new Error("expected existing file");
+      }
+      expect(await h.app.vault.read(existingFile)).toBe("existing");
       expect(logSpy).toHaveBeenCalledWith(
         "[Stub Notice]",
-        expect.stringContaining("File already exists: Dupe"),
+        expect.stringContaining("Article saved: Dupe 2"),
       );
 
       h.cleanup();
@@ -353,16 +498,18 @@ author: "{{author}}"
 
   describe("helpers", () => {
     it("sanitizeFilename replaces illegal chars, collapses whitespace, and caps long titles", () => {
-      expect(sanitizeFilename('Hello / World: "Test"')).toBe("Hello World Test");
-      expect(
-        sanitizeFilename(`  ${"a".repeat(98)} /  zzz`),
-      ).toBe(
-        `${"a".repeat(98)} z`,
+      expect(sanitizeFilename('Hello / World: "Test"')).toBe(
+        "Hello World Test",
+      );
+      expect(sanitizeFilename(`  ${"a".repeat(243)} /  zzz`)).toBe(
+        `${"a".repeat(243)} z`,
       );
     });
 
     it("sanitizeFilename falls back to a safe filename when sanitization removes everything", () => {
-      expect(sanitizeFilename(' / \\\\ : * ? " < > | ')).toBe("Untitled Article");
+      expect(sanitizeFilename(' / \\\\ : * ? " < > | ')).toBe(
+        "Untitled Article",
+      );
     });
 
     it("applyTemplate replaces common placeholders", () => {
@@ -371,7 +518,18 @@ author: "{{author}}"
 
       const h = createWebViewerIntegrationHarness();
       const integration = h.integration as unknown as {
-        applyTemplate: (item: { title: string; link: string; author?: string; feedTitle: string; summary?: string; description?: string; pubDate: string }, template: string) => string;
+        applyTemplate: (
+          item: {
+            title: string;
+            link: string;
+            author?: string;
+            feedTitle: string;
+            summary?: string;
+            description?: string;
+            pubDate: string;
+          },
+          template: string,
+        ) => string;
       };
       const applyTemplate = integration.applyTemplate.bind(h.integration);
 
@@ -403,8 +561,99 @@ author: "{{author}}"
       expect(out).toContain(
         `${expectedSaveDate}|${expectedSaveTime12}|${expectedSaveTime24}|`,
       );
-      expect(out).toContain("https://example.com/a|A|F|S|<p>C</p>");
+      expect(out).toContain("https://example.com/a|A|F|S|C");
 
+      h.cleanup();
+    });
+
+    it("expands the remaining saved-template metadata and date placeholders", () => {
+      const h = createWebViewerIntegrationHarness();
+      const integration = h.integration as unknown as {
+        applyTemplate: (item: FeedItem, template: string) => string;
+      };
+      const pubDate = new Date("2024-02-03T12:00:00Z");
+      const firstSeenDate = new Date("2024-02-04T12:00:00Z");
+      const item = buildFeedItem({
+        guid: "page-guid",
+        feedTitle: "Web viewer",
+        pubDate: pubDate.toISOString(),
+        firstSeenMs: firstSeenDate.getTime(),
+        tags: [{ name: "Science", color: "#fff" }],
+      });
+
+      const out = integration.applyTemplate.bind(h.integration)(
+        item,
+        "{{feedTitle}}|{{guid}}|{{tags}}|{{dateShort}}|{{firstSeen}}|{{firstSeenISO}}|{{date:YYYY}}",
+      );
+
+      expect(out).toBe(
+        [
+          "Web viewer",
+          "page-guid",
+          "Science, Saved",
+          callMoment(pubDate).format("YYYY-MM-DD"),
+          firstSeenDate.toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+          }),
+          callMoment(firstSeenDate).format("YYYY-MM-DD"),
+          callMoment(pubDate).format("YYYY"),
+        ].join("|"),
+      );
+
+      h.cleanup();
+    });
+
+    it("preserves dollar replacement sequences in metadata placeholders", () => {
+      const h = createWebViewerIntegrationHarness();
+      const integration = h.integration as unknown as {
+        applyTemplate: (item: FeedItem, template: string) => string;
+      };
+      const item = buildFeedItem({
+        title: "Price $$100, and $& too",
+        author: "Ann $' Lee",
+        feedTitle: "Research $` Quarterly",
+        description: "BODY",
+      });
+
+      const out = integration.applyTemplate.bind(h.integration)(
+        item,
+        "{{title}} | {{author}} | {{source}} | {{content}}",
+      );
+
+      expect(out).toBe(
+        "Price $$100, and $& too | Ann $' Lee | Research $` Quarterly | BODY",
+      );
+      h.cleanup();
+    });
+
+    it("preserves dollar replacement sequences in frontmatter metadata", () => {
+      const h = createWebViewerIntegrationHarness({
+        settings: {
+          frontmatterTemplate: [
+            "---",
+            'title: "{{title}}"',
+            'author: "{{author}}"',
+            'feedTitle: "{{feedTitle}}"',
+            "---",
+          ].join("\n"),
+        },
+      });
+      const integration = h.integration as unknown as {
+        generateFrontmatter: (item: FeedItem) => string;
+      };
+      const item = buildFeedItem({
+        title: "Price $$100, and $& too",
+        author: "Ann $' Lee",
+        feedTitle: "Research $` Quarterly",
+      });
+
+      const out = integration.generateFrontmatter.bind(h.integration)(item);
+
+      expect(out).toContain('title: "Price $$100, and $& too"');
+      expect(out).toContain(`author: "Ann $' Lee"`);
+      expect(out).toContain('feedTitle: "Research $` Quarterly"');
       h.cleanup();
     });
 
@@ -431,7 +680,9 @@ guid: "{{guid}}"
       const integration = h.integration as unknown as {
         generateFrontmatter: (item: FeedItem) => string;
       };
-      const generateFrontmatter = integration.generateFrontmatter.bind(h.integration);
+      const generateFrontmatter = integration.generateFrontmatter.bind(
+        h.integration,
+      );
 
       const item = buildFeedItem({
         title: "My Article",
@@ -474,7 +725,9 @@ isoDate: "{{isoDate}}"
       const integration = h.integration as unknown as {
         generateFrontmatter: (item: FeedItem) => string;
       };
-      const generateFrontmatter = integration.generateFrontmatter.bind(h.integration);
+      const generateFrontmatter = integration.generateFrontmatter.bind(
+        h.integration,
+      );
 
       // CST = UTC-6, so 09:00 CST is 15:00 UTC. Some engines fail to parse
       // the obsolete named zone via Date.parse() and produce NaN;
@@ -507,7 +760,9 @@ isoDate: "{{isoDate}}"
       const integration = h.integration as unknown as {
         generateFrontmatter: (item: FeedItem) => string;
       };
-      const generateFrontmatter = integration.generateFrontmatter.bind(h.integration);
+      const generateFrontmatter = integration.generateFrontmatter.bind(
+        h.integration,
+      );
 
       const item = buildFeedItem({
         title: "First Seen Fallback",
@@ -537,7 +792,9 @@ isoDate: "{{isoDate}}"
       const integration = h.integration as unknown as {
         generateFrontmatter: (item: FeedItem) => string;
       };
-      const generateFrontmatter = integration.generateFrontmatter.bind(h.integration);
+      const generateFrontmatter = integration.generateFrontmatter.bind(
+        h.integration,
+      );
 
       const item = buildFeedItem({
         title: "No Fallback",
@@ -582,7 +839,9 @@ isoDate: "{{isoDate}}"
       const integration = h.integration as unknown as {
         ensureFolderExists: (path: string) => Promise<void>;
       };
-      const ensureFolderExists = integration.ensureFolderExists.bind(h.integration);
+      const ensureFolderExists = integration.ensureFolderExists.bind(
+        h.integration,
+      );
 
       const createFolderSpy = vi.spyOn(h.app.vault, "createFolder");
       await ensureFolderExists("");
@@ -608,7 +867,18 @@ describe("WebViewerIntegration.{{image}} template variable parity", () => {
 
     const h = createWebViewerIntegrationHarness();
     const integration = h.integration as unknown as {
-      applyTemplate: (item: { title: string; link: string; author?: string; feedTitle: string; summary?: string; description?: string; pubDate: string }, template: string) => string;
+      applyTemplate: (
+        item: {
+          title: string;
+          link: string;
+          author?: string;
+          feedTitle: string;
+          summary?: string;
+          description?: string;
+          pubDate: string;
+        },
+        template: string,
+      ) => string;
     };
     const applyTemplate = integration.applyTemplate.bind(h.integration);
 
@@ -641,7 +911,9 @@ cover: "{{image}}"
     const integration = h.integration as unknown as {
       generateFrontmatter: (item: FeedItem) => string;
     };
-    const generateFrontmatter = integration.generateFrontmatter.bind(h.integration);
+    const generateFrontmatter = integration.generateFrontmatter.bind(
+      h.integration,
+    );
 
     const item = buildFeedItem({
       title: "With Image",

@@ -2,7 +2,7 @@
  * Sidebar Styles (sidebar.css)
  *
  * Core sidebar navigation surface: container shell, header icon row,
- * controls toolbar, tag panel, feed/folder tree, search dock, drag-and-drop,
+ * tag panel, feed/folder tree, search dock, drag-and-drop,
  * scrollbar variants, media-type overlays, and the folder-name modal.
  * Media overlays (YouTube/podcast) are co-located here because they rely
  * on sidebar feed context selectors.
@@ -298,69 +298,6 @@
 }
 
 /* ============================================
- * 5. Controls Toolbar
- * Sidebar toolbar row with action icon buttons
- * ============================================ */
-.rss-dashboard-sidebar-toolbar {
-  order: 3;
-  z-index: 2;
-  background: var(--rss-sidebar-controls-bg, var(--background-secondary));
-  display: flex;
-  justify-content: space-around;
-  gap: 4px;
-  padding: 6px 4px;
-  flex-shrink: 0;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.rss-dashboard-sidebar-toolbar--inline {
-  order: 0;
-  z-index: auto;
-  background: transparent;
-  justify-content: flex-start;
-  gap: 2px;
-  padding: 0;
-  width: auto;
-  box-sizing: border-box;
-}
-
-.rss-dashboard-sidebar-toolbar--inline .rss-dashboard-toolbar-button {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-}
-
-.rss-dashboard-toolbar-button {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
-}
-
-.rss-dashboard-toolbar-button:hover {
-  background-color: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.rss-dashboard-toolbar-button.is-active {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-}
-
-.rss-dashboard-toolbar-button:focus-visible {
-  outline: 2px solid var(--interactive-accent-hover);
-  outline-offset: 1px;
-}
-
-/* ============================================
  * 6. Tags Section
  * Tag list panel, filter mode toggle, add-tag controls
  * ============================================ */
@@ -404,20 +341,6 @@
   color: var(--text-on-accent);
 }
 
-.rss-dashboard-tags-clear-button {
-  margin: 4px 10px 8px;
-  font-size: 11px;
-  color: var(--text-accent);
-  cursor: pointer;
-  text-align: right;
-  transition: opacity 0.2s ease;
-}
-
-.rss-dashboard-tags-clear-button:hover {
-  text-decoration: underline;
-  opacity: 0.8;
-}
-
 .rss-dashboard-sidebar-tags-list {
   max-height: 300px;
   overflow-y: auto;
@@ -444,6 +367,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+  background-color: var(--tag-color, var(--interactive-accent));
   margin-right: 8px;
   flex-shrink: 0;
 }
@@ -483,10 +407,26 @@
 }
 
 .rss-dashboard-sidebar-add-tag-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 6px;
   padding: 4px 10px 8px;
+}
+
+.rss-dashboard-sidebar-add-tag-color-field {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rss-dashboard-sidebar-add-tag-color-field
+  .rss-dashboard-tag-color-palette-control {
+  grid-column: 2;
+  width: 100%;
 }
 
 body .rss-dashboard-tag-color-picker {
@@ -517,7 +457,7 @@ body .rss-dashboard-tag-color-picker::-webkit-color-swatch {
 }
 
 .rss-dashboard-sidebar-add-tag-input {
-  flex-grow: 1;
+  grid-column: 1;
   height: 24px;
   font-size: 11px;
   padding: 0 6px;
@@ -525,6 +465,14 @@ body .rss-dashboard-tag-color-picker::-webkit-color-swatch {
   border: 1px solid var(--background-modifier-border);
   border-radius: 4px;
   color: var(--text-normal);
+}
+
+.rss-dashboard-sidebar-add-tag-btn {
+  grid-column: 2;
+}
+
+.rss-dashboard-sidebar-add-tag-cancel-btn {
+  grid-column: 3;
 }
 
 .rss-dashboard-sidebar-add-tag-btn {
@@ -669,7 +617,12 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
 }
 
 .rss-dashboard-feed-folder {
-  overflow: hidden;
+  /*
+   * The chevron's expanded hit area reaches 3px past the header's content
+   * inset. Child rows clip themselves, and names truncate, so this box does
+   * not need to clip; keeping it visible makes the full target clickable.
+   */
+  overflow: visible;
   flex: 0 0 auto;
 }
 
@@ -687,6 +640,12 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
   padding-left: var(--sidebar-item-padding-left);
   padding-right: var(--sidebar-item-padding-right);
   flex-shrink: 0;
+  /*
+   * Back to the pre-change compact row (~27px at the default spacing). The
+   * chevron's 32px target overlaps about 2.5px into the rows above and below;
+   * the toggle's stacking keeps that full target clickable.
+   */
+  min-height: 27px;
 }
 
 .rss-dashboard-feed-folder-header:hover {
@@ -761,9 +720,26 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
+  /*
+   * The 32px target is taller than the ~27px row. Stack the toggle above the
+   * neighbouring rows so the 2.5px overhang at each edge still hits it.
+   */
+  z-index: 1;
   margin-right: 8px;
   color: var(--text-muted);
   cursor: pointer;
+}
+
+/*
+ * The hit area, not the paint: 32x32 around the 16x16 chevron. The right 8px
+ * lands in the existing gap before the folder name, so the larger target never
+ * takes a click meant for the name.
+ */
+.rss-dashboard-feed-folder-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
 }
 
 .rss-dashboard-folder-pin-icon {
@@ -778,7 +754,8 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
 }
 
 .rss-dashboard-folder-feeds {
-  overflow: hidden;
+  /* Like the folder box above, this must not clip a nested chevron's target. */
+  overflow: visible;
   background-color: var(--background-primary);
   padding-left: var(--sidebar-row-indentation);
   flex: 0 0 auto;
@@ -852,27 +829,79 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
   );
 }
 
-/* Feed error indicator badge */
-.rss-dashboard-feed-error-badge {
+/*
+ * Feed error badge. A native button, so Enter and Space work and the row's
+ * accessible name stays separate; the icon is sized explicitly on `> svg` with
+ * a paint-layer hint, the documented Android WebView failure modes. No
+ * `clickable-icon` here: this surface uses a plugin-scoped button reset.
+ *
+ * The box is 16x16, the size of the feed icon beside it, so a failing row is
+ * the same height as a healthy one. The tap target is larger than the paint:
+ * `::after` below expands it to 24x24, the WCAG 2.2 AA 2.5.8 Target Size
+ * (Minimum), and to 32x32 on touch. The expansion is invisible and never
+ * changes the row's layout.
+ *
+ * Scoped through the name container rather than left as a bare class: this is a
+ * `<button>`, and Obsidian's own `button:not(.clickable-icon)` rule sets `color`
+ * and `background` at 0-1-1, which beats a single class at 0-1-0. Unscoped, the
+ * badge takes Obsidian's grey text and its grey button background instead of
+ * the red error colour and the transparent reset below.
+ */
+.rss-dashboard-feed-name-container .rss-dashboard-feed-error-badge {
+  --icon-size: 16px;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  contain: layout style;
   width: 16px;
   height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
   color: var(--color-red, #e74c3c);
   opacity: 0.85;
-  cursor: help;
+  cursor: pointer;
   margin-left: 4px;
+  /*
+   * The sidebar's resize handle overlaps the row's right edge, so the target
+   * below would lose its right 2px to the handle without this inset. It is
+   * layout, not decoration: drop it and the 24px target measures 22px.
+   */
+  margin-right: 4px;
+}
+
+/*
+ * The hit area, not the paint: 24x24 around a 16x16 box. `contain: layout`
+ * above already makes the button the containing block for this, and layout
+ * containment does not clip, so the target may sit outside the box.
+ */
+.rss-dashboard-feed-error-badge::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 
 .rss-dashboard-feed-error-badge:hover {
   opacity: 1;
 }
 
-.rss-dashboard-feed-error-badge svg {
-  width: 14px;
-  height: 14px;
+.rss-dashboard-feed-error-badge:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-dashboard-feed-error-badge > svg {
+  display: block;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  overflow: visible;
+  will-change: transform;
 }
 
 .rss-dashboard-feed-shard-warning-badge {
@@ -906,33 +935,11 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
   }
 }
 
-/* Mobile touch target for error badge */
+/* On touch the target grows to 32x32; the box and the row keep their size. */
 @media (hover: none) and (pointer: coarse) {
-  .rss-dashboard-feed-error-badge {
-    min-width: 44px;
-    min-height: 44px;
-    width: auto;
-    height: auto;
-    padding: 4px;
-    cursor: pointer;
+  .rss-dashboard-feed-error-badge::after {
+    inset: -8px;
   }
-}
-
-/* Feed error detail modal styles */
-body .rss-feed-error-detail-modal {
-  --modal-width: 400px;
-}
-
-.rss-feed-error-message {
-  padding: 16px;
-  background-color: var(--background-secondary);
-  border-radius: 8px;
-  font-family: var(--font-monospace);
-  font-size: 13px;
-  color: var(--text-normal);
-  margin-bottom: 16px;
-  white-space: pre-wrap;
-  word-break: break-word;
 }
 
 .rss-dashboard-all-feeds-unread {
@@ -995,10 +1002,7 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   align-items: center;
   justify-content: center;
   margin-right: 8px;
-  color: var(
-    --rss-unread-badge-all-feeds-color,
-    var(--interactive-accent)
-  );
+  color: var(--rss-unread-badge-all-feeds-color, var(--interactive-accent));
   padding: 0;
   border: 0;
   background: transparent;
@@ -1154,6 +1158,11 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   display: none;
 }
 
+.rss-dashboard-sidebar .clickable-icon[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .rss-dashboard-search-dock {
   order: 4;
   flex-shrink: 0;
@@ -1175,33 +1184,22 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   position: relative;
 }
 
-.rss-dashboard-search-dock .rss-dashboard-search-input {
-  padding-right: 32px;
-}
-
-.rss-dashboard-search-clear {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 18px;
-  height: 18px;
-  border: none;
-  padding: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
+/* Zero-results feedback, styled after Obsidian core search's empty state */
+.rss-dashboard-search-empty-state {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-1);
 }
 
-.rss-dashboard-search-clear:hover {
-  color: var(--text-normal);
+.rss-dashboard-search-empty-state-count {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
 }
 
-.rss-dashboard-search-clear.is-hidden {
-  display: none;
+.rss-dashboard-search-empty-state-message {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
 }
 
 /* ============================================
@@ -1320,33 +1318,11 @@ body .rss-folder-name-modal {
   position: relative;
   z-index: 1;
   pointer-events: auto;
-  padding-right: 34px;
 }
 
-.rss-folder-name-modal-input-clear {
-  position: absolute;
-  top: 50%;
-  right: 10px;
-  transform: translateY(-50%);
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
+/* The input sits on z-index 1, so lift the clear button above it. */
+.rss-folder-name-modal-input-wrapper > .search-input-clear-button {
   z-index: 2;
-}
-
-.rss-folder-name-modal-input-clear:hover {
-  color: var(--text-normal);
-}
-
-.rss-folder-name-modal-input-clear.is-hidden {
-  display: none;
 }
 
 .rss-folder-name-modal-buttons {
@@ -1453,6 +1429,11 @@ body .rss-folder-name-modal {
     min-height: 44px;
   }
 
+  /* 40px tall inside the row's 44px height; the right edge still stops at the name. */
+  .rss-dashboard-feed-folder-toggle::after {
+    inset: -12px -8px;
+  }
+
   /* Ensure icon containers don't stretch with increased row height */
   .rss-dashboard-feed-icon,
   .rss-dashboard-folder-icon {
@@ -1479,6 +1460,8 @@ body .rss-folder-name-modal {
   border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
   background-color: var(--background-primary);
+  -webkit-backdrop-filter: blur(var(--ui-blur, 8px));
+  backdrop-filter: blur(var(--ui-blur, 8px));
   color: var(--text-normal);
   box-shadow: var(--shadow-s);
   font-size: var(--font-ui-small);
@@ -1496,7 +1479,11 @@ body .rss-folder-name-modal {
   overflow-wrap: anywhere;
 }
 
-.rss-dashboard-refresh-details-sr-only {
+.rss-dashboard-refresh-details-sr-only,
+.rss-dashboard-sidebar-landmark-label,
+.rss-dashboard-refresh-announcer,
+.rss-dashboard-search-status,
+.rss-dashboard-feed-error-badge-name {
   position: absolute;
   width: 1px;
   height: 1px;

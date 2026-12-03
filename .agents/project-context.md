@@ -16,14 +16,17 @@ Public listing and review status:
 
 ## Repository Map
 
-- `main.ts`: plugin lifecycle, commands, shared orchestration, refresh, and persistence wiring.
+- `main.ts`: composition root for plugin lifecycle, module wiring, registration,
+  startup/shutdown orchestration, and thin compatibility delegation.
 - `src/services/`: feed parsing, storage, saving, synchronization, and integrations.
 - `src/views/`, `src/components/`, `src/modals/`, `src/settings/`, `src/discover/`: user-facing behavior.
 - `src/types/` and `src/utils/`: shared contracts and utilities.
 - `src/styles/`: source CSS compiled into the release stylesheet.
 - `test_files/unit/`: tests organized to mirror the production source areas.
 - `docs/development/`: compliance patterns, data flow, testing, and release workflow.
-- `docs/plans/`: active or future implementation plans only.
+- `docs/planning/`: supporting documents that serve more than one issue, the
+  public roadmap, and dated drafts awaiting an issue. The plan itself lives in
+  its issue body.
 - `docs/archive/`: indexed historical plans and investigations.
 - `docs/adr/`: durable architectural decisions that remain discoverable by status.
 - `docs/releases/`: consolidated, public-facing summaries produced at release cut.
@@ -34,9 +37,11 @@ Read the files required by `AGENTS.md` before changing code or tests. Consult
 these additional documents only when their area is affected:
 
 - `CONTRIBUTING.md` and `docs/development/compliance-patterns.md`: audit-sensitive implementation rules.
-- `docs/plugin-scorecard.md`: local audit history and current public-status snapshot.
+- `docs/development/plugin-scorecard.md`: local audit history and current public-status snapshot.
 - `docs/development/data-flow.md`: feed refresh, merge, retention, and persistence behavior.
-- `docs/storage-vault-shards-guide.md`: storage modes and sync-facing behavior.
+- `docs/development/architecture.md`: module ownership, composition-root policy,
+  dependency direction, architecture preflight, and executable ratchets.
+- `docs/user/storage-vault-shards-guide.md`: storage modes and sync-facing behavior.
 - `docs/SECURITY.md`: external-domain, clipboard, and vault-access disclosures.
 - `docs/development/obsidian-settings-reference.md`: settings UI patterns.
 
@@ -50,11 +55,11 @@ it is in scope.
 Use `$work-on-rss-dashboard-change` for user-visible features, bug fixes, and
 GitHub issues. The skill defines intake, risk classification, TDD, conditional
 Obsidian review gates, staged validation, changelog linking, plan closure, and
-manual testing. When work starts from `docs/plans/`, read the canonical **Plan
-Lifecycle and Archive** policy in `docs/development/README.md` and keep the plan
-current as implementation decisions change. New ideas use dated draft names;
-accepted implementation work receives a canonical GitHub issue and permanent
-issue-number filename before coding begins.
+manual testing. The plan for accepted work lives in its issue body: read
+`docs/planning/README.md` before adding anything to `docs/planning/`, and keep
+the issue body current as implementation decisions change. New ideas use dated
+draft names; accepted implementation work receives a canonical GitHub issue
+before coding begins.
 
 Keep fast feedback targeted during implementation. Before handoff, use
 `npm run build` as the full compliance, lint, type-check, and production-bundle
@@ -64,6 +69,5 @@ or high risk.
 For user-visible work, record the granular issue-linked entry in
 `CHANGELOG.md` when the behavior is complete. Consolidate those entries for a
 wider audience in `docs/releases/<version>.md` only when cutting the release.
-After implementation and required validation succeed, move a matching plan to
-`docs/archive/plans/unreleased/`; release cut promotes it to
-`docs/archive/plans/v<version>/`.
+After implementation and required validation succeed, reconcile the issue body
+with what shipped; there is no plan file to close.

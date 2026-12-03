@@ -5,6 +5,7 @@ import {
   type AddFeedRequest,
 } from "../../../src/modals/feed-manager/add-feed-modal";
 import * as feedPreviewLoader from "../../../src/modals/feed-manager/feed-preview-loader";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 type MockApp = obsidian.App;
@@ -134,6 +135,92 @@ describe("AddFeedModal", () => {
     expect(modal.modalEl.querySelector(".modal-header-button")).not.toBeNull();
   });
 
+  it("adds a podcast feed to the default Podcasts folder on a fresh install", async () => {
+    const onAdd: OnAddFn = vi.fn(async () => true);
+    const onSave = vi.fn();
+    const plugin = {
+      settings: DEFAULT_SETTINGS,
+      ensureFolderExists: vi.fn(async () => undefined),
+    };
+
+    vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview").mockResolvedValue({
+      detectedType: "podcast",
+      inputUrl: "https://example.com/podcast.xml",
+      finalUrl: "https://example.com/podcast.xml",
+      isMastodonConversion: false,
+      title: "Example podcast",
+      hasEntries: true,
+    });
+
+    const modal = new AddFeedModal(
+      createMockApp(),
+      DEFAULT_SETTINGS.folders,
+      onAdd,
+      onSave,
+      "",
+      plugin as never,
+    );
+    modal.open();
+
+    const urlInput = getTextInputBySettingName(modal.contentEl, "Feed URL");
+    urlInput.value = "https://example.com/podcast.xml";
+    urlInput.dispatchEvent(new Event("input"));
+    getButtonByText(modal.contentEl, "Load").click();
+    await flushPromises();
+
+    const titleInput = getTextInputBySettingName(modal.contentEl, "Title");
+    titleInput.value = "Example podcast";
+    titleInput.dispatchEvent(new Event("input"));
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: "Podcasts" }),
+    );
+  });
+
+  it("offers Article content shown first and saves the chosen value", async () => {
+    const app = createMockApp();
+    const onAdd: OnAddFn = vi.fn(async () => true);
+    vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview").mockResolvedValue({
+      detectedType: "rss",
+      inputUrl: "https://example.com/feed.xml",
+      finalUrl: "https://example.com/feed.xml",
+      isMastodonConversion: false,
+      title: "Example feed",
+      latestPubDate: undefined,
+      hasEntries: true,
+    });
+
+    const modal = new AddFeedModal(app, [], onAdd, vi.fn());
+    modal.open();
+
+    const select = getSelectBySettingName(
+      modal.contentEl,
+      "Article content shown first",
+    );
+    expect(select.value).toBe("");
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
+      "Use global setting",
+      "RSS content",
+      "Fetched content",
+    ]);
+    select.value = "fetched";
+    select.dispatchEvent(new Event("change"));
+
+    const urlInput = getTextInputBySettingName(modal.contentEl, "Feed URL");
+    urlInput.value = "https://example.com/feed.xml";
+    urlInput.dispatchEvent(new Event("input"));
+    getButtonByText(modal.contentEl, "Load").click();
+    await flushPromises();
+    getButtonByText(modal.contentEl, "Save").click();
+    await flushPromises();
+
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ articleContentFirst: "fetched" }),
+    );
+  });
+
   it("uses the selected feed encoding for preview and save", async () => {
     const app = createMockApp();
     const onAdd: OnAddFn = vi.fn(async () => true);
@@ -156,10 +243,9 @@ describe("AddFeedModal", () => {
       "Feed encoding",
     );
     expect(encodingSelect.value).toBe("auto");
-    expect(Array.from(encodingSelect.options).map((option) => option.text)).toEqual([
-      "Auto-detect",
-      "Windows-1251",
-    ]);
+    expect(
+      Array.from(encodingSelect.options).map((option) => option.text),
+    ).toEqual(["Auto-detect", "Windows-1251"]);
     encodingSelect.value = "windows-1251";
     encodingSelect.dispatchEvent(new Event("change"));
 
@@ -245,8 +331,10 @@ describe("AddFeedModal", () => {
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
-     
-    expect((onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].scanInterval).toBe(-1);
+
+    expect(
+      (onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].scanInterval,
+    ).toBe(-1);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -283,8 +371,10 @@ describe("AddFeedModal", () => {
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
-     
-    expect((onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].scanInterval).toBe(0);
+
+    expect(
+      (onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].scanInterval,
+    ).toBe(0);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -321,8 +411,10 @@ describe("AddFeedModal", () => {
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledTimes(1);
-     
-    expect((onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].excludeFromRefresh).toBe(true);
+
+    expect(
+      (onAdd as ReturnType<typeof vi.fn>).mock.calls[0]?.[0].excludeFromRefresh,
+    ).toBe(true);
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -385,8 +477,6 @@ describe("AddFeedModal", () => {
     expect(onSave).toHaveBeenCalledTimes(0);
     expect(closeSpy).toHaveBeenCalledTimes(0);
   });
-
-
 
   it("routes Mastodon feeds into the configured default Mastodon folder and shows conversion notice", async () => {
     const app = createMockApp();
@@ -556,18 +646,27 @@ describe("AddFeedModal", () => {
 
     expect(modal.modalEl.classList.contains("rss-add-feed-modal")).toBe(true);
 
-    const actionsContainer = modal.contentEl.querySelector(".rss-add-feed-actions");
+    const actionsContainer = modal.contentEl.querySelector(
+      ".rss-add-feed-actions",
+    );
     expect(actionsContainer).not.toBeNull();
 
-    const saveBtn = modal.contentEl.querySelector(".rss-add-feed-save-button") as HTMLButtonElement;
+    const saveBtn = modal.contentEl.querySelector(
+      ".rss-add-feed-save-button",
+    ) as HTMLButtonElement;
     expect(saveBtn).not.toBeNull();
     expect(saveBtn.textContent).toBe("Save");
-    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(true);
+    expect(saveBtn.classList.contains("rss-dashboard-primary-button")).toBe(
+      true,
+    );
 
-    const cancelBtn = modal.contentEl.querySelector(".rss-add-feed-cancel-button") as HTMLButtonElement;
+    const cancelBtn = modal.contentEl.querySelector(
+      ".rss-add-feed-cancel-button",
+    ) as HTMLButtonElement;
     expect(cancelBtn).not.toBeNull();
     expect(cancelBtn.textContent).toBe("Cancel");
-    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(true);
+    expect(cancelBtn.classList.contains("rss-dashboard-cancel-button")).toBe(
+      true,
+    );
   });
 });
-

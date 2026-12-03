@@ -2,12 +2,28 @@ import { FeedItem } from "../types/types";
 import { App, setIcon, Menu, Notice } from "obsidian";
 import { PodcastEpisodeList } from "../components/podcast-episode-list";
 import { MediaService } from "../services/media-service";
-import { sanitizeAndAppendHtml } from "../utils/safe-html";
-import { windowInstanceOf } from "../utils/platform-utils";
 import {
-  loadVaultLocalStorage,
-  saveVaultLocalStorage,
-} from "../utils/vault-local-storage";
+  renderEpisodeDetails,
+  selectEpisodeNotesHtml,
+} from "./podcast-episode-details";
+import { createIconButton } from "../utils/icon-button";
+import { windowInstanceOf } from "../utils/platform-utils";
+import { itemAuthorText } from "../utils/item-author";
+import {
+  formatChapterTime,
+  parsePodcastChapters,
+  shortenChapterTitle,
+  type PodcastChapter,
+} from "../utils/podcast-chapters";
+import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
+import {
+  applyTagAppearance,
+  DEFAULT_TAG_APPEARANCE_SETTINGS,
+  type TagAppearanceSettings,
+} from "../utils/tag-colors";
+
+/** The speeds the player's control offers, in menu order. */
+const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 export class PodcastPlayer {
   private container: HTMLElement;
@@ -18,6 +34,8 @@ export class PodcastPlayer {
   private hasAudioForCurrentItem = true;
   private playlist: FeedItem[] = [];
   private progressInterval: number | null = null;
+  private isAudioPlaying = false;
+  private endSeekDrag: (() => void) | null = null;
   private progressData: Map<string, { position: number; duration: number }> =
     new Map();
   private currentPlaylistIndex = 0;
@@ -28,6 +46,16 @@ export class PodcastPlayer {
   private progressTrackingEnabled: boolean;
   private defaultPlaySpeed: number;
   private useFirstSeenDateFallback: boolean;
+  private chapterMarkersEnabled: boolean;
+  private sleepTimerBandEnabled: boolean;
+  private tagAppearanceSettings: TagAppearanceSettings =
+    DEFAULT_TAG_APPEARANCE_SETTINGS;
+  private chapters: PodcastChapter[] = [];
+  private currentNotesHtml = "";
+  private markerLayer: SeekBarMarkerLayer | null = null;
+  private progressWrapperEl: HTMLElement | null = null;
+  private progressAreaEl: HTMLElement | null = null;
+  private chapterLabelEl: HTMLElement | null = null;
   private isAutoplayEnabled = false;
   private playlistWindowStart: number | undefined;
   private episodeVisibleCount = 20;
@@ -41,6 +69,7 @@ export class PodcastPlayer {
     duration: number,
     flush?: boolean,
   ) => void;
+  private onPlaySpeedChange?: (speed: number) => void;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -48,6 +77,7 @@ export class PodcastPlayer {
   private durationEl: HTMLElement | null = null;
   private progressBarEl: HTMLProgressElement | null = null;
   private progressFilledEl: HTMLElement | null = null;
+  private sleepBandEl: HTMLElement | null = null;
   private speedButtonEl: HTMLElement | null = null;
   private shuffleButton: HTMLElement | null = null;
   private repeatButton: HTMLElement | null = null;
@@ -79,6 +109,9 @@ export class PodcastPlayer {
     progressTrackingEnabled = true,
     defaultPlaySpeed = 1,
     useFirstSeenDateFallback = false,
+    onPlaySpeedChange?: (speed: number) => void,
+    chapterMarkersEnabled = true,
+    sleepTimerBandEnabled = true,
   ) {
     this.container = container;
     this.app = app;
@@ -86,23 +119,37 @@ export class PodcastPlayer {
     this.progressTrackingEnabled = progressTrackingEnabled;
     this.defaultPlaySpeed = defaultPlaySpeed ?? 1;
     this.useFirstSeenDateFallback = useFirstSeenDateFallback;
+    this.chapterMarkersEnabled = chapterMarkersEnabled;
+    this.sleepTimerBandEnabled = sleepTimerBandEnabled;
     if (playlist) {
-      this.playlist = playlist;
-      this.originalPlaylist = [...playlist];
+      this.setPlaylist(playlist);
     }
     this.onEpisodeSelected = onEpisodeSelected;
     this.onPlaybackProgress = onPlaybackProgress;
-    if (this.progressTrackingEnabled) {
-      this.loadProgressData();
-    }
+    this.onPlaySpeedChange = onPlaySpeedChange;
   }
 
   setPlaylist(playlist: FeedItem[]) {
     this.playlist = playlist;
     this.originalPlaylist = [...playlist];
+    this.progressData.clear();
+    if (this.progressTrackingEnabled) {
+      playlist.forEach((item) => {
+        if (item.playbackProgress) {
+          this.progressData.set(item.guid, {
+            position: item.playbackProgress.position,
+            duration: item.playbackProgress.duration,
+          });
+        }
+      });
+    }
     this.currentPlaylistIndex = 0;
     this.isShuffled = false;
     this.episodeVisibleCount = 20;
+  }
+
+  setTagAppearanceSettings(settings: TagAppearanceSettings): void {
+    this.tagAppearanceSettings = settings;
   }
 
   loadEpisode(
@@ -122,16 +169,12 @@ export class PodcastPlayer {
       this.setPlaylist(fullFeedEpisodes);
     }
 
-    const resolvedAudioUrl =
-      item.audioUrl ||
-      item.enclosure?.url ||
-      MediaService.extractPodcastAudio(item.description);
-    if (resolvedAudioUrl) {
-      item.audioUrl = resolvedAudioUrl;
-    }
+    const resolvedAudioUrl = this.resolveEpisodeAudioUrl(item);
 
     this.currentItem = item;
     this.hasAudioForCurrentItem = !!resolvedAudioUrl;
+    this.currentNotesHtml = selectEpisodeNotesHtml(item);
+    this.chapters = [];
     this.currentPlaylistIndex = this.playlist.findIndex(
       (ep) => ep.guid === item.guid,
     );
@@ -141,6 +184,21 @@ export class PodcastPlayer {
     }
 
     this.render();
+    this.syncAudioElementToItem(item, autoplay);
+  }
+
+  private resolveEpisodeAudioUrl(item: FeedItem): string | undefined {
+    const resolvedAudioUrl =
+      item.audioUrl ||
+      item.enclosure?.url ||
+      MediaService.extractPodcastAudio(item.description);
+    if (resolvedAudioUrl) {
+      item.audioUrl = resolvedAudioUrl;
+    }
+    return resolvedAudioUrl;
+  }
+
+  private syncAudioElementToItem(item: FeedItem, autoplay: boolean): void {
     if (this.audioElement) {
       if (item.audioUrl) {
         this.audioElement.src = item.audioUrl;
@@ -199,9 +257,7 @@ export class PodcastPlayer {
 
     tagsToShow.forEach((tag) => {
       const tagEl = tagsStrip.createDiv({ cls: "podcast-tag", text: tag.name });
-      if (tag.color) {
-        tagEl.style.backgroundColor = tag.color;
-      }
+      applyTagAppearance(tagEl, tag, this.tagAppearanceSettings);
     });
 
     if (remainingCount > 0) {
@@ -215,7 +271,16 @@ export class PodcastPlayer {
   }
 
   private render(): void {
-    if (!this.currentItem) return;
+    const item = this.currentItem;
+    if (!item) return;
+    this.endSeekDrag?.();
+    this.markerLayer?.destroy();
+    this.markerLayer = null;
+    this.progressWrapperEl = null;
+    this.progressAreaEl = null;
+    this.chapterLabelEl = null;
+    this.progressFilledEl = null;
+    this.sleepBandEl = null;
     this.container.empty();
 
     const podcastContainer = this.container.createDiv({
@@ -223,33 +288,9 @@ export class PodcastPlayer {
     });
     podcastContainer.setAttribute("data-podcast-theme", this.theme);
 
-    // Initialize audio element early so UI components can reference its state
-    this.audioElement = podcastContainer.createEl("audio", {
-      attr: { preload: "metadata" },
-    });
-    if (this.currentItem.audioUrl) {
-      this.audioElement.src = this.currentItem.audioUrl;
-    }
-    this.audioElement.onplay = () => {
-      this.updatePlayButtonIcon(true);
-      this.startProgressTracking();
-    };
-    this.audioElement.onpause = () => {
-      this.updatePlayButtonIcon(false);
-      this.stopProgressTracking();
-      this.saveProgress(true);
-    };
-    this.audioElement.ontimeupdate = () => this.updateProgressDisplay();
-    this.audioElement.onloadedmetadata = () => this.updateProgressDisplay();
-    this.audioElement.onended = () => {
-      this.stopProgressTracking();
-      this.saveProgress(true);
-      this.handleEpisodeEnd();
-    };
-    this.audioElement.volume = 1;
-    this.audioElement.playbackRate = this.defaultPlaySpeed;
+    this.renderAudioElement(podcastContainer, item);
 
-    // --- NEW TWO-ROW LAYOUT STRUCTURE ---
+    // Two-row layout: main controls row, then progress area
     this.playerEl = podcastContainer.createDiv({
       cls: "podcast-player-main-layout",
     });
@@ -259,16 +300,78 @@ export class PodcastPlayer {
       cls: "podcast-main-controls-row",
     });
 
-    // 1.1 Left: Thumbnail & Info
+    this.renderInfoSection(mainControlsRow, item);
+    this.renderTransportSection(mainControlsRow, podcastContainer);
+    this.renderToolsSection(mainControlsRow);
+    this.renderProgressArea();
+
+    this.updateProgressDisplay();
+
+    this.renderEpisodeDetailsUnderProgress();
+
+    this.playlistWindowStart = undefined;
+    this.renderPlaylistSection();
+  }
+
+  private renderAudioElement(
+    podcastContainer: HTMLElement,
+    item: FeedItem,
+  ): void {
+    // Initialize audio element early so UI components can reference its state
+    this.audioElement = podcastContainer.createEl("audio", {
+      attr: { preload: "metadata" },
+    });
+    if (item.audioUrl) {
+      this.audioElement.src = item.audioUrl;
+    }
+    this.isAudioPlaying = false;
+    this.audioElement.onplay = () => {
+      this.isAudioPlaying = true;
+      this.updatePlayButtonIcon(true);
+      this.startProgressTracking();
+      this.updateSleepBand(true);
+    };
+    this.audioElement.onpause = () => {
+      this.isAudioPlaying = false;
+      this.updatePlayButtonIcon(false);
+      this.stopProgressTracking();
+      this.saveProgress(true);
+    };
+    this.audioElement.ontimeupdate = () => this.updateProgressDisplay();
+    this.audioElement.onseeked = () => {
+      this.updateProgressDisplay();
+      this.updateSleepBand(true);
+    };
+    this.audioElement.onratechange = () => this.updateSleepBand(true);
+    this.audioElement.onloadedmetadata = () => {
+      this.updateProgressDisplay();
+      this.syncChapterMarkers();
+      this.updateSleepBand(true);
+    };
+    this.audioElement.onended = () => {
+      this.isAudioPlaying = false;
+      this.stopProgressTracking();
+      this.saveProgress(true);
+      // A timed timer stays active after a natural episode end, but the band
+      // is a preview of unplayed audio and must not linger (AC-007).
+      if (this.sleepBandEl) this.sleepBandEl.hidden = true;
+      this.handleEpisodeEnd();
+    };
+    this.audioElement.volume = 1;
+    this.audioElement.playbackRate = this.defaultPlaySpeed;
+  }
+
+  private renderInfoSection(
+    mainControlsRow: HTMLElement,
+    item: FeedItem,
+  ): void {
+    // Left: thumbnail and info
     const infoSection = mainControlsRow.createDiv({
       cls: "podcast-info-section",
     });
 
     const coverImageUrl =
-      this.currentItem.coverImage ||
-      this.currentItem.image ||
-      this.currentItem.itunes?.image?.href ||
-      "";
+      item.coverImage || item.image || item.itunes?.image?.href || "";
     const coverWrapper = infoSection.createDiv({
       cls: "podcast-cover-wrapper",
     });
@@ -277,7 +380,7 @@ export class PodcastPlayer {
     if (coverImageUrl && activeDocument.defaultView) {
       const image = new activeDocument.defaultView.Image();
       image.classList.add("podcast-cover");
-      image.alt = this.currentItem.title;
+      image.alt = item.title;
       image.onload = () => coverPlaceholder.replaceWith(image);
       image.src = coverImageUrl;
     }
@@ -285,90 +388,58 @@ export class PodcastPlayer {
     const textInfo = infoSection.createDiv({ cls: "podcast-text-info" });
     textInfo.createDiv({
       cls: "podcast-title-display",
-      text: this.currentItem.title,
+      text: item.title,
     });
     textInfo.createDiv({
       cls: "podcast-meta-display",
-      text: `${this.currentItem.feedTitle}${this.currentItem.author ? " - " + this.currentItem.author : ""}`,
+      text: `${item.feedTitle}${itemAuthorText(item) ? " - " + itemAuthorText(item) : ""}`,
     });
 
-    // 1.1.5 Tags Section
-    this.renderTagStrip(infoSection, this.currentItem.tags);
+    // Tags section
+    this.renderTagStrip(infoSection, item.tags);
+  }
 
-    // 1.2 Center: Transport Controls
+  private renderTransportSection(
+    mainControlsRow: HTMLElement,
+    podcastContainer: HTMLElement,
+  ): void {
+    // Center: transport controls
     const transportSection = mainControlsRow.createDiv({
       cls: "podcast-transport-section",
     });
 
-    this.shuffleButton = transportSection.createDiv({
+    this.shuffleButton = createIconButton({
+      parent: transportSection,
       cls: "rss-shuffle-btn clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Shuffle",
-      },
-    });
-    setIcon(this.shuffleButton, "shuffle");
-    this.shuffleButton.onclick = () => this.toggleShuffle();
-    this.shuffleButton.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        this.toggleShuffle();
-      }
+      label: "Shuffle",
+      icon: "shuffle",
+      onClick: () => this.toggleShuffle(),
     });
     this.updateShuffleButton();
 
-    const rewindBtn = transportSection.createDiv({
-      cls: "rss-rewind clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Rewind 30 seconds",
-      },
-    });
-    setIcon(rewindBtn, "rotate-ccw");
-    rewindBtn.createSpan({ cls: "seek-label", text: "30" });
-    rewindBtn.onclick = () => {
+    const seekBack = () => {
       if (this.audioElement) {
-        this.audioElement.currentTime = Math.max(
-          0,
-          this.audioElement.currentTime - 30,
-        );
-        this.updateProgressDisplay();
+        this.seekTo(Math.max(0, this.audioElement.currentTime - 30));
       }
     };
-    rewindBtn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        if (this.audioElement) {
-          this.audioElement.currentTime = Math.max(
-            0,
-            this.audioElement.currentTime - 30,
-          );
-          this.updateProgressDisplay();
-        }
-      }
+    const rewindBtn = createIconButton({
+      parent: transportSection,
+      cls: "rss-rewind clickable-icon",
+      label: "Rewind 30 seconds",
+      icon: "rotate-ccw",
+      onClick: seekBack,
     });
+    rewindBtn.createSpan({ cls: "seek-label", text: "30" });
 
-    this.playButton = transportSection.createDiv({
+    this.playButton = createIconButton({
+      parent: transportSection,
       cls: "rss-play-pause clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Play/Pause",
-      },
-    });
-    setIcon(this.playButton, "play");
-    this.playButton.onclick = () => {
-      if (this.playButton?.classList.contains("is-disabled")) return;
-      this.togglePlayback();
-    };
-    this.playButton.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
+      label: "Play/Pause",
+      icon: "play",
+      onClick: () => {
         if (this.playButton?.classList.contains("is-disabled")) return;
         this.togglePlayback();
-      }
+      },
     });
     if (!this.hasAudioForCurrentItem) {
       this.playButton.addClass("is-disabled");
@@ -382,56 +453,36 @@ export class PodcastPlayer {
       });
     }
 
-    const forwardBtn = transportSection.createDiv({
-      cls: "rss-forward clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Forward 30 seconds",
-      },
-    });
-    setIcon(forwardBtn, "rotate-cw");
-    forwardBtn.createSpan({ cls: "seek-label", text: "30" });
-    forwardBtn.onclick = () => {
+    const seekForward = () => {
       if (this.audioElement) {
-        this.audioElement.currentTime = Math.min(
-          this.audioElement.duration || Infinity,
-          this.audioElement.currentTime + 30,
-        );
-        this.updateProgressDisplay();
-      }
-    };
-    forwardBtn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        if (this.audioElement) {
-          this.audioElement.currentTime = Math.min(
+        this.seekTo(
+          Math.min(
             this.audioElement.duration || Infinity,
             this.audioElement.currentTime + 30,
-          );
-          this.updateProgressDisplay();
-        }
+          ),
+        );
       }
+    };
+    const forwardBtn = createIconButton({
+      parent: transportSection,
+      cls: "rss-forward clickable-icon",
+      label: "Forward 30 seconds",
+      icon: "rotate-cw",
+      onClick: seekForward,
     });
+    forwardBtn.createSpan({ cls: "seek-label", text: "30" });
 
-    this.repeatButton = transportSection.createDiv({
+    this.repeatButton = createIconButton({
+      parent: transportSection,
       cls: "rss-repeat-btn clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Repeat",
-      },
+      label: "Repeat",
+      icon: "repeat",
+      onClick: () => this.toggleRepeat(),
     });
-    setIcon(this.repeatButton, "repeat");
-    this.repeatButton.onclick = () => this.toggleRepeat();
-    this.repeatButton.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        this.toggleRepeat();
-      }
-    });
+  }
 
-    // 1.3 Right: Tools (Speed & Volume)
+  private renderToolsSection(mainControlsRow: HTMLElement): void {
+    // Right: tools (speed and volume)
     const toolsSection = mainControlsRow.createDiv({
       cls: "podcast-tools-section",
     });
@@ -439,52 +490,55 @@ export class PodcastPlayer {
     this.speedButtonEl = toolsSection.createEl("select", {
       cls: "rss-speed-control",
     });
-    [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].forEach((v) => {
+    PLAY_SPEEDS.forEach((v) => {
       const option = this.speedButtonEl?.createEl("option", {
         attr: { value: v.toString() },
         text: `${v}\u00D7`,
       });
       if (option && v === this.defaultPlaySpeed) option.selected = true;
     });
-    this.speedButtonEl.onchange = () => {
-      if (this.audioElement && this.speedButtonEl) {
-        const newSpeed = Number(
-          (this.speedButtonEl as HTMLSelectElement).value,
-        );
-        this.audioElement.playbackRate = newSpeed;
-        this.defaultPlaySpeed = newSpeed;
-      }
-    };
+    this.speedButtonEl.onchange = () => this.applySelectedPlaySpeed();
 
-    // Sleep Timer Button
-    this.sleepTimerButton = toolsSection.createDiv({
+    // Sleep timer button
+    this.sleepTimerButton = createIconButton({
+      parent: toolsSection,
       cls: "rss-sleep-timer-btn clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Sleep Timer",
-      },
+      label: "Sleep timer",
+      icon: "moon",
+      onClick: (e) => this.showSleepTimerMenu(e),
     });
+    // The button holds the icon and a countdown, so the icon moves into its own
+    // span that the countdown state can hide.
     this.sleepTimerIconEl = this.sleepTimerButton.createSpan({
       cls: "rss-sleep-timer-icon",
       attr: { "aria-hidden": "true" },
     });
-    setIcon(this.sleepTimerIconEl, "moon");
+    const moon = this.sleepTimerButton.firstElementChild;
+    if (moon && moon !== this.sleepTimerIconEl) {
+      this.sleepTimerIconEl.appendChild(moon);
+    }
     this.sleepTimerTextEl = this.sleepTimerButton.createSpan({
       cls: "rss-sleep-timer-inline-value",
     });
-    this.sleepTimerButton.onclick = (e) => this.showSleepTimerMenu(e);
     this.updateSleepTimerButtonState();
 
+    this.renderVolumeControl(toolsSection);
+
+    this.updateSleepTimerDisplay();
+  }
+
+  private renderVolumeControl(toolsSection: HTMLElement): void {
     this.volumeContainer = toolsSection.createDiv({
       cls: "rss-volume-control-container",
     });
-    const volumeBtn = this.volumeContainer.createDiv({
+    const volumeBtn = createIconButton({
+      parent: this.volumeContainer,
       cls: "rss-volume clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Adjust volume",
+      label: "Adjust volume",
+      icon: "volume-2",
+      onClick: (e) => {
+        e.stopPropagation();
+        toggleMute();
       },
     });
     const updateVolumeIcon = () => {
@@ -505,21 +559,6 @@ export class PodcastPlayer {
       }
     };
 
-    volumeBtn.onclick = () => {
-      if (this.audioElement) {
-        if (!this.audioElement.muted && this.audioElement.volume > 0) {
-          this.previousVolume = this.audioElement.volume;
-          this.audioElement.muted = true;
-        } else {
-          this.audioElement.muted = false;
-          if (this.audioElement.volume === 0) {
-            this.audioElement.volume = this.previousVolume || 1;
-          }
-        }
-        updateVolumeIcon();
-      }
-    };
-
     const toggleMute = () => {
       if (this.audioElement) {
         if (!this.audioElement.muted && this.audioElement.volume > 0) {
@@ -534,17 +573,6 @@ export class PodcastPlayer {
         updateVolumeIcon();
       }
     };
-
-    volumeBtn.onclick = (e) => {
-      e.stopPropagation();
-      toggleMute();
-    };
-    volumeBtn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        toggleMute();
-      }
-    });
 
     this.volumeSlider = this.volumeContainer.createDiv({
       cls: "rss-volume-slider",
@@ -570,13 +598,16 @@ export class PodcastPlayer {
     };
 
     updateVolumeIcon();
+  }
 
-    this.updateSleepTimerDisplay();
-
-    // ROW 2: Progress Area
+  private renderProgressArea(): void {
+    if (!this.playerEl) return;
+    // Row 2: progress area
     const progressArea = this.playerEl.createDiv({
       cls: "podcast-progress-area",
+      attr: { role: "group" },
     });
+    this.progressAreaEl = progressArea;
 
     const seekbarRow = progressArea.createDiv({ cls: "podcast-seekbar-row" });
     this.currentTimeEl = seekbarRow.createDiv({
@@ -587,6 +618,7 @@ export class PodcastPlayer {
     const progressBarWrapper = seekbarRow.createDiv({
       cls: "podcast-progress-bar-wrapper",
     });
+    this.progressWrapperEl = progressBarWrapper;
     this.progressBarEl = progressBarWrapper.createEl("progress", {
       cls: "podcast-progress-bar",
     });
@@ -596,11 +628,35 @@ export class PodcastPlayer {
     this.progressFilledEl = progressBarWrapper.createDiv({
       cls: "podcast-progress-bar-filled",
     });
+    this.sleepBandEl = progressBarWrapper.createDiv({
+      cls: "podcast-sleep-band",
+      attr: { "aria-hidden": "true" },
+    });
+    this.sleepBandEl.hidden = true;
     this.durationEl = seekbarRow.createDiv({
       cls: "rss-duration",
       text: "-0:00",
     });
 
+    this.chapterLabelEl = progressArea.createDiv({
+      cls: "podcast-chapter-label",
+      attr: { "aria-live": "polite", "aria-atomic": "true" },
+    });
+    this.chapterLabelEl.hidden = true;
+
+    this.bindSeekHandlers();
+    this.syncChapterMarkers();
+  }
+
+  /** Seek without changing play or pause state, redrawing the sleep band now. */
+  private seekTo(seconds: number): void {
+    if (!this.audioElement) return;
+    this.audioElement.currentTime = seconds;
+    this.updateProgressDisplay();
+    this.updateSleepBand(true);
+  }
+
+  private bindSeekHandlers(): void {
     if (this.progressBarEl) {
       const progressBar = this.progressBarEl;
       let isDragging = false;
@@ -619,194 +675,60 @@ export class PodcastPlayer {
           0,
           Math.min(1, (clientX - rect.left) / rect.width),
         );
-        if (this.audioElement && this.audioElement.duration) {
-          return percent * this.audioElement.duration;
-        }
-        return 0;
+        const duration = this.getFiniteDuration();
+        return duration === null ? 0 : percent * duration;
       };
 
       progressBar.addEventListener("click", (e) => {
-        if (!this.audioElement || !this.audioElement.duration) return;
-        const seekTime = getSeekTime(e);
-        this.audioElement.currentTime = seekTime;
-        this.updateProgressDisplay();
+        if (!this.audioElement || this.getFiniteDuration() === null) return;
+        this.seekTo(getSeekTime(e));
       });
 
       progressBar.addEventListener("mousedown", (_e) => {
-        if (!this.audioElement || !this.audioElement.duration) return;
+        if (this.getFiniteDuration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: MouseEvent) => {
-          if (!isDragging || !this.audioElement || !this.audioElement.duration)
-            return;
-          const seekTime = getSeekTime(moveEvent);
-          this.audioElement.currentTime = seekTime;
-          this.updateProgressDisplay();
+          if (!isDragging || !this.audioElement) return;
+          if (this.getFiniteDuration() === null) return;
+          this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
           isDragging = false;
           activeWindow.removeEventListener("mousemove", moveHandler);
           activeWindow.removeEventListener("mouseup", upHandler);
+          if (this.endSeekDrag === upHandler) this.endSeekDrag = null;
         };
+        this.endSeekDrag?.();
+        this.endSeekDrag = upHandler;
         activeWindow.addEventListener("mousemove", moveHandler);
         activeWindow.addEventListener("mouseup", upHandler);
       });
 
       progressBar.addEventListener("touchstart", (_e) => {
-        if (!this.audioElement || !this.audioElement.duration) return;
+        if (this.getFiniteDuration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: TouchEvent) => {
-          if (!isDragging || !this.audioElement || !this.audioElement.duration)
-            return;
-          const seekTime = getSeekTime(moveEvent);
-          this.audioElement.currentTime = seekTime;
-          this.updateProgressDisplay();
+          if (!isDragging || !this.audioElement) return;
+          if (this.getFiniteDuration() === null) return;
+          this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
           isDragging = false;
           activeWindow.removeEventListener("touchmove", moveHandler);
           activeWindow.removeEventListener("touchend", upHandler);
+          if (this.endSeekDrag === upHandler) this.endSeekDrag = null;
         };
+        this.endSeekDrag?.();
+        this.endSeekDrag = upHandler;
         activeWindow.addEventListener("touchmove", moveHandler);
         activeWindow.addEventListener("touchend", upHandler);
       });
     }
-
-    this.updateProgressDisplay();
-
-    this.renderEpisodeDetailsUnderProgress();
-
-    this.playlistWindowStart = undefined;
-    this.renderPlaylistSection();
-  }
-
-  private stripWhitespace(input: string): string {
-    return (input || "").replace(/\s+/g, "");
-  }
-
-  private selectEpisodeNotesHtml(item: FeedItem): string {
-    const content = (item.content || "").trim();
-    const description = (item.description || "").trim();
-    const itunesSummary = (item.itunes?.summary || "").trim();
-    const summary = (item.summary || "").trim();
-
-    if (content) {
-      const meaningfullyDifferent =
-        content.length > 40 &&
-        this.stripWhitespace(content) !== this.stripWhitespace(description);
-      if (!description || meaningfullyDifferent) {
-        return content;
-      }
-    }
-
-    return description || itunesSummary || summary || "";
-  }
-
-  private formatBytes(bytes: number): string {
-    if (!Number.isFinite(bytes) || bytes <= 0) return "";
-    const units = ["B", "KB", "MB", "GB", "TB"];
-    let value = bytes;
-    let unitIndex = 0;
-    while (value >= 1024 && unitIndex < units.length - 1) {
-      value /= 1024;
-      unitIndex += 1;
-    }
-    const rounded =
-      value >= 10 || unitIndex === 0
-        ? Math.round(value)
-        : Math.round(value * 10) / 10;
-    return `${rounded} ${units[unitIndex]}`;
   }
 
   private renderEpisodeDetailsUnderProgress(): void {
     if (!this.currentItem || !this.playerEl) return;
-
-    const item = this.currentItem;
-    const notesHtml = this.selectEpisodeNotesHtml(item);
-
-    const entries: Array<{ label: string; value: string; href?: string }> = [];
-
-    if (item.pubDate) {
-      const d = new Date(item.pubDate);
-      entries.push({
-        label: "Published",
-        value: Number.isNaN(d.getTime()) ? item.pubDate : d.toLocaleString(),
-      });
-    }
-
-    const duration = (item.duration || item.itunes?.duration || "").trim();
-    if (duration) entries.push({ label: "Duration", value: duration });
-
-    const author = (item.author || "").trim();
-    if (author) entries.push({ label: "Author", value: author });
-
-    if (typeof item.explicit === "boolean") {
-      entries.push({ label: "Explicit", value: item.explicit ? "Yes" : "No" });
-    }
-
-    if (typeof item.season === "number")
-      entries.push({ label: "Season", value: String(item.season) });
-    if (typeof item.episode === "number")
-      entries.push({ label: "Episode", value: String(item.episode) });
-
-    const episodeType = (item.episodeType || "").trim();
-    if (episodeType) entries.push({ label: "Type", value: episodeType });
-
-    const category = (item.category || "").trim();
-    if (category) entries.push({ label: "Category", value: category });
-
-    const link = (item.link || "").trim();
-    if (link)
-      entries.push({ label: "Link", value: "Open episode", href: link });
-
-    const enclosureLen = (item.enclosure?.length || "").trim();
-    if (enclosureLen) {
-      const n = Number(enclosureLen);
-      const formatted = Number.isFinite(n) ? this.formatBytes(n) : "";
-      entries.push({ label: "Size", value: formatted || enclosureLen });
-    }
-
-    const hasNotes = Boolean(notesHtml && notesHtml.trim());
-    const hasMeta = entries.length > 0;
-    if (!hasNotes && !hasMeta) return;
-
-    const details = this.playerEl.createEl("details", {
-      cls: "podcast-episode-details",
-    });
-    details.setAttribute("data-podcast-theme", this.theme);
-
-    details.createEl("summary", { text: "Episode details" });
-    const body = details.createDiv({ cls: "podcast-episode-details-body" });
-
-    if (hasMeta) {
-      const grid = body.createDiv({ cls: "podcast-episode-meta-grid" });
-      entries.forEach((entry) => {
-        grid.createDiv({
-          cls: "podcast-episode-meta-label",
-          text: entry.label,
-        });
-        const valueEl = grid.createDiv({ cls: "podcast-episode-meta-value" });
-        if (entry.href) {
-          const a = valueEl.createEl("a", {
-            text: entry.value,
-            attr: { href: entry.href },
-          });
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-        } else {
-          valueEl.textContent = entry.value;
-        }
-      });
-    }
-
-    if (hasNotes) {
-      const notes = body.createDiv({ cls: "podcast-episode-notes" });
-      notes.createDiv({
-        cls: "podcast-episode-notes-title",
-        text: "Show notes",
-      });
-      const notesBody = notes.createDiv({ cls: "podcast-episode-notes-body" });
-      sanitizeAndAppendHtml(notesBody, notesHtml);
-    }
+    renderEpisodeDetails(this.playerEl, this.currentItem, this.theme);
   }
 
   refreshPlaylistTags(_episodeGuid?: string): void {
@@ -823,6 +745,7 @@ export class PodcastPlayer {
       sortOrder: this.sortOrder,
       visibleCount: this.episodeVisibleCount,
       progressData: this.progressData,
+      tagAppearanceSettings: this.tagAppearanceSettings,
       onEpisodeSelected: (episode) => {
         this.loadEpisode(episode, undefined, {
           notify: true,
@@ -1010,7 +933,14 @@ export class PodcastPlayer {
       });
     });
 
-    menu.showAtMouseEvent(event);
+    if (event.detail === 0 && this.sleepTimerButton) {
+      // Enter or Space on the button arrives as a click with no pointer
+      // position (detail 0), so open under the button
+      const rect = this.sleepTimerButton.getBoundingClientRect();
+      menu.showAtPosition({ x: rect.left, y: rect.bottom });
+    } else {
+      menu.showAtMouseEvent(event);
+    }
   }
 
   private setSleepTimer(minutes: number | "end"): void {
@@ -1035,6 +965,7 @@ export class PodcastPlayer {
 
     this.updateSleepTimerButtonState();
     this.updateSleepTimerDisplay();
+    this.updateSleepBand(true);
   }
 
   private clearSleepTimer(): void {
@@ -1046,11 +977,16 @@ export class PodcastPlayer {
     this.stopAtEndOfEpisode = false;
     this.updateSleepTimerButtonState();
     this.updateSleepTimerDisplay();
+    this.updateSleepBand(true);
+  }
+
+  private isSleepTimerActive(): boolean {
+    return !!this.sleepTimerEndTime || this.stopAtEndOfEpisode;
   }
 
   private updateSleepTimerButtonState(): void {
     if (this.sleepTimerButton) {
-      const isActive = !!this.sleepTimerEndTime || this.stopAtEndOfEpisode;
+      const isActive = this.isSleepTimerActive();
       this.sleepTimerButton.classList.toggle("is-active", isActive);
       this.sleepTimerButton.classList.toggle("has-countdown", isActive);
     }
@@ -1061,7 +997,10 @@ export class PodcastPlayer {
 
     if (this.stopAtEndOfEpisode) {
       this.sleepTimerTextEl.textContent = "End of ep";
-      this.sleepTimerButton.setAttribute("aria-label", "Sleep timer: end of episode");
+      this.sleepTimerButton.setAttribute(
+        "aria-label",
+        "Sleep timer: end of episode",
+      );
     } else if (this.sleepTimerEndTime) {
       const remainingSecs = Math.max(
         0,
@@ -1069,11 +1008,57 @@ export class PodcastPlayer {
       );
       const remaining = this.formatTime(remainingSecs);
       this.sleepTimerTextEl.textContent = remaining;
-      this.sleepTimerButton.setAttribute("aria-label", `Sleep timer: ${remaining}`);
+      this.sleepTimerButton.setAttribute(
+        "aria-label",
+        `Sleep timer: ${remaining}`,
+      );
     } else {
       this.sleepTimerTextEl.empty();
       this.sleepTimerButton.setAttribute("aria-label", "Sleep timer");
     }
+  }
+
+  /**
+   * Draw the sleep timer band from the playhead to the projected stop
+   * (DEC-002). The countdown stays wall-clock; playback speed only scales the
+   * media-time preview. A paused player keeps the band it last drew until
+   * play, seek, or a speed change asks for a fresh projection
+   * (AC-003, AC-004).
+   */
+  private updateSleepBand(force = false): void {
+    const band = this.sleepBandEl;
+    if (!band) return;
+
+    if (!this.sleepTimerBandEnabled) {
+      band.hidden = true;
+      return;
+    }
+
+    const duration = this.getFiniteDuration();
+    if (!this.isSleepTimerActive() || duration === null) {
+      band.hidden = true;
+      return;
+    }
+    if (!force && !this.isAudioPlaying && !band.hidden) return;
+
+    const currentTime = Math.min(
+      Math.max(this.audioElement?.currentTime ?? 0, 0),
+      duration,
+    );
+    let projectedEnd = duration;
+    if (this.sleepTimerEndTime) {
+      const remainingMs = Math.max(0, this.sleepTimerEndTime - Date.now());
+      const rate = this.audioElement?.playbackRate ?? 1;
+      const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 1;
+      projectedEnd = currentTime + (remainingMs / 1000) * safeRate;
+    }
+    const end = Math.min(duration, Math.max(currentTime, projectedEnd));
+    const percent = (seconds: number) =>
+      `${Number(((seconds / duration) * 100).toFixed(4))}%`;
+
+    band.style.setProperty("--sleep-band-start", percent(currentTime));
+    band.style.setProperty("--sleep-band-end", percent(end));
+    band.hidden = false;
   }
 
   private togglePlayback(): void {
@@ -1085,6 +1070,22 @@ export class PodcastPlayer {
     } else {
       this.audioElement.pause();
     }
+  }
+
+  /**
+   * Applies the speed the user picked and reports it so the owning view can
+   * remember it. A value outside the control's options is ignored: an
+   * unmatched selection reads back as an empty string, which `Number` would
+   * otherwise turn into 0.
+   */
+  private applySelectedPlaySpeed(): void {
+    if (!this.audioElement || !this.speedButtonEl) return;
+    const newSpeed = Number((this.speedButtonEl as HTMLSelectElement).value);
+    if (!PLAY_SPEEDS.includes(newSpeed)) return;
+    this.audioElement.playbackRate = newSpeed;
+    this.defaultPlaySpeed = newSpeed;
+    this.onPlaySpeedChange?.(newSpeed);
+    this.updateSleepBand(true);
   }
 
   private cyclePlaybackSpeed(): void {
@@ -1099,6 +1100,7 @@ export class PodcastPlayer {
     const nextSpeed = speeds[nextIndex] ?? 1;
     this.audioElement.playbackRate = nextSpeed;
     this.speedButtonEl.textContent = `${nextSpeed.toFixed(2)}x`;
+    this.updateSleepBand(true);
   }
 
   private startProgressTracking(): void {
@@ -1126,32 +1128,160 @@ export class PodcastPlayer {
     }
   }
 
+  /**
+   * Rebuild the chapter markers for the current audio duration (AC-005,
+   * AC-011). Markers are dropped while the duration is unknown: a percentage
+   * needs a finite length. The setting and the command both land here.
+   */
+  private syncChapterMarkers(): void {
+    this.markerLayer?.destroy();
+    this.markerLayer = null;
+    this.progressAreaEl?.removeAttribute("aria-label");
+    if (this.chapterLabelEl) {
+      this.chapterLabelEl.textContent = "";
+      this.chapterLabelEl.hidden = true;
+    }
+    if (
+      !this.chapterMarkersEnabled ||
+      !this.progressWrapperEl ||
+      !this.progressAreaEl
+    ) {
+      return;
+    }
+
+    const duration = this.getFiniteDuration();
+    if (duration === null) return;
+
+    // Parse again with the duration so a timestamp at or past the end is
+    // dropped (DEC-005); the pre-metadata parse ran without it.
+    this.chapters = parsePodcastChapters(this.currentNotesHtml, duration);
+    if (this.chapters.length === 0) return;
+
+    const layer = new SeekBarMarkerLayer(this.progressWrapperEl, {
+      getDuration: () => this.getFiniteDuration(),
+      onSeek: (start) => this.seekToChapter(start),
+      groupLabel: "Chapters",
+    });
+    layer.setMarkers(
+      this.chapters.map((chapter, index) => {
+        const detail = this.chapterLength(index, duration);
+        const time = formatChapterTime(chapter.start);
+        const shortTitle = shortenChapterTitle(chapter.title);
+        return {
+          start: chapter.start,
+          label: `Chapter ${index + 1}, ${time}, ${chapter.title} (${detail})`,
+          preview: `${time} — ${shortTitle} (${detail})`,
+        };
+      }),
+    );
+    this.markerLayer = layer;
+    this.updateChapterState();
+  }
+
+  /** Length of one chapter: the next start, or the media duration at the end. */
+  private chapterLength(index: number, duration: number): string {
+    const chapter = this.chapters[index];
+    if (!chapter) return "";
+    const end = this.chapters[index + 1]?.start ?? duration;
+    return formatChapterTime(Math.max(0, end - chapter.start));
+  }
+
+  /** The chapter containing `seconds`, or -1 before the first one. */
+  private chapterIndexAt(seconds: number): number {
+    let current = -1;
+    for (let index = 0; index < this.chapters.length; index += 1) {
+      const chapter = this.chapters[index];
+      if (chapter && chapter.start <= seconds) current = index;
+      else break;
+    }
+    return current;
+  }
+
+  /**
+   * Dim passed markers and move the one-line current-chapter label
+   * (AC-008, AC-009). The label is also the progress area's accessible name.
+   */
+  private updateChapterState(): void {
+    const seconds = this.audioElement?.currentTime ?? 0;
+    this.markerLayer?.setActiveTime(seconds);
+    const label = this.chapterLabelEl;
+    if (!label || !this.markerLayer) return;
+
+    const index = this.chapterIndexAt(seconds);
+    const chapter = index >= 0 ? this.chapters[index] : this.chapters[0];
+    if (!chapter) return;
+    const shortTitle = shortenChapterTitle(chapter.title);
+    if (label.textContent !== shortTitle) label.textContent = shortTitle;
+    label.hidden = false;
+    // DEC-009: the visible label is also the progress area's accessible name.
+    if (this.progressAreaEl?.getAttribute("aria-label") !== shortTitle) {
+      this.progressAreaEl?.setAttribute("aria-label", shortTitle);
+    }
+  }
+
+  /** Seek to a chapter without changing play or pause state (DEC-006). */
+  private seekToChapter(start: number): void {
+    this.seekTo(start);
+  }
+
+  /** Apply the persisted setting to an open player at once (AC-011, AC-012). */
+  setChapterMarkersEnabled(enabled: boolean): void {
+    this.chapterMarkersEnabled = enabled;
+    this.syncChapterMarkers();
+  }
+
+  /** Apply the sleep timer band setting to an open player at once (AC-003). */
+  setSleepTimerBandEnabled(enabled: boolean): void {
+    this.sleepTimerBandEnabled = enabled;
+    // Disabling hides the band; enabling redraws it from the current timer.
+    this.updateSleepBand(true);
+  }
+
   private updateProgressDisplay(): void {
     if (!this.audioElement) return;
     const currentTime = this.formatTime(this.audioElement.currentTime);
     if (this.currentTimeEl) {
       this.currentTimeEl.textContent = currentTime;
     }
-    if (this.audioElement.duration && !isNaN(this.audioElement.duration)) {
-      const duration = this.formatTime(this.audioElement.duration);
-      if (this.durationEl) {
-        this.durationEl.textContent = duration;
-      }
+    // Live streams and media of unknown length report Infinity (or NaN before
+    // metadata loads). Show the neutral initial state instead of formatting or
+    // assigning a non-finite value, which throws on <progress>.max.
+    const mediaDuration = this.getFiniteDuration();
+    const hasDuration = mediaDuration !== null;
+    const percent = hasDuration
+      ? (this.audioElement.currentTime / mediaDuration) * 100
+      : 0;
 
-      if (this.progressBarEl) {
-        this.progressBarEl.value = this.audioElement.currentTime;
-        this.progressBarEl.max = this.audioElement.duration;
-      }
-
-      if (this.progressFilledEl) {
-        const percent =
-          (this.audioElement.currentTime / this.audioElement.duration) * 100;
-        this.progressFilledEl.style.setProperty(
-          "--progress-percent",
-          `${percent}%`,
-        );
-      }
+    if (this.durationEl) {
+      this.durationEl.textContent = hasDuration
+        ? this.formatTime(mediaDuration)
+        : "-0:00";
     }
+
+    if (this.progressBarEl) {
+      this.progressBarEl.value = hasDuration
+        ? this.audioElement.currentTime
+        : 0;
+      this.progressBarEl.max = hasDuration ? mediaDuration : 1;
+    }
+
+    if (this.progressFilledEl) {
+      this.progressFilledEl.style.setProperty(
+        "--progress-percent",
+        `${percent}%`,
+      );
+    }
+
+    this.updateSleepBand();
+    this.updateChapterState();
+  }
+
+  /** Audio duration when known and finite (> 0); null for NaN, 0 or Infinity. */
+  private getFiniteDuration(): number | null {
+    const duration = this.audioElement?.duration;
+    return duration !== undefined && Number.isFinite(duration) && duration > 0
+      ? duration
+      : null;
   }
 
   private formatTime(seconds: number): string {
@@ -1172,67 +1302,23 @@ export class PodcastPlayer {
 
     if (this.audioElement.currentTime < 3) return;
 
-    if (
-      this.audioElement.duration &&
-      this.audioElement.currentTime > this.audioElement.duration - 3
-    ) {
+    const duration = this.getFiniteDuration();
+    if (duration !== null && this.audioElement.currentTime > duration - 3) {
       return;
     }
 
     this.progressData.set(this.currentItem.guid, {
       position: this.audioElement.currentTime,
-      duration: this.audioElement.duration || 0,
+      duration: duration ?? 0,
     });
 
     if (this.onPlaybackProgress) {
       this.onPlaybackProgress(
         this.currentItem,
         this.audioElement.currentTime,
-        this.audioElement.duration || 0,
+        duration ?? 0,
         flush,
       );
-    }
-
-    this.saveProgressData();
-  }
-
-  private saveProgressData(): void {
-    if (!this.progressTrackingEnabled) {
-      return;
-    }
-
-    try {
-      const data: Record<string, { position: number; duration: number }> = {};
-      this.progressData.forEach((value, key) => {
-        data[key] = value;
-      });
-      saveVaultLocalStorage(this.app, "rss-podcast-progress", data);
-    } catch (error) {
-      console.error("Failed to save podcast progress:", error);
-    }
-  }
-
-  private loadProgressData(): void {
-    if (!this.progressTrackingEnabled) {
-      this.progressData.clear();
-      return;
-    }
-
-    try {
-      const data = loadVaultLocalStorage(this.app, "rss-podcast-progress");
-      if (data && typeof data === "object") {
-        const parsed = data as Record<
-          string,
-          { position: number; duration: number }
-        >;
-
-        this.progressData.clear();
-        Object.entries(parsed).forEach(([key, value]) => {
-          this.progressData.set(key, value);
-        });
-      }
-    } catch (error) {
-      console.error("Failed to load podcast progress:", error);
     }
   }
 
@@ -1247,19 +1333,26 @@ export class PodcastPlayer {
   }
 
   destroy(): void {
+    this.endSeekDrag?.();
     this.stopProgressTracking();
+    this.clearSleepTimer();
+    this.markerLayer?.destroy();
+    this.markerLayer = null;
+    this.sleepBandEl = null;
 
     if (this.audioElement) {
       this.saveProgress(true);
       this.audioElement.onplay = null;
       this.audioElement.onpause = null;
       this.audioElement.onended = null;
+      this.audioElement.onseeked = null;
+      this.audioElement.onratechange = null;
+      this.audioElement.onloadedmetadata = null;
+      this.audioElement.ontimeupdate = null;
       this.audioElement.pause();
       this.audioElement.src = "";
       this.audioElement.remove();
       this.audioElement = null;
     }
-
-    this.saveProgressData();
   }
 }

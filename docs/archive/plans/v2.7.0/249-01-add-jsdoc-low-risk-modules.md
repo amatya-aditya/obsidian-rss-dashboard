@@ -1,3 +1,11 @@
+---
+status: implemented
+completed: 2026-09-11
+released_in: 2.7.0
+issue: "https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/249"
+implementation: "https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/250"
+---
+
 # 01: Add JSDoc to low-risk modules
 
 **Parent:** #249
@@ -11,7 +19,7 @@
 ## Modules
 
 - `src/services/backup-service.ts` — `BackupService` class
-- `src/services/folder-service.ts` — `FolderService` class  
+- `src/services/folder-service.ts` — `FolderService` class
 - `src/services/import-export-service.ts` — `ImportExportService` class
 
 ## Acceptance criteria
