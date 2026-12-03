@@ -34,6 +34,10 @@ export default defineConfig([
       ".claude/**",
       ".worktrees/**",
       ".tmp-*",
+      // Agent harness workspace: scratch scripts, reports and renders. It carries
+      // its own .gitignore, which ESLint does not read, so its files would
+      // otherwise be linted as plugin sources.
+      ".thinkrail/**",
       // Working copy of the fixture vault, holding a copied build (main.js).
       ".fixture-vault/**",
     ],

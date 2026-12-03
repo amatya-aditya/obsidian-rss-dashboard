@@ -4,3 +4,8 @@ package-lock.json
 # Opt-in mutation testing output (`npm run test:mutation`).
 .stryker-tmp/
 reports/
+
+# Agent harness workspace: scratch notes, reports, mockups and renders. It
+# carries its own .gitignore, but Prettier reads only this file, so its
+# unformatted output would otherwise fail `format:check` and `npm run build`.
+.thinkrail/
