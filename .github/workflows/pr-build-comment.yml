@@ -16,6 +16,20 @@ on:
 
 permissions: {}
 
+# One comment per pull request. GitHub notifies when a comment is created and
+# not when it is edited, so a second `createComment` for the same pull request
+# is a second notification for the same build. Two `Test` runs for one pull
+# request can finish close together, for example a push while the previous run
+# is still going, and each run lists the comments before it writes; without a
+# shared group both would see no comment and both would create one.
+# `cancel-in-progress: false` lets the running write finish, so the queued run
+# updates that same comment with the newer build instead of racing it. A run
+# that is not a pull request has no pull request to queue behind, so it groups
+# under its own id instead.
+concurrency:
+  group: pr-build-comment-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
@@ -68,14 +82,20 @@ jobs:
               `Then follow **Manual Testing a PR Build** in [CONTRIBUTING.md](${docs}).`,
             ].join('\n');
 
-            const { data: comments } = await github.rest.issues.listComments({
-              owner,
-              repo,
-              issue_number,
-              per_page: 100,
-            });
+            // Every page: a long pull request's first page of comments may not
+            // reach the build comment yet.
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { owner, repo, issue_number, per_page: 100 },
+            );
+            // Only the comment this workflow owns counts. A person quoting the
+            // marker must not have their comment rewritten with the build link.
             const existing = comments.find(
-              (comment) => comment.body && comment.body.includes(marker),
+              (comment) =>
+                comment.user &&
+                comment.user.login === 'github-actions[bot]' &&
+                comment.body &&
+                comment.body.includes(marker),
             );
             if (existing) {
               await github.rest.issues.updateComment({
