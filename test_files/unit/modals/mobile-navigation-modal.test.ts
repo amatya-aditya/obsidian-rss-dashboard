@@ -45,10 +45,6 @@ vi.mock("../../../src/components/sidebar", () => {
   return { Sidebar };
 });
 
-function flushPromises(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
 describe("MobileNavigationModal", () => {
   beforeEach(() => {
     installObsidianDomPolyfills();
@@ -70,7 +66,10 @@ describe("MobileNavigationModal", () => {
 
     const app = obsidian.App.createMock();
     const plugin = { saveSettings: vi.fn(async () => {}) };
-    const settings = { sidebarWidth: 310 } as unknown as RssDashboardSettings;
+    const settings = {
+      sidebarWidth: 310,
+      display: { swipeBetweenPanels: false },
+    } as unknown as RssDashboardSettings;
     const callbacks = {
       onFolderClick: vi.fn(),
       onFeedClick: vi.fn(),
@@ -127,168 +126,89 @@ describe("MobileNavigationModal", () => {
     expect(modal.containerEl.isConnected).toBe(false);
   });
 
-  it("updates width during drag and persists on mouseup", async () => {
+  it("opens at 80% of the window width, and never narrower than 240px", async () => {
     const { MobileNavigationModal } =
       await import("../../../src/modals/mobile-navigation-modal");
 
     const app = obsidian.App.createMock();
     const plugin = { saveSettings: vi.fn(async () => {}) };
-    const settings = { sidebarWidth: 310 } as unknown as RssDashboardSettings;
-    const callbacks = {
-      onFolderClick: vi.fn(),
-      onFeedClick: vi.fn(),
-      onTagToggle: vi.fn(),
-      onClearTags: vi.fn(),
-      onTagFilterModeChange: vi.fn(),
-    } as unknown as SidebarCallbacks;
+    const settings = {
+      sidebarWidth: 310,
+      display: { swipeBetweenPanels: false },
+    } as unknown as RssDashboardSettings;
 
     const modal = new MobileNavigationModal(
       app as unknown as obsidian.App,
       plugin as unknown as RssDashboardPlugin,
       settings,
       { selectedTags: [] } as unknown as SidebarOptions,
-      callbacks,
+      {} as unknown as SidebarCallbacks,
     );
     modal.open();
+    expect(modal.modalEl.style.width).toBe("1120px");
+    expect(modal.modalEl.style.maxWidth).toBe("1120px");
+    modal.close();
 
-    const handle = modal.contentEl.querySelector(
-      ".rss-dashboard-sidebar-resize-handle",
-    ) as HTMLDivElement;
-    expect(handle).toBeTruthy();
+    Object.defineProperty(window, "innerWidth", {
+      value: 250,
+      configurable: true,
+    });
+    modal.open();
+    expect(modal.modalEl.style.width).toBe("240px");
+    modal.close();
 
-    handle.dispatchEvent(
-      new MouseEvent("mousedown", { clientX: 1100, bubbles: true }),
-    );
-    document.dispatchEvent(
-      new MouseEvent("mousemove", { clientX: 1000, bubbles: true }),
-    );
-    await flushPromises();
-
-    expect(settings.sidebarWidth).toBe(400);
-    expect(modal.modalEl.style.width).toBe("400px");
-
-    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    await flushPromises();
-
-    expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+    expect(settings.sidebarWidth).toBe(310);
   });
 
-  describe("updateAllFeedsIconRefreshState polling (stop button)", () => {
-    async function openModalWithPlugin(
-      pluginOverrides: Record<string, unknown>,
-    ) {
-      const { MobileNavigationModal } =
-        await import("../../../src/modals/mobile-navigation-modal");
-      const app = obsidian.App.createMock();
-      const plugin = {
-        saveSettings: vi.fn(async () => {}),
-        isGlobalRefreshCancellable: false,
-        isMultiFeedRefreshActive: false,
-        activeRefreshState: new Map(),
-        ...pluginOverrides,
-      };
-      const settings = {
+  // The drawer shows the sidebar and no heading, so the modal names itself.
+  it("is a named modal dialog (#826 AC-014d)", async () => {
+    const { MobileNavigationModal } =
+      await import("../../../src/modals/mobile-navigation-modal");
+    const modal = new MobileNavigationModal(
+      obsidian.App.createMock() as unknown as obsidian.App,
+      { saveSettings: vi.fn(async () => {}) } as unknown as RssDashboardPlugin,
+      {
         sidebarWidth: 310,
-      } as unknown as RssDashboardSettings;
-      const callbacks = {
-        onFolderClick: vi.fn(),
-        onFeedClick: vi.fn(),
-        onTagToggle: vi.fn(),
-        onClearTags: vi.fn(),
-        onTagFilterModeChange: vi.fn(),
-      } as unknown as SidebarCallbacks;
-      const modal = new MobileNavigationModal(
-        app as unknown as obsidian.App,
-        plugin as unknown as RssDashboardPlugin,
-        settings,
-        { selectedTags: [] } as unknown as SidebarOptions,
-        callbacks,
-      );
-      modal.open();
-      return { modal, plugin };
-    }
+        display: { swipeBetweenPanels: false },
+      } as unknown as RssDashboardSettings,
+      { selectedTags: [] } as unknown as SidebarOptions,
+      {} as unknown as SidebarCallbacks,
+    );
 
-    function injectIcon(modal: { contentEl: HTMLElement }): HTMLButtonElement {
-      // Simulate the icon element that Sidebar.render() creates
-      const icon = createEl("button");
-      icon.className = "rss-dashboard-all-feeds-icon";
-      icon.setAttribute("aria-label", "Refresh all feeds");
-      modal.contentEl
-        .querySelector(".rss-dashboard-sidebar-container")!
-        .appendChild(icon);
-      return icon;
-    }
+    modal.open();
 
-    it("leaves the icon idle when no refresh is active", async () => {
-      vi.useFakeTimers();
-      let modal:
-        | Awaited<ReturnType<typeof openModalWithPlugin>>["modal"]
-        | undefined;
-      try {
-        ({ modal } = await openModalWithPlugin({
-          isGlobalRefreshCancellable: false,
-          isMultiFeedRefreshActive: false,
-        }));
-        const icon = injectIcon(modal);
+    expect(modal.containerEl.getAttribute("role")).toBe("dialog");
+    expect(modal.containerEl.getAttribute("aria-modal")).toBe("true");
+    expect(modal.containerEl.getAttribute("aria-label")).toBe(
+      "Dashboard navigation",
+    );
+    modal.close();
+  });
 
-        vi.advanceTimersByTime(110);
+  // #664: document-level listeners kept every closed drawer (and its sidebar
+  // rows) reachable from the document. The drawer needs none (#670).
+  it("adds no listeners to the document", async () => {
+    const { MobileNavigationModal } =
+      await import("../../../src/modals/mobile-navigation-modal");
 
-        expect(icon.classList.contains("stop")).toBe(false);
-        expect(icon.classList.contains("refreshing")).toBe(false);
-        expect(icon.getAttribute("aria-label")).toBe("Refresh all feeds");
-        expect(icon.dataset.icon).toBe("refresh-cw");
-      } finally {
-        modal?.close();
-        vi.useRealTimers();
-      }
-    });
+    const app = obsidian.App.createMock();
+    const plugin = { saveSettings: vi.fn(async () => {}) };
+    const settings = {
+      sidebarWidth: 310,
+      display: { swipeBetweenPanels: false },
+    } as unknown as RssDashboardSettings;
+    const addListener = vi.spyOn(activeDocument, "addEventListener");
 
-    it("adds refreshing class but not stop when a plain multi-feed refresh is active", async () => {
-      vi.useFakeTimers();
-      let modal:
-        | Awaited<ReturnType<typeof openModalWithPlugin>>["modal"]
-        | undefined;
-      try {
-        ({ modal } = await openModalWithPlugin({
-          isGlobalRefreshCancellable: false,
-          isMultiFeedRefreshActive: true,
-        }));
-        const icon = injectIcon(modal);
+    const modal = new MobileNavigationModal(
+      app as unknown as obsidian.App,
+      plugin as unknown as RssDashboardPlugin,
+      settings,
+      { selectedTags: [] } as unknown as SidebarOptions,
+      {} as unknown as SidebarCallbacks,
+    );
+    modal.open();
+    modal.close();
 
-        vi.advanceTimersByTime(110);
-
-        expect(icon.classList.contains("refreshing")).toBe(true);
-        expect(icon.classList.contains("stop")).toBe(false);
-        expect(icon.getAttribute("aria-label")).toBe("Refresh all feeds");
-        expect(icon.dataset.icon).toBe("refresh-cw");
-      } finally {
-        modal?.close();
-        vi.useRealTimers();
-      }
-    });
-
-    it("shows stop state (not refreshing) when global refresh is cancellable", async () => {
-      vi.useFakeTimers();
-      let modal:
-        | Awaited<ReturnType<typeof openModalWithPlugin>>["modal"]
-        | undefined;
-      try {
-        ({ modal } = await openModalWithPlugin({
-          isGlobalRefreshCancellable: true,
-          isMultiFeedRefreshActive: true,
-        }));
-        const icon = injectIcon(modal);
-
-        vi.advanceTimersByTime(110);
-
-        expect(icon.classList.contains("stop")).toBe(true);
-        expect(icon.classList.contains("refreshing")).toBe(false);
-        expect(icon.getAttribute("aria-label")).toBe("Stop refresh");
-        expect(icon.dataset.icon).toBe("square-stop");
-      } finally {
-        modal?.close();
-        vi.useRealTimers();
-      }
-    });
+    expect(addListener).not.toHaveBeenCalled();
   });
 });

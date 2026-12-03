@@ -1,5 +1,7 @@
 import { Menu, MenuItem, Notice } from "obsidian";
-import type { FeedItem } from "../../../types/types";
+import type { FeedItem, SaveVersion } from "../../../types/types";
+import { addSaveOptionItems, type CustomSaveHooks } from "./save-options-menu";
+import type { CoverImageAction } from "./cover-image-action";
 
 export interface ArticleContext {
   callbacks: {
@@ -11,11 +13,33 @@ export interface ArticleContext {
       shouldRerender?: boolean,
     ) => void;
     onArticleSave?: (article: FeedItem) => Promise<void> | void;
+    onArticleCustomSave?: (
+      article: FeedItem,
+      hooks: CustomSaveHooks,
+    ) => Promise<void> | void;
     onArticleClick?: (article: FeedItem) => void;
+    /**
+     * Fetches the article page's cover image (#1314). Resolves true when a
+     * usable image was stored on the article, false otherwise.
+     */
+    onFetchCoverImage?: (article: FeedItem) => Promise<boolean>;
+    /**
+     * Puts the feed's own cover image back, locally and with no request
+     * (#1330). Resolves true when the article was rewritten.
+     */
+    onRestoreCoverImage?: (article: FeedItem) => Promise<boolean>;
+    /** Rebuilds whatever rendered the article, once its cover changed. */
+    onCoverImageChanged?: (article: FeedItem) => void;
   };
+  /**
+   * The cover-image action this article is offered, already resolved by the
+   * view's single helper (#1330): its label, icon and role, or absent when the
+   * surface offers none.
+   */
+  coverImageAction?: CoverImageAction;
   settings: {
     articleSaving: {
-      saveFullContent: boolean;
+      saveVersion: SaveVersion;
     };
   };
 }
@@ -127,21 +151,39 @@ export function showArticleContextMenu(
       });
   });
 
-  if (!article.saved) {
-    menu.addSeparator();
+  const coverAction = ctx.coverImageAction;
+  const runCoverAction =
+    coverAction?.role === "restore"
+      ? ctx.callbacks.onRestoreCoverImage
+      : ctx.callbacks.onFetchCoverImage;
+  if (coverAction && runCoverAction) {
     menu.addItem((item: MenuItem) => {
       item
-        .setTitle(
-          ctx.settings.articleSaving.saveFullContent
-            ? "Save full article"
-            : "Save article summary",
-        )
-        .setIcon("save")
+        .setTitle(coverAction.label)
+        .setIcon(coverAction.icon)
         .onClick(() => {
-          if (ctx.callbacks.onArticleSave) {
-            void ctx.callbacks.onArticleSave(article);
-          }
+          void runCoverAction(article).then((changed) => {
+            if (changed) ctx.callbacks.onCoverImageChanged?.(article);
+          });
         });
+    });
+  }
+
+  if (!article.saved) {
+    menu.addSeparator();
+    addSaveOptionItems(menu, {
+      onDefaultSave: () => {
+        if (ctx.callbacks.onArticleSave) {
+          void ctx.callbacks.onArticleSave(article);
+        }
+      },
+      onCustomSave: () => {
+        if (ctx.callbacks.onArticleCustomSave) {
+          void ctx.callbacks.onArticleCustomSave(article, {
+            onSavingChange: () => {},
+          });
+        }
+      },
     });
   }
 

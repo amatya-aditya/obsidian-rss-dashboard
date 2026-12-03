@@ -1,15 +1,76 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  attachRefreshStatusDetails,
-  showRefreshDetailsPopup,
-} from "../../../src/components/refresh-status-details";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { attachRefreshStatusDetails } from "../../../src/components/refresh-status-details";
 
 afterEach(() => {
   vi.useRealTimers();
   document.body.empty();
+  setAnyHoverSupport(window, true);
+});
+
+function setAnyHoverSupport(
+  targetWindow: Window,
+  supportsHover: boolean,
+): void {
+  Object.defineProperty(targetWindow, "matchMedia", {
+    configurable: true,
+    value: () => ({ matches: supportsHover }) as unknown as MediaQueryList,
+  });
+}
+
+async function expectPopupContentAfterStatusInsertion(
+  render: (popup: HTMLElement) => void,
+  expectedText: string,
+): Promise<void> {
+  vi.useFakeTimers();
+  const row = document.body.createDiv({ text: "Feed" });
+  const populate = vi.fn(render);
+  const cleanup = attachRefreshStatusDetails({
+    row,
+    description: () => "Refresh details",
+    render: populate,
+  });
+
+  row.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+  await vi.advanceTimersToNextTimerAsync();
+
+  const popup = document.querySelector<HTMLElement>(
+    ".rss-dashboard-refresh-details",
+  );
+  expect(popup?.getAttribute("role")).toBe("status");
+  expect(popup?.textContent).toBe("");
+  expect(populate).not.toHaveBeenCalled();
+
+  await vi.advanceTimersToNextTimerAsync();
+  expect(populate).toHaveBeenCalledTimes(1);
+  expect(popup?.textContent).toBe(expectedText);
+
+  cleanup();
+}
+
+beforeEach(() => {
+  setAnyHoverSupport(window, true);
 });
 
 describe("refresh status details", () => {
+  it("inserts refresh detail content after the empty popup status is mounted", async () => {
+    await expectPopupContentAfterStatusInsertion((popup) => {
+      popup.createEl("strong", { text: "Refresh details" });
+      popup.createDiv({ text: "Last checked: Not yet" });
+    }, "Refresh detailsLast checked: Not yet");
+  });
+
+  it("inserts refresh action content after the empty popup status is mounted", async () => {
+    const actionText = "Refresh all feeds. Shift+click to retry failed feeds.";
+    await expectPopupContentAfterStatusInsertion(
+      (popup) =>
+        popup.createDiv({
+          cls: "rss-dashboard-refresh-details-line",
+          text: actionText,
+        }),
+      actionText,
+    );
+  });
+
   it("opens after hover delay, exposes a description without a native tooltip trigger, and closes with Escape", async () => {
     vi.useFakeTimers();
     const row = document.body.createDiv({ text: "Feed" });
@@ -21,6 +82,7 @@ describe("refresh status details", () => {
 
     row.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
     await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(1);
 
     const popup = document.querySelector<HTMLElement>(
       ".rss-dashboard-refresh-details",
@@ -34,6 +96,29 @@ describe("refresh status details", () => {
 
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(document.querySelector(".rss-dashboard-refresh-details")).toBeNull();
+
+    cleanup();
+  });
+
+  it("keeps the status description but suppresses the popup when no pointer can hover", async () => {
+    vi.useFakeTimers();
+    setAnyHoverSupport(window, false);
+    const row = document.body.createDiv({ text: "Feed" });
+    const cleanup = attachRefreshStatusDetails({
+      row,
+      description: () => "Refresh details. Last checked: Not yet",
+      render: (popup) => popup.createDiv({ text: "Last checked: Not yet" }),
+    });
+
+    row.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));
+    row.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(350);
+
+    expect(document.querySelector(".rss-dashboard-refresh-details")).toBeNull();
+    const descriptionId = row.getAttribute("aria-describedby");
+    expect(document.getElementById(descriptionId ?? "")?.textContent).toContain(
+      "Refresh details. Last checked: Not yet",
+    );
 
     cleanup();
   });
@@ -120,7 +205,9 @@ describe("refresh status details", () => {
 
     row.dispatchEvent(new MouseEvent("mouseenter"));
     await vi.advanceTimersByTimeAsync(350);
-    expect(document.querySelector(".rss-dashboard-refresh-details")).not.toBeNull();
+    expect(
+      document.querySelector(".rss-dashboard-refresh-details"),
+    ).not.toBeNull();
 
     row.dispatchEvent(new MouseEvent("mouseleave"));
     await vi.advanceTimersByTimeAsync(100);
@@ -146,6 +233,7 @@ describe("refresh status details", () => {
     const hoverAndReadPopup = async (row: HTMLElement) => {
       row.dispatchEvent(new MouseEvent("mouseenter"));
       await vi.advanceTimersByTimeAsync(350);
+      await vi.advanceTimersByTimeAsync(1);
       const popup = document.querySelector<HTMLElement>(
         ".rss-dashboard-refresh-details",
       );
@@ -230,10 +318,12 @@ describe("refresh status details - one popup at a time", () => {
 
     first.row.focus();
     await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(1);
     expect(openPopups()).toEqual(["Details for First feed"]);
 
     second.row.dispatchEvent(new MouseEvent("mouseenter"));
     await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(1);
 
     expect(openPopups()).toEqual(["Details for Second feed"]);
     first.cleanup();
@@ -253,55 +343,6 @@ describe("refresh status details - one popup at a time", () => {
     expect(openPopups()).toEqual(["Details for First feed"]);
     first.cleanup();
   });
-
-  it("closes a context-menu refresh details popup when a hover popup opens", async () => {
-    vi.useFakeTimers();
-    const anchor = document.body.createDiv({ text: "Folder" });
-    const second = attachRow("Second feed");
-
-    showRefreshDetailsPopup({
-      anchor,
-      render: (popup) => popup.createDiv({ text: "Details for Folder" }),
-    });
-    expect(openPopups()).toEqual(["Details for Folder"]);
-
-    second.row.dispatchEvent(new MouseEvent("mouseenter"));
-    await vi.advanceTimersByTimeAsync(350);
-
-    expect(openPopups()).toEqual(["Details for Second feed"]);
-    second.cleanup();
-  });
-
-  it("dismisses a context-menu refresh details popup after five seconds", async () => {
-    vi.useFakeTimers();
-    const anchor = document.body.createDiv({ text: "Folder" });
-
-    showRefreshDetailsPopup({
-      anchor,
-      render: (popup) => popup.createDiv({ text: "Details for Folder" }),
-    });
-    await vi.advanceTimersByTimeAsync(5000);
-
-    expect(openPopups()).toEqual([]);
-  });
-
-  it("lifts the context-menu popup above the modal layer when its row is in the sidebar drawer", () => {
-    const anchor = document.body
-      .createDiv({ cls: "modal-container mod-dim" })
-      .createDiv({ cls: "modal" })
-      .createDiv({ text: "Drawer feed" });
-
-    showRefreshDetailsPopup({
-      anchor,
-      render: (popup) => popup.createDiv({ text: "Last checked: Not yet" }),
-    });
-
-    expect(
-      document
-        .querySelector(".rss-dashboard-refresh-details-manual")
-        ?.classList.contains("rss-dashboard-refresh-details-over-modal"),
-    ).toBe(true);
-  });
 });
 
 // Obsidian moves a leaf's DOM into a popout window's document without
@@ -313,6 +354,7 @@ function createPopoutDocument(): Document {
   const popoutWindow = {
     document: popoutDocument,
     innerWidth: 1400,
+    matchMedia: () => ({ matches: true }) as unknown as MediaQueryList,
     setTimeout: (handler: () => void, delay?: number) =>
       window.setTimeout(handler, delay),
     clearTimeout: (id?: number) => window.clearTimeout(id),
@@ -338,6 +380,7 @@ describe("refresh status details after the sidebar moves to a popout window", ()
     popoutDocument.body.appendChild(row);
     row.dispatchEvent(new MouseEvent("mouseenter"));
     await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(1);
 
     expect(
       popoutDocument.querySelector(".rss-dashboard-refresh-details")

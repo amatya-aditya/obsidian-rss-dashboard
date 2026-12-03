@@ -134,7 +134,32 @@ describe("ReaderView starred-import cached-preview banner", () => {
       ".rss-reader-starred-import-open-link",
     );
     expect(openLink?.getAttribute("href")).toBe(item.link);
-    expect(openLink?.textContent).toContain("Open in Browser");
+    expect(openLink?.textContent).toContain("Open in browser");
+  });
+
+  it("omits the Open in browser link when the feed link is not http(s) (#1297)", async () => {
+    const item = makeItem({
+      link: "javascript:alert(1)",
+      starredImportContentState: "unfetched",
+      starredImportedAt: Date.now(),
+    });
+
+    await readerView.onOpen();
+    await readerView.displayItem(item);
+
+    const readingContainer = (
+      readerView as unknown as { readingContainer: HTMLElement }
+    ).readingContainer;
+    const banner = readingContainer.querySelector(
+      ".rss-reader-starred-import-banner",
+    );
+    expect(banner).not.toBeNull();
+    expect(
+      banner?.querySelector(".rss-reader-starred-import-fetch-now"),
+    ).not.toBeNull();
+    expect(
+      banner?.querySelector(".rss-reader-starred-import-open-link"),
+    ).toBeNull();
   });
 
   it("shows a distinct banner wording for an article whose last fetch attempt failed", async () => {
@@ -174,6 +199,7 @@ describe("ReaderView starred-import cached-preview banner", () => {
     expect(fetchFullArticleContentWithOutcomeMock).toHaveBeenCalledWith(
       item.link,
       undefined,
+      10,
     );
 
     const readingContainer = (
@@ -216,9 +242,14 @@ describe("ReaderView starred-import cached-preview banner", () => {
     expect(fetchFullArticleContentWithOutcomeMock).toHaveBeenCalledWith(
       item.link,
       undefined,
+      10,
     );
     expect(item.content).toBe("<p>Full fetched article body.</p>");
     expect(item.starredImportContentState).toBeUndefined();
+    expect(
+      (readerView as unknown as { currentFullContentFetchAttempted: boolean })
+        .currentFullContentFetchAttempted,
+    ).toBe(true);
 
     expect(onArticleUpdate).toHaveBeenCalledWith(
       item,
@@ -235,6 +266,47 @@ describe("ReaderView starred-import cached-preview banner", () => {
     expect(readingContainer.textContent).toContain(
       "Full fetched article body.",
     );
+  });
+
+  it("stores the page image and renders the fetched hero when 'Fetch now' succeeds (#812)", async () => {
+    const pageImage = "https://cdn.example.com/page-hero.jpg";
+    const item = makeItem({
+      starred: true,
+      starredImportContentState: "unfetched",
+      starredImportedAt: Date.now(),
+      coverImage: "https://cdn.example.com/feed-cover.jpg",
+    });
+
+    fetchFullArticleContentWithOutcomeMock.mockResolvedValue({
+      content: "<p>Full fetched article body.</p>",
+      failureType: "none",
+      pageImage,
+    });
+
+    await readerView.onOpen();
+    await readerView.displayItem(item);
+
+    const readingContainer = (
+      readerView as unknown as { readingContainer: HTMLElement }
+    ).readingContainer;
+    const fetchNowButton = readingContainer.querySelector<HTMLButtonElement>(
+      ".rss-reader-starred-import-fetch-now",
+    );
+
+    fetchNowButton!.dispatchEvent(new Event("click", { bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(item.pageImage).toBe(pageImage);
+    expect(onArticleUpdate).toHaveBeenCalledWith(item, { pageImage }, false);
+    // The reader now shows the fetched content, so its hero is the page's own
+    // image rather than the feed's cover.
+    expect(
+      readingContainer
+        .querySelector(".rss-reader-hero-slot img")
+        ?.getAttribute("src"),
+    ).toBe(pageImage);
   });
 
   it("does not persist a successful 'Fetch now' fetch for an article that is neither starred nor saved", async () => {

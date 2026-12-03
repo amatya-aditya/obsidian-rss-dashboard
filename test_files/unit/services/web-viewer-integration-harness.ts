@@ -1,6 +1,7 @@
 import { App, type TFile } from "obsidian";
 import { vi } from "vitest";
 import { WebViewerIntegration } from "../../../src/services/web-viewer-integration";
+import { openWebViewerSaveModal } from "../../../src/modals/web-viewer-save-modal";
 import type { ArticleSavingSettings, FeedItem } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -27,6 +28,7 @@ export type TestWebViewerIntegration = WebViewerIntegration & {
     folder: string,
     template: string,
     includeFrontmatter: boolean,
+    filenamePattern?: string,
   ): Promise<TFile | null>;
   applyTemplate(item: FeedItem, template: string): string;
   generateFrontmatter(item: FeedItem): string;
@@ -40,9 +42,10 @@ function cloneDefaultSettings(): ArticleSavingSettings {
     defaultTemplate: "---\ntitle: {{title}}\n---\n\n{{content}}",
     includeFrontmatter: true,
     frontmatterTemplate: "",
-    saveFullContent: true,
+    saveVersion: "fetched",
     fetchTimeout: 30_000,
     savedTemplates: [],
+    globalDefaultTemplateId: undefined,
   };
 }
 
@@ -90,11 +93,11 @@ export function createWebViewerIntegrationHarness(
   const webViewerPlugin: WebViewerPluginStub | null =
     overrides.webViewerPlugin === undefined
       ? {
-      openWebpage: vi.fn(async () => {}),
-      currentTitle: "Web Title",
-      currentUrl: "https://example.com",
-      cleanedHtml: "<p>clean</p>",
-    }
+          openWebpage: vi.fn(async () => {}),
+          currentTitle: "Web Title",
+          currentUrl: "https://example.com",
+          cleanedHtml: "<p>clean</p>",
+        }
       : overrides.webViewerPlugin;
 
   const plugins: Record<string, unknown> = webViewerPlugin
@@ -111,11 +114,15 @@ export function createWebViewerIntegrationHarness(
     app,
     settings,
     () => overrides.useFirstSeenDateFallback ?? false,
+    // The view layer supplies the dialog opener in production.
+    openWebViewerSaveModal(app),
   );
 
   const createdContainer = overrides.webpageContainer === undefined;
   const webpageContainer =
-    overrides.webpageContainer === undefined ? createWebpageContainer() : overrides.webpageContainer;
+    overrides.webpageContainer === undefined
+      ? createWebpageContainer()
+      : overrides.webpageContainer;
 
   if (createdContainer && webpageContainer) {
     activeDocument.body.appendChild(webpageContainer);
@@ -133,7 +140,8 @@ export function createWebViewerIntegrationHarness(
     webViewerPlugin,
     webpageContainer,
     integration: integration as unknown as TestWebViewerIntegration,
-    getFile: (path: string): TFile | null => app.vault.getAbstractFileByPath(path) as TFile | null,
+    getFile: (path: string): TFile | null =>
+      app.vault.getAbstractFileByPath(path) as TFile | null,
     cleanup,
   };
 }

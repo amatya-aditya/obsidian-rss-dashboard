@@ -48,7 +48,6 @@
 }
 
 @media (max-width: 1200px) {
-
   .rss-discover-content {
     padding-right: 0;
   }
@@ -121,7 +120,7 @@
 
 .rss-discover-card-type {
   background: var(--background-modifier-active-hover);
-  
+
   padding: 2px 8px;
   border-radius: 4px;
   font-size: var(--font-ui-smaller);
@@ -199,6 +198,16 @@
   width: 14px;
   height: 14px;
   flex-shrink: 0;
+}
+
+.rss-discover-card-add-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.rss-discover-card-add-btn.is-processing {
+  opacity: 1;
+  border-color: var(--interactive-accent);
 }
 
 /* Remove/Following button - default state (Following style) */
@@ -325,7 +334,6 @@ body .rss-discover-card-remove-btn:hover {
   background-color: var(--interactive-accent);
   color: var(--text-on-accent);
   padding: 2px 8px;
-  border-radius: 4px;
   font-size: 0.8em;
   margin-right: 5px;
   margin-bottom: 5px;
@@ -434,13 +442,9 @@ body .rss-discover-card-remove-btn:hover {
 .rss-discover-card-tag {
   font-size: var(--font-ui-smaller);
   padding: 2px 8px;
-  border-radius: 12px;
+  border-radius: var(--rss-dashboard-tag-chip-radius, 999px);
   font-weight: 500;
 }
-
-
-
-
 
 .rss-discover-card-footer button {
   min-width: 80px;
@@ -475,7 +479,6 @@ body .rss-discover-card-remove-btn:hover {
 }
 
 @media (max-width: 768px) {
-
   .rss-discover-card-footer {
     flex-direction: column;
     gap: 0.5rem;
@@ -489,5 +492,4 @@ body .rss-discover-card-remove-btn:hover {
 }
 
 @media (max-width: 1200px) {
-
 }

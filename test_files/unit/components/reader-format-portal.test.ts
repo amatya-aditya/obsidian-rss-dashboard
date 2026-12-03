@@ -32,7 +32,9 @@ function setMatchMedia(matches: boolean): void {
   }) as typeof window.matchMedia;
 }
 
-function createFormat(overrides: Partial<ReaderFormatSettings> = {}): ReaderFormatSettings {
+function createFormat(
+  overrides: Partial<ReaderFormatSettings> = {},
+): ReaderFormatSettings {
   return {
     textAlign: "justify",
     paragraphWidth: 100,
@@ -75,9 +77,13 @@ describe("createReaderFormatPortal", () => {
       openReaderDisplaySettings,
     });
 
-    const portal = document.body.querySelector(".rss-reader-format-dropdown-portal");
+    const portal = document.body.querySelector(
+      ".rss-reader-format-dropdown-portal",
+    );
     expect(portal).toBeTruthy();
-    expect(document.body.querySelector(".rss-reader-format-sheet-backdrop")).toBeNull();
+    expect(
+      document.body.querySelector(".rss-reader-format-sheet-backdrop"),
+    ).toBeNull();
 
     expect(portal?.textContent).toContain("Theme default");
     expect(portal?.textContent).not.toContain("Font default");
@@ -92,7 +98,9 @@ describe("createReaderFormatPortal", () => {
       ".rss-reader-format-row[data-setting='fontScalePct'] .rss-reader-format-stepper-increase",
     ) as HTMLElement | null;
     expect(fontScaleIncrease).toBeTruthy();
-    fontScaleIncrease?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    fontScaleIncrease?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
 
     expect(format.fontScalePct).toBe(110);
     expect(fontScaleValue?.textContent).toBe("110%");
@@ -103,7 +111,9 @@ describe("createReaderFormatPortal", () => {
       ".rss-reader-format-row[data-setting='lineHeightPct'] .rss-reader-format-stepper-decrease",
     ) as HTMLElement | null;
     expect(lineHeightDecrease).toBeTruthy();
-    lineHeightDecrease?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    lineHeightDecrease?.dispatchEvent(
+      new MouseEvent("click", { bubbles: true }),
+    );
 
     expect(format.lineHeightPct).toBe(130);
     expect(applyFormat).toHaveBeenCalledTimes(2);
@@ -112,12 +122,9 @@ describe("createReaderFormatPortal", () => {
     const fontFamilyButtons = Array.from(
       portal?.querySelectorAll(".rss-reader-format-font-button") ?? [],
     ) as unknown as HTMLElement[];
-    expect(fontFamilyButtons.map((button) => button.textContent?.trim())).toEqual([
-      "Theme default",
-      "Serif",
-      "Sans",
-      "Mono",
-    ]);
+    expect(
+      fontFamilyButtons.map((button) => button.textContent?.trim()),
+    ).toEqual(["Theme default", "Serif", "Sans", "Mono"]);
 
     const serifButton = fontFamilyButtons.find(
       (button) => button.dataset.value === "serif",
@@ -136,7 +143,44 @@ describe("createReaderFormatPortal", () => {
 
     handle.close(true);
     expect(flushSave).toHaveBeenCalled();
-    expect(document.body.querySelector(".rss-reader-format-dropdown-portal")).toBeNull();
+    expect(
+      document.body.querySelector(".rss-reader-format-dropdown-portal"),
+    ).toBeNull();
+  });
+
+  it("renders every icon control as a native, named button", () => {
+    setMatchMedia(false);
+
+    createReaderFormatPortal({
+      anchor: (document.body as ObsidianHTMLElement).createDiv(),
+      format: createFormat(),
+      defaults: createFormat(),
+      applyFormat: vi.fn(),
+      scheduleSave: vi.fn(),
+      flushSave: vi.fn(),
+      openReaderDisplaySettings: vi.fn(),
+    });
+
+    const iconButtons = Array.from(
+      document.body.querySelectorAll<HTMLElement>(
+        ".rss-reader-format-icon-button",
+      ),
+    );
+
+    expect(iconButtons.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Decrease font size",
+      "Increase font size",
+      "Decrease line height",
+      "Increase line height",
+      "Reset reader format",
+      "Open reader display settings",
+    ]);
+    iconButtons.forEach((el) => {
+      expect(el.tagName).toBe("BUTTON");
+      expect(el.getAttribute("type")).toBe("button");
+      expect(el.hasAttribute("role")).toBe(false);
+      expect(el.hasAttribute("tabindex")).toBe(false);
+    });
   });
 
   it("resets the quick controls back to defaults", () => {
@@ -163,7 +207,9 @@ describe("createReaderFormatPortal", () => {
       openReaderDisplaySettings: vi.fn(),
     });
 
-    const portal = document.body.querySelector(".rss-reader-format-dropdown-portal");
+    const portal = document.body.querySelector(
+      ".rss-reader-format-dropdown-portal",
+    );
     const resetButton = portal?.querySelector(
       ".rss-reader-format-reset-button",
     ) as HTMLElement | null;
@@ -206,7 +252,9 @@ describe("createReaderFormatPortal", () => {
       openReaderDisplaySettings: vi.fn(),
     });
 
-    expect(document.body.querySelector(".rss-reader-format-dropdown-portal")).toBeTruthy();
+    expect(
+      document.body.querySelector(".rss-reader-format-dropdown-portal"),
+    ).toBeTruthy();
     const backdrop = document.body.querySelector(
       ".rss-reader-format-sheet-backdrop",
     );
@@ -214,6 +262,36 @@ describe("createReaderFormatPortal", () => {
 
     (backdrop as HTMLElement)?.dispatchEvent(new MouseEvent("click"));
     expect(flushSave).toHaveBeenCalled();
-    expect(document.body.querySelector(".rss-reader-format-dropdown-portal")).toBeNull();
+    expect(
+      document.body.querySelector(".rss-reader-format-dropdown-portal"),
+    ).toBeNull();
+  });
+
+  it("does not install outside-click handling after closing before registration", () => {
+    vi.useFakeTimers();
+    try {
+      setMatchMedia(false);
+      const addListener = vi.spyOn(document, "addEventListener");
+      const handle = createReaderFormatPortal({
+        anchor: (document.body as ObsidianHTMLElement).createDiv(),
+        format: createFormat(),
+        defaults: createFormat(),
+        applyFormat: vi.fn(),
+        scheduleSave: vi.fn(),
+        flushSave: vi.fn(),
+        openReaderDisplaySettings: vi.fn(),
+      });
+
+      handle.close(false);
+      vi.runOnlyPendingTimers();
+
+      expect(addListener).not.toHaveBeenCalledWith(
+        "mousedown",
+        expect.any(Function),
+      );
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 });

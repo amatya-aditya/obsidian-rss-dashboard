@@ -1,13 +1,27 @@
-import { requestUrl, setIcon } from "obsidian";
+import { requestUrl } from "obsidian";
 import type { RequestUrlParam } from "obsidian";
+import { isNonPageContentType, isOversizedPage } from "./fetch-target-guard";
 
 export interface RobustFetchResult {
   text: string;
   status: number;
+  /** The response's `Content-Type` header, when it sent one (#1766). */
+  contentType?: string;
+  /**
+   * Set when `pageLimits` rejected the response: it was not decoded and
+   * `text` is empty (#1766).
+   */
+  unsupported?: true;
 }
 
 export type RobustFetchOptions = Partial<RequestUrlParam> & {
   encodingOverride?: string;
+  /**
+   * For a fetch that will parse the response as an article page (#1766): a
+   * response over the size cap is returned undecoded, and so is one whose
+   * declared type is not a web page when `checkType` is set.
+   */
+  pageLimits?: { checkType: boolean };
 };
 
 export function sleep(ms: number): Promise<void> {
@@ -123,7 +137,8 @@ export function formatArticleDate(
     return { text: "Unknown date", title: "Unknown date" };
   }
   const base = formatDateWithRelative(date);
-  const result = style === "absolute" ? { text: base.title, title: base.text } : base;
+  const result =
+    style === "absolute" ? { text: base.title, title: base.text } : base;
   if (options?.isFirstSeenFallback) {
     return { text: `${result.text} *`, title: `First seen: ${result.title}` };
   }
@@ -149,6 +164,26 @@ export async function robustFetch(
   return response.text;
 }
 
+function readContentType(headers: Record<string, string>): string {
+  const entry = Object.entries(headers).find(
+    ([name]) => name.toLowerCase() === "content-type",
+  );
+  return entry?.[1] || "";
+}
+
+/** Whether `pageLimits` rejects a response of this type and size (#1766). */
+function exceedsPageLimits(
+  pageLimits: RobustFetchOptions["pageLimits"],
+  contentType: string,
+  size: number,
+): boolean {
+  if (!pageLimits) return false;
+  return (
+    (pageLimits.checkType && isNonPageContentType(contentType)) ||
+    isOversizedPage(size)
+  );
+}
+
 /**
  * Fetch that preserves HTTP status alongside decoded text.
  * Useful for distinguishing 401/403 responses from generic network failures.
@@ -157,9 +192,9 @@ export async function robustFetchDetailed(
   url: string,
   options: RobustFetchOptions = {},
 ): Promise<RobustFetchResult> {
-  const { encodingOverride, ...requestOptions } = options;
-  // On desktop, Obsidian's requestUrl forwards `headers` (including a custom
-  // User-Agent) unmodified: the renderer sends them over IPC to the main
+  const { encodingOverride, pageLimits, ...requestOptions } = options;
+  // On desktop, Obsidian's requestUrl forwards `headers` (including any custom
+  // User-Agent a caller sets) unmodified: the renderer sends them over IPC to the main
   // process, which applies each one via Electron's net.request().setHeader().
   // Verified by decompiling obsidian.asar (see GH issue #257) — a request
   // that still gets blocked by a remote server isn't losing its headers here.
@@ -170,23 +205,29 @@ export async function robustFetchDetailed(
   });
 
   const status = response.status ?? 0;
+  const contentType = readContentType(response.headers);
+  const base = { status, ...(contentType ? { contentType } : {}) };
 
-  if (
-    !response.arrayBuffer ||
-    (response.arrayBuffer.byteLength === 0 && response.text)
-  ) {
-    return { text: response.text || "", status };
+  const buffer =
+    response.arrayBuffer &&
+    !(response.arrayBuffer.byteLength === 0 && response.text)
+      ? response.arrayBuffer
+      : undefined;
+  // Judged before the body is decoded or scanned (#1766).
+  const size = buffer ? buffer.byteLength : (response.text?.length ?? 0);
+  if (exceedsPageLimits(pageLimits, contentType, size)) {
+    return { text: "", unsupported: true, ...base };
   }
 
-  const contentTypeEntry = Object.entries(response.headers).find(
-    ([name]) => name.toLowerCase() === "content-type",
-  );
-  const contentType = contentTypeEntry?.[1] || "";
+  if (!buffer) {
+    return { text: response.text || "", ...base };
+  }
+
   let charset = encodingOverride || detectCharsetFromHeader(contentType);
 
   if (!charset) {
     // Try to detect from body if not in header
-    charset = detectCharsetFromBody(response.arrayBuffer);
+    charset = detectCharsetFromBody(buffer);
   }
 
   // Default to utf-8 if still not found
@@ -194,13 +235,13 @@ export async function robustFetchDetailed(
 
   try {
     const decoder = new TextDecoder(charset);
-    return { text: decoder.decode(response.arrayBuffer), status };
+    return { text: decoder.decode(buffer), ...base };
   } catch (e) {
     void e;
     // [RSS Dashboard] Failed to decode with charset ${charset}, falling back to utf-8
     // Fallback to utf-8 if specified charset fails
     const decoder = new TextDecoder("utf-8");
-    return { text: decoder.decode(response.arrayBuffer), status };
+    return { text: decoder.decode(buffer), ...base };
   }
 }
 
@@ -218,9 +259,7 @@ function detectCharsetFromBody(buffer: ArrayBuffer): string | null {
   const text = new TextDecoder("ascii").decode(view);
 
   // XML declarations are the standard way RSS/Atom documents declare encoding.
-  const xmlMatch = text.match(
-    /<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i,
-  );
+  const xmlMatch = text.match(/<\?xml[^>]*encoding\s*=\s*["']([^"']+)["']/i);
   if (xmlMatch?.[1]) return xmlMatch[1];
 
   // Look for <meta charset="...">
@@ -282,80 +321,21 @@ export function windowInstanceOf<T extends object>(
   );
 }
 
+/** Width at or below which views switch to their compact mobile layout. */
+export const MOBILE_LAYOUT_MAX_WIDTH_PX = 768;
+/** Narrower cutoff used only by the folder selector popup. */
+export const FOLDER_POPUP_MOBILE_MAX_WIDTH_PX = 600;
+
+/** True when `win`'s viewport is at or below `maxWidthPx`. */
+export function isNarrowViewport(
+  win: Window,
+  maxWidthPx: number = MOBILE_LAYOUT_MAX_WIDTH_PX,
+): boolean {
+  return win.matchMedia(`(max-width: ${maxWidthPx}px)`).matches;
+}
+
 export const PHONE_MAX_WIDTH = 768;
 export const TABLET_LAYOUT_MAX_WIDTH = 1200;
-
-/**
- * Attaches a clear (X) button inside a search input wrapper.
- * Handles creation, visibility toggling, click, and keyboard events.
- * The `onClear` callback is called when the input is cleared.
- * @param wrapper The container element for the input and clear button
- * @param input The input element to attach the clear button to
- * @param onClear Callback invoked after input is cleared
- * @param options Optional configuration (CSS classes, button element type)
- */
-export function attachInputClearButton(
-  wrapper: HTMLElement,
-  input: HTMLInputElement,
-  onClear: () => void,
-  options?: {
-    buttonClass?: string;
-    hiddenClass?: string;
-    useButtonElement?: boolean;
-  },
-): HTMLElement {
-  const buttonClass = options?.buttonClass || "rss-discover-search-clear";
-  const hiddenClass =
-    options?.hiddenClass || "rss-discover-search-clear-hidden";
-  const useButton = options?.useButtonElement ?? false;
-
-  const clearButton = useButton
-    ? wrapper.createEl("button", {
-        cls: buttonClass,
-        attr: {
-          type: "button",
-          "aria-label": "Clear search",
-        },
-      })
-    : wrapper.createDiv({
-        cls: `clickable-icon ${buttonClass}`,
-        attr: {
-          "aria-label": "Clear search",
-          role: "button",
-          tabindex: "0",
-        },
-      });
-
-  setIcon(clearButton, "x");
-
-  if (!input.value) {
-    clearButton.addClass(hiddenClass);
-  }
-
-  clearButton.addEventListener("click", () => {
-    input.value = "";
-    clearButton.addClass(hiddenClass);
-    onClear();
-  });
-
-  clearButton.addEventListener("keydown", (e) => {
-    const keyEvent = e as KeyboardEvent;
-    if (keyEvent.key === "Enter" || keyEvent.key === " ") {
-      keyEvent.preventDefault();
-      clearButton.click();
-    }
-  });
-
-  input.addEventListener("input", () => {
-    if (input.value) {
-      clearButton.removeClass(hiddenClass);
-    } else {
-      clearButton.addClass(hiddenClass);
-    }
-  });
-
-  return clearButton;
-}
 
 export type ViewportTier = "phone" | "tablet" | "desktop";
 

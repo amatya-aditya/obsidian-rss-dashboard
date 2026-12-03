@@ -8,48 +8,45 @@ import {
 import {
   getArticlePreviewSummaryText,
   resolveArticlePreviewImage,
-} from "../utils/article-preview-utils";
+} from "../../../utils/article-preview-utils";
 import { renderSingleRowCardTagChips } from "../utils/tag-layout-utils";
+import { resolveCoverImageOffer } from "../utils/cover-image-action";
+import {
+  attachArticleOpenHandler,
+  renderCoverImageControl,
+} from "../utils/cover-image-control";
 import { groupArticles } from "../utils/article-grouping";
 import type { BaseViewContext, ViewDeps } from "./view-types";
+import {
+  renderPreviewPlaceholder,
+  shouldShowPreviewPlaceholder,
+} from "./preview-placeholder";
 
-function renderArticleCard(
+function isSelectedArticle(
+  article: FeedItem,
+  selectedArticle: FeedItem | null,
+): boolean {
+  return (
+    selectedArticle?.guid === article.guid &&
+    selectedArticle?.feedUrl === article.feedUrl
+  );
+}
+
+function renderFeedImage(
   container: HTMLElement,
   article: FeedItem,
   ctx: BaseViewContext,
-  deps: ViewDeps,
-): void {
-  const hasTags = !!article.tags?.length;
-  const feedItem = container.createDiv({
-    cls:
-      "rss-dashboard-feed-item" +
-      (ctx.selectedArticle && article.guid === ctx.selectedArticle.guid
-        ? " active"
-        : "") +
-      (article.read ? " read" : " unread") +
-      (article.starred ? " starred" : " unstarred") +
-      (article.saved ? " saved" : "") +
-      (article.mediaType === "video" ? " rss-dashboard-youtube-article" : "") +
-      (article.mediaType === "podcast" ? " rss-dashboard-podcast-article" : ""),
-    attr: {
-      id: `article-${article.guid}`,
-      "data-article-guid": article.guid,
-    },
-  });
-
-  const feedContent = feedItem.createDiv({
-    cls: "rss-dashboard-feed-content",
-  });
-
+  onImageUnavailable: () => void,
+): boolean {
   const coverImgSrc = ctx.settings.display.showCoverImage
-    ? resolveArticlePreviewImage(article, ["image", "coverImage"])
+    ? resolveArticlePreviewImage(article, ["coverImage", "image"])
     : undefined;
   const displayedCoverImgSrc =
     coverImgSrc && ctx.settings.display.allowImageCaching
       ? (ctx.resolveCachedImageUrl?.(coverImgSrc) ?? coverImgSrc)
       : coverImgSrc;
   if (displayedCoverImgSrc) {
-    const previewRegion = feedContent.createDiv({
+    const previewRegion = container.createDiv({
       cls: "rss-dashboard-feed-preview-region",
     });
     const heroBlur = previewRegion.createDiv({
@@ -74,10 +71,91 @@ function renderArticleCard(
       ) {
         heroImage.dataset.rssCacheRemoteFallback = "true";
         heroImage.setAttribute("src", coverImgSrc);
-        heroBlur.setAttribute("style", `background-image: url('${coverImgSrc}')`);
+        heroBlur.setAttribute(
+          "style",
+          `background-image: url('${coverImgSrc}')`,
+        );
+        return;
       }
+      if (!previewRegion.parentElement) return;
+      previewRegion.remove();
+      onImageUnavailable();
     };
   }
+
+  return !!displayedCoverImgSrc;
+}
+
+/**
+ * The item's tag row (#1314), which also hosts the cover-image control.
+ * Skipped outright when it would hold nothing, so an item with neither tags nor
+ * the control renders no empty row.
+ */
+function renderFeedTagRow(
+  feedItem: HTMLElement,
+  article: FeedItem,
+  ctx: BaseViewContext,
+  deps: ViewDeps,
+): void {
+  const hasTags = !!article.tags?.length;
+  const coverImageAction = resolveCoverImageOffer(article, {
+    hasFetcher: !!deps.fetchCoverImage,
+    hasRestorer: !!deps.restoreCoverImage,
+    showCoverImage: ctx.settings.display.showCoverImage,
+  });
+  if (!hasTags && !coverImageAction) {
+    return;
+  }
+
+  const tagsRegion = feedItem.createDiv({
+    cls: "rss-dashboard-feed-tags-region",
+  });
+  const tagsContainer = tagsRegion.createDiv({
+    cls: "rss-dashboard-tag-container",
+  });
+  renderSingleRowCardTagChips(
+    tagsContainer,
+    article.tags ?? [],
+    ctx.tagAppearanceSettings,
+  );
+
+  if (coverImageAction) {
+    renderCoverImageControl({
+      parent: tagsRegion,
+      articleEl: feedItem,
+      article,
+      deps,
+      action: coverImageAction,
+      region: "feed-item",
+    });
+  }
+}
+
+function renderArticleCard(
+  container: HTMLElement,
+  article: FeedItem,
+  ctx: BaseViewContext,
+  deps: ViewDeps,
+): void {
+  const feedItem = container.createDiv({
+    cls:
+      "rss-dashboard-feed-item" +
+      (isSelectedArticle(article, ctx.selectedArticle) ? " active" : "") +
+      (article.read ? " read" : " unread") +
+      (article.starred ? " starred" : " unstarred") +
+      (article.saved ? " saved" : "") +
+      (article.mediaType === "video" ? " rss-dashboard-youtube-article" : "") +
+      (article.mediaType === "podcast" ? " rss-dashboard-podcast-article" : ""),
+    attr: {
+      id: `article-${article.guid}`,
+      "data-article-guid": article.guid,
+      "data-feed-url": article.feedUrl,
+    },
+  });
+
+  const feedContent = feedItem.createDiv({
+    cls: "rss-dashboard-feed-content",
+  });
 
   const textRegion = feedContent.createDiv({
     cls: "rss-dashboard-feed-text-region",
@@ -129,17 +207,34 @@ function renderArticleCard(
     }
   }
 
-  if (hasTags) {
-    const tagsRegion = feedItem.createDiv({
-      cls: "rss-dashboard-feed-tags-region",
-    });
-    const tagsContainer = tagsRegion.createDiv({
-      cls: "rss-dashboard-tag-container",
-    });
-    renderSingleRowCardTagChips(tagsContainer, article.tags ?? []);
-  }
+  const showPlaceholder = (hasDisplayedImage: boolean): void => {
+    if (
+      shouldShowPreviewPlaceholder(
+        ctx.settings.display.showSummary,
+        feedPreviewText,
+        hasDisplayedImage,
+      )
+    ) {
+      const descriptionId = `${feedItem.id}-description`;
+      renderPreviewPlaceholder(
+        textRegion,
+        "rss-dashboard-feed-summary rss-dashboard-feed-preview-placeholder",
+        descriptionId,
+      );
+    }
+  };
+  const hasDisplayedImage = renderFeedImage(feedContent, article, ctx, () => {
+    showPlaceholder(false);
+  });
 
-  const feedFooter = feedItem.createEl("footer", {
+  // Keep the image before the text while defining its error callback first.
+  feedContent.appendChild(textRegion);
+  showPlaceholder(hasDisplayedImage);
+
+  renderFeedTagRow(feedItem, article, ctx, deps);
+
+  // A div, not a <footer>: see the card footer (WCAG 2.2 1.3.1).
+  const feedFooter = feedItem.createDiv({
     cls: "rss-dashboard-feed-footer",
   });
   const actionToolbar = feedFooter.createDiv({
@@ -157,12 +252,14 @@ function renderArticleCard(
   const dateInfo = formatArticleDate(
     displayDate,
     ctx.settings.display.articleDateStyle ?? "relative",
-    { isFirstSeenFallback: getPubDateMs(article.pubDate) <= 0 && !!displayDate },
+    {
+      isFirstSeenFallback: getPubDateMs(article.pubDate) <= 0 && !!displayDate,
+    },
   );
   dateEl.textContent = dateInfo.text;
   setTooltip(dateEl, dateInfo.title);
 
-  feedItem.addEventListener("click", () => {
+  attachArticleOpenHandler(feedItem, () => {
     ctx.callbacks.onArticleClick(article);
   });
 
@@ -231,7 +328,11 @@ export function renderFeedView(
       const iconContainer = sectionHeader.createDiv({
         cls: "rss-dashboard-feed-section-icon",
       });
-      deps.renderFeedIcon(iconContainer, firstArticle.feedUrl, firstArticle.mediaType);
+      deps.renderFeedIcon(
+        iconContainer,
+        firstArticle.feedUrl,
+        firstArticle.mediaType,
+      );
     }
 
     // Create header text

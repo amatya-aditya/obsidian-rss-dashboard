@@ -12,9 +12,12 @@ import {
   SidebarOptions,
   SidebarCallbacks,
 } from "../../../src/components/sidebar";
+import { renderFallbackFeedIcon } from "../../../src/components/sidebar-feed-row";
 import * as ObsidianStubs from "../../stubs/obsidian";
 import type { App } from "../../stubs/obsidian";
+import { lucideIconId } from "../test-icon-helpers";
 import {
+  DEFAULT_SETTINGS,
   RssDashboardSettings,
   Folder,
   type Feed,
@@ -34,6 +37,7 @@ interface TestApp extends App {
 interface TestPlugin extends Partial<RssDashboardPlugin> {
   settings: RssDashboardSettings;
   saveSettings: Mock<() => Promise<void>>;
+  refreshOpenTagColorViews: Mock<() => Promise<void>>;
   activeRefreshState?: Map<string, FeedRefreshState>;
   backgroundImportQueue?: FeedMetadata[];
   refreshFeeds: Mock<() => Promise<void>>;
@@ -53,13 +57,14 @@ type TestSidebar = {
   container: HTMLElement;
   settings: RssDashboardSettings;
   options: SidebarOptions;
-  renderFallbackFeedIcon: (el: HTMLElement) => void;
   cachedFolderPaths: string[] | null;
   getCachedFolderPaths: () => string[];
   renderHeader: (el: HTMLElement) => void;
   resizeObserver: ResizeObserver | null;
   destroy: () => void;
   render: () => void;
+  isTagsExpanded: boolean;
+  isAddTagExpanded: boolean;
   renderFeed: (feed: Feed, container: HTMLElement) => void;
   refreshGlobalRefreshProgressOnly: () => void;
   clearFolderPathCache: () => void;
@@ -71,6 +76,9 @@ type TestSidebar = {
   jumpToPreviousFolder: () => void;
   deleteFocusedItem: () => void;
   openFocusedItem: () => void;
+  toggleFocusedFolderCollapse: () => void;
+  renameFocusedItem: () => void;
+  blurSidebarFocus: () => void;
   focusedSidebarTarget: { type: string; path?: string; url?: string } | null;
 };
 
@@ -96,7 +104,15 @@ describe("Sidebar Core", () => {
         sidebarItemPaddingRight: 2,
       },
       media: {
+        ...(JSON.parse(
+          JSON.stringify(DEFAULT_SETTINGS.media),
+        ) as RssDashboardSettings["media"]),
         useDomainIconsRss: false,
+      },
+      dashboardMultiFilters: {
+        statusFilters: [],
+        tagFilters: [],
+        logic: "AND",
       },
     } as unknown as RssDashboardSettings;
 
@@ -124,6 +140,8 @@ describe("Sidebar Core", () => {
       onDeleteFeed: vi.fn(),
       onDeleteFolder: vi.fn(),
       onRefreshFeeds: vi.fn(),
+      onRetryFailedFeeds: vi.fn(),
+      onRetryImport: vi.fn(),
       onUpdateFeed: vi.fn(),
       onImportOpml: vi.fn(),
       onExportOpml: vi.fn(),
@@ -133,6 +151,7 @@ describe("Sidebar Core", () => {
     plugin = {
       settings,
       saveSettings: vi.fn().mockResolvedValue(undefined),
+      refreshOpenTagColorViews: vi.fn().mockResolvedValue(undefined),
       refreshFeeds: vi.fn().mockResolvedValue(undefined),
       refreshFailedFeeds: vi.fn().mockResolvedValue(undefined),
       getFeedShardHealth: vi.fn().mockReturnValue(null),
@@ -162,11 +181,18 @@ describe("Sidebar Core", () => {
     expect(ts.options).toBe(options);
   });
 
-  describe("renderFallbackFeedIcon", () => {
+  describe("tag row context menu", () => {
     let sidebar: Sidebar;
-    let iconEl: HTMLElement;
 
     beforeEach(() => {
+      app.workspace.trigger = vi.fn();
+      settings.availableTags = [{ name: "Research", color: "#3498db" }];
+      const item = {
+        title: "Tagged article",
+        tags: [{ name: "Research", color: "#3498db" }],
+      };
+      settings.feeds = [{ items: [item] } as unknown as Feed];
+      options.selectedTags = ["Research"];
       sidebar = new Sidebar(
         app,
         container,
@@ -175,20 +201,457 @@ describe("Sidebar Core", () => {
         options,
         callbacks,
       );
+      (sidebar as unknown as TestSidebar).isTagsExpanded = true;
+      sidebar.render();
+    });
+
+    afterEach(() => {
+      sidebar.destroy();
+    });
+
+    it("opens Edit and Delete from a right-click without toggling the tag filter", () => {
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Research tag row");
+      const event = new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+      });
+
+      row.dispatchEvent(event);
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(callbacks.onTagToggle).not.toHaveBeenCalled();
+      expect(
+        ObsidianStubs.Menu.lastItems.map((menuItem) => menuItem.title),
+      ).toEqual(["Edit tag", "Delete tag"]);
+      expect(
+        ObsidianStubs.Menu.lastItems.find(
+          (menuItem) => menuItem.title === "Delete tag",
+        )?.isWarning,
+      ).toBe(true);
+      expect(
+        ObsidianStubs.Menu.lastItems.find(
+          (menuItem) => menuItem.title === "Edit tag",
+        )?.isWarning,
+      ).toBe(false);
+    });
+
+    it("opens the edit modal from the tag menu and saves the selected tag", async () => {
+      settings.folders = [
+        {
+          name: "Tech",
+          subfolders: [],
+          autoTags: [{ name: "Research", color: "#3498db" }],
+        } as Folder,
+      ];
+      settings.media.defaultVideoTags = ["Research"];
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Research tag row");
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      ObsidianStubs.Menu.lastItems[0]?.trigger();
+
+      const modal = document.body.querySelector<HTMLElement>(
+        ".rss-dashboard-edit-tag-modal",
+      );
+      const nameInput = modal?.querySelector<HTMLInputElement>(
+        ".rss-dashboard-tag-modal-name-input",
+      );
+      const saveButton = modal?.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-primary-button",
+      );
+      if (!nameInput || !saveButton) {
+        throw new Error("Expected the edit tag modal controls");
+      }
+      nameInput.value = "Reading";
+      saveButton.click();
+
+      await vi.waitFor(() => {
+        expect(settings.availableTags[0]?.name).toBe("Reading");
+      });
+      expect(settings.folders[0]?.autoTags?.[0]?.name).toBe("Reading");
+      expect(settings.media.defaultVideoTags).toEqual(["Reading"]);
+      expect(plugin.saveSettings).toHaveBeenCalledOnce();
+      expect(plugin.refreshOpenTagColorViews).toHaveBeenCalledOnce();
+      expect(callbacks.onTagToggle).not.toHaveBeenCalled();
+    });
+
+    it("keeps the selected tag unchanged when Edit tag is cancelled", () => {
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Research tag row");
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      ObsidianStubs.Menu.lastItems[0]?.trigger();
+
+      document
+        .querySelector<HTMLButtonElement>(
+          ".rss-dashboard-edit-tag-modal button",
+        )
+        ?.click();
+
+      expect(settings.availableTags).toEqual([
+        { name: "Research", color: "#3498db" },
+      ]);
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+      expect(plugin.refreshOpenTagColorViews).not.toHaveBeenCalled();
+    });
+
+    it("keeps inline tag creation and its trimmed name, chosen color, and Enter behavior", () => {
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+      const input = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-sidebar-add-tag-input",
+      );
+      const color = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-tag-color-picker",
+      );
+      if (!input || !color) throw new Error("Expected the inline add controls");
+
+      input.value = "  New topic  ";
+      color.value = "#123456";
+      color.dispatchEvent(new Event("change", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+
+      expect(settings.availableTags).toContainEqual({
+        name: "New topic",
+        color: "#123456",
+      });
+      expect(plugin.saveSettings).toHaveBeenCalledOnce();
+    });
+
+    it("creates an inheriting tag when neither color picker is changed", () => {
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+      const input = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-sidebar-add-tag-input",
+      );
+      if (!input) throw new Error("Expected the inline add input");
+
+      input.value = "  New topic  ";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+
+      expect(settings.availableTags).toContainEqual({ name: "New topic" });
+    });
+
+    it("keeps normalized translucent defaults inherited when quick-adding unchanged", () => {
+      settings.defaultTagColor = "rgba(138, 92, 245, 0.25)";
+      settings.defaultTagTextColor = "rgba(255, 255, 255, 0.7)";
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+      const input = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-sidebar-add-tag-input",
+      );
+      if (!input) throw new Error("Expected the inline add input");
+
+      input.value = "New topic";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+
+      expect(settings.availableTags).toContainEqual({ name: "New topic" });
+    });
+
+    it("offers palette controls beside both inline tag color pickers", () => {
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+
+      const controls = container.querySelectorAll(
+        ".rss-dashboard-tag-color-palette-control",
+      );
+      expect(controls).toHaveLength(2);
+      expect(
+        Array.from(controls).map((control) =>
+          control
+            .querySelector(
+              ".rss-dashboard-tag-color-palette-control-color-trigger",
+            )
+            ?.getAttribute("aria-label"),
+        ),
+      ).toEqual([
+        "Color for Background: Purple #8A5CF5",
+        "Color for Text: Custom #FFFFFF",
+      ]);
+    });
+
+    it("keeps empty and duplicate names rejected and Cancel closes the inline form", () => {
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+      const input = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-sidebar-add-tag-input",
+      );
+      if (!input) throw new Error("Expected the inline add input");
+
+      input.value = "   ";
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(settings.availableTags).toHaveLength(1);
+      expect(
+        container.querySelector(".rss-dashboard-sidebar-add-tag-row"),
+      ).toBeNull();
+
+      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
+      sidebar.render();
+      const duplicateInput = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-sidebar-add-tag-input",
+      );
+      if (!duplicateInput) throw new Error("Expected the inline add input");
+      duplicateInput.value = "research";
+      container
+        .querySelector<HTMLButtonElement>(".rss-dashboard-sidebar-add-tag-btn")
+        ?.click();
+      expect(settings.availableTags).toHaveLength(1);
+
+      container
+        .querySelector<HTMLElement>(".rss-dashboard-sidebar-add-tag-cancel-btn")
+        ?.click();
+      expect(settings.availableTags).toHaveLength(1);
+      expect(
+        container.querySelector(".rss-dashboard-sidebar-add-tag-row"),
+      ).toBeNull();
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+    });
+
+    it("preserves a tag when deletion is cancelled and removes it with its active filter and folder rule when confirmed", async () => {
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Research tag row");
+      // The tag is also a folder auto-tag, so the sibling caller must strip it
+      // from the folder rule too, not only from articles (#919).
+      settings.folders = [
+        {
+          name: "News",
+          path: "News",
+          autoTags: [{ name: "Research", color: "#3498db" }],
+          subfolders: [],
+        } as unknown as Folder,
+      ];
+
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      ObsidianStubs.Menu.lastItems[1]?.trigger();
+      document
+        .querySelector<HTMLButtonElement>(
+          ".rss-sidebar-confirm-modal .rss-folder-name-modal-cancel",
+        )
+        ?.click();
+
+      expect(settings.availableTags).toHaveLength(1);
+      expect(settings.feeds[0]?.items[0]?.tags).toHaveLength(1);
+      expect(settings.folders[0]?.autoTags).toHaveLength(1);
+      expect(callbacks.onTagToggle).not.toHaveBeenCalled();
+
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      ObsidianStubs.Menu.lastItems[1]?.trigger();
+      document
+        .querySelector<HTMLButtonElement>(
+          ".rss-sidebar-confirm-modal .rss-folder-name-modal-ok",
+        )
+        ?.click();
+
+      expect(settings.availableTags).toEqual([]);
+      expect(settings.feeds[0]?.items[0]?.tags).toEqual([]);
+      expect(settings.folders[0]?.autoTags).toEqual([]);
+      expect(callbacks.onTagToggle).toHaveBeenCalledWith("Research");
+      expect(plugin.saveSettings).toHaveBeenCalledOnce();
+      await vi.waitFor(() => {
+        expect(plugin.refreshOpenTagColorViews).toHaveBeenCalledOnce();
+      });
+    });
+
+    it("opens the tag menu on touch long-press and suppresses the follow-up click", () => {
+      vi.useFakeTimers();
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Research tag row");
+      const event = new PointerEvent("pointerdown", {
+        bubbles: true,
+        pointerType: "touch",
+        clientX: 12,
+        clientY: 34,
+      });
+
+      row.dispatchEvent(event);
+      vi.advanceTimersByTime(500);
+      row.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+
+      expect(
+        ObsidianStubs.Menu.lastItems.map((menuItem) => menuItem.title),
+      ).toEqual(["Edit tag", "Delete tag"]);
+      expect(callbacks.onTagToggle).not.toHaveBeenCalled();
+      vi.useRealTimers();
+    });
+  });
+
+  describe("feed row context menu", () => {
+    const sidebars: Sidebar[] = [];
+
+    afterEach(() => {
+      sidebars.splice(0).forEach((sidebar) => sidebar.destroy());
+    });
+
+    function createFeed(overrides: Partial<Feed> = {}): Feed {
+      return {
+        title: "Feed A",
+        url: "https://example.com/a.xml",
+        folder: "",
+        items: [],
+        lastUpdated: 0,
+        mediaType: "article",
+        ...overrides,
+      };
+    }
+
+    function renderSidebar(feeds: Feed[]): void {
+      settings.feeds = feeds;
+      const sidebar = new Sidebar(
+        app,
+        container,
+        plugin as unknown as RssDashboardPlugin,
+        settings,
+        options,
+        callbacks,
+      );
+      sidebars.push(sidebar);
+      sidebar.render();
+    }
+
+    /** Right-clicks the only rendered feed row and returns the menu titles. */
+    function openFeedMenuTitles(feed: Feed): string[] {
+      renderSidebar([feed]);
+
+      const feedEl = container.querySelector(".rss-dashboard-feed");
+      if (!feedEl) throw new Error("Expected the feed row");
+      feedEl.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+
+      return ObsidianStubs.Menu.lastItems.map((menuItem) => menuItem.title);
+    }
+
+    it("lists Update feed and Edit feed above Refresh details", () => {
+      expect(openFeedMenuTitles(createFeed()).slice(0, 3)).toEqual([
+        "Update feed",
+        "Edit feed",
+        "Refresh details",
+      ]);
+    });
+
+    it("marks Delete feed as a warning so its title and icon turn red", () => {
+      renderSidebar([createFeed()]);
+
+      container
+        .querySelector(".rss-dashboard-feed")
+        ?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+
+      const items = ObsidianStubs.Menu.lastItems;
+      expect(
+        items.find((menuItem) => menuItem.title === "Delete feed")?.isWarning,
+      ).toBe(true);
+      expect(
+        items.find((menuItem) => menuItem.title === "Edit feed")?.isWarning,
+      ).toBe(false);
+    });
+
+    it("offers Retry import for a feed whose background import failed", () => {
+      const titles = openFeedMenuTitles(
+        createFeed({
+          importStatus: "failed",
+          importError: "Request failed, status 500",
+        }),
+      );
+      expect(titles).toContain("Retry import");
+    });
+
+    it("hides Retry import for feeds whose import did not fail", () => {
+      expect(openFeedMenuTitles(createFeed())).not.toContain("Retry import");
+      expect(
+        openFeedMenuTitles(createFeed({ lastFetchError: "network down" })),
+      ).not.toContain("Retry import");
+    });
+
+    it("runs a re-import from the feed context menu", () => {
+      const feed = createFeed({
+        importStatus: "timed_out",
+        importError: "Timed out",
+      });
+      renderSidebar([feed]);
+
+      container
+        .querySelector(".rss-dashboard-feed")
+        ?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      ObsidianStubs.Menu.lastItems
+        .find((menuItem) => menuItem.title === "Retry import")
+        ?.trigger();
+
+      expect(callbacks.onRetryImport).toHaveBeenCalledWith(feed);
+    });
+
+    it("keeps Refresh details directly after Edit feed when the feed has a fetch error", () => {
+      const titles = openFeedMenuTitles(
+        createFeed({ lastFetchError: "network down" }),
+      );
+      expect(titles.indexOf("Refresh details")).toBe(
+        titles.indexOf("Edit feed") + 1,
+      );
+    });
+
+    it("keeps Refresh details first when the feed is part of a selection", () => {
+      const feed = createFeed();
+      options.selectedFeeds = [feed.url, "https://example.com/b.xml"];
+
+      expect(openFeedMenuTitles(feed).slice(0, 2)).toEqual([
+        "Refresh details",
+        "Mark selection as read",
+      ]);
+    });
+
+    it("keeps Refresh details first in the all-feeds menu", () => {
+      renderSidebar([createFeed()]);
+
+      container
+        .querySelector(".rss-dashboard-all-feeds-button")
+        ?.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+
+      expect(
+        ObsidianStubs.Menu.lastItems.map((menuItem) => menuItem.title)[0],
+      ).toBe("Refresh details");
+    });
+  });
+
+  describe("renderFallbackFeedIcon", () => {
+    let iconEl: HTMLElement;
+
+    beforeEach(() => {
       iconEl = createDiv();
     });
 
     it("should add rss icon by default", () => {
-      const ts = sidebar as unknown as TestSidebar;
-      ts.renderFallbackFeedIcon(iconEl);
-      expect(iconEl.dataset.icon).toBe("rss");
+      renderFallbackFeedIcon(iconEl, settings);
+      expect(lucideIconId(iconEl)).toBe("rss");
       expect(iconEl.classList.contains("rss-icon-hidden")).toBe(false);
     });
 
     it("should hide icon if setting enabled", () => {
       settings.display.hideDefaultRssIcon = true;
-      const ts = sidebar as unknown as TestSidebar;
-      ts.renderFallbackFeedIcon(iconEl);
+      renderFallbackFeedIcon(iconEl, settings);
       expect(iconEl.classList.contains("rss-icon-hidden")).toBe(true);
     });
   });
@@ -470,6 +933,104 @@ describe("Sidebar Core", () => {
       });
     });
 
+    describe("keyboard actions after the sidebar loses keyboard focus", () => {
+      afterEach(() => {
+        document.body.empty();
+      });
+
+      // Focus a row (All feeds -> Folder 1 -> Feed 1), then hand the
+      // keyboard back to the dashboard the way a click outside does.
+      const renderBlurredAfter = (moves: number) => {
+        const sidebar = new Sidebar(
+          app,
+          container,
+          plugin as unknown as RssDashboardPlugin,
+          settings,
+          options,
+          callbacks,
+        );
+        sidebar.render();
+        const ts = sidebar as unknown as TestSidebar;
+        ts.focusSidebar();
+        for (let i = 0; i < moves; i++) ts.moveFocusToNextItem();
+        ts.blurSidebarFocus();
+        return ts;
+      };
+
+      const openModals = () =>
+        document.body.querySelectorAll(
+          ".rss-sidebar-confirm-modal, .rss-folder-name-modal",
+        );
+
+      it("does not open a delete confirmation for the remembered row", () => {
+        renderBlurredAfter(2).deleteFocusedItem();
+
+        expect(openModals()).toHaveLength(0);
+      });
+
+      it("does not open or rename the remembered row", () => {
+        const ts = renderBlurredAfter(1);
+        expect(ts.focusedSidebarTarget).toEqual({
+          type: "folder",
+          path: "Folder 1",
+        });
+
+        ts.openFocusedItem();
+        ts.renameFocusedItem();
+
+        expect(callbacks.onFolderClick).not.toHaveBeenCalled();
+        expect(callbacks.onFeedClick).not.toHaveBeenCalled();
+        expect(openModals()).toHaveLength(0);
+      });
+
+      it("does not toggle the remembered folder", () => {
+        const ts = renderBlurredAfter(1);
+
+        ts.toggleFocusedFolderCollapse();
+
+        expect(callbacks.onToggleFolderCollapse).not.toHaveBeenCalled();
+      });
+
+      it("keeps the remembered row so focusing again resumes there", () => {
+        const ts = renderBlurredAfter(2);
+        expect(ts.focusedSidebarTarget).toEqual({
+          type: "feed",
+          url: "https://example.com/feed-1.xml",
+        });
+
+        ts.focusSidebar();
+        ts.deleteFocusedItem();
+
+        expect(openModals()).toHaveLength(1);
+        expect(openModals()[0]?.textContent).toContain("Feed 1");
+      });
+
+      it("renames and toggles the focused folder while the sidebar has focus", () => {
+        const sidebar = new Sidebar(
+          app,
+          container,
+          plugin as unknown as RssDashboardPlugin,
+          settings,
+          options,
+          callbacks,
+        );
+        sidebar.render();
+        const ts = sidebar as unknown as TestSidebar;
+        ts.focusSidebar();
+        ts.moveFocusToNextItem();
+
+        ts.toggleFocusedFolderCollapse();
+        expect(callbacks.onToggleFolderCollapse).toHaveBeenCalledWith(
+          "Folder 1",
+        );
+
+        ts.renameFocusedItem();
+        expect(
+          document.body.querySelectorAll(".rss-folder-name-modal"),
+        ).toHaveLength(1);
+      });
+    });
+
     it("skips feeds inside collapsed folders when moving focus", () => {
       settings.collapsedFolders = ["Folder 1"];
       const sidebar = new Sidebar(
@@ -545,6 +1106,55 @@ describe("Sidebar Core", () => {
       );
     });
 
+    it("tells the user a missing shard's articles are still loaded, and keeps the plain wording for an empty feed", () => {
+      const keptFeed = createFeed({
+        title: "Kept articles",
+        feedId: "feed-kept",
+        items: [
+          {
+            title: "Kept",
+            link: "https://example.com/kept",
+            description: "",
+            pubDate: "2026-01-01T00:00:00Z",
+            guid: "kept",
+            read: false,
+            starred: false,
+            tags: [],
+            feedTitle: "Kept articles",
+            feedUrl: "https://example.com/feed.xml",
+            coverImage: "",
+          },
+        ],
+      });
+      const emptyFeed = createFeed({
+        title: "Empty feed",
+        feedId: "feed-empty",
+      });
+      settings.feeds = [keptFeed, emptyFeed];
+      plugin.getFeedShardHealth = vi.fn().mockReturnValue("missing");
+
+      const sidebar = new Sidebar(
+        app,
+        container,
+        plugin as unknown as RssDashboardPlugin,
+        settings,
+        options,
+        callbacks,
+      );
+      sidebar.render();
+
+      // The tooltip text is drawn into the body.
+      const text = document.body.textContent ?? "";
+      // The next test asserts on the whole body, so leave it empty.
+      document.body.empty();
+      expect(text).toContain(
+        "Feed shard file is missing. Your articles are still loaded. Run Settings > Storage > Repair/rebuild storage to recreate it.",
+      );
+      expect(text).toContain(
+        "Feed shard file is missing. Please run Settings > Storage > Repair/rebuild storage and refetch the feed.",
+      );
+    });
+
     it("leaves per-feed missing-shard warnings to the dashboard's single alert when the storage folder is hidden from sync", () => {
       settings.feeds = [
         createFeed({ title: "Missing one", feedId: "feed-1" }),
@@ -611,9 +1221,7 @@ describe("Sidebar Core", () => {
       );
 
       expect(
-        processingEl
-          ?.querySelector(".rss-dashboard-feed-icon")
-          ?.getAttribute("data-icon"),
+        lucideIconId(processingEl?.querySelector(".rss-dashboard-feed-icon")),
       ).toBe("loader-2");
       expect(processingEl?.classList.contains("processing-feed")).toBe(true);
       expect(
@@ -707,20 +1315,23 @@ describe("Sidebar Core", () => {
 
       afterEach(() => {
         ObsidianStubs.Platform.isMobile = false;
+        // Close through the host's own button first, so AccessibleModal
+        // releases its focus-trap listener and MutationObserver.
         activeDocument
-          .querySelectorAll(
-            ".modal-container, .rss-dashboard-refresh-details-manual",
+          .querySelectorAll<HTMLElement>(
+            ".modal-container .modal-header-button",
           )
+          .forEach((button) => button.click());
+        activeDocument
+          .querySelectorAll(".modal-container")
           .forEach((el) => el.remove());
       });
 
-      it("opens a readable modal on mobile that stays open until dismissed", async () => {
-        vi.useFakeTimers();
+      it("opens the merged dialog on mobile, keeping the scoped layout classes", async () => {
         ObsidianStubs.Platform.isMobile = true;
         settings.feeds = [createFeed({ title: "Example feed" })];
 
         openRefreshDetails();
-        await vi.advanceTimersByTimeAsync(10_000);
 
         const modal = document.querySelector<HTMLElement>(
           ".rss-dashboard-refresh-details-modal",
@@ -729,27 +1340,43 @@ describe("Sidebar Core", () => {
         expect(
           modal?.querySelectorAll(".rss-dashboard-refresh-details-line").length,
         ).toBeGreaterThan(0);
-        expect(
-          document.querySelector(".rss-dashboard-refresh-details-manual"),
-        ).toBeNull();
         // Obsidian positions and animates phone modals itself. The plugin's
         // `rss-dashboard-modal` class re-centers with a transform on top of
         // that, which pushed this modal mostly off an iPhone screen.
         expect(modal?.classList.contains("rss-dashboard-modal")).toBe(false);
-        vi.useRealTimers();
       });
 
-      it("keeps the anchored popover on desktop", () => {
+      it("opens the merged dialog on desktop instead of a five-second popover", () => {
         settings.feeds = [createFeed({ title: "Example feed" })];
 
         openRefreshDetails();
 
         expect(
-          document.querySelector(".rss-dashboard-refresh-details-manual"),
+          document.querySelector(".rss-dashboard-refresh-details-modal"),
         ).not.toBeNull();
         expect(
-          document.querySelector(".rss-dashboard-refresh-details-modal"),
+          document.querySelector(".rss-dashboard-refresh-details"),
         ).toBeNull();
+      });
+
+      it("lists a failing feed with its own copy action", () => {
+        settings.feeds = [
+          createFeed({
+            title: "Broken feed",
+            lastFetchError: "HTTP 500",
+          }),
+        ];
+
+        openRefreshDetails();
+
+        const modal = document.querySelector<HTMLElement>(
+          ".rss-dashboard-refresh-details-modal",
+        );
+        expect(modal?.textContent).toContain("Broken feed");
+        expect(modal?.textContent).toContain("HTTP 500");
+        expect(
+          modal?.querySelector(".rss-dashboard-feed-error-copy")?.textContent,
+        ).toBe("Copy error");
       });
     });
 
@@ -782,9 +1409,7 @@ describe("Sidebar Core", () => {
 
       const feedEl = container.querySelector(".rss-dashboard-feed");
       expect(
-        feedEl
-          ?.querySelector(".rss-dashboard-feed-icon")
-          ?.getAttribute("data-icon"),
+        lucideIconId(feedEl?.querySelector(".rss-dashboard-feed-icon")),
       ).toBe("loader-2");
       expect(
         feedEl?.querySelector(".rss-dashboard-feed-processing-indicator"),

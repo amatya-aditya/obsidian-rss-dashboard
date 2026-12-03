@@ -1,132 +1,147 @@
 .rss-video-player {
-	display: flex;
-	flex-direction: column;
-	width: 100%;
-	min-width: 200px;
-	margin-bottom: 30px;
-	border-radius: 10px;
-	overflow: hidden;
-  }
-  .rss-video-container {
-	position: relative;
-	width: 100%;
-	min-width: 200px;
-	min-height: 200px;
-	aspect-ratio: 16 / 9;
-	overflow: hidden;
-	background-color: #000
-  }
-  .rss-video-container iframe {
-	width: 100%;
-	height: 100%;
-	border: 0
-  }
-  .rss-video-details {
-	padding: 15px
-  }
-  .rss-video-title {
-	font-size: 1.5em;
-	margin: 0 0 10px 0;
-	color: var(--text-normal)
-  }
-  .rss-video-meta {
-	display: flex;
-	justify-content: space-between;
-	color: var(--text-muted);
-	margin-bottom: 15px;
-	font-size: 0.9em
-  }
-  .rss-video-channel {
-	font-weight: 500
-  }
-  .rss-video-description {
-	padding: 0 15px 15px 15px;
-	color: var(--text-normal);
-	line-height: 1.5;
-	max-height: 300px;
-	overflow-y: auto
-  }
-  .rss-video-links {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 12px;
-	padding: 10px 15px;
-	background-color: var(--background-secondary-alt);
-	border-radius: 5px;
-  }
-  .rss-video-youtube-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	padding: 8px 12px;
-	background-color: red;
-	color: #fff;
-	border-radius: 4px;
-	cursor: pointer;
-	font-weight: 500;
-	text-decoration: none;
-	transition: background-color 0.2s
-  }
-  .rss-video-youtube-button:hover {
-	background-color: #c00
-  }
-  .rss-video-related {
-	padding: 15px;
-	/* border-top: 1px solid var(--background-modifier-border) */
-  }
-  .rss-video-related h4 {
-	margin: 0 0 15px 0;
-	color: var(--text-normal)
-  }
-  .rss-video-related-list {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-	gap: 15px
-  }
-  .rss-video-related-item {
-	display: flex;
-	flex-direction: column;
-	cursor: pointer;
-	border-radius: 6px;
-	overflow: hidden;
-	transition: transform 0.2s;
-	background-color: var(--background-primary)
-  }
-  .rss-video-related-item:hover {
-	transform: translateY(-2px);
-	box-shadow: 0 4px 8px rgb(0 0 0 / .1)
-  }
-  .rss-video-related-thumbnail {
-	position: relative;
-	width: 100%;
-	padding-top: 56.25%;
-	overflow: hidden
-  }
-  .rss-video-related-thumbnail img {
-	position: absolute;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	object-fit: cover
-  }
-  .rss-video-related-info {
-	padding: 8px
-  }
-  .rss-video-related-title {
-	font-size: 0.9em;
-	line-height: 1.3;
-	margin-bottom: 5px;
-	display: -webkit-box;
-	line-clamp: 2;
-	-webkit-box-orient: vertical;
-	overflow: hidden
-  }
-  .rss-video-related-date {
-	font-size: 0.8em;
-	color: var(--text-muted)
-  }
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 200px;
+  margin-bottom: 30px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rss-video-container {
+  position: relative;
+  width: 100%;
+  min-width: 200px;
+  min-height: 200px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: #000;
+}
+.rss-video-container iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.rss-video-watch {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  margin: 10px 15px 0 15px;
+  padding: 4px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.rss-video-watch:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.rss-video-watch:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.rss-video-watch-icon {
+  display: flex;
+  color: var(--rss-color-youtube-badge, #ff0000);
+}
+.rss-video-watch--twitch .rss-video-watch-icon {
+  color: var(--rss-color-twitch-purple, #451093);
+}
+.rss-video-details {
+  padding: 15px;
+}
+.rss-video-title {
+  font-size: 1.5em;
+  margin: 0 0 10px 0;
+  color: var(--text-normal);
+}
+/* Obsidian pads .setting-item-heading by --size-4-4. The title already sits
+   inside .rss-video-details' padding, so the extra indent misaligns it with
+   the channel/date line and the description. */
+.rss-video-title.setting-item-heading {
+  padding: 0;
+}
+.rss-video-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  margin-bottom: 15px;
+  font-size: 0.9em;
+}
+.rss-video-channel {
+  font-weight: 500;
+}
+.rss-video-description {
+  padding: 0 15px 15px 15px;
+  color: var(--text-normal);
+  line-height: 1.5;
+  max-height: 300px;
+  overflow-y: auto;
+}
+.rss-video-tags:empty {
+  display: none;
+}
+.rss-video-related {
+  padding: 15px;
+  /* border-top: 1px solid var(--background-modifier-border) */
+}
+.rss-video-related h4 {
+  margin: 0 0 15px 0;
+  color: var(--text-normal);
+}
+.rss-video-related-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 15px;
+}
+.rss-video-related-item {
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+  border-radius: 6px;
+  overflow: hidden;
+  transition: transform 0.2s;
+  background-color: var(--background-primary);
+}
+.rss-video-related-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 8px rgb(0 0 0 / 0.1);
+}
+.rss-video-related-thumbnail {
+  position: relative;
+  width: 100%;
+  padding-top: 56.25%;
+  overflow: hidden;
+}
+.rss-video-related-thumbnail img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.rss-video-related-info {
+  padding: 8px;
+}
+.rss-video-related-title {
+  font-size: 0.9em;
+  line-height: 1.3;
+  margin-bottom: 5px;
+  display: -webkit-box;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rss-video-related-date {
+  font-size: 0.8em;
+  color: var(--text-muted);
+}
 .rss-reader-video-podcast-container {
   display: flex;
   flex-direction: column;
@@ -136,7 +151,7 @@
 .rss-reader-video {
   width: 100%;
   max-width: 720px;
-  box-shadow: 0 2px 12px 0 rgba(0,0,0,0.15);
+  box-shadow: 0 2px 12px 0 rgba(0, 0, 0, 0.15);
   background: #000;
   margin-bottom: 1.5rem;
 }
@@ -191,10 +206,12 @@
 .rss-video-related-card {
   background: var(--background-primary, #232323);
   border-radius: 4px;
-  box-shadow: 0 1px 6px 0 rgba(0,0,0,0.10);
+  box-shadow: 0 1px 6px 0 rgba(0, 0, 0, 0.1);
   padding: 0.75rem 0.75rem 0.5rem 0.75rem;
   cursor: pointer;
-  transition: box-shadow 0.2s, transform 0.2s;
+  transition:
+    box-shadow 0.2s,
+    transform 0.2s;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -202,7 +219,7 @@
 }
 .rss-video-related-item:hover,
 .rss-video-related-card:hover {
-  box-shadow: 0 4px 16px 0 rgba(0,0,0,0.18);
+  box-shadow: 0 4px 16px 0 rgba(0, 0, 0, 0.18);
 }
 .rss-video-related-thumbnail {
   width: 100%;
@@ -224,6 +241,20 @@
 .rss-video-related-info {
   width: 100%;
 }
+/* A live item has no cover image: the label fills the thumbnail slot. */
+.rss-video-related-thumbnail .rss-video-live-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border-radius: 4px;
+  background-color: var(--text-error);
+  color: var(--text-on-accent);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
 .rss-video-related-title {
   font-size: 1.05rem;
   font-weight: 600;
@@ -240,4 +271,96 @@
   font-size: 1rem;
   margin-top: 0.5rem;
   text-align: center;
+}
+
+/* --- Inline YouTube video placeholder in article content (#1173) ------------
+   A low-key block: a play control, the title, and a button-styled watch link.
+   Only the small glyphs take the YouTube accent, never the whole control. */
+.rss-youtube-embed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 1em 0;
+}
+.rss-youtube-embed-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 50%;
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+.rss-youtube-embed-play:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.rss-youtube-embed-play:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.rss-youtube-embed-play-icon {
+  display: flex;
+  color: var(--rss-color-youtube-badge, #ff0000);
+}
+.rss-youtube-embed-title {
+  color: var(--text-normal);
+  font-weight: 500;
+}
+.rss-youtube-embed-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 4px;
+  background-color: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.rss-youtube-embed-watch:hover {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.rss-youtube-embed-watch:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.rss-youtube-embed-watch-icon {
+  display: flex;
+  color: var(--rss-color-youtube-badge, #ff0000);
+}
+.rss-youtube-embed-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background-color: #000;
+}
+.rss-youtube-embed-player iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.rss-youtube-embed-notice {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .rss-youtube-embed-play {
+    width: 44px;
+    height: 44px;
+  }
+  .rss-youtube-embed-watch {
+    padding: 8px 12px;
+  }
 }

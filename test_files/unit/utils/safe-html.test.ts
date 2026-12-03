@@ -224,6 +224,18 @@ describe("safe-html.sanitizeAndAppendHtml", () => {
     );
   });
 
+  it("rich mode still drops fragment values from non-href URL attributes", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      '<a href="https://example.com" ping="#fn1">Link</a>',
+      { mode: "rich" },
+    );
+
+    expect(container.querySelector("a")?.getAttribute("ping")).toBeNull();
+  });
+
   it("allows http/https/mailto links and applies target+rel", () => {
     const container = createContainer();
 
@@ -249,6 +261,22 @@ describe("safe-html.sanitizeAndAppendHtml", () => {
       expect(a.getAttribute("target")).toBe("_blank");
       expect(a.getAttribute("rel")).toBe("noopener noreferrer");
     });
+  });
+
+  it("allows fragment-only links to stay in the current article", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      '<p><a href="#fn1">footnote</a></p><p id="fn1">Footnote</p>',
+      { mode: "rich" },
+    );
+
+    const link = container.querySelector<HTMLAnchorElement>("a");
+    expect(link?.getAttribute("href")).toBe("#fn1");
+    expect(link?.getAttribute("target")).toBeNull();
+    expect(link?.getAttribute("rel")).toBeNull();
+    expect(container.querySelector("#fn1")?.textContent).toBe("Footnote");
   });
 
   it("sanitizes mixed nested structures deterministically and ignores non-element nodes", () => {
@@ -518,5 +546,86 @@ describe("safe-html.sanitizeAndAppendHtml", () => {
       "substackcdn.com/image/fetch/",
     );
     expect(img?.getAttribute("src")).toBe(decodedImageUrl);
+  });
+});
+
+describe("safe-html.sanitizeAndAppendHtml YouTube embeds (#439)", () => {
+  const substackEmbed = (src: string) =>
+    `<p>intro</p><div id="youtube2-z9TFdTqkbPk" class="youtube-wrap"><div class="youtube-inner"><iframe src="${src}" frameborder="0" allowfullscreen="true"></iframe></div></div>`;
+
+  it.each([
+    "https://www.youtube-nocookie.com/embed/z9TFdTqkbPk?rel=0&amp;autoplay=0&amp;showinfo=0&amp;enablejsapi=0",
+    "https://www.youtube.com/embed/z9TFdTqkbPk",
+    "//www.youtube.com/embed/z9TFdTqkbPk",
+  ])("replaces a YouTube iframe (%s) with a link to the video", (src) => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(container, substackEmbed(src), { mode: "rich" });
+
+    expect(container.querySelector("iframe")).toBeNull();
+    const link = container.querySelector<HTMLAnchorElement>(".youtube-inner a");
+    expect(link?.getAttribute("href")).toBe(
+      "https://www.youtube.com/watch?v=z9TFdTqkbPk",
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+    // The marker carries the validated ID to the reader's post-render step.
+    expect(link?.getAttribute("data-youtube-video-id")).toBe("z9TFdTqkbPk");
+    expect(link?.classList.contains("rss-youtube-embed-watch")).toBe(true);
+    // The sanitizer never builds the player itself.
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector(".rss-youtube-embed")).toBeNull();
+  });
+
+  it("renders nothing for an iframe from another host", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      substackEmbed("https://evil.example/embed/z9TFdTqkbPk"),
+      { mode: "rich" },
+    );
+
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("rejects a malformed video ID and never copies the src through", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      substackEmbed("https://www.youtube.com/embed/abc%22onload=alert(1)?x=1"),
+      { mode: "rich" },
+    );
+
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("keeps blocking YouTube iframes in strict mode", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      substackEmbed("https://www.youtube.com/embed/z9TFdTqkbPk"),
+    );
+
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+
+  it("drops a feed-forged video marker, so only recognized embeds are upgraded", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      `<a href="https://example.com" data-youtube-video-id="z9TFdTqkbPk">not a real embed</a>`,
+      { mode: "rich" },
+    );
+
+    const link = container.querySelector("a");
+    expect(link?.getAttribute("href")).toBe("https://example.com");
+    expect(link?.hasAttribute("data-youtube-video-id")).toBe(false);
   });
 });

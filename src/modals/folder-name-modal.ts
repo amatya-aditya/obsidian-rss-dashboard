@@ -1,20 +1,20 @@
-import { App, Modal, setIcon, Setting } from "obsidian";
+import { App, setIcon, Setting } from "obsidian";
+import { AccessibleModal } from "../utils/accessible-modal";
 import { isValidFolderName } from "../utils/validation";
+import { addInputClearButton } from "../utils/input-clear-button";
 
 export interface FolderNameModalOptions {
   title: string;
   defaultValue?: string;
   existingNames?: string[];
   onSubmit: (name: string) => void;
-  /** Called whenever the modal closes — submitted, cancelled, or dismissed. */
-  onClose?: () => void;
 }
 
 // FolderNameModal — Uses Obsidian's Modal class to prevent mobile focus bugs.
 // ⚠️ DO NOT move the input to a raw document.body div or add event.stopPropagation()
 // guards. Previous attempts created race conditions with Obsidian's workspace handler,
 // causing text deletion, lag, and dropped keystrokes. See bug docs for history.
-export class FolderNameModal extends Modal {
+export class FolderNameModal extends AccessibleModal {
   private readonly opts: FolderNameModalOptions;
 
   constructor(app: App, opts: FolderNameModalOptions) {
@@ -49,21 +49,10 @@ export class FolderNameModal extends Modal {
     });
     nameInput.spellcheck = false;
 
-    const clearInputButton = inputWrapper.createEl("button", {
-      cls: "rss-folder-name-modal-input-clear",
-      attr: {
-        type: "button",
-        "aria-label": "Clear folder name",
-      },
+    addInputClearButton(nameInput, {
+      container: inputWrapper,
+      label: "Clear folder name",
     });
-    setIcon(clearInputButton, "x");
-
-    const updateClearButtonState = () => {
-      clearInputButton.classList.toggle(
-        "is-hidden",
-        nameInput.value.length === 0,
-      );
-    };
 
     const errorMsg = contentEl.createDiv({
       cls: "rss-folder-name-modal-error rss-folder-name-modal-error-hidden",
@@ -99,22 +88,10 @@ export class FolderNameModal extends Modal {
       this.opts.onSubmit(name);
     };
 
-    nameInput.addEventListener("input", () => {
-      clearError();
-      updateClearButtonState();
-    });
+    nameInput.addEventListener("input", clearError);
     nameInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") submit();
     });
-
-    clearInputButton.addEventListener("click", () => {
-      nameInput.value = "";
-      clearError();
-      updateClearButtonState();
-      nameInput.focus();
-    });
-
-    updateClearButtonState();
 
     const buttonContainer = contentEl.createDiv({
       cls: "rss-dashboard-modal-buttons rss-folder-name-modal-buttons",
@@ -133,7 +110,9 @@ export class FolderNameModal extends Modal {
     const cancelIcon = cancelButton.createSpan();
     setIcon(cancelIcon, "x");
     cancelButton.createSpan({ text: "Cancel" });
-    cancelButton.addEventListener("click", () => this.close());
+    cancelButton.addEventListener("click", () => {
+      this.close();
+    });
 
     // Single focus+select; Obsidian's Modal handles focus isolation.
     // ⚠️ Do NOT add rAF re-focus, blur recovery, or stopPropagation.
@@ -147,6 +126,5 @@ export class FolderNameModal extends Modal {
 
   onClose() {
     this.contentEl.empty();
-    this.opts.onClose?.();
   }
 }

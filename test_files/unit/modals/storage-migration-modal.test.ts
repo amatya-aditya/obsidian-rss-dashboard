@@ -16,7 +16,9 @@ interface TestPlugin {
   backupAndMigrateStorageToV2: () => Promise<void>;
 }
 
-function createPlugin(overrides: Partial<TestPlugin["settings"]> = {}): TestPlugin {
+function createPlugin(
+  overrides: Partial<TestPlugin["settings"]> = {},
+): TestPlugin {
   return {
     settings: { storageMode: "legacy-json", ...overrides },
     manifest: { version: "2.7.0" },
@@ -57,6 +59,13 @@ describe("StorageMigrationModal", () => {
   it("names the release that turns the mode read-only", () => {
     const modal = openModal(createPlugin());
     expect(modal.contentEl.textContent).toContain("3.0");
+  });
+
+  it("scopes the modal so its button labels can wrap", () => {
+    const modal = openModal(createPlugin());
+    expect(
+      modal.modalEl.classList.contains("rss-dashboard-storage-migration-modal"),
+    ).toBe(true);
   });
 
   it("closes without recording anything on 'Remind me later'", async () => {

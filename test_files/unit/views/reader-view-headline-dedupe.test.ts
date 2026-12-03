@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { findContentToggle } from "../test-reader-toggle-helpers";
 import { ReaderView } from "../../../src/views/reader-view";
 import {
   FeedItem,
@@ -83,10 +84,15 @@ describe("ReaderView headline de-dupe", () => {
     const html = `<h1>Page Headline From Site</h1><p>${"x".repeat(260)}</p>`;
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(html);
+      .mockResolvedValue({ content: html, failureType: "none" });
 
     const item = makeBaseItem({ title: "Feed Title Should Not Show" });
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getInternals(readerView).contentEl,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const container = getInternals(readerView).readingContainer;
     expect(
@@ -101,7 +107,7 @@ describe("ReaderView headline de-dupe", () => {
     const html = `<h1>Sign in</h1><p>${"x".repeat(260)}</p>`;
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(html);
+      .mockResolvedValue({ content: html, failureType: "none" });
 
     const item = makeBaseItem({ title: "Feed Title Here" });
     await readerView.displayItem(item);
@@ -122,10 +128,15 @@ describe("ReaderView headline de-dupe", () => {
     const html = `<div>${prefix}<h1>Deep Heading</h1><p>${"x".repeat(260)}</p></div>`;
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue(html);
+      .mockResolvedValue({ content: html, failureType: "none" });
 
     const item = makeBaseItem({ title: "Feed Title Here" });
     await readerView.displayItem(item);
+    const fullArticleToggle = findContentToggle(
+      getInternals(readerView).contentEl,
+    );
+    expect(fullArticleToggle?.textContent).toBe("Show fetched content");
+    fullArticleToggle?.click();
 
     const container = getInternals(readerView).readingContainer;
     expect(

@@ -2,6 +2,11 @@ import {
   normalizeSubstackImageSrcset,
   normalizeSubstackImageUrl,
 } from "./substack-image-url";
+import {
+  YOUTUBE_VIDEO_ID_ATTRIBUTE,
+  parseYouTubeEmbedId,
+  youTubeWatchUrl,
+} from "./youtube-embed";
 
 const BLOCKED_TAGS = new Set([
   "script",
@@ -156,6 +161,10 @@ function isSafeHref(href: string): boolean {
   return false;
 }
 
+function isSafeFragmentHref(href: string): boolean {
+  return (href || "").trim().startsWith("#");
+}
+
 function isSafeSrc(src: string): boolean {
   const trimmed = (src || "").trim();
   if (!trimmed) return false;
@@ -239,9 +248,15 @@ function copySafeAttributes(fromEl: HTMLElement, toEl: HTMLElement): void {
       return;
     }
 
+    // The YouTube marker is the sanitizer's own contract with the reader's
+    // post-render step; a feed must not be able to forge it.
+    if (name === YOUTUBE_VIDEO_ID_ATTRIBUTE) {
+      return;
+    }
+
     if (name === "href") {
       const normalizedHref = normalizeSubstackImageUrl(value);
-      if (isSafeHref(normalizedHref)) {
+      if (isSafeHref(normalizedHref) || isSafeFragmentHref(normalizedHref)) {
         toEl.setAttribute("href", normalizedHref.trim());
       }
       return;
@@ -283,7 +298,9 @@ function copySafeAttributes(fromEl: HTMLElement, toEl: HTMLElement): void {
     // If name is invalid, silently skip it instead of throwing
   });
 
-  if (toEl.tagName.toLowerCase() === "a" && toEl.getAttribute("href")) {
+  const href = toEl.getAttribute("href");
+  if (toEl.tagName.toLowerCase() === "a" && href) {
+    if (href.startsWith("#")) return;
     toEl.setAttribute("target", "_blank");
     toEl.setAttribute("rel", "noopener noreferrer");
   }
@@ -295,13 +312,37 @@ function copyStrictAttributes(fromEl: HTMLElement, toEl: HTMLElement): void {
   }
 
   const href = fromEl.getAttribute("href") || "";
-  if (!isSafeHref(href)) {
+  if (!isSafeHref(href) && !isSafeFragmentHref(href)) {
     return;
   }
 
   toEl.setAttribute("href", href.trim());
+  if (isSafeFragmentHref(href)) return;
   toEl.setAttribute("target", "_blank");
   toEl.setAttribute("rel", "noopener noreferrer");
+}
+
+/**
+ * Rich mode drops iframes, which leaves an empty box where a feed embedded a
+ * YouTube player. Replace a recognized embed with a marked link built from the
+ * validated video ID; the original `src` is never copied through. The marker
+ * lets the reader's post-render step upgrade the link into a playable video.
+ */
+function appendYouTubeEmbedLink(
+  ownerDoc: Document,
+  parent: HTMLElement,
+  iframe: HTMLElement,
+): void {
+  const videoId = parseYouTubeEmbedId(iframe.getAttribute("src") || "");
+  if (!videoId) return;
+
+  const link = ownerDoc.win.createEl("a", { cls: "rss-youtube-embed-watch" });
+  link.setAttribute("href", youTubeWatchUrl(videoId));
+  link.setAttribute("target", "_blank");
+  link.setAttribute("rel", "noopener noreferrer");
+  link.setAttribute(YOUTUBE_VIDEO_ID_ATTRIBUTE, videoId);
+  link.textContent = "Watch on YouTube";
+  parent.appendChild(link);
 }
 
 function sanitizeAndAppendNode(
@@ -319,6 +360,11 @@ function sanitizeAndAppendNode(
   if (node.nodeType !== Node.ELEMENT_NODE) return;
   const el = node as HTMLElement;
   const tag = el.tagName.toLowerCase();
+
+  if (tag === "iframe" && mode === "rich") {
+    appendYouTubeEmbedLink(ownerDoc, parent, el);
+    return;
+  }
 
   if (
     BLOCKED_TAGS.has(tag) ||
@@ -352,7 +398,13 @@ function sanitizeAndAppendNode(
 function escapeMathContainerMarkup(html: string): string {
   return html.replace(
     /(<span\b[^>]*\bclass=(['"])[^'"]*\bmath-container\b[^'"]*\2[^>]*>)([\s\S]*?)(<\/span\s*>)/gi,
-    (_match, openingTag: string, _quote: string, math: string, closingTag: string) =>
+    (
+      _match,
+      openingTag: string,
+      _quote: string,
+      math: string,
+      closingTag: string,
+    ) =>
       `${openingTag}${math.replace(/</g, "&lt;").replace(/>/g, "&gt;")}${closingTag}`,
   );
 }

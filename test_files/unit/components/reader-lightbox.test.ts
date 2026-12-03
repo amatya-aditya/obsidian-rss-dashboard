@@ -22,21 +22,29 @@ describe("ReaderLightbox", () => {
 
     lightbox.open();
 
-    const backdrop = document.body.querySelector(".rss-reader-lightbox-backdrop");
+    const backdrop = document.body.querySelector(
+      ".rss-reader-lightbox-backdrop",
+    );
     expect(backdrop).not.toBeNull();
 
     // Toolbar buttons
     const closeBtn = backdrop?.querySelector(".rss-reader-lightbox-btn-close");
     expect(closeBtn).not.toBeNull();
 
-    const zoomFitBtn = backdrop?.querySelector(".rss-reader-lightbox-btn-zoom-fit");
+    const zoomFitBtn = backdrop?.querySelector(
+      ".rss-reader-lightbox-btn-zoom-fit",
+    );
     expect(zoomFitBtn).not.toBeNull();
 
-    const openImgBtn = backdrop?.querySelector(".rss-reader-lightbox-btn-open-external");
+    const openImgBtn = backdrop?.querySelector(
+      ".rss-reader-lightbox-btn-open-external",
+    );
     expect(openImgBtn).not.toBeNull();
 
     // External link button
-    const externalLinkBtn = backdrop?.querySelector(".rss-reader-lightbox-external-link");
+    const externalLinkBtn = backdrop?.querySelector(
+      ".rss-reader-lightbox-external-link",
+    );
     expect(externalLinkBtn).not.toBeNull();
     expect(externalLinkBtn?.textContent).toContain("nationalgeographic.com");
 
@@ -65,9 +73,7 @@ describe("ReaderLightbox", () => {
     const previewImg = document.body.querySelector<HTMLImageElement>(
       ".rss-reader-lightbox-preview-img",
     );
-    const spinner = document.body.querySelector(
-      ".rss-reader-lightbox-spinner",
-    );
+    const spinner = document.body.querySelector(".rss-reader-lightbox-spinner");
 
     expect(fullImg).not.toBeNull();
     expect(previewImg).not.toBeNull();
@@ -78,6 +84,76 @@ describe("ReaderLightbox", () => {
 
     expect(fullImg?.classList.contains("is-loaded")).toBe(true);
     expect(previewImg?.classList.contains("is-hidden")).toBe(true);
+    expect(spinner?.classList.contains("is-hidden")).toBe(true);
+
+    lightbox.close();
+  });
+
+  it("shows the full image when it loads during source assignment", () => {
+    const fullUrl = "https://example.com/full.jpg";
+    const originalSrcSetter = Object.getOwnPropertyDescriptor(
+      HTMLImageElement.prototype,
+      "src",
+    )?.set;
+    if (!originalSrcSetter)
+      throw new Error("HTMLImageElement.src has no setter");
+    vi.spyOn(HTMLImageElement.prototype, "src", "set").mockImplementation(
+      function (this: HTMLImageElement, value: string) {
+        originalSrcSetter.call(this, value);
+        if (value === fullUrl) {
+          this.dispatchEvent(new Event("load"));
+        }
+      },
+    );
+
+    const lightbox = new ReaderLightbox({
+      source: {
+        previewUrl: "https://example.com/thumb.jpg",
+        fullUrl,
+        altText: "",
+      },
+      doc: document,
+    });
+
+    lightbox.open();
+
+    const fullImg = document.body.querySelector<HTMLImageElement>(
+      ".rss-reader-lightbox-full-img",
+    );
+    const previewImg = document.body.querySelector<HTMLImageElement>(
+      ".rss-reader-lightbox-preview-img",
+    );
+    const spinner = document.body.querySelector(".rss-reader-lightbox-spinner");
+
+    expect(fullImg?.classList.contains("is-loaded")).toBe(true);
+    expect(previewImg?.classList.contains("is-hidden")).toBe(true);
+    expect(spinner?.classList.contains("is-hidden")).toBe(true);
+
+    lightbox.close();
+  });
+
+  it("keeps the preview sharp when the full image fails to load", () => {
+    const lightbox = new ReaderLightbox({
+      source: {
+        previewUrl: "https://example.com/thumb.jpg",
+        fullUrl: "https://example.com/full.jpg",
+        altText: "",
+      },
+      doc: document,
+    });
+
+    lightbox.open();
+    const previewImg = document.body.querySelector<HTMLImageElement>(
+      ".rss-reader-lightbox-preview-img",
+    );
+    const spinner = document.body.querySelector(".rss-reader-lightbox-spinner");
+
+    document.body
+      .querySelector(".rss-reader-lightbox-full-img")
+      ?.dispatchEvent(new Event("error"));
+
+    expect(previewImg?.classList.contains("is-hidden")).toBe(false);
+    expect(previewImg?.classList.contains("is-fallback")).toBe(true);
     expect(spinner?.classList.contains("is-hidden")).toBe(true);
 
     lightbox.close();
@@ -131,13 +207,64 @@ describe("ReaderLightbox", () => {
     });
 
     lightbox.open();
-    expect(document.body.querySelector(".rss-reader-lightbox-backdrop")).not.toBeNull();
+    expect(
+      document.body.querySelector(".rss-reader-lightbox-backdrop"),
+    ).not.toBeNull();
 
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
 
     // Closes and schedules removal
-    const backdrop = document.body.querySelector(".rss-reader-lightbox-backdrop");
+    const backdrop = document.body.querySelector(
+      ".rss-reader-lightbox-backdrop",
+    );
     expect(backdrop?.classList.contains("is-open")).toBe(false);
+  });
+
+  it("keeps every control's accessible name and action", () => {
+    const windowOpenMock = vi.fn();
+    window.open = windowOpenMock;
+
+    const lightbox = new ReaderLightbox({
+      source: {
+        previewUrl: "https://example.com/thumb.jpg",
+        fullUrl: "https://example.com/full.jpg",
+        altText: "",
+        externalHref: "https://example.org/article",
+      },
+      doc: document,
+    });
+
+    lightbox.open();
+
+    const names = Array.from(
+      document.body.querySelectorAll(".rss-reader-lightbox-btn"),
+    ).map((btn) => btn.getAttribute("aria-label"));
+    expect(names).toEqual([
+      "Open link to example.org",
+      "Reset zoom",
+      "Open original image in browser",
+      "Close lightbox",
+    ]);
+
+    document.body
+      .querySelector<HTMLButtonElement>(
+        ".rss-reader-lightbox-btn-open-external",
+      )
+      ?.click();
+    expect(windowOpenMock).toHaveBeenCalledWith(
+      "https://example.com/full.jpg",
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    document.body
+      .querySelector<HTMLButtonElement>(".rss-reader-lightbox-btn-close")
+      ?.click();
+    expect(
+      document.body
+        .querySelector(".rss-reader-lightbox-backdrop")
+        ?.classList.contains("is-open"),
+    ).toBe(false);
   });
 
   it("opens external webpage in new window on clicking external link button", () => {

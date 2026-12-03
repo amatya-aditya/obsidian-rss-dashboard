@@ -8,10 +8,18 @@
  *   - MAX_ITEMS_PRESETS, isPresetMaxItems                — testable helpers
  *   - AUTO_DELETE_PRESETS, isPresetAutoDeleteDuration    — testable helpers
  */
-import { App, Notice, Setting, WorkspaceLeaf } from "obsidian";
-import { setCssProps } from "../../utils/platform-utils";
-import { normalizeRefreshIntervalMinutes } from "../../utils/validation";
+import { App, Notice, Platform, Setting, WorkspaceLeaf } from "obsidian";
+import { robustFetchDetailed, setCssProps } from "../../utils/platform-utils";
+import { addInputClearButton } from "../../utils/input-clear-button";
+import {
+  isValidUrl,
+  normalizeRefreshIntervalMinutes,
+} from "../../utils/validation";
 import { isPresetRefreshInterval } from "../../utils/refresh-intervals";
+import { pageRequestHeaders } from "../../utils/request-headers";
+import { RSS_READER_VIEW_TYPE } from "../../views/reader-view";
+import { renderProxyCheckControls } from "../proxy-check-controls";
+import { createSettingsGroup } from "../settings-layout";
 export {
   REFRESH_INTERVAL_PRESETS,
   isPresetRefreshInterval,
@@ -26,7 +34,9 @@ import {
 } from "../modals/settings-modals";
 import type { ImportResult } from "../../services/import-export-service";
 import type { RssDashboardSettings } from "../../types/types";
-import { PREDEFINED_PROXIES } from "../../utils/proxy-utils";
+import type { ProxyCheckStore } from "../../utils/proxy-check";
+import { CUSTOM_PROXY_OPTION } from "../../utils/proxy-check";
+import { AUTO_PROXY_URL, PREDEFINED_PROXIES } from "../../utils/proxy-utils";
 
 export interface GeneralSettingsPlugin {
   app: App;
@@ -41,6 +51,9 @@ export interface GeneralSettingsPlugin {
   exportPortableDataBundle(): Promise<void>;
   applyFeedLimitsToAllFeeds(): Promise<void>;
   refreshFeeds(): Promise<void>;
+  openShortcutHelp(): void;
+  /** Session-only holder for the last proxy check (#1298); never persisted. */
+  proxyCheckStore: ProxyCheckStore;
 }
 
 // ── Pure preset helpers (exported for testing) ───────────────────────────────
@@ -61,8 +74,16 @@ export function isPresetAutoDeleteDuration(value: number): boolean {
 export function renderGeneralSettingsTab(
   containerEl: HTMLElement,
   plugin: GeneralSettingsPlugin,
-): void {
-  new Setting(containerEl)
+): (() => void) | undefined {
+  const viewSettings = createSettingsGroup(containerEl);
+  new Setting(viewSettings)
+    .setName("Keyboard shortcuts")
+    .setDesc("Open the reference of the plugin's keyboard shortcuts")
+    .addButton((button) =>
+      button.setButtonText("View").onClick(() => plugin.openShortcutHelp()),
+    );
+
+  new Setting(viewSettings)
     .setName("View style")
     .setDesc("Choose between list, card, and feed view for articles")
     .addDropdown((dropdown) =>
@@ -82,7 +103,7 @@ export function renderGeneralSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(viewSettings)
     .setName("Dashboard view location")
     .setDesc("Choose where to open the RSS dashboard")
     .addDropdown((dropdown) =>
@@ -98,25 +119,33 @@ export function renderGeneralSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(viewSettings)
     .setName("Reader view location")
     .setDesc("Choose where to open articles/media when clicked")
-    .addDropdown((dropdown) =>
+    .addDropdown((dropdown) => {
+      dropdown.addOption("main", "Main view (split)");
+      if (!Platform.isMobile) {
+        dropdown
+          .addOption("right-sidebar", "Right sidebar")
+          .addOption("left-sidebar", "Left sidebar");
+      }
       dropdown
-        .addOption("main", "Main view (split)")
-        .addOption("right-sidebar", "Right sidebar")
-        .addOption("left-sidebar", "Left sidebar")
         .addOption("inline", "Inline (inside dashboard)")
-        .addOption("external-browser", "External browser")
-        .setValue(plugin.settings.readerViewLocation || "main")
+        .setValue(
+          Platform.isMobile &&
+            (plugin.settings.readerViewLocation === "left-sidebar" ||
+              plugin.settings.readerViewLocation === "right-sidebar")
+            ? "main"
+            : plugin.settings.readerViewLocation || "main",
+        )
         .onChange(async (value: string) => {
           plugin.settings.readerViewLocation =
             value as import("../../types/types").ViewLocation;
           await plugin.saveSettings();
-        }),
-    );
+        });
+    });
 
-  new Setting(containerEl)
+  new Setting(viewSettings)
     .setName("Saved article open location")
     .setDesc("Choose where to open saved article files")
     .addDropdown((dropdown) =>
@@ -133,7 +162,7 @@ export function renderGeneralSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(viewSettings)
     .setName("Use web viewer")
     .setDesc("Use web viewer core plugin for articles when available")
     .addToggle((toggle) =>
@@ -145,9 +174,11 @@ export function renderGeneralSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(viewSettings)
     .setName("Results shown per page")
-    .setDesc("Controls pagination page size across all dashboard views.")
+    .setDesc(
+      "Number of articles shown per page across all dashboard views. All shows every article on one page. Mixed appears when the views have different sizes from an earlier version; choosing a size sets them all to it.",
+    )
     .addDropdown((dropdown) => {
       const pageSizes = [
         plugin.settings.allArticlesPageSize,
@@ -204,12 +235,15 @@ export function renderGeneralSettingsTab(
       });
     });
 
-  new Setting(containerEl).setName("Global feeds").setHeading();
+  const globalFeedsSettings = createSettingsGroup(containerEl);
+  new Setting(globalFeedsSettings).setName("Global feeds").setHeading();
 
   // ── Refresh interval ──────────────────────────────────────────────────────
-  const refreshIntervalSetting = new Setting(containerEl)
+  const refreshIntervalSetting = new Setting(globalFeedsSettings)
     .setName("Auto-refresh interval")
-    .setDesc("How often to auto-refresh feeds (in minutes)");
+    .setDesc(
+      "How often to refresh all feeds automatically, in minutes. Off by default. A feed can override this in its edit dialog. On mobile, an interval under 60 minutes is raised to 60 when the plugin loads.",
+    );
 
   let refreshInterval = plugin.settings.refreshInterval;
   let refreshIntervalCustomInput: HTMLInputElement | null = null;
@@ -277,12 +311,13 @@ export function renderGeneralSettingsTab(
       });
   });
 
-  new Setting(containerEl)
+  new Setting(globalFeedsSettings)
     .setName("Startup refresh delay")
     .setDesc(
-      "Delay before the initial refresh when Obsidian opens, in seconds. ",
+      "Delay before the first refresh after Obsidian opens, in seconds. The default is 5. A value that is not a number of zero or more is ignored.",
     )
-    .addText((text) =>
+    .addText((text) => {
+      text.inputEl.addClass("rss-dashboard-settings-number-input");
       text
         .setValue(String(plugin.settings.startupRefreshDelaySeconds))
         .onChange(async (value) => {
@@ -290,8 +325,8 @@ export function renderGeneralSettingsTab(
           if (!Number.isFinite(parsed) || parsed < 0) return;
           plugin.settings.startupRefreshDelaySeconds = Math.floor(parsed);
           await plugin.saveSettings();
-        }),
-    );
+        });
+    });
 
   // ── Max items ─────────────────────────────────────────────────────────────
   let maxItemsPromptTimer: number | null = null;
@@ -358,10 +393,10 @@ export function renderGeneralSettingsTab(
     })();
   };
 
-  const maxItemsSetting = new Setting(containerEl)
+  const maxItemsSetting = new Setting(globalFeedsSettings)
     .setName("Max item limit")
     .setDesc(
-      "Default max item limit for new feeds (and fallback when a feed has no override).",
+      "Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. On mobile, a limit above 50 is lowered to 50 when the plugin loads.",
     );
 
   let maxItemsLimit = plugin.settings.maxItems;
@@ -410,7 +445,38 @@ export function renderGeneralSettingsTab(
       });
   });
 
-  new Setting(containerEl).setName("Data retention").setHeading();
+  if (Platform.isMobile) {
+    const mobileNavigationSettings = createSettingsGroup(containerEl);
+    new Setting(mobileNavigationSettings)
+      .setName("Mobile navigation")
+      .setHeading();
+
+    new Setting(mobileNavigationSettings)
+      .setName("Swipe between panels")
+      .setDesc(
+        "Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead.",
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(plugin.settings.display.swipeBetweenPanels)
+          .onChange(async (value) => {
+            plugin.settings.display.swipeBetweenPanels = value;
+            await plugin.saveSettings();
+            // Attach or detach the swipe listeners on the open dashboard.
+            (await plugin.getActiveDashboardView())?.render();
+            for (const leaf of plugin.app.workspace.getLeavesOfType(
+              RSS_READER_VIEW_TYPE,
+            )) {
+              (
+                leaf.view as { syncSwipeNavigation?: () => void }
+              ).syncSwipeNavigation?.();
+            }
+          }),
+      );
+  }
+
+  const dataRetentionSettings = createSettingsGroup(containerEl);
+  new Setting(dataRetentionSettings).setName("Data retention").setHeading();
 
   const confirmRetentionChange = (
     applyChange: () => void,
@@ -437,11 +503,7 @@ export function renderGeneralSettingsTab(
   };
 
   const updateRetentionProtection = (
-    key:
-      | "protectStarred"
-      | "protectSaved"
-      | "protectTagged"
-      | "protectUnread",
+    key: "protectStarred" | "protectSaved" | "protectTagged" | "protectUnread",
     nextValue: boolean,
     revertControl: () => void,
   ) => {
@@ -464,10 +526,10 @@ export function renderGeneralSettingsTab(
   };
 
   // ── Auto-delete duration ──────────────────────────────────────────────────
-  const defaultAutoDeleteSetting = new Setting(containerEl)
+  const defaultAutoDeleteSetting = new Setting(dataRetentionSettings)
     .setName("Default auto delete duration (new feeds)")
     .setDesc(
-      "Default days to keep read articles before auto-delete for new feeds (per-feed override available). This will also limit the timeframe window for shown articles.",
+      "Days to keep articles before auto-delete, for new feeds. The default is 30, and a feed can override it. Auto-delete removes every article older than this cutoff, read or unread, unless a retention protection below applies. This also limits the timeframe window for shown articles.",
     );
 
   let defaultDuration = plugin.settings.defaultAutoDeleteDuration;
@@ -561,11 +623,11 @@ export function renderGeneralSettingsTab(
       });
   });
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Protected from auto-deletion")
     .setHeading();
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Protect starred articles")
     .setDesc("Keep starred articles when retention limits are applied")
     .addToggle((toggle) =>
@@ -578,49 +640,47 @@ export function renderGeneralSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Protect saved articles")
-    .setDesc("Keep articles saved to your vault when retention limits are applied")
+    .setDesc(
+      "Keep articles saved to your vault when retention limits are applied",
+    )
     .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.protectSaved)
-        .onChange(async (value) => {
-          updateRetentionProtection("protectSaved", value, () => {
-            toggle.setValue(plugin.settings.protectSaved);
-          });
-        }),
+      toggle.setValue(plugin.settings.protectSaved).onChange(async (value) => {
+        updateRetentionProtection("protectSaved", value, () => {
+          toggle.setValue(plugin.settings.protectSaved);
+        });
+      }),
     );
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Protect tagged articles")
-    .setDesc("Keep tagged articles when retention limits are applied")
+    .setDesc(
+      "Keep articles that have at least one tag when retention limits are applied",
+    )
     .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.protectTagged)
-        .onChange(async (value) => {
-          updateRetentionProtection("protectTagged", value, () => {
-            toggle.setValue(plugin.settings.protectTagged);
-          });
-        }),
+      toggle.setValue(plugin.settings.protectTagged).onChange(async (value) => {
+        updateRetentionProtection("protectTagged", value, () => {
+          toggle.setValue(plugin.settings.protectTagged);
+        });
+      }),
     );
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Protect unread articles")
     .setDesc("Keep unread articles when retention limits are applied")
     .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.protectUnread)
-        .onChange(async (value) => {
-          updateRetentionProtection("protectUnread", value, () => {
-            toggle.setValue(plugin.settings.protectUnread);
-          });
-        }),
+      toggle.setValue(plugin.settings.protectUnread).onChange(async (value) => {
+        updateRetentionProtection("protectUnread", value, () => {
+          toggle.setValue(plugin.settings.protectUnread);
+        });
+      }),
     );
 
-  new Setting(containerEl)
+  new Setting(dataRetentionSettings)
     .setName("Use first-seen date for undated items")
     .setDesc(
-      "When an article has no publish date (common with some proxied feeds), use the date it was first seen instead of hiding it from sorting and auto-delete. Off by default. Changes are applied on the next feed refresh.",
+      "When an article has no publish date (common with some proxied feeds), use the date it was first seen instead of hiding it from sorting and auto-delete. Off by default. Display and filters follow the setting right away; auto-delete uses it on the next feed refresh.",
     )
     .addToggle((toggle) =>
       toggle
@@ -632,12 +692,13 @@ export function renderGeneralSettingsTab(
     );
 
   // ── Proxy ─────────────────────────────────────────────────────────────────
-  new Setting(containerEl).setName("Proxy").setHeading();
+  const proxySettings = createSettingsGroup(containerEl);
+  new Setting(proxySettings).setName("Proxy").setHeading();
 
-  new Setting(containerEl)
+  new Setting(proxySettings)
     .setName("Enable CORS proxy")
     .setDesc(
-      "When enabled, article fetches that are blocked by a firewall (e.g. On iOS) will be retried through the proxy URL below",
+      "On by default, set to auto. When a direct fetch fails (for example a block on iOS), the plugin retries through a third-party CORS proxy, so the feed or article URL is sent to that proxy. Turn this off to keep fetches direct.",
     )
     .addToggle((toggle) => {
       toggle
@@ -647,20 +708,68 @@ export function renderGeneralSettingsTab(
           await plugin.saveSettings();
           // Re-render the full settings tab to show/hide the URL input.
           // The tab instance calls this renderer so we use a custom event.
-          containerEl.dispatchEvent(new CustomEvent("rss-settings-refresh"));
+          containerEl.dispatchEvent(
+            new CustomEvent("rss-settings-refresh", { bubbles: true }),
+          );
         });
     });
 
+  let disposeProxyCheck: (() => void) | undefined;
+
   if (plugin.settings.corsProxyEnabled) {
-    const proxySetting = new Setting(containerEl)
+    const proxySetting = new Setting(proxySettings)
       .setName("Proxy URL")
-      .setDesc("Base URL of the CORS proxy.");
+      .setDesc(
+        "Base URL of the CORS proxy. The default, auto, tries each built-in proxy in turn when a direct fetch fails, relaying the URL to those third-party services. Pick one proxy or enter your own to use only that.",
+      );
     proxySetting.settingEl.addClass("rss-proxy-setting-item");
 
     let textComponent: import("obsidian").TextComponent;
     let saveButton: import("obsidian").ButtonComponent | null = null;
+    let dropdownComponent: import("obsidian").DropdownComponent | null = null;
     let lastSavedProxyUrl = (plugin.settings.corsProxyUrl || "").trim();
     let pendingProxyUrl = lastSavedProxyUrl;
+    // The dropdown's current value, which the check's availability follows:
+    // its empty option means nothing is selected, even though choosing it
+    // leaves the configured proxy in place.
+    let selectedProxyOption = "";
+    // The check controls are built below the dropdown and URL field they read,
+    // so the handlers above them only reach them through this callback.
+    let refreshProxyCheckSelection: () => void = () => {};
+
+    /**
+     * Whether the saved setting names an option the dropdown itself offers:
+     * auto, or a built-in proxy. Anything else is a custom URL, which the
+     * dropdown shows as the "add new proxy URL" option.
+     */
+    const isDropdownProxyOption = (url: string): boolean =>
+      url === AUTO_PROXY_URL ||
+      PREDEFINED_PROXIES.some((proxy) => proxy.url === url);
+
+    /** Shows the save button only for the custom URL field. */
+    const setSaveButtonVisible = (visible: boolean): void => {
+      if (!saveButton) return;
+      setCssProps(saveButton.buttonEl, { display: visible ? "" : "none" });
+    };
+
+    /**
+     * Brings the dropdown and the save button back in line with the saved
+     * setting, for the paths that change it without the dropdown: the URL
+     * field's commit and Clear. Choosing an option in the dropdown keeps the
+     * setting and the control in step on its own.
+     */
+    const syncProxyRowToSetting = (): void => {
+      const currentUrl = (plugin.settings.corsProxyUrl || "").trim();
+      const isOption = isDropdownProxyOption(currentUrl);
+      selectedProxyOption = isOption
+        ? currentUrl
+        : currentUrl
+          ? CUSTOM_PROXY_OPTION
+          : "";
+      dropdownComponent?.setValue(selectedProxyOption);
+      setSaveButtonVisible(!isOption && currentUrl !== "");
+      refreshProxyCheckSelection();
+    };
 
     const commitProxyUrl = async (rawValue: string): Promise<void> => {
       const value = rawValue.trim();
@@ -671,15 +780,16 @@ export function renderGeneralSettingsTab(
         lastSavedProxyUrl = "";
         pendingProxyUrl = "";
         await plugin.saveSettings();
+        syncProxyRowToSetting();
         return;
       }
 
-      const { isValidUrl } = await import("../../utils/validation");
       const validation = isValidUrl(value);
       if (!validation.valid) {
         pendingProxyUrl = lastSavedProxyUrl;
         textComponent.setValue(lastSavedProxyUrl);
         new Notice(validation.error || "Invalid URL");
+        refreshProxyCheckSelection();
         return;
       }
 
@@ -687,52 +797,45 @@ export function renderGeneralSettingsTab(
       lastSavedProxyUrl = value;
       pendingProxyUrl = value;
       await plugin.saveSettings();
+      syncProxyRowToSetting();
     };
 
     proxySetting
       .addDropdown((dropdown) => {
+        dropdownComponent = dropdown;
         dropdown.addOption("", "Select a proxy...");
-        dropdown.addOption("auto", "Auto-cycle (try all proxies on failure)");
+        dropdown.addOption(
+          AUTO_PROXY_URL,
+          "Auto-cycle (try all proxies on failure)",
+        );
         PREDEFINED_PROXIES.forEach((proxy) => {
           dropdown.addOption(proxy.url, proxy.label);
         });
-        dropdown.addOption("custom", "Add new proxy URL...");
+        dropdown.addOption(CUSTOM_PROXY_OPTION, "Add new proxy URL...");
 
-        const currentUrl = plugin.settings.corsProxyUrl || "";
-        const isPredefined = PREDEFINED_PROXIES.some(
-          (p) => p.url === currentUrl,
-        );
-        if (isPredefined) {
-          dropdown.setValue(currentUrl);
+        const currentUrl = (plugin.settings.corsProxyUrl || "").trim();
+        if (isDropdownProxyOption(currentUrl)) {
+          selectedProxyOption = currentUrl;
         } else if (currentUrl) {
-          dropdown.setValue("custom");
+          selectedProxyOption = CUSTOM_PROXY_OPTION;
         } else {
-          dropdown.setValue("");
+          selectedProxyOption = "";
         }
+        dropdown.setValue(selectedProxyOption);
 
         dropdown.onChange((value: string) => {
-          if (value === "custom") {
-            if (saveButton)
-              void import("../../utils/platform-utils").then(
-                ({ setCssProps }) =>
-                  setCssProps(saveButton!.buttonEl, { display: "" }),
-              );
-          } else {
-            if (saveButton)
-              void import("../../utils/platform-utils").then(
-                ({ setCssProps }) =>
-                  setCssProps(saveButton!.buttonEl, { display: "none" }),
-              );
-            if (value !== "") {
-              textComponent.setValue(value);
-              void (async () => {
-                plugin.settings.corsProxyUrl = value;
-                lastSavedProxyUrl = value;
-                pendingProxyUrl = value;
-                await plugin.saveSettings();
-              })();
-            }
+          selectedProxyOption = value;
+          setSaveButtonVisible(value === CUSTOM_PROXY_OPTION);
+          if (value !== CUSTOM_PROXY_OPTION && value !== "") {
+            textComponent.setValue(value);
+            void (async () => {
+              plugin.settings.corsProxyUrl = value;
+              lastSavedProxyUrl = value;
+              pendingProxyUrl = value;
+              await plugin.saveSettings();
+            })();
           }
+          refreshProxyCheckSelection();
         });
       })
       .addText((text) => {
@@ -742,6 +845,7 @@ export function renderGeneralSettingsTab(
           .setValue(plugin.settings.corsProxyUrl || "")
           .onChange((value) => {
             pendingProxyUrl = value;
+            refreshProxyCheckSelection();
           });
 
         text.inputEl.addEventListener("blur", () => {
@@ -753,31 +857,31 @@ export function renderGeneralSettingsTab(
           text.inputEl.blur();
         });
 
-        setCssProps(text.inputEl, {
-          flex: "1 1 auto",
-          minWidth: "150px",
+        addInputClearButton(text.inputEl, {
+          label: "Clear proxy URL",
+          onClear: () => {
+            plugin.settings.corsProxyUrl = "";
+            lastSavedProxyUrl = "";
+            pendingProxyUrl = "";
+            void plugin.saveSettings();
+            syncProxyRowToSetting();
+          },
         });
-
-        proxySetting.addExtraButton((cb) => {
-          cb.setIcon("x")
-            .setTooltip("Clear")
-            .onClick(async () => {
-              text.setValue("");
-              plugin.settings.corsProxyUrl = "";
-              lastSavedProxyUrl = "";
-              pendingProxyUrl = "";
-              await plugin.saveSettings();
-            });
-        });
+        if (text.inputEl.parentElement) {
+          setCssProps(text.inputEl.parentElement, {
+            flex: "1 1 auto",
+            minWidth: "150px",
+          });
+        }
+        setCssProps(text.inputEl, { width: "100%" });
       })
       .addButton((btn) => {
         saveButton = btn;
         btn
           .setIcon("save")
-          .setTooltip("Save to list")
+          .setTooltip("Save proxy URL")
           .onClick(async () => {
             const customUrl = textComponent.getValue().trim();
-            const { isValidUrl } = await import("../../utils/validation");
             const validation = isValidUrl(customUrl);
             if (validation.valid) {
               plugin.settings.corsProxyUrl = customUrl;
@@ -785,23 +889,32 @@ export function renderGeneralSettingsTab(
               pendingProxyUrl = customUrl;
               await plugin.saveSettings();
               new Notice("Proxy URL saved");
+              syncProxyRowToSetting();
               containerEl.dispatchEvent(
-                new CustomEvent("rss-settings-refresh"),
+                new CustomEvent("rss-settings-refresh", { bubbles: true }),
               );
             } else {
               new Notice(validation.error || "Invalid URL");
             }
           });
 
-        const currentUrl = plugin.settings.corsProxyUrl || "";
-        const isPredefined =
-          currentUrl === "auto" ||
-          PREDEFINED_PROXIES.some((p) => p.url === currentUrl);
-        if (isPredefined || !currentUrl) {
-          void import("../../utils/platform-utils").then(({ setCssProps }) =>
-            setCssProps(btn.buttonEl, { display: "none" }),
-          );
-        }
+        const currentUrl = (plugin.settings.corsProxyUrl || "").trim();
+        setSaveButtonVisible(
+          !isDropdownProxyOption(currentUrl) && currentUrl !== "",
+        );
       });
+
+    const proxyCheckControls = renderProxyCheckControls(containerEl, {
+      readSelectedProxyOption: () => selectedProxyOption,
+      readSavedProxyUrl: () => plugin.settings.corsProxyUrl,
+      readPendingProxyUrl: () => pendingProxyUrl,
+      store: plugin.proxyCheckStore,
+      fetchText: (url) =>
+        robustFetchDetailed(url, { headers: pageRequestHeaders() }),
+    });
+    refreshProxyCheckSelection = proxyCheckControls.refreshSelection;
+    disposeProxyCheck = proxyCheckControls.dispose;
   }
+
+  return disposeProxyCheck;
 }

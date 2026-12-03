@@ -1,20 +1,18 @@
-import { App, Modal, Setting } from "obsidian";
+import { App, Setting } from "obsidian";
+import { AccessibleModal } from "../../utils/accessible-modal";
 import type { FeedStorageMode } from "../../types/types";
 import type { RepairPreview } from "../../services/feed-storage-repository";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 
 export type StorageTransitionAction =
-  | "cancel"
-  | "export-data-json"
-  | "apply"
-  | "apply-delete-shards";
+  "cancel" | "export-data-json" | "apply" | "apply-delete-shards";
 
 export type ShardDeletionFailureAction =
-  | "cancel"
-  | "apply-anyway"
-  | "open-folder";
+  "cancel" | "apply-anyway" | "open-folder";
 
 export type MetadataCleanupAction = "keep" | "delete";
+
+export type MetadataLocationClearAction = "cancel" | "move-to-trash";
 
 export interface StorageTransitionOptions {
   currentMode: FeedStorageMode;
@@ -26,7 +24,11 @@ export interface MetadataCleanupOptions {
   previousLocationLabel: string;
 }
 
-export class StorageTransitionModal extends Modal {
+export interface MetadataLocationClearOptions {
+  currentLocationLabel: string;
+}
+
+export class StorageTransitionModal extends AccessibleModal {
   private readonly currentMode: FeedStorageMode;
   private readonly targetMode: FeedStorageMode;
   private readonly storageFolder: string;
@@ -72,8 +74,12 @@ export class StorageTransitionModal extends Modal {
   private renderLegacyToShardsModal(contentEl: HTMLElement): void {
     contentEl.createEl("h2", { text: "Apply storage change?" });
     if (this.currentMode === "legacy-json") {
+      const targetLabel =
+        this.targetMode === "vault-shards-v2"
+          ? "shard storage v2"
+          : "shard storage v1";
       contentEl.createEl("p", {
-        text: "You are switching from legacy data.json storage to shard storage v1.",
+        text: `You are switching from legacy data.json storage to ${targetLabel}.`,
       });
       contentEl.createEl("p", {
         text: "Before continuing, back up your current data.json file. You can use the existing export action here first, then come back and apply the change.",
@@ -120,8 +126,12 @@ export class StorageTransitionModal extends Modal {
 
   private renderShardsToLegacyModal(contentEl: HTMLElement): void {
     contentEl.createEl("h2", { text: "Apply storage change?" });
+    const sourceLabel =
+      this.currentMode === "vault-shards-v2"
+        ? "shard storage v2"
+        : "shard storage v1";
     contentEl.createEl("p", {
-      text: "You are switching from shard storage v1 back to legacy data.json storage.",
+      text: `You are switching from ${sourceLabel} back to legacy data.json storage.`,
     });
     contentEl.createEl("p", {
       text: `All feeds will be stored in data.json again. If you choose cleanup, the shard folder "${this.storageFolder}" will be deleted.`,
@@ -150,14 +160,14 @@ export class StorageTransitionModal extends Modal {
         btn.setButtonText("Delete shard folder");
         settingsUiCompatibility.markDestructive(btn);
         btn.onClick(() => {
-            this.action = "apply-delete-shards";
-            this.close();
+          this.action = "apply-delete-shards";
+          this.close();
         });
       });
   }
 }
 
-export class ShardDeletionFailureModal extends Modal {
+export class ShardDeletionFailureModal extends AccessibleModal {
   private readonly storageFolder: string;
   private action: ShardDeletionFailureAction = "cancel";
   private resolvePromise: ((value: ShardDeletionFailureAction) => void) | null =
@@ -202,8 +212,8 @@ export class ShardDeletionFailureModal extends Modal {
         btn.setButtonText("Apply anyway");
         settingsUiCompatibility.markDestructive(btn);
         btn.onClick(() => {
-            this.action = "apply-anyway";
-            this.close();
+          this.action = "apply-anyway";
+          this.close();
         });
       });
   }
@@ -221,7 +231,7 @@ export class ShardDeletionFailureModal extends Modal {
   }
 }
 
-export class MetadataCleanupModal extends Modal {
+export class MetadataCleanupModal extends AccessibleModal {
   private readonly previousLocationLabel: string;
   private action: MetadataCleanupAction = "keep";
   private resolvePromise: ((value: MetadataCleanupAction) => void) | null =
@@ -241,13 +251,13 @@ export class MetadataCleanupModal extends Modal {
 
     contentEl.createEl("h2", { text: "Delete previous metadata copy?" });
     contentEl.createEl("p", {
-      text: "Metadata migration completed successfully.",
+      text: "Metadata location change completed successfully.",
     });
     contentEl.createEl("p", {
-      text: `A previous data.json copy still exists at: ${this.previousLocationLabel}`,
+      text: `Previous data files still exist in: ${this.previousLocationLabel}`,
     });
     contentEl.createEl("p", {
-      text: "Do you want to delete the previous copy, or keep it as a backup?",
+      text: "Do you want to delete the previous files, or keep them as a backup?",
     });
 
     const buttonsSetting = new Setting(contentEl);
@@ -263,8 +273,8 @@ export class MetadataCleanupModal extends Modal {
         btn.setButtonText("Delete previous copy");
         settingsUiCompatibility.markDestructive(btn);
         btn.onClick(() => {
-            this.action = "delete";
-            this.close();
+          this.action = "delete";
+          this.close();
         });
       });
   }
@@ -282,11 +292,73 @@ export class MetadataCleanupModal extends Modal {
   }
 }
 
+/**
+ * Confirms clearing the Metadata location. Clearing it moves the vault
+ * `data.json` to the trash, so this asks before anything is moved.
+ */
+export class MetadataLocationClearModal extends AccessibleModal {
+  private readonly currentLocationLabel: string;
+  private action: MetadataLocationClearAction = "cancel";
+  private resolvePromise:
+    ((value: MetadataLocationClearAction) => void) | null = null;
+
+  constructor(app: App, options: MetadataLocationClearOptions) {
+    super(app);
+    this.currentLocationLabel = options.currentLocationLabel;
+  }
+
+  onOpen(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+
+    this.modalEl.addClass("rss-dashboard-modal");
+    this.modalEl.addClass("rss-dashboard-modal-container");
+
+    contentEl.createEl("h2", { text: "Move metadata data.json to the trash?" });
+    contentEl.createEl("p", {
+      text: `Clearing the Metadata location returns metadata to the plugin folder. The data.json in ${this.currentLocationLabel} is moved to the trash.`,
+    });
+    contentEl.createEl("p", {
+      text: "You can restore it from the trash if you need it back.",
+    });
+
+    const buttonsSetting = new Setting(contentEl);
+    buttonsSetting.controlEl.addClass("rss-dashboard-modal-buttons");
+    buttonsSetting
+      .addButton((btn) =>
+        btn.setButtonText("Cancel").onClick(() => {
+          this.action = "cancel";
+          this.close();
+        }),
+      )
+      .addButton((btn) => {
+        btn.setButtonText("Move to trash");
+        settingsUiCompatibility.markDestructive(btn);
+        btn.onClick(() => {
+          this.action = "move-to-trash";
+          this.close();
+        });
+      });
+  }
+
+  onClose(): void {
+    const { contentEl } = this;
+    contentEl.empty();
+    this.resolvePromise?.(this.action);
+  }
+
+  waitForClose(): Promise<MetadataLocationClearAction> {
+    return new Promise((resolve) => {
+      this.resolvePromise = resolve;
+    });
+  }
+}
+
 export type RepairPreviewAction = "cancel" | "repair";
 
 const REPAIR_PREVIEW_LIST_LIMIT = 10;
 
-export class RepairPreviewModal extends Modal {
+export class RepairPreviewModal extends AccessibleModal {
   private readonly preview: RepairPreview;
   private action: RepairPreviewAction = "cancel";
   private resolvePromise: ((value: RepairPreviewAction) => void) | null = null;
@@ -387,12 +459,11 @@ export interface UnloadedFeedsFolderChangeOptions {
  * articles for some feeds. The folder setting reaches every synced device, so
  * the change would point them all at a folder without those articles.
  */
-export class UnloadedFeedsFolderChangeModal extends Modal {
+export class UnloadedFeedsFolderChangeModal extends AccessibleModal {
   private readonly options: UnloadedFeedsFolderChangeOptions;
   private action: UnloadedFeedsFolderChangeAction = "cancel";
   private resolvePromise:
-    | ((value: UnloadedFeedsFolderChangeAction) => void)
-    | null = null;
+    ((value: UnloadedFeedsFolderChangeAction) => void) | null = null;
 
   constructor(app: App, options: UnloadedFeedsFolderChangeOptions) {
     super(app);

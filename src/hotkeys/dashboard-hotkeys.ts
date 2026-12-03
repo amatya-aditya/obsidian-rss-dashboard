@@ -1,13 +1,17 @@
+import { ItemView } from "obsidian";
 import type { RssDashboardView } from "../views/dashboard-view";
+import { isDomNode } from "../utils/dom-node";
+import { SIDEBAR_ROW_SELECTOR } from "../utils/sidebar-row-interactions";
+import { dashboardCandidates, findDashboardBinding } from "./keymap";
 
 /**
- * Returns true when the event target is an interactive typing element.
+ * Returns true when a text editor or interactive control owns keyboard input.
  * Safe to use in bubbling-phase listeners.
  */
-export function isTypingTarget(target: EventTarget | null): boolean {
+export function isInteractiveTarget(target: EventTarget | null): boolean {
   // `instanceof HTMLElement` is false for elements a popout window created,
   // so use Obsidian's cross-window Node.instanceOf.
-  if (!isNode(target) || !target.instanceOf(HTMLElement)) return false;
+  if (!isDomNode(target) || !target.instanceOf(HTMLElement)) return false;
 
   const tag = target.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
@@ -16,7 +20,15 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   // Obsidian's CodeMirror editor — not caught by tag checks
   if (target.closest(".cm-editor, .cm-content")) return true;
 
-  return false;
+  // A bare tabindex is not a control: card titles, feed names, and summaries
+  // take tabindex="0" only so keyboard users can reach their text. Every
+  // custom control the plugin builds also carries one of these roles. A
+  // sidebar row is a link by role but is driven by the dashboard's own keys,
+  // so it is not a control here; a button inside it still is.
+  const control = target.closest(
+    'button, a[href], [role="button"], [role="combobox"], [role="link"], [role="option"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="slider"], [role="switch"], [role="tab"]',
+  );
+  return control !== null && !control.matches(SIDEBAR_ROW_SELECTOR);
 }
 
 /**
@@ -31,9 +43,121 @@ export function isModalOpen(doc: Document): boolean {
   return doc.body?.querySelector(":scope > .modal-container") != null;
 }
 
-function isNode(target: EventTarget | null): target is Node {
-  return typeof (target as Partial<Node> | null)?.instanceOf === "function";
-}
+/**
+ * What each dashboard binding in the keymap does. An action that returns
+ * `false` leaves the key unhandled so it is not cancelled; every other
+ * return value, `undefined` included, handles it.
+ */
+type DashboardAction = (view: RssDashboardView) => boolean | void;
+
+export const DASHBOARD_ACTIONS: Readonly<Record<string, DashboardAction>> = {
+  "refresh-feeds": (view) => {
+    void view.actionRefreshFeeds();
+  },
+  // j and l move to the previous/next article and open it, matching the
+  // Reader keymap; Space and Shift+Space only move the selection.
+  "article-previous": (view) => {
+    view.actionNavigatePrevious({ open: true });
+  },
+  "article-next": (view) => {
+    view.actionNavigateNext({ open: true });
+  },
+  "select-next": (view) => {
+    view.actionNavigateNext();
+  },
+  "select-previous": (view) => {
+    view.actionNavigatePrevious();
+  },
+  "select-first": (view) => view.actionSelectFirst(),
+  "close-reader": (view) => {
+    view.actionCloseReader();
+  },
+  // Only card view uses Left and Right; list and feed leave the key alone.
+  "card-left": (view) => view.actionNavigateCard("left"),
+  "card-right": (view) => view.actionNavigateCard("right"),
+  "card-up": (view) => {
+    view.actionNavigateCard("up");
+  },
+  "card-down": (view) => {
+    view.actionNavigateCard("down");
+  },
+  "toggle-article-open": (view) => {
+    view.actionToggleArticleOpen();
+  },
+  "toggle-read": (view) => {
+    void view.actionToggleReadStatus();
+  },
+  "toggle-star": (view) => {
+    void view.actionToggleStarStatus();
+  },
+  "toggle-video-focus-mode": (view) => {
+    view.actionToggleVideoFocusMode();
+  },
+  "cover-image-action": (view) => view.actionRunCoverImageAction(),
+  "toggle-tags": (view) => {
+    view.actionToggleTagsMenu();
+  },
+  "save-article": (view) => {
+    void view.actionSaveSelectedArticle();
+  },
+  "view-list": (view) => {
+    view.actionSetViewStyle("list");
+  },
+  "view-card": (view) => {
+    view.actionSetViewStyle("card");
+  },
+  "view-feed": (view) => {
+    view.actionSetViewStyle("feed");
+  },
+  "mark-read-next": (view) => {
+    void view.actionMarkReadAndNext();
+  },
+  "focus-sidebar": (view) => {
+    view.actionFocusSidebar();
+  },
+  "focus-reader": (view) => {
+    view.actionFocusReader();
+  },
+  "mark-all-read": (view) => {
+    view.actionMarkAllAsRead();
+  },
+  "filter-all": (view) => {
+    view.actionSetStatusFilter("all");
+  },
+  "filter-unread": (view) => {
+    view.actionSetStatusFilter("unread");
+  },
+  "filter-read": (view) => {
+    view.actionSetStatusFilter("read");
+  },
+  "open-help": (view) => {
+    view.actionOpenShortcutHelp();
+  },
+  "sidebar-open": (view) => {
+    view.actionSidebarOpenFocused();
+  },
+  "sidebar-previous-folder": (view) => {
+    view.actionSidebarJumpPreviousFolder();
+  },
+  "sidebar-next-folder": (view) => {
+    view.actionSidebarJumpNextFolder();
+  },
+  "sidebar-move-previous": (view) => {
+    view.actionSidebarMovePrevious();
+  },
+  "sidebar-move-next": (view) => {
+    view.actionSidebarMoveNext();
+  },
+  "sidebar-toggle-folder": (view) => {
+    view.actionSidebarToggleFocusedFolder();
+  },
+  "sidebar-delete": (view) => {
+    view.actionSidebarDeleteFocused();
+  },
+  "sidebar-rename": (view) => {
+    view.actionSidebarRenameFocused();
+  },
+};
 
 /**
  * Registers keyboard shortcuts scoped to the RSS Dashboard view.
@@ -70,10 +194,13 @@ function handleKeydown(
   e: KeyboardEvent,
   doc: Document,
 ): void {
-  if (view.app.workspace.getMostRecentLeaf()?.view !== view) return;
+  // Guard 1: act only when this dashboard is the focused view, wherever it is
+  // docked. getMostRecentLeaf() only searches the root split and popouts, so
+  // it never matches a dashboard in a sidebar (#879).
+  if (view.app.workspace.getActiveViewOfType(ItemView) !== view) return;
 
-  // Guard 2: user is typing somewhere — let the input own the event
-  if (isTypingTarget(e.target)) return;
+  // Guard 2: let a focused editor or control own its keyboard interactions.
+  if (isInteractiveTarget(e.target)) return;
 
   // Guard 2b: a modal owns the keyboard until it closes
   if (isModalOpen(doc)) return;
@@ -81,172 +208,19 @@ function handleKeydown(
   // Guard 3: skip OS modified keys (Ctrl/Cmd/Alt) to preserve native shortcuts
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-  const key = e.key;
-  const shift = e.shiftKey;
-
-  let handled = false;
-
-  if (shift) {
-    switch (key) {
-      case "S":
-        view.actionFocusSidebar();
-        handled = true;
-        break;
-      case "R":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarRenameFocused();
-        } else {
-          view.actionFocusReader();
-        }
-        handled = true;
-        break;
-      case " ": // Shift + Space
-        view.actionNavigatePrevious();
-        handled = true;
-        break;
-      case "J":
-        view.actionSidebarMovePrevious();
-        handled = true;
-        break;
-      case "L":
-        view.actionSidebarMoveNext();
-        handled = true;
-        break;
-      case "O":
-        view.actionSidebarOpenFocused();
-        handled = true;
-        break;
-      case "Enter":
-        view.actionSidebarOpenFocused();
-        handled = true;
-        break;
-      case "X":
-        view.actionSidebarToggleFocusedFolder();
-        handled = true;
-        break;
-      case "D":
-        view.actionSidebarDeleteFocused();
-        handled = true;
-        break;
-      case "A":
-        view.actionMarkAllAsRead();
-        handled = true;
-        break;
-      case "!": // Shift + 1
-        view.actionSetStatusFilter("all");
-        handled = true;
-        break;
-      case "@": // Shift + 2
-        view.actionSetStatusFilter("unread");
-        handled = true;
-        break;
-      case "#": // Shift + 3
-        view.actionSetStatusFilter("read");
-        handled = true;
-        break;
-      case "?": // Shift + ?
-        view.actionOpenShortcutHelp();
-        handled = true;
-        break;
-    }
-  } else {
-    switch (key) {
-      case "r":
-        void view.actionRefreshFeeds();
-        handled = true;
-        break;
-      case "j":
-        view.actionNavigateNext();
-        handled = true;
-        break;
-      case " ": // Space
-        view.actionNavigateNext();
-        handled = true;
-        break;
-      case "k":
-        view.actionNavigatePrevious();
-        handled = true;
-        break;
-      case "ArrowLeft":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarJumpPreviousFolder();
-        } else {
-          view.actionNavigateCard("left");
-        }
-        handled = true;
-        break;
-      case "ArrowRight":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarJumpNextFolder();
-        } else {
-          view.actionNavigateCard("right");
-        }
-        handled = true;
-        break;
-      case "ArrowUp":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarMovePrevious();
-        } else {
-          view.actionNavigateCard("up");
-        }
-        handled = true;
-        break;
-      case "ArrowDown":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarMoveNext();
-        } else {
-          view.actionNavigateCard("down");
-        }
-        handled = true;
-        break;
-      case "o":
-        view.actionToggleArticleOpen();
-        handled = true;
-        break;
-      case "Enter":
-        if (view.isSidebarFocused()) {
-          view.actionSidebarOpenFocused();
-        } else {
-          view.actionToggleArticleOpen();
-        }
-        handled = true;
-        break;
-      case "m":
-        void view.actionToggleReadStatus();
-        handled = true;
-        break;
-      case "f":
-        void view.actionToggleStarStatus();
-        handled = true;
-        break;
-      case "t":
-        view.actionToggleTagsMenu();
-        handled = true;
-        break;
-      case "s":
-        void view.actionSaveSelectedArticle();
-        handled = true;
-        break;
-      case "1":
-        view.actionSetViewStyle("list");
-        handled = true;
-        break;
-      case "2":
-        view.actionSetViewStyle("card");
-        handled = true;
-        break;
-      case "3":
-        view.actionSetViewStyle("feed");
-        handled = true;
-        break;
-      case ",":
-        void view.actionMarkReadAndNext();
-        handled = true;
-        break;
-    }
+  // Guard 4: a held action key acts once, not on every auto-repeat. The key is
+  // still swallowed, so the held press does not leak to another handler.
+  if (e.repeat && dashboardCandidates(e).some((binding) => !binding.repeat)) {
+    e.preventDefault();
+    e.stopPropagation();
+    return;
   }
 
-  if (handled) {
+  const binding = findDashboardBinding(e, () => view.isSidebarFocused());
+  const action = binding ? DASHBOARD_ACTIONS[binding.id] : undefined;
+  if (!action) return;
+
+  if (action(view) !== false) {
     e.preventDefault();
     // stop propagation to prevent other global events from handling it (since we acted on it)
     e.stopPropagation();

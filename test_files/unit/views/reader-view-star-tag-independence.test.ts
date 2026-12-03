@@ -29,9 +29,14 @@ class MockLeaf {
 type ReaderViewInternals = {
   contentEl: HTMLElement;
   currentItem: FeedItem;
+  starToggleButton: HTMLElement | null;
   fetchFullArticleContent: ReturnType<typeof vi.fn>;
   actionToggleStarStatus: () => void;
-  toggleTag: (item: FeedItem, tag: { name: string; color: string }, add: boolean) => void;
+  toggleTag: (
+    item: FeedItem,
+    tag: { name: string; color: string },
+    add: boolean,
+  ) => void;
 };
 
 function getInternals(view: ReaderView): ReaderViewInternals {
@@ -103,7 +108,7 @@ describe("ReaderView star/tag independence (GH Issue #332)", () => {
     });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     getInternals(readerView).actionToggleStarStatus();
@@ -124,7 +129,7 @@ describe("ReaderView star/tag independence (GH Issue #332)", () => {
     });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     getInternals(readerView).actionToggleStarStatus();
@@ -138,6 +143,43 @@ describe("ReaderView star/tag independence (GH Issue #332)", () => {
     expect(updates.tags).toBeUndefined();
   });
 
+  it("exposes the dedicated Reader star as a native toggle button", async () => {
+    const item = makeItem({ starred: false });
+    getInternals(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
+    await readerView.displayItem(item);
+
+    const starButton = getInternals(readerView).starToggleButton;
+    expect(starButton).not.toBeNull();
+    // A native button is keyboard-operable on its own (Enter and Space click it
+    // in a browser), so it carries no role, tabindex or keydown handler.
+    expect(starButton?.tagName).toBe("BUTTON");
+    expect(starButton?.getAttribute("type")).toBe("button");
+    expect(starButton?.hasAttribute("role")).toBe(false);
+    expect(starButton?.getAttribute("aria-pressed")).toBe("false");
+
+    for (const key of ["Enter", " "]) {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+      });
+      starButton?.dispatchEvent(event);
+
+      // Not handled here: the browser's own click is the only activation.
+      expect(event.defaultPrevented).toBe(false);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    }
+
+    // The click a browser synthesizes for Enter or Space.
+    starButton?.click();
+    expect(onArticleUpdate).toHaveBeenLastCalledWith(item, { starred: true });
+
+    await readerView.displayItem(makeItem({ starred: true }));
+    expect(starButton?.getAttribute("aria-pressed")).toBe("true");
+  });
+
   // GH Issue #333 AC: normal tag-menu actions, including a "Favorite" tag,
   // must leave starred state unchanged (the reverse direction of the tests
   // above, which prove star actions leave tags unchanged).
@@ -145,7 +187,7 @@ describe("ReaderView star/tag independence (GH Issue #332)", () => {
     const item = makeItem({ starred: false, tags: [] });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     getInternals(readerView).toggleTag(
@@ -171,7 +213,7 @@ describe("ReaderView star/tag independence (GH Issue #332)", () => {
     });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     getInternals(readerView).toggleTag(

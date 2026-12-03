@@ -1,4 +1,5 @@
-import { Modal, App, Setting, Notice } from "obsidian";
+import { App, Setting, Notice } from "obsidian";
+import { AccessibleModal } from "../../utils/accessible-modal";
 import type RssDashboardPlugin from "../../../main";
 import type { Tag } from "../../types/types";
 import type { FolderExistingArticleAction } from "../../utils/folder-tag-sync";
@@ -6,7 +7,7 @@ import { shouldUseMobileSidebarLayout } from "../../utils/platform-utils";
 import { removeNativeModalCloseButton } from "../../utils/modal-close-button";
 import { addTagMultiSelectControl } from "../../components/tag-multi-select-control";
 
-export class FolderAutoTagModal extends Modal {
+export class FolderAutoTagModal extends AccessibleModal {
   plugin: RssDashboardPlugin;
   folderPath: string;
   selectedTagNames: string[];
@@ -63,6 +64,7 @@ export class FolderAutoTagModal extends Modal {
     addTagMultiSelectControl({
       setting: autoTagSetting,
       availableTags: this.plugin.settings.availableTags,
+      tagAppearanceSettings: this.plugin.settings,
       selectedTagNames: this.selectedTagNames,
       triggerEmptyLabel: "None",
       menuTitle: "Select folder auto-tags",
@@ -97,8 +99,7 @@ export class FolderAutoTagModal extends Modal {
           .addOption("remove_all", "Remove all tags")
           .setValue(this.existingArticlesAction)
           .onChange((value) => {
-            this.existingArticlesAction =
-              value as FolderExistingArticleAction;
+            this.existingArticlesAction = value as FolderExistingArticleAction;
           });
       });
 

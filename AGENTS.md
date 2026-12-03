@@ -8,8 +8,9 @@ branches, and every commit on it is a tagged release. Branch and worktree
 naming follows `docs/agents/branch-naming.md`. See also **Branch
 Descriptions** in `CONTRIBUTING.md`.
 
-Verify the base before writing code. A local `refs/remotes/origin/HEAD` may still
-point at `origin/master`, so a newly created worktree — and the branch an agent session
+Verify the base before writing code. `master` is the repository's default
+branch (the community directory reads it), so `refs/remotes/origin/HEAD` points
+at `origin/master`. A newly created worktree — and the branch an agent session
 reports as "main" — default to `master` even when the main checkout is on
 `dev`:
 
@@ -17,13 +18,10 @@ reports as "main" — default to `master` even when the main checkout is on
     git log --oneline --left-right dev...HEAD
 
 If HEAD sits on `master`, move to `dev` before doing anything else. `master`
-runs roughly 100 commits behind, and validation there is misleading rather
-than merely stale: `manifest.json` declares `minAppVersion` 1.1.0 on `master`
-against 1.8.7 on `dev`, so `npm run lint` reports dozens of phantom
-`obsidianmd/no-unsupported-api` errors, `npm run build` fails at lint, and the
-pre-commit hook refuses to commit at all. All of that is clean on `dev`. Do
-not record those errors as a pre-existing backlog; they are an artifact of the
-wrong base.
+holds the last stable release and lags `dev` by all unreleased work, so
+validating there says nothing about a change meant for `dev`, and a branch cut
+from it carries none of the current code. Do not record errors seen on the
+wrong base as a pre-existing backlog.
 
 To move work already written on the wrong base, save it and replay it:
 
@@ -62,12 +60,6 @@ rewrites the main checkout's packages.
 folder. Never `rm -rf` or `Remove-Item -Recurse` it: that deletes the main
 checkout's packages through the link.
 
-### Closing issues
-
-`dev` is the repository's default branch, so `Fixes #NNN` in a pull request
-description closes the issue when the PR merges. Confirm the issue closed after
-merging.
-
 ## Mandatory guidance
 
 Before making or reviewing a code or test change, read these files in full:
@@ -80,11 +72,16 @@ Before making or reviewing a code or test change, read these files in full:
 Before scoping or implementing a feature or bug fix, also read
 `.agents/project-context.md` for the repository map and change workflow.
 
-Before completing work driven by a file under `docs/plans/`, or cutting a
-release that contains archived plans, read **Plan Lifecycle and Archive** in
-`docs/development/README.md`. That section is the source of truth for plan
-draft and issue-number naming, metadata, GitHub intake, archival destinations,
-catalog updates, and release-time moves.
+Before a change that adds a responsibility, crosses a module seam, touches
+`main.ts`, or changes dependencies, read
+`docs/development/architecture.md` and run its architecture preflight.
+
+**A plan lives in its issue body.** Read
+[docs/planning/README.md](docs/planning/README.md) before adding anything to
+`docs/planning/`, and before cutting a release that contains archived plans.
+That README is the source of truth for what may live in the folder, the
+`issues:` provenance rule, and the draft rule. `docs/archive/plans/` is frozen
+history and takes no new entries.
 
 `eslint.config.mjs` is the authoritative source for implementation and platform-compatibility rules. Do not knowingly introduce, retain, or suppress a violation. Refactor the code to comply; do not add an `eslint-disable` or weaken a rule unless the user explicitly authorizes that policy change.
 
@@ -98,6 +95,18 @@ Do not add `!important` declarations. Resolve CSS conflicts with a scoped,
 higher-specificity selector built from an existing plugin root, component, and
 state or element selector. `audit-ok` comments do not create an exception.
 
+## Release branches
+
+For cherry-picks onto, or a PR against, `release/x.y.z`, read
+[docs/agents/release-branch.md](docs/agents/release-branch.md) first.
+
+## Refactors (#436)
+
+For a refactor ticket (`refactor/<issue>-<slug>` branch, `.github/ISSUE_TEMPLATE/refactor.md`),
+read [docs/agents/refactors.md](docs/agents/refactors.md) in full before
+extracting. A refactor preserves behavior exactly and lands as one extraction
+per session and per PR.
+
 ## Tests
 
 Follow the testing guide for every test change:
@@ -110,12 +119,29 @@ Follow the testing guide for every test change:
 
 Before handing off a code change, run the relevant checks and report their results:
 
+`npm run build` is the combined local gate: it runs `check:compliance`
+(including architecture, CSS scope, platform, dependency audit, and
+`format:check`), repository-wide
+lint, production TypeScript checking, test type-checking, and the production
+bundle. The audit step queries the npm advisory database, so the gate needs
+network access. If you run it, count those included checks as passed from its result
+instead of rerunning each command. Run an individual check separately when you
+need focused feedback or are diagnosing a failure. Run `npm run format` first
+to apply formatting, and run the focused unit tests separately because the
+build does not run tests.
+
+- Run `npm run format` for every change; `npm run format:check` must pass. The policy lives in **Formatting** in `CONTRIBUTING.md`.
 - Run ESLint for every changed TypeScript file, or `npm run lint` when practical.
 - Run `npm run check:platform` whenever a `src/` TypeScript file changes.
+- Run `npm run check:settings-layout` (desktop and `--mobile`) for a settings layout change, with the fixture vault open; see [Fixture Vault](./docs/development/fixture-vault.md#checking-the-settings-layout).
+- Run `npm run check:architecture` for meaningful production TypeScript changes.
 - Run the focused unit tests covering the change (`npm exec -- vitest related --run <changed files>` selects them from the import graph); run `npm run test:unit` when the change has broad impact.
-- The pre-commit hook lints only staged files and runs only their related tests; the pre-push hook runs `npm run build` and the full unit suite. A passing commit hook is not full validation. See **Git Hooks** in `CONTRIBUTING.md`.
-- Run TypeScript type-checking for TypeScript changes.
-- Use `npm run build` for the repository's complete validation, or invoke the compiler directly as `tsc --noEmit --skipLibCheck`.
+- The pre-commit hook lints only staged files and runs only their related tests. The pre-push hook skips local full checks; GitHub Actions runs `npm run build` and the full unit suite on pull requests and pushes to `dev` or `master`. See **Git Hooks** in `CONTRIBUTING.md`.
+- Run TypeScript type-checking for TypeScript changes: `npm exec -- tsc --noEmit --skipLibCheck`
+  for `src/`, and `npm run check:test-types` whenever a test file changes. Plain
+  `tsc` does not cover `test_files/`, and CI's `validate` job fails on test type
+  errors such as an untyped `vi.fn()` passed where a typed callback is expected.
+- GitHub Actions runs `npm run build` and the full unit suite before merging a pull request. Run `npm run build` locally when CI is unavailable or to diagnose a CI failure; do not duplicate the full CI gate in the pre-push hook.
 - If using `npm exec`, separate forwarded compiler arguments with `--` (for example, `npm exec -- tsc --noEmit --skipLibCheck`); never use `npm exec tsc --noEmit ...` because npm may consume the flags and allow TypeScript to emit generated `.js` files into `src/`.
 - After validation commands, run `git status --short` and confirm no unexpected generated files were created. Remove only verified artifacts generated by the command before handoff.
 
@@ -139,8 +165,7 @@ stable if the user refers back to "bug 2" later. Blank line between bugs.
 
 ## GitHub pull request descriptions
 
-When creating or editing a pull request from PowerShell, preserve Markdown
-literally: use a UTF-8 `--body-file` rather than a double-quoted `--body`
-argument. Before handoff, read the stored body with `gh pr view --json body`
-and confirm it contains the intended headings, list items, inline code, and
-issue-closing reference exactly once.
+Before writing or editing a PR body, read
+[docs/agents/pull-request-descriptions.md](docs/agents/pull-request-descriptions.md).
+It covers the template, issue-closing references, the manual-test-checklist
+section, and the PowerShell `--body-file` rule.

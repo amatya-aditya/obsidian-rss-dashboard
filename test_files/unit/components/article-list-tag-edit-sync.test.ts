@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Feed, FeedItem } from "../../../src/types/types";
-import {
-  buildArticle,
-  createArticleListHarness,
-} from "./article-list-harness";
+import { buildArticle, createArticleListHarness } from "./article-list-harness";
 
 type Harness = ReturnType<typeof createArticleListHarness>;
 
@@ -24,8 +21,9 @@ function createDashboardLikeHarness(): { harness: Harness; source: FeedItem } {
   let harness: Harness | null = null;
 
   const resync = () => {
-    harness?.list.syncVisibleArticlesFromSource((article) =>
-      feed.items.find((item) => item.guid === article.guid) ?? null,
+    harness?.list.syncVisibleArticlesFromSource(
+      (article) =>
+        feed.items.find((item) => item.guid === article.guid) ?? null,
     );
     harness?.list.refreshVisibleArticleTags();
   };
@@ -130,7 +128,12 @@ describe("ArticleList tag edits after a tag toggle", () => {
     setChecked(portal, "Tech", true);
     setChecked(portal, "Tech", false);
     await renameTag(portal, "Favorite", "OCTOPUS");
-    closeTagsPopover(harness);
+    // Opening the editor already dismissed the popover.
+    expect(
+      document.body.querySelector(
+        ".rss-dashboard-tags-dropdown-content-portal",
+      ),
+    ).toBeNull();
 
     portal = openTagsPopover(harness);
     const box = tagRow(portal, "OCTOPUS").querySelector<HTMLInputElement>(
@@ -144,7 +147,6 @@ describe("ArticleList tag edits after a tag toggle", () => {
     setChecked(portal, "Tech", true);
     setChecked(portal, "Tech", false);
     await renameTag(portal, "Favorite", "OCTOPUS");
-    closeTagsPopover(harness);
 
     portal = openTagsPopover(harness);
     setChecked(portal, "Tech", true);

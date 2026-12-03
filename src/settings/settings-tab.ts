@@ -15,7 +15,11 @@
 import { App, PluginSettingTab } from "obsidian";
 import RssDashboardPlugin from "./../../main";
 // Re-export pure helpers for backwards compatibility with any external imports.
-export { SETTINGS_TAB_NAMES, isValidSettingsTab, getInitialTab } from "./tab-names";
+export {
+  SETTINGS_TAB_NAMES,
+  isValidSettingsTab,
+  getInitialTab,
+} from "./tab-names";
 export type { SettingsTabName } from "./tab-names";
 
 // Tab renderer imports
@@ -36,6 +40,8 @@ import {
   isValidSettingsTab,
   getInitialTab,
 } from "./tab-names";
+
+const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
 // ── Main class ────────────────────────────────────────────────────────────────
 
@@ -71,17 +77,29 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     // ── Tab bar ──────────────────────────────────────────────────────────────
-    const tabBar = containerEl.createDiv("rss-dashboard-settings-tab-bar");
+    const tabBar = containerEl.createDiv({
+      cls: "rss-dashboard-settings-tab-bar",
+      attr: { role: "tablist" },
+    });
     SETTINGS_TAB_NAMES.forEach((tab) => {
+      const isCurrent = this.currentTab === tab;
       const tabBtn = tabBar.createEl("button", {
         text: tab,
-        cls:
-          "rss-dashboard-settings-tab-btn" +
-          (this.currentTab === tab ? " active" : ""),
+        cls: "rss-dashboard-settings-tab-btn" + (isCurrent ? " active" : ""),
+        attr: {
+          role: "tab",
+          "aria-selected": String(isCurrent),
+        },
       });
       tabBtn.onclick = () => {
         this.currentTab = tab;
         this.display();
+        // display() rebuilds the strip, detaching the focused button.
+        this.containerEl
+          .querySelector<HTMLButtonElement>(
+            '.rss-dashboard-settings-tab-btn[aria-selected="true"]',
+          )
+          ?.focus();
       };
     });
 
@@ -89,6 +107,9 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     const tabContent = containerEl.createDiv(
       "rss-dashboard-settings-tab-content",
     );
+    if (!PRESERVED_TABS.has(this.currentTab)) {
+      tabContent.addClass("rss-dashboard-settings-reviewed");
+    }
 
     /** Shorthand refresh callback passed to tab renderers that need it. */
     const onRefresh = () => this.display();
@@ -99,7 +120,8 @@ export class RssDashboardSettingTab extends PluginSettingTab {
 
     switch (this.currentTab) {
       case "General":
-        renderGeneralSettingsTab(tabContent, this.plugin);
+        this.displaySettingsCleanup =
+          renderGeneralSettingsTab(tabContent, this.plugin) ?? null;
         this.pendingSection = null;
         break;
       case "Storage":

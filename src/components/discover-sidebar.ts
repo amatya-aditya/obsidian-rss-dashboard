@@ -5,7 +5,8 @@ import {
   FeedMetadata,
   CategoryPath,
 } from "../types/discover-types";
-import { attachInputClearButton } from "../utils/platform-utils";
+import { addInputClearButton } from "../utils/input-clear-button";
+import { createIconButton } from "../utils/icon-button";
 
 interface DiscoverSidebarCallbacks {
   onFilterChange: () => void;
@@ -16,6 +17,26 @@ interface DiscoverSidebarCallbacks {
 
 // Type for nested category structure - using unknown for leaf values
 type CategoryNode = Record<string, unknown>;
+
+let filterLabelCounter = 0;
+
+/**
+ * Add the visible label beside a filter checkbox and name the checkbox from it
+ * (WCAG 2.2 4.1.2, 1.3.1). `aria-labelledby` keeps the label a sibling, so the
+ * row layout is unchanged, and the counter keeps ids unique when the sidebar
+ * and the mobile filters dialog render at once.
+ */
+function addFilterLabel(
+  row: HTMLElement,
+  checkbox: HTMLInputElement,
+  text: string,
+): HTMLLabelElement {
+  filterLabelCounter += 1;
+  const id = `rss-discover-filter-label-${filterLabelCounter}`;
+  const label = row.createEl("label", { text, attr: { id } });
+  checkbox.setAttribute("aria-labelledby", id);
+  return label;
+}
 
 export class DiscoverSidebar {
   private container: HTMLElement;
@@ -123,7 +144,7 @@ export class DiscoverSidebar {
       navContainer,
       "rss-discover-return-home",
       "Home",
-      "Return to Dashboard",
+      "Return to dashboard",
       "arrow-left",
       () => this.callbacks.onActivateView(),
     );
@@ -136,7 +157,6 @@ export class DiscoverSidebar {
       "sparkles",
       () => this.callbacks.onActivateSmallwebView(),
     );
-
   }
 
   private createHeaderNavButton(
@@ -147,27 +167,17 @@ export class DiscoverSidebar {
     icon: string,
     onClick: () => void,
   ): HTMLElement {
-    const button = container.createDiv({
+    const button = createIconButton({
+      parent: container,
       cls: `rss-dashboard-nav-button clickable-icon rss-discover-header-nav-button ${variantClass}`,
-      attr: {
-        "aria-label": label,
-        role: "button",
-        tabindex: "0",
-      },
+      label,
+      icon,
+      onClick: () => onClick(),
     });
-    setIcon(button, icon);
     button.createSpan({
       cls: "rss-discover-header-nav-button-text",
       text,
     });
-
-    button.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        button.click();
-      }
-    });
-    button.addEventListener("click", onClick);
 
     return button;
   }
@@ -188,9 +198,13 @@ export class DiscoverSidebar {
     });
     searchInput.addClass("rss-discover-search-input");
 
-    attachInputClearButton(searchInputWrapper, searchInput, () => {
-      this.filters.query = "";
-      this.callbacks.onFilterChange();
+    addInputClearButton(searchInput, {
+      container: searchInputWrapper,
+      label: "Clear search",
+      onClear: () => {
+        this.filters.query = "";
+        this.callbacks.onFilterChange();
+      },
     });
 
     searchInput.addEventListener("input", (e) => {
@@ -221,8 +235,7 @@ export class DiscoverSidebar {
       const checkbox = typeItem.createEl("input", { type: "checkbox" });
       checkbox.checked = this.filters.selectedTypes.includes(type);
 
-      const label = typeItem.createEl("label");
-      label.textContent = type;
+      addFilterLabel(typeItem, checkbox, type);
 
       const count = typeItem.createDiv({
         cls: "rss-discover-type-count",
@@ -231,7 +244,7 @@ export class DiscoverSidebar {
         .filter((f) => f.type === type)
         .length.toString();
 
-      checkbox.addEventListener("change", () => {
+      const applyTypeToggle = () => {
         if (checkbox.checked) {
           this.filters.selectedTypes.push(type);
         } else {
@@ -240,6 +253,16 @@ export class DiscoverSidebar {
           );
         }
         this.callbacks.onFilterChange();
+      };
+
+      checkbox.addEventListener("change", applyTypeToggle);
+
+      typeItem.addEventListener("click", (e) => {
+        if (e.target === checkbox) {
+          return;
+        }
+        checkbox.checked = !checkbox.checked;
+        applyTypeToggle();
       });
     });
   }
@@ -417,8 +440,7 @@ export class DiscoverSidebar {
       );
       checkbox.checked = isSelected;
 
-      const label = mainContent.createEl("label");
-      label.textContent = key;
+      addFilterLabel(mainContent, checkbox, key);
 
       const count = contentRow.createDiv({
         cls: "rss-discover-category-count",
@@ -426,23 +448,28 @@ export class DiscoverSidebar {
       count.textContent =
         this.getFeedsInCategoryPath(currentPathArr).toString();
 
-      checkbox.addEventListener("change", () => {
-        const pathStr = currentPathStr;
+      const applyCategoryToggle = () => {
         if (checkbox.checked) {
           if (
             !this.filters.selectedPaths.some(
-              (p: CategoryPath) => this.categoryPathToString(p) === pathStr,
+              (p: CategoryPath) =>
+                this.categoryPathToString(p) === currentPathStr,
             )
           ) {
-            this.filters.selectedPaths.push(this.stringToCategoryPath(pathStr));
+            this.filters.selectedPaths.push(
+              this.stringToCategoryPath(currentPathStr),
+            );
           }
         } else {
           this.filters.selectedPaths = this.filters.selectedPaths.filter(
-            (p: CategoryPath) => this.categoryPathToString(p) !== pathStr,
+            (p: CategoryPath) =>
+              this.categoryPathToString(p) !== currentPathStr,
           );
         }
         this.callbacks.onFilterChange();
-      });
+      };
+
+      checkbox.addEventListener("change", applyCategoryToggle);
 
       if (hasChildren) {
         const childrenContainer = itemContainer.createDiv({
@@ -455,8 +482,7 @@ export class DiscoverSidebar {
           depth + 1,
         );
 
-        expandIcon.addEventListener("click", (e) => {
-          e.stopPropagation();
+        const toggleChildren = () => {
           const isCollapsed = childrenContainer.hasClass("rss-collapsed");
           if (isCollapsed) {
             childrenContainer.removeClass("rss-collapsed");
@@ -465,6 +491,27 @@ export class DiscoverSidebar {
             childrenContainer.addClass("rss-collapsed");
             setIcon(expandIcon, "chevron-right");
           }
+        };
+
+        expandIcon.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleChildren();
+        });
+
+        // A parent row expands like a folder; selecting it stays on the checkbox.
+        contentRow.addEventListener("click", (e) => {
+          if (e.target === checkbox) {
+            return;
+          }
+          toggleChildren();
+        });
+      } else {
+        contentRow.addEventListener("click", (e) => {
+          if (e.target === checkbox) {
+            return;
+          }
+          checkbox.checked = !checkbox.checked;
+          applyCategoryToggle();
         });
       }
     });
@@ -516,8 +563,7 @@ export class DiscoverSidebar {
       const checkbox = tagItem.createEl("input", { type: "checkbox" });
       checkbox.checked = this.filters.selectedTags.includes(tag);
 
-      const label = tagItem.createEl("label");
-      label.textContent = tag;
+      addFilterLabel(tagItem, checkbox, tag);
 
       const count = tagItem.createDiv({
         cls: "rss-discover-tag-count",
@@ -526,7 +572,7 @@ export class DiscoverSidebar {
         .filter((f) => f.tags && f.tags.includes(tag))
         .length.toString();
 
-      checkbox.addEventListener("change", () => {
+      const applyTagToggle = () => {
         if (checkbox.checked) {
           this.filters.selectedTags.push(tag);
         } else {
@@ -535,6 +581,16 @@ export class DiscoverSidebar {
           );
         }
         this.callbacks.onFilterChange();
+      };
+
+      checkbox.addEventListener("change", applyTagToggle);
+
+      tagItem.addEventListener("click", (e) => {
+        if (e.target === checkbox) {
+          return;
+        }
+        checkbox.checked = !checkbox.checked;
+        applyTagToggle();
       });
     });
   }

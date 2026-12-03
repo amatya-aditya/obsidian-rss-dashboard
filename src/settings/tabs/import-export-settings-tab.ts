@@ -5,15 +5,18 @@
  * Exports:
  *   - renderImportExportSettingsTab(containerEl, plugin)
  */
-import { App, Modal, Notice, Setting } from "obsidian";
+import { App, Notice, Setting } from "obsidian";
+import { AccessibleModal } from "../../utils/accessible-modal";
 import type RssDashboardPlugin from "../../../main";
 import { ImportOpmlModal } from "../../modals/import-opml-modal";
 import { ImportStarredModal } from "../../modals/import-starred-modal";
 import { ImportSuccessModal } from "../../modals/import-success-modal";
 import { AutoBackupSettings, RssDashboardSettings } from "../../types/types";
+import type { DeepPartial } from "../../types/deep-partial";
 import { settingsUiCompatibility } from "../settings-ui-compat";
+import { createSettingsGroup } from "../settings-layout";
 
-export class FactoryResetConfirmModal extends Modal {
+export class FactoryResetConfirmModal extends AccessibleModal {
   private confirmed = false;
   private resolvePromise: ((value: boolean) => void) | null = null;
 
@@ -30,7 +33,7 @@ export class FactoryResetConfirmModal extends Modal {
 
     contentEl.createEl("h2", { text: "Factory reset?" });
     contentEl.createEl("p", {
-      text: "This restores all plugin settings to their default values and clears your feeds, folders, tags, and plugin-managed local state.",
+      text: "This restores all plugin settings to their default values and removes your feeds, restores folders and tags to their defaults, and clears plugin-managed local state.",
     });
     contentEl.createEl("p", {
       text: "Existing backup files and saved article markdown files in your vault will not be deleted.",
@@ -91,11 +94,11 @@ export function renderImportExportSettingsTab(
   plugin: RssDashboardPlugin,
 ): void {
   // ── data.json ─────────────────────────────────────────────────────────────
-  const dataSection = containerEl.createDiv();
+  const dataSection = createSettingsGroup(containerEl);
   new Setting(dataSection)
     .setName("Backup & restore (data.json)")
     .setDesc(
-      'Import or export your full dashboard dataset as a single flat JSON file, including preferences, folders, feeds, and stored article retrievals. This is always the full legacy-format file, even when vault-shard storage is enabled — it will not match the small pointer file named data.json in your vault in that mode. Use "Shard data" below for a bundle that matches shard storage.',
+      'Import or export your full dashboard dataset as a single flat JSON file, including preferences, folders, feeds, and stored article retrievals. This is always the full legacy-format file, even when Shard storage is enabled — it will not match the small pointer file named data.json in your vault in that mode. Use "Portable data bundle" below for a bundle that matches shard storage.',
     )
     .setHeading();
 
@@ -116,7 +119,9 @@ export function renderImportExportSettingsTab(
               if (!file) return;
               const text = await file.text();
               try {
-                const data = JSON.parse(text) as Partial<RssDashboardSettings>;
+                const data = JSON.parse(
+                  text,
+                ) as DeepPartial<RssDashboardSettings>;
                 plugin.settings = Object.assign({}, plugin.settings, data);
                 // The imported file replaces the feed list, so feeds it lacks
                 // keep their article state rather than counting as removed
@@ -156,12 +161,12 @@ export function renderImportExportSettingsTab(
         }),
     );
 
-  // ── Shard Data ────────────────────────────────────────────────────────────
-  const portableBundleSection = containerEl.createDiv();
+  // ── Portable data bundle ────────────────────────────────────────────────────────────
+  const portableBundleSection = createSettingsGroup(containerEl);
   new Setting(portableBundleSection)
-    .setName("Shard data")
+    .setName("Portable data bundle")
     .setDesc(
-      "Import or export shard data bundles for cross-device migration. Exports as rss-dashboard-portable-bundle.json",
+      "Import or export a portable data bundle (a feed bundle and a settings bundle together) for cross-device migration. Exports as rss-dashboard-portable-bundle.json",
     )
     .setHeading();
 
@@ -173,7 +178,7 @@ export function renderImportExportSettingsTab(
     .addButton((button) =>
       button
         .setIcon("upload")
-        .setButtonText("Import shard data")
+        .setButtonText("Import portable data bundle")
         .onClick(() => {
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
@@ -183,15 +188,16 @@ export function renderImportExportSettingsTab(
               const file = input.files?.[0];
               if (!file) return;
               try {
-                const result = await plugin.importPortableDataBundleFromFile(file);
+                const result =
+                  await plugin.importPortableDataBundleFromFile(file);
                 if (result !== "committed") return;
                 new ImportSuccessModal(
                   plugin.app,
-                  "Shard data imported successfully!",
+                  "Portable data bundle imported successfully!",
                 ).open();
               } catch (e) {
                 new Notice(
-                  `Shard data import failed: ${e instanceof Error ? e.message : "invalid file"}`,
+                  `Portable data bundle import failed: ${e instanceof Error ? e.message : "invalid file"}`,
                 );
               }
             })();
@@ -202,7 +208,7 @@ export function renderImportExportSettingsTab(
     .addButton((button) =>
       button
         .setIcon("download")
-        .setButtonText("Export shard data")
+        .setButtonText("Export portable data bundle")
         .onClick(() => {
           void plugin.exportPortableDataBundle();
         }),
@@ -210,14 +216,14 @@ export function renderImportExportSettingsTab(
     .addButton((button) =>
       button
         .setIcon("copy")
-        .setTooltip("Copy shard data to clipboard")
+        .setTooltip("Copy portable data bundle to clipboard")
         .onClick(() => {
           void plugin.copyPortableDataBundleToClipboard();
         }),
     );
 
   // ── Feed bundle ───────────────────────────────────────────────────────────
-  const feedBundleSection = containerEl.createDiv();
+  const feedBundleSection = createSettingsGroup(containerEl);
   new Setting(feedBundleSection)
     .setName("Feed bundle")
     .setDesc(
@@ -275,11 +281,11 @@ export function renderImportExportSettingsTab(
     );
 
   // ── Settings bundle ───────────────────────────────────────────────────────
-  const settingsBundleSection = containerEl.createDiv();
+  const settingsBundleSection = createSettingsGroup(containerEl);
   new Setting(settingsBundleSection)
-    .setName("Settings bundle")
+    .setName("App preferences")
     .setDesc(
-      "Import or export app preferences only — no feeds, folders, tags, or articles. Exports as rss-dashboard-settings-bundle.json",
+      "Import or export app preferences, including storage settings — no feeds, folders, tags, or articles. Exports as rss-dashboard-settings-bundle.json",
     )
     .setHeading();
 
@@ -335,7 +341,7 @@ export function renderImportExportSettingsTab(
     );
 
   // ── rss-dashboard-user-preferences.json ──────────────────────────────────────────────────
-  const userSettingsSection = containerEl.createDiv();
+  const userSettingsSection = createSettingsGroup(containerEl);
   new Setting(userSettingsSection)
     .setName("User preferences file")
     .setDesc(
@@ -359,7 +365,8 @@ export function renderImportExportSettingsTab(
               const file = input.files?.[0];
               if (!file) return;
               try {
-                const result = await plugin.importUserSettingsJsonFromFile(file);
+                const result =
+                  await plugin.importUserSettingsJsonFromFile(file);
                 if (result !== "committed") return;
                 new ImportSuccessModal(
                   plugin.app,
@@ -393,11 +400,11 @@ export function renderImportExportSettingsTab(
     );
 
   // ── OPML ──────────────────────────────────────────────────────────────────
-  const opmlSection = containerEl.createDiv();
+  const opmlSection = createSettingsGroup(containerEl);
   new Setting(opmlSection)
     .setName("OPML")
     .setDesc(
-      "Import or export an OPML subscription list containing your configured feed addresses.",
+      "Import or export an OPML subscription list containing your configured feed addresses. Import offers update, which adds new feeds, and replace, which replaces all feeds and folders with the file's.",
     )
     .setHeading();
 
@@ -428,11 +435,11 @@ export function renderImportExportSettingsTab(
     );
 
   // ── Starred imports ──────────────────────────────────────────────────────
-  const starredSection = containerEl.createDiv();
+  const starredSection = createSettingsGroup(containerEl);
   new Setting(starredSection)
     .setName("Starred imports")
     .setDesc(
-      "Import starred articles from a Google Reader-compatible starred.json export. Feeds you don't already subscribe to are created for you.",
+      "Import starred articles from a Google Reader-compatible starred.json export. Feeds you don't already subscribe to are created in the New-feed folder (default: Starred imports). Import labels as tags is on by default. Label-derived tags come from the export's Inoreader labels.",
     )
     .setHeading();
 
@@ -450,17 +457,19 @@ export function renderImportExportSettingsTab(
   );
 
   // ── Auto Backups ──────────────────────────────────────────────────────────
-  const backupSection = containerEl.createDiv();
+  const backupSection = createSettingsGroup(containerEl);
   new Setting(backupSection)
-    .setName("Auto backups")
+    .setName("Automatic backups")
     .setDesc(
-      "Automatically create backup copies of your data files when the plugin closes.",
+      "Automatic backup copies of your data files. A backup is written on the first meaningful change in each session, again when the plugin unloads only if later changes made it stale, and before a storage migration to v2.",
     )
     .setHeading();
 
   new Setting(backupSection)
     .setName("Back up data.json")
-    .setDesc("Saves a copy to data.json.backup in the plugin folder.")
+    .setDesc(
+      "Saves a copy to data.json.backup beside data.json: in the plugin folder, or in the metadata folder when a metadata location is set.",
+    )
     .addToggle((toggle) =>
       toggle
         .setValue(plugin.settings.autoBackup.backupDataJson)
@@ -471,7 +480,7 @@ export function renderImportExportSettingsTab(
     );
 
   new Setting(backupSection)
-    .setName("Back up feeds")
+    .setName("Back up feeds (feeds.opml)")
     .setDesc("Saves a copy to feeds.opml.backup in the plugin folder.")
     .addToggle((toggle) =>
       toggle
@@ -482,11 +491,8 @@ export function renderImportExportSettingsTab(
         }),
     );
 
-  new Setting(backupSection)
+  const userPrefsBackupSetting = new Setting(backupSection)
     .setName("Back up user preferences")
-    .setDesc(
-      "Saves a copy to the user preferences backup file in the plugin folder.",
-    )
     .addToggle((toggle) =>
       toggle
         .setValue(plugin.settings.autoBackup.backupUserdata)
@@ -495,13 +501,18 @@ export function renderImportExportSettingsTab(
           await plugin.saveSettings();
         }),
     );
+  // The file name is set on descEl directly: the sentence-case rule would
+  // otherwise capitalize the "rss" in it.
+  userPrefsBackupSetting.descEl.createSpan({
+    text: "Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.",
+  });
 
   // ── Factory Reset ─────────────────────────────────────────────────────────
-  const factoryResetSection = containerEl.createDiv();
+  const factoryResetSection = createSettingsGroup(containerEl);
   new Setting(factoryResetSection)
     .setName("Factory reset")
     .setDesc(
-      "Restore all plugin settings to their default values and clear plugin-managed data. Existing backup files and saved article markdown files are left untouched.",
+      "Restore all plugin settings to their default values, remove your feeds, reset folders and tags to their defaults, and clear plugin-managed data. Existing backup files and saved article markdown files are left untouched.",
     )
     .setHeading();
 
@@ -523,4 +534,15 @@ export function renderImportExportSettingsTab(
       })();
     });
   });
+
+  for (const controls of containerEl.querySelectorAll<HTMLElement>(
+    ".rss-dashboard-import-export-actions .setting-item-control",
+  )) {
+    const [, exportButton, copyButton] = Array.from(controls.children);
+    if (!exportButton || !copyButton) continue;
+    const pair = controls.createDiv({
+      cls: "rss-dashboard-settings-export-pair",
+    });
+    pair.append(exportButton, copyButton);
+  }
 }

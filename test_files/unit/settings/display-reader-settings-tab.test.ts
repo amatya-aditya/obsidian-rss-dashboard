@@ -1,11 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
 import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { LEFT_HANDED_LAYOUT_STORAGE_KEY } from "../../../src/utils/left-handed-layout";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { isToggleOn, setToggle } from "../test-toggle-helpers";
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
-  return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as typeof DEFAULT_SETTINGS;
+  return JSON.parse(
+    JSON.stringify(DEFAULT_SETTINGS),
+  ) as typeof DEFAULT_SETTINGS;
 }
 
 function flushPromises(): Promise<void> {
@@ -28,6 +33,12 @@ beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
   vi.restoreAllMocks();
+  // 1.8.7 through 1.12.x use the legacy settings controls; pin that branch.
+  __setObsidianVersion("1.8.7");
+});
+
+afterEach(() => {
+  __resetObsidianVersion();
 });
 
 describe("renderDisplaySettingsTab() reader section", () => {
@@ -67,20 +78,22 @@ describe("renderDisplaySettingsTab() reader section", () => {
       saveSettings: vi.fn(async () => {}),
       setImageCachingEnabled,
       getImageCacheSizeBytes: vi.fn(() => 1_024),
-      getActiveDashboardView: vi.fn(async () => ({ leaf: {}, render: vi.fn() })),
+      getActiveDashboardView: vi.fn(async () => ({
+        leaf: {},
+        render: vi.fn(),
+      })),
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
 
     const cacheSetting = getSettingByName(containerEl, "Allow image caching");
-    expect(cacheSetting.querySelector(".setting-item-description")?.textContent).toContain(
-      "one megabyte",
-    );
+    expect(
+      cacheSetting.querySelector(".setting-item-description")?.textContent,
+    ).toContain("one megabyte");
     const toggle = cacheSetting.querySelector("input") as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event("change"));
+    expect(isToggleOn(toggle)).toBe(false);
+    setToggle(toggle, true);
     await flushPromises();
 
     expect(setImageCachingEnabled).toHaveBeenCalledWith(true);
@@ -142,10 +155,14 @@ describe("renderDisplaySettingsTab() reader section", () => {
     expect(setImageCacheLimit).toHaveBeenCalledTimes(2);
     expect(limitInput.value).toBe("100");
 
-    const unlimitedSetting = getSettingByName(containerEl, "No cache size limit");
-    const unlimitedToggle = unlimitedSetting.querySelector("input") as HTMLInputElement;
-    unlimitedToggle.checked = true;
-    unlimitedToggle.dispatchEvent(new Event("change"));
+    const unlimitedSetting = getSettingByName(
+      containerEl,
+      "No cache size limit",
+    );
+    const unlimitedToggle = unlimitedSetting.querySelector(
+      "input",
+    ) as HTMLInputElement;
+    setToggle(unlimitedToggle, true);
     await flushPromises();
 
     expect(setImageCacheLimit).toHaveBeenLastCalledWith(100, true);
@@ -170,19 +187,20 @@ describe("renderDisplaySettingsTab() reader section", () => {
     renderDisplaySettingsTab(containerEl, plugin, () => {});
 
     const coverImages = getSettingByName(containerEl, "Show cover images");
-    expect(coverImages.querySelector(".setting-item-description")?.textContent).toBe(
+    expect(
+      coverImages.querySelector(".setting-item-description")?.textContent,
+    ).toBe(
       "Display cover-image previews in dashboard card and feed views. Turning this off reduces remote image loading and can improve browsing performance.",
     );
     const coverToggle = coverImages.querySelector("input") as HTMLInputElement;
-    coverToggle.checked = false;
-    coverToggle.dispatchEvent(new Event("change"));
+    setToggle(coverToggle, false);
     await flushPromises();
 
-    const summaryToggle = getSettingByName(containerEl, "Show summary").querySelector(
-      "input",
-    ) as HTMLInputElement;
-    summaryToggle.checked = false;
-    summaryToggle.dispatchEvent(new Event("change"));
+    const summaryToggle = getSettingByName(
+      containerEl,
+      "Show summary",
+    ).querySelector("input") as HTMLInputElement;
+    setToggle(summaryToggle, false);
     await flushPromises();
 
     expect(settings.display.showCoverImage).toBe(false);
@@ -212,7 +230,9 @@ describe("renderDisplaySettingsTab() reader section", () => {
     expect(() => getSettingByName(containerEl, "Line height")).not.toThrow();
     expect(() => getSettingByName(containerEl, "Font")).not.toThrow();
     expect(() => getSettingByName(containerEl, "Alignment")).not.toThrow();
-    expect(() => getSettingByName(containerEl, "Paragraph spacing")).not.toThrow();
+    expect(() =>
+      getSettingByName(containerEl, "Paragraph spacing"),
+    ).not.toThrow();
     expect(() => getSettingByName(containerEl, "Paragraph width")).toThrow();
   });
 
@@ -220,15 +240,16 @@ describe("renderDisplaySettingsTab() reader section", () => {
     const containerEl = createDiv();
     document.body.appendChild(containerEl);
     const settings = cloneSettings();
-    const applyReaderFormat = vi.fn();
+    const applyReaderFormatToOpenViews = vi.fn(async () => {});
     const saveSettings = vi.fn(async () => {});
 
     const plugin = {
       app: {},
       settings,
       saveSettings,
+      applyReaderFormatToOpenViews,
       getActiveDashboardView: vi.fn(async () => null),
-      getActiveReaderView: vi.fn(async () => ({ applyReaderFormat })),
+      getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
@@ -242,7 +263,33 @@ describe("renderDisplaySettingsTab() reader section", () => {
 
     expect(plugin.settings.readerFormat.fontFamily).toBe("serif");
     expect(saveSettings).toHaveBeenCalled();
-    expect(applyReaderFormat).toHaveBeenCalled();
+    expect(applyReaderFormatToOpenViews).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies reader formatting to open views when settings change", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const applyReaderFormatToOpenViews = vi.fn(async () => {});
+    const plugin = {
+      app: {},
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      applyReaderFormatToOpenViews,
+      getActiveDashboardView: vi.fn(async () => null),
+      getActiveReaderView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderDisplaySettingsTab(containerEl, plugin, () => {});
+
+    const alignmentSetting = getSettingByName(containerEl, "Alignment");
+    const alignmentSelect = alignmentSetting.querySelector(
+      "select",
+    ) as HTMLSelectElement;
+    alignmentSelect.value = "left";
+    alignmentSelect.dispatchEvent(new Event("change"));
+    await flushPromises();
+
+    expect(plugin.settings.readerFormat.textAlign).toBe("left");
+    expect(applyReaderFormatToOpenViews).toHaveBeenCalledTimes(1);
   });
 
   it("resets reader format settings back to defaults", async () => {
@@ -260,6 +307,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
       app: {},
       settings,
       saveSettings,
+      applyReaderFormatToOpenViews: vi.fn(async () => {}),
       getActiveDashboardView: vi.fn(async () => null),
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
@@ -267,11 +315,123 @@ describe("renderDisplaySettingsTab() reader section", () => {
     renderDisplaySettingsTab(containerEl, plugin, () => {});
 
     const resetSetting = getSettingByName(containerEl, "Reset reader format");
-    const resetButton = resetSetting.querySelector("button") as HTMLButtonElement;
+    const resetButton = resetSetting.querySelector(
+      "button",
+    ) as HTMLButtonElement;
     resetButton.click();
     await flushPromises();
 
     expect(plugin.settings.readerFormat).toEqual(DEFAULT_SETTINGS.readerFormat);
     expect(saveSettings).toHaveBeenCalled();
+  });
+});
+
+describe("renderDisplaySettingsTab() left-handed layout", () => {
+  /** In-memory vault-local storage so the toggle never touches the settings file. */
+  function createAppWithStorage(): {
+    app: {
+      vault: { getName: () => string };
+      loadLocalStorage: (key: string) => unknown;
+      saveLocalStorage: (key: string, value: unknown) => void;
+      workspace: { revealLeaf: ReturnType<typeof vi.fn> };
+    };
+    store: Map<string, unknown>;
+  } {
+    const store = new Map<string, unknown>();
+    return {
+      store,
+      app: {
+        vault: { getName: () => "left-handed-toggle-test-vault" },
+        loadLocalStorage: (key: string) =>
+          store.has(key) ? store.get(key) : null,
+        saveLocalStorage: (key: string, value: unknown) => {
+          store.set(key, value);
+        },
+        workspace: { revealLeaf: vi.fn(async () => {}) },
+      },
+    };
+  }
+
+  it("sits directly beneath Article date display, defaults off, and says it is per device", () => {
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const { app } = createAppWithStorage();
+    const plugin = {
+      app,
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      getActiveReaderView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderDisplaySettingsTab(containerEl, plugin, () => {});
+
+    const names = Array.from(
+      containerEl.querySelectorAll(".setting-item-name"),
+    ).map((el) => el.textContent);
+    const dateIndex = names.indexOf("Article date display");
+    expect(dateIndex).toBeGreaterThanOrEqual(0);
+    expect(names[dateIndex + 1]).toBe("Left-handed layout");
+
+    const setting = getSettingByName(containerEl, "Left-handed layout");
+    expect(
+      setting.querySelector(".setting-item-description")?.textContent,
+    ).toContain("per device");
+    expect(isToggleOn(setting.querySelector("input"))).toBe(false);
+  });
+
+  it("reflects the stored per-device value", () => {
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const { app } = createAppWithStorage();
+    app.saveLocalStorage(LEFT_HANDED_LAYOUT_STORAGE_KEY, true);
+    const plugin = {
+      app,
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      getActiveReaderView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderDisplaySettingsTab(containerEl, plugin, () => {});
+
+    const toggle = getSettingByName(
+      containerEl,
+      "Left-handed layout",
+    ).querySelector("input") as HTMLInputElement;
+    expect(isToggleOn(toggle)).toBe(true);
+  });
+
+  it("writes the per-device value, leaves settings untouched, and re-renders the open dashboard", async () => {
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const { app } = createAppWithStorage();
+    const settings = cloneSettings();
+    const saveSettings = vi.fn(async () => {});
+    const render = vi.fn();
+    const plugin = {
+      app,
+      settings,
+      saveSettings,
+      getActiveDashboardView: vi.fn(async () => ({ leaf: {}, render })),
+      getActiveReaderView: vi.fn(async () => null),
+    } as unknown as RssDashboardPlugin;
+
+    renderDisplaySettingsTab(containerEl, plugin, () => {});
+
+    const toggle = getSettingByName(
+      containerEl,
+      "Left-handed layout",
+    ).querySelector("input") as HTMLInputElement;
+    setToggle(toggle, true);
+    await flushPromises();
+
+    expect(app.loadLocalStorage(LEFT_HANDED_LAYOUT_STORAGE_KEY)).toBe(true);
+    expect(saveSettings).not.toHaveBeenCalled();
+    expect(JSON.stringify(settings)).not.toContain(
+      LEFT_HANDED_LAYOUT_STORAGE_KEY,
+    );
+    expect(app.workspace.revealLeaf).toHaveBeenCalledTimes(1);
+    expect(render).toHaveBeenCalledTimes(1);
   });
 });

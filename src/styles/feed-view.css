@@ -36,6 +36,11 @@
   box-shadow: 0 0 0 2px var(--interactive-accent);
 }
 
+/* The item dims while its cover image is being fetched from its page (#1314). */
+.rss-dashboard-feed-item.rss-dashboard-cover-fetching {
+  opacity: 0.75;
+}
+
 .rss-dashboard-feed-content {
   display: flex;
   flex-direction: column;
@@ -96,7 +101,7 @@
 }
 
 .rss-dashboard-feed-view .rss-dashboard-article-title {
-  font-size: 1.5rem;
+  font-size: calc(1.5rem * var(--rss-dashboard-article-title-scale, 1));
   font-weight: 700;
   line-height: 1.3;
   color: var(--text-normal);
@@ -123,8 +128,24 @@
   text-overflow: ellipsis;
 }
 
+.rss-dashboard-feed-view .rss-dashboard-feed-preview-placeholder {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .rss-dashboard-feed-tags-region {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   padding: 0 20px 12px 20px;
+}
+
+.rss-dashboard-feed-tags-region .rss-dashboard-tag-container {
+  /* Takes the row's remaining width, so the cover control (#1314) keeps its
+   * place at the right end and the `+n` measurement sees the width it really
+   * has. */
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .rss-dashboard-feed-footer {
@@ -149,6 +170,17 @@
   flex: 0 0 auto;
 }
 
+.rss-dashboard-articles-list.rss-dashboard-mirrored-footer
+  .rss-dashboard-feed-footer {
+  direction: rtl;
+}
+
+.rss-dashboard-articles-list.rss-dashboard-mirrored-footer
+  .rss-dashboard-feed-footer
+  .rss-dashboard-article-date {
+  direction: ltr;
+}
+
 /* Mobile Tweaks */
 @media (max-width: 768px) {
   .rss-dashboard-feed-view {
@@ -157,7 +189,7 @@
   }
 
   .rss-dashboard-feed-view .rss-dashboard-article-title {
-    font-size: 1.25rem;
+    font-size: calc(1.25rem * var(--rss-dashboard-article-title-scale, 1));
   }
 
   .rss-dashboard-feed-hero-image {

@@ -63,16 +63,14 @@ function createPlugin() {
     getActiveDashboardView: vi.fn(async () => null),
     getOrphanedUserStatePath: vi.fn(async () => null),
     getMetadataFilePath: vi.fn(() => "rss-dashboard-data/data.json"),
-    getStorageStatus: vi.fn(
-      (): FeedStorageStatus => ({
-        mode: "legacy-json" as const,
-        folder: ".rss-dashboard-data/feeds",
-        shardCount: 0,
-        feedCount: 0,
-        migrationReady: true,
-        lastRepairResult: "Not yet run",
-      }),
-    ),
+    getStorageStatus: vi.fn((): FeedStorageStatus => ({
+      mode: "legacy-json" as const,
+      folder: ".rss-dashboard-data/feeds",
+      shardCount: 0,
+      feedCount: 0,
+      migrationReady: true,
+      lastRepairResult: "Not yet run",
+    })),
     migrateToVaultStorage: vi.fn(async () => {}),
     revertToLegacyJsonStorage: vi.fn(async () => {}),
     revertToLegacyJsonStorageWithOptions: vi.fn(async () => {}),
@@ -110,13 +108,30 @@ beforeEach(() => {
 });
 
 describe("General settings storage section", () => {
+  it("renders storage folder paths as full-width rows", () => {
+    const containerEl = createTestContainer();
+    const plugin = createPlugin();
+
+    renderStorageSettingsTab(containerEl, plugin as never);
+
+    for (const name of ["Feed storage folder", "Metadata data.json location"]) {
+      const setting = getSettingByName(containerEl, name);
+      expect(
+        setting.classList.contains("rss-dashboard-storage-path-setting"),
+      ).toBe(true);
+    }
+  });
+
   it("renders the Storage mode description as rich text, not a stringified fragment", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const descEl = storageModeSetting.querySelector(
       ".setting-item-description",
     ) as HTMLElement;
@@ -147,10 +162,9 @@ describe("General settings storage section", () => {
       string,
       (...args: never[]) => never
     >;
-    const nativeCreateElement = foreignDocAsRecord["createElement"] as unknown as (
-      this: Document,
-      tag: string,
-    ) => HTMLElement;
+    const nativeCreateElement = foreignDocAsRecord[
+      "createElement"
+    ] as unknown as (this: Document, tag: string) => HTMLElement;
     const nativeCreateDocumentFragment = foreignDocAsRecord[
       "createDocumentFragment"
     ] as unknown as (this: Document) => DocumentFragment;
@@ -162,21 +176,19 @@ describe("General settings storage section", () => {
     // in this *separate* realm, so foreignWindow.createFragment() returns a
     // DocumentFragment whose constructor is foreignWindow.DocumentFragment,
     // not this test file's global DocumentFragment.
-    (foreignWindow as unknown as { createFragment: () => DocumentFragment })
-      .createFragment = () => nativeCreateDocumentFragment.call(foreignDoc);
+    (
+      foreignWindow as unknown as { createFragment: () => DocumentFragment }
+    ).createFragment = () => nativeCreateDocumentFragment.call(foreignDoc);
     (
       foreignWindow as unknown as {
         createDiv: () => InstanceType<typeof foreignWindow.HTMLDivElement>;
       }
     ).createDiv = () =>
-      nativeCreateElement.call(
-        foreignDoc,
-        "div",
-      ) as InstanceType<typeof foreignWindow.HTMLDivElement>;
-    const foreignElementProto = foreignWindow.Element.prototype as unknown as Record<
-      string,
-      unknown
-    >;
+      nativeCreateElement.call(foreignDoc, "div") as InstanceType<
+        typeof foreignWindow.HTMLDivElement
+      >;
+    const foreignElementProto = foreignWindow.Element
+      .prototype as unknown as Record<string, unknown>;
     const foreignNodeProto = foreignWindow.Node.prototype as unknown as Record<
       string,
       unknown
@@ -206,7 +218,10 @@ describe("General settings storage section", () => {
     const plugin = createPlugin();
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const descEl = storageModeSetting.querySelector(
       ".setting-item-description",
     ) as HTMLElement;
@@ -234,6 +249,90 @@ describe("General settings storage section", () => {
     ).toBeTruthy();
   });
 
+  it("renders the correct source and destination labels across all four storage transitions", () => {
+    const app = obsidian.App.createMock();
+
+    // 1. legacy-json -> vault-shards
+    const modalToV1 = new StorageTransitionModal(app, {
+      currentMode: "legacy-json",
+      targetMode: "vault-shards",
+      storageFolder: ".rss-dashboard-data/feeds",
+    });
+    modalToV1.open();
+    const paragraphsToV1 = Array.from(
+      modalToV1.contentEl.querySelectorAll("p"),
+    ).map((p) => p.textContent);
+    expect(paragraphsToV1[0]).toBe(
+      "You are switching from legacy data.json storage to shard storage v1.",
+    );
+    expect(paragraphsToV1[1]).toBe(
+      "Before continuing, back up your current data.json file. You can use the existing export action here first, then come back and apply the change.",
+    );
+    expect(paragraphsToV1[2]).toBe(
+      "Shard files will be written into: .rss-dashboard-data/feeds",
+    );
+
+    // 2. legacy-json -> vault-shards-v2
+    const modalToV2 = new StorageTransitionModal(app, {
+      currentMode: "legacy-json",
+      targetMode: "vault-shards-v2",
+      storageFolder: ".rss-dashboard-data/feeds",
+    });
+    modalToV2.open();
+    const paragraphsToV2 = Array.from(
+      modalToV2.contentEl.querySelectorAll("p"),
+    ).map((p) => p.textContent);
+    expect(paragraphsToV2[0]).toBe(
+      "You are switching from legacy data.json storage to shard storage v2.",
+    );
+    expect(paragraphsToV2[1]).toBe(
+      "Before continuing, back up your current data.json file. You can use the existing export action here first, then come back and apply the change.",
+    );
+    expect(paragraphsToV2[2]).toBe(
+      "Shard files will be written into: .rss-dashboard-data/feeds",
+    );
+
+    // 3. vault-shards -> legacy-json
+    const modalFromV1 = new StorageTransitionModal(app, {
+      currentMode: "vault-shards",
+      targetMode: "legacy-json",
+      storageFolder: ".rss-dashboard-data/feeds",
+    });
+    modalFromV1.open();
+    const paragraphsFromV1 = Array.from(
+      modalFromV1.contentEl.querySelectorAll("p"),
+    ).map((p) => p.textContent);
+    expect(paragraphsFromV1[0]).toBe(
+      "You are switching from shard storage v1 back to legacy data.json storage.",
+    );
+    expect(paragraphsFromV1[1]).toBe(
+      'All feeds will be stored in data.json again. If you choose cleanup, the shard folder ".rss-dashboard-data/feeds" will be deleted.',
+    );
+    expect(paragraphsFromV1[2]).toBe(
+      "You can also leave the shard folder in place if you want to keep it as a manual backup.",
+    );
+
+    // 4. vault-shards-v2 -> legacy-json
+    const modalFromV2 = new StorageTransitionModal(app, {
+      currentMode: "vault-shards-v2",
+      targetMode: "legacy-json",
+      storageFolder: ".rss-dashboard-data/feeds",
+    });
+    modalFromV2.open();
+    const paragraphsFromV2 = Array.from(
+      modalFromV2.contentEl.querySelectorAll("p"),
+    ).map((p) => p.textContent);
+    expect(paragraphsFromV2[0]).toBe(
+      "You are switching from shard storage v2 back to legacy data.json storage.",
+    );
+    expect(paragraphsFromV2[1]).toBe(
+      'All feeds will be stored in data.json again. If you choose cleanup, the shard folder ".rss-dashboard-data/feeds" will be deleted.',
+    );
+    expect(paragraphsFromV2[2]).toBe(
+      "You can also leave the shard folder in place if you want to keep it as a manual backup.",
+    );
+  });
+
   it("applies the pending legacy-to-shards storage change through the modal", async () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
@@ -252,7 +351,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -296,7 +398,9 @@ describe("General settings storage section", () => {
     );
 
     renderStorageSettingsTab(containerEl, plugin as never);
-    const repairButton = Array.from(containerEl.querySelectorAll("button")).find(
+    const repairButton = Array.from(
+      containerEl.querySelectorAll("button"),
+    ).find(
       (button) => button.textContent === "Repair/rebuild storage",
     ) as HTMLButtonElement;
     repairButton.click();
@@ -337,7 +441,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -367,7 +474,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -407,7 +517,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -465,7 +578,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -530,7 +646,10 @@ describe("General settings storage section", () => {
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    const storageModeSetting = getSettingByName(containerEl, "Storage mode");
+    const storageModeSetting = getSettingByName(
+      containerEl,
+      "Feed storage mode",
+    );
     const select = storageModeSetting.querySelector(
       "select",
     ) as HTMLSelectElement;
@@ -561,7 +680,7 @@ describe("General settings storage section", () => {
 
     const storageFolderSetting = getSettingByName(
       containerEl,
-      "Storage folder",
+      "Feed storage folder",
     );
     const input = storageFolderSetting.querySelector(
       "input",
@@ -590,9 +709,10 @@ describe("General settings storage section", () => {
     ): Promise<void> {
       const containerEl = createTestContainer();
       renderStorageSettingsTab(containerEl, plugin as never);
-      const input = getSettingByName(containerEl, "Storage folder").querySelector(
-        "input",
-      ) as HTMLInputElement;
+      const input = getSettingByName(
+        containerEl,
+        "Feed storage folder",
+      ).querySelector("input") as HTMLInputElement;
       input.value = nextFolder;
       input.dispatchEvent(new Event("input"));
       (
@@ -628,9 +748,10 @@ describe("General settings storage section", () => {
       plugin.settings.storageMode = "vault-shards-v2";
       plugin.settings.storageFolder = ".rss-dashboard-data/feeds";
       plugin.getUnloadedShardFeedCount.mockReturnValue(3);
-      vi.spyOn(UnloadedFeedsFolderChangeModal.prototype, "open").mockImplementation(
-        () => {},
-      );
+      vi.spyOn(
+        UnloadedFeedsFolderChangeModal.prototype,
+        "open",
+      ).mockImplementation(() => {});
       vi.spyOn(
         UnloadedFeedsFolderChangeModal.prototype,
         "waitForClose",

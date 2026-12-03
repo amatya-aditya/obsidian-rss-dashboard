@@ -1,15 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Obsidian from "obsidian";
 import {
-  attachInputClearButton,
   ensureUtf8Meta,
   formatDateWithRelative,
   formatArticleDate,
   formatRelativeTime,
   getViewportTier,
   isPhoneViewport,
+  isNarrowViewport,
+  MOBILE_LAYOUT_MAX_WIDTH_PX,
+  FOLDER_POPUP_MOBILE_MAX_WIDTH_PX,
   isTabletViewport,
   robustFetch,
+  robustFetchDetailed,
   setCssProps,
   shouldUseMobileSidebarLayout,
 } from "../../../src/utils/platform-utils";
@@ -179,100 +182,18 @@ describe("platform-utils.robustFetch", () => {
       text: "ok",
     } as unknown as Awaited<ReturnType<typeof Obsidian.requestUrl>>);
 
-    const result = await robustFetch("https://example.com/text-only", { method: "POST" });
-    expect(result).toBe("ok");
-  });
-});
-
-describe("platform-utils.attachInputClearButton", () => {
-  it("toggles visibility on input events and clears on click", () => {
-    const wrapper = createDiv();
-    document.body.appendChild(wrapper);
-    const input = createEl("input");
-    input.type = "text";
-    wrapper.appendChild(input);
-    const onClear = vi.fn();
-
-    const clearButton = attachInputClearButton(
-      wrapper,
-      input,
-      onClear,
-    );
-
-    expect(clearButton.dataset.icon).toBe("x");
-    expect(clearButton.classList.contains("rss-discover-search-clear")).toBe(true);
-    expect(clearButton.classList.contains("rss-discover-search-clear-hidden")).toBe(true);
-
-    input.value = "abc";
-    input.dispatchEvent(new Event("input"));
-    expect(clearButton.classList.contains("rss-discover-search-clear-hidden")).toBe(false);
-
-    clearButton.click();
-    expect(input.value).toBe("");
-    expect(clearButton.classList.contains("rss-discover-search-clear-hidden")).toBe(true);
-    expect(onClear).toHaveBeenCalledTimes(1);
-  });
-
-  it("supports keyboard activation via Enter and Space", () => {
-    const wrapper = createDiv();
-    document.body.appendChild(wrapper);
-    const input = createEl("input");
-    input.type = "text";
-    wrapper.appendChild(input);
-    input.value = "abc";
-
-    const onClear = vi.fn();
-    const clearButton = attachInputClearButton(wrapper, input, onClear);
-
-    input.dispatchEvent(new Event("input"));
-    expect(clearButton.classList.contains("rss-discover-search-clear-hidden")).toBe(false);
-
-    const enterEvent = new KeyboardEvent("keydown", { key: "Enter", cancelable: true });
-    clearButton.dispatchEvent(enterEvent);
-    expect(enterEvent.defaultPrevented).toBe(true);
-    expect(onClear).toHaveBeenCalledTimes(1);
-    expect(input.value).toBe("");
-
-    input.value = "xyz";
-    input.dispatchEvent(new Event("input"));
-    const spaceEvent = new KeyboardEvent("keydown", { key: " ", cancelable: true });
-    clearButton.dispatchEvent(spaceEvent);
-    expect(spaceEvent.defaultPrevented).toBe(true);
-    expect(onClear).toHaveBeenCalledTimes(2);
-    expect(input.value).toBe("");
-  });
-
-  it("honors useButtonElement and custom classes", () => {
-    const wrapper = createDiv();
-    document.body.appendChild(wrapper);
-    const input = createEl("input");
-    input.type = "text";
-    wrapper.appendChild(input);
-    input.value = "abc";
-
-    const onClear = vi.fn();
-    const clearButton = attachInputClearButton(wrapper, input, onClear, {
-      useButtonElement: true,
-      buttonClass: "my-clear",
-      hiddenClass: "my-hidden",
+    const result = await robustFetch("https://example.com/text-only", {
+      method: "POST",
     });
-
-    expect(clearButton.tagName).toBe("BUTTON");
-    expect(clearButton.getAttribute("type")).toBe("button");
-    expect(clearButton.getAttribute("aria-label")).toBe("Clear search");
-    expect(clearButton.hasAttribute("title")).toBe(false);
-    expect(clearButton.classList.contains("my-clear")).toBe(true);
-    expect(clearButton.classList.contains("my-hidden")).toBe(false);
-
-    input.value = "";
-    input.dispatchEvent(new Event("input"));
-    expect(clearButton.classList.contains("my-hidden")).toBe(true);
+    expect(result).toBe("ok");
   });
 });
 
 describe("platform-utils.misc", () => {
   it("ensureUtf8Meta inserts a meta charset when missing", () => {
-    expect(ensureUtf8Meta("<div>hi</div>")).toBe('<meta charset="UTF-8"><div>hi</div>');
+    expect(ensureUtf8Meta("<div>hi</div>")).toBe(
+      '<meta charset="UTF-8"><div>hi</div>',
+    );
     expect(ensureUtf8Meta('   <meta charset="UTF-8"><div>hi</div>')).toBe(
       '   <meta charset="UTF-8"><div>hi</div>',
     );
@@ -283,7 +204,9 @@ describe("platform-utils.misc", () => {
     vi.setSystemTime(new Date("2026-03-29T12:00:00Z"));
 
     expect(formatRelativeTime("not-a-date")).toBe("Invalid date");
-    expect(formatRelativeTime(new Date("2026-03-30T12:00:00Z"))).toBe("Just now");
+    expect(formatRelativeTime(new Date("2026-03-30T12:00:00Z"))).toBe(
+      "Just now",
+    );
 
     vi.useRealTimers();
   });
@@ -395,3 +318,122 @@ describe("platform-utils.misc", () => {
   });
 });
 
+describe("platform-utils.isNarrowViewport", () => {
+  it.each([true, false])(
+    "uses the default 768px query and returns matches=%s",
+    (matches) => {
+      const matchMedia = vi.fn(() => ({ matches }));
+      const win = { matchMedia } as unknown as Window;
+
+      expect(MOBILE_LAYOUT_MAX_WIDTH_PX).toBe(768);
+      expect(isNarrowViewport(win)).toBe(matches);
+      expect(matchMedia).toHaveBeenCalledExactlyOnceWith("(max-width: 768px)");
+    },
+  );
+
+  it.each([true, false])(
+    "uses the folder popup's 600px query and returns matches=%s",
+    (matches) => {
+      const matchMedia = vi.fn(() => ({ matches }));
+      const win = { matchMedia } as unknown as Window;
+
+      expect(FOLDER_POPUP_MOBILE_MAX_WIDTH_PX).toBe(600);
+      expect(isNarrowViewport(win, FOLDER_POPUP_MOBILE_MAX_WIDTH_PX)).toBe(
+        matches,
+      );
+      expect(matchMedia).toHaveBeenCalledExactlyOnceWith("(max-width: 600px)");
+    },
+  );
+
+  it("reevaluates the supplied window on each call", () => {
+    const matchMedia = vi
+      .fn()
+      .mockReturnValueOnce({ matches: true })
+      .mockReturnValueOnce({ matches: false });
+    const win = { matchMedia } as unknown as Window;
+
+    expect(isNarrowViewport(win, 480)).toBe(true);
+    expect(isNarrowViewport(win, 480)).toBe(false);
+    expect(matchMedia).toHaveBeenNthCalledWith(1, "(max-width: 480px)");
+    expect(matchMedia).toHaveBeenNthCalledWith(2, "(max-width: 480px)");
+  });
+});
+
+describe("platform-utils.robustFetchDetailed page limits (#1766)", () => {
+  const pdfBytes = new TextEncoder().encode("%PDF-1.7 binary");
+
+  function respond(
+    contentType: string | undefined,
+    body: Uint8Array,
+  ): ReturnType<typeof vi.spyOn> {
+    return vi.spyOn(Obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: contentType ? { "Content-Type": contentType } : {},
+      arrayBuffer: toArrayBuffer(body),
+      text: "",
+    } as unknown as Awaited<ReturnType<typeof Obsidian.requestUrl>>);
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns a declared PDF undecoded when the type is checked", async () => {
+    respond("application/pdf", pdfBytes);
+    const decode = vi.spyOn(TextDecoder.prototype, "decode");
+
+    const result = await robustFetchDetailed("https://example.com/p", {
+      pageLimits: { checkType: true },
+    });
+
+    expect(result).toMatchObject({
+      text: "",
+      unsupported: true,
+      contentType: "application/pdf",
+    });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("decodes a declared PDF when only the size is checked", async () => {
+    respond("application/pdf", pdfBytes);
+
+    const result = await robustFetchDetailed("https://example.com/p", {
+      pageLimits: { checkType: false },
+    });
+
+    expect(result.unsupported).toBeUndefined();
+    expect(result.text).toContain("%PDF");
+  });
+
+  it("returns a body over the size cap undecoded, whatever its type", async () => {
+    respond("text/html", new Uint8Array(5_000_001));
+    const decode = vi.spyOn(TextDecoder.prototype, "decode");
+
+    const result = await robustFetchDetailed("https://example.com/p", {
+      pageLimits: { checkType: false },
+    });
+
+    expect(result).toMatchObject({ text: "", unsupported: true });
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("reads a page that declares no type", async () => {
+    respond(undefined, new TextEncoder().encode("<p>hello</p>"));
+
+    const result = await robustFetchDetailed("https://example.com/p", {
+      pageLimits: { checkType: true },
+    });
+
+    expect(result.unsupported).toBeUndefined();
+    expect(result.text).toBe("<p>hello</p>");
+  });
+
+  it("decodes any response when no page limits are asked for", async () => {
+    respond("application/pdf", pdfBytes);
+
+    const result = await robustFetchDetailed("https://example.com/p");
+
+    expect(result.unsupported).toBeUndefined();
+    expect(result.text).toContain("%PDF");
+  });
+});

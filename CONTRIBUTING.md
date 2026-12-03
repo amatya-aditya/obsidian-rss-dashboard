@@ -14,10 +14,21 @@ We are committed to providing a welcoming and inspiring community for all. Pleas
 
 - **Report bugs** — Found something broken? [Open an issue](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues) with details and steps to reproduce.
 - **Suggest features** — Have an idea? [Start a discussion](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues) or chat on [Discord](https://discord.gg/9bu7V9BBbs).
-- **Fix bugs** — Pick an open issue labeled `bug` or `good-first-issue`.
-- **Add features** — Check the [public roadmap](docs/plans/public-roadmap.md) and coordinate before starting large work.
+- **Fix bugs** — Pick an open issue labeled `bug` or `good first issue`, and [claim it first](#claim-an-issue-before-you-start). [Issue Labels and Milestones](docs/development/labels.md) explains what each label means.
+- **Add features** — Check the [public roadmap](docs/planning/public-roadmap.md) and coordinate before starting large work.
 - **Improve docs** — Clarify guides, add examples, fix typos. Documentation PRs are always welcome.
 - **Write tests** — Help increase test coverage and prevent regressions.
+
+### Claim an Issue Before You Start
+
+Two people working on the same issue wastes both of their time, and GitHub doesn't warn you when it happens. Before you write code:
+
+1. **Look for an existing claim or PR.** Read the issue's comments and check the **Development** section in its sidebar. You can also search open pull requests for the issue number. If someone has claimed it or opened a PR, review that PR or offer to help instead of starting a second one.
+2. **Comment to claim it.** Say you're taking it, for example "I'll take this". Do this before you open a PR, not after.
+3. **Wait for the marker.** A maintainer adds the `status: in-progress` label and replies. Repository assignment isn't used, because GitHub only lets collaborators be assigned. The label and your comment are the claim.
+4. **Open your PR promptly and link it.** Put a closing keyword such as `Fixes #123` in the description so the PR shows in the issue's Development section and closes the issue on merge: GitHub closes it natively when the PR merges into `master` (the default branch), and the `close-linked-issues` workflow closes it when the PR merges into `dev`.
+
+A claim lapses, and a maintainer may release the issue, when there's no PR within 7 days of the claim or no response within 7 days of a review. If two PRs do target one issue, the earlier claim goes first, and the later PR stays open as a fallback while the maintainers decide. A workflow comments on a new PR when another open PR already closes the same issue.
 
 ---
 
@@ -45,16 +56,16 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 `npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and pushes thorough:
 
-| Hook | Runs | Typical time |
-| --- | --- | --- |
-| `pre-commit` | `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push` | `npm run build` (compliance, full lint, type-check, bundle), then the full unit suite | a few minutes |
+| Hook         | Runs                                                                                                                                                                        | Typical time                                    |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | Prettier on the staged files (`lint-staged`), `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
+| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                        | under a second                                  |
 
 The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 
-Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; the pre-push hook and CI lint everything without the cache and catch those.
+Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev` or `master`.
 
-Set `SKIP_GIT_HOOKS=1` to bypass both hooks for a one-off commit or push. CI still runs every check.
+The staged-checks step prints one line per passing step and the full output only for a failing one; set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-push hook is informational and does not block pushes; GitHub Actions runs full validation on pull requests and pushes to `dev` or `master`.
 
 ### Local Development
 
@@ -97,6 +108,7 @@ git checkout -b feat/231-your-feature-name
 ```
 
 **Branch naming convention:** `<type>/<issue-number>-<short-slug>` — see [docs/agents/branch-naming.md](docs/agents/branch-naming.md) for full detail and worktree naming.
+
 - `feat/231-short-slug` — new functionality
 - `fix/231-short-slug` — bug fixes
 - `docs/231-short-slug` — documentation only
@@ -135,7 +147,7 @@ npm run build
 npm run test:unit
 ```
 
-`npm run build` runs the compliance checks, the full lint, the type-check, and the production bundle. Both must pass before you open a PR. The pre-push hook runs exactly these two commands, so a successful `git push` has already checked them.
+`npm run build` runs the compliance checks, the full lint, the TypeScript checks, and the production bundle. GitHub Actions runs this build and the full unit suite for each pull request; pushes to `dev` and `master` also run the workflow.
 
 While iterating, run only the tests your change affects:
 
@@ -185,9 +197,21 @@ npm run lint                   # Check for style violations
 npx tsc -noEmit               # Type check without emitting files
 npm run check:platform        # Platform compatibility check
 npm run check:important       # CSS !important declarations check
+npm run check:icons           # Every icon id in src is carried by the test stub
 npm run check:test-types      # Type check the tests against the Obsidian stub
 npm run check:doc-links       # Relative links in Markdown resolve
+npm run format:check          # Prettier formatting of the whole repository
 ```
+
+### Formatting
+
+Prettier is required for every tracked, hand-maintained file type supported by the repository configuration. Run `npm run format` before opening a pull request. The pre-commit hook formats staged files, and `npm run format:check` verifies the full repository (it is part of `check:compliance`, so `npm run build` and CI run it). Generated build outputs are excluded by `.prettierignore`; archived documentation remains in scope.
+
+Formatting uses two-space indentation and LF line endings. `.gitattributes` makes Git check files out with LF on Windows, so `npm run format:check` agrees with CI.
+
+The formatting-only commit listed in `.git-blame-ignore-revs` is hidden from GitHub blame. To hide it locally too, run `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+If your branch was cut before the formatting commit, rebase onto `dev` and resolve conflicts by keeping your change in the new formatting, then run `npm run format` and commit the result. Conflicts are limited to lines you edited; ask in your PR if one is unclear.
 
 ### Compliance Declarations
 
@@ -208,7 +232,7 @@ Every PR must follow these non-negotiable rules:
 - Run `npm run test:unit` (or targeted tests with rationale) and confirm passing status.
 - When code parses or generates from a real repository file (`CHANGELOG.md`, `package.json`, config files, etc.), verify against the actual checked-in file — not just hand-written test fixtures. Line-ending style, encoding, and other real-world formatting quirks won't show up in a synthetic test string. A changelog parser here once passed its full test suite and still shipped broken, because every test fixture used plain `\n` while the repo's actual `CHANGELOG.md` is CRLF-terminated — the parser silently matched nothing against the real file.
 - If you add or change lint suppressions, verify each has a specific inline explanation.
-- Check `docs/plugin-scorecard.md` for current high-priority compliance backlog items relevant to your changes.
+- Check `docs/development/plugin-scorecard.md` for current high-priority compliance backlog items relevant to your changes.
 
 For implementation examples and approved patterns, see [Compliance Patterns](docs/development/compliance-patterns.md).
 
@@ -240,6 +264,26 @@ Skip an ADR for anything obvious, easily reversed, or where there was no real al
    - Any related issues (e.g., "Fixes #123")
 4. Ensure CI checks pass (tests, lint, type checking).
 
+### Manual Testing a PR Build
+
+The `Test` workflow attaches the built plugin to the `validate` job of every pull request, so a reviewer or manual tester can install exactly what CI built without building locally. The artifact is named `rss-dashboard-pr<number>-<sha>`, holds `main.js`, `styles.css`, and `manifest.json`, is kept for 30 days, and is published for pull requests only — pushes to `dev` and `master` skip it.
+
+The `PR build comment` workflow then posts a comment on the pull request linking that run, updated in place on each run. It runs after `Test` in the base repository, so a pull request from a fork — which cannot comment on itself — still gets the link.
+
+Download it from the run's **Artifacts** section, or with the CLI:
+
+```bash
+gh run download <run-id> -n rss-dashboard-pr<number>-<sha>
+```
+
+Then put `main.js` and `styles.css` in the repository root and load them into the [fixture vault](docs/development/fixture-vault.md#load-a-new-build):
+
+```bash
+npm run fixture:vault -- --plugin-only
+```
+
+The status bar shows the build stamp (`Version … · build <sha> · <time>`), so a tester can confirm the running build matches the artifact.
+
 ### Review Process
 
 - At least one maintainer review is required before merge.
@@ -260,41 +304,50 @@ We use a stable `master` branch with active development on `dev`. This section d
 ### Branch Types
 
 **`master`**
+
+- The repository's **default branch**. The Obsidian community directory reads its `manifest.json` and source (lint, build verification), and regular users receive an update when its manifest moves, so it must always build in a clean environment with no `.git` folder
 - Always production-ready and stable
 - **No direct commits** — changes arrive only via merged release branches
 - Every commit on master corresponds to a tagged release
 - Protected branch; PRs require review and all checks passing
 
 **`dev`**
+
 - The living integration branch — all contributor work lands here
 - Must always be **at or ahead of master**
-- After every stable release, `master` is merged back into `dev` immediately
+- After every stable release, `master` is merged back into `dev` (see Step 7)
 - **Do not rebase shared `dev`** — use merge if syncing with master
 - Should be stable enough to cut a release branch from at any time
 
 **Feature / Fix Branches** (`feat/...`, `fix/...`, `docs/...`, `chore/...`)
+
 - Always branch off `dev`, never off master
 - PR back into `dev` when work is complete and self-tested
 - Delete after merge to keep the repo clean
 
 **Release Branches** (`release/x.x.x`)
+
 - Cut from `dev` when features for a release are complete
 - Only stabilization work (bug fixes from beta testing) happens here — no new features
-- Merge into `master` when stable, then immediately back into `dev`
+- Betas are tagged from the release branch and never touch `dev` or `master`
+- A stable release is tagged from the release branch, published, and then merged into `master` (see Steps 6 and 7)
 
 ### Contributing Workflow
 
 1. **Sync dev:**
+
    ```bash
    git checkout dev && git pull origin dev
    ```
 
 2. **Create branch:**
+
    ```bash
    git checkout -b feat/231-your-feature
    ```
 
 3. **Stay current (while working):**
+
    ```bash
    git fetch origin && git rebase origin/dev
    ```
@@ -321,9 +374,14 @@ git checkout dev && git checkout -b release/2.3.0
 
 ### Step 3 — Bump Version
 
+Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips the changelog-finalization and plan-archiving checks (entries stay under `Unreleased` until the stable cut) and adds the two `npm audit --audit-level=high` runs the release workflow performs after the tag.
+
 Before tagging, bump the version with `npm version` to keep `package.json`, `package-lock.json`, `manifest.json`, and `versions.json` in sync:
 
+Run Beta bumps on the release branch only. Obsidian's community directory reads `manifest.json` and the source from the default branch (`master`), and a pre-release version there removes the plugin from the directory (#529). `dev` and `master` stay on the last shipped stable version, and CI enforces this with `node scripts/check-release-compatibility.mjs --stable-branch`.
+
 **For first Beta:**
+
 ```bash
 npm version 2.3.0-beta.1 --no-git-tag-version
 git add package.json package-lock.json manifest.json versions.json
@@ -331,6 +389,7 @@ git commit -m "2.3.0-beta.1"
 ```
 
 **For Stable release:**
+
 ```bash
 npm version 2.3.0 --no-git-tag-version
 git add package.json package-lock.json manifest.json versions.json
@@ -346,7 +405,7 @@ git push --set-upstream origin release/2.3.0 --tags
 
 Use `--set-upstream` on the first push of a new release branch so your local branch tracks `origin/release/...` and tools like VS Code stop showing `Publish Branch`.
 
-Pushing the Beta tag triggers this repo's GitHub Actions release workflow, which builds the plugin and creates a GitHub pre-release with the standard Obsidian assets attached (`main.js`, `manifest.json`, `styles.css`). The workflow also emits GitHub artifact attestations for `main.js` and `styles.css` so release assets have verifiable build provenance.
+Pushing the Beta tag triggers this repo's GitHub Actions release workflow, which builds the plugin and creates a GitHub pre-release with the standard Obsidian assets attached (`main.js`, `manifest.json`, `styles.css`). The workflow also attaches an SBOM (`rss-dashboard.spdx.json`) and emits GitHub artifact attestations (build provenance and the SBOM) for `main.js`, `styles.css`, and `manifest.json`, so release assets are verifiable. See **Build & Distribution** in [docs/SECURITY.md](docs/SECURITY.md) for the verification commands.
 
 If the workflow is unavailable for any reason, create the GitHub release manually from the same tag and upload those files yourself. Manual uploads do not create attestations — for compliance, re-run the release workflow from the tag afterward so attestations are generated in GitHub Actions.
 
@@ -369,6 +428,15 @@ If `release/x.x.x` already exists and you need to cut another Beta:
 2. Only open a full `dev` → `release/x.x.x` PR when every new commit on `dev` is intended for that release. If `dev` already contains work meant for a later release, open a narrower PR or cherry-pick only the fixes/features that belong in the current one.
 3. After the release branch contains the exact changes you want to ship, bump to the next Beta version on the release branch, tag it, and push it.
 
+#### Freezing the release branch
+
+When `dev` needs to take work meant for a later release (for example, a refactor program) while a release is still in Beta, freeze the release branch:
+
+1. Announce the freeze point: the Beta tag after which nothing more comes from `dev` into `release/x.x.x`.
+2. From then on, fix beta issues in PRs that target `release/x.x.x`, and merge them with **Create a merge commit**.
+3. Cherry-pick each merged fix to `dev` right away (`git cherry-pick -x <sha>` on a branch off `origin/dev`, then open a PR to `dev`), instead of waiting for the release to merge back. Code on `dev` keeps moving, and a fix that waits for the merge-back can conflict with it.
+4. After the stable release, hotfixes follow the normal path: cut `release/x.x.y` from `master`.
+
 ### Step 6 — Ship Stable
 
 Before running the commands below, finalize the changelog per [release-notes-workflow.md](docs/development/release-notes-workflow.md) and work through the [pre-release checklist](docs/development/pre-release-checklist.md) — including renaming `CHANGELOG.md`'s `## Unreleased` heading to the release version and adding the release line's curated What's New note under `src/release-notes/notes/`. Neither is part of the version-bump commit below.
@@ -379,25 +447,45 @@ Then confirm that release prep is actually complete:
 npm run check:release-ready -- 2.3.0
 ```
 
-This verifies the pieces that must exist *before* the bump: the changelog heading has been renamed and nothing is left under `Unreleased`, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
+This verifies the pieces that must exist _before_ the bump: the changelog heading has been renamed and nothing is left under `Unreleased`, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
 
-When confident:
+When confident, bump and tag from the release branch:
 
 ```bash
+# 1. Bump on a branch off the release branch, then open a PR into release/2.3.0
+#    and merge it with "Create a merge commit".
 npm version 2.3.0 --no-git-tag-version
 git add package.json package-lock.json manifest.json versions.json
 git commit -m "2.3.0"
 
-git checkout master && git merge release/2.3.0
-git tag 2.3.0 && git push origin master --tags
-
-git checkout dev && git pull --ff-only origin dev
-git merge origin/master && git push origin dev
-
-git branch -d release/2.3.0
+# 2. Tag the merged head of the release branch.
+git fetch origin
+git tag 2.3.0 origin/release/2.3.0
+git push origin refs/tags/2.3.0
 ```
 
-Pushing the stable tag triggers GitHub Actions to build and create a release with plugin assets (`main.js`, `manifest.json`, `styles.css`). Stable releases should be published through the workflow path so attestation records exist for `main.js` and `styles.css`; if you ever need to do it manually, upload those same files to a release created from tag `2.3.0`.
+Pushing the stable tag triggers GitHub Actions to build the plugin and attach its assets (`main.js`, `manifest.json`, `styles.css`). Unlike a Beta tag, a stable tag creates a **draft** release whose notes only say "Release 2.3.0". Edit the notes (start from `docs/releases/2.3.0.md`, with full URLs instead of relative links) and publish the draft yourself. Stable releases should be published through the workflow path so attestation records exist for the release assets; if you ever need to do it manually, upload those same files to a release created from tag `2.3.0`.
+
+Before tagging, prove the release builds the way the directory scanner builds it, in a copy with no `.git` folder:
+
+```bash
+git archive HEAD | tar -x -C /tmp/clean-build   # any empty folder
+cd /tmp/clean-build && npm ci && npm run build
+```
+
+### Step 7 — Merge Into `master`, Then Back Into `dev`
+
+Publishing the release is not enough. The community directory reads `manifest.json` and scans the source on the **default branch** (`master`), not the release tag, and installs the release tagged with the version in `master`'s manifest. 2.7.1's tag built cleanly, yet the scorecard kept reporting the same build failure until the release branch was merged into `master`.
+
+1. Publish the draft release first, so `master`'s manifest never names a version that has no release.
+2. Open a PR from `release/x.x.x` into `master` and merge it with **Create a merge commit**. This is the step that offers the update to regular users and lets the scanner see the release's source.
+3. Check the community page: the new version is current, the scorecard no longer lists a build-verification failure, and the install button works. A build failure that survives the release tag usually means the default branch still carries the old scripts.
+4. Merge `master` back into `dev` through a PR so `dev` carries the release history and version:
+   - If `dev` has not moved on, a plain merge is enough.
+   - If `dev` has diverged (for example after a refactor), a real merge conflicts in unrelated code. Use `git merge -s ours origin/master` to record the history without changing `dev`'s tree, then add one commit that brings over only the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`), the new changelog sections (remove from `## Unreleased` any bullet that shipped), and `docs/releases/x.x.x.md`. Fix relative doc links for `dev`'s layout and run `npm run check:doc-links`.
+5. Only then announce the release publicly and delete the release branch.
+
+Dependabot's security PRs now open against the default branch (`master`). Do not merge them there; retarget them to `dev` or close them.
 
 ### Tag Retention
 
@@ -410,11 +498,11 @@ Pushing the stable tag triggers GitHub Actions to build and create a release wit
 
 We follow [Semantic Versioning](https://semver.org):
 
-| Part | When to bump |
-|------|--------------|
-| **MAJOR** | Incompatible API changes or breaking user setups |
+| Part      | When to bump                                      |
+| --------- | ------------------------------------------------- |
+| **MAJOR** | Incompatible API changes or breaking user setups  |
 | **MINOR** | New functionality in a backward-compatible manner |
-| **PATCH** | Backward-compatible bug fixes |
+| **PATCH** | Backward-compatible bug fixes                     |
 
 Pre-release labels: `x.x.x-beta.n` (testing) and `x.x.x` (stable). No Alphas or RCs.
 
@@ -442,8 +530,8 @@ Folder and feed titles must adhere to these rules for Obsidian compatibility:
 - **One concern per branch** — don't mix features with unrelated fixes
 - **Keep branches short-lived** — long-running branches cause merge conflicts
 - **Rebase your personal feat/fix branch** — keeps history linear and readable
-- **Merge `master` into shared `dev` after every stable release** — preserves history
-- **Beta fixes go on the release branch** — not back on dev until the release merges
+- **Merge a published stable release into `master`, then `master` back into `dev`** — the directory reads the default branch, so the release isn't live until `master` has it; use `git merge -s ours` plus a version-and-changelog commit if `dev` has diverged (see Step 7)
+- **Beta fixes go on the release branch** — not back on dev until the release merges, unless the release branch is frozen (see **Freezing the release branch**), in which case cherry-pick each fix to dev right away
 - **Only Beta and Stable releases** — no Alphas or RCs
 
 ---
@@ -458,7 +546,7 @@ git checkout -b feat/231-my-feature
 # While working, stay current
 git fetch origin && git rebase origin/dev
 
-# Before PR: full gate (the pre-push hook runs the same)
+# Optional local full gate; GitHub Actions runs this on pull requests
 npm run build && npm run test:unit
 
 # Cut a release branch
@@ -475,10 +563,11 @@ npm run check:release-ready -- 2.3.0
 npm version 2.3.0 --no-git-tag-version
 git add package.json package-lock.json manifest.json versions.json
 git commit -m "2.3.0"
-git checkout master && git merge release/2.3.0
-git tag 2.3.0 && git push origin master --tags
-git checkout dev && git pull --ff-only origin dev
-git merge origin/master && git push origin dev
+# PR the bump into release/2.3.0 (merge commit), then tag the merged head
+git fetch origin && git tag 2.3.0 origin/release/2.3.0
+git push origin refs/tags/2.3.0
+# Publish the draft release, PR release/2.3.0 into master (merge commit),
+# check the community page, then merge master back into dev (see Step 7)
 ```
 
 ---
@@ -488,7 +577,7 @@ git merge origin/master && git push origin dev
 - 💬 **[Discord Community](https://discord.gg/9bu7V9BBbs)** — Ask questions and connect with other contributors.
 - 📖 **[Development Docs](docs/development/README.md)** — Architecture, design patterns, and internal guides.
 - 🐛 **[GitHub Issues](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues)** — Report issues or browse ongoing work.
-- 📋 **[Public Roadmap](docs/plans/public-roadmap.md)** — See what's being planned.
+- 📋 **[Public Roadmap](docs/planning/public-roadmap.md)** — See what's being planned.
 
 ---
 

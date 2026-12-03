@@ -11,13 +11,12 @@ export interface SettingsSliderControl {
   sliderEl: HTMLInputElement;
   getValue(): number;
   setValue(value: number): SettingsSliderControl;
-  setDisplayFormat(
-    format: (value: number) => string,
-  ): SettingsSliderControl;
+  setDisplayFormat(format: (value: number) => string): SettingsSliderControl;
 }
 
 export interface SettingsUiCompatibility {
   markDestructive(button: SettingsButtonControl): void;
+  markDestructiveElement(button: HTMLButtonElement): void;
   presentSliderValue(
     slider: SettingsSliderControl,
     format: (value: number) => string,
@@ -31,15 +30,20 @@ type ApiVersionChecker = (version: string) => boolean;
  *
  * Obsidian 1.8.7 through 1.12.x need the legacy DOM presentation. This branch
  * can be removed when the plugin minimum version increases to 1.13.0.
+ *
+ * The API version is read on every call, not once at creation: the running
+ * version never changes, but reading it live lets a test switch the stub's
+ * version to exercise the minimum-version path (#431).
  */
 export function createSettingsUiCompatibility(
   hasApiVersion: ApiVersionChecker = requireApiVersion,
 ): SettingsUiCompatibility {
-  const supportsModernControls = hasApiVersion(MODERN_SETTINGS_API_VERSION);
+  const supportsModernControls = (): boolean =>
+    hasApiVersion(MODERN_SETTINGS_API_VERSION);
 
   return {
     markDestructive(button): void {
-      if (supportsModernControls) {
+      if (supportsModernControls()) {
         button.setDestructive();
         return;
       }
@@ -47,8 +51,14 @@ export function createSettingsUiCompatibility(
       button.buttonEl.addClass("mod-warning");
     },
 
+    markDestructiveElement(button): void {
+      button.addClass(
+        supportsModernControls() ? "mod-destructive" : "mod-warning",
+      );
+    },
+
     presentSliderValue(slider, format): void {
-      if (supportsModernControls) {
+      if (supportsModernControls()) {
         slider.setDisplayFormat(format);
         return;
       }
@@ -59,7 +69,6 @@ export function createSettingsUiCompatibility(
       const valueEl = controlEl.createSpan({
         cls: "rss-dashboard-slider-value",
       });
-      valueEl.setAttribute("aria-live", "polite");
       const updateValue = (value: number): void => {
         valueEl.setText(format(value));
       };

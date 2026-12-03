@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
 import {
   applyAutomaticArticleTags,
   getFolderAutoTags,
@@ -8,6 +9,7 @@ import {
   withSavedTagName,
 } from "../../../src/utils/tag-utils";
 import {
+  DEFAULT_SETTINGS,
   FeedItem,
   Folder,
   RssDashboardSettings,
@@ -20,6 +22,15 @@ type TestTag = { name: string; color?: string };
 function makeSettings(tags: TestTag[]): RssDashboardSettings {
   return {
     availableTags: [...tags],
+    folders: [],
+    media: JSON.parse(
+      JSON.stringify(DEFAULT_SETTINGS.media),
+    ) as RssDashboardSettings["media"],
+    dashboardMultiFilters: {
+      statusFilters: [],
+      tagFilters: [],
+      logic: "OR",
+    },
     feeds: [
       {
         items: [
@@ -82,10 +93,10 @@ describe("tag-utils.showEditTagModal", () => {
     const tag = settings.availableTags[0];
 
     const onSave = vi.fn().mockResolvedValue(undefined);
-    showEditTagModal({ settings, tag, onSave });
+    showEditTagModal({ app: new App(), settings, tag, onSave });
 
     const modal = document.querySelector<HTMLElement>(
-      ".rss-dashboard-modal",
+      ".rss-dashboard-edit-tag-modal",
     );
     expect(modal).not.toBeNull();
 
@@ -106,7 +117,9 @@ describe("tag-utils.showEditTagModal", () => {
       "[Stub Notice]",
       "Please enter a tag name!",
     );
-    expect(document.querySelector(".rss-dashboard-modal")).not.toBeNull();
+    expect(
+      document.querySelector(".rss-dashboard-edit-tag-modal"),
+    ).not.toBeNull();
 
     // Duplicate (case-insensitive, and not same tag ref)
     nameInput!.value = "news";
@@ -115,7 +128,9 @@ describe("tag-utils.showEditTagModal", () => {
       "[Stub Notice]",
       "A tag with this name already exists!",
     );
-    expect(document.querySelector(".rss-dashboard-modal")).not.toBeNull();
+    expect(
+      document.querySelector(".rss-dashboard-edit-tag-modal"),
+    ).not.toBeNull();
 
     // Success
     nameInput!.value = "Technology";
@@ -125,7 +140,7 @@ describe("tag-utils.showEditTagModal", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(settings.availableTags[0].name).toBe("Technology");
     expect(settings.feeds[0].items[0].tags?.[0].name).toBe("Technology");
-    expect(document.querySelector(".rss-dashboard-modal")).toBeNull();
+    expect(document.querySelector(".rss-dashboard-edit-tag-modal")).toBeNull();
     expect(consoleSpy).toHaveBeenCalledWith(
       "[Stub Notice]",
       'Tag "Technology" updated successfully!',
@@ -138,7 +153,12 @@ describe("tag-utils.showEditTagModal submit button", () => {
     vi.spyOn(console, "debug").mockImplementation(() => {});
     const settings = makeSettings([{ name: "Tech", color: "#111111" }]);
     const onSave = vi.fn().mockResolvedValue(undefined);
-    showEditTagModal({ settings, tag: settings.availableTags[0], onSave });
+    showEditTagModal({
+      app: new App(),
+      settings,
+      tag: settings.availableTags[0],
+      onSave,
+    });
 
     const saveButton = document.querySelector<HTMLButtonElement>(
       "button.rss-dashboard-primary-button",
@@ -162,10 +182,14 @@ describe("tag-utils.applyAutomaticArticleTags", () => {
       tags: [{ name: "news", color: "#111111" }],
     };
 
-    const updates = applyAutomaticArticleTags(article as unknown as FeedItem, { starred: true }, {
-      availableTags: [{ name: "Favorite", color: "#f1c40f" }],
-      articleSaving: { addSavedTag: true },
-    } as unknown as RssDashboardSettings);
+    const updates = applyAutomaticArticleTags(
+      article as unknown as FeedItem,
+      { starred: true },
+      {
+        availableTags: [{ name: "Favorite", color: "#f1c40f" }],
+        articleSaving: { addSavedTag: true },
+      } as unknown as RssDashboardSettings,
+    );
 
     expect(updates).toEqual({ starred: true });
   });
@@ -179,10 +203,14 @@ describe("tag-utils.applyAutomaticArticleTags", () => {
       ],
     };
 
-    const updates = applyAutomaticArticleTags(article as unknown as FeedItem, { starred: false }, {
-      availableTags: [{ name: "Favorite", color: "#f1c40f" }],
-      articleSaving: { addSavedTag: true },
-    } as unknown as RssDashboardSettings);
+    const updates = applyAutomaticArticleTags(
+      article as unknown as FeedItem,
+      { starred: false },
+      {
+        availableTags: [{ name: "Favorite", color: "#f1c40f" }],
+        articleSaving: { addSavedTag: true },
+      } as unknown as RssDashboardSettings,
+    );
 
     expect(updates).toEqual({ starred: false });
   });
@@ -190,10 +218,14 @@ describe("tag-utils.applyAutomaticArticleTags", () => {
   it("starring an article leaves tags unchanged even without any prior tags", () => {
     const article = { starred: false };
 
-    const updates = applyAutomaticArticleTags(article as unknown as FeedItem, { starred: true }, {
-      availableTags: [],
-      articleSaving: { addSavedTag: true },
-    } as unknown as RssDashboardSettings);
+    const updates = applyAutomaticArticleTags(
+      article as unknown as FeedItem,
+      { starred: true },
+      {
+        availableTags: [],
+        articleSaving: { addSavedTag: true },
+      } as unknown as RssDashboardSettings,
+    );
 
     expect(updates).toEqual({ starred: true });
   });
@@ -223,12 +255,104 @@ describe("tag-utils.applyAutomaticArticleTags", () => {
       tags: [{ name: "saved", color: "#123456" }],
     };
 
-    const updates = applyAutomaticArticleTags(article as unknown as FeedItem, { saved: true }, {
-      availableTags: [],
-      articleSaving: { addSavedTag: true },
-    } as unknown as RssDashboardSettings);
+    const updates = applyAutomaticArticleTags(
+      article as unknown as FeedItem,
+      { saved: true },
+      {
+        availableTags: [],
+        articleSaving: { addSavedTag: true },
+      } as unknown as RssDashboardSettings,
+    );
 
     expect(updates.tags).toEqual([{ name: "Saved", color: "#123456" }]);
+  });
+
+  it("registers Saved in availableTags when the tag is newly added", () => {
+    // Bug #943: the chip appeared but availableTags was never updated,
+    // so the tag was invisible in the Tags list.
+    const settings = {
+      availableTags: [] as { name: string; color: string }[],
+      articleSaving: { addSavedTag: true },
+    } as unknown as RssDashboardSettings;
+
+    applyAutomaticArticleTags(
+      { saved: false } as unknown as FeedItem,
+      { saved: true },
+      settings,
+    );
+
+    expect(settings.availableTags).toHaveLength(1);
+    expect(settings.availableTags[0]).toMatchObject({ name: "Saved" });
+  });
+
+  it("registers Saved when the article already carries the chip but the registry lacks it", () => {
+    const settings = {
+      availableTags: [] as { name: string; color: string }[],
+      articleSaving: { addSavedTag: true },
+    } as unknown as RssDashboardSettings;
+
+    const updates = applyAutomaticArticleTags(
+      {
+        tags: [{ name: "Saved", color: "#123456", textColor: "#654321" }],
+      } as unknown as FeedItem,
+      { saved: true },
+      settings,
+    );
+
+    expect(updates.tags).toBeUndefined();
+    expect(settings.availableTags).toEqual([
+      { name: "Saved", color: "#123456", textColor: "#654321" },
+    ]);
+  });
+
+  it("does not duplicate Saved in availableTags when already registered", () => {
+    const settings = {
+      availableTags: [{ name: "Saved", color: "#3498db" }] as {
+        name: string;
+        color: string;
+      }[],
+      articleSaving: { addSavedTag: true },
+    } as unknown as RssDashboardSettings;
+
+    applyAutomaticArticleTags(
+      { saved: false } as unknown as FeedItem,
+      { saved: true },
+      settings,
+    );
+
+    expect(settings.availableTags).toHaveLength(1);
+  });
+
+  it("does not add Saved to availableTags when addSavedTag is false", () => {
+    const settings = {
+      availableTags: [] as { name: string; color: string }[],
+      articleSaving: { addSavedTag: false },
+    } as unknown as RssDashboardSettings;
+
+    applyAutomaticArticleTags(
+      { saved: false } as unknown as FeedItem,
+      { saved: true },
+      settings,
+    );
+
+    expect(settings.availableTags).toHaveLength(0);
+  });
+
+  it("keeps an auto-added Saved tag inheriting its registry appearance", () => {
+    const settings = {
+      availableTags: [{ name: "Saved", color: "#custom1" }],
+      articleSaving: { addSavedTag: true },
+    } as unknown as RssDashboardSettings;
+
+    const updates = applyAutomaticArticleTags(
+      { saved: false } as unknown as FeedItem,
+      { saved: true },
+      settings,
+    );
+
+    expect(updates.tags).toEqual([{ name: "Saved" }]);
+    // availableTags should still have exactly one entry
+    expect(settings.availableTags).toHaveLength(1);
   });
 });
 

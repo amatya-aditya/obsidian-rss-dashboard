@@ -30,21 +30,19 @@ workflow proportional to risk while preserving the repository's audit gates.
 - Treat warnings about inaccessible Git user configuration (for example a
   global ignore file) as an environment limitation: report them, but do not
   change user or global Git configuration to silence them.
-- When the request is driven by a file under `docs/plans/`, read **Plan
-  Lifecycle and Archive** in `docs/development/README.md`, record the matching
-  plan path, and keep it current as the implementation changes.
+- The plan for accepted work lives in its issue body. Read
+  `docs/planning/README.md` before adding anything to `docs/planning/`, and keep
+  the issue body current as the implementation changes.
 - Do not begin implementation from a dated draft. For accepted work, require a
-  canonical GitHub issue, rename the plan to `<issue-number>-<slug>.md`, store
-  the exact issue URL, and replace draft dependency filenames with issue URLs.
-  The issue may remain unassigned, but milestone work must name its milestone
-  and whether it is Required or Stretch.
+  canonical GitHub issue and delete the draft once its content has moved into
+  the issue body. The issue may remain unassigned, but milestone work must name
+  its milestone and whether it is Required or Stretch.
 - Before changing implementation code or tests, create the issue branch from
-  the current `dev` branch. Name it from the canonical plan filename:
-  `fix/<issue-number>-<slug>` for bugs and `feat/<issue-number>-<slug>` for
-  features or enhancements. The `<slug>` is the plan filename after the
-  issue-number prefix and before `.md`. Confirm the new branch starts at the
-  current `dev` tip; if unrelated working-tree changes prevent a safe branch
-  switch, preserve them and ask the user how to proceed.
+  the current `dev` branch, named as `docs/agents/branch-naming.md` sets out:
+  `<type>/<issue-number>-<short-slug>`, with the slug distilled from the issue
+  title. Confirm the new branch starts at the current `dev` tip; if unrelated
+  working-tree changes prevent a safe branch switch, preserve them and ask the
+  user how to proceed.
 - Inspect the relevant production code, tests, types, documentation, and nearby
   patterns before asking questions that the repository can answer.
 - State observable acceptance criteria. Classify the work as a feature or fix,
@@ -54,7 +52,21 @@ Ask the user only when a missing product decision would materially change the
 result. Do not invent issue details, acceptance criteria, or hidden audit
 findings.
 
-## 2. Select Obsidian Review Gates
+## 2. Run Architecture Preflight
+
+For a meaningful production change, read
+`docs/development/architecture.md`, run `npm run check:architecture`, and
+record the likely files, owning module, new responsibility, touched outliers,
+coupling change, and whether `main.ts` changes are composition/delegation or
+implementation. A tiny local fix may record that no architecture signal
+applies.
+
+Resolve unclear ownership before writing code. Do not expand
+`scripts/architecture-baseline.json` or `scripts/eslint-suppressions.json` to make a
+change pass without identifying the architecture exception and its
+debt-reduction follow-up.
+
+## 3. Select Obsidian Review Gates
 
 Read [references/obsidian-change-gates.md](references/obsidian-change-gates.md)
 and apply only the rows matching the affected surfaces. Use its risk rules to
@@ -64,7 +76,7 @@ Inspect the live Obsidian community listing only for release, compliance,
 security, platform, storage, or audit-remediation work. For ordinary changes,
 use the local policies and scorecard to avoid unnecessary network work.
 
-## 3. Plan and Implement with TDD
+## 4. Plan and Implement with TDD
 
 - Map each acceptance criterion to an automated test or an explicit manual check.
 - Put new tests under the matching `test_files/unit/` area and follow the
@@ -78,7 +90,7 @@ If the current collaboration mode is Plan Mode, stop after a decision-complete
 `<proposed_plan>`. Otherwise, continue through implementation unless a material
 decision requires user input.
 
-## 4. Record the User-Visible Change
+## 5. Record the User-Visible Change
 
 - After the behavior is complete, add one concise bullet under
   `CHANGELOG.md` -> `Unreleased` -> `Features` or `Fixes`.
@@ -92,7 +104,7 @@ decision requires user input.
   the versioned changelog entries to consolidate related changes into an
   audience-focused `docs/releases/<version>.md` summary.
 
-## 5. Validate Efficiently
+## 6. Validate Efficiently
 
 Use a staged validation ladder:
 
@@ -102,18 +114,22 @@ Use a staged validation ladder:
    test that imports the changed files with
    `npm exec -- vitest related --run <changed-files>`.
 2. Run `npm run check:platform` early when `main.ts` or `src/**/*.ts` changes.
+   Run `npm run check:architecture -- --base HEAD` for meaningful production
+   TypeScript changes and resolve any enforced regression before continuing.
    For CSS changes, run `npm run check:css-scope` and
    `npm run check:important` early.
 3. Run the full `npm run test:unit` suite for high-risk or broad changes,
    including storage migrations, synchronization, shared state or types,
    parser infrastructure, lifecycle orchestration, or multiple subsystems.
-4. Run `npm run build` once before handoff as the complete compliance, full
-   lint, type-check, and production-bundle gate.
+4. Rely on GitHub Actions to run `npm run build` and the full unit suite for
+   the pull request. Run `npm run build` locally when CI is unavailable or to
+   diagnose a CI failure; do not repeat the complete gate in the pre-push
+   hook.
 5. Run `git status --short` and confirm no unexpected generated files appear.
 
-The git hooks mirror this ladder: pre-commit lints the staged files and runs
-their related tests, and pre-push runs `npm run build` plus the full unit
-suite. A commit passing its hook does not replace steps 3 and 4.
+The git hooks keep local feedback targeted: pre-commit lints staged files and
+runs their related tests, while pre-push skips full checks. GitHub Actions
+runs the complete build and unit suite on the pull request.
 
 If a check cannot run or fails, report the exact command and reason. Where
 possible, distinguish a reproducible pre-existing failure from a regression.
@@ -123,32 +139,16 @@ unrelated files merely to make a broad check green.
 For documentation-only changes, run only relevant document or skill validation
 and explain why application checks were not applicable.
 
-## 6. Close the Matching Plan
-
-Run this step only after behavior is complete and every required validation
-gate passes. Leave incomplete or failing work in `docs/plans/`.
-
-When the change has a matching active plan:
-
-- Reconcile the plan with the implementation, tests, limitations, and manual
-  checks actually delivered.
-- Follow the metadata and destination rules in `docs/development/README.md`.
-- Move an implemented plan to `docs/archive/plans/unreleased/` unless a release
-  version is already assigned; use `docs/archive/plans/v<version>/` when it is.
-- Update every repository link to the moved plan and its entry in
-  `docs/archive/README.md`.
-- Preserve issue and implementation links without inventing missing values.
-
-Do not create a plan merely to satisfy this step when the work had no matching
-plan.
-
 ## 7. Hand Off
 
 Lead with the completed outcome. Include:
 
 - The implemented behavior and acceptance criteria satisfied.
 - Tests and validation commands with results.
+- The architecture diff for meaningful production changes: `main.ts` LOC
+  delta, threshold crossings, new `main.ts` importers, service dependency
+  direction, and runtime cycles.
 - The changelog entry and issue link, when present.
-- The updated and archived plan path, when the work started from a plan.
+- The updated issue body, when implementation changed the accepted contract.
 - Risk-selected manual test steps with expected outcomes.
 - Any remaining limitation, unverified external state, or failing check.

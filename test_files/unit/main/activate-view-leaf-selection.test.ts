@@ -33,7 +33,6 @@ vi.mock("../../../src/services/feed-parser", () => ({
 vi.mock("../../../src/services/article-saver", () => ({
   ArticleSaver: class ArticleSaver {
     constructor(_app?: any, _settings?: any) {}
-    fixSavedFilePaths = vi.fn().mockResolvedValue(undefined);
   },
 }));
 
@@ -43,6 +42,7 @@ vi.mock("../../../src/utils/settings-migration", () => ({
   migrateKeywordRulesSettings: vi.fn().mockReturnValue(false),
   migrateMediaVideoTagSettings: vi.fn().mockReturnValue(false),
   migrateMediaDefaultTagArrays: vi.fn().mockReturnValue(false),
+  removeObsoleteSettingsKeys: vi.fn().mockReturnValue(false),
 }));
 
 // Import main AFTER mocks are registered
@@ -81,7 +81,9 @@ interface TestPlugin {
   loadData: Mock<() => Promise<any>>;
   saveData: Mock<() => Promise<void>>;
   registerView: Mock<(type: string, viewCreator: (leaf: any) => any) => void>;
-  addRibbonIcon: Mock<(icon: string, title: string, callback: (evt: any) => any) => any>;
+  addRibbonIcon: Mock<
+    (icon: string, title: string, callback: (evt: any) => any) => any
+  >;
   addCommand: Mock<(command: any) => void>;
   addSettingTab: Mock<(settingTab: any) => void>;
   registerInterval: Mock<(id: number) => number>;

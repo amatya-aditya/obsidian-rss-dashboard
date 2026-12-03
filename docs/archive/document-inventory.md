@@ -10,8 +10,8 @@ This is the durable audit record for [GH Issue #169](https://github.com/amatya-a
 
 Keep the following in their topical `docs/` areas:
 
-- `docs/SECURITY.md`, `docs/storage-vault-shards-guide.md`, `docs/tags-primer.md`, `docs/keyboard-shortcuts.md`, `docs/design/design-spec.md`, and `docs/plugin-scorecard.md`.
-- `docs/development/README.md`, `docs/development/auto-deletion.md`, `docs/development/compliance-patterns.md`, `docs/development/data-flow.md`, `docs/development/feed-validation.md`, `docs/development/obsidian-settings-reference.md`, `docs/development/release-notes-workflow.md`, `docs/development/test-lint-backlog-tracker.md`, and `docs/development/test_coverage/testing-guide.md`.
+- `docs/SECURITY.md`, `docs/user/storage-vault-shards-guide.md`, `docs/user/tags-primer.md`, `docs/user/keyboard-shortcuts.md`, `docs/development/design-spec.md`, and `docs/development/plugin-scorecard.md`.
+- `docs/development/README.md`, `docs/development/auto-deletion.md`, `docs/development/compliance-patterns.md`, `docs/development/data-flow.md`, `docs/development/feed-validation.md`, `docs/development/obsidian-settings-reference.md`, `docs/development/release-notes-workflow.md`, `docs/archive/investigations/2026/test-lint-backlog-tracker.md` (archived), and `docs/development/test_coverage/testing-guide.md`.
 
 ## Public release summaries
 
@@ -21,12 +21,16 @@ validation and publication are complete.
 
 ## Active and future work
 
-Keep these implementation plans and coordination documents in `docs/plans/`:
+At the time of this migration, implementation plans and coordination documents
+lived in `docs/plans/`. That folder is now `docs/planning/`, holds supporting
+documents only, and a plan lives in its issue body
+([ADR 0028](../adr/0028-plan-lives-in-its-issue-body.md)). The list below is the
+record of where those documents stood then:
 
-- `cover-image-fallback-og-fetch.md` - proposed future work.
+- `812-cover-image-fallback.md` - proposed future work (issue #812).
 - `deprecate-feed-manager-modal.md` - proposed 3.0 work.
 - `main-ts-refactor.md` - in progress; no canonical issue or final implementation evidence.
-- `media-notes-podcast-video-player.md` - idea awaiting product decisions.
+- `draft-20260816-media-notes.md` - idea awaiting product decisions.
 - `public-roadmap.md` and `release-v2.6.0-roadmap.md` - active coordination roadmaps, not archived implementation records.
 
 ## Archived implementation plans

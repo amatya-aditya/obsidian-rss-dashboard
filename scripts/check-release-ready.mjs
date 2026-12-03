@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { runFullDependencyAudit } from "./audit-dependencies.mjs";
+import { buildDocsAudit, findDocsAuditIssues } from "./check-docs-audit.mjs";
 import {
   findMissingNoteIssue,
   isMajorMinorRelease,
@@ -59,9 +61,7 @@ export function findUnreleasedLeftoverIssue(changelogSource) {
     return null;
   }
 
-  const afterHeading = changelogSource.slice(
-    heading.index + heading[0].length,
-  );
+  const afterHeading = changelogSource.slice(heading.index + heading[0].length);
   const nextHeading = /^##\s/m.exec(afterHeading);
   const section = nextHeading
     ? afterHeading.slice(0, nextHeading.index)
@@ -147,6 +147,39 @@ export function findWorkingTreeIssue(porcelainOutput) {
   };
 }
 
+/**
+ * The release workflow runs these dependency audits after the tag is
+ * pushed. Catch blocking findings before publishing the tag.
+ */
+export function findAuditIssue(label, exitStatus) {
+  if (exitStatus === 0) {
+    return null;
+  }
+
+  return {
+    filePath: "package-lock.json",
+    reason: `npm audit (${label}) reports a high or critical finding; the release workflow would fail after the tag`,
+  };
+}
+
+function runAudit(args) {
+  try {
+    const productionOnly = args.includes("--omit=dev");
+    const executable = productionOnly ? "npm" : process.execPath;
+    const command = productionOnly
+      ? ["audit", ...args, "--audit-level=high"]
+      : [join(ROOT_DIR, "scripts", "check-npm-audit.mjs")];
+    execFileSync(executable, command, {
+      cwd: ROOT_DIR,
+      stdio: "ignore",
+      shell: productionOnly && process.platform === "win32",
+    });
+    return 0;
+  } catch (error) {
+    return error.status ?? 1;
+  }
+}
+
 function escapeForPattern(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -229,9 +262,29 @@ function main() {
   }
 
   const changelogSource = readFileOrEmpty(join(ROOT_DIR, "CHANGELOG.md"));
+  // The docs audit compares against the last release (master). Without that
+  // ref it cannot run, so it skips with a notice rather than passing silently.
+  const docsAudit = buildDocsAudit({ base: "origin/master", head: "HEAD" });
+  if (!docsAudit) {
+    console.log(
+      "check:release-ready: origin/master is not available, so the docs audit is skipped. Run git fetch origin first.",
+    );
+  }
+  // A beta keeps its entries under Unreleased until the stable cut renames the
+  // heading and plans move to their archive folder then, so those checks apply
+  // to stable versions only.
+  const stable = !isPrerelease(targetVersion);
   const issues = [
-    findChangelogHeadingIssue(changelogSource, targetVersion),
-    findUnreleasedLeftoverIssue(changelogSource),
+    ...(docsAudit ? findDocsAuditIssues(docsAudit) : []),
+    stable ? findChangelogHeadingIssue(changelogSource, targetVersion) : null,
+    stable ? findUnreleasedLeftoverIssue(changelogSource) : null,
+    findAuditIssue("production", runAudit(["--omit=dev"])),
+    findAuditIssue(
+      "all",
+      runFullDependencyAudit({
+        allowBeta6Exception: targetVersion === "2.8.0-beta.6",
+      }),
+    ),
     findPublicReleaseNotesIssue(
       targetVersion,
       listMarkdownFileNames(PUBLIC_RELEASE_NOTES_DIR),
@@ -242,7 +295,9 @@ function main() {
     ),
     findPrematureBumpIssue(targetVersion, readVersionsMap()),
     findWorkingTreeIssue(readWorkingTreeStatus()),
-    ...findUnarchivedPlanIssues(listUnreleasedPlanPaths(), targetVersion),
+    ...(stable
+      ? findUnarchivedPlanIssues(listUnreleasedPlanPaths(), targetVersion)
+      : []),
   ].filter((issue) => issue !== null);
 
   if (issues.length > 0) {
@@ -265,8 +320,8 @@ function main() {
 
   console.log(
     `Release-ready check passed for ${targetVersion} ` +
-      `(changelog heading, public summary, ${noteScope}, ` +
-      `versions.json, clean tree, archived plans).`,
+      `(${stable ? "changelog heading, public summary, " : ""}${noteScope}, ` +
+      `versions.json, clean tree, ${stable ? "archived plans, " : ""}npm audit).`,
   );
 }
 

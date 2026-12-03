@@ -1,0 +1,995 @@
+import { App, Notice, normalizePath } from "obsidian";
+import type {
+  FeedItem,
+  ArticleUserState,
+  RssDashboardSettings,
+  UserStateFile,
+} from "../types/types";
+import {
+  cloneJson,
+  comparableSnapshotJson,
+  withSyncNonce,
+} from "./storage-json";
+import { replaceFileWithTemp } from "../utils/file-replace";
+import {
+  UserStateJournal,
+  foldUserStateJournalRecords,
+  maxCheckpointSequence,
+  type UserStateJournalChange,
+} from "./user-state-journal";
+
+/**
+ * `user-state.json` schema version. Version 2 keys `states` by
+ * `${feedId}:${guid}` instead of a bare GUID, so two feeds carrying the same
+ * GUID no longer overwrite each other's article state (issue #278). Version 3
+ * adds hydration-gated garbage-collection timestamps (issue #315). Version 4
+ * adds the device-local journal checkpoint sequence (#1386). Version 5 adds the
+ * per-device checkpoint map so one device's checkpoint never suppresses another
+ * device's pending records (#1380).
+ */
+const USER_STATE_KEY_VERSION = 5;
+const USER_STATE_QUALIFIED_VERSION = 2;
+const USER_STATE_GC_HORIZON_MS = 90 * 24 * 60 * 60 * 1000;
+
+function userStateKey(feedId: string, guid: string): string {
+  return `${feedId}:${guid}`;
+}
+
+function feedIdOfStateKey(key: string): string {
+  const separatorIndex = key.indexOf(":");
+  return separatorIndex === -1 ? "" : key.slice(0, separatorIndex);
+}
+
+/**
+ * Copies a persisted entry's article state onto a loaded item. Used both when
+ * hydrating and when adopting disk state for an item that missed hydration.
+ */
+function applyPersistedState(item: FeedItem, state: ArticleUserState): void {
+  item.read = state.read ?? false;
+  item.starred = state.starred ?? false;
+  item.tags = state.tags ? cloneJson(state.tags) : [];
+  item.saved = state.saved ?? false;
+  if (state.savedFilePath) item.savedFilePath = state.savedFilePath;
+  if (state.playbackProgress)
+    item.playbackProgress = cloneJson(state.playbackProgress);
+}
+
+function storageLog(_message: string, _details?: unknown): void {}
+
+function storageError(
+  _message: string,
+  _error: unknown,
+  _details?: unknown,
+): void {}
+
+export interface UserStateStoreOptions {
+  /**
+   * Wraps the write of `user-state.json`; receives the final path and the
+   * content that lands there, so the settings store can record it (#1413).
+   */
+  writeWrapper?: <T>(
+    target: { path: string; content: string },
+    fn: () => Promise<T>,
+  ) => Promise<T>;
+  /** Called with the text of `user-state.json` after each read of it. */
+  onFileRead?: (path: string, text: string) => void;
+  onUserStateHealthChange?: () => void;
+  /**
+   * Feed IDs whose shard was successfully read and structurally validated in
+   * this plugin session, with the GUIDs present in that validated read. Owned
+   * and filled by the repository's shard hydration (issue #315).
+   */
+  hydratedShardGuidsByFeedId: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+export interface UserStateSaveOptions {
+  /** Trust loaded flags, including explicit resets and import rollback snapshots. */
+  authoritativeLoadedState?: boolean;
+  /** Only forward bundle restores invalidate pre-import absence evidence. */
+  restoresArticlePresence?: boolean;
+}
+
+/**
+ * Article state (read, starred, tags, saved, playback position) kept in
+ * `user-state.json` by Shard storage v2.
+ */
+export class UserStateStore {
+  private hydratedShardGuidsByFeedId: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Feed IDs this device removed this session (a feed it loaded or persisted
+   * that has since left its feed list) whose article state has not yet been
+   * removed by a successful `user-state.json` save. Only these lose their
+   * state immediately; any other feed missing from the list may exist on
+   * another device (issue #374). Held in memory only.
+   */
+  private pendingFeedRemovals = new Set<string>();
+  private writeWrapper?: <T>(
+    target: { path: string; content: string },
+    fn: () => Promise<T>,
+  ) => Promise<T>;
+  private onFileRead?: (path: string, text: string) => void;
+  /**
+   * `${feedId}:${guid}` keys of items whose in-memory flags are known to
+   * reflect persisted user state this session (applied by `hydrateSettings`,
+   * or adopted lazily by `saveUserStateFromFeeds` the first time a feed's
+   * item becomes available after missing that hydration pass). Until an
+   * item is in this set, its default `false` flags are unread parser output,
+   * not a deliberate reset, so a persisted entry for it must not be
+   * overwritten with those defaults (issue #278).
+   */
+  private syncedUserStateKeys = new Set<string>();
+  /**
+   * Explicit bundle restorations invalidate earlier absence evidence for
+   * these articles. The exemption spans every later save in this session,
+   * not only the import save: the old shard snapshot cannot start another
+   * absence timer. The next hydration clears it without treating imported
+   * items as a validated shard read (issue #963).
+   */
+  private restoredUserStateKeys = new Set<string>();
+  private warnedUserStateUnreadable = false;
+  private userStateUnreadable = false;
+  private onUserStateHealthChange?: () => void;
+  private app: App;
+  private journal: UserStateJournal | null = null;
+  /**
+   * This device's checkpoint the current load replayed over, waiting for the
+   * load to finish so the write gate is open again. The load holds the gate
+   * closed while it hydrates, so `truncateJournal` would skip the work if it
+   * ran there (#1520).
+   */
+  private pendingLoadTruncationCheckpoint = 0;
+  /** Configured by the settings store, which owns the one write gate. */
+  private isPersistenceSuppressed!: () => boolean;
+  private getStorageMode!: () => RssDashboardSettings["storageMode"];
+
+  constructor(app: App, options: UserStateStoreOptions) {
+    this.app = app;
+    this.writeWrapper = options.writeWrapper;
+    this.onFileRead = options.onFileRead;
+    this.onUserStateHealthChange = options.onUserStateHealthChange;
+    this.hydratedShardGuidsByFeedId = options.hydratedShardGuidsByFeedId;
+  }
+
+  /**
+   * Points the store at the device-local journal folder. The settings store
+   * owns the plugin folder and the one persistence gate (ADR 0024), so it
+   * configures both here rather than the repository duplicating that policy.
+   */
+  public configureDeviceLocalJournal(options: {
+    pluginDir: string;
+    isPersistenceSuppressed: () => boolean;
+    getStorageMode: () => RssDashboardSettings["storageMode"];
+  }): void {
+    this.isPersistenceSuppressed = options.isPersistenceSuppressed;
+    this.getStorageMode = options.getStorageMode;
+    const pluginDir = options.pluginDir.trim();
+    // Deliberately no `writeWrapper`: that wrapper records a watched file's
+    // content, and the journal is device-local and unwatched. Journal writes
+    // never touch `user-state.json` (#1380). Journal writes are serialized by the journal's own chain.
+    this.journal = pluginDir
+      ? new UserStateJournal(this.app, { pluginDir })
+      : null;
+  }
+
+  /**
+   * Appends article-state changes to the device-local journal so they survive
+   * an abrupt close before the shared snapshot is rewritten. Callers pass
+   * changes already applied to the in-memory items. This does not persist the
+   * snapshot; #1387 calls it from the coalesced queue.
+   *
+   * The journal intentionally covers only the v2 shared snapshot (#1380).
+   * Shard storage v1 keeps state in shard content and Legacy JSON keeps it in
+   * `data.json`, so those deprecated modes write no journal record.
+   */
+  public async appendChanges(
+    changes: readonly UserStateJournalChange[],
+  ): Promise<void> {
+    if (!this.journal) return;
+    if (this.getStorageMode() !== "vault-shards-v2") return;
+    if (this.isPersistenceSuppressed()) return;
+    await this.journal.append(changes);
+  }
+
+  public isUnreadable(): boolean {
+    return this.userStateUnreadable;
+  }
+
+  /** Forgets a feed's article state on the next save (issue #374). */
+  public markFeedRemoved(feedId: string): void {
+    this.pendingFeedRemovals.add(feedId);
+  }
+
+  private recordUserStateHealth(status: "missing" | "unreadable" | "ok"): void {
+    const unreadable = status === "unreadable";
+    if (unreadable) {
+      this.warnUserStateUnreadable();
+    }
+    if (unreadable === this.userStateUnreadable) {
+      return;
+    }
+    this.userStateUnreadable = unreadable;
+    this.onUserStateHealthChange?.();
+  }
+
+  /**
+   * Applies persisted article state to every loaded item, resetting items
+   * with none, and reports whether `user-state.json` was loaded.
+   */
+  public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
+    this.pendingLoadTruncationCheckpoint = 0;
+    this.restoredUserStateKeys.clear();
+    const userStateResult = await this.readUserState(settings);
+    this.recordUserStateHealth(userStateResult.status);
+    const userState =
+      userStateResult.status === "ok" ? userStateResult.file : null;
+    const userStateLoaded = Boolean(userState);
+    const { states: resolvedStates } = this.resolvePersistedUserState(
+      userState,
+      settings,
+    );
+    // An unreadable snapshot cannot be rewritten, so its file also refuses
+    // every save. Replaying pending records over it would show state this
+    // session can never persist, so replay is skipped and the default state is
+    // shown until the file is fixed or removed (#1387).
+    await this.replayJournal(
+      settings,
+      userState,
+      resolvedStates,
+      userStateResult.status !== "unreadable",
+    );
+    for (const feed of settings.feeds) {
+      const feedId = feed.feedId ?? "";
+      for (const item of feed.items) {
+        const state = resolvedStates[userStateKey(feedId, item.guid)];
+        if (state) {
+          applyPersistedState(item, state);
+        } else {
+          item.read = false;
+          item.starred = false;
+          item.tags = [];
+          item.saved = false;
+          delete item.savedFilePath;
+          delete item.playbackProgress;
+        }
+        this.syncedUserStateKeys.add(userStateKey(feedId, item.guid));
+      }
+    }
+    return userStateLoaded;
+  }
+
+  private getMetadataFolder(settings: RssDashboardSettings): string {
+    const folder =
+      settings.metadataStorageFolder.trim() || ".rss-dashboard-data";
+    return folder.replace(/^\/+|\/+$/g, "");
+  }
+
+  private getUserStatePath(settings: RssDashboardSettings): string {
+    return normalizePath(`${this.getMetadataFolder(settings)}/user-state.json`);
+  }
+
+  /**
+   * Replays journal records newer than the snapshot's checkpoint over the
+   * snapshot's state before it is applied to loaded items. Replay is ordered
+   * by sequence and idempotent: the same journal over the same snapshot
+   * produces the same state. A record is skipped only when its own device's
+   * checkpoint covers it, so another device's checkpoint never suppresses this
+   * device's pending records (#1380).
+   */
+  private async replayJournal(
+    settings: RssDashboardSettings,
+    snapshot: UserStateFile | null,
+    states: Record<string, ArticleUserState>,
+    replay: boolean,
+  ): Promise<void> {
+    if (!this.journal || settings.storageMode !== "vault-shards-v2") return;
+    const checkpointByDevice = this.resolvedCheckpointByDevice(snapshot);
+    // Seed this device's appends above its own checkpoint. Another device's
+    // higher checkpoint must not inflate this device's sequence, or a record
+    // this device never folded could later be mistaken for already-folded
+    // (#1380).
+    this.journal.ensureSequenceFloor(
+      checkpointByDevice[this.journal.deviceId] ?? 0,
+    );
+    const records = await this.journal.read();
+    if (!replay) return;
+    foldUserStateJournalRecords(states, records, checkpointByDevice);
+    // This load read the snapshot back with its checkpoint intact, so this
+    // device's records that checkpoint covers are no longer the only copy. The
+    // load holds the write gate closed until it finishes, though, so hand the
+    // truncation to `completeLoad` for once the gate reopens (#1520). A foreign
+    // device's checkpoint never bounds this device's journal (#1380).
+    this.pendingLoadTruncationCheckpoint =
+      checkpointByDevice[this.journal.deviceId] ?? 0;
+  }
+
+  /**
+   * Finishes the current load's journal bookkeeping once the write gate has
+   * reopened: drops the records the snapshot read at the start of the load
+   * already covers. A load that failed, unreadable vault metadata, and the 3.0
+   * read-only cutoff all leave the gate closed, so nothing is dropped then; the
+   * remembered checkpoint is cleared either way (#1520).
+   */
+  public async completeLoad(): Promise<void> {
+    const checkpointSequence = this.pendingLoadTruncationCheckpoint;
+    this.pendingLoadTruncationCheckpoint = 0;
+    await this.truncateJournal(checkpointSequence);
+  }
+
+  /**
+   * The per-device folded-sequence floor a snapshot records. A v5 snapshot
+   * carries `checkpointByDevice` directly; a v3/v4 snapshot has only the legacy
+   * global `checkpointSequence`, which is treated as this device's own
+   * checkpoint (the journal is device-local, so that was the only device it
+   * tracked) (#1380).
+   */
+  private resolvedCheckpointByDevice(
+    snapshot: UserStateFile | null,
+  ): Record<string, number> {
+    if (snapshot?.checkpointByDevice) {
+      return cloneJson(snapshot.checkpointByDevice);
+    }
+    const legacy = snapshot?.checkpointSequence ?? 0;
+    const deviceId = this.journal?.deviceId;
+    if (!legacy || !deviceId) return {};
+    return { [deviceId]: legacy };
+  }
+
+  /**
+   * This device's checkpoint that a previously-read snapshot held, or 0. Used by
+   * `save` to bound truncation by a checkpoint that survived on disk rather than
+   * the one being written right now (#1380).
+   */
+  private checkpointReadBack(
+    existing:
+      | { status: "missing" }
+      | { status: "unreadable" }
+      | { status: "ok"; file: UserStateFile },
+  ): number {
+    if (existing.status !== "ok") return 0;
+    return (
+      this.resolvedCheckpointByDevice(existing.file)[
+        this.journal?.deviceId ?? ""
+      ] ?? 0
+    );
+  }
+
+  /**
+   * Path of a `user-state.json` left behind by a previous Shard storage v2
+   * setup, or null when none applies.
+   *
+   * Only v2 reads that file, so in any other mode it is inert while still
+   * holding a full copy of article state. It is surfaced rather than deleted
+   * because after a revert it is the only standalone copy of that state.
+   */
+  public async findOrphaned(
+    settings: RssDashboardSettings,
+  ): Promise<string | null> {
+    if (settings.storageMode === "vault-shards-v2") {
+      return null;
+    }
+
+    const path = this.getUserStatePath(settings);
+    return (await this.app.vault.adapter.exists(path)) ? path : null;
+  }
+
+  private async readUserState(
+    settings: RssDashboardSettings,
+  ): Promise<
+    | { status: "missing" }
+    | { status: "unreadable" }
+    | { status: "ok"; file: UserStateFile }
+  > {
+    const path = this.getUserStatePath(settings);
+    const raw = await this.readSnapshotRecoveringTemp(path);
+    if (raw === null) {
+      return { status: "missing" };
+    }
+    try {
+      const parsed = JSON.parse(raw) as UserStateFile;
+      if (parsed && typeof parsed.states === "object") {
+        return { status: "ok", file: parsed };
+      }
+    } catch (e) {
+      storageError("Failed to parse user-state.json", e);
+    }
+    return { status: "unreadable" };
+  }
+
+  /**
+   * Reads the snapshot, recovering a completed sibling `.tmp` left behind when
+   * a checkpoint crashed between removing the old snapshot and renaming the
+   * new one into place. In that window `user-state.json` is gone and the
+   * journal already lost the records a previous checkpoint folded in, so the
+   * `.tmp` — written whole before the remove — is the only copy of the state
+   * (#1380).
+   */
+  private async readSnapshotRecoveringTemp(
+    path: string,
+  ): Promise<string | null> {
+    if (await this.app.vault.adapter.exists(path)) {
+      const text = await this.app.vault.adapter.read(path);
+      this.onFileRead?.(path, text);
+      return text;
+    }
+    const tempPath = `${path}.tmp`;
+    if (await this.app.vault.adapter.exists(tempPath)) {
+      return this.app.vault.adapter.read(tempPath);
+    }
+    return null;
+  }
+
+  public async load(
+    settings: RssDashboardSettings,
+  ): Promise<UserStateFile | null> {
+    const result = await this.readUserState(settings);
+    return result.status === "ok" ? result.file : null;
+  }
+
+  // An existing but unreadable file is the only copy of the user's article
+  // state, so it is never overwritten; warn once per session instead.
+  private warnUserStateUnreadable(): void {
+    if (this.warnedUserStateUnreadable) {
+      return;
+    }
+    this.warnedUserStateUnreadable = true;
+    new Notice(
+      "RSS Dashboard: user-state.json could not be read. Read, starred, and tag changes will not be saved until it is fixed or removed.",
+    );
+  }
+
+  /**
+   * Resolves `user-state.json` into the current `${feedId}:${guid}` keyed
+   * shape, migrating a pre-#278 file (bare-GUID keys, `version: 1`) in
+   * memory: every bare-GUID entry — from a legacy file's `states`, or from a
+   * previous migration's leftover `unattributedLegacyStates` — is retried
+   * against every feed whose shard has been successfully validated this
+   * session. Because the legacy format could not distinguish feeds, a GUID
+   * present in more than one validated shard is applied to each of them once,
+   * reproducing the old (ambiguous) lookup; from that point each feed's copy
+   * diverges independently.
+   *
+   * A bare-GUID entry whose feed has not hydrated yet in this session
+   * matches nothing and is returned in `unattributed` instead of being
+   * dropped, so it survives to be retried on a later hydrate or save once
+   * that feed's items are available.
+   */
+  private resolvePersistedUserState(
+    userState: UserStateFile | null,
+    settings: RssDashboardSettings,
+  ): {
+    states: Record<string, ArticleUserState>;
+    unattributed: Record<string, ArticleUserState>;
+  } {
+    if (!userState) {
+      return { states: {}, unattributed: {} };
+    }
+
+    const isMigrated = userState.version >= USER_STATE_QUALIFIED_VERSION;
+    const states = isMigrated ? cloneJson(userState.states) : {};
+    const pendingLegacy = isMigrated
+      ? cloneJson(userState.unattributedLegacyStates ?? {})
+      : cloneJson(userState.states);
+
+    const unattributed: Record<string, ArticleUserState> = {};
+    for (const [guid, legacyState] of Object.entries(pendingLegacy)) {
+      let matchedAny = false;
+      for (const feed of settings.feeds) {
+        const feedId = feed.feedId ?? "";
+        const hydratedGuids = this.hydratedShardGuidsByFeedId.get(feedId);
+        if (hydratedGuids?.has(guid)) {
+          states[userStateKey(feedId, guid)] = cloneJson(legacyState);
+          matchedAny = true;
+        }
+      }
+      if (!matchedAny) {
+        unattributed[guid] = legacyState;
+      }
+    }
+
+    return { states, unattributed };
+  }
+
+  public async save(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions = {},
+  ): Promise<void> {
+    // `user-state.json` is a durable store that gets updated, not rebuilt: an
+    // item absent from memory (a feed that failed to hydrate, whose shard
+    // hasn't synced yet, or whose item retention pruned) must not read as
+    // intent to delete its state (issue #278). Start from what's already on
+    // disk and only touch entries for items actually loaded right now.
+    const existing = await this.readUserState(settings);
+    this.recordUserStateHealth(existing.status);
+    if (existing.status === "unreadable") {
+      return;
+    }
+    const { states, unattributed } = this.resolvePersistedUserState(
+      existing.status === "ok" ? existing.file : null,
+      settings,
+    );
+    // Fold pending journal records into the state this save writes, so the
+    // checkpoint it records really covers every replayed record — including
+    // one whose article is no longer loaded in memory.
+    const checkpointByDevice = await this.foldJournalIntoSnapshot(
+      settings,
+      states,
+      existing.status === "ok" ? existing.file : null,
+    );
+    const missingSinceByStateKey =
+      existing.status === "ok"
+        ? cloneJson(existing.file.missingSinceByStateKey ?? {})
+        : {};
+    const unattributedFirstObservedAtByGuid =
+      existing.status === "ok"
+        ? cloneJson(existing.file.unattributedFirstObservedAtByGuid ?? {})
+        : {};
+    const unrecognizedFeedSinceByFeedId =
+      existing.status === "ok"
+        ? cloneJson(existing.file.unrecognizedFeedSinceByFeedId ?? {})
+        : {};
+    const now = Date.now();
+    // Stage new restorations until the write succeeds, so a failed import
+    // cannot leave GC exemptions behind when its caller rolls back.
+    const stagedRestoredKeys = options.restoresArticlePresence
+      ? new Set(this.restoredUserStateKeys)
+      : this.restoredUserStateKeys;
+
+    const currentFeedIds = this.mergeLoadedItems(
+      settings,
+      states,
+      Boolean(options.authoritativeLoadedState),
+      options.restoresArticlePresence ? stagedRestoredKeys : undefined,
+    );
+    // A stateless restored article can have an old timer but no entry in
+    // `states`. Invalidate all restored keys, not only the entries GC visits.
+    for (const key of stagedRestoredKeys) {
+      delete missingSinceByStateKey[key];
+    }
+
+    const { settleRemovals, stateKeysByUnrecognizedFeedId } =
+      this.applyFeedRemovals(states, missingSinceByStateKey, currentFeedIds);
+
+    this.expireUnrecognizedFeeds(
+      states,
+      missingSinceByStateKey,
+      unrecognizedFeedSinceByFeedId,
+      stateKeysByUnrecognizedFeedId,
+      now,
+    );
+
+    this.expireMissingArticles(
+      states,
+      missingSinceByStateKey,
+      currentFeedIds,
+      now,
+      stagedRestoredKeys,
+    );
+
+    this.expireUnattributedLegacy(
+      unattributed,
+      unattributedFirstObservedAtByGuid,
+      now,
+    );
+
+    // With no file on disk and nothing to record, creating an empty one would
+    // only race the real file still syncing in from another device.
+    if (
+      existing.status === "missing" &&
+      Object.keys(states).length === 0 &&
+      Object.keys(unattributed).length === 0
+    ) {
+      this.restoredUserStateKeys = stagedRestoredKeys;
+      settleRemovals();
+      return;
+    }
+
+    const userStateFile = this.createUserStateFile({
+      states,
+      unattributed,
+      checkpointByDevice,
+      missingSinceByStateKey,
+      unattributedFirstObservedAtByGuid,
+      unrecognizedFeedSinceByFeedId,
+    });
+
+    // A save that changes nothing must leave the file untouched: the fresh
+    // sync nonce alone would make Obsidian Sync see a changed file after every
+    // plugin load (#1411). The journal bookkeeping below still runs.
+    if (!(await this.isSnapshotUnchanged(settings, existing, userStateFile))) {
+      await this.writeUserState(settings, userStateFile);
+    }
+    // Keep the records this checkpoint just folded in: a sync client can
+    // replace the snapshot with an older copy right after the write, and the
+    // journal is the only copy of that change until a later read shows the
+    // checkpoint on disk. Truncate through this device's checkpoint that the
+    // existing file already held before this write, never the one just written
+    // and never a foreign device's entry (#1380).
+    await this.truncateJournal(this.checkpointReadBack(existing));
+    this.restoredUserStateKeys = stagedRestoredKeys;
+    settleRemovals();
+    storageLog(
+      "Saved user-state.json with " + Object.keys(states).length + " entries.",
+    );
+  }
+
+  /**
+   * Whether `userStateFile` holds exactly what is already in place on disk.
+   * A snapshot recovered from the sibling `.tmp` is not yet in place, so it
+   * never counts as unchanged.
+   */
+  private async isSnapshotUnchanged(
+    settings: RssDashboardSettings,
+    existing:
+      | { status: "missing" }
+      | { status: "unreadable" }
+      | { status: "ok"; file: UserStateFile },
+    userStateFile: UserStateFile,
+  ): Promise<boolean> {
+    if (existing.status !== "ok") return false;
+    if (
+      comparableSnapshotJson(existing.file) !==
+      comparableSnapshotJson(userStateFile)
+    ) {
+      return false;
+    }
+    return this.app.vault.adapter.exists(this.getUserStatePath(settings));
+  }
+
+  private createUserStateFile(options: {
+    states: Record<string, ArticleUserState>;
+    unattributed: Record<string, ArticleUserState>;
+    checkpointByDevice: Readonly<Record<string, number>>;
+    missingSinceByStateKey: Record<string, number>;
+    unattributedFirstObservedAtByGuid: Record<string, number>;
+    unrecognizedFeedSinceByFeedId: Record<string, number>;
+  }): UserStateFile {
+    const {
+      states,
+      unattributed,
+      checkpointByDevice,
+      missingSinceByStateKey,
+      unattributedFirstObservedAtByGuid,
+      unrecognizedFeedSinceByFeedId,
+    } = options;
+    const checkpointSequence = maxCheckpointSequence(checkpointByDevice);
+    return withSyncNonce({
+      version: USER_STATE_KEY_VERSION,
+      states,
+      ...(checkpointSequence > 0 ? { checkpointSequence } : {}),
+      ...(Object.keys(checkpointByDevice).length > 0
+        ? { checkpointByDevice: { ...checkpointByDevice } }
+        : {}),
+      ...(Object.keys(unattributed).length > 0
+        ? { unattributedLegacyStates: unattributed }
+        : {}),
+      ...(Object.keys(missingSinceByStateKey).length > 0
+        ? { missingSinceByStateKey }
+        : {}),
+      ...(Object.keys(unattributedFirstObservedAtByGuid).length > 0
+        ? { unattributedFirstObservedAtByGuid }
+        : {}),
+      ...(Object.keys(unrecognizedFeedSinceByFeedId).length > 0
+        ? { unrecognizedFeedSinceByFeedId }
+        : {}),
+    });
+  }
+
+  private mergeLoadedItems(
+    settings: RssDashboardSettings,
+    states: Record<string, ArticleUserState>,
+    authoritativeLoadedState: boolean,
+    stagedRestoredKeys?: Set<string>,
+  ): Set<string> {
+    const currentFeedIds = new Set<string>();
+    for (const feed of settings.feeds) {
+      const feedId = feed.feedId ?? "";
+      currentFeedIds.add(feedId);
+
+      for (const item of feed.items) {
+        const key = userStateKey(feedId, item.guid);
+        stagedRestoredKeys?.add(key);
+        this.mergeLoadedItem(key, item, states, authoritativeLoadedState);
+      }
+    }
+    return currentFeedIds;
+  }
+
+  private mergeLoadedItem(
+    key: string,
+    item: FeedItem,
+    states: Record<string, ArticleUserState>,
+    authoritativeLoadedState: boolean,
+  ): void {
+    const baseline = states[key];
+
+    // An item this session has never synced with persisted state (it
+    // arrived via a refresh after its feed missed the one
+    // `hydrateSettings` pass, e.g. a shard that failed to read at
+    // startup and only succeeded later) still carries default `false`
+    // parser output, not a deliberate reset. Adopt the disk truth for it
+    // instead of overwriting that truth with those defaults, then treat
+    // it as synced from here on so a genuine later reset is trusted.
+    if (!this.syncedUserStateKeys.has(key)) {
+      this.syncedUserStateKeys.add(key);
+      // A replacing bundle supplies deliberate state, not parser defaults.
+      // Trust it only for this save; ordinary missing-shard recovery stays guarded.
+      if (baseline && !authoritativeLoadedState) {
+        applyPersistedState(item, baseline);
+        return;
+      }
+    }
+
+    const hasSignal = Boolean(
+      item.read ||
+      item.starred ||
+      (item.tags && item.tags.length > 0) ||
+      item.saved ||
+      item.playbackProgress,
+    );
+    if (!hasSignal && !baseline) {
+      return;
+    }
+
+    const state: ArticleUserState = {
+      read: Boolean(item.read),
+      starred: Boolean(item.starred),
+      saved: Boolean(item.saved),
+    };
+    if (item.tags && item.tags.length > 0) state.tags = cloneJson(item.tags);
+    if (item.savedFilePath) state.savedFilePath = item.savedFilePath;
+    if (item.playbackProgress)
+      state.playbackProgress = cloneJson(item.playbackProgress);
+    states[key] = state;
+  }
+
+  private applyFeedRemovals(
+    states: Record<string, ArticleUserState>,
+    missingSinceByStateKey: Record<string, number>,
+    currentFeedIds: Set<string>,
+  ): {
+    settleRemovals: () => void;
+    stateKeysByUnrecognizedFeedId: Map<string, string[]>;
+  } {
+    // A feed loses its article state immediately only when this device removed
+    // it. A feed merely absent from this device's list may still be listed on
+    // another device sharing this file (issue #374).
+    const consideredRemovals = [...this.pendingFeedRemovals];
+    const removedFeedIds = new Set(
+      consideredRemovals.filter((feedId) => !currentFeedIds.has(feedId)),
+    );
+    const settleRemovals = () => {
+      for (const feedId of consideredRemovals) {
+        this.pendingFeedRemovals.delete(feedId);
+      }
+    };
+    // Any other feed missing from this device's list keeps its state for the
+    // same horizon as a missing article, so a device that has not received
+    // the feed yet, or restored an older list, cannot erase it.
+    const stateKeysByUnrecognizedFeedId = new Map<string, string[]>();
+    for (const key of Object.keys(states)) {
+      const feedId = feedIdOfStateKey(key);
+      if (removedFeedIds.has(feedId)) {
+        delete states[key];
+        delete missingSinceByStateKey[key];
+        continue;
+      }
+      if (currentFeedIds.has(feedId)) {
+        continue;
+      }
+      const keys = stateKeysByUnrecognizedFeedId.get(feedId) ?? [];
+      keys.push(key);
+      stateKeysByUnrecognizedFeedId.set(feedId, keys);
+    }
+    return { settleRemovals, stateKeysByUnrecognizedFeedId };
+  }
+
+  private expireUnrecognizedFeeds(
+    states: Record<string, ArticleUserState>,
+    missingSinceByStateKey: Record<string, number>,
+    unrecognizedFeedSinceByFeedId: Record<string, number>,
+    stateKeysByUnrecognizedFeedId: Map<string, string[]>,
+    now: number,
+  ): void {
+    for (const feedId of Object.keys(unrecognizedFeedSinceByFeedId)) {
+      if (!stateKeysByUnrecognizedFeedId.has(feedId)) {
+        delete unrecognizedFeedSinceByFeedId[feedId];
+      }
+    }
+
+    for (const [feedId, keys] of stateKeysByUnrecognizedFeedId) {
+      let unrecognizedSince = unrecognizedFeedSinceByFeedId[feedId];
+      if (
+        typeof unrecognizedSince !== "number" ||
+        !Number.isFinite(unrecognizedSince)
+      ) {
+        unrecognizedSince = now;
+        unrecognizedFeedSinceByFeedId[feedId] = unrecognizedSince;
+      }
+
+      if (now - unrecognizedSince >= USER_STATE_GC_HORIZON_MS) {
+        for (const key of keys) {
+          delete states[key];
+          delete missingSinceByStateKey[key];
+        }
+        delete unrecognizedFeedSinceByFeedId[feedId];
+        storageLog("Expired unrecognized feed state", {
+          feedId,
+          unrecognizedSince,
+        });
+      }
+    }
+  }
+
+  private expireMissingArticles(
+    states: Record<string, ArticleUserState>,
+    missingSinceByStateKey: Record<string, number>,
+    currentFeedIds: Set<string>,
+    now: number,
+    restoredUserStateKeys: ReadonlySet<string>,
+  ): void {
+    for (const key of Object.keys(states)) {
+      // A confirmed restoration supersedes the pre-import absence, including
+      // on later ordinary saves in the same session. Only fresh hydration
+      // may supply new absence evidence for this article.
+      if (restoredUserStateKeys.has(key)) {
+        delete missingSinceByStateKey[key];
+        continue;
+      }
+
+      const separatorIndex = key.indexOf(":");
+      const feedId = separatorIndex === -1 ? "" : key.slice(0, separatorIndex);
+      const guid = separatorIndex === -1 ? "" : key.slice(separatorIndex + 1);
+      const hydratedGuids = this.hydratedShardGuidsByFeedId.get(feedId);
+
+      // Missing or corrupt shards do not provide deletion evidence. Keep any
+      // existing timestamp dormant until a later successful hydrate proves the
+      // feed's current contents. An unrecognized feed's state follows the
+      // feed-level horizon above instead.
+      if (!hydratedGuids || !currentFeedIds.has(feedId)) {
+        continue;
+      }
+
+      if (hydratedGuids.has(guid)) {
+        delete missingSinceByStateKey[key];
+        continue;
+      }
+
+      let missingSince = missingSinceByStateKey[key];
+      if (typeof missingSince !== "number" || !Number.isFinite(missingSince)) {
+        missingSince = now;
+        missingSinceByStateKey[key] = missingSince;
+      }
+
+      if (now - missingSince >= USER_STATE_GC_HORIZON_MS) {
+        delete states[key];
+        delete missingSinceByStateKey[key];
+        storageLog("Expired missing article state", { key, missingSince });
+      }
+    }
+  }
+
+  private expireUnattributedLegacy(
+    unattributed: Record<string, ArticleUserState>,
+    unattributedFirstObservedAtByGuid: Record<string, number>,
+    now: number,
+  ): void {
+    for (const guid of Object.keys(unattributedFirstObservedAtByGuid)) {
+      if (!unattributed[guid]) {
+        delete unattributedFirstObservedAtByGuid[guid];
+      }
+    }
+
+    for (const guid of Object.keys(unattributed)) {
+      let firstObservedAt = unattributedFirstObservedAtByGuid[guid];
+      if (
+        typeof firstObservedAt !== "number" ||
+        !Number.isFinite(firstObservedAt)
+      ) {
+        firstObservedAt = now;
+        unattributedFirstObservedAtByGuid[guid] = firstObservedAt;
+      }
+
+      if (now - firstObservedAt >= USER_STATE_GC_HORIZON_MS) {
+        delete unattributed[guid];
+        delete unattributedFirstObservedAtByGuid[guid];
+        storageLog("Expired unattributed legacy article state", {
+          guid,
+          firstObservedAt,
+        });
+      }
+    }
+  }
+
+  private async foldJournalIntoSnapshot(
+    settings: RssDashboardSettings,
+    states: Record<string, ArticleUserState>,
+    snapshot: UserStateFile | null,
+  ): Promise<Record<string, number>> {
+    const checkpointByDevice = this.resolvedCheckpointByDevice(snapshot);
+    if (!this.journal || settings.storageMode !== "vault-shards-v2") {
+      return checkpointByDevice;
+    }
+    // Seed this device's appends above its own checkpoint. Another device's
+    // higher checkpoint must not inflate this device's sequence (#1380).
+    this.journal.ensureSequenceFloor(
+      checkpointByDevice[this.journal.deviceId] ?? 0,
+    );
+    const records = await this.journal.read();
+    // The checkpoint covers exactly the records read here and folded below.
+    // An append that lands after this read gets a higher sequence and replays
+    // next time instead of being truncated unseen (#1387).
+    return foldUserStateJournalRecords(states, records, checkpointByDevice);
+  }
+
+  /**
+   * Drops the records a checkpoint that survived on disk already covers. Callers
+   * pass this device's checkpoint read back from the snapshot, never one just
+   * written, so the journal stays the only copy of a change until the shared
+   * file has been seen holding it (#1380). A failure is logged, not surfaced:
+   * leftover records are skipped by replay through the snapshot's checkpoint
+   * (#1387).
+   */
+  private async truncateJournal(checkpointSequence: number): Promise<void> {
+    if (!this.journal || this.getStorageMode() !== "vault-shards-v2") return;
+    if (checkpointSequence <= 0) return;
+    if (this.isPersistenceSuppressed()) return;
+    try {
+      await this.journal.truncateThrough(checkpointSequence);
+    } catch (error) {
+      storageError(
+        "Failed to truncate the user-state journal after checkpoint",
+        error,
+      );
+    }
+  }
+
+  private async writeUserState(
+    settings: RssDashboardSettings,
+    userStateFile: UserStateFile,
+  ): Promise<void> {
+    const path = this.getUserStatePath(settings);
+
+    // Ensure metadata folder exists
+    const normalizedFolder = normalizePath(this.getMetadataFolder(settings));
+    const folderExists = await this.app.vault.adapter.exists(normalizedFolder);
+    if (!folderExists) {
+      try {
+        await this.app.vault.createFolder(normalizedFolder);
+      } catch {
+        // ignore race conditions
+      }
+    }
+
+    const content = JSON.stringify(userStateFile, null, 2);
+    const writeUserState = () => this.writeUserStateAtomically(path, content);
+    if (this.writeWrapper) {
+      await this.writeWrapper({ path, content }, writeUserState);
+    } else {
+      await writeUserState();
+    }
+  }
+
+  /**
+   * Writes the snapshot to a sibling temporary file and renames it into place,
+   * so a sync tool or crash never observes a partially written
+   * `user-state.json` (#1387).
+   */
+  private async writeUserStateAtomically(
+    path: string,
+    content: string,
+  ): Promise<void> {
+    const tempPath = `${path}.tmp`;
+    await this.app.vault.adapter.write(tempPath, content);
+    try {
+      await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
+    } catch (error) {
+      try {
+        await this.app.vault.adapter.remove(tempPath);
+      } catch {
+        // The failed write already left an artifact; a lingering temp file is
+        // harmless and never read as the snapshot.
+      }
+      throw error;
+    }
+  }
+}

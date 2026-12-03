@@ -1,8 +1,116 @@
-import { Modal, App, setIcon, Notice } from "obsidian";
+import { App, Notice } from "obsidian";
+import { createIconButton } from "../utils/icon-button";
+import { AccessibleModal } from "../utils/accessible-modal";
 import type { RssDashboardSettings } from "../types/types";
 import { ensureVaultFolder } from "../utils/vault-files";
+import { removeNativeModalCloseButton } from "../utils/modal-close-button";
 
-export class ShortcutHelpModal extends Modal {
+interface ShortcutItem {
+  key: string;
+  desc: string;
+}
+
+export interface ShortcutSection {
+  section: string;
+  items: ShortcutItem[];
+}
+
+/**
+ * The shortcut list shown in the help dialog and written to the vault note.
+ * Tests check the rows against the keymap's help assignments. Keep it in
+ * step with `src/hotkeys/dashboard-hotkeys.ts`,
+ * `src/hotkeys/reader-hotkeys.ts`, and `docs/user/keyboard-shortcuts.md`.
+ */
+export const SHORTCUT_SECTIONS: ShortcutSection[] = [
+  {
+    section: "General navigation",
+    items: [
+      { key: "?", desc: "Open help dialog" },
+      { key: "Esc", desc: "Close dialog" },
+    ],
+  },
+  {
+    section: "Dashboard view",
+    items: [
+      { key: "Shift + s", desc: "Focus sidebar" },
+      { key: "Shift + r", desc: "Focus reader view" },
+      { key: "Shift + 1", desc: "All articles filter" },
+      { key: "Shift + 2", desc: "Unread articles filter" },
+      { key: "Shift + 3", desc: "Read articles filter" },
+      { key: "Shift + C", desc: "Fetch or restore cover image" },
+      { key: "1", desc: "List view" },
+      { key: "2", desc: "Card view" },
+      { key: "3", desc: "Feed view" },
+      { key: "r", desc: "Refresh feed" },
+      { key: "ArrowUp / ArrowDown", desc: "Move article selection up / down" },
+      {
+        key: "ArrowLeft / ArrowRight",
+        desc: "Move article selection left / right (card view only)",
+      },
+      { key: "o / Enter", desc: "Open article in reader pane" },
+      {
+        key: "Space / Shift + Space",
+        desc: "Select next / previous article without opening",
+      },
+      { key: "`", desc: "Select first article" },
+      { key: "k", desc: "Close reader pane" },
+      { key: "j", desc: "Open previous article" },
+      { key: "l", desc: "Open next article" },
+      { key: "m", desc: "Mark article read/unread toggle" },
+      { key: ",", desc: "Mark article read and open next" },
+      { key: "Shift + a", desc: "Mark all as read" },
+      { key: "f", desc: "Star/Unstar article" },
+      { key: "Shift + f", desc: "Toggle video focus mode" },
+      { key: "t", desc: "Add tags to article" },
+      { key: "s", desc: "Save to notes" },
+    ],
+  },
+  {
+    section: "Reader view",
+    items: [
+      { key: "Shift + d", desc: "Focus dashboard view" },
+      { key: "Shift + s", desc: "Focus sidebar" },
+      { key: "Shift + r", desc: "Focus reader view" },
+      { key: "ArrowUp / ArrowDown", desc: "Scroll article up/down" },
+      { key: "ArrowLeft / ArrowRight", desc: "Scroll article left/right" },
+      { key: "PageUp / PageDown", desc: "Scroll by one page" },
+      { key: "Home / End", desc: "Jump to start/end of article" },
+      { key: "= / +", desc: "Increase font size" },
+      { key: "- / _", desc: "Decrease font size" },
+      { key: "0", desc: "Reset font size" },
+    ],
+  },
+  {
+    section: "Article manipulation",
+    items: [
+      { key: "k", desc: "Close reader pane" },
+      { key: "j", desc: "Open previous article" },
+      { key: "l", desc: "Open next article" },
+      { key: "m", desc: "Mark article read/unread toggle" },
+      { key: ",", desc: "Mark article read and open next" },
+      { key: "Shift + a", desc: "Mark all as read" },
+      { key: "f", desc: "Star/Unstar article" },
+      { key: "Shift + f", desc: "Toggle video focus mode" },
+      { key: "t", desc: "Add tags to article" },
+      { key: "s", desc: "Save to notes" },
+    ],
+  },
+  {
+    section: "Sidebar navigation",
+    items: [
+      { key: "Shift + l", desc: "Next item" },
+      { key: "Shift + j", desc: "Previous item" },
+      { key: "ArrowUp / ArrowDown", desc: "Move focused item" },
+      { key: "ArrowLeft / ArrowRight", desc: "Jump between folders" },
+      { key: "Shift + o / Shift + Enter", desc: "Open focused item" },
+      { key: "Shift + x", desc: "Open/Collapse folder" },
+      { key: "Shift + d", desc: "Delete folder/feed" },
+      { key: "Shift + r", desc: "Rename folder/feed" },
+    ],
+  },
+];
+
+export class ShortcutHelpModal extends AccessibleModal {
   private settings: RssDashboardSettings;
 
   constructor(app: App, settings: RssDashboardSettings) {
@@ -17,10 +125,16 @@ export class ShortcutHelpModal extends Modal {
     this.modalEl.addClass("rss-dashboard-modal-container");
     this.modalEl.addClass("rss-shortcut-help-modal");
 
+    // The modal supplies its own header close button. Obsidian's native one is
+    // hidden by CSS, but the mobile modal sheet's shared rule re-shows it
+    // (#1013), so remove the node like the feed modals do (#1014).
+    removeNativeModalCloseButton(this.modalEl);
+
     const header = contentEl.createDiv({ cls: "rss-dashboard-header" });
     header.createDiv({
       cls: "rss-dashboard-header-title",
-      text: "Keyboard Shortcuts",
+      text: "Keyboard shortcuts",
+      attr: { role: "heading", "aria-level": "2" },
     });
 
     // Add save link below title
@@ -34,160 +148,29 @@ export class ShortcutHelpModal extends Modal {
       void this.saveShortcutsToVault();
     });
 
-    const closeBtn = header.createDiv({
+    createIconButton({
+      parent: header,
       cls: "rss-dashboard-header-close-button clickable-icon",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Close",
+      label: "Close",
+      icon: "x",
+      onClick: (e) => {
+        e.preventDefault();
+        this.close();
       },
-    });
-    setIcon(closeBtn, "x");
-    const handleClose = (e: Event) => {
-      e.preventDefault();
-      this.close();
-    };
-    closeBtn.addEventListener("click", handleClose);
-    closeBtn.addEventListener("keydown", (e: KeyboardEvent) => {
-      if (e.key === "Enter" || e.key === " ") {
-        handleClose(e);
-      }
     });
 
     const body = contentEl.createDiv({ cls: "rss-dashboard-modal-content" });
 
-    this.renderSection(body, "General Navigation", [
-      { key: "?", desc: "Open Help Dialog" },
-      { key: "Esc", desc: "Close Dialog / Clear Selection" },
-      { key: "r", desc: "Refresh Feed" },
-    ]);
-
-    this.renderSection(body, "Dashboard View", [
-      { key: "Shift + s", desc: "Focus sidebar" },
-      { key: "Shift + r", desc: "Focus reader view" },
-      { key: "Shift + 1", desc: "All articles filter" },
-      { key: "Shift + 2", desc: "Unread articles filter" },
-      { key: "Shift + 3", desc: "Read articles filter" },
-      { key: "1", desc: "List view" },
-      { key: "2", desc: "Card view" },
-      { key: "3", desc: "Feed view" },
-    ]);
-
-    this.renderSection(body, "Reader View", [
-      { key: "Shift + d", desc: "Focus dashboard view" },
-      { key: "Shift + s", desc: "Focus sidebar" },
-      { key: "Shift + r", desc: "Focus reader view" },
-      { key: "ArrowUp / ArrowDown", desc: "Scroll article up/down" },
-      { key: "ArrowLeft / ArrowRight", desc: "Scroll article left/right" },
-      { key: "PageUp / PageDown", desc: "Scroll by one page" },
-      { key: "Home / End", desc: "Jump to start/end of article" },
-      { key: "= / +", desc: "Increase font size" },
-      { key: "- / _", desc: "Decrease font size" },
-      { key: "0", desc: "Reset font size" },
-    ]);
-
-    this.renderSection(body, "Article Manipulation", [
-      { key: "Arrow keys", desc: "Card view navigation" },
-      { key: "o / Enter", desc: "Open article in reader pane" },
-      { key: "k", desc: "Close reader pane" },
-      { key: "j", desc: "Open prior article in feed" },
-      { key: "l", desc: "Open next article in feed" },
-      { key: "m", desc: "Mark article read/unread toggle" },
-      { key: ",", desc: "Mark article read and open next" },
-      { key: "Shift + a", desc: "Mark all as read" },
-      { key: "f", desc: "Star/Unstar article" },
-      { key: "t", desc: "Add tags to article" },
-      { key: "s", desc: "Save full content to notes" },
-    ]);
-
-    this.renderSection(body, "Sidebar Navigation", [
-      { key: "Shift + l", desc: "Next item" },
-      { key: "Shift + j", desc: "Previous item" },
-      { key: "ArrowUp / ArrowDown", desc: "Move focused item" },
-      { key: "ArrowLeft / ArrowRight", desc: "Jump between folders" },
-      { key: "Shift + o / Shift + Enter", desc: "Open focused item" },
-      { key: "Shift + x", desc: "Open/Collapse folder" },
-      { key: "Shift + d", desc: "Delete folder/feed" },
-      { key: "Shift + r", desc: "Rename folder/feed" },
-    ]);
+    for (const { section, items } of SHORTCUT_SECTIONS) {
+      this.renderSection(body, section, items);
+    }
   }
 
   private async saveShortcutsToVault(): Promise<void> {
     try {
       // Build the markdown content
-      const shortcutsData = [
-        {
-          section: "General Navigation",
-          items: [
-            { key: "?", desc: "Open Help Dialog" },
-            { key: "Esc", desc: "Close Dialog / Clear Selection" },
-            { key: "r", desc: "Refresh Feed" },
-          ],
-        },
-        {
-          section: "Dashboard View",
-          items: [
-            { key: "Shift + s", desc: "Focus sidebar" },
-            { key: "Shift + r", desc: "Focus reader view" },
-            { key: "Shift + 1", desc: "All articles filter" },
-            { key: "Shift + 2", desc: "Unread articles filter" },
-            { key: "Shift + 3", desc: "Read articles filter" },
-            { key: "1", desc: "List view" },
-            { key: "2", desc: "Card view" },
-            { key: "3", desc: "Feed view" },
-          ],
-        },
-        {
-          section: "Reader View",
-          items: [
-            { key: "Shift + d", desc: "Focus dashboard view" },
-            { key: "Shift + s", desc: "Focus sidebar" },
-            { key: "Shift + r", desc: "Focus reader view" },
-            { key: "ArrowUp / ArrowDown", desc: "Scroll article up/down" },
-            {
-              key: "ArrowLeft / ArrowRight",
-              desc: "Scroll article left/right",
-            },
-            { key: "PageUp / PageDown", desc: "Scroll by one page" },
-            { key: "Home / End", desc: "Jump to start/end of article" },
-            { key: "= / +", desc: "Increase font size" },
-            { key: "- / _", desc: "Decrease font size" },
-            { key: "0", desc: "Reset font size" },
-          ],
-        },
-        {
-          section: "Article Manipulation",
-          items: [
-            { key: "Arrow keys", desc: "Card view navigation" },
-            { key: "o / Enter", desc: "Open article in reader pane" },
-            { key: "k", desc: "Close reader pane" },
-            { key: "j", desc: "Open prior article in feed" },
-            { key: "l", desc: "Open next article in feed" },
-            { key: "m", desc: "Mark article read/unread toggle" },
-            { key: ",", desc: "Mark article read and open next" },
-            { key: "Shift + a", desc: "Mark all as read" },
-            { key: "f", desc: "Star/Unstar article" },
-            { key: "t", desc: "Add tags to article" },
-            { key: "s", desc: "Save full content to notes" },
-          ],
-        },
-        {
-          section: "Sidebar Navigation",
-          items: [
-            { key: "Shift + l", desc: "Next item" },
-            { key: "Shift + j", desc: "Previous item" },
-            { key: "ArrowUp / ArrowDown", desc: "Move focused item" },
-            { key: "ArrowLeft / ArrowRight", desc: "Jump between folders" },
-            { key: "Shift + o / Shift + Enter", desc: "Open focused item" },
-            { key: "Shift + x", desc: "Open/Collapse folder" },
-            { key: "Shift + d", desc: "Delete folder/feed" },
-            { key: "Shift + r", desc: "Rename folder/feed" },
-          ],
-        },
-      ];
-
-      let content = "# Keyboard Shortcuts\n\n";
-      shortcutsData.forEach((section) => {
+      let content = "# Keyboard shortcuts\n\n";
+      SHORTCUT_SECTIONS.forEach((section) => {
         content += `## ${section.section}\n\n`;
         content += "| Shortcut | Action |\n";
         content += "|----------|--------|\n";
@@ -260,7 +243,7 @@ export class ShortcutHelpModal extends Modal {
   private renderSection(
     container: HTMLElement,
     title: string,
-    items: Array<{ key: string; desc: string }>,
+    items: ShortcutItem[],
   ) {
     const section = container.createDiv({ cls: "rss-shortcut-section" });
     section.createEl("h3", { text: title });

@@ -5,6 +5,7 @@
 @import "./card-view.css";
 @import "./list-view.css";
 @import "./reader.css";
+@import "./inline-reader-return.css";
 @import "./reader-lightbox.css";
 @import "./video.css";
 @import "./controls.css";
@@ -32,4 +33,8 @@
 @import "./settings-about-support.css";
 @import "./settings-keyword-filters.css";
 @import "./settings-icon-proxy.css";
+@import "./tag-color-palette.css";
 @import "./feed-view.css";
+@import "./input-clear-button.css";
+@import "./reduced-motion.css";
+@import "tag-opacity.css";

@@ -9,7 +9,10 @@ import {
 import { join } from "node:path";
 import { cwd, execPath } from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
-import { isGitCheckout } from "../../scripts/git-repository.mjs";
+import {
+  isGitCheckout,
+  isLocalGitSpawnPermissionError,
+} from "../../scripts/git-repository.mjs";
 
 const REPO_ROOT = cwd();
 const SCRIPTS = [
@@ -56,17 +59,35 @@ describe("isGitCheckout", () => {
   });
 });
 
+describe("isLocalGitSpawnPermissionError", () => {
+  it("allows local checks to identify a sandboxed Git spawn failure", () => {
+    expect(isLocalGitSpawnPermissionError({ code: "EPERM" }, false)).toBe(true);
+  });
+
+  it("does not skip the check in CI", () => {
+    expect(isLocalGitSpawnPermissionError({ code: "EPERM" }, true)).toBe(false);
+  });
+
+  it("does not skip other Git failures", () => {
+    expect(isLocalGitSpawnPermissionError({ code: "ENOENT" }, false)).toBe(
+      false,
+    );
+    expect(isLocalGitSpawnPermissionError({ status: 1 }, false)).toBe(false);
+  });
+});
+
 describe("compliance checks in a source archive without git", () => {
   it.each(SCRIPTS)("%s exits 0 and says it skipped", (script) => {
     const dir = makeSourceArchiveCopy();
 
-    const output = execFileSync(
-      execPath,
-      [join(dir, "scripts", script)],
-      { cwd: dir, encoding: "utf8" },
-    );
+    const output = execFileSync(execPath, [join(dir, "scripts", script)], {
+      cwd: dir,
+      encoding: "utf8",
+    });
 
-    expect(output).toContain(script.replace(/^check-/, "check:").replace(/.mjs$/, ""));
+    expect(output).toContain(
+      script.replace(/^check-/, "check:").replace(/.mjs$/, ""),
+    );
     expect(output).toContain("not a git checkout");
   });
 });

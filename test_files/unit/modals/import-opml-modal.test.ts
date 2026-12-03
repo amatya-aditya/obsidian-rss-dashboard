@@ -20,7 +20,11 @@ interface TestPlugin {
   ingestFeedsForBackgroundImport: (
     feeds: unknown[],
     options: { mode: string; folders?: unknown[] },
-  ) => Promise<{ addedCount: number; skippedCount: number; queuedFeeds: unknown[] }>;
+  ) => Promise<{
+    addedCount: number;
+    skippedCount: number;
+    queuedFeeds: unknown[];
+  }>;
 }
 
 interface TestModal {
@@ -47,7 +51,6 @@ function flushPromises(): Promise<void> {
 }
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
-   
   return JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
 }
 
@@ -143,7 +146,10 @@ describe("ImportOpmlModal", () => {
       startBackgroundImport: vi.fn(),
     } as unknown as TestPlugin;
 
-    const modal = new ImportOpmlModal(app, plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1]);
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
     (modal as unknown as TestModal).open();
 
     const file = new File([readFixture("invalid.opml")], "invalid.opml", {
@@ -173,7 +179,10 @@ describe("ImportOpmlModal", () => {
       startBackgroundImport: vi.fn(),
     } as unknown as TestPlugin;
 
-    const modal = new ImportOpmlModal(app, plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1]);
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
     (modal as unknown as TestModal).open();
 
     const file = new File([""], "empty.opml", { type: "text/xml" });
@@ -261,7 +270,10 @@ describe("ImportOpmlModal", () => {
 
     const logSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    const modal = new ImportOpmlModal(app, plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1]);
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
     (modal as unknown as TestModal).open();
 
     const file = new File(
@@ -293,7 +305,9 @@ describe("ImportOpmlModal", () => {
       expect.objectContaining({ mode: "update", globalOperation: true }),
     );
     expect(logSpy.mock.calls.some((c) => c[0] === "[Stub Notice]")).toBe(true);
-    expect((modal as unknown as ModalElements).containerEl.isConnected).toBe(false);
+    expect((modal as unknown as ModalElements).containerEl.isConnected).toBe(
+      false,
+    );
   });
 
   it("dismisses the overwrite warning and importer after confirming", async () => {
@@ -332,8 +346,10 @@ describe("ImportOpmlModal", () => {
       .click();
 
     await vi.waitFor(() => {
-      expect((modal as unknown as ModalElements).containerEl.isConnected).toBe(false);
-      expect(document.querySelector(".rss-dashboard-modal-overlay")).toBeNull();
+      expect((modal as unknown as ModalElements).containerEl.isConnected).toBe(
+        false,
+      );
+      expect(document.querySelector(".rss-dashboard-confirm-modal")).toBeNull();
     });
   });
 
@@ -425,7 +441,10 @@ describe("ImportOpmlModal", () => {
       })),
     } as unknown as TestPlugin;
 
-    const modal = new ImportOpmlModal(app, plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1]);
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
     (modal as unknown as TestModal).open();
 
     const file = new File(
@@ -440,16 +459,16 @@ describe("ImportOpmlModal", () => {
     await (modal as unknown as TestModal).executeImport();
     await flushPromises();
 
-expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
-        expect.any(Array),
-        {
-          mode: "update",
-          globalOperation: true,
-          folders: expect.arrayContaining([
-            expect.objectContaining({ name: "Tech" }),
-          ]) as unknown as { name: string }[],
-        } as unknown as object,
-      );
+    expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
+      expect.any(Array),
+      {
+        mode: "update",
+        globalOperation: true,
+        folders: expect.arrayContaining([
+          expect.objectContaining({ name: "Tech" }),
+        ]) as unknown as { name: string }[],
+      } as unknown as object,
+    );
   });
 
   it("uses overwrite mode when replacing feeds", async () => {
@@ -466,7 +485,10 @@ expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
       })),
     } as unknown as TestPlugin;
 
-    const modal = new ImportOpmlModal(app, plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1]);
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
     (modal as unknown as TestModal).open();
 
     const file = new File(
@@ -478,7 +500,8 @@ expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
     );
 
     await (modal as unknown as TestModal).handleFileSelection(file);
-    (modal as unknown as { importMode: "update" | "overwrite" }).importMode = "overwrite";
+    (modal as unknown as { importMode: "update" | "overwrite" }).importMode =
+      "overwrite";
     await (modal as unknown as TestModal).executeImport();
     await flushPromises();
 
@@ -512,7 +535,9 @@ expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
       }),
     );
 
-    const before = document.querySelector<HTMLDivElement>(".import-preview-list")!;
+    const before = document.querySelector<HTMLDivElement>(
+      ".import-preview-list",
+    )!;
     before.scrollTop = 72;
     const checkbox = document.querySelector<HTMLInputElement>(
       ".import-preview-row--feed .import-preview-checkbox",
@@ -520,7 +545,9 @@ expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event("change"));
 
-    const after = document.querySelector<HTMLDivElement>(".import-preview-list")!;
+    const after = document.querySelector<HTMLDivElement>(
+      ".import-preview-list",
+    )!;
     expect(after).toBe(before);
     expect(after.scrollTop).toBe(72);
 
@@ -532,5 +559,228 @@ expect(plugin.ingestFeedsForBackgroundImport).toHaveBeenCalledWith(
 
     expect(document.querySelector(".import-preview-list")).toBe(before);
     expect(before.scrollTop).toBe(72);
+  });
+
+  it("closes modal without showing success notice when import is refused", async () => {
+    const app = createMockApp();
+    const noticeSpy = vi.spyOn(obsidian, "Notice");
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+      ingestFeedsForBackgroundImport: vi.fn(async () => ({
+        addedCount: 0,
+        skippedCount: 0,
+        queuedFeeds: [],
+        refused: true,
+      })),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
+    const closeSpy = vi.spyOn(modal, "close");
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([readFixture("nested-folders.opml")], "nested-folders.opml", {
+        type: "text/xml",
+      }),
+    );
+    await (modal as unknown as TestModal).executeImport();
+    await flushPromises();
+
+    expect(closeSpy).toHaveBeenCalled();
+    expect(noticeSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining("Articles will be fetched in the background"),
+    );
+  });
+
+  it.each([
+    ["folder", "Rename folder", "Clear folder name"],
+    ["feed", "Rename feed", "Clear feed title"],
+  ])(
+    "keeps the %s rename editor alive when focus moves to its clear button",
+    async (_kind, renameLabel, clearLabel) => {
+      const plugin = {
+        settings: cloneSettings(),
+        saveSettings: vi.fn(async () => {}),
+        getActiveDashboardView: vi.fn(async () => null),
+        startBackgroundImport: vi.fn(),
+      } as unknown as ConstructorParameters<typeof ImportOpmlModal>[1];
+      const modal = new ImportOpmlModal(createMockApp(), plugin);
+      (modal as unknown as TestModal).open();
+      const opml = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><head><title>t</title></head><body>
+  <outline text="News" title="News">
+    <outline text="Feed One" title="Feed One" type="rss" xmlUrl="https://example.com/one.xml" />
+  </outline>
+</body></opml>`;
+      await (modal as unknown as TestModal).handleFileSelection(
+        new File([opml], "t.opml", { type: "text/xml" }),
+      );
+      const content = (modal as unknown as TestModal).contentEl;
+      document.body.appendChild(content);
+
+      content
+        .querySelector<HTMLElement>(`[aria-label="${renameLabel}"]`)!
+        .click();
+      const input = content.querySelector<HTMLInputElement>(
+        ".import-preview-edit-input",
+      )!;
+      const clearBtn = content.querySelector<HTMLButtonElement>(
+        `[aria-label="${clearLabel}"]`,
+      )!;
+      input.focus();
+      clearBtn.focus();
+
+      expect(input.isConnected).toBe(true);
+      expect(clearBtn.isConnected).toBe(true);
+
+      clearBtn.click();
+      expect(input.value).toBe("");
+      expect(document.activeElement).toBe(input);
+    },
+  );
+
+  it.each([
+    ["folder", "Rename folder", "Clear folder name"],
+    ["feed", "Rename feed", "Clear feed title"],
+  ])(
+    "commits the %s rename when focus leaves the editor for elsewhere",
+    async (_kind, renameLabel, clearLabel) => {
+      const plugin = {
+        settings: cloneSettings(),
+        saveSettings: vi.fn(async () => {}),
+        getActiveDashboardView: vi.fn(async () => null),
+        startBackgroundImport: vi.fn(),
+      } as unknown as ConstructorParameters<typeof ImportOpmlModal>[1];
+      const modal = new ImportOpmlModal(createMockApp(), plugin);
+      (modal as unknown as TestModal).open();
+      const opml = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><head><title>t</title></head><body>
+  <outline text="News" title="News">
+    <outline text="Feed One" title="Feed One" type="rss" xmlUrl="https://example.com/one.xml" />
+  </outline>
+</body></opml>`;
+      await (modal as unknown as TestModal).handleFileSelection(
+        new File([opml], "t.opml", { type: "text/xml" }),
+      );
+      const content = (modal as unknown as TestModal).contentEl;
+      document.body.appendChild(content);
+
+      content
+        .querySelector<HTMLElement>(`[aria-label="${renameLabel}"]`)!
+        .click();
+      const input = content.querySelector<HTMLInputElement>(
+        ".import-preview-edit-input",
+      )!;
+      input.focus();
+      input.blur();
+      expect(input.isConnected).toBe(false);
+
+      content
+        .querySelector<HTMLElement>(`[aria-label="${renameLabel}"]`)!
+        .click();
+      const second = content.querySelector<HTMLInputElement>(
+        ".import-preview-edit-input",
+      )!;
+      second.focus();
+      content
+        .querySelector<HTMLButtonElement>(`[aria-label="${clearLabel}"]`)!
+        .focus();
+      content
+        .querySelector<HTMLButtonElement>(`[aria-label="${clearLabel}"]`)!
+        .blur();
+      expect(second.isConnected).toBe(false);
+    },
+  );
+});
+
+describe("ImportOpmlModal icon controls", () => {
+  beforeEach(() => {
+    installObsidianDomPolyfills();
+    document.body.empty();
+  });
+
+  async function openWithOpml(opml: string): Promise<HTMLElement> {
+    const plugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as ConstructorParameters<typeof ImportOpmlModal>[1];
+    const modal = new ImportOpmlModal(createMockApp(), plugin);
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([opml], "t.opml", { type: "text/xml" }),
+    );
+    const content = (modal as unknown as TestModal).contentEl;
+    document.body.appendChild(content);
+    return content;
+  }
+
+  const TREE_OPML = `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0"><head><title>t</title></head><body>
+  <outline text="News" title="News">
+    <outline text="Feed One" title="Feed One" type="rss" xmlUrl="https://example.com/one.xml" />
+  </outline>
+  <outline text="Empty" title="Empty" />
+</body></opml>`;
+
+  function expectNativeButton(el: HTMLElement | null, name: string): void {
+    expect(el).not.toBeNull();
+    expect(el!.tagName).toBe("BUTTON");
+    expect(el!.getAttribute("type")).toBe("button");
+    expect(el!.getAttribute("aria-label")).toBe(name);
+    expect(el!.hasAttribute("role")).toBe(false);
+    expect(el!.hasAttribute("tabindex")).toBe(false);
+  }
+
+  it("renders the rename and collapse controls as native buttons", async () => {
+    const content = await openWithOpml(TREE_OPML);
+
+    expectNativeButton(
+      content.querySelector<HTMLElement>('[aria-label="Rename folder"]'),
+      "Rename folder",
+    );
+    expectNativeButton(
+      content.querySelector<HTMLElement>('[aria-label="Rename feed"]'),
+      "Rename feed",
+    );
+    expectNativeButton(
+      content.querySelector<HTMLElement>('[aria-label="Collapse folder"]'),
+      "Collapse folder",
+    );
+  });
+
+  it("collapses and expands a folder when its toggle is clicked", async () => {
+    const content = await openWithOpml(TREE_OPML);
+
+    content
+      .querySelector<HTMLElement>('[aria-label="Collapse folder"]')!
+      .click();
+    expect(content.querySelector(".import-preview-row--feed")).toBeNull();
+
+    content.querySelector<HTMLElement>('[aria-label="Expand folder"]')!.click();
+    expect(content.querySelector(".import-preview-row--feed")).not.toBeNull();
+  });
+
+  it("renders the OPML cleaner link control as a native button that opens the cleaner", async () => {
+    const open = vi.fn(() => ({}) as Window);
+    vi.stubGlobal("activeWindow", Object.assign(window, { open }));
+    const content = await openWithOpml("<not opml");
+    const external = content.querySelector<HTMLElement>(
+      '[aria-label="Open OPML cleaner in browser"]',
+    );
+
+    expectNativeButton(external, "Open OPML cleaner in browser");
+    external!.click();
+    expect(open).toHaveBeenCalledWith(
+      expect.stringContaining("http"),
+      "_blank",
+      "noopener,noreferrer",
+    );
+    vi.unstubAllGlobals();
   });
 });

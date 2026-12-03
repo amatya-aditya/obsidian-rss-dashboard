@@ -1,5 +1,9 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { DEFAULT_SETTINGS, type Feed, type MediaSettings } from "../../../../src/types/types.js";
+import {
+  DEFAULT_SETTINGS,
+  type Feed,
+  type MediaSettings,
+} from "../../../../src/types/types.js";
 import * as obsidian from "obsidian";
 import { type RequestUrlResponse } from "obsidian";
 import { FeedParser } from "../../../../src/services/feed-parser/feed-parser-class.js";
@@ -12,7 +16,13 @@ import {
 
 /** Creates a minimal but fully-typed {@link RequestUrlResponse} stub for mocking. */
 function mockResponse(status: number, text: string): RequestUrlResponse {
-  return { status, text, headers: {}, arrayBuffer: new ArrayBuffer(0), json: null };
+  return {
+    status,
+    text,
+    headers: {},
+    arrayBuffer: new ArrayBuffer(0),
+    json: null,
+  };
 }
 
 describe("FeedParser.parseFeed", () => {
@@ -21,8 +31,8 @@ describe("FeedParser.parseFeed", () => {
   });
 
   const mediaSettings: MediaSettings = {
-    autoTagVideos: true,
     rememberPlaybackProgress: true,
+    youtubeFocusMode: false,
     defaultMastodonFolder: "Mastodon",
     defaultYouTubeFolder: "Videos",
     defaultVideoTag: "Video",
@@ -39,7 +49,6 @@ describe("FeedParser.parseFeed", () => {
     defaultSmallwebTags: [],
     defaultMastodonTag: "",
     defaultMastodonTags: [],
-    openInSplitView: true,
     podcastTheme: "obsidian",
     enableApplePodcastsOpen: false,
     defaultPlaySpeed: 1,
@@ -49,10 +58,15 @@ describe("FeedParser.parseFeed", () => {
     const feedUrl = "https://mastodon.social/@Gargron.rss";
 
     const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
-    requestUrlSpy.mockResolvedValueOnce(mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE));
+    requestUrlSpy.mockResolvedValueOnce(
+      mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE),
+    );
 
-    const parser = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: false,
-       }, [], mediaSettings);
+    const parser = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: false },
+      [],
+      mediaSettings,
+    );
     const parsed = await parser.parseFeed(feedUrl, null);
 
     expect(parsed.iconUrl).not.toBe(
@@ -66,10 +80,15 @@ describe("FeedParser.parseFeed", () => {
     const feedUrl = "https://mastodon.social/@Gargron.rss";
 
     const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
-    requestUrlSpy.mockResolvedValueOnce(mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE));
+    requestUrlSpy.mockResolvedValueOnce(
+      mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE),
+    );
 
-    const parser = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: true,
-       }, [], mediaSettings);
+    const parser = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: true },
+      [],
+      mediaSettings,
+    );
     const parsed = await parser.parseFeed(feedUrl, null);
 
     expect(parsed.iconUrl).toBe(
@@ -87,8 +106,11 @@ describe("FeedParser.parseFeed", () => {
       .mockResolvedValueOnce(mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE))
       .mockResolvedValueOnce(mockResponse(200, RSS2_MASTODON_PROFILE_IMAGE));
 
-    const parser = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: true,
-       }, [], mediaSettings);
+    const parser = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsMastodon: true },
+      [],
+      mediaSettings,
+    );
     const first = await parser.parseFeed(feedUrl, null);
     const refreshed = await parser.parseFeed(feedUrl, first);
 
@@ -106,12 +128,20 @@ describe("FeedParser.parseFeed", () => {
     requestUrlSpy.mockResolvedValue(mockResponse(200, RSS2_WITH_IMAGE));
 
     // 1. When useDomainIconsRss is false
-    const parserOff = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsRss: false  }, [], mediaSettings);
+    const parserOff = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsRss: false },
+      [],
+      mediaSettings,
+    );
     const parsedOff = await parserOff.parseFeed(feedUrl, null);
     expect(parsedOff.iconUrl).toBe("");
 
     // 2. When useDomainIconsRss is true
-    const parserOn = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsRss: true  }, [], mediaSettings);
+    const parserOn = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsRss: true },
+      [],
+      mediaSettings,
+    );
     const parsedOn = await parserOn.parseFeed(feedUrl, null);
     expect(parsedOn.iconUrl).toBe("https://example.com/logo.png");
 
@@ -121,15 +151,25 @@ describe("FeedParser.parseFeed", () => {
   it("extracts and honors the Podcast icon settings toggle", async () => {
     const feedUrl = "https://example.com/podcast.xml";
     const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
-    requestUrlSpy.mockResolvedValue(mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE));
+    requestUrlSpy.mockResolvedValue(
+      mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE),
+    );
 
     // 1. When useDomainIconsPodcast is false
-    const parserOff = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsPodcast: false  }, [], mediaSettings);
+    const parserOff = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsPodcast: false },
+      [],
+      mediaSettings,
+    );
     const parsedOff = await parserOff.parseFeed(feedUrl, null);
     expect(parsedOff.iconUrl).toBe("");
 
     // 2. When useDomainIconsPodcast is true
-    const parserOn = new FeedParser({ ...DEFAULT_SETTINGS.display, useDomainIconsPodcast: true  }, [], mediaSettings);
+    const parserOn = new FeedParser(
+      { ...DEFAULT_SETTINGS.display, useDomainIconsPodcast: true },
+      [],
+      mediaSettings,
+    );
     const parsedOn = await parserOn.parseFeed(feedUrl, null);
     expect(parsedOn.iconUrl).toBe(
       "https://lexfridman.com/wordpress/wp-content/uploads/powerpress/artwork_3000-230.png",
@@ -159,9 +199,11 @@ describe("FeedParser.parseFeed", () => {
     const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
     requestUrlSpy.mockResolvedValueOnce(mockResponse(200, xml));
 
-    const parser = new FeedParser(DEFAULT_SETTINGS.display, [
-      { name: "Video", color: "#d04747" },
-    ], mediaSettings);
+    const parser = new FeedParser(
+      DEFAULT_SETTINGS.display,
+      [{ name: "Video", color: "#d04747" }],
+      mediaSettings,
+    );
     const parsed = await parser.parseFeed(feedUrl, null);
 
     expect(parsed.mediaType).toBe("video");
@@ -169,9 +211,9 @@ describe("FeedParser.parseFeed", () => {
     expect(firstItem).toBeDefined();
     if (firstItem === undefined) throw new Error("firstItem is undefined");
     expect(firstItem.mediaType).toBe("video");
-    expect((firstItem.tags ?? []).map((tag) => tag.name.toLowerCase())).toContain(
-      "video",
-    );
+    expect(
+      (firstItem.tags ?? []).map((tag) => tag.name.toLowerCase()),
+    ).toContain("video");
 
     requestUrlSpy.mockRestore();
   });
@@ -809,8 +851,12 @@ describe("FeedParser.parseFeed", () => {
 
     const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
     requestUrlSpy
-      .mockResolvedValueOnce(mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE))
-      .mockResolvedValueOnce(mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE));
+      .mockResolvedValueOnce(
+        mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE),
+      )
+      .mockResolvedValueOnce(
+        mockResponse(200, RSS2_PODCAST_WITH_CHANNEL_ITUNES_IMAGE),
+      );
 
     const parser = new FeedParser(
       { ...DEFAULT_SETTINGS.display, useDomainIconsPodcast: true },
@@ -971,7 +1017,8 @@ describe("FeedParser.parseFeed", () => {
   });
 
   it("extracts media:description as the summary when summary/description is missing", async () => {
-    const feedUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=UCsT0YIqwnpJCM-mx7-gSA4Q";
+    const feedUrl =
+      "https://www.youtube.com/feeds/videos.xml?channel_id=UCsT0YIqwnpJCM-mx7-gSA4Q";
     const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
       xmlns:media="http://search.yahoo.com/mrss/"
@@ -1003,8 +1050,12 @@ describe("FeedParser.parseFeed", () => {
     const parsed = await parser.parseFeed(feedUrl, null);
     const item = parsed.items[0];
 
-    expect(item.description).toBe("Sometimes the biggest problems have the simplest causes.");
-    expect(item.summary).toBe("Sometimes the biggest problems have the simplest causes.");
+    expect(item.description).toBe(
+      "Sometimes the biggest problems have the simplest causes.",
+    );
+    expect(item.summary).toBe(
+      "Sometimes the biggest problems have the simplest causes.",
+    );
 
     requestUrlSpy.mockRestore();
   });
@@ -1027,6 +1078,27 @@ describe("FeedParser.parseFeed", () => {
       parser.refreshFeed(feed, { signal: controller.signal }),
     ).rejects.toThrow("Aborted");
     expect(feed.lastFetchError).toBe("previous error");
+  });
+
+  // GH #1140: a background import that failed must stop showing its warning
+  // once a later fetch of the same feed succeeds.
+  it("clears a background-import failure on a successful refresh", async () => {
+    const feed: Feed = {
+      title: "Recovered Feed",
+      url: "https://example.com/recovered.xml",
+      folder: "Uncategorized",
+      items: [],
+      lastUpdated: Date.now(),
+      importStatus: "failed",
+      importError: "Request failed, status 500",
+    };
+    const parser = new FeedParser(DEFAULT_SETTINGS.display, [], mediaSettings);
+    vi.spyOn(parser, "parseFeed").mockResolvedValue(feed);
+
+    const result = await parser.refreshFeed(feed);
+
+    expect(result.importError).toBeUndefined();
+    expect(result.importStatus).toBeUndefined();
   });
 
   // GH: explicitly assigning a new feed to Root (no folder) was silently
@@ -1101,5 +1173,106 @@ describe("FeedParser.parseFeed", () => {
     expect(result.folder).toBe("");
 
     requestUrlSpy.mockRestore();
+  });
+
+  // #1169: the parser must not store a counter as the item's cover or card
+  // image. A counter such as count.gif matches no URL pattern, so the tag's
+  // own declared size is what rejects it.
+  describe("counter images (#1169)", () => {
+    const EMPTY = "https://counter.example.com/invented/empty";
+    const PHOTO = "https://counter.example.com/invented/photo.jpg";
+    const COUNTER = "https://counter.example.com/content/123456/count.gif";
+
+    function rssWithContent(content: string, extraItemXml = ""): string {
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>Invented counter feed</title>
+    <link>https://counter.example.com/</link>
+    <description>Invented feed with no real article text.</description>
+    <item>
+      <title>Invented item</title>
+      <link>${EMPTY}</link>
+      <guid isPermaLink="false">invented-item</guid>
+      <pubDate>Wed, 15 Oct 2026 08:40:00 GMT</pubDate>
+      <description>An invented description.</description>
+      <content:encoded><![CDATA[${content}]]></content:encoded>
+      ${extraItemXml}
+    </item>
+  </channel>
+</rss>`;
+    }
+
+    async function parseContent(content: string, extraItemXml = "") {
+      const feedUrl = "https://counter.example.com/rss.xml";
+      const requestUrlSpy = vi.spyOn(obsidian, "requestUrl");
+      requestUrlSpy.mockResolvedValueOnce(
+        mockResponse(200, rssWithContent(content, extraItemXml)),
+      );
+
+      const parser = new FeedParser(
+        DEFAULT_SETTINGS.display,
+        [],
+        mediaSettings,
+      );
+      const parsed = await parser.parseFeed(feedUrl, null);
+
+      requestUrlSpy.mockRestore();
+      return parsed.items[0];
+    }
+
+    it("stores no cover or card image when the only image is a 1x1 counter", async () => {
+      const item = await parseContent(
+        `<p>An invented description.</p><img src="${COUNTER}" width="1" height="1" alt="">`,
+      );
+
+      expect(item.coverImage).toBe("");
+      expect(item.image).toBe("");
+    });
+
+    it("stores no cover or card image when the only image is a 0-sized counter", async () => {
+      const item = await parseContent(
+        `<img src="${COUNTER}" width="0" height="640" alt="">`,
+      );
+
+      expect(item.coverImage).toBe("");
+      expect(item.image).toBe("");
+    });
+
+    it("stores no cover or card image when the only image is a tracking url", async () => {
+      const item = await parseContent(
+        '<img src="https://counter.example.com/include/images/tracking/npr-rss-pixel.png?invented=1" alt="">',
+      );
+
+      expect(item.coverImage).toBe("");
+      expect(item.image).toBe("");
+    });
+
+    it("stores no cover when the item's only declared image is a tracking url", async () => {
+      const item = await parseContent(
+        "<p>An invented description.</p>",
+        `<enclosure url="https://counter.example.com/images/tracking/hero.png" type="image/png" length="1" />`,
+      );
+
+      expect(item.coverImage).toBe("");
+    });
+
+    it("still takes a photo the tag declares larger than 1 by 1", async () => {
+      const item = await parseContent(
+        `<p>An invented description.</p><img src="${PHOTO}" width="640" height="360" alt="">`,
+      );
+
+      expect(item.coverImage).toBe(PHOTO);
+      expect(item.image).toBe(PHOTO);
+    });
+
+    it("skips a counter and takes a later photo for the cover and the card image", async () => {
+      const item = await parseContent(
+        `<img src="${COUNTER}" width="1" height="1" alt=""><p>More invented text.</p><img src="${PHOTO}" width="1024" height="640" alt="">`,
+      );
+
+      expect(item.coverImage).toBe(PHOTO);
+      expect(item.image).toBe(PHOTO);
+    });
   });
 });

@@ -171,9 +171,41 @@
   width: 100%;
 }
 
-.rss-dashboard-modal .rss-feed-form-row-url .feed-url-input {
-  grid-area: 1 / 1;
-  padding-right: calc(var(--rss-feed-form-load-button-width) + 18px);
+/* Folder field (decorateFolderSelectorInput): a folder icon at the start of the
+ * input, with the clear button at its end. The wrapper is the positioning box
+ * for both, and the icon ignores pointer input so a click on it reaches the
+ * input. Input start padding makes room for the icon; input-clear-button.css
+ * owns the end padding. */
+.rss-dashboard-folder-combobox {
+  position: relative;
+}
+
+.rss-dashboard-modal .rss-feed-form-row .rss-dashboard-folder-combobox {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.rss-dashboard-folder-combobox > .rss-dashboard-folder-combobox-icon {
+  --icon-size: var(--icon-s, 16px);
+  position: absolute;
+  inset-inline-start: var(--size-4-3, 12px);
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  color: var(--text-muted);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.rss-dashboard-folder-combobox > input.rss-dashboard-folder-combobox-input {
+  box-sizing: border-box;
+  padding-inline-start: calc(
+    var(--size-4-3, 12px) + var(--icon-s, 16px) + var(--size-4-2, 8px)
+  );
 }
 
 .rss-dashboard-modal .rss-feed-source-row .setting-item-control {
@@ -287,7 +319,9 @@
  * Action Buttons (Save, Cancel)
  * ============================================ */
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-save-button {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-save-button {
   background: var(--rss-color-purple, #8b5cf6);
   color: var(--text-on-accent, #ffffff);
   border: 1px solid transparent;
@@ -300,17 +334,23 @@
     box-shadow 0.15s ease;
 }
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-save-button:hover {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-save-button:hover {
   background: color-mix(in srgb, var(--rss-color-purple, #8b5cf6) 86%, white);
   transform: translateY(-1px);
 }
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-save-button:active {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-save-button:active {
   background: var(--rss-color-purple-hover, #7c3aed);
   transform: translateY(0);
 }
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-cancel-button {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-cancel-button {
   background: var(--background-modifier-border);
   color: var(--text-normal);
   border: 1px solid transparent;
@@ -323,13 +363,16 @@
     transform 0.15s ease;
 }
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-cancel-button:hover {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-cancel-button:hover {
   background: var(--background-modifier-border-hover);
   color: var(--text-normal);
   transform: translateY(-1px);
 }
 
-.rss-dashboard-modal.rss-add-feed-modal .rss-add-feed-actions .rss-add-feed-cancel-button:active {
+.rss-dashboard-modal.rss-add-feed-modal
+  .rss-add-feed-actions
+  .rss-add-feed-cancel-button:active {
   transform: translateY(0);
 }
-

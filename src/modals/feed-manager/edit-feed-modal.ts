@@ -1,7 +1,9 @@
-import { Modal, App, Setting, Notice, setIcon } from "obsidian";
+import { App, Setting, Notice, setIcon } from "obsidian";
+import { AccessibleModal } from "../../utils/accessible-modal";
 import type RssDashboardPlugin from "../../../main";
 import type {
   Feed,
+  ArticleContentFirst,
   FeedEncoding,
   FeedKeywordRulesSettings,
   SavedTemplate,
@@ -10,12 +12,15 @@ import type {
 import { FolderSuggest } from "../../components/folder-suggest";
 import { renderKeywordFilterEditor } from "../../components/keyword-filter-editor";
 import { shouldUseMobileSidebarLayout } from "../../utils/platform-utils";
+import { removeNativeModalCloseButton } from "../../utils/modal-close-button";
 import { settingsUiCompatibility } from "../../settings/settings-ui-compat";
 import { isValidFeedTitle } from "../../utils/validation";
 import {
-  FEED_REFRESH_DISABLED_INTERVAL,
-  getPerFeedRefreshIntervalDropdownValue,
-} from "../../utils/refresh-intervals";
+  renderArticleContentFirstSetting,
+  renderAutoDeleteSetting,
+  renderMaxItemsSetting,
+  renderScanIntervalSetting,
+} from "./add-feed-options-section";
 import {
   renderSupportedFormatBadges,
   SupportedFeedType,
@@ -29,17 +34,31 @@ import {
 } from "./feed-preview-loader";
 import { MediaService } from "../../services/media-service";
 import { copyTextToClipboard } from "../../utils/export-utils";
+import { renderFeedErrorKinds } from "../../components/feed-error-section";
+import { getFeedErrorDetail } from "../../utils/feed-error";
+import { addInputClearButton } from "../../utils/input-clear-button";
+import { createIconButton } from "../../utils/icon-button";
+import { decorateFolderSelectorInput } from "./folder-selector-field";
 import { addTagMultiSelectControl } from "../../components/tag-multi-select-control";
 import { TagApplicationConfirmModal } from "./tag-application-confirm-modal";
+import { ConfirmTemplateReplacementModal } from "../../settings/modals/settings-modals";
 import {
   applyTagsToItems,
   removeTagsFromItemsByName,
 } from "../../services/tag-applier";
 import { resolveTagObjects } from "../../utils/tag-resolver";
 import { getEffectiveDateMs } from "../../services/feed-parser/feed-retention.js";
+import { applyTagAppearance } from "../../utils/tag-colors";
 
 const EMPTY_FEED_VALIDATION_WARNING =
   "Feed validation passed, however no content detected.";
+
+/**
+ * The edit modal's read-only label for the refresh kind. The dialog uses the
+ * shorter `Refresh failed`; this surface names it as the stored last attempt so
+ * it reads apart from the live `Status` line above it.
+ */
+const STORED_REFRESH_FAILURE_LABEL = "Last refresh failed";
 
 export interface EditFeedModalOptions {
   expandSection?: "per-feed" | "rules";
@@ -49,7 +68,7 @@ export interface EditFeedModalOptions {
 
 const PER_FEED_HIGHLIGHT_DURATION_MS = 3000;
 
-export class EditFeedModal extends Modal {
+export class EditFeedModal extends AccessibleModal {
   feed: Feed;
   plugin: RssDashboardPlugin;
   onSave: () => void;
@@ -62,6 +81,7 @@ export class EditFeedModal extends Modal {
   private latestEntry: string = "-";
   private customTags: string[];
   private feedEncoding: FeedEncoding;
+  private articleContentFirst: ArticleContentFirst | undefined;
   private originalCustomTags: string[];
   private autoDeleteDuration: number;
   private maxItemsLimit: number;
@@ -100,6 +120,7 @@ export class EditFeedModal extends Modal {
     this.originalCustomTags = [...(this.feed.customTags ?? [])];
     this.customTags = [...(this.feed.customTags ?? [])];
     this.feedEncoding = this.feed.feedEncoding ?? "auto";
+    this.articleContentFirst = this.feed.articleContentFirst;
 
     this.autoDeleteDuration = this.feed.autoDeleteDuration || 0;
     this.maxItemsLimit =
@@ -147,7 +168,8 @@ export class EditFeedModal extends Modal {
 
     if (isMobile) {
       this.modalEl.addClass("rss-mobile-feed-manager-modal");
-      this.modalEl.addClass("hide-default-close-button");
+      // Remove Obsidian's default floating close button on mobile
+      removeNativeModalCloseButton(this.modalEl);
     }
 
     this.contentEl.empty();
@@ -261,6 +283,10 @@ export class EditFeedModal extends Modal {
         this.urlInput.spellcheck = false;
         this.urlInput.placeholder = "https://example.com/feed.xml";
         this.urlInput.addClass("feed-url-input");
+        addInputClearButton(this.urlInput, {
+          fill: true,
+          label: "Clear feed URL",
+        });
         this.urlInput.addEventListener("focus", () => this.urlInput.select());
         const handleEnter = (e: KeyboardEvent) => {
           if (e.key === "Enter") {
@@ -273,8 +299,12 @@ export class EditFeedModal extends Modal {
             this.close();
           }
         };
-        this.urlInput.addEventListener("keydown", handleEnter, { capture: true });
-        this.urlInput.addEventListener("keypress", handleEnter, { capture: true });
+        this.urlInput.addEventListener("keydown", handleEnter, {
+          capture: true,
+        });
+        this.urlInput.addEventListener("keypress", handleEnter, {
+          capture: true,
+        });
         this.urlInput.addEventListener("keyup", handleEnter, { capture: true });
       })
       .addButton((btn) => {
@@ -313,6 +343,10 @@ export class EditFeedModal extends Modal {
         this.titleInput.autocomplete = "off";
         this.titleInput.spellcheck = false;
         this.titleInput.addClass("title-input");
+        addInputClearButton(this.titleInput, {
+          fill: true,
+          label: "Clear title",
+        });
         this.titleInput.addEventListener("focus", () =>
           this.titleInput.select(),
         );
@@ -340,6 +374,8 @@ export class EditFeedModal extends Modal {
       cls: "add-feed-status",
     });
 
+    this.renderStoredFeedErrors();
+
     const folderSetting = new Setting(this.contentEl)
       .setName("Folder")
       .addText((text) => {
@@ -358,7 +394,26 @@ export class EditFeedModal extends Modal {
           this.plugin.settings.folders,
         );
       });
+    decorateFolderSelectorInput(folderSetting, this.folderInput);
     folderSetting.settingEl.addClass("rss-feed-form-row");
+  }
+
+  /**
+   * The feed's stored feed errors, exactly as stored. A debugging surface, not
+   * a diagnostics runner: it reads persisted state and never re-checks the
+   * feed, so it survives a restart without holding the modal on a network
+   * round-trip. The Load action above owns the `Status` line; this is separate.
+   */
+  private renderStoredFeedErrors(): void {
+    const detail = getFeedErrorDetail(this.feed);
+    if (!detail.refreshError && !detail.importError) return;
+
+    const section = this.contentEl.createDiv({
+      cls: "rss-dashboard-feed-error-section",
+    });
+    renderFeedErrorKinds(section, detail, {
+      refreshLabel: STORED_REFRESH_FAILURE_LABEL,
+    });
   }
 
   /* ============================================
@@ -426,7 +481,7 @@ export class EditFeedModal extends Modal {
       const inheritedTagsSetting = new Setting(perFeedControlsBody)
         .setName("Inherited auto-tags")
         .setDesc(
-          "Global tags applied automatically based on the feed type and settings. Configure these in the 'auto tagging' settings tab.",
+          "Global tags applied automatically based on the feed type and settings. Configure these under auto tagging in the tags settings tab.",
         );
 
       const tagsList = inheritedTagsSetting.controlEl.createDiv({
@@ -438,7 +493,7 @@ export class EditFeedModal extends Modal {
           cls: "rss-dashboard-tag-badge",
           text: tag.name,
         });
-        tagEl.setCssProps({ "--tag-color": tag.color });
+        applyTagAppearance(tagEl, tag, this.plugin.settings);
       });
     }
 
@@ -479,15 +534,12 @@ export class EditFeedModal extends Modal {
       text: `Feed ID: ${feedIdText}`,
     });
 
-    const copyStorageAddressButton = localAddressRow.createDiv({
+    const copyStorageAddressButton = createIconButton({
+      parent: localAddressRow,
       cls: "clickable-icon rss-edit-feed-storage-copy-button",
-      attr: {
-        role: "button",
-        tabindex: "0",
-        "aria-label": "Copy local storage address",
-      },
+      label: "Copy local storage address",
+      icon: "copy",
     });
-    setIcon(copyStorageAddressButton, "copy");
 
     const copyLocalAddress = () => {
       if (!hasResolvedLocalAddress) {
@@ -509,79 +561,12 @@ export class EditFeedModal extends Modal {
     };
 
     copyStorageAddressButton.addEventListener("click", copyLocalAddress);
-    copyStorageAddressButton.addEventListener(
-      "keydown",
-      (evt: KeyboardEvent) => {
-        if (evt.key === "Enter" || evt.key === " ") {
-          evt.preventDefault();
-          copyLocalAddress();
-        }
+
+    const autoDeleteSetting = renderAutoDeleteSetting(perFeedControlsBody, {
+      getAutoDeleteDuration: () => this.autoDeleteDuration,
+      setAutoDeleteDuration: (value) => {
+        this.autoDeleteDuration = value;
       },
-    );
-
-    const autoDeleteSetting = new Setting(perFeedControlsBody)
-      .setName("Auto delete articles duration")
-      .setDesc(
-        "Days to keep articles before auto-delete. This will also limit the timeframe window for shown articles.",
-      );
-
-    let autoDeleteCustomInput: HTMLInputElement | null = null;
-
-    autoDeleteSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Disabled")
-        .addOption("1", "1 day")
-        .addOption("3", "3 days")
-        .addOption("7", "1 week")
-        .addOption("14", "2 weeks")
-        .addOption("30", "1 month")
-        .addOption("60", "2 months")
-        .addOption("90", "3 months")
-        .addOption("180", "6 months")
-        .addOption("365", "1 year")
-        .addOption("custom", "Custom...")
-        .setValue(
-          this.autoDeleteDuration === 0
-            ? "0"
-            : [1, 3, 7, 14, 30, 60, 90, 180, 365].includes(
-                  this.autoDeleteDuration,
-                )
-              ? this.autoDeleteDuration.toString()
-              : "custom",
-        )
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!autoDeleteCustomInput) {
-              autoDeleteCustomInput = autoDeleteSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter days",
-                  cls: "rss-custom-input",
-                },
-              );
-              autoDeleteCustomInput.min = "1";
-              autoDeleteCustomInput.value =
-                this.autoDeleteDuration > 0
-                  ? this.autoDeleteDuration.toString()
-                  : "";
-              autoDeleteCustomInput.addEventListener("change", (evt: Event) => {
-                const target = evt.target as HTMLInputElement;
-                this.autoDeleteDuration = parseInt(target.value) || 0;
-              });
-            }
-            if (autoDeleteCustomInput) {
-              autoDeleteCustomInput.removeClass("hidden");
-              autoDeleteCustomInput.addClass("visible");
-            }
-          } else {
-            if (autoDeleteCustomInput) {
-              autoDeleteCustomInput.removeClass("visible");
-              autoDeleteCustomInput.addClass("hidden");
-            }
-            this.autoDeleteDuration = parseInt(value) || 0;
-          }
-        });
     });
 
     if (this.options?.highlightSection === "per-feed") {
@@ -594,117 +579,18 @@ export class EditFeedModal extends Modal {
       });
     }
 
-    const maxItemsSetting = new Setting(perFeedControlsBody)
-      .setName("Max items limit")
-      .setDesc("Maximum number of items to keep per feed");
-
-    let maxItemsCustomInput: HTMLInputElement | null = null;
-
-    maxItemsSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Unlimited")
-        .addOption("10", "10 items")
-        .addOption("25", "25 items")
-        .addOption("50", "50 items")
-        .addOption("100", "100 items")
-        .addOption("200", "200 items")
-        .addOption("500", "500 items")
-        .addOption("1000", "1000 items")
-        .addOption("custom", "Custom...")
-        .setValue(
-          this.maxItemsLimit === 0
-            ? "0"
-            : [10, 25, 50, 100, 200, 500, 1000].includes(this.maxItemsLimit)
-              ? this.maxItemsLimit.toString()
-              : "custom",
-        )
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!maxItemsCustomInput) {
-              maxItemsCustomInput = maxItemsSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter number",
-                  cls: "rss-custom-input",
-                },
-              );
-              maxItemsCustomInput.min = "1";
-              maxItemsCustomInput.addEventListener("change", (evt: Event) => {
-                const target = evt.target as HTMLInputElement;
-                this.maxItemsLimit = parseInt(target.value) || 0;
-              });
-            }
-            if (maxItemsCustomInput) {
-              maxItemsCustomInput.removeClass("hidden");
-              maxItemsCustomInput.addClass("visible");
-            }
-          } else {
-            if (maxItemsCustomInput) {
-              maxItemsCustomInput.removeClass("visible");
-              maxItemsCustomInput.addClass("hidden");
-            }
-            this.maxItemsLimit = parseInt(value) || 0;
-          }
-        });
+    renderMaxItemsSetting(perFeedControlsBody, {
+      getMaxItemsLimit: () => this.maxItemsLimit,
+      setMaxItemsLimit: (value) => {
+        this.maxItemsLimit = value;
+      },
     });
 
-    const scanIntervalSetting = new Setting(perFeedControlsBody)
-      .setName("Auto-refresh interval")
-      .setDesc("Custom auto-refresh interval in minutes");
-
-    let scanIntervalCustomInput: HTMLInputElement | null = null;
-
-    scanIntervalSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Use global setting")
-        .addOption(String(FEED_REFRESH_DISABLED_INTERVAL), "Off")
-        .addOption("5", "5 minutes")
-        .addOption("10", "10 minutes")
-        .addOption("15", "15 minutes")
-        .addOption("30", "30 minutes")
-        .addOption("60", "1 hour")
-        .addOption("120", "2 hours")
-        .addOption("240", "4 hours")
-        .addOption("480", "8 hours")
-        .addOption("720", "12 hours")
-        .addOption("1440", "24 hours")
-        .addOption("custom", "Custom...")
-        .setValue(getPerFeedRefreshIntervalDropdownValue(this.scanInterval))
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!scanIntervalCustomInput) {
-              scanIntervalCustomInput = scanIntervalSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter minutes",
-                  cls: "rss-custom-input",
-                },
-              );
-              scanIntervalCustomInput.min = "1";
-              scanIntervalCustomInput.value =
-                this.scanInterval > 0 ? this.scanInterval.toString() : "";
-              scanIntervalCustomInput.addEventListener(
-                "change",
-                (evt: Event) => {
-                  const target = evt.target as HTMLInputElement;
-                  this.scanInterval = parseInt(target.value, 10) || 0;
-                },
-              );
-            }
-            if (scanIntervalCustomInput) {
-              scanIntervalCustomInput.removeClass("hidden");
-              scanIntervalCustomInput.addClass("visible");
-            }
-          } else {
-            if (scanIntervalCustomInput) {
-              scanIntervalCustomInput.removeClass("visible");
-              scanIntervalCustomInput.addClass("hidden");
-            }
-            this.scanInterval = parseInt(value, 10) || 0;
-          }
-        });
+    renderScanIntervalSetting(perFeedControlsBody, {
+      getScanInterval: () => this.scanInterval,
+      setScanInterval: (value) => {
+        this.scanInterval = value;
+      },
     });
 
     new Setting(perFeedControlsBody)
@@ -718,20 +604,50 @@ export class EditFeedModal extends Modal {
         });
       });
 
+    renderArticleContentFirstSetting(perFeedControlsBody, {
+      getArticleContentFirst: () => this.articleContentFirst,
+      setArticleContentFirst: (value) => {
+        this.articleContentFirst = value;
+      },
+    });
+
     // Template selection
     const savedTemplates =
       this.plugin.settings.articleSaving.savedTemplates || [];
 
     new Setting(perFeedControlsBody)
       .setName("Article template")
-      .setDesc("Select a template to use when saving articles from this feed")
+      .setDesc(
+        "This feed's template takes precedence over the global default. Replacing an existing assignment requires confirmation.",
+      )
       .addDropdown((dropdown) => {
-        dropdown.addOption("", "Use default template");
+        dropdown.addOption("", "Use global default template");
         savedTemplates.forEach((template: SavedTemplate) => {
           dropdown.addOption(template.id, template.name);
         });
         dropdown.setValue(this.customTemplate);
         dropdown.onChange((value) => {
+          const currentId = this.customTemplate;
+          if (currentId && value && currentId !== value) {
+            const templates =
+              this.plugin.settings.articleSaving.savedTemplates || [];
+            const current = templates.find(
+              (template) => template.id === currentId,
+            );
+            const next = templates.find((template) => template.id === value);
+            const confirm = new ConfirmTemplateReplacementModal(
+              this.app,
+              this.feed.title,
+              current?.name || "Current template",
+              next?.name || "Selected template",
+            );
+            confirm.open();
+            void confirm.waitForClose().then((accepted) => {
+              if (accepted) this.customTemplate = value;
+              else dropdown.setValue(currentId);
+            });
+            return;
+          }
           this.customTemplate = value;
         });
       });
@@ -739,12 +655,13 @@ export class EditFeedModal extends Modal {
     const autoTagSetting = new Setting(perFeedControlsBody)
       .setName("Custom auto-tags")
       .setDesc(
-        "Additional tags applied automatically to new articles from this feed (single feed override)",
+        "Additional tags applied automatically to every article this feed keeps, on each refresh (single feed override)",
       );
 
     addTagMultiSelectControl({
       setting: autoTagSetting,
       availableTags,
+      tagAppearanceSettings: this.plugin?.settings,
       selectedTagNames: this.customTags,
       triggerEmptyLabel: "None",
       menuTitle: "Select auto-tags",
@@ -841,6 +758,15 @@ export class EditFeedModal extends Modal {
         new Notice(validation.error || "Invalid feed title");
         return;
       }
+      if (
+        this.url !== this.feed.url &&
+        this.plugin.settings.feeds.some(
+          (other) => other !== this.feed && other.url === this.url,
+        )
+      ) {
+        new Notice("This feed URL already exists");
+        return;
+      }
 
       void (async () => {
         // --- Determine if customTags changed ---
@@ -910,9 +836,8 @@ export class EditFeedModal extends Modal {
         this.feed.scanInterval = this.scanInterval;
         this.feed.excludeFromRefresh = this.excludeFromRefresh;
         this.feed.feedEncoding =
-          this.feedEncoding === "windows-1251"
-            ? this.feedEncoding
-            : undefined;
+          this.feedEncoding === "windows-1251" ? this.feedEncoding : undefined;
+        this.feed.articleContentFirst = this.articleContentFirst;
         this.feed.customTemplate = this.customTemplate || undefined;
         this.feed.keywordRules = {
           overrideGlobalRules: this.feedKeywordRules.overrideGlobalRules,
@@ -927,8 +852,14 @@ export class EditFeedModal extends Modal {
         if (newMaxItemsLimit > 0 && this.feed.items.length > newMaxItemsLimit) {
           this.feed.items.sort(
             (a, b) =>
-              getEffectiveDateMs(b, this.plugin.settings.useFirstSeenDateFallback) -
-              getEffectiveDateMs(a, this.plugin.settings.useFirstSeenDateFallback),
+              getEffectiveDateMs(
+                b,
+                this.plugin.settings.useFirstSeenDateFallback,
+              ) -
+              getEffectiveDateMs(
+                a,
+                this.plugin.settings.useFirstSeenDateFallback,
+              ),
           );
           this.feed.items = this.feed.items.slice(0, newMaxItemsLimit);
           new Notice(
@@ -955,7 +886,7 @@ export class EditFeedModal extends Modal {
   }
 
   private handleDeleteFeed(): void {
-    const confirmModal = new Modal(this.app);
+    const confirmModal = new AccessibleModal(this.app);
     confirmModal.modalEl.addClass("rss-dashboard-confirm-modal");
     const { contentEl } = confirmModal;
     contentEl.empty();
@@ -977,22 +908,22 @@ export class EditFeedModal extends Modal {
         btn.setButtonText("Delete");
         settingsUiCompatibility.markDestructive(btn);
         btn.onClick(() => {
-            confirmModal.close();
-            this.close();
+          confirmModal.close();
+          this.close();
 
-            void (async () => {
-              if (this.options?.onDelete) {
-                this.options.onDelete();
-              } else {
-                this.plugin.settings.feeds = this.plugin.settings.feeds.filter(
-                  (f: Feed) => f !== this.feed,
-                );
-                await this.plugin.removeCachedImagesForDeletedFeed?.(this.feed);
-                await this.plugin.saveSettings();
-                this.onSave();
-              }
-              new Notice(`Feed "${this.feed.title}" deleted`);
-            })();
+          void (async () => {
+            if (this.options?.onDelete) {
+              this.options.onDelete();
+            } else {
+              this.plugin.settings.feeds = this.plugin.settings.feeds.filter(
+                (f: Feed) => f !== this.feed,
+              );
+              await this.plugin.removeCachedImagesForDeletedFeed?.(this.feed);
+              await this.plugin.saveSettings();
+              this.onSave();
+            }
+            new Notice(`Feed "${this.feed.title}" deleted`);
+          })();
         });
       });
 

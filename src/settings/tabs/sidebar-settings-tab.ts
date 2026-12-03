@@ -9,6 +9,7 @@
  */
 import { Setting, setIcon, Notice } from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { isDomNode } from "../../utils/dom-node";
 import {
   SIDEBAR_ICON_IDS,
   getIconById,
@@ -22,7 +23,9 @@ import {
   showDomainIconToggleConfirm,
 } from "../../utils/domain-icon-helpers";
 import { FeedItem, Feed } from "../../types/types";
-import { settingsUiCompatibility } from "../settings-ui-compat";
+import { addInputClearButton } from "../../utils/input-clear-button";
+import { createSettingsGroup } from "../settings-layout";
+import { addSettingsSlider } from "../settings-slider";
 
 // ── Pure helpers (exported for unit tests) ────────────────────────────────────
 
@@ -87,9 +90,9 @@ export function renderSidebarSettingsTab(
 ): void {
   new Setting(containerEl).setName("Sidebar").setHeading();
 
-  new Setting(containerEl)
+  const hideRssIconSetting = new Setting(containerEl)
     .setName("Hide default RSS icon")
-    .setDesc("Hide the default RSS icon for regular feeds in the sidebar")
+    .setDesc("Hide the default RSS icon for regular feeds in the sidebar.")
     .addToggle((toggle) =>
       toggle
         .setValue(!!plugin.settings.display.hideDefaultRssIcon)
@@ -103,6 +106,11 @@ export function renderSidebarSettingsTab(
           }
         }),
     );
+  hideRssIconSetting.descEl.createSpan({
+    text: " This also hides the fallback icon on Mastodon feeds.",
+  });
+
+  const badgeSettings = createSettingsGroup(containerEl);
 
   // Badge settings helper (reused 3×)
   const renderBadgeSetting = (
@@ -110,6 +118,7 @@ export function renderSidebarSettingsTab(
     enabledKey: keyof typeof plugin.settings.display,
     colorKey: keyof typeof plugin.settings.display,
     placeholder: string,
+    rowsDesc: string,
   ) => {
     let isSyncingBadgeColor = false;
     let badgeColorPicker: { setValue: (value: string) => void } | null = null;
@@ -125,12 +134,15 @@ export function renderSidebarSettingsTab(
       }
     };
 
-    new Setting(containerEl)
+    const badgeSetting = new Setting(badgeSettings)
       .setName(label)
-      .setDesc("Enabled | color picker | hex input")
+      .setDesc(
+        `Show the unread count badge on ${rowsDesc}. Use the switch to turn it on or off, then pick its color or type a hex value.`,
+      )
       .setClass("rss-dashboard-settings-two-row")
       .setClass("rss-dashboard-sidebar-badge-setting")
-      .addToggle((toggle) =>
+      .addToggle((toggle) => {
+        toggle.toggleEl.setAttribute("aria-label", `Show ${label}`);
         toggle
           .setValue((plugin.settings.display[enabledKey] as boolean) ?? true)
           .onChange(async (value) => {
@@ -141,8 +153,8 @@ export function renderSidebarSettingsTab(
               await plugin.app.workspace.revealLeaf(view.leaf);
               view.sidebar.render();
             }
-          }),
-      )
+          });
+      })
       .addColorPicker((colorPicker) => {
         badgeColorPicker = colorPicker;
         colorPicker
@@ -170,7 +182,22 @@ export function renderSidebarSettingsTab(
             await applyBadgeColor(normalized);
           });
         text.inputEl.addClass("rss-dashboard-color-hex-input");
+        addInputClearButton(text.inputEl, { label: "Clear color" });
+        text.inputEl.setAttribute("aria-label", `${label} hex color`);
       });
+    // The color picker component exposes no element, so name its input here.
+    const badgeControls = badgeSetting.controlEl;
+    const toggle = badgeControls.querySelector(".checkbox-container");
+    if (toggle) badgeControls.before(toggle);
+    const colorControls = badgeControls.createDiv({
+      cls: "rss-dashboard-badge-colors",
+    });
+    for (const child of Array.from(badgeControls.children)) {
+      if (child !== colorControls) colorControls.append(child);
+    }
+    badgeSetting.controlEl
+      .querySelector('input[type="color"]')
+      ?.setAttribute("aria-label", `${label} color`);
   };
 
   renderBadgeSetting(
@@ -178,21 +205,25 @@ export function renderSidebarSettingsTab(
     "showAllFeedsUnreadBadges",
     "allFeedsUnreadBadgeColor",
     "#8e44ad",
+    "the All feeds row",
   );
   renderBadgeSetting(
     "Folders badge",
     "showFolderUnreadBadges",
     "folderUnreadBadgeColor",
     "#d85b9f",
+    "folder rows",
   );
   renderBadgeSetting(
     "Feeds badge",
     "showFeedUnreadBadges",
     "feedUnreadBadgeColor",
     "#8e44ad",
+    "feed rows",
   );
 
-  new Setting(containerEl)
+  const feedVisibilitySettings = createSettingsGroup(containerEl);
+  new Setting(feedVisibilitySettings)
     .setName("Hide empty feeds/no unread articles")
     .setDesc(
       "Hide feeds in the sidebar if they have zero articles or zero unread articles",
@@ -211,9 +242,11 @@ export function renderSidebarSettingsTab(
         }),
     );
 
-  new Setting(containerEl)
+  new Setting(feedVisibilitySettings)
     .setName("Show feed fetch error badges")
-    .setDesc("Show a warning icon in the sidebar for feeds that failed to fetch")
+    .setDesc(
+      "Show a warning icon in the sidebar for feeds that failed to fetch",
+    )
     .addToggle((toggle) =>
       toggle
         .setValue(!plugin.settings.display.hideFeedFetchErrorBadges)
@@ -229,8 +262,12 @@ export function renderSidebarSettingsTab(
     );
 
   // ── Icon Visibility & Order ───────────────────────────────────────────────
-  const iconHeading = new Setting(containerEl)
+  const iconVisibilitySettings = createSettingsGroup(containerEl);
+  const iconHeading = new Setting(iconVisibilitySettings)
     .setName("Icon visibility")
+    .setDesc(
+      "Choose which icons appear in the sidebar header toolbar and in what order.",
+    )
     .setHeading();
   iconHeading.settingEl.dataset.rssSettingsSection = "icon-visibility";
   if (targetSection === "Icon visibility") {
@@ -243,8 +280,13 @@ export function renderSidebarSettingsTab(
   }
 
   const iconToggleSettings: Setting[] = [];
+  // The arrows and drag handle are plain buttons, not Setting components, so
+  // setDisabled does not reach them; each row registers an updater instead.
+  const iconOrderControlUpdaters: Array<(hidden: boolean) => void> = [];
+  const isToolbarHidden = (): boolean =>
+    plugin.settings.display.hideToolbarEntirely ?? false;
 
-  new Setting(containerEl)
+  new Setting(iconVisibilitySettings)
     .setName("Hide toolbar entirely")
     .setDesc("Hide all icons in the sidebar header")
     .addToggle((toggle) =>
@@ -256,6 +298,9 @@ export function renderSidebarSettingsTab(
           iconToggleSettings.forEach((s) => {
             s.setDisabled(value);
           });
+          iconOrderControlUpdaters.forEach((update) => {
+            update(value);
+          });
           const view = await plugin.getActiveDashboardView();
           if (view?.sidebar) {
             await plugin.app.workspace.revealLeaf(view.leaf);
@@ -264,7 +309,7 @@ export function renderSidebarSettingsTab(
         }),
     );
 
-  const iconRowsContainer = containerEl.createDiv({
+  const iconRowsContainer = iconVisibilitySettings.createDiv({
     cls: "rss-dashboard-icon-visibility-rows",
   });
 
@@ -288,6 +333,7 @@ export function renderSidebarSettingsTab(
   const renderIconRows = () => {
     iconRowsContainer.empty();
     iconToggleSettings.length = 0;
+    iconOrderControlUpdaters.length = 0;
     const order: string[] = plugin.settings.display.iconOrder?.length
       ? plugin.settings.display.iconOrder
       : [...SIDEBAR_ICON_IDS];
@@ -300,7 +346,7 @@ export function renderSidebarSettingsTab(
 
       const iconSetting = new Setting(iconRowsContainer)
         .setName(icon.label)
-        .setDisabled(hideToolbar)
+        .setDesc(`Show the ${icon.label} icon in the sidebar header`)
         .addToggle((toggle) =>
           toggle
             .setValue(!(plugin.settings.display[hideKey] as boolean))
@@ -315,7 +361,9 @@ export function renderSidebarSettingsTab(
                 }
               })();
             }),
-        );
+        )
+        // After addToggle: Setting.setDisabled only reaches existing components.
+        .setDisabled(hideToolbar);
 
       iconSetting.settingEl.addClass("rss-dashboard-icon-visibility-row");
       iconSetting.settingEl.setAttribute("data-icon-id", id);
@@ -337,8 +385,8 @@ export function renderSidebarSettingsTab(
       upBtn.addClass("rss-dashboard-icon-order-btn");
       upBtn.setAttribute("aria-label", `Move ${icon.label} up`);
       upBtn.textContent = "↑";
-      upBtn.disabled = i === 0;
       upBtn.addEventListener("click", () => {
+        if (isToolbarHidden()) return;
         const currentOrder = plugin.settings.display.iconOrder || [
           ...SIDEBAR_ICON_IDS,
         ];
@@ -348,10 +396,7 @@ export function renderSidebarSettingsTab(
           const previousId = newOrder[idx - 1];
           const currentId = newOrder[idx];
           if (previousId === undefined || currentId === undefined) return;
-          [newOrder[idx - 1], newOrder[idx]] = [
-            currentId,
-            previousId,
-          ];
+          [newOrder[idx - 1], newOrder[idx]] = [currentId, previousId];
           plugin.settings.display.iconOrder = newOrder;
           renderIconRows();
           void (async () => {
@@ -366,8 +411,8 @@ export function renderSidebarSettingsTab(
       downBtn.addClass("rss-dashboard-icon-order-btn");
       downBtn.setAttribute("aria-label", `Move ${icon.label} down`);
       downBtn.textContent = "↓";
-      downBtn.disabled = i === order.length - 1;
       downBtn.addEventListener("click", () => {
+        if (isToolbarHidden()) return;
         const currentOrder = plugin.settings.display.iconOrder || [
           ...SIDEBAR_ICON_IDS,
         ];
@@ -377,10 +422,7 @@ export function renderSidebarSettingsTab(
           const currentId = newOrder[idx];
           const nextId = newOrder[idx + 1];
           if (currentId === undefined || nextId === undefined) return;
-          [newOrder[idx], newOrder[idx + 1]] = [
-            nextId,
-            currentId,
-          ];
+          [newOrder[idx], newOrder[idx + 1]] = [nextId, currentId];
           plugin.settings.display.iconOrder = newOrder;
           renderIconRows();
           void (async () => {
@@ -395,7 +437,20 @@ export function renderSidebarSettingsTab(
       iconSetting.controlEl.prepend(upBtn);
       iconToggleSettings.push(iconSetting);
 
+      const applyToolbarHidden = (hidden: boolean): void => {
+        dragHandle.disabled = hidden;
+        dragHandle.setAttribute("draggable", hidden ? "false" : "true");
+        upBtn.disabled = hidden || i === 0;
+        downBtn.disabled = hidden || i === order.length - 1;
+      };
+      applyToolbarHidden(hideToolbar);
+      iconOrderControlUpdaters.push(applyToolbarHidden);
+
       dragHandle.addEventListener("dragstart", (e: DragEvent) => {
+        if (isToolbarHidden()) {
+          e.preventDefault();
+          return;
+        }
         clearIconRowDragState();
         draggedIconId = id;
         iconSetting.settingEl.classList.add("rss-dashboard-icon-row-dragging");
@@ -407,7 +462,7 @@ export function renderSidebarSettingsTab(
       });
 
       iconSetting.settingEl.addEventListener("dragover", (e: DragEvent) => {
-        if (!draggedIconId || draggedIconId === id) return;
+        if (isToolbarHidden() || !draggedIconId || draggedIconId === id) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
 
@@ -435,8 +490,11 @@ export function renderSidebarSettingsTab(
       });
 
       iconSetting.settingEl.addEventListener("dragleave", (e: DragEvent) => {
+        const relatedTarget = e.relatedTarget;
         const related =
-          e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
+          isDomNode(relatedTarget) && relatedTarget.instanceOf(HTMLElement)
+            ? relatedTarget
+            : null;
         if (related && iconSetting.settingEl.contains(related)) return;
         iconSetting.settingEl.classList.remove(
           "rss-dashboard-icon-drop-before",
@@ -446,6 +504,10 @@ export function renderSidebarSettingsTab(
 
       iconSetting.settingEl.addEventListener("drop", (e: DragEvent) => {
         e.preventDefault();
+        if (isToolbarHidden()) {
+          clearIconRowDragState();
+          return;
+        }
         const fromId =
           draggedIconId ?? e.dataTransfer?.getData("rss-dashboard-icon-id");
         clearIconRowDragState();
@@ -475,7 +537,7 @@ export function renderSidebarSettingsTab(
   };
   renderIconRows();
 
-  new Setting(containerEl)
+  new Setting(iconVisibilitySettings)
     .setName("Reset icon order & visibility")
     .addButton((btn) =>
       btn.setButtonText("Reset").onClick(() => {
@@ -496,7 +558,8 @@ export function renderSidebarSettingsTab(
     );
 
   // ── Sidebar padding ───────────────────────────────────────────────────────
-  const paddingHeading = new Setting(containerEl)
+  const paddingSettings = createSettingsGroup(containerEl);
+  const paddingHeading = new Setting(paddingSettings)
     .setName("Sidebar padding")
     .setHeading();
   paddingHeading.settingEl.dataset.rssSettingsSection = "sidebar-padding";
@@ -515,78 +578,41 @@ export function renderSidebarSettingsTab(
     settingKey: "sidebarItemPaddingLeft" | "sidebarItemPaddingRight",
     defaultValue: number,
   ) => {
-    const paddingSetting = new Setting(containerEl).setName(name).setDesc(desc);
-    const paddingMin = 0;
-    const paddingMax = 40;
-    const paddingStep = 1;
-    let isSyncing = false;
-    let paddingSlider: { setValue: (value: number) => void } | null = null;
-    let paddingInput: import("obsidian").TextComponent | null = null;
-
-    const apply = async (value: number): Promise<void> => {
-      plugin.settings.display[settingKey] = value;
-      await plugin.saveSettings();
-      const view = await plugin.getActiveDashboardView();
-      if (view?.sidebar) view.sidebar.render();
-    };
-
-    paddingSetting
-      .addSlider((slider) => {
-        paddingSlider = slider;
-        slider
-          .setLimits(paddingMin, paddingMax, paddingStep)
-          .setValue(plugin.settings.display[settingKey] ?? defaultValue)
-          .onChange(async (value) => {
-            if (isSyncing) return;
-            isSyncing = true;
-            paddingInput?.setValue(String(value));
-            isSyncing = false;
-            await apply(value);
-          });
-        settingsUiCompatibility.presentSliderValue(
-          slider,
-          (value) => `${value}px`,
-        );
-      })
-      .addText((text) => {
-        paddingInput = text;
-        text
-          .setValue(String(plugin.settings.display[settingKey] ?? defaultValue))
-          .onChange(async (value) => {
-            if (isSyncing) return;
-            const parsed = Number.parseInt(value, 10);
-            if (Number.isNaN(parsed)) return;
-            const clamped = Math.max(paddingMin, Math.min(paddingMax, parsed));
-            isSyncing = true;
-            text.setValue(String(clamped));
-            paddingSlider?.setValue(clamped);
-            isSyncing = false;
-            await apply(clamped);
-          });
-        text.inputEl.type = "number";
-        text.inputEl.min = String(paddingMin);
-        text.inputEl.max = String(paddingMax);
-        text.inputEl.step = String(paddingStep);
-        text.inputEl.addClass("rss-dashboard-settings-number-input");
-      });
-    paddingSetting.settingEl.addClass("rss-dashboard-settings-two-row");
+    const paddingSetting = new Setting(paddingSettings)
+      .setName(name)
+      .setDesc(desc);
+    addSettingsSlider(paddingSetting, {
+      value: plugin.settings.display[settingKey] ?? defaultValue,
+      defaultValue,
+      min: 0,
+      max: 40,
+      exactInput: "clamp",
+      format: (value) => `${value}px`,
+      apply: async (value) => {
+        plugin.settings.display[settingKey] = value;
+        await plugin.saveSettings();
+        const view = await plugin.getActiveDashboardView();
+        if (view?.sidebar) view.sidebar.render();
+      },
+    });
   };
 
   renderPaddingSetting(
     "Left padding",
-    "Adjust left padding for sidebar rows",
+    "Adjust left padding for folder and feed rows in the sidebar",
     "sidebarItemPaddingLeft",
     2,
   );
   renderPaddingSetting(
     "Right padding",
-    "Adjust right padding for sidebar rows",
+    "Adjust right padding for folder and feed rows in the sidebar",
     "sidebarItemPaddingRight",
     2,
   );
 
   // ── Row spacing ───────────────────────────────────────────────────────────
-  const spacingHeading = new Setting(containerEl)
+  const spacingSettings = createSettingsGroup(containerEl);
+  const spacingHeading = new Setting(spacingSettings)
     .setName("Row spacing")
     .setHeading();
   spacingHeading.settingEl.dataset.rssSettingsSection = "row-spacing";
@@ -607,63 +633,28 @@ export function renderSidebarSettingsTab(
     max: number,
     defaultValue: number,
   ) => {
-    const spacingSetting = new Setting(containerEl).setName(name).setDesc(desc);
-    let isSyncing = false;
-    let spacingSlider: { setValue: (value: number) => void } | null = null;
-    let spacingInput: import("obsidian").TextComponent | null = null;
-
-    const apply = async (value: number): Promise<void> => {
-      plugin.settings.display[settingKey] = value;
-      await plugin.saveSettings();
-      const view = await plugin.getActiveDashboardView();
-      if (view?.sidebar) view.sidebar.render();
-    };
-
-    spacingSetting
-      .addSlider((slider) => {
-        spacingSlider = slider;
-        slider
-          .setLimits(min, max, 1)
-          .setValue(plugin.settings.display[settingKey] ?? defaultValue)
-          .onChange(async (value) => {
-            if (isSyncing) return;
-            isSyncing = true;
-            spacingInput?.setValue(String(value));
-            isSyncing = false;
-            await apply(value);
-          });
-        settingsUiCompatibility.presentSliderValue(
-          slider,
-          (value) => `${value}px`,
-        );
-      })
-      .addText((text) => {
-        spacingInput = text;
-        text
-          .setValue(String(plugin.settings.display[settingKey] ?? defaultValue))
-          .onChange(async (value) => {
-            if (isSyncing) return;
-            const parsed = Number.parseInt(value, 10);
-            if (Number.isNaN(parsed)) return;
-            const clamped = Math.max(min, Math.min(max, parsed));
-            isSyncing = true;
-            text.setValue(String(clamped));
-            spacingSlider?.setValue(clamped);
-            isSyncing = false;
-            await apply(clamped);
-          });
-        text.inputEl.type = "number";
-        text.inputEl.min = String(min);
-        text.inputEl.max = String(max);
-        text.inputEl.step = "1";
-        text.inputEl.addClass("rss-dashboard-settings-number-input");
-      });
-    spacingSetting.settingEl.addClass("rss-dashboard-settings-two-row");
+    const spacingSetting = new Setting(spacingSettings)
+      .setName(name)
+      .setDesc(desc);
+    addSettingsSlider(spacingSetting, {
+      value: plugin.settings.display[settingKey] ?? defaultValue,
+      defaultValue,
+      min,
+      max,
+      exactInput: "clamp",
+      format: (value) => `${value}px`,
+      apply: async (value) => {
+        plugin.settings.display[settingKey] = value;
+        await plugin.saveSettings();
+        const view = await plugin.getActiveDashboardView();
+        if (view?.sidebar) view.sidebar.render();
+      },
+    });
   };
 
   renderSpacingSetting(
     "Sidebar row spacing",
-    "Adjust the height between rows in the sidebar feed list",
+    "Adjust the height between folder and feed rows in the sidebar",
     "sidebarRowSpacing",
     0,
     44,
@@ -671,7 +662,7 @@ export function renderSidebarSettingsTab(
   );
   renderSpacingSetting(
     "Sidebar row indentation",
-    "Adjust the indentation of nested items in the sidebar",
+    "Adjust the indentation of feeds nested inside folders in the sidebar",
     "sidebarRowIndentation",
     0,
     50,
@@ -679,10 +670,11 @@ export function renderSidebarSettingsTab(
   );
 
   // ── Feed icons ───────────────────────────────────────────────────────────
-  new Setting(containerEl).setName("Feed icons").setHeading();
+  const feedIconsSettings = createSettingsGroup(containerEl);
+  new Setting(feedIconsSettings).setName("Feed icons").setHeading();
 
   // YouTube info message
-  new Setting(containerEl)
+  new Setting(feedIconsSettings)
     .setName("YouTube profile images")
     .setDesc(
       "YouTube RSS feeds do not provide channel profile images. Videos will always use the default video play icon.",
@@ -725,7 +717,7 @@ export function renderSidebarSettingsTab(
       clearIconOnDisable,
     } = options;
 
-    new Setting(containerEl)
+    new Setting(feedIconsSettings)
       .setName(settingName)
       .setDesc(settingDesc)
       .addToggle((toggle) =>
@@ -749,8 +741,7 @@ export function renderSidebarSettingsTab(
                 | undefined) ?? [];
             const availableTags =
               (settings.availableTags as
-                | Array<{ name: string; id?: string }>
-                | undefined) ?? [];
+                Array<{ name: string; id?: string }> | undefined) ?? [];
 
             // ── Transition: OFF → ON ─────────────────────────────────────────
             if (!oldValue && value) {
@@ -759,10 +750,7 @@ export function renderSidebarSettingsTab(
 
               // Re-fetch all matching feed icons asynchronously
               void (async () => {
-                const entries = collectDomainFeeds(
-                  feeds,
-                  matchesDomain,
-                );
+                const entries = collectDomainFeeds(feeds, matchesDomain);
                 await fetchDomainFeedIcons(
                   entries,
                   plugin.settings.display,
@@ -771,7 +759,7 @@ export function renderSidebarSettingsTab(
                 );
                 await plugin.saveSettings();
                 new Notice(
-                  `Profile images loaded for ${entries.filter((e) => e.needsRefresh).length} ${domainName} feed${entries.filter((e) => e.needsRefresh).length === 1 ? "" : "s"}.`,
+                  `Looked up profile images for ${entries.filter((e) => e.needsRefresh).length} ${domainName} feed${entries.filter((e) => e.needsRefresh).length === 1 ? "" : "s"}.`,
                 );
                 const view = await plugin.getActiveDashboardView();
                 if (view) {
@@ -783,10 +771,7 @@ export function renderSidebarSettingsTab(
 
             // ── Transition: ON → OFF ─────────────────────────────────────────
             if (oldValue && !value) {
-              const entries = collectDomainFeeds(
-                feeds,
-                matchesDomain,
-              );
+              const entries = collectDomainFeeds(feeds, matchesDomain);
               const iconCountByUrl = new Map<string, number>();
               for (const { feed, needsRefresh } of entries as {
                 feed: Feed;
@@ -843,7 +828,7 @@ export function renderSidebarSettingsTab(
   setupDomainIconToggle(containerEl, plugin, {
     settingName: "Use site icons/favicons for RSS feeds",
     settingDesc:
-      "Replace the standard RSS feed icon with the site icon/favicon when one is available",
+      "Replace the standard RSS feed icon with the feed's own logo when it has one, otherwise the site favicon",
     settingKey: "useDomainIconsRss",
     domainName: "RSS",
     heading: "Clear RSS site icons?",
@@ -853,8 +838,8 @@ export function renderSidebarSettingsTab(
       !MediaService.isYouTubeFeed(feed.url) &&
       feed.mediaType !== "podcast",
     clearIconOnDisable: (entries) => {
-      for (const { feed } of entries) {
-        if (feed.iconUrl) {
+      for (const { feed, needsRefresh } of entries) {
+        if (needsRefresh && feed.iconUrl) {
           feed.iconUrl = "";
         }
       }
@@ -867,12 +852,12 @@ export function renderSidebarSettingsTab(
       "Replace the standard podcast mic icon with the album/show artwork when one is available",
     settingKey: "useDomainIconsPodcast",
     domainName: "Podcast",
-    heading: "Clear Podcast artwork?",
+    heading: "Clear podcast artwork?",
     confirmLabel: "Clear artwork",
     matchesDomain: (feed) => feed.mediaType === "podcast",
     clearIconOnDisable: (entries) => {
-      for (const { feed } of entries) {
-        if (feed.iconUrl) {
+      for (const { feed, needsRefresh } of entries) {
+        if (needsRefresh && feed.iconUrl) {
           feed.iconUrl = "";
         }
       }
@@ -882,15 +867,15 @@ export function renderSidebarSettingsTab(
   setupDomainIconToggle(containerEl, plugin, {
     settingName: "Use profile images for Mastodon feeds",
     settingDesc:
-      "Replace the standard Mastodon feed icon with the feed profile image when one is available",
+      "Replace the standard Mastodon feed icon with the feed profile image when one is available, otherwise the site favicon",
     settingKey: "useDomainIconsMastodon",
     domainName: "Mastodon",
     heading: "Clear Mastodon profile images?",
     confirmLabel: "Clear profile images",
     matchesDomain: (feed) => MastodonService.isResolvedFeedUrl(feed.url),
     clearIconOnDisable: (entries) => {
-      for (const { feed } of entries) {
-        if (MastodonService.isResolvedFeedUrl(feed.url)) {
+      for (const { feed, needsRefresh } of entries) {
+        if (needsRefresh) {
           feed.iconUrl = "";
         }
       }

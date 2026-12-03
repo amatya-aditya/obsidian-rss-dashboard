@@ -1,8 +1,20 @@
 import { setIcon } from "obsidian";
 import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
+import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
+import { addInputClearButton } from "../utils/input-clear-button";
 
-type MenuOptionEntries = Array<[label: string, value: string]>;
+let menuInstanceId = 0;
+
+const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
+  ["Auto", "0"],
+  ["1", "1"],
+  ["2", "2"],
+  ["3", "3"],
+  ["4", "4"],
+  ["5", "5"],
+  ["6", "6"],
+];
 
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
@@ -14,6 +26,7 @@ export interface ArticleHeaderMenuCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
+  onShowShortcuts: () => void;
 }
 
 export class ArticleHeaderMenu {
@@ -24,9 +37,11 @@ export class ArticleHeaderMenu {
   private hamburgerBtn: HTMLElement | null = null;
   private dropdownMenu: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
-  private activePortal: HTMLElement | null = null;
-  private activePortalToggleBtn: HTMLElement | null = null;
-  private activePortalCleanup: (() => void) | null = null;
+  private popup = new ThemedSelectPopup({
+    addDocumentListener: (target, type, listener) =>
+      this.addDocumentListener(target, type, listener),
+    persistSettings: () => this.callbacks.onPersistSettings(),
+  });
   private documentListeners: Array<{
     target: Document | Window;
     type: string;
@@ -51,14 +66,21 @@ export class ArticleHeaderMenu {
     });
     this.rootEl = hamburgerMenu;
 
-    const hamburgerBtn = hamburgerMenu.createDiv({
+    const instanceId = ++menuInstanceId;
+    const hamburgerBtn = hamburgerMenu.createEl("button", {
       cls: "rss-dashboard-hamburger-button clickable-icon",
-      attr: { "aria-label": "Menu", role: "button", tabindex: "0" },
+      attr: {
+        type: "button",
+        "aria-label": "Menu",
+        "aria-expanded": "false",
+        "aria-controls": `rss-dashboard-dropdown-${instanceId}`,
+      },
     });
     setIcon(hamburgerBtn, "menu");
 
     const dropdownMenu = hamburgerMenu.createDiv({
       cls: "rss-dashboard-dropdown-menu",
+      attr: { id: `rss-dashboard-dropdown-${instanceId}` },
     });
     const dropdownControls = dropdownMenu.createDiv({
       cls: "rss-dashboard-dropdown-controls",
@@ -74,19 +96,41 @@ export class ArticleHeaderMenu {
         e.preventDefault();
         e.stopPropagation();
 
-        if (dropdownMenu.classList.contains("is-menu-open")) {
-          this.closeMenu();
-          return;
-        }
-
-        this.closeActivePortal();
-        dropdownMenu.classList.add("is-menu-open");
-        hamburgerBtn.classList.add("is-menu-open");
+        this.toggleMenu();
       },
       { capture: true },
     );
+    hamburgerBtn.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (e.key === "Tab" && e.shiftKey) {
+        targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
+      }
+    });
+    dropdownMenu.addEventListener("keydown", (e: KeyboardEvent) => {
+      if (e.key !== "Tab" || e.shiftKey) return;
+      const lastMenuButton = dropdownMenu.querySelector(
+        ".rss-dashboard-shortcuts-button",
+      );
+      if (lastMenuButton === targetDocument.activeElement) {
+        targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
+      }
+    });
 
     const targetDocument = parent.ownerDocument;
+    this.addDocumentListener(targetDocument, "keydown", (e: Event) => {
+      const keyboardEvent = e as KeyboardEvent;
+      if (keyboardEvent.key !== "Escape") return;
+
+      if (this.popup.isOpen) {
+        this.popup.close();
+        return;
+      }
+      if (!dropdownMenu.classList.contains("is-menu-open")) return;
+
+      keyboardEvent.preventDefault();
+      keyboardEvent.stopPropagation();
+      this.closeMenu();
+      hamburgerBtn.focus();
+    });
     this.addDocumentListener(targetDocument, "pointerdown", (e: Event) => {
       if (!dropdownMenu.classList.contains("is-menu-open")) return;
 
@@ -94,7 +138,7 @@ export class ArticleHeaderMenu {
       if (!target) return;
       if (hamburgerBtn.contains(target)) return;
       if (dropdownMenu.contains(target)) return;
-      if (this.activePortal?.contains(target)) return;
+      if (this.popup.contains(target)) return;
 
       this.closeMenu();
     });
@@ -102,7 +146,7 @@ export class ArticleHeaderMenu {
 
   public destroy(): void {
     this.closeMenu();
-    this.closeActivePortal();
+    this.popup.close();
     this.documentListeners.forEach(({ target, type, listener }) => {
       target.removeEventListener(type, listener);
     });
@@ -116,9 +160,66 @@ export class ArticleHeaderMenu {
     }
   }
 
+  /**
+   * Opens the dropdown if it is closed, then focuses and selects its search
+   * input. Resolves true once the input has focus, and false when the menu is
+   * not rendered, the input is detached by a re-render, or focus never lands.
+   */
+  public focusSearch(): Promise<boolean> {
+    const input = this.searchInput;
+    if (!input || !this.dropdownMenu) return Promise.resolve(false);
+    if (!this.dropdownMenu.classList.contains("is-menu-open")) {
+      this.toggleMenu();
+    }
+    return new Promise((resolve) => this.focusWhenVisible(input, 10, resolve));
+  }
+
+  /**
+   * The dropdown fades in (`visibility` only flips once its transition has
+   * started), and a hidden input refuses focus. Retry on animation frames until
+   * the focus lands, giving up after `framesLeft` frames.
+   */
+  private focusWhenVisible(
+    input: HTMLInputElement,
+    framesLeft: number,
+    done: (focused: boolean) => void,
+  ): void {
+    if (!input.isConnected) {
+      done(false);
+      return;
+    }
+    input.focus();
+    if (input.ownerDocument.activeElement === input) {
+      input.select();
+      done(true);
+      return;
+    }
+    const view = input.ownerDocument.defaultView;
+    if (framesLeft <= 0 || !view) {
+      done(false);
+      return;
+    }
+    view.requestAnimationFrame(() =>
+      this.focusWhenVisible(input, framesLeft - 1, done),
+    );
+  }
+
   private closeMenu(): void {
+    this.popup.close();
     this.dropdownMenu?.classList.remove("is-menu-open");
     this.hamburgerBtn?.classList.remove("is-menu-open");
+    this.hamburgerBtn?.setAttribute("aria-expanded", "false");
+  }
+
+  private toggleMenu(): void {
+    if (this.dropdownMenu?.classList.contains("is-menu-open")) {
+      this.closeMenu();
+      return;
+    }
+    this.popup.close();
+    this.dropdownMenu?.classList.add("is-menu-open");
+    this.hamburgerBtn?.classList.add("is-menu-open");
+    this.hamburgerBtn?.setAttribute("aria-expanded", "true");
   }
 
   private clampCardColumnsPerRow(value: number): number {
@@ -133,21 +234,6 @@ export class ArticleHeaderMenu {
       return 15;
     }
     return Math.max(0, Math.min(40, Math.round(value)));
-  }
-
-  private closeActivePortal(): void {
-    if (this.activePortalCleanup) {
-      this.activePortalCleanup();
-      this.activePortalCleanup = null;
-    }
-    if (this.activePortal) {
-      this.activePortal.remove();
-      this.activePortal = null;
-    }
-    if (this.activePortalToggleBtn) {
-      this.activePortalToggleBtn.removeClass("active");
-      this.activePortalToggleBtn = null;
-    }
   }
 
   private createControls(container: HTMLElement): void {
@@ -178,8 +264,12 @@ export class ArticleHeaderMenu {
       this.searchQuery = val;
       this.callbacks.onSearch(val);
     });
+    addInputClearButton(searchInput, {
+      container: searchContainer,
+      label: "Clear search",
+    });
 
-    this.createThemedSelector(
+    this.popup.createSelector(
       controls,
       "history",
       "Age:",
@@ -193,7 +283,7 @@ export class ArticleHeaderMenu {
       "rss-dashboard-filter",
     );
 
-    this.createThemedSelector(
+    this.popup.createSelector(
       controls,
       "sort-asc",
       "Sort:",
@@ -203,7 +293,7 @@ export class ArticleHeaderMenu {
       "rss-dashboard-sort",
     );
 
-    this.createThemedSelector(
+    this.popup.createSelector(
       controls,
       "folders",
       "Grouping:",
@@ -223,7 +313,11 @@ export class ArticleHeaderMenu {
     const viewStyleRow = controls.createDiv({
       cls: "rss-dashboard-view-style-row",
     });
-    this.createViewStyleSelector(viewStyleRow);
+    this.popup.createViewStyleSelector(
+      viewStyleRow,
+      () => this.settings.viewStyle,
+      (style) => this.callbacks.onToggleViewStyle(style),
+    );
     this.createRefreshButton(viewStyleRow, "rss-dashboard-view-refresh-button");
 
     if (this.settings.viewStyle === "card") {
@@ -257,6 +351,30 @@ export class ArticleHeaderMenu {
       cls: "rss-dashboard-mark-all-text",
     });
     unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
+
+    this.createShortcutsRow(controls);
+  }
+
+  private createShortcutsRow(controls: HTMLElement): void {
+    const shortcutsRow = controls.createDiv({
+      cls: "rss-dashboard-menu-shortcuts-row",
+    });
+    const shortcutsBtn = shortcutsRow.createEl("button", {
+      cls: "rss-dashboard-shortcuts-button",
+      attr: { type: "button" },
+    });
+    shortcutsBtn.createSpan({
+      cls: "rss-dashboard-shortcuts-label",
+      text: "Keyboard shortcuts",
+    });
+    shortcutsBtn.createEl("kbd", {
+      cls: "rss-dashboard-shortcuts-key",
+      text: "?",
+    });
+    shortcutsBtn.onclick = () => {
+      this.closeMenu();
+      this.callbacks.onShowShortcuts();
+    };
   }
 
   private createDropdownCardLayoutControls(parent: HTMLElement): void {
@@ -274,7 +392,13 @@ export class ArticleHeaderMenu {
 
     const cardsPerRowTrigger = cardsPerRowRow.createDiv({
       cls: "rss-dashboard-dropdown-card-layout-trigger rss-dashboard-themed-select-trigger rss-dashboard-dropdown-cards-per-row-trigger",
-      attr: { role: "button", tabindex: "0" },
+      attr: {
+        role: "combobox",
+        tabindex: "0",
+        "aria-label": "Cards per row",
+        "aria-haspopup": "listbox",
+        "aria-expanded": "false",
+      },
     });
     const getCardsPerRowLabel = () => {
       const currentValue = this.clampCardColumnsPerRow(
@@ -282,50 +406,39 @@ export class ArticleHeaderMenu {
       );
       return currentValue === 0 ? "Auto" : String(currentValue);
     };
-    cardsPerRowTrigger.createSpan({ text: getCardsPerRowLabel() });
+    cardsPerRowTrigger.createSpan({
+      text: getCardsPerRowLabel(),
+      cls: "rss-dashboard-themed-select-value",
+    });
+    cardsPerRowTrigger.setAttribute("aria-valuetext", getCardsPerRowLabel());
     setIcon(
       cardsPerRowTrigger.createDiv({ cls: "rss-dashboard-selector-arrow" }),
       "chevron-down",
     );
-    cardsPerRowTrigger.onclick = (e) => {
-      e.stopPropagation();
-      if (cardsPerRowTrigger.hasClass("active")) {
-        this.closeActivePortal();
-        return;
-      }
-      this.showThemedMenu(
-        cardsPerRowTrigger,
-        [
-          ["Auto", "0"],
-          ["1", "1"],
-          ["2", "2"],
-          ["3", "3"],
-          ["4", "4"],
-          ["5", "5"],
-          ["6", "6"],
-        ],
+    this.popup.bind(cardsPerRowTrigger, {
+      options: CARD_COLUMN_OPTIONS,
+      getValue: () =>
         String(
           this.clampCardColumnsPerRow(
             this.settings.display.cardColumnsPerRow ?? 0,
           ),
         ),
-        (val) => {
-          this.callbacks.onFilterChange({
-            type: "batch",
-            value: null,
-            batch: {
-              cardColumnsPerRow: this.clampCardColumnsPerRow(Number(val)),
-            },
-          });
-        },
-      );
-    };
+      onChange: (val) =>
+        this.callbacks.onFilterChange({
+          type: "batch",
+          value: null,
+          batch: {
+            cardColumnsPerRow: this.clampCardColumnsPerRow(Number(val)),
+          },
+        }),
+    });
 
     const cardSpacingGroup = cardLayoutControls.createDiv({
       cls: "rss-dashboard-dropdown-card-spacing-group",
     });
     const cardSpacingLabel = cardSpacingGroup.createDiv({
       cls: "rss-dashboard-dropdown-card-layout-label",
+      attr: { id: "rss-dashboard-card-spacing-label" },
       text: `Card spacing: ${this.clampCardSpacing(
         this.settings.display.cardSpacing ?? 15,
       )}px`,
@@ -337,6 +450,7 @@ export class ArticleHeaderMenu {
         min: "0",
         max: "40",
         step: "1",
+        "aria-labelledby": "rss-dashboard-card-spacing-label",
       },
     });
     cardSpacingInput.value = String(
@@ -363,165 +477,10 @@ export class ArticleHeaderMenu {
     });
   }
 
-  private createThemedSelector(
-    parent: HTMLElement,
-    icon: string,
-    label: string,
-    options: Record<string, string>,
-    getValue: () => string,
-    onChange: (val: string) => void,
-    triggerClass: string,
-  ): void {
-    const wrapper = parent.createDiv({
-      cls: "rss-dashboard-select-with-icon rss-dashboard-select-with-label",
-    });
-    wrapper.createSpan({ cls: "rss-dashboard-select-label", text: label });
-
-    const inner = wrapper.createDiv({ cls: "rss-dashboard-select-inner" });
-    setIcon(inner.createDiv({ cls: "rss-dashboard-select-icon" }), icon);
-
-    const trigger = inner.createDiv({
-      cls: `rss-dashboard-themed-select-trigger ${triggerClass}`,
-      attr: { role: "button", tabindex: "0" },
-    });
-    const currentVal = getValue();
-    const currentLabel =
-      Object.keys(options).find((key) => options[key] === currentVal) ??
-      currentVal;
-    trigger.createSpan({ text: currentLabel });
-    setIcon(
-      trigger.createDiv({ cls: "rss-dashboard-selector-arrow" }),
-      "chevron-down",
-    );
-
-    trigger.onclick = (e) => {
-      e.stopPropagation();
-      if (trigger.hasClass("active")) {
-        this.closeActivePortal();
-        return;
-      }
-      this.showThemedMenu(trigger, options, getValue(), onChange);
-    };
-  }
-
-  private showThemedMenu(
-    trigger: HTMLElement,
-    options: Record<string, string> | MenuOptionEntries,
-    currentVal: string,
-    onChange: (val: string) => void,
-    icons?: Record<string, string>,
-  ): void {
-    this.closeActivePortal();
-    const targetDocument = trigger.ownerDocument;
-    const portal = targetDocument.body.createDiv({
-      cls: "rss-dashboard-filter-menu rss-dashboard-themed-menu-portal",
-    });
-    this.activePortal = portal;
-    this.activePortalToggleBtn = trigger;
-    trigger.addClass("active");
-
-    const entries: MenuOptionEntries = Array.isArray(options)
-      ? options
-      : Object.keys(options).map(
-          (label): [string, string] => [label, options[label] ?? label],
-        );
-
-    entries.forEach(([label, value]) => {
-      const item = portal.createDiv({ cls: "rss-dashboard-filter-menu-item" });
-      const check = item.createDiv({ cls: "rss-dashboard-filter-menu-check" });
-      if (value === currentVal) {
-        setIcon(check, "check");
-        item.addClass("is-active");
-      }
-      if (icons && icons[value]) {
-        const iconDiv = item.createDiv({
-          cls: "rss-dashboard-filter-menu-icon",
-        });
-        setIcon(iconDiv, icons[value]);
-      }
-      item.createDiv({ text: label, cls: "rss-dashboard-filter-menu-text" });
-      item.onclick = () => {
-        onChange(value);
-        this.closeActivePortal();
-        void this.callbacks.onPersistSettings();
-      };
-    });
-
-    this.positionPortal(trigger, portal);
-    const targetWindow = targetDocument.defaultView || activeWindow;
-    targetWindow.setTimeout(() => {
-      this.activePortalCleanup = this.addDocumentListener(
-        targetDocument,
-        "mousedown",
-        (e: Event) => {
-          if (
-            !portal.contains(e.target as Node) &&
-            !trigger.contains(e.target as Node)
-          ) {
-            this.closeActivePortal();
-          }
-        },
-      );
-    }, 0);
-  }
-
-  private createViewStyleSelector(parent: HTMLElement): void {
-    const selector = parent.createDiv({
-      cls: "rss-dashboard-view-style-selector",
-      attr: { role: "button", tabindex: "0" },
-    });
-    const style = this.settings.viewStyle;
-    const icons: Record<string, string> = {
-      feed: "newspaper",
-      card: "layout-grid",
-      list: "list",
-    };
-    setIcon(
-      selector.createDiv({ cls: "rss-dashboard-selector-icon" }),
-      icons[style] || "list",
-    );
-    selector.createSpan({
-      cls: "rss-dashboard-selector-text",
-      text: style.charAt(0).toUpperCase() + style.slice(1) + " View",
-    });
-    setIcon(
-      selector.createDiv({ cls: "rss-dashboard-selector-arrow" }),
-      "chevron-down",
-    );
-
-    selector.onclick = (e) => {
-      e.stopPropagation();
-      if (selector.hasClass("active")) {
-        this.closeActivePortal();
-        return;
-      }
-      this.showThemedMenu(
-        selector,
-        { "List View": "list", "Card View": "card", "Feed View": "feed" },
-        this.settings.viewStyle,
-        (val) =>
-          this.callbacks.onToggleViewStyle(val as "list" | "card" | "feed"),
-        icons,
-      );
-    };
-  }
-
-  private positionPortal(trigger: HTMLElement, portal: HTMLElement): void {
-    const rect = trigger.getBoundingClientRect();
-    portal.style.top = `${rect.bottom + 5}px`;
-    portal.style.left = `${rect.left}px`;
-    const targetWindow = trigger.ownerDocument.defaultView || activeWindow;
-    targetWindow.requestAnimationFrame(() => {
-      const pRect = portal.getBoundingClientRect();
-      const margin = 8;
-      const maxLeft = targetWindow.innerWidth - pRect.width - margin;
-      portal.style.left = `${Math.max(margin, Math.min(rect.left, maxLeft))}px`;
-    });
-  }
-
   private createRefreshButton(parent: HTMLElement, cls: string): void {
     const btn = parent.createEl("button", {
       cls: "rss-dashboard-refresh-button " + cls,
+      attr: { "aria-label": "Refresh feeds" },
     });
     setIcon(btn.createDiv({ cls: "rss-dashboard-refresh-icon" }), "refresh-cw");
     btn.onclick = () => this.callbacks.onRefreshFeeds();

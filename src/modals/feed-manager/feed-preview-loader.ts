@@ -1,6 +1,9 @@
 import { MediaService } from "../../services/media-service";
 import { MastodonService } from "../../services/mastodon-service";
-import { loadFeedForPreview, resolvePodcastPlatformUrl } from "../../services/feed-parser";
+import {
+  loadFeedForPreview,
+  resolvePodcastPlatformUrl,
+} from "../../services/feed-parser";
 import { detectPodcastPlatform } from "../../utils/podcast-platforms";
 import type { FeedEncoding } from "../../types/types";
 
@@ -104,7 +107,7 @@ export function getDefaultFolderForResolvedFeed(
   }
 
   if (preview.detectedType === "podcast") {
-    return media?.defaultPodcastFolder || "Podcast";
+    return media?.defaultPodcastFolder || "Podcasts";
   }
 
   return media?.defaultRssFolder || "RSS";
@@ -129,7 +132,17 @@ export async function resolveAndLoadPreview(
     );
   }
 
-  if (MediaService.isMastodonUrl(url)) {
+  if (isYouTubePageUrl(url)) {
+    detectedType = "youtube";
+    const rssUrl = await MediaService.getYouTubeRssFeed(url);
+    if (!rssUrl) {
+      throw new Error(
+        "Could not resolve YouTube channel. Please check the URL.",
+      );
+    }
+    url = rssUrl;
+    finalUrl = rssUrl;
+  } else if (MediaService.isMastodonUrl(url)) {
     const mastodonFeedUrl = await MediaService.getMastodonRssFeed(url);
     if (!mastodonFeedUrl) {
       throw new Error(
@@ -142,29 +155,20 @@ export async function resolveAndLoadPreview(
     isMastodonConversion = true;
   }
 
-  if (isYouTubePageUrl(url)) {
-    detectedType = "youtube";
-    const rssUrl = await MediaService.getYouTubeRssFeed(url);
-    if (!rssUrl) {
-      throw new Error("Could not resolve YouTube channel. Please check the URL.");
-    }
-    url = rssUrl;
-    finalUrl = rssUrl;
-  } else if (MediaService.isYouTubeFeed(url) && isYouTubeRssFeedUrl(url)) {
+  if (
+    detectedType !== "youtube" &&
+    MediaService.isYouTubeFeed(url) &&
+    isYouTubeRssFeedUrl(url)
+  ) {
     detectedType = "youtube";
   } else {
     const platform = detectPodcastPlatform(url);
     if (platform) {
-      if (platform.id === "pocketcasts" && !options?.corsProxyEnabled) {
-        throw new Error(
-          "Pocket Casts resolution requires the CORS Proxy to be enabled in Settings (due to Pocket Casts API limitations). Please enable it, or try another feed source.",
-        );
-      }
-
       detectedType = "podcast";
       const resolvedUrl = await resolvePodcastPlatformUrl(
         url,
         options?.corsProxyUrl,
+        { allowProxyFallback: options?.corsProxyEnabled === true },
       );
       if (!resolvedUrl) {
         throw new Error("Could not resolve podcast feed URL");
@@ -174,15 +178,26 @@ export async function resolveAndLoadPreview(
     }
   }
 
+  const feedEncoding =
+    options?.feedEncoding === "windows-1251" ? options.feedEncoding : undefined;
+  // Only an explicit off switch withholds the RSS2JSON fallback; an absent
+  // option keeps the default of using it.
   const feedData =
-    options?.feedEncoding === "windows-1251"
-      ? await loadFeedForPreview(finalUrl, options.feedEncoding)
-      : await loadFeedForPreview(finalUrl);
+    options?.corsProxyEnabled === false
+      ? await loadFeedForPreview(finalUrl, feedEncoding, {
+          allowRss2JsonFallback: false,
+        })
+      : feedEncoding
+        ? await loadFeedForPreview(finalUrl, feedEncoding)
+        : await loadFeedForPreview(finalUrl);
 
   return {
     detectedType,
     inputUrl,
-    finalUrl,
+    // Discovery may land on a different address than the one typed, such as a
+    // page that advertises its feed. Report that address so the modal rewrites
+    // the URL field to the feed Save would add.
+    finalUrl: feedData.feedUrl || finalUrl,
     isMastodonConversion,
     title: feedData.title,
     latestPubDate: feedData.latestPubDate,

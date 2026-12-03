@@ -8,6 +8,8 @@ export interface ParsedFeed {
   type: "rss" | "atom" | "json";
   feedItunesImage: string;
   feedImageUrl: string;
+  /** The feed-level language as the feed declared it; the resolver normalizes it. */
+  language?: string;
 }
 
 export interface ParsedItem {
@@ -17,6 +19,8 @@ export interface ParsedItem {
   pubDate: string;
   guid: string;
   author?: string;
+  /** Every author element, cleaned; `author` is these joined with ", ". */
+  authors?: string[];
   content?: string;
   category?: string;
   mediaContentType?: string;
@@ -124,6 +128,7 @@ export interface JsonFeedItem {
 
 export interface JsonFeed {
   version?: string;
+  language?: string;
   title?: string;
   description?: string;
   home_page_url?: string;

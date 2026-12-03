@@ -6,6 +6,7 @@ import {
 } from "../../../src/components/sidebar";
 import * as ObsidianStubs from "../../stubs/obsidian";
 import type { App } from "../../stubs/obsidian";
+import { lucideIconId } from "../test-icon-helpers";
 import {
   RssDashboardSettings,
   Feed,
@@ -14,6 +15,7 @@ import {
   DisplaySettings,
 } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
+import { failedFeedIconUrls } from "../../../src/utils/favicon-utils";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 installObsidianDomPolyfills();
@@ -97,6 +99,7 @@ describe("Sidebar Rendering", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     container.remove();
   });
 
@@ -117,7 +120,7 @@ describe("Sidebar Rendering", () => {
     ).not.toBeNull();
   });
 
-  it("should render the All Feeds button", () => {
+  it("should render the All feeds button", () => {
     const sidebar = new Sidebar(
       app as unknown as import("obsidian").App,
       container,
@@ -132,7 +135,7 @@ describe("Sidebar Rendering", () => {
       ".rss-dashboard-all-feeds-button",
     );
     expect(allFeedsBtn).not.toBeNull();
-    expect(allFeedsBtn?.textContent).toContain("All Feeds");
+    expect(allFeedsBtn?.textContent).toContain("All feeds");
   });
 
   it("communicates both refresh actions without a competing native tooltip", () => {
@@ -148,6 +151,9 @@ describe("Sidebar Rendering", () => {
   });
 
   it("keeps the custom refresh-details popup on hover", async () => {
+    vi.spyOn(window, "matchMedia").mockReturnValue({
+      matches: true,
+    } as unknown as MediaQueryList);
     vi.useFakeTimers();
     document.body.appendChild(container);
     const sidebar = new Sidebar(
@@ -166,6 +172,7 @@ describe("Sidebar Rendering", () => {
     expect(allFeedsButton).not.toBeNull();
     allFeedsButton?.dispatchEvent(new MouseEvent("mouseenter"));
     await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(1);
 
     expect(
       document.body.querySelector(".rss-dashboard-refresh-details")
@@ -242,7 +249,7 @@ describe("Sidebar Rendering", () => {
     ) as HTMLElement;
 
     expect(feedRow.classList.contains("video-feed")).toBe(false);
-    expect(icon.dataset.icon).not.toBe("play");
+    expect(lucideIconId(icon)).not.toBe("play");
   });
 
   it("shows play icon for YouTube video feeds", () => {
@@ -275,7 +282,7 @@ describe("Sidebar Rendering", () => {
     ) as HTMLElement;
 
     expect(feedRow.classList.contains("video-feed")).toBe(true);
-    expect(icon.dataset.icon).toBe("play");
+    expect(lucideIconId(icon)).toBe("play");
   });
 
   it("keeps the feed icon at a fixed size when the row is width constrained", () => {
@@ -428,6 +435,32 @@ describe("Sidebar Rendering", () => {
     expect(tag1?.textContent).toContain("Tag 1");
   });
 
+  it("renders and refreshes inherited appearance in the sidebar tag dot", () => {
+    settings.availableTags = [{ name: "Inherited" }];
+    settings.defaultTagColor = "#345678";
+    settings.defaultTagTextColor = "#fef3c7";
+    const sidebar = new Sidebar(
+      app as unknown as import("obsidian").App,
+      container,
+      plugin as unknown as RssDashboardPlugin,
+      settings,
+      options,
+      callbacks,
+    );
+    (sidebar as unknown as { isTagsExpanded: boolean }).isTagsExpanded = true;
+    sidebar.render();
+
+    const dot = container.querySelector<HTMLElement>(
+      ".rss-dashboard-tag-color-dot",
+    );
+    expect(dot?.style.getPropertyValue("--tag-color")).toBe("#345678");
+    expect(dot?.style.getPropertyValue("--tag-text-color")).toBe("#fef3c7");
+
+    settings.defaultTagColor = "#789abc";
+    sidebar.refreshTagColors();
+    expect(dot?.style.getPropertyValue("--tag-color")).toBe("#789abc");
+  });
+
   it("should call onTagToggle when a tag is clicked", () => {
     const sidebar = new Sidebar(
       app as unknown as import("obsidian").App,
@@ -480,6 +513,57 @@ describe("Sidebar Rendering", () => {
     expect(img.src).toBe("https://example.com/feed-icon.png");
   });
 
+  it("retries a feed icon on the next render after one failed load, then stops after a repeated failure", () => {
+    const iconUrl = "https://example.com/feed-icon.png";
+    settings.display = {
+      useDomainIconsRss: true,
+    } as unknown as DisplaySettings;
+    settings.feeds = [
+      {
+        title: "RSS Feed",
+        url: "https://example.com/rss",
+        folder: "Folder 1",
+        items: [{ read: false }],
+        iconUrl,
+      } as Feed,
+    ];
+
+    const sidebar = new Sidebar(
+      app as unknown as import("obsidian").App,
+      container,
+      plugin as unknown as RssDashboardPlugin,
+      settings,
+      options,
+      callbacks,
+    );
+    sidebar.render();
+
+    const firstAttempt = container.querySelector(
+      ".rss-dashboard-feed-icon-img",
+    ) as HTMLImageElement;
+    firstAttempt.onerror?.(new Event("error"));
+
+    // A transient failure must not disable the icon for the rest of the session.
+    expect(failedFeedIconUrls.has(iconUrl)).toBe(false);
+
+    // The next render tries the icon again instead of pinning the fallback.
+    container.empty();
+    sidebar.render();
+    const secondAttempt = container.querySelector(
+      ".rss-dashboard-feed-icon-img",
+    ) as HTMLImageElement;
+    expect(secondAttempt).not.toBeNull();
+    expect(secondAttempt.src).toBe(iconUrl);
+
+    secondAttempt.onerror?.(new Event("error"));
+
+    // A repeated failure is remembered, so dead URLs stop being re-requested.
+    expect(failedFeedIconUrls.has(iconUrl)).toBe(true);
+    container.empty();
+    sidebar.render();
+    expect(container.querySelector(".rss-dashboard-feed-icon-img")).toBeNull();
+  });
+
   it("falls back to generic RSS icon if useDomainIconsRss is false", () => {
     settings.media = {
       useDomainIconsRss: false,
@@ -509,6 +593,6 @@ describe("Sidebar Rendering", () => {
     const icon = container.querySelector(
       ".rss-dashboard-feed-icon",
     ) as HTMLElement;
-    expect(icon.dataset.icon).toBe("rss");
+    expect(lucideIconId(icon)).toBe("rss");
   });
 });

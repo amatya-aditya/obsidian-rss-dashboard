@@ -1,15 +1,17 @@
-import { Modal, App, Setting, Notice } from "obsidian";
+import { App, Setting, Notice } from "obsidian";
+import { AccessibleModal } from "../../utils/accessible-modal";
 import type RssDashboardPlugin from "../../../main";
 import type {
   FeedKeywordRulesSettings,
+  ArticleContentFirst,
   FeedEncoding,
   Folder,
-  SavedTemplate,
   Tag,
 } from "../../types/types";
 import { FolderSuggest } from "../../components/folder-suggest";
 import {
   formatLatestEntryLabel,
+  type FeedPreviewLoadResult,
   getDefaultFolderForResolvedFeed,
   getPreviewConversionNotice,
   resolveAndLoadPreview,
@@ -20,15 +22,22 @@ import { shouldUseMobileSidebarLayout } from "../../utils/platform-utils";
 import { removeNativeModalCloseButton } from "../../utils/modal-close-button";
 import { isValidFeedTitle } from "../../utils/validation";
 import {
-  FEED_REFRESH_DISABLED_INTERVAL,
-  getPerFeedRefreshIntervalDropdownValue,
-} from "../../utils/refresh-intervals";
-import {
   renderSupportedFormatBadges,
   SupportedFeedType,
 } from "./supported-format-badges";
 import { decorateFolderSelectorInput } from "./folder-selector-field";
-import { addTagMultiSelectControl } from "../../components/tag-multi-select-control";
+import { addInputClearButton } from "../../utils/input-clear-button";
+import {
+  renderAutoDeleteSetting,
+  renderAutoTagsSetting,
+  renderArticleTemplateSetting,
+  renderExcludeFromRefreshSetting,
+  renderArticleContentFirstSetting,
+  renderFeedEncodingSetting,
+  renderMaxItemsSetting,
+  renderScanIntervalSetting,
+  type AddFeedOptionsState,
+} from "./add-feed-options-section";
 
 const EMPTY_FEED_VALIDATION_WARNING =
   "Feed validation passed, however no content detected.";
@@ -46,9 +55,10 @@ export interface AddFeedRequest {
   excludeFromRefresh?: boolean;
   customTags?: string[];
   feedEncoding?: FeedEncoding;
+  articleContentFirst?: ArticleContentFirst;
 }
 
-export class AddFeedModal extends Modal {
+export class AddFeedModal extends AccessibleModal {
   folders: Folder[];
   onAdd: (request: AddFeedRequest) => Promise<boolean | void>;
   onSave: () => void;
@@ -65,6 +75,7 @@ export class AddFeedModal extends Modal {
   private latestEntry: string = "-";
   private customTags: string[] = [];
   private feedEncoding: FeedEncoding = "auto";
+  private articleContentFirst: ArticleContentFirst | undefined;
   private autoDeleteDuration: number;
   private maxItemsLimit: number;
   private scanInterval: number = 0;
@@ -159,16 +170,49 @@ export class AddFeedModal extends Modal {
   private async handleLoadFeed() {
     // Validate that URL is not empty
     if (!this.url || this.url.trim() === "") {
-      this.status = "❌ Please enter a feed URL";
-      if (this.statusDiv) {
-        this.statusDiv.textContent = this.status;
-        this.statusDiv.removeClass("status-loading");
-        this.statusDiv.removeClass("status-ok");
-        this.statusDiv.addClass("status-error");
-      }
+      this.showEmptyUrlError();
       return;
     }
 
+    this.beginLoading();
+
+    try {
+      const preview = await resolveAndLoadPreview(this.url, {
+        corsProxyEnabled: this.plugin?.settings?.corsProxyEnabled,
+        corsProxyUrl: this.plugin?.settings?.corsProxyUrl,
+        feedEncoding: this.feedEncoding,
+      });
+
+      this.applyPreviewFields(preview);
+      this.renderPreviewStatus(preview);
+
+      if (this.urlInput) {
+        this.urlInput.addClass("loaded");
+      }
+      // Set the active badge based on detected type
+      this.setActiveBadge(preview.detectedType);
+
+      this.autoAssignFolderForPreview(preview);
+    } catch (e) {
+      this.showLoadError(e);
+    } finally {
+      // Reset loading state
+      this.loadBtn.removeClass("loading");
+      this.loadBtn.disabled = false;
+    }
+  }
+
+  private showEmptyUrlError() {
+    this.status = "❌ Please enter a feed URL";
+    if (this.statusDiv) {
+      this.statusDiv.textContent = this.status;
+      this.statusDiv.removeClass("status-loading");
+      this.statusDiv.removeClass("status-ok");
+      this.statusDiv.addClass("status-error");
+    }
+  }
+
+  private beginLoading() {
     // Set loading state
     this.status = "\u23F3 Loading...";
     this.loadBtn.addClass("loading");
@@ -182,83 +226,73 @@ export class AddFeedModal extends Modal {
       this.statusDiv.removeClass("status-error");
       this.statusDiv.addClass("status-loading");
     }
+  }
 
-    try {
-      const preview = await resolveAndLoadPreview(this.url, {
-        corsProxyEnabled: this.plugin?.settings?.corsProxyEnabled,
-        corsProxyUrl: this.plugin?.settings?.corsProxyUrl,
-        feedEncoding: this.feedEncoding,
-      });
+  private applyPreviewFields(preview: FeedPreviewLoadResult) {
+    this.url = preview.finalUrl;
+    if (this.urlInput) this.urlInput.value = preview.finalUrl;
 
-      this.url = preview.finalUrl;
-      if (this.urlInput) this.urlInput.value = preview.finalUrl;
+    this.title = preview.title;
+    if (this.titleInput) this.titleInput.value = this.title;
 
-      this.title = preview.title;
-      if (this.titleInput) this.titleInput.value = this.title;
+    this.latestEntry = formatLatestEntryLabel(preview.latestPubDate);
 
-      this.latestEntry = formatLatestEntryLabel(preview.latestPubDate);
+    if (this.latestEntryDiv) {
+      this.latestEntryDiv.textContent = this.latestEntry;
+    }
+  }
 
-      if (this.latestEntryDiv) {
-        this.latestEntryDiv.textContent = this.latestEntry;
+  private renderPreviewStatus(preview: FeedPreviewLoadResult) {
+    if (this.statusDiv) {
+      this.statusDiv.removeClass("status-loading");
+      this.statusDiv.removeClass("status-error");
+      this.statusDiv.removeClass("status-ok");
+      this.statusDiv.removeClass("rss-dashboard-status-warning");
+
+      const conversionNotice = getPreviewConversionNotice(preview);
+
+      if (preview.hasEntries) {
+        this.status = "OK";
+        this.statusDiv.textContent = `\u2705 OK${conversionNotice}`;
+        this.statusDiv.addClass("status-ok");
+      } else {
+        this.status = EMPTY_FEED_VALIDATION_WARNING;
+        this.statusDiv.textContent = `⚠ ${EMPTY_FEED_VALIDATION_WARNING}${conversionNotice}`;
+        this.statusDiv.addClass("rss-dashboard-status-warning");
       }
+    }
+  }
 
-      if (this.statusDiv) {
-        this.statusDiv.removeClass("status-loading");
-        this.statusDiv.removeClass("status-error");
-        this.statusDiv.removeClass("status-ok");
-        this.statusDiv.removeClass("rss-dashboard-status-warning");
+  private autoAssignFolderForPreview(preview: FeedPreviewLoadResult) {
+    const currentFolder = this.folderInput?.value || "";
+    if (
+      this.folderInput &&
+      shouldAutoAssignFolder(currentFolder, this.plugin?.settings?.media)
+    ) {
+      const nextFolder = getDefaultFolderForResolvedFeed(
+        preview,
+        this.plugin?.settings?.media,
+      );
+      this.folder = nextFolder;
+      this.folderInput.value = nextFolder;
+    }
+  }
 
-        const conversionNotice = getPreviewConversionNotice(preview);
-
-        if (preview.hasEntries) {
-          this.status = "OK";
-          this.statusDiv.textContent = `\u2705 OK${conversionNotice}`;
-          this.statusDiv.addClass("status-ok");
-        } else {
-          this.status = EMPTY_FEED_VALIDATION_WARNING;
-          this.statusDiv.textContent = `⚠ ${EMPTY_FEED_VALIDATION_WARNING}${conversionNotice}`;
-          this.statusDiv.addClass("rss-dashboard-status-warning");
-        }
-      }
-
-      if (this.urlInput) {
-        this.urlInput.addClass("loaded");
-      }
-      // Set the active badge based on detected type
-      this.setActiveBadge(preview.detectedType);
-
-      const currentFolder = this.folderInput?.value || "";
-      if (
-        this.folderInput &&
-        shouldAutoAssignFolder(currentFolder, this.plugin?.settings?.media)
-      ) {
-        const nextFolder = getDefaultFolderForResolvedFeed(
-          preview,
-          this.plugin?.settings?.media,
-        );
-        this.folder = nextFolder;
-        this.folderInput.value = nextFolder;
-      }
-    } catch (e) {
-      const errorMsg = e instanceof Error ? e.message : String(e);
-      this.status = `Error: ${errorMsg}`;
-      this.latestEntry = "-";
-      if (this.latestEntryDiv) {
-        this.latestEntryDiv.textContent = this.latestEntry;
-      }
-      console.error("Feed load error:", e);
-      // Error state
-      if (this.statusDiv) {
-        this.statusDiv.textContent = `\u274C ${errorMsg}`;
-        this.statusDiv.removeClass("status-loading");
-        this.statusDiv.removeClass("status-ok");
-        this.statusDiv.removeClass("rss-dashboard-status-warning");
-        this.statusDiv.addClass("status-error");
-      }
-    } finally {
-      // Reset loading state
-      this.loadBtn.removeClass("loading");
-      this.loadBtn.disabled = false;
+  private showLoadError(e: unknown) {
+    const errorMsg = e instanceof Error ? e.message : String(e);
+    this.status = `Error: ${errorMsg}`;
+    this.latestEntry = "-";
+    if (this.latestEntryDiv) {
+      this.latestEntryDiv.textContent = this.latestEntry;
+    }
+    console.error("Feed load error:", e);
+    // Error state
+    if (this.statusDiv) {
+      this.statusDiv.textContent = `\u274C ${errorMsg}`;
+      this.statusDiv.removeClass("status-loading");
+      this.statusDiv.removeClass("status-ok");
+      this.statusDiv.removeClass("rss-dashboard-status-warning");
+      this.statusDiv.addClass("status-error");
     }
   }
 
@@ -273,6 +307,10 @@ export class AddFeedModal extends Modal {
         this.urlInput.spellcheck = false;
         this.urlInput.placeholder = "https://example.com/feed.xml";
         this.urlInput.addClass("feed-url-input");
+        addInputClearButton(this.urlInput, {
+          fill: true,
+          label: "Clear feed URL",
+        });
         this.urlInput.addEventListener("focus", () => this.urlInput.select());
         const handleEnter = (e: KeyboardEvent) => {
           if (e.key === "Enter") {
@@ -285,8 +323,12 @@ export class AddFeedModal extends Modal {
             this.close();
           }
         };
-        this.urlInput.addEventListener("keydown", handleEnter, { capture: true });
-        this.urlInput.addEventListener("keypress", handleEnter, { capture: true });
+        this.urlInput.addEventListener("keydown", handleEnter, {
+          capture: true,
+        });
+        this.urlInput.addEventListener("keypress", handleEnter, {
+          capture: true,
+        });
         this.urlInput.addEventListener("keyup", handleEnter, { capture: true });
       })
       .addButton((btn) => {
@@ -325,6 +367,10 @@ export class AddFeedModal extends Modal {
         this.titleInput.autocomplete = "off";
         this.titleInput.spellcheck = false;
         this.titleInput.addClass("title-input");
+        addInputClearButton(this.titleInput, {
+          fill: true,
+          label: "Clear title",
+        });
         this.titleInput.addEventListener("focus", () =>
           this.titleInput.select(),
         );
@@ -367,6 +413,9 @@ export class AddFeedModal extends Modal {
         new FolderSuggest(this.app, this.folderInput, this.folders);
       });
     decorateFolderSelectorInput(folderSetting, this.folderInput);
+    // Same form row as Edit Feed's Folder field, so the field fills its column
+    // like the URL and Title inputs instead of shrinking to its own width.
+    folderSetting.settingEl.addClass("rss-feed-form-row");
   }
 
   /* ============================================
@@ -385,248 +434,65 @@ export class AddFeedModal extends Modal {
       cls: "rss-keyword-filter-details-body",
     });
 
-    new Setting(perFeedControlsBody)
-      .setName("Feed encoding")
-      .setDesc(
-        "Use automatic detection unless this RSS or atom feed must be decoded as windows-1251.",
-      )
-      .addDropdown((dropdown) => {
-        dropdown
-          .addOption("auto", "Auto-detect")
-          .addOption("windows-1251", "Windows-1251")
-          .setValue(this.feedEncoding)
-          .onChange((value) => {
-            if (value === "auto" || value === "windows-1251") {
-              this.feedEncoding = value;
-            }
-          });
-      });
+    const state = this.createFeedOptionsState();
+    renderFeedEncodingSetting(perFeedControlsBody, state);
+    renderAutoDeleteSetting(perFeedControlsBody, state);
+    renderMaxItemsSetting(perFeedControlsBody, state);
+    renderScanIntervalSetting(perFeedControlsBody, state);
 
-    const autoDeleteSetting = new Setting(perFeedControlsBody)
-      .setName("Auto delete articles duration")
-      .setDesc(
-        "Days to keep articles before auto-delete. This will also limit the timeframe window for shown articles.",
-      );
+    renderExcludeFromRefreshSetting(perFeedControlsBody, state);
 
-    let autoDeleteCustomInput: HTMLInputElement | null = null;
-
-    autoDeleteSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Disabled")
-        .addOption("1", "1 day")
-        .addOption("3", "3 days")
-        .addOption("7", "1 week")
-        .addOption("14", "2 weeks")
-        .addOption("30", "1 month")
-        .addOption("60", "2 months")
-        .addOption("90", "3 months")
-        .addOption("180", "6 months")
-        .addOption("365", "1 year")
-        .addOption("custom", "Custom...")
-        .setValue(
-          this.autoDeleteDuration === 0
-            ? "0"
-            : [1, 3, 7, 14, 30, 60, 90, 180, 365].includes(
-                  this.autoDeleteDuration,
-                )
-              ? this.autoDeleteDuration.toString()
-              : "custom",
-        )
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!autoDeleteCustomInput) {
-              autoDeleteCustomInput = autoDeleteSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter days",
-                  cls: "rss-custom-input",
-                },
-              );
-              autoDeleteCustomInput.min = "1";
-              autoDeleteCustomInput.value =
-                this.autoDeleteDuration > 0
-                  ? this.autoDeleteDuration.toString()
-                  : "";
-              autoDeleteCustomInput.addEventListener("change", (evt: Event) => {
-                const target = evt.target as HTMLInputElement;
-                this.autoDeleteDuration = parseInt(target.value) || 0;
-              });
-            }
-            if (autoDeleteCustomInput) {
-              autoDeleteCustomInput.removeClass("hidden");
-              autoDeleteCustomInput.addClass("visible");
-            }
-          } else {
-            if (autoDeleteCustomInput) {
-              autoDeleteCustomInput.removeClass("visible");
-              autoDeleteCustomInput.addClass("hidden");
-            }
-            this.autoDeleteDuration = parseInt(value) || 0;
-          }
-        });
-    });
-
-    const maxItemsSetting = new Setting(perFeedControlsBody)
-      .setName("Max items limit")
-      .setDesc("Maximum number of items to keep per feed");
-
-    let maxItemsCustomInput: HTMLInputElement | null = null;
-
-    maxItemsSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Unlimited")
-        .addOption("10", "10 items")
-        .addOption("25", "25 items")
-        .addOption("50", "50 items")
-        .addOption("100", "100 items")
-        .addOption("200", "200 items")
-        .addOption("500", "500 items")
-        .addOption("1000", "1000 items")
-        .addOption("custom", "Custom...")
-        .setValue(
-          this.maxItemsLimit === 0
-            ? "0"
-            : [10, 25, 50, 100, 200, 500, 1000].includes(this.maxItemsLimit)
-              ? this.maxItemsLimit.toString()
-              : "custom",
-        )
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!maxItemsCustomInput) {
-              maxItemsCustomInput = maxItemsSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter number",
-                  cls: "rss-custom-input",
-                },
-              );
-              maxItemsCustomInput.min = "1";
-              maxItemsCustomInput.addEventListener("change", (evt: Event) => {
-                const target = evt.target as HTMLInputElement;
-                this.maxItemsLimit = parseInt(target.value) || 0;
-              });
-            }
-            if (maxItemsCustomInput) {
-              maxItemsCustomInput.removeClass("hidden");
-              maxItemsCustomInput.addClass("visible");
-            }
-          } else {
-            if (maxItemsCustomInput) {
-              maxItemsCustomInput.removeClass("visible");
-              maxItemsCustomInput.addClass("hidden");
-            }
-            this.maxItemsLimit = parseInt(value) || 0;
-          }
-        });
-    });
-
-    const scanIntervalSetting = new Setting(perFeedControlsBody)
-      .setName("Auto-refresh interval")
-      .setDesc("Custom auto-refresh interval in minutes");
-
-    let scanIntervalCustomInput: HTMLInputElement | null = null;
-
-    scanIntervalSetting.addDropdown((dropdown) => {
-      dropdown
-        .addOption("0", "Use global setting")
-        .addOption(String(FEED_REFRESH_DISABLED_INTERVAL), "Off")
-        .addOption("5", "5 minutes")
-        .addOption("10", "10 minutes")
-        .addOption("15", "15 minutes")
-        .addOption("30", "30 minutes")
-        .addOption("60", "1 hour")
-        .addOption("120", "2 hours")
-        .addOption("240", "4 hours")
-        .addOption("480", "8 hours")
-        .addOption("720", "12 hours")
-        .addOption("1440", "24 hours")
-        .addOption("custom", "Custom...")
-        .setValue(getPerFeedRefreshIntervalDropdownValue(this.scanInterval))
-        .onChange((value) => {
-          if (value === "custom") {
-            if (!scanIntervalCustomInput) {
-              scanIntervalCustomInput = scanIntervalSetting.controlEl.createEl(
-                "input",
-                {
-                  type: "number",
-                  placeholder: "Enter minutes",
-                  cls: "rss-custom-input",
-                },
-              );
-              scanIntervalCustomInput.min = "1";
-              scanIntervalCustomInput.value =
-                this.scanInterval > 0 ? this.scanInterval.toString() : "";
-              scanIntervalCustomInput.addEventListener(
-                "change",
-                (evt: Event) => {
-                  const target = evt.target as HTMLInputElement;
-                  this.scanInterval = parseInt(target.value, 10) || 0;
-                },
-              );
-            }
-            if (scanIntervalCustomInput) {
-              scanIntervalCustomInput.removeClass("hidden");
-              scanIntervalCustomInput.addClass("visible");
-            }
-          } else {
-            if (scanIntervalCustomInput) {
-              scanIntervalCustomInput.removeClass("visible");
-              scanIntervalCustomInput.addClass("hidden");
-            }
-            this.scanInterval = parseInt(value, 10) || 0;
-          }
-        });
-    });
-
-    new Setting(perFeedControlsBody)
-      .setName("Exclude from refresh")
-      .setDesc(
-        "Skip this feed during automatic refresh and bulk refresh actions. You can still refresh it directly from its feed view.",
-      )
-      .addToggle((toggle) => {
-        toggle.setValue(this.excludeFromRefresh).onChange((value) => {
-          this.excludeFromRefresh = value;
-        });
-      });
+    renderArticleContentFirstSetting(perFeedControlsBody, state);
 
     // Template selection
     const savedTemplates =
       this.plugin?.settings?.articleSaving?.savedTemplates || [];
-
-    new Setting(perFeedControlsBody)
-      .setName("Article template")
-      .setDesc("Select a template to use when saving articles from this feed")
-      .addDropdown((dropdown) => {
-        dropdown.addOption("", "Use default template");
-        savedTemplates.forEach((template: SavedTemplate) => {
-          dropdown.addOption(template.id, template.name);
-        });
-        dropdown.setValue(this.customTemplate);
-        dropdown.onChange((value) => {
-          this.customTemplate = value;
-        });
-      });
-
-    const autoTagSetting = new Setting(perFeedControlsBody)
-      .setName("Custom auto-tags")
-      .setDesc(
-        "Additional tags applied automatically to new articles from this feed (single feed override)",
-      );
+    renderArticleTemplateSetting(perFeedControlsBody, state, savedTemplates);
 
     const availableTags: Tag[] = this.plugin?.settings?.availableTags ?? [];
-
-    addTagMultiSelectControl({
-      setting: autoTagSetting,
+    renderAutoTagsSetting(
+      perFeedControlsBody,
+      state,
       availableTags,
-      selectedTagNames: this.customTags,
-      triggerEmptyLabel: "None",
-      menuTitle: "Select auto-tags",
-      onChange: (selectedNames) => {
-        this.customTags = selectedNames;
+      this.plugin?.settings,
+    );
+  }
+
+  private createFeedOptionsState(): AddFeedOptionsState {
+    return {
+      getFeedEncoding: () => this.feedEncoding,
+      setFeedEncoding: (value) => {
+        this.feedEncoding = value;
       },
-    });
+      getArticleContentFirst: () => this.articleContentFirst,
+      setArticleContentFirst: (value) => {
+        this.articleContentFirst = value;
+      },
+      getAutoDeleteDuration: () => this.autoDeleteDuration,
+      setAutoDeleteDuration: (value) => {
+        this.autoDeleteDuration = value;
+      },
+      getMaxItemsLimit: () => this.maxItemsLimit,
+      setMaxItemsLimit: (value) => {
+        this.maxItemsLimit = value;
+      },
+      getScanInterval: () => this.scanInterval,
+      setScanInterval: (value) => {
+        this.scanInterval = value;
+      },
+      getExcludeFromRefresh: () => this.excludeFromRefresh,
+      setExcludeFromRefresh: (value) => {
+        this.excludeFromRefresh = value;
+      },
+      getCustomTemplate: () => this.customTemplate,
+      setCustomTemplate: (value) => {
+        this.customTemplate = value;
+      },
+      getCustomTags: () => this.customTags,
+      setCustomTags: (value) => {
+        this.customTags = value;
+      },
+    };
   }
 
   /* ============================================
@@ -715,6 +581,7 @@ export class AddFeedModal extends Modal {
             this.feedEncoding === "windows-1251"
               ? this.feedEncoding
               : undefined,
+          articleContentFirst: this.articleContentFirst,
         }).catch(() => {
           return false;
         });

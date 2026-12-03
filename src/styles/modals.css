@@ -16,7 +16,6 @@
   --z-index-close-button: 10;
   --z-index-filter-menu: 9999;
   --z-index-folder-dropdown: 10000;
-  --z-index-folder-suggestion-container: 100103; /* above all modals and folder popups */
   --z-index-dropdown-backdrop: 99998;
   --z-index-dropdown: 99999;
   --z-index-drawer: 99999;
@@ -24,6 +23,7 @@
   --z-index-modal-dropdown-backdrop: 100001; /* tag popover backdrop mounted inside a modal */
   --z-index-modal-dropdown: 100002; /* tag popover mounted inside a modal, above that modal */
   --z-index-modal-child: 100104;
+  --z-index-folder-suggest-container: 100105; /* folder type-ahead list, above the saved-template dialog (--z-index-modal-child) it can open from */
   --z-index-folder-popup: 100102; /* above modal and feed-manager overlays so the folder selector popup renders on top */
 
   /* RSS Dashboard semantic palette */
@@ -40,6 +40,7 @@
   --rss-color-rss-badge: #ef8833;
   --rss-color-podcast-badge: #7b28f2;
   --rss-color-youtube-badge: #ff0000;
+  --rss-color-twitch-purple: #451093;
   --rss-color-discover-accent: #9b59b6;
   --rss-color-discover-accent-hover: #a66ac0;
   --rss-color-kagi-brand: #981fc8;
@@ -54,6 +55,12 @@
   --rss-color-unfollow-hover-bg: var(--background-modifier-error, #5a1e24);
   --rss-color-unfollow-hover-border: var(--text-error, #e5484d);
   --rss-color-unfollow-hover-text: var(--text-error, #ffb4b4);
+
+  /* Bottom clearance for Obsidian's floating mobile menu (the bar with
+   * back/forward and the tab switcher), which paints over the end of a
+   * scrollable pane. The article list and both reading panes reserve it as
+   * bottom padding behind the same narrow-window gate. */
+  --rss-mobile-bottom-bar-clearance: 110px;
 }
 
 /* ============================================
@@ -98,7 +105,8 @@
 }
 
 /* Close button positioning for modal container */
-.modal-container .modal.rss-dashboard-modal-container .modal-close-button {
+.modal-container .modal.rss-dashboard-modal-container .modal-close-button,
+.modal-container .modal.rss-dashboard-modal-container .modal-header-button {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -108,16 +116,6 @@
 .modal-container.mod-dim .modal.rss-dashboard-modal-container {
   max-height: 85vh;
   padding: 15px 14px;
-}
-
-/* On mobile the generic modal is a bottom sheet; the folder-name modal is
-   small enough that we pin it to the top instead so the soft keyboard never
-   slides up over it. */
-body .rss-folder-name-modal.rss-dashboard-modal-container {
-  top: env(safe-area-inset-top, 0px);
-  bottom: auto;
-  border-radius: 0 0 16px 16px;
-  max-height: 60vh;
 }
 
 /* ============================================
@@ -229,9 +227,6 @@ body .rss-dashboard-modal input .setting-item-control {
   width: 100%;
   margin-bottom: 1rem;
 }
-body .rss-dashboard-folder-input-container input {
-  padding-right: 34px;
-}
 
 /* Error message below the input */
 .rss-folder-name-modal-error {
@@ -258,6 +253,12 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 0.8rem;
+}
+
+/* Confirmation modals whose action row is centered, not end-aligned. */
+.rss-dashboard-modal .rss-max-items-apply-buttons,
+.rss-dashboard-modal .rss-retention-change-buttons {
+  justify-content: center;
 }
 .rss-dashboard-modal-actions {
   display: grid;
@@ -286,6 +287,25 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   background: var(--interactive-accent-hover, #217dbb);
 }
 
+.rss-dashboard-custom-save-modal label {
+  display: block;
+}
+.rss-dashboard-custom-save-modal textarea {
+  display: block;
+  width: 100%;
+}
+.rss-dashboard-custom-save-modal #rss-dashboard-filename-pattern {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.rss-dashboard-custom-save-modal #rss-dashboard-filename-pattern:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-filename-preview {
+  overflow-wrap: anywhere;
+}
 /* Keep Save Article actions visually distinct without changing other modals. */
 .rss-dashboard-custom-save-modal .rss-dashboard-custom-save-cancel-button,
 .rss-dashboard-custom-save-modal .rss-dashboard-custom-save-template-button,
@@ -313,11 +333,13 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   );
   color: var(--text-accent);
 }
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-cancel-button:hover {
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-cancel-button:hover {
   border-color: var(--interactive-accent);
   background: var(--background-modifier-hover);
 }
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-template-button:hover {
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-template-button:hover {
   border-color: var(--interactive-accent-hover);
   background: color-mix(
     in srgb,
@@ -327,20 +349,105 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   box-shadow: 0 2px 10px
     color-mix(in srgb, var(--interactive-accent) 45%, transparent);
 }
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-confirm-button:hover {
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-confirm-button:hover {
   box-shadow: 0 2px 8px
     color-mix(in srgb, var(--interactive-accent) 35%, transparent);
 }
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-cancel-button:active,
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-template-button:active,
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-confirm-button:active {
+.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-confirm-button {
+  border: 1px solid var(--background-modifier-border);
+}
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-cancel-button:active,
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-template-button:active,
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-confirm-button:active {
   transform: translateY(1px);
 }
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-cancel-button:focus-visible,
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-template-button:focus-visible,
-.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-confirm-button:focus-visible {
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-cancel-button:focus-visible,
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-template-button:focus-visible,
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-custom-save-confirm-button:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
+}
+.rss-dashboard-custom-save-modal
+  .rss-dashboard-folder-input-container
+  input:focus-visible,
+.rss-dashboard-custom-save-modal textarea:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-dashboard-custom-save-modal label {
+  display: block;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-folder-input-container input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.rss-dashboard-custom-save-modal textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-modal-buttons {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-modal-buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The storage-upgrade prompt can show three long labels; wrap them inside
+ * their buttons instead of letting the text spill past the edges. */
+.rss-dashboard-storage-migration-modal .rss-dashboard-modal-buttons {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.rss-dashboard-storage-migration-modal .rss-dashboard-modal-buttons button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The display rule above would otherwise override the hidden attribute. */
+.rss-dashboard-custom-save-modal .rss-dashboard-modal-buttons button[hidden] {
+  display: none;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-button-icon,
+.rss-dashboard-template-editor-dialog .rss-dashboard-custom-save-button-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+.rss-dashboard-custom-save-modal .rss-dashboard-custom-save-button-icon svg,
+.rss-dashboard-template-editor-dialog
+  .rss-dashboard-custom-save-button-icon
+  svg {
+  width: var(--icon-size, 1em);
+  height: var(--icon-size, 1em);
+}
+/* Icon and label on the editor's Cancel and Save, keeping Obsidian's button look. */
+.rss-dashboard-template-editor-dialog .setting-item-control button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
 }
 
 /* Obsidian modal containers form their own stacking contexts. */
@@ -349,6 +456,57 @@ body .modal-container.rss-dashboard-template-dialog-container {
 }
 body .modal.rss-dashboard-template-dialog {
   z-index: var(--z-index-modal-child);
+}
+
+/* Saved template editor: a vertical form, labels above their controls. */
+body .modal.rss-dashboard-template-editor-dialog {
+  width: min(760px, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+}
+.rss-dashboard-template-editor-dialog .rss-template-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-4, 16px);
+  min-width: 0;
+}
+.rss-dashboard-template-editor-dialog .rss-template-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1, 4px);
+  min-width: 0;
+}
+.rss-dashboard-template-editor-dialog .rss-template-field input[type="text"] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.rss-dashboard-template-editor-dialog .rss-template-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 160px;
+  resize: vertical;
+}
+.rss-dashboard-template-editor-dialog .rss-template-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.rss-dashboard-template-editor-dialog .rss-template-path-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  /* Natural field heights keep the folder suggestions right under the input. */
+  align-items: start;
+  gap: var(--size-4-4, 16px);
+  min-width: 0;
+}
+.rss-dashboard-template-editor-dialog .rss-template-field-description {
+  overflow-wrap: anywhere;
+}
+.rss-dashboard-template-editor-dialog .rss-template-global-default {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2, 8px);
 }
 
 /* Base danger button - red background with hover stroke */
@@ -453,22 +611,6 @@ body .modal.rss-dashboard-template-dialog {
  * Edit Feed, Storage, Status, Tag modals
  * ============================================ */
 
-/* Suggestion container */
-.rss-dashboard-folder-suggestion-container {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  left: 0;
-  max-height: min(16rem, 40vh);
-  overflow-y: auto;
-  padding: 4px;
-  background: var(--background-primary, #fff);
-  border: 1px solid var(--background-modifier-border, #ccc);
-  border-radius: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
-  z-index: var(--z-index-folder-suggestion-container);
-}
-
 .edit-feed-folder-input {
   width: 100%;
   min-width: 0;
@@ -476,40 +618,43 @@ body .modal.rss-dashboard-template-dialog {
   box-sizing: border-box;
   position: relative;
 }
-.edit-feed-folder-option {
-  padding: 8px 16px;
-  cursor: pointer;
-  color: var(--text-normal, #222);
-  font-size: 1em;
-  transition:
-    background 0.15s,
-    color 0.15s;
+
+/* Folder type-ahead list (`FolderSuggest`, `VaultFolderSuggest`). Obsidian's
+ * `AbstractInputSuggest` mounts the container under <body> and positions it,
+ * flipping above the input when there is no room below, so the rules here
+ * stay on the plugin's own container class: position, background and border
+ * come from Obsidian. Rows are plain text that starts at the left edge, not
+ * the right alignment a Setting control passes down. The list sits under
+ * <body>, outside any modal's stacking context, so it needs its own z-index
+ * to stay above a dialog that raises its container (the saved-template
+ * editor), which Obsidian's default layer would leave covering the list. */
+.suggestion-container.rss-folder-suggest-container {
+  z-index: var(--z-index-folder-suggest-container);
 }
-.edit-feed-folder-option:hover,
-.edit-feed-folder-option:focus,
-.edit-feed-folder-option.is-selected {
-  background: var(--background-modifier-hover, #f0f0f0);
-  color: var(--interactive-accent, #3498db);
+
+.rss-folder-suggest-container .suggestion-item {
+  text-align: start;
 }
 
 /* "Add \"<name>\"" row (`FolderSuggest`'s add-new option) — icon + text laid
  * out like a normal option, tinted to read as an action rather than an
  * existing folder. */
-.edit-feed-folder-option.rss-dashboard-add-new-suggestion {
+.rss-folder-suggest-container
+  .suggestion-item.rss-dashboard-add-new-suggestion {
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--interactive-accent, #3498db);
+  color: var(--interactive-accent);
 }
 
-.rss-dashboard-add-new-suggestion-icon {
+.rss-folder-suggest-container .rss-dashboard-add-new-suggestion-icon {
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
 
-.rss-dashboard-add-new-suggestion-icon svg {
+.rss-folder-suggest-container .rss-dashboard-add-new-suggestion-icon svg {
   width: 14px;
   height: 14px;
 }
@@ -546,6 +691,9 @@ body .modal.rss-dashboard-template-dialog {
   border-radius: 6px;
   color: var(--text-muted);
   background: var(--background-secondary);
+  padding: 0;
+  box-shadow: none;
+  font-family: inherit;
 }
 .rss-dashboard-modal .rss-edit-feed-storage-copy-button:hover {
   color: var(--text-normal);
@@ -688,6 +836,39 @@ body
   align-items: center;
   gap: 30px;
 }
+.rss-dashboard-add-tag-modal .rss-dashboard-tag-modal-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  width: 100%;
+}
+.rss-dashboard-add-tag-modal
+  .rss-dashboard-tag-modal-form
+  > .rss-dashboard-tag-modal-color-field {
+  display: grid;
+  grid-template-columns: auto minmax(38px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  width: 100%;
+}
+.rss-dashboard-add-tag-modal .rss-dashboard-tag-modal-color-field > label {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  white-space: nowrap;
+}
+.rss-dashboard-add-tag-modal
+  .rss-dashboard-tag-modal-color-field
+  > input[type="color"] {
+  grid-column: 2;
+}
+.rss-dashboard-add-tag-modal .rss-dashboard-tag-color-palette-control {
+  grid-column: 1 / -1;
+}
+.rss-dashboard-add-tag-modal .rss-dashboard-tag-modal-name-input {
+  width: 100%;
+  box-sizing: border-box;
+}
 body .rss-dashboard-tag-modal-color-picker {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -725,6 +906,161 @@ body .rss-dashboard-tag-modal-color-picker::-moz-color-swatch {
   box-shadow: 0 0 0 2px var(--interactive-accent-hover);
 }
 
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-name-section,
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-section {
+  padding: 14px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-name-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-section-title {
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-section-body {
+  display: grid;
+  gap: 10px;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-custom-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  align-items: center;
+  gap: 12px;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-custom-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-custom-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rss-dashboard-edit-tag-modal
+  .rss-dashboard-tag-modal-custom-control
+  .rss-dashboard-tag-modal-color-picker {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+}
+.rss-dashboard-tag-modal-default-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+.rss-dashboard-tag-modal-default-label input {
+  margin: 0;
+}
+.rss-dashboard-tag-modal-preview {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--rss-dashboard-tag-chip-radius, 999px);
+  background: var(--tag-color, var(--interactive-accent));
+  color: var(--tag-text-color, var(--text-on-accent));
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-name-input {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-preview-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-primary);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-preview-label {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.rss-dashboard-edit-tag-modal
+  .rss-dashboard-tag-modal-preview-card
+  .rss-dashboard-tag-modal-preview {
+  align-self: auto;
+  margin: 0;
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-modal-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+.rss-dashboard-edit-tag-modal .rss-dashboard-modal-buttons button {
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 16px;
+  border-radius: var(--button-radius, 6px);
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .modal-container .modal.rss-dashboard-edit-tag-modal {
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: 90vh;
+    box-sizing: border-box;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .rss-dashboard-edit-tag-modal .rss-dashboard-tag-modal-name-input {
+    font-size: 16px;
+  }
+  /* Obsidian's mobile buttons are pills; Cancel and Save share that shape. */
+  .rss-dashboard-edit-tag-modal .rss-dashboard-modal-buttons button {
+    border-radius: 999px;
+  }
+}
+
+@supports (height: 100dvh) {
+  @media (max-width: 768px) {
+    .modal-container .modal.rss-dashboard-edit-tag-modal {
+      max-height: 90dvh;
+    }
+  }
+}
+
 /* ==========================================================================
  * 8. Shortcut Help Modal
  * Layout and header rules for help
@@ -752,11 +1088,21 @@ body .rss-dashboard-tag-modal-color-picker::-moz-color-swatch {
 .rss-shortcut-row {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  /* Baseline alignment keeps the key on the description's first line; `center`
+   * re-centred it against the taller row when the description wrapped (#1013). */
+  align-items: baseline;
+  gap: 12px;
 }
 .rss-shortcut-desc {
   color: var(--text-normal);
   font-size: 0.95em;
+  /* Let a long description shrink and wrap instead of shoving the key. */
+  min-width: 0;
+}
+.rss-shortcut-key-container {
+  /* Never compress the key or let it drift from the row's right edge. */
+  flex-shrink: 0;
+  margin-left: auto;
 }
 .rss-shortcut-key-container kbd {
   background: var(--background-primary);
@@ -770,7 +1116,8 @@ body .rss-dashboard-tag-modal-color-picker::-moz-color-swatch {
 }
 
 /* Hide Obsidian's default close button for ShortcutHelpModal since we use a custom one inside the header */
-body .rss-shortcut-help-modal .modal-close-button {
+body .rss-shortcut-help-modal .modal-close-button,
+body .rss-shortcut-help-modal .modal-header-button {
   display: none;
 }
 .rss-shortcut-help-modal .rss-dashboard-header {
@@ -802,6 +1149,8 @@ body .rss-shortcut-help-modal .modal-close-button {
   cursor: pointer;
   border-radius: 6px;
   border: none;
+  box-shadow: none;
+  font-family: inherit;
   background: transparent;
   color: var(--text-muted);
   margin-right: 0;
@@ -817,26 +1166,34 @@ body .rss-shortcut-help-modal .modal-close-button {
   padding: 1rem 1.5rem 1.5rem 1.5rem;
 }
 
+/* The desktop header is one row: title, save link, close button. On the mobile
+ * bottom sheet there is not enough width, so stack it into two rows — title
+ * and close button, then the save link beneath them (#1013). */
+@media (max-width: 768px) {
+  .rss-shortcut-help-modal .rss-dashboard-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "title close"
+      "save save";
+    align-items: center;
+    row-gap: 8px;
+  }
+  .rss-shortcut-help-modal .rss-dashboard-header-title {
+    grid-area: title;
+  }
+  .rss-shortcut-help-modal .rss-dashboard-save-shortcuts-link {
+    grid-area: save;
+  }
+  .rss-shortcut-help-modal .rss-dashboard-header-close-button {
+    grid-area: close;
+  }
+}
+
 /* ============================================
  * 9. Icons & Fixes
  * SVG rendering, reset styles
  * ============================================ */
-.rss-dashboard-clear-icon {
-  --icon-size: 18px;
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-  padding: 4px;
-  border-radius: 4px;
-  z-index: 5;
-}
-.rss-dashboard-clear-icon:hover {
-  background-color: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
 /* Android WebView Icon Rendering Compatibility Block
  * Scoped to .rss-dashboard-modal to avoid Obsidian core collisions. */
 .rss-dashboard-modal .clickable-icon {
@@ -938,23 +1295,10 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     overflow: hidden;
   }
   .modal.rss-mobile-navigation-modal .modal-close-button,
-  .modal.rss-mobile-discover-filters-modal .modal-close-button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    position: absolute;
-    top: 12px;
-    right: 12px;
-    left: auto;
-    z-index: var(--z-index-close-button);
-  }
-  .modal.rss-mobile-navigation-modal .modal-close-button::before,
-  .modal.rss-mobile-discover-filters-modal .modal-close-button::before {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    height: 100%;
+  .modal.rss-mobile-navigation-modal .modal-header-button,
+  .modal.rss-mobile-discover-filters-modal .modal-close-button,
+  .modal.rss-mobile-discover-filters-modal .modal-header-button {
+    display: none;
   }
   body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar {
     display: flex;
@@ -1035,9 +1379,6 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     border: 1px solid var(--background-modifier-border);
     border-left: none;
   }
-  body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar-resize-handle {
-    display: none;
-  }
   .modal.rss-mobile-navigation-modal.rss-mobile-platform-ios,
   .modal.rss-mobile-discover-filters-modal.rss-mobile-platform-ios {
     --rss-ios-top-safe-raw: env(safe-area-inset-top, 0px);
@@ -1091,7 +1432,9 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     padding-bottom: 10px;
   }
   /* Ensure all-feeds-icon spinner animation works in mobile modal context */
-  .modal.rss-mobile-navigation-modal .rss-dashboard-all-feeds-icon.refreshing svg {
+  .modal.rss-mobile-navigation-modal
+    .rss-dashboard-all-feeds-icon.refreshing
+    svg {
     animation: spin 1s linear infinite;
     -webkit-animation: spin 1s linear infinite;
     transform-box: fill-box;
@@ -1175,7 +1518,8 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     white-space: normal;
     line-height: 1.2;
   }
-  .modal-container .modal.rss-dashboard-modal-container .modal-close-button {
+  .modal-container .modal.rss-dashboard-modal-container .modal-close-button,
+  .modal-container .modal.rss-dashboard-modal-container .modal-header-button {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1187,7 +1531,10 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
   }
   .modal-container
     .modal.rss-dashboard-modal-container
-    .modal-close-button::before {
+    .modal-close-button::before,
+  .modal-container
+    .modal.rss-dashboard-modal-container
+    .modal-header-button::before {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1268,12 +1615,6 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
   }
 }
 
-body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar-resize-handle {
-  display: block;
-  left: 0;
-  right: auto;
-}
-
 @keyframes rss-mobile-drawer-in {
   from {
     transform: translateX(-100%);
@@ -1281,4 +1622,72 @@ body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar-resize-handle {
   to {
     transform: translateX(0);
   }
+}
+
+/* ============================================
+ * Feed error area
+ *
+ * Shared by the `Feed error` / `Refresh details` dialog and the edit feed
+ * modal's stored-error section: labelled, read-only, and selectable, so a user
+ * can pick the text up by hand as well as use the copy action. Text stays in
+ * `--text-normal`; a failure is never conveyed by colour alone.
+ * ============================================ */
+.rss-dashboard-feed-error-section {
+  margin-top: 8px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.rss-dashboard-feed-error-entry {
+  padding: 8px 0;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-feed-error-entry:first-child {
+  border-top: none;
+}
+
+.rss-dashboard-feed-error-feed-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-feed-error-kind {
+  margin-top: 4px;
+}
+
+.rss-dashboard-feed-error-kind-label {
+  margin: 0;
+  font-size: var(--font-ui-smaller);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-feed-error-kind-message {
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-feed-error-copy {
+  margin-top: 6px;
+  min-height: 32px;
+}
+
+.rss-dashboard-feed-error-copy-status {
+  margin-top: 4px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .rss-dashboard-feed-error-copy {
+    min-height: 40px;
+  }
+}
+
+/* The edit feed modal keeps its stored-error section flush with its setting. */
+.rss-edit-feed-modal .rss-dashboard-feed-error-section {
+  margin-top: 0;
 }

@@ -31,6 +31,27 @@ Our tests live in the `test_files/unit/` directory. Historically, tests were kep
 
 _Note: Grouping tests by feature or module makes it much easier to maintain the suite and understand coverage._
 
+### Characterization tests
+
+A test that pins current behavior before a refactor, bugs included, is named `*.characterization.test.ts` and lives in the same folder as the module's other tests. Mark each pinned bug with `// BUG: pinned, see #<issue>`. CI keeps these files read-only on `refactor/*` pull requests; see **Characterization tests** in the [architecture guardrails](../architecture.md#characterization-tests).
+
+### Sibling callers of a changed shared function
+
+When a shared function's **inputs or resolution order** change, list its callers and add or keep a **stability characterization test for each sibling caller** — a test that pins the caller's observable result across the newly-varied input. Covering the caller you changed is not enough: a fallback or a new source can change what a sibling caller matches or renders. Write it as a normal `*.test.ts` beside the caller's other tests (the CI-locked `*.characterization.test.ts` rules above apply only to `refactor/*` work). The `publisherDescription` fallback added to `getArticlePreviewSummaryText` (#959) was covered for the card blurb, but the keyword filter's feed-only sibling (`getArticleFilterSummaryText`) left its empty-feed case unpinned.
+
+### Shared and isolated test environments
+
+`vitest.config.mjs` sorts every test file into one of two projects by reading its source:
+
+- `shared-environment` runs with `isolate: false`, so files in the same worker reuse one jsdom and module graph. This is several times faster.
+- `isolated-environment` gives each file a fresh environment. A file lands here when it uses `vi.mock`, `vi.doMock`, `vi.stubGlobal`, `vi.stubEnv`, `vi.useFakeTimers`, `vi.resetModules`, `vi.importActual`, `vi.spyOn` on a global, `globalThis.`, `(global as`, assigns to `window.<name>`, redefines a property on `window`/`document`/`navigator` (`Object.defineProperty`), patches a `.prototype`, or touches `process.env`, `localStorage`, or `sessionStorage`.
+
+Shared files also run `test_files/unit/vitest.shared-environment.setup.ts`, which detaches any listener a file leaves on `document` or `window` and empties the body when the file ends. Unhandled errors from a stale listener fail the run, so keep that cleanup if you change the setup.
+
+You do not register anything: adding one of those calls moves the file by itself. If a test passes alone but fails in the full run, or the reverse, it probably leaks state; add its path to `ALWAYS_ISOLATED` in `vitest.config.mjs`, then fix the leak and remove the entry.
+
+The config canonicalises the repository root before it builds the `main` aliases, so a test file resolves to one module graph however vitest is launched (`npx vitest`, `npm run test:unit`, or `node node_modules/vitest/vitest.mjs` as the pre-commit hook runs it). A launch path whose case differs from the on-disk path would otherwise load `main.ts` and its imports a second time; `test_files/unit/main/module-graph-identity.test.ts` pins that (#1319). The canonical root is also what lets `vitest related <relative path>` resolve its arguments to the same ids, so the pre-commit hook still selects the tests a change touches.
+
 ## 4. Test Suites Reference
 
 ### Core Services
@@ -94,11 +115,152 @@ We use `jsdom` alongside custom polyfills (`test_files/unit/test-dom-polyfills.t
 - **Watch mode**: `npx vitest`
 - **Coverage report**: `npm run test:unit -- --coverage`
 - **Tests affected by a change**: `npx vitest related --run <changed files>`
+- **Mutation testing (opt-in)**: `npm run test:mutation`
+
+### Mutation testing (opt-in, not a gate)
+
+`npm run test:mutation` runs StrykerJS over the two highest-risk pipelines to
+check that their tests not only execute the code but catch changes to it. It is
+an **opt-in, local/release-time command**: it is not part of `npm run test:unit`,
+`npm run build`, or any CI gate, and its result never blocks a pull request.
+
+The run is scoped by `stryker.conf.json` (the mutated files) and
+`vitest.mutation.config.mjs` (the test files), which reuse this repository's real
+`vitest.config.mjs` projects so the `obsidian` stub alias, the jsdom setup, and
+the shared/isolated split match a normal test run:
+
+- Mutated: `src/services/feed-refresh-runner.ts`,
+  `src/services/feed-refresh-scheduler.ts`,
+  `src/services/feed-operation-tracker.ts`, and `src/services/article-saver.ts`.
+- Tests: the eight files selected in `vitest.mutation.config.mjs`.
+
+On a 16 GB / 16-core developer machine the full run takes roughly 45 minutes at
+`--concurrency 3`; raise or lower `--concurrency` to suit the machine. Treat the
+mutation score as a **conservative floor, not a target**: it counts only the
+selected test files, so a path another test file covers (the refresh
+announcements, an article-saver caller) can still show as a survivor. Use it to
+find untested behavior and file follow-ups, not to chase a percentage.
 
 `vitest related` runs every test file whose imports reach the files you name,
 including What's New notes and repository scripts. A change to a widely
 imported utility can select most of the suite.
 
-The pre-commit hook runs only the tests related to the staged files; the
-pre-push hook and CI run the whole suite. See **Git Hooks** in
+The pre-commit hook runs only the tests related to the staged files; GitHub
+Actions runs the full suite with coverage for pull requests and pushes to
+`dev` or `master`. The pre-push hook skips local checks. See **Git Hooks** in
 [CONTRIBUTING.md](../../../CONTRIBUTING.md#git-hooks).
+
+Pull requests also publish the built plugin for manual testing: the `Test`
+workflow's `validate` job attaches `main.js`, `styles.css`, and `manifest.json`
+as `rss-dashboard-pr<number>-<sha>` (pull requests only, kept 30 days), and the
+`PR build comment` workflow links it on the pull request. Download it from the
+run's Artifacts section, or `gh run download <run-id>`. See **Manual Testing a
+PR Build** in
+[CONTRIBUTING.md](../../../CONTRIBUTING.md#manual-testing-a-pr-build) for how to
+load it.
+
+## 9. Palette command ids
+
+Command-palette commands are a test contract: a test or an agent runs a command
+by id (`app.commands.executeCommandById("rss-dashboard:<id>")`), so an id never
+changes once released. The commands live in
+`src/commands/palette-commands.ts`; each one calls the same view method its
+hotkey calls and sets no default hotkey (suggested bindings are documented, not
+shipped). Reader and dashboard commands use `checkCallback`: they are listed
+only while that view is open, and `checking=true` never changes anything.
+
+| Group     | Ids                                                                                                                                                                                                                                                                            | Available                |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
+| Settings  | `open-settings-general`, `-storage`, `-display`, `-sidebar`, `-media`, `-article-saving`, `-rules`, `-highlights`, `-import-export`, `-tags`, `-about` (one per tab in `SETTINGS_TAB_NAMES`)                                                                                   | Always                   |
+| Dashboard | `dashboard-focus-search`, `dashboard-clear-filters`, `dashboard-filter-all`, `-unread`, `-read`, `-starred`, `dashboard-view-list`, `-card`, `-feed`, `dashboard-collapse-all-folders`, `dashboard-expand-all-folders`, `dashboard-mark-all-read`, `dashboard-mark-all-unread` | A dashboard view is open |
+| Reader    | `reader-next-article`, `reader-previous-article`, `reader-close`, `reader-toggle-star`, `reader-toggle-read`, `reader-open-tags`, `reader-open-original`                                                                                                                       | A Reader view is open    |
+| Help      | `show-keyboard-shortcuts`                                                                                                                                                                                                                                                      | Always                   |
+| Global    | `toggle-youtube-focus-mode`, `toggle-podcast-chapter-markers`                                                                                                                                                                                                                  | Always                   |
+| Existing  | `open-dashboard`, `open-discover`, `refresh-feeds`, `toggle-sidebar`, `show-version-in-status-bar`, and the import/export commands in `main.ts`                                                                                                                                | See `registerCommands`   |
+
+`dashboard-mark-all-read` and `dashboard-mark-all-unread` act on the current
+filtered view, like the header-menu buttons, with no confirmation. Their Notice
+names the view using the article header title, for example `Marked 14 items as
+read in All Unread articles`; with nothing to change it is `No unread items in
+current view` (or `No read items in current view`).
+
+The version status bar item (Display setting "Show version in status bar") has
+`role="status"` and the accessible name `RSS Dashboard version <version>`.
+Clicking it runs `open-dashboard` behavior: it reveals the open dashboard
+rather than adding another. The item is not a tab stop; the keyboard route to
+the same action is the `open-dashboard` command.
+
+## 10. Icon buttons and the Reader toolbar
+
+Icon-only controls are built with `createIconButton()` in
+`src/utils/icon-button.ts`: a native `<button type="button">` with a required
+accessible name (`label`) and optional `aria-pressed`, `aria-expanded`, and
+`aria-haspopup`. It is the only code that writes the `data-rss-action` and
+`data-rss-region` hooks. Tests and agents should find a control by role and
+name first; use a hook only to tell apart controls that share a name.
+
+The Reader toolbar (`role="toolbar"`, name `Reader actions`, region
+`reader-toolbar`) and the dashboard's inline reader toolbar (region
+`inline-reader-toolbar`) are one Tab stop each (`attachRovingToolbar` in
+`src/utils/roving-toolbar.ts`): Left and Right Arrow, Home, and End move
+between the buttons, and Tab leaves the toolbar. Actions: `save`, `read`,
+`star`, `tags`, `format`, `open` (the inline toolbar has no `tags` or
+`format`). The accessible names of `read`, `star`, and `save` change with the
+article's state, because the view writes its tooltips to `aria-label`; look
+those up by `data-rss-action`.
+
+## 11. Refresh live region and the ready flag
+
+Each dashboard view has one visually hidden status region, class
+`rss-dashboard-refresh-announcer`, with `role="status"` and
+`aria-live="polite"`, inside its own root (`containerEl`). It is created by
+`createLiveRegion()` in `src/utils/live-region.ts` and survives re-renders. A
+popout or a second open dashboard has its own region.
+
+Refresh announcements come from `FeedRefreshRunner` through the workspace event
+`rss-dashboard:refresh-announcement` (`src/services/refresh-announcements.ts`).
+One message per event, never per feed:
+
+| Event                   | Text                                                                  |
+| ----------------------- | --------------------------------------------------------------------- |
+| Run starts              | `Refreshing 3 feeds.` or `Refreshing <feed title>.`                   |
+| Run finishes            | `Refresh finished: 4 new articles, 1 feed timed out, 2 feeds failed.` |
+| Run finishes, none new  | `Refresh finished: no new articles.`                                  |
+| User stops a global run | `Refresh stopped.`                                                    |
+| Run throws outright     | `Refresh failed: <message>`                                           |
+
+A background refresh of due feeds (intent `due`) and the interval scheduler's
+global refresh (intent `scheduled`, also the startup refresh) are quiet: no
+start message, and a finish message only when it found articles or errors. A
+manual global refresh (intent `global`) is fully announced. A background feed
+import that settles with a failed or timed-out feed reports one message per
+batch on the same event and region; a successful import announces nothing (see
+`test_files/unit/main/background-import-announcements.test.ts`). To assert in a
+test, read the region's text, or observe it with a `MutationObserver` to count
+announcements (see `test_files/unit/main/refresh-announcements.test.ts`).
+
+`data-rss-ready` is set on the dashboard view root (`containerEl`) by
+`markViewReady()` in `src/utils/view-ready.ts`, the only code that writes it. It
+is absent until the first render has finished, present afterwards, and removed
+when the view closes, so a reopened dashboard starts absent again. A harness
+waits for `.workspace-leaf-content[data-type="rss-dashboard-view"][data-rss-ready]`
+(the tab header carries the same `data-type`, so name the content class)
+instead of a timeout. It is a convenience signal; it never replaces role and name queries.
+
+## 12. Plugin dialogs
+
+Every plugin modal extends `AccessibleModal` (`src/utils/accessible-modal.ts`), never
+Obsidian's bare `Modal`; a unit test fails if a production file does. Obsidian's
+`Modal` supplies initial focus and Esc only (checked on 1.14.4). `AccessibleModal`
+adds the rest on `containerEl` (the `.modal-container` under `<body>`, which also
+holds the portal menus a modal mounts beside `.modal`):
+
+- `role="dialog"` and `aria-modal="true"`.
+- The name, from the modal's visible heading through `aria-labelledby` (the modal
+  title, else the first heading or `setHeading()` row). A modal with no visible
+  heading overrides `getDialogLabel()`, which becomes an `aria-label`. Find a dialog
+  by `role=dialog` and its name, for example `Add feed`.
+- Tab and Shift+Tab wrap inside the container. The listener is on the container, not
+  the document, and ignores a Tab a widget already handled (`defaultPrevented`).
+- On close, focus returns to the element that was focused when the modal opened, if
+  it is still connected and no other modal holds focus.

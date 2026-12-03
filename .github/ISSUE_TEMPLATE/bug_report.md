@@ -1,17 +1,20 @@
 ---
 name: Bug report
 about: Report a bug
-title: ''
-labels: bug
-assignees: ''
-
+title: ""
+labels: ["bug", "status: needs-triage"]
+assignees: ""
 ---
+
+**TLDR:**
+<!-- Optional, for long tickets: one or two sentences with the problem and what you want, readable on its own. Put evidence, options and detail in the sections below. -->
 
 **Describe the bug**
 A clear and concise description of what the bug is.
 
 **To Reproduce**
 Steps to reproduce the behavior:
+
 1. Go to '...'
 2. Click on '....'
 3. Scroll down to '....'

@@ -72,7 +72,10 @@ describe("ReaderView Tag Synchronization", () => {
     readerView = new ReaderView(
       mockLeaf as never,
       mockSettings,
-      { saveArticle: vi.fn() } as never,
+      {
+        saveArticle: vi.fn(),
+        checkSavedFileExists: vi.fn().mockReturnValue(true),
+      } as never,
       vi.fn(),
       vi.fn(),
     );
@@ -85,7 +88,7 @@ describe("ReaderView Tag Synchronization", () => {
     const item = makeItem({ tags: [] });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     // Verify initial state: no tags
@@ -120,7 +123,7 @@ describe("ReaderView Tag Synchronization", () => {
     });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
 
     await readerView.displayItem(item);
 
@@ -134,15 +137,17 @@ describe("ReaderView Tag Synchronization", () => {
     expect(tagElement?.style.getPropertyValue("--tag-color")).toBe("#22c55e");
   });
 
-  it("should refresh reader tag colors from settings after tag edits", async () => {
-    mockSettings.availableTags = [{ name: "Feature", color: "#22c55e" }];
+  it("refreshes inherited reader colors without storing resolved values on the article", async () => {
+    mockSettings.availableTags = [
+      { name: "Feature", color: "#22c55e", textColor: "#fef3c7" },
+    ];
 
     const item = makeItem({
-      tags: [{ name: "Feature", color: "#8b5cf6" }],
+      tags: [{ name: "Feature" }],
     });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
 
     await readerView.displayItem(item);
 
@@ -151,10 +156,15 @@ describe("ReaderView Tag Synchronization", () => {
         ".rss-reader-tag",
       );
     expect(tagBeforeRefresh?.style.getPropertyValue("--tag-color")).toBe(
-      "#8b5cf6",
+      "#22c55e",
+    );
+    expect(tagBeforeRefresh?.style.getPropertyValue("--tag-text-color")).toBe(
+      "#fef3c7",
     );
 
-    mockSettings.availableTags = [{ name: "Feature", color: "#ef4444" }];
+    mockSettings.availableTags = [
+      { name: "Feature", color: "#ef4444", textColor: "#111827" },
+    ];
     getInternals(readerView).refreshTagColors();
 
     const tagAfterRefresh =
@@ -164,16 +174,19 @@ describe("ReaderView Tag Synchronization", () => {
     expect(tagAfterRefresh?.style.getPropertyValue("--tag-color")).toBe(
       "#ef4444",
     );
-    expect(getInternals(readerView).currentItem.tags?.[0]?.color).toBe(
-      "#ef4444",
+    expect(tagAfterRefresh?.style.getPropertyValue("--tag-text-color")).toBe(
+      "#111827",
     );
+    expect(getInternals(readerView).currentItem.tags).toEqual([
+      { name: "Feature" },
+    ]);
   });
 
   it("should remove tags DOM when tags are removed via applyExternalUpdate", async () => {
     const item = makeItem({ tags: [{ name: "Tag1", color: "#8b5cf6" }] });
     getInternals(readerView).fetchFullArticleContent = vi
       .fn()
-      .mockResolvedValue("<p>Content</p>");
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
     await readerView.displayItem(item);
 
     // Verify initial state: has tags
@@ -192,5 +205,32 @@ describe("ReaderView Tag Synchronization", () => {
         ".rss-reader-tags",
       );
     expect(tagsContainer).toBeNull();
+  });
+
+  it("does not apply same-guid updates from another feed", async () => {
+    const item = makeItem({
+      saved: true,
+      tags: [{ name: "Saved", color: "blue" }],
+    });
+    getInternals(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
+    await readerView.displayItem(item);
+
+    readerView.applyExternalUpdate(
+      "guid-1",
+      { saved: false, savedFilePath: undefined, tags: [] },
+      "https://another-feed.example/rss.xml",
+    );
+
+    expect(getInternals(readerView).currentItem?.saved).toBe(true);
+    expect(getInternals(readerView).currentItem?.tags).toEqual([
+      { name: "Saved", color: "blue" },
+    ]);
+    expect(
+      getInternals(readerView).readingContainer.querySelector(
+        ".rss-reader-tags",
+      ),
+    ).not.toBeNull();
   });
 });
