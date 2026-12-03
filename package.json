@@ -52,7 +52,7 @@
     "*": "prettier --write --ignore-unknown"
   },
   "devDependencies": {
-    "@electron/asar": "^4.3.1",
+    "@electron/asar": "^4.3.4",
     "@stryker-mutator/core": "^10.0.0",
     "@stryker-mutator/vitest-runner": "^10.0.0",
     "@types/jsdom": "^30.0.0",
@@ -77,5 +77,10 @@
   "dependencies": {
     "@mozilla/readability": "^0.6.0",
     "turndown": "^7.2.4"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "^6.16.1"
+    }
   }
 }
