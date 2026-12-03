@@ -7,6 +7,7 @@
 
 ### Fixes
 
+- Product and platform names now keep their capital letters everywhere the plugin shows them. The Dashboard, Discover and Kagi Smallweb tabs, the ribbon tooltip, the **Open Discover** command, and the settings rows that name the plugin read `RSS Dashboard`, `RSS Discover` and `Kagi Smallweb` where some of them used a lower-case spelling, `Mastodon` stays capitalised, the About tab's attribution reads as one sentence again, and the video and podcast errors and notices say `Video ID`, `Audio URL` and `Video URL` instead of `id` and `url`.
 - Saving a per-feed article limit now keeps articles protected by your General settings, including unread articles when **Protect unread articles** is enabled; the limit applies to unprotected articles, so a feed can retain more than the number you set. [GH Issue #1771](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1771)
 
 ### Developer

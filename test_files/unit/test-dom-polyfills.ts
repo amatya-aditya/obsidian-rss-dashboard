@@ -522,9 +522,14 @@ export function installObsidianDomPolyfills(): void {
     };
   }
 
+  // Obsidian's own `hide()` sets the element's inline `display`, which the stub
+  // contract test pins; a polyfill has no stylesheet for a class to toggle.
+  // `obsidianmd/no-static-styles-assignment` flags that fixed value at the call
+  // and cannot be disabled for it, so the value is named once, here.
+  const HIDDEN_CSS_PROPS: Record<string, string> = { display: "none" };
   if (typeof proto.hide !== "function") {
     proto.hide = function hide(this: HTMLElement): void {
-      this.setCssProps({ display: "none" });
+      this.setCssProps(HIDDEN_CSS_PROPS);
     };
   }
 

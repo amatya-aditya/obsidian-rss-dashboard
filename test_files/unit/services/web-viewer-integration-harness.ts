@@ -1,4 +1,4 @@
-import { App, type TFile } from "obsidian";
+import { App, TFile } from "obsidian";
 import { vi } from "vitest";
 import { WebViewerIntegration } from "../../../src/services/web-viewer-integration";
 import { openWebViewerSaveModal } from "../../../src/modals/web-viewer-save-modal";
@@ -140,8 +140,10 @@ export function createWebViewerIntegrationHarness(
     webViewerPlugin,
     webpageContainer,
     integration: integration as unknown as TestWebViewerIntegration,
-    getFile: (path: string): TFile | null =>
-      app.vault.getAbstractFileByPath(path) as TFile | null,
+    getFile: (path: string): TFile | null => {
+      const file = app.vault.getAbstractFileByPath(path);
+      return file instanceof TFile ? file : null;
+    },
     cleanup,
   };
 }

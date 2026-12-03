@@ -207,11 +207,28 @@ export default defineConfig([
         "error",
         {
           acronyms: ["OPML", "XML", "API", "CORS", "URI", "URL", "RSS", "JSON"],
-          brands: ["Obsidian", "Inoreader", "Twitch"],
+          brands: [
+            "Obsidian",
+            "Inoreader",
+            "Twitch",
+            // This plugin's own name, its Discover view, and the platforms it
+            // reads, all of which sentence case would lower-case mid-sentence.
+            "RSS Dashboard",
+            "RSS Discover",
+            "Discover",
+            "Mastodon",
+            "Kagi Smallweb",
+          ],
           ignoreRegex: [
             "^\\d+(?:\\.\\d+)?x$",
             "^\\d+ (?:day|days|week|weeks|month|months|year|years|item|items|minute|minutes|hour|hours)$",
             "^https?://",
+            // The embed host's domain in the Media description: a domain's
+            // casing is data, and the brand list would capitalize "Obsidian"
+            // inside it.
+            "\\breleases\\.obsidian\\.md\\b",
+            // The backup file's name is the name the plugin writes, not prose.
+            "rss-dashboard-user-preferences\\.json\\.backup",
           ],
           allowAutoFix: true,
         },
