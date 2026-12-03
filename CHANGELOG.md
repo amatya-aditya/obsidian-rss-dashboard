@@ -4,6 +4,10 @@
 
 - Saving a per-feed article limit now keeps articles protected by your General settings, including unread articles when **Protect unread articles** is enabled; the limit applies to unprotected articles, so a feed can retain more than the number you set. [GH Issue #1771](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1771)
 
+### Developer
+
+- The duplicate-issue notice on a pull request now runs on `pull_request` instead of the by-default-blocked `pull_request_target`, so it stops failing before its job starts; a pull request from a fork is skipped with a logged reason instead of failing, and its "already posted" check reads every page of comments so a long pull request no longer gets a second copy. [GH Issue #1866](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1866)
+
 ## 2.8.0 - December 3, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.0 release notes](docs/releases/2.8.0.md).

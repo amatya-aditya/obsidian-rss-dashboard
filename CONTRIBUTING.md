@@ -28,7 +28,7 @@ Two people working on the same issue wastes both of their time, and GitHub doesn
 3. **Wait for the marker.** A maintainer adds the `status: in-progress` label and replies. Repository assignment isn't used, because GitHub only lets collaborators be assigned. The label and your comment are the claim.
 4. **Open your PR promptly and link it.** Put a closing keyword such as `Fixes #123` in the description so the PR shows in the issue's Development section and closes the issue on merge: GitHub closes it natively when the PR merges into `master` (the default branch), and the `close-linked-issues` workflow closes it when the PR merges into `dev`.
 
-A claim lapses, and a maintainer may release the issue, when there's no PR within 7 days of the claim or no response within 7 days of a review. If two PRs do target one issue, the earlier claim goes first, and the later PR stays open as a fallback while the maintainers decide. A workflow comments on a new PR when another open PR already closes the same issue.
+A claim lapses, and a maintainer may release the issue, when there's no PR within 7 days of the claim or no response within 7 days of a review. If two PRs do target one issue, the earlier claim goes first, and the later PR stays open as a fallback while the maintainers decide. A workflow comments on a new PR when another open PR already closes the same issue, except on a PR opened from a fork: a fork's token is read-only, so no comment is posted there.
 
 ---
 
