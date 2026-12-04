@@ -18,7 +18,9 @@ import {
   assertWebSocket,
   assertClickGuard,
   assertEnablePluginGuard,
+  assertPluginBuildGuard,
   buildEnablePluginScript,
+  buildPluginBuildScript,
   buildPrepareScript,
   choosePort,
   connect,
@@ -289,6 +291,21 @@ describe("obsidian-cdp parseArgs", () => {
       CdpError,
     );
     expect(() => parseArgs(["--settings", "enable-plugin"], noEnv)).toThrow(
+      CdpError,
+    );
+  });
+
+  it("reads the read-only plugin-build command", () => {
+    const options = parseArgs(["plugin-build"], noEnv);
+    expect(options.command).toBe("plugin-build");
+    expect(options.args).toEqual([]);
+  });
+
+  it("rejects plugin-build misuse", () => {
+    expect(() => parseArgs(["plugin-build", "extra"], noEnv)).toThrow(
+      CdpError,
+    );
+    expect(() => parseArgs(["--settings", "plugin-build"], noEnv)).toThrow(
       CdpError,
     );
   });
@@ -879,6 +896,34 @@ describe("obsidian-cdp enable-plugin", () => {
 
   it("leaves the Settings window for prepare-vault to close", () => {
     expect(buildEnablePluginScript()).not.toContain("app.setting.close()");
+  });
+});
+
+describe("obsidian-cdp plugin-build", () => {
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertPluginBuildGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertPluginBuildGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertPluginBuildGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
+
+  it("reports the instance and the text of the running onload", () => {
+    const script = buildPluginBuildScript();
+    expect(script).toContain('app.plugins.plugins["rss-dashboard"]');
+    expect(script).toContain("Boolean(plugin)");
+    expect(script).toContain("Function.prototype.toString.call(plugin.onload)");
+    expect(script).toContain('typeof plugin?.onload === "function"');
+  });
+
+  it("does not close or change anything", () => {
+    const script = buildPluginBuildScript();
+    expect(script).not.toContain("setEnable");
+    expect(script).not.toContain("app.setting.close()");
   });
 });
 
