@@ -263,6 +263,12 @@ window.electron.ipcRenderer.sendSync(
 ); // true on success, else an error string
 ```
 
+**Restricted mode.** A fresh profile starts with community plugins off, so the
+plugin stays disabled after `vault-open` until
+`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin`
+turns them on, clicks a `Trust author` prompt if one is showing, and waits for
+`rss-dashboard`. It leaves the Settings window open for `prepare-vault` below.
+
 `--user-data-dir` is Chromium-only, so Obsidian still reads `%APPDATA%` for
 things outside the profile. A disposable profile nonetheless keeps its **own**
 `obsidian.json` and `obsidian.log`: after a `vault-open` call the profile's
