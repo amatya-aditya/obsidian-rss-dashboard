@@ -12,6 +12,8 @@ import type {
   ParsedFeed,
   ParsedItem,
 } from "../../../../src/services/feed-parser/types.js";
+import { CustomXMLParser } from "../../../../src/services/feed-parser/xml-parser/custom-xml-parser.js";
+import { ATOM_WITH_MEDIA_CONTENT_IMAGES } from "./fixtures/rss-fixtures.js";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -328,28 +330,42 @@ describe("feed-item-builder", () => {
       });
     });
 
-    it("backfills image fields for a stored item when a refresh finds a feed image", () => {
+    it("uses Atom media images for new items and fills them onto stored items", () => {
       const ctx = makeContext();
-      const existing = feedOf([stored({ image: undefined, coverImage: "" })]);
+      const parsed = new CustomXMLParser().parseString(
+        ATOM_WITH_MEDIA_CONTENT_IMAGES,
+      );
+      const existing = feedOf([
+        stored({
+          guid: "https://example.com/article",
+          link: "https://example.com/article",
+          image: undefined,
+          coverImage: "",
+        }),
+      ]);
 
-      const result = collectRefreshedItems(
-        requestFor(
-          [
-            pitem({
-              link: "https://example.com/a",
-              image: { url: "https://img.example.com/full.jpg" },
-              pubDate: RECENT,
-            }),
-          ],
-          existing,
-          ctx,
-        ),
+      const refreshed = collectRefreshedItems(
+        {
+          ...requestFor(parsed.items, existing, ctx),
+          parsed,
+        },
+        ctx,
+      );
+      const imported = collectRefreshedItems(
+        {
+          ...requestFor(parsed.items, null, ctx),
+          parsed,
+        },
         ctx,
       );
 
-      expect(result.updatedItems[0]).toMatchObject({
-        image: "https://img.example.com/full.jpg",
-        coverImage: "https://img.example.com/full.jpg",
+      expect(refreshed.updatedItems[0]).toMatchObject({
+        image: "https://example.com/full.jpg",
+        coverImage: "https://example.com/full.jpg",
+      });
+      expect(imported.newItems[0]).toMatchObject({
+        image: "https://example.com/full.jpg",
+        coverImage: "https://example.com/full.jpg",
       });
     });
 
