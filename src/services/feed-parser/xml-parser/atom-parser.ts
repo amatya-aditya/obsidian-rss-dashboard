@@ -45,9 +45,7 @@ function getAtomEntryImageUrl(entry: Element): string {
     const medium = (candidate.getAttribute("medium") || "")
       .trim()
       .toLowerCase();
-    const type = (candidate.getAttribute("type") || "")
-      .trim()
-      .toLowerCase();
+    const type = (candidate.getAttribute("type") || "").trim().toLowerCase();
     const isImage = medium ? medium === "image" : type.startsWith("image/");
     if (!isImage) continue;
 
