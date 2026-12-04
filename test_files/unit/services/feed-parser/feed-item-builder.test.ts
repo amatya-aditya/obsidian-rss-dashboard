@@ -328,6 +328,31 @@ describe("feed-item-builder", () => {
       });
     });
 
+    it("backfills image fields for a stored item when a refresh finds a feed image", () => {
+      const ctx = makeContext();
+      const existing = feedOf([stored({ image: undefined, coverImage: "" })]);
+
+      const result = collectRefreshedItems(
+        requestFor(
+          [
+            pitem({
+              link: "https://example.com/a",
+              image: { url: "https://img.example.com/full.jpg" },
+              pubDate: RECENT,
+            }),
+          ],
+          existing,
+          ctx,
+        ),
+        ctx,
+      );
+
+      expect(result.updatedItems[0]).toMatchObject({
+        image: "https://img.example.com/full.jpg",
+        coverImage: "https://img.example.com/full.jpg",
+      });
+    });
+
     it("clears the provenance marker when the refresh finds the feed's own cover (#1330)", () => {
       const ctx = makeContext();
       const existing = feedOf([

@@ -27,6 +27,51 @@ export function getAtomEntryLink(entry: Element): string {
   return "";
 }
 
+function getAtomEntryImageUrl(entry: Element): string {
+  const candidates = Array.from(entry.children).filter((child) => {
+    if (child.localName !== "content") return false;
+    const namespace = (child.namespaceURI || "").toLowerCase();
+    const tagName = (child.tagName || "").toLowerCase();
+    return (
+      namespace.includes("search.yahoo.com/mrss") ||
+      tagName.startsWith("media:") ||
+      tagName.includes(":media:")
+    );
+  });
+
+  let bestUrl = "";
+  let bestArea = -1;
+  for (const candidate of candidates) {
+    const medium = (candidate.getAttribute("medium") || "")
+      .trim()
+      .toLowerCase();
+    const type = (candidate.getAttribute("type") || "")
+      .trim()
+      .toLowerCase();
+    const isImage = medium ? medium === "image" : type.startsWith("image/");
+    if (!isImage) continue;
+
+    const url = candidate.getAttribute("url")?.trim() || "";
+    if (!url) continue;
+
+    const width = Number(candidate.getAttribute("width"));
+    const height = Number(candidate.getAttribute("height"));
+    const area =
+      Number.isFinite(width) &&
+      width > 0 &&
+      Number.isFinite(height) &&
+      height > 0
+        ? width * height
+        : 0;
+    if (area > bestArea) {
+      bestUrl = url;
+      bestArea = area;
+    }
+  }
+
+  return bestUrl;
+}
+
 export function parseAtom(doc: Document, deps: AtomParserDeps): ParsedFeed {
   const feed = doc.querySelector("feed");
   if (!feed) {
@@ -99,6 +144,7 @@ export function parseAtom(doc: Document, deps: AtomParserDeps): ParsedFeed {
     );
     const content =
       deps.getTextContent(entry, "content", true) || entryDescription;
+    const entryImageUrl = getAtomEntryImageUrl(entry);
 
     // Extract duration from media:content or itunes:duration
     let duration = deps.getTextContent(entry, "itunes\\:duration");
@@ -118,6 +164,7 @@ export function parseAtom(doc: Document, deps: AtomParserDeps): ParsedFeed {
       author: joinAuthors(entryAuthors),
       authors: entryAuthors,
       content,
+      image: entryImageUrl ? { url: entryImageUrl } : undefined,
       category: deps.getTextContent(entry, "category"),
       itunes: {
         duration: duration || undefined,
