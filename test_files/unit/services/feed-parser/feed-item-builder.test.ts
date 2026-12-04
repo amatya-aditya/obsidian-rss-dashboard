@@ -12,6 +12,8 @@ import type {
   ParsedFeed,
   ParsedItem,
 } from "../../../../src/services/feed-parser/types.js";
+import { CustomXMLParser } from "../../../../src/services/feed-parser/xml-parser/custom-xml-parser.js";
+import { ATOM_WITH_MEDIA_CONTENT_IMAGES } from "./fixtures/rss-fixtures.js";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -325,6 +327,45 @@ describe("feed-item-builder", () => {
         summary: "old",
         feedTitle: "Feed",
         mediaType: "article",
+      });
+    });
+
+    it("uses Atom media images for new items and fills them onto stored items", () => {
+      const ctx = makeContext();
+      const parsed = new CustomXMLParser().parseString(
+        ATOM_WITH_MEDIA_CONTENT_IMAGES,
+      );
+      const existing = feedOf([
+        stored({
+          guid: "https://example.com/article",
+          link: "https://example.com/article",
+          image: undefined,
+          coverImage: "",
+        }),
+      ]);
+
+      const refreshed = collectRefreshedItems(
+        {
+          ...requestFor(parsed.items, existing, ctx),
+          parsed,
+        },
+        ctx,
+      );
+      const imported = collectRefreshedItems(
+        {
+          ...requestFor(parsed.items, null, ctx),
+          parsed,
+        },
+        ctx,
+      );
+
+      expect(refreshed.updatedItems[0]).toMatchObject({
+        image: "https://example.com/full.jpg",
+        coverImage: "https://example.com/full.jpg",
+      });
+      expect(imported.newItems[0]).toMatchObject({
+        image: "https://example.com/full.jpg",
+        coverImage: "https://example.com/full.jpg",
       });
     });
 
