@@ -5,6 +5,14 @@
 - Sidebar search now finds feeds, folders, and tags from one query, including feeds whose articles carry a matching tag. Type `Saved` to combine all three, or narrow it with `feed:News`, `folder:Tech`, `tag:#Saved`, or `tag:Saved`; qualified searches start at one character, plain ones at three. Matching Tags rows and collapsed folders open while you filter and return to their previous state when you clear, close, or shorten the query. One status message announces the counts and any matching feeds hidden by **Hide empty feeds/no unread articles**, and focus stays in the field as results change. A new hint below the field explains the syntax, and the [Search the sidebar guide](docs/user/sidebar-search.md) covers desktop and mobile. [GH Issue #732](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/732)
 - Full-article fetches on the **auto** CORS proxy setting now remember, for the session, which built-in proxies have been working. After a proxy hangs, fails to resolve, or returns a server error, the next article tries the other proxies first, and a proxy that fails three times in a row is skipped for 5 minutes (longer if it keeps failing) before it gets one more try. A site's own refusal, such as a 403 or a bot challenge, never counts against a proxy, and if every proxy is skipped they are all tried anyway. Nothing extra is sent to any proxy, nothing is saved, and a single proxy you configure yourself is used as before. [GH Issue #955](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/955)
 
+### Developer
+
+- The build comment on a pull request is now serialised per pull request, and its lookup reads every page of comments and only rewrites a comment the workflow itself created. Two `Test` runs finishing close together update that one comment instead of posting a second copy of it, so a push no longer sends the same notification twice. [GH Issue #1863](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1863)
+
+## 2.8.1 - December 4, 2026
+
+For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).
+
 ### Fixes
 
 - Product and platform names now keep their capital letters everywhere the plugin shows them: the Dashboard, Discover and Kagi Smallweb tabs, the ribbon tooltip, the **Open RSS Discover** command, and the settings rows that name the plugin read `RSS Dashboard`, `RSS Discover` and `Kagi Smallweb` where some of them used a lower-case spelling, and `Mastodon` stays capitalised. Short labels follow sentence case too (`Fastest`, `View blog`, and `the reader` in the settings help text), the About tab's attribution reads as one sentence again while still crediting Marcd35's development and support since version 2.2.0, and the video and podcast errors and notices say `Video ID`, `Audio URL` and `Video URL` instead of `id` and `url`.
@@ -12,8 +20,7 @@
 
 ### Developer
 
-- The build comment on a pull request is now serialised per pull request, and its lookup reads every page of comments and only rewrites a comment the workflow itself created. Two `Test` runs finishing close together update that one comment instead of posting a second copy of it, so a push no longer sends the same notification twice. [GH Issue #1863](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1863)
-- The duplicate-issue notice on a pull request runs on `pull_request` instead of `pull_request_target`, which GitHub blocks by default in public repositories from 2026-12-02: on that trigger every run was created and then failed with `startup_failure`, no job and no log. The workflow runs nothing from the branch and needs no secret, so the new trigger is no riskier; a fork pull request, whose token cannot comment, is skipped with a notice in the run log rather than failing, which also means a contributor whose pull request comes from a fork no longer gets the duplicate-issue notice. Its "already posted" check now reads every page of comments, so a long pull request whose notice sits past the first page no longer gets a second copy. [GH Issue #1866](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1866)
+- The duplicate-issue notice on a pull request now runs on `pull_request` instead of the by-default-blocked `pull_request_target`, so it stops failing before its job starts; a pull request from a fork is skipped with a logged reason instead of failing, and its "already posted" check reads every page of comments so a long pull request no longer gets a second copy. [GH Issue #1866](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1866)
 
 ## 2.8.0 - December 3, 2026
 
