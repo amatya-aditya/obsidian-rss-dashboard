@@ -128,7 +128,7 @@ An article's server id is the hex tail of its `remoteArticleId`
 
 ### 4. Driving the plugin over CDP
 
-A small Node script is enough (Node 22+ has a built-in `WebSocket`). It lists
+A small Node script is enough (the supported Node 24 and 26 lines have a built-in `WebSocket`). It lists
 `/json`, picks the page whose URL is `app://...` (desktop) or `http://localhost/`
 (Android), and runs `Runtime.evaluate` with `awaitPromise` and `returnByValue`.
 The plugin instance is `app.plugins.plugins["rss-dashboard"]`. Useful methods:

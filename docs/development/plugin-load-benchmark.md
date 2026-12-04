@@ -40,7 +40,7 @@ require.
   numbers; the script counts them before and after each run and marks a run
   that overlapped them as contaminated. Contaminated runs stay in the JSON but
   are left out of the median whenever a clean run exists.
-- Node 22 or newer (a global `WebSocket`).
+- Node 24 or 26 (both have a global `WebSocket`; see [Development Setup](../../CONTRIBUTING.md#development-setup)).
 
 ## Procedure
 

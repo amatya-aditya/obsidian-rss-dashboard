@@ -48,7 +48,7 @@
   "author": "",
   "license": "MIT",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "^24.15.0 || ^26.0.0"
   },
   "lint-staged": {
     "*": "prettier --write --ignore-unknown"

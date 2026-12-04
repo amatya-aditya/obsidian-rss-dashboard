@@ -193,7 +193,8 @@ answer with 403 (#1109, #1162).
 
 The developer console needs a human at the keyboard. For agent or headless
 verification, drive the same running app over the Chrome DevTools Protocol with
-`scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 22 or newer).
+`scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 24 or 26; see
+[Development Setup](../../CONTRIBUTING.md#development-setup)).
 
 Start Obsidian with a debug port, in its own disposable profile. The one
 documented exception is a Real Sync pass, which attaches to the maintainer's real,
