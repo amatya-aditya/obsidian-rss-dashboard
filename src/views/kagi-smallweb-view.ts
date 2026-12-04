@@ -65,7 +65,7 @@ export class KagiSmallwebView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "Kagi smallweb";
+    return "Kagi Smallweb";
   }
 
   getIcon(): string {
@@ -529,7 +529,7 @@ export class KagiSmallwebView extends ItemView {
       cls: "rss-discover-card-preview-btn",
     });
     setIcon(previewBtn, "globe");
-    previewBtn.createSpan({ text: " View Blog" });
+    previewBtn.createSpan({ text: " View blog" });
     previewBtn.addEventListener("click", () => {
       if (this.plugin.settings.useWebViewer) {
         // Open in sidebar using internal browser

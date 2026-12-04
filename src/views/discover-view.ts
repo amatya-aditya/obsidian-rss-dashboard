@@ -83,7 +83,7 @@ export class DiscoverView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "RSS discover";
+    return "RSS Discover";
   }
 
   getIcon(): string {

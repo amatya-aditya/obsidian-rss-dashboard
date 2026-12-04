@@ -58,7 +58,7 @@ const ZULU = "https://zulu.test/feed";
 const ORPHAN = "https://orphan.test/feed";
 
 const EMPTY_STATE =
-  "No feeds yet — add one of your own or visit the Discover tab!";
+  "No feeds yet — add one of your own or visit the RSS Discover tab!";
 
 interface SidebarInternals {
   batchMoveFeedsAndFoldersToFolder: (

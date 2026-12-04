@@ -221,6 +221,6 @@ export function renderMediaSettingsTab(
   });
 
   youtubeTosSetting.descEl.createSpan({
-    text: ". Playing a video in the Reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID.",
+    text: ". Playing a video in the reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID.",
   });
 }

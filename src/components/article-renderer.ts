@@ -315,7 +315,7 @@ export class ArticleRenderer {
     } else {
       const errorContainer = videoContainer.createDiv({
         cls: "rss-reader-error",
-        text: "Video id not found. Cannot play this video.",
+        text: "Video ID not found. Cannot play this video.",
       });
       const watchHref = getOpenableHttpHref(item.link);
       if (watchHref) {

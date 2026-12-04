@@ -68,7 +68,7 @@ export function renderTagShapeControl(
   const root = containerEl.createDiv({ cls: "rss-dashboard-tag-shape" });
   root.createDiv({
     cls: "setting-item-description rss-dashboard-tag-shape-help",
-    text: "Sets the corner shape of every tag chip in the dashboard, Reader, tag menus, and podcast views.",
+    text: "Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views.",
   });
 
   const group = root.createDiv({
