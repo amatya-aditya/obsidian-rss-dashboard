@@ -94,6 +94,28 @@ describe("Reader save strips ad containers from fetched content (#1195)", () => 
     expect(readerContent.markdown).not.toContain("Sponsored placement");
   });
 
+  it("keeps fetched article references separate from Reader Markdown", async () => {
+    const references =
+      '<section><h2>Journal References:</h2><p><a href="https://doi.org/example">DOI</a></p></section>';
+    const save = await openWithFetched({
+      ...FETCHED,
+      articleReferencesAndCredits: references,
+    });
+
+    const readerContent = save.mock.calls[0]?.[4] as {
+      markdown?: string;
+      articleReferencesAndCredits?: string;
+    };
+    expect(readerContent.markdown).not.toContain("Journal References:");
+    expect(readerContent.articleReferencesAndCredits).toBe(references);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://example.com/ad-page",
+      "auto",
+      DEFAULT_SETTINGS.articleSaving.fetchTimeout,
+      { includeArticleReferencesAndCredits: true },
+    );
+  });
+
   it("hands the saver the fetched body's pictures (#1361)", async () => {
     const save = await openWithFetched({
       content:

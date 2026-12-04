@@ -11,6 +11,7 @@ import { App, TFile } from "obsidian";
 import type {
   ArticleSavingSettings,
   FeedItem,
+  SavedTemplate,
   SaveVersion,
 } from "../../../src/types/types";
 import {
@@ -3299,6 +3300,119 @@ describe("ArticleSaver save notices (#1184)", () => {
     );
   });
 
+  it("appends article references and credits for an opted-in Reader save", async () => {
+    const app = App.createMock();
+    const saver = new ArticleSaver(
+      app,
+      createSettings({
+        defaultTemplate: "{{content}}",
+        saveVersion: "fetched",
+      }),
+    );
+    const item = createItem();
+    const template: SavedTemplate = {
+      id: "references",
+      name: "With references",
+      template: "{{content}}\n\n[Source]({{link}})",
+      saveVersion: "fetched",
+      includeArticleReferencesAndCredits: true,
+    };
+
+    const file = await saver.saveArticleWithContentPolicy(
+      item,
+      undefined,
+      undefined,
+      template,
+      {
+        fetchAttempted: true,
+        markdown: "Fetched body.",
+        articleReferencesAndCredits:
+          '<section><h2>Journal References:</h2><p><a href="https://doi.org/10.1038/example">DOI</a></p></section>',
+      },
+    );
+
+    expect(file).toBeInstanceOf(TFile);
+    if (!(file instanceof TFile)) throw new Error("expected a saved TFile");
+    const written = await app.vault.read(file);
+    expect(written).toContain("Fetched body.");
+    expect(written).toContain("Journal References:");
+    expect(written).toContain("[DOI](https://doi.org/10.1038/example)");
+    expect(
+      written.indexOf("[Source](https://example.com/article)"),
+    ).toBeLessThan(written.indexOf("Journal References:"));
+  });
+
+  it("does not append available references when the template option is off", async () => {
+    const app = App.createMock();
+    const saver = new ArticleSaver(
+      app,
+      createSettings({
+        defaultTemplate: "{{content}}",
+        saveVersion: "fetched",
+      }),
+    );
+    const file = await saver.saveArticleWithContentPolicy(
+      createItem(),
+      undefined,
+      undefined,
+      {
+        id: "body-only",
+        name: "Body only",
+        template: "{{content}}",
+        saveVersion: "fetched",
+      },
+      {
+        fetchAttempted: true,
+        markdown: "Fetched body.",
+        articleReferencesAndCredits:
+          "<h2>Journal References:</h2><p>Private test reference.</p>",
+      },
+    );
+
+    expect(file).toBeInstanceOf(TFile);
+    if (!(file instanceof TFile)) throw new Error("expected a saved TFile");
+    const written = await app.vault.read(file);
+    expect(written).toContain("Fetched body.");
+    expect(written).not.toContain("Journal References:");
+    expect(written).not.toContain("Private test reference.");
+  });
+
+  it("does not add article references to an RSS-content template", async () => {
+    const app = App.createMock();
+    const saver = new ArticleSaver(
+      app,
+      createSettings({
+        defaultTemplate: "{{content}}",
+        saveVersion: "fetched",
+      }),
+    );
+    const file = await saver.saveArticleWithContentPolicy(
+      createItem({ content: "<p>RSS body.</p>" }),
+      undefined,
+      undefined,
+      {
+        id: "rss-references",
+        name: "RSS only",
+        template: "{{content}}",
+        saveVersion: "rss",
+        includeArticleReferencesAndCredits: true,
+      },
+      {
+        fetchAttempted: true,
+        markdown: "Fetched body.",
+        articleReferencesAndCredits:
+          "<h2>Journal References:</h2><p>Reference detail.</p>",
+      },
+    );
+
+    expect(file).toBeInstanceOf(TFile);
+    if (!(file instanceof TFile)) throw new Error("expected a saved TFile");
+    const written = await app.vault.read(file);
+    expect(written).toContain("RSS body.");
+    expect(written).not.toContain("Fetched body.");
+    expect(written).not.toContain("Journal References:");
+  });
+
   it("names the fallback when the Reader's fetch produced nothing", async () => {
     const app = App.createMock();
     const saver = new ArticleSaver(
@@ -3498,7 +3612,9 @@ describe("ArticleSaver mixed image and caption anchors (#1200)", () => {
       createItem({ content: anchor }),
     );
 
-    const written = await readWritten(file, app);
+    expect(file).toBeInstanceOf(TFile);
+    if (!(file instanceof TFile)) throw new Error("expected a saved TFile");
+    const written = await app.vault.read(file);
     expect(written).toContain(expected);
   });
 
@@ -3585,6 +3701,48 @@ describe("ArticleSaver sanitises fetched-content saves (#1195)", () => {
     expect(written).toContain("Fetched body.");
     expect(written).not.toContain("Sponsored placement");
     expect(written).toContain("![Fetched pic](https://example.com/img/y.png)");
+  });
+
+  it("requests and saves references only for a template that opts in (#1839)", async () => {
+    const app = App.createMock();
+    const fetchSpy = vi
+      .spyOn(fetchHelpers, "fetchWithProxyFallbackDetailed")
+      .mockResolvedValueOnce({
+        content: "<p>Fetched body.</p>",
+        articleReferencesAndCredits:
+          '<section><h2>Story Source:</h2><p>Provided by <a href="https://uw.edu/">UW</a>.</p></section>',
+        failureType: "none",
+      });
+    const template: SavedTemplate = {
+      id: "references",
+      name: "With references",
+      template: "{{content}}\n\n[Source]({{link}})",
+      saveVersion: "fetched",
+      includeArticleReferencesAndCredits: true,
+    };
+
+    const file = await fetchedSaver(app).saveArticleWithFullContent(
+      createItem({ title: "Mars ice" }),
+      undefined,
+      undefined,
+      template,
+    );
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      "https://example.com/article",
+      "https://proxy/?url=",
+      30_000,
+      { includeArticleReferencesAndCredits: true },
+    );
+    expect(file).toBeInstanceOf(TFile);
+    if (!(file instanceof TFile)) throw new Error("expected a saved TFile");
+    const written = await app.vault.read(file);
+    expect(written).toContain("Fetched body.");
+    expect(written).toContain("Story Source:");
+    expect(written).toContain("[UW](https://uw.edu/)");
+    expect(
+      written.indexOf("[Source](https://example.com/article)"),
+    ).toBeLessThan(written.indexOf("Story Source:"));
   });
 });
 

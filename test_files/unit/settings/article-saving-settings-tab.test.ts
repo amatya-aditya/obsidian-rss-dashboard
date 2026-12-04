@@ -401,6 +401,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       defaultFolder: "",
       filenamePattern: "",
       makeGlobalDefault: false,
+      includeArticleReferencesAndCredits: true,
     });
     vi.spyOn(Date, "now").mockReturnValue(111);
 
@@ -431,6 +432,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       template: "CURR",
       defaultFolder: "",
       filenamePattern: "",
+      includeArticleReferencesAndCredits: true,
     });
     expect(
       plugin.settings.articleSaving.globalDefaultTemplateId,
@@ -440,6 +442,37 @@ describe("renderArticleSavingSettingsTab()", () => {
       "[Stub Notice]",
       'Template "My template" saved',
     );
+  });
+
+  it("stores the references option as off when a new template uses the default", async () => {
+    const containerEl = createDiv();
+    const plugin = createPlugin({ savedTemplates: undefined });
+    vi.spyOn(SavedTemplateEditorModal.prototype, "open").mockImplementation(
+      () => {},
+    );
+    vi.spyOn(
+      SavedTemplateEditorModal.prototype,
+      "waitForClose",
+    ).mockResolvedValue({
+      name: "Body only",
+      template: "{{content}}",
+      defaultFolder: "",
+      filenamePattern: "",
+      makeGlobalDefault: false,
+    });
+
+    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    const saveAsButton = Array.from(
+      containerEl.querySelectorAll<HTMLButtonElement>("button"),
+    ).find((button) => button.textContent === "Save as template");
+    if (!saveAsButton) throw new Error("Save as template button not found");
+    saveAsButton.click();
+    await flushPromises();
+
+    expect(
+      plugin.settings.articleSaving.savedTemplates?.[0]
+        ?.includeArticleReferencesAndCredits,
+    ).toBe(false);
   });
 
   it("edits all options of a saved template independently and can clear the global default", async () => {
@@ -474,6 +507,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       defaultFolder: "Renamed folder",
       filenamePattern: "{{title}}-updated",
       makeGlobalDefault: false,
+      includeArticleReferencesAndCredits: true,
     });
     const oneSetting = getSettingByName(containerEl, "One");
     (
@@ -489,6 +523,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       template: "UPDATED",
       defaultFolder: "Renamed folder",
       filenamePattern: "{{title}}-updated",
+      includeArticleReferencesAndCredits: true,
     });
     expect(plugin.settings.articleSaving.savedTemplates?.[1].template).toBe(
       "OTHER",

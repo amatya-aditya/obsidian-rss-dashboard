@@ -42,7 +42,7 @@ export async function fetchFullArticleContentWithOutcome(
   const isSagepubFull =
     hostMatches(url, "journals.sagepub.com") && url.includes("/doi/full/");
   const fetchPage = (pageUrl: string, timeoutSeconds?: number) =>
-    options.metadataOnly
+    options.metadataOnly || options.includeArticleReferencesAndCredits
       ? fetchWithProxyFallbackDetailed(
           pageUrl,
           proxyUrl,
