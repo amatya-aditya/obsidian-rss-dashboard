@@ -606,6 +606,9 @@ describe("buildDoctorReport", () => {
 
   it("fails the identity row when the running source is foreign", async () => {
     const { repo, appData, installer } = await seedMachine("1.15.0");
+    const profile = join(repo, "profile");
+    mkdirSync(profile, { recursive: true });
+    await buildAsar(profile, "1.15.0");
     const vault = join(repo, ".fixture-vault");
     const pluginDir = join(vault, ".obsidian", "plugins", "rss-dashboard");
     mkdirSync(pluginDir, { recursive: true });
@@ -616,7 +619,7 @@ describe("buildDoctorReport", () => {
     writeFileSync(join(pluginDir, "styles.css"), "css");
 
     const report = await buildDoctorReport(
-      { repo, appData, installer, vault, verify: true },
+      { repo, appData, installer, profile, vault, verify: true },
       {},
       {
         pluginBuild: () => ({

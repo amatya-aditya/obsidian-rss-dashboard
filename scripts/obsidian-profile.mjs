@@ -101,7 +101,8 @@ Options:
                          flag is the consent. Obsidian's signature is NOT
                          verified by this path.
   --verify               With doctor, attach over CDP and read the running
-                         version as well. Read-only; needs the app running.
+                         version and plugin identity as well. Read-only; needs
+                         the app running.
   --launch               With doctor, start the installed app on the primed
                          profile with a debug port and then verify it.
   --json                 Print machine-readable output.
@@ -487,6 +488,16 @@ export function hashFile(path) {
   return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
+/** The plugin's install folder inside the fixture vault. */
+export function fixturePluginDir({ repo, vault } = {}) {
+  return join(
+    vault ?? join(repo, FIXTURE_VAULT),
+    ".obsidian",
+    "plugins",
+    "rss-dashboard",
+  );
+}
+
 /**
  * The repo build vs the build copied into the fixture vault. `main.js` and
  * `styles.css` are gitignored, so a fresh worktree has neither until it builds.
@@ -495,12 +506,7 @@ export function hashFile(path) {
  * @returns {{ name: string, repo?: string, fixture?: string, state: string }[]}
  */
 export function compareFixtureBuild({ repo, vault } = {}) {
-  const pluginDir = join(
-    vault ?? join(repo, FIXTURE_VAULT),
-    ".obsidian",
-    "plugins",
-    "rss-dashboard",
-  );
+  const pluginDir = fixturePluginDir({ repo, vault });
   const artifacts = ["main.js", "styles.css"];
   const rows = [];
   for (const name of artifacts) {
@@ -521,6 +527,66 @@ export function compareFixtureBuild({ repo, vault } = {}) {
     });
   }
   return rows;
+}
+
+/**
+ * Judges whether the plugin code in the running window is the code on disk.
+ * Both halves are required: the repo build must equal the vault copy, and the
+ * running `onload` text must appear verbatim in the vault's `main.js`.
+ * `unverifiable` is deliberate for a missing instance or `[native code]`: those
+ * say nothing about whether the file chain is right.
+ *
+ * @param {{ build?: { name: string, state: string }[], probe?: { instance?: boolean, onloadSource?: string }, vaultMain?: string }} [input]
+ * @returns {{ status: "ok" | "fail" | "unverifiable", mainJs: string, sourceLength?: number, message: string }}
+ */
+export function compareRunningBuild({ build = [], probe, vaultMain } = {}) {
+  const mainJs =
+    build.find((row) => row.name === "main.js")?.state ?? "unknown";
+  const source =
+    typeof probe?.onloadSource === "string" ? probe.onloadSource : undefined;
+
+  if (!probe?.instance) {
+    return {
+      status: "unverifiable",
+      mainJs,
+      message:
+        "The plugin instance is not loaded, so the running code cannot be identified.",
+    };
+  }
+  if (!source || source.includes("[native code]")) {
+    return {
+      status: "unverifiable",
+      mainJs,
+      message:
+        "The running onload has no readable source ([native code]), so it cannot be matched to a file.",
+    };
+  }
+  if (mainJs !== "match") {
+    const remedy =
+      mainJs === "no-repo-build"
+        ? "Run npm run build first."
+        : `Run npm run fixture:vault -- --plugin-only, then reload the app.`;
+    return {
+      status: "fail",
+      mainJs,
+      message: `The fixture vault's main.js is ${mainJs}, so the loaded code cannot be the repo build. ${remedy}`,
+    };
+  }
+  if (!vaultMain?.includes(source)) {
+    return {
+      status: "fail",
+      mainJs,
+      message:
+        "The running onload is not in the vault's main.js: the app is running a different bundle. Reload after copying the build.",
+    };
+  }
+  return {
+    status: "ok",
+    mainJs,
+    sourceLength: source.length,
+    message:
+      "The running onload is in the vault's main.js, and the vault copy matches the repo build.",
+  };
 }
 
 /** The plugin's own declared support floor, from the repo's manifest. */
@@ -568,6 +634,30 @@ function verifyViewport({ options, env }) {
   const result = spawnSync(
     process.execPath,
     [HARNESS, "--profile", options.profile, "--json", "viewport", "report"],
+    { encoding: "utf8", env },
+  );
+  if (result.status !== 0) return undefined;
+  try {
+    return JSON.parse(result.stdout.trim());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Asks the harness which plugin code is in memory. Read-only. */
+function verifyPluginBuild({ options, env }) {
+  if (!options.profile) return undefined;
+  const result = spawnSync(
+    process.execPath,
+    [
+      HARNESS,
+      "--profile",
+      options.profile,
+      "--expect-vault",
+      options.vault,
+      "--json",
+      "plugin-build",
+    ],
     { encoding: "utf8", env },
   );
   if (result.status !== 0) return undefined;
@@ -652,6 +742,7 @@ function formatIdentityTable(report) {
     "running (attached)",
     report.running ? (report.running.version ?? "unreadable") : undefined,
   );
+  add("plugin code", report.identity?.status);
   add(
     "plugin floor",
     report.pluginFloor
@@ -671,7 +762,11 @@ function formatIdentityTable(report) {
 }
 
 /** Collects the identity report from files, the log, and optionally the app. */
-export async function buildDoctorReport(options, env = process.env) {
+export async function buildDoctorReport(
+  options,
+  env = process.env,
+  probes = {},
+) {
   const profile = options.profile;
   const profileAsar = profile ? newestLocalAsar(profile) : undefined;
   const newestLocal = newestLocalAsar(options.appData);
@@ -697,13 +792,31 @@ export async function buildDoctorReport(options, env = process.env) {
 
   let running;
   let viewport;
+  let pluginBuild;
   if (options.verify && profile) {
     running = verifyRunningVersion({ options, env });
     viewport = verifyViewport({ options, env });
+    pluginBuild = (probes.pluginBuild ?? verifyPluginBuild)({ options, env });
   }
   const viewportVerdict = options.verify
     ? assessViewport(viewport)
     : { status: "ok", message: "Not checked (pass --verify)." };
+  const identity = options.verify
+    ? compareRunningBuild({
+        build,
+        probe: pluginBuild,
+        vaultMain: readFileSyncSafe(
+          join(
+            fixturePluginDir({ repo: options.repo, vault: options.vault }),
+            "main.js",
+          ),
+        ),
+      })
+    : {
+        status: "unverifiable",
+        mainJs: build.find((row) => row.name === "main.js")?.state ?? "unknown",
+        message: "Not checked (pass --verify).",
+      };
 
   const verdict = options.profile
     ? assessVersion({
@@ -749,6 +862,7 @@ export async function buildDoctorReport(options, env = process.env) {
     verifyRequested: Boolean(options.verify),
     viewport,
     viewportVerdict,
+    identity,
     pluginFloor,
     build,
     verdict,
@@ -766,6 +880,12 @@ function renderReport(report) {
   if (viewportVerdict) {
     lines.push(
       `  viewport: ${viewportVerdict.status === "ok" ? "" : `${viewportVerdict.status}: `}${viewportVerdict.message}`,
+    );
+  }
+  const identity = report.identity;
+  if (identity) {
+    lines.push(
+      `  identity: ${identity.status === "ok" ? "" : `${identity.status}: `}${identity.message}`,
     );
   }
   if (report.verifyRequested && !report.running) {
@@ -841,7 +961,8 @@ async function runCommand(options, env = process.env) {
   );
   return report.verdict.status === "fail" ||
     report.floorVerdict.status === "fail" ||
-    report.viewportVerdict?.status === "fail"
+    report.viewportVerdict?.status === "fail" ||
+    report.identity?.status === "fail"
     ? 1
     : 0;
 }
