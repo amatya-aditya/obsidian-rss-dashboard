@@ -483,6 +483,35 @@ describe("compareRunningBuild", () => {
     expect(verdict.status).toBe("unverifiable");
   });
 
+  it("says the probe could not run instead of blaming the instance", () => {
+    const verdict = compareRunningBuild({
+      build: matchingBuild,
+      probe: {
+        ok: false,
+        reason:
+          "Refusing plugin-build: pass --expect-vault so the probe reads the vault you meant.",
+      },
+      vaultMain: source,
+    });
+
+    expect(verdict.status).toBe("unverifiable");
+    expect(verdict.message).toContain("could not be probed");
+    expect(verdict.message).toContain("pass --expect-vault");
+    expect(verdict.message).not.toContain("instance is not loaded");
+  });
+
+  it("does not call an unreadable onload native code", () => {
+    const verdict = compareRunningBuild({
+      build: matchingBuild,
+      probe: { instance: true },
+      vaultMain: source,
+    });
+
+    expect(verdict.status).toBe("unverifiable");
+    expect(verdict.message).toContain("onload");
+    expect(verdict.message).not.toContain("[native code]");
+  });
+
   it("fails when the repo has no build or the vault never got one", () => {
     for (const state of ["no-repo-build", "not-copied"]) {
       expect(
@@ -644,6 +673,37 @@ describe("buildDoctorReport", () => {
 
     expect(report.identity.status).toBe("unverifiable");
     expect(report.identity.message).toContain("--verify");
+  });
+
+  it("reports a probe failure without blaming the instance", async () => {
+    const { repo, appData, installer } = await seedMachine("1.15.0");
+    const profile = join(repo, "profile");
+    mkdirSync(profile, { recursive: true });
+    await buildAsar(profile, "1.15.0");
+    const vault = join(repo, ".fixture-vault");
+    const pluginDir = join(vault, ".obsidian", "plugins", "rss-dashboard");
+    mkdirSync(pluginDir, { recursive: true });
+    const mainJs = "function onload(){ /* composition root */ }";
+    writeFileSync(join(repo, "main.js"), mainJs);
+    writeFileSync(join(pluginDir, "main.js"), mainJs);
+    writeFileSync(join(repo, "styles.css"), "css");
+    writeFileSync(join(pluginDir, "styles.css"), "css");
+
+    const report = await buildDoctorReport(
+      { repo, appData, installer, profile, vault, verify: true },
+      {},
+      {
+        pluginBuild: () => ({
+          ok: false,
+          reason:
+            "Refusing plugin-build: pass --expect-vault so the probe reads the vault you meant.",
+        }),
+      },
+    );
+
+    expect(report.identity.status).toBe("unverifiable");
+    expect(report.identity.message).toContain("could not be probed");
+    expect(report.identity.message).not.toContain("instance is not loaded");
   });
 });
 
