@@ -68,6 +68,18 @@ function getEligiblePreviewImageUrl(raw: string | null | undefined): string {
   return src;
 }
 
+function hasSupportedImageUrlPath(raw: string | null | undefined): boolean {
+  const src = raw?.trim() || "";
+  if (!src) return false;
+
+  try {
+    const pathname = new URL(src, "https://rss-dashboard.invalid").pathname;
+    return /\.(?:jpe?g|png|gif|webp|avif)$/i.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
 /** Resolves one preview image while preserving the caller's stored-field order. */
 export function resolveArticlePreviewImage(
   article: FeedItem,
@@ -84,8 +96,16 @@ export function resolveArticlePreviewImage(
   const summaryImage = extractFirstImageSrc(article.summary || "");
   if (summaryImage) return summaryImage;
 
-  if (article.enclosure?.type?.startsWith("image/")) {
-    const enclosureImage = getEligiblePreviewImageUrl(article.enclosure.url);
+  const enclosure = article.enclosure;
+  const enclosureType = enclosure?.type;
+  const enclosureHasImageType = enclosureType?.startsWith("image/") ?? false;
+  const enclosureTypeIsMissing = !enclosureType?.trim();
+  if (
+    enclosure &&
+    (enclosureHasImageType ||
+      (enclosureTypeIsMissing && hasSupportedImageUrlPath(enclosure.url)))
+  ) {
+    const enclosureImage = getEligiblePreviewImageUrl(enclosure.url);
     if (enclosureImage) return enclosureImage;
   }
 

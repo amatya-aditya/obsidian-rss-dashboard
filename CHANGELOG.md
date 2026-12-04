@@ -11,6 +11,7 @@
 
 ### Fixes
 
+- Article previews now use the enclosure as their final image fallback when its media type is missing and its URL path ends in a supported image extension. An explicit non-image media type still takes precedence. [GH Issue #1840](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1840)
 - Atom articles now use the largest image declared by Media RSS `media:content`, including when a refresh updates a previously stored article. [GH Issue #1836](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1836)
 
 ### Developer

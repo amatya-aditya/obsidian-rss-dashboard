@@ -398,6 +398,10 @@ _Avoid_: Preview image (the documentation's older name), hero image (the Reader 
 The image the feed's own markup supplies for an item, resolved with the parser's precedence: the blurb scan first, then `itunes.image`, then `image`, then an image `enclosure`. It is what a [[Cover image]] holds unless a page image replaced it — by a [[Cover image fetch]] or the automatic card fill — and what a [[Cover image restore]] puts back, from the fields the item already stores, with no request. Set while the item carries no `coverImageFromPage` marker.
 _Avoid_: Feed image, original image, RSS image
 
+**URL-inferred enclosure image**:
+An enclosure used as an article-preview image because its media type is absent or empty and its URL identifies a supported image format. It is a preview fallback, not a stored [[Feed cover image]].
+_Avoid_: Untyped feed cover image
+
 **Feed hero**:
 The hero of the [[RSS content]] version: the item's [[Feed cover image]]. While the [[Cover image]] came from the feed it is that value; once a page image replaced the cover ([[Cover image provenance]]), it is recomputed from the item's stored fields the way a [[Cover image restore]] does, never read from `coverImage`. A [[Page image]] or [[Page cover image]] is never a candidate, so fetching a page image cannot displace the feed's picture in the feed's own version. When the feed supplies no image, the first non-formula image in the feed body still fills the slot. See [ADR 0033](docs/adr/0033-use-the-pages-own-image-as-the-fetched-heros-source.md).
 _Avoid_: RSS cover, cover image (the displayed field it may diverge from), feed-view hero
