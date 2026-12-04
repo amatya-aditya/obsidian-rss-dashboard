@@ -517,8 +517,8 @@ function renderAutoBackupSection(
           await plugin.saveSettings();
         }),
     );
-  // The file name is set on descEl directly: the sentence-case rule would
-  // otherwise capitalize the "rss" in it.
+  // The file name is set on descEl directly: it is the name of the file the
+  // plugin writes, and sentence case would capitalize the "rss" in it.
   userPrefsBackupSetting.descEl.createSpan({
     text: "Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.",
   });

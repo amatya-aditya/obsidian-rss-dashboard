@@ -858,7 +858,7 @@ describe("onload steps (characterization)", () => {
       );
       expect(notices).toHaveBeenCalledWith(
         "[Stub Notice]",
-        "Error initializing RSS dashboard plugin.",
+        "Error initializing RSS Dashboard plugin.",
       );
       expect(harness.log).toEqual([
         "step:loadSettings",

@@ -220,7 +220,7 @@ describe("ArticleRenderer.populateArticleHtml", () => {
 
     it("leaves a slot that already has content alone", () => {
       const slot = createDiv();
-      slot.createSpan({ text: "existing" });
+      slot.createSpan({ text: "Existing" });
       const container = populate(
         '<p><img src="https://img.example.com/first.jpg"></p>',
         "https://example.com/",
