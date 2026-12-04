@@ -36,10 +36,10 @@ A claim lapses, and a maintainer may release the issue, when there's no PR withi
 
 ### Prerequisites
 
-- **Node.js 22** — Required for all development and CI.
+- **Node.js 24.15.0 or newer within the 24.x line, or Node.js 26.x** — Required for development and CI. The plugin runs inside Obsidian's bundled Electron runtime; this Node requirement applies to repository tooling, while plugin runtime compatibility follows the minimum Obsidian version in `manifest.json`.
   - If you use `nvm` (Mac/Linux): `nvm use` (reads `.nvmrc`)
-  - If you use `nvm-windows` (Windows): `nvm use 22`
-  - Check your version: `node --version` (should be v22.x.x)
+  - If you use `nvm-windows` (Windows): `nvm use 24`
+  - Check your version: `node --version` (should be v24.x.x or v26.x.x)
 
 ### Clone & Install
 
