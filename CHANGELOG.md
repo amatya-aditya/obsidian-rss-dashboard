@@ -1,4 +1,4 @@
-## 2.8.1 - December 3, 2026
+## 2.8.1 - December 4, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).
 
