@@ -171,6 +171,16 @@ the afters. Save them outside the vault and outside tracked files, as
 `...-after.png` (`.agent/` is gitignored). When a before cannot exist (a brand
 new control with no prior state), take the after alone and say why.
 
+**Persisted-state changes.** When an item refreshes, migrates, or backfills a
+record that predates the branch build, verify the baseline is durable before
+switching builds. Under the base build, wait for the save or refresh to finish,
+record the feed and article IDs, reload, and confirm the same records remain in
+the active storage mode with their pre-change values. Then load the branch build
+without resetting the vault, perform the action, reload, and confirm those same
+IDs now have the expected values. If a record disappears or its identity
+changes, correct the seed setup and restart the item; a newly re-added record
+does not prove the stored-record transition.
+
 Frame the change, not the page. Scroll, expand (for example a textarea's
 `rows`), or crop until the exact lines or elements that changed are in view.
 Before reporting a pair, open both images and confirm they visibly differ where
