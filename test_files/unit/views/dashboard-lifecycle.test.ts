@@ -109,6 +109,8 @@ interface DashViewTestAPI {
   refreshSidebarOnly: () => void;
   settings: RssDashboardSettings;
   plugin: { settings: RssDashboardSettings };
+  containerEl: HTMLElement;
+  selectedArticle: FeedItem | null;
   currentFolder: string | null;
   currentFeed: Feed | null;
   selectedTags: string[];
@@ -134,6 +136,17 @@ interface DashViewTestAPI {
   activeTagFilters: Set<string>;
   filterLogic: "AND" | "OR";
   handleFolderClick(folder: string | null): void;
+}
+
+async function nextFrame(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => resolve());
+  });
+}
+
+function articlesScrollTop(view: DashViewTestAPI): number | undefined {
+  return view.containerEl.querySelector<HTMLElement>(".rss-dashboard-articles")
+    ?.scrollTop;
 }
 
 async function makeView(
@@ -172,6 +185,80 @@ describe("Dashboard lifecycle", () => {
       expect(view.settings.feeds).toHaveLength(1);
       expect(view.render).toHaveBeenCalled();
     }, 10_000);
+
+    it("keeps the article list where the reader left it (#1855)", async () => {
+      const view = await makeView(cloneSettings());
+      const oldArticlesContainer = view.containerEl.createDiv({
+        cls: "rss-dashboard-articles",
+      });
+      oldArticlesContainer.scrollTop = 320;
+      // Mirrors a real render: the container is replaced, and ArticleList puts
+      // its own scroll back in a frame of its own. The view's restore is
+      // registered after that one, so it has to run last (#1855).
+      view.render = vi.fn(() => {
+        oldArticlesContainer.remove();
+        const articlesContainer = view.containerEl.createDiv({
+          cls: "rss-dashboard-articles",
+        });
+        window.requestAnimationFrame(() => {
+          articlesContainer.scrollTop = 0;
+        });
+      });
+
+      view.refresh();
+      await nextFrame();
+
+      expect(articlesScrollTop(view)).toBe(320);
+    });
+
+    it("does not restore the list scroll while an article is selected (#1855)", async () => {
+      const view = await makeView(cloneSettings());
+      view.selectedArticle =
+        makeFeed("https://a.com/feed", "", [{}]).items[0] ?? null;
+      const oldArticlesContainer = view.containerEl.createDiv({
+        cls: "rss-dashboard-articles",
+      });
+      oldArticlesContainer.scrollTop = 320;
+      view.render = vi.fn(() => {
+        oldArticlesContainer.remove();
+        const articlesContainer = view.containerEl.createDiv({
+          cls: "rss-dashboard-articles",
+        });
+        window.requestAnimationFrame(() => {
+          // Stands in for the selected article's own positioning.
+          articlesContainer.scrollTop = 180;
+        });
+      });
+
+      view.refresh();
+      await nextFrame();
+
+      expect(articlesScrollTop(view)).toBe(180);
+    });
+
+    it("keeps the first position when two refreshes land in one frame (#1855)", async () => {
+      const view = await makeView(cloneSettings());
+      let current = view.containerEl.createDiv({
+        cls: "rss-dashboard-articles",
+      });
+      current.scrollTop = 320;
+      view.render = vi.fn(() => {
+        current.remove();
+        const articlesContainer = view.containerEl.createDiv({
+          cls: "rss-dashboard-articles",
+        });
+        current = articlesContainer;
+        window.requestAnimationFrame(() => {
+          articlesContainer.scrollTop = 0;
+        });
+      });
+
+      view.refresh();
+      view.refresh();
+      await nextFrame();
+
+      expect(articlesScrollTop(view)).toBe(320);
+    });
   });
 
   describe("refreshSidebarOnly()", () => {

@@ -205,6 +205,7 @@ export class RssDashboardView extends ItemView {
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
   private hasPendingRender = false;
+  private pendingArticlesScrollTop: number | null = null;
   private dashboardMultiFiltersDirty = false;
   private dashboardMultiFiltersSaveTimeout: number | null = null;
   private cardLayoutSaveTimeout: number | null = null;
@@ -4352,7 +4353,28 @@ export class RssDashboardView extends ItemView {
 
   refresh(): void {
     this.settings = this.plugin.settings;
+    // render() replaces the article list's scroll container, so remember where
+    // the reader was before it goes. A selection keeps its own position, and a
+    // second refresh before the frame must reuse the value the first captured,
+    // because the live container is already back at the top (#1855).
+    if (this.selectedArticle) {
+      this.pendingArticlesScrollTop = null;
+    } else if (this.pendingArticlesScrollTop === null) {
+      this.pendingArticlesScrollTop =
+        this.containerEl.querySelector<HTMLElement>(".rss-dashboard-articles")
+          ?.scrollTop ?? null;
+    }
+    const articleScrollTop = this.pendingArticlesScrollTop;
     this.render();
+    if (articleScrollTop === null) return;
+
+    window.requestAnimationFrame(() => {
+      this.pendingArticlesScrollTop = null;
+      const articlesContainer = this.containerEl.querySelector<HTMLElement>(
+        ".rss-dashboard-articles",
+      );
+      if (articlesContainer) articlesContainer.scrollTop = articleScrollTop;
+    });
   }
 
   async onClose(): Promise<void> {
