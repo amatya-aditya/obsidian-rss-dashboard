@@ -47,7 +47,7 @@ import {
   removeTagsFromItemsByName,
 } from "../../services/tag-applier";
 import { resolveTagObjects } from "../../utils/tag-resolver";
-import { getEffectiveDateMs } from "../../services/feed-parser/feed-retention.js";
+import { applyFeedRetentionLimits } from "../../services/feed-parser/feed-retention.js";
 import { applyTagAppearance } from "../../utils/tag-colors";
 
 const EMPTY_FEED_VALIDATION_WARNING =
@@ -850,20 +850,26 @@ export class EditFeedModal extends AccessibleModal {
           previousFeedEncoding !== this.feedEncoding;
 
         if (newMaxItemsLimit > 0 && this.feed.items.length > newMaxItemsLimit) {
-          this.feed.items.sort(
-            (a, b) =>
-              getEffectiveDateMs(
-                b,
+          const retentionLimitedFeed = applyFeedRetentionLimits(
+            {
+              ...this.feed,
+              autoDeleteDuration: 0,
+              maxItemsLimit: newMaxItemsLimit,
+            },
+            {
+              protections: {
+                protectStarred: this.plugin.settings.protectStarred,
+                protectSaved: this.plugin.settings.protectSaved,
+                protectTagged: this.plugin.settings.protectTagged,
+                protectUnread: this.plugin.settings.protectUnread,
+              },
+              useFirstSeenDateFallback:
                 this.plugin.settings.useFirstSeenDateFallback,
-              ) -
-              getEffectiveDateMs(
-                a,
-                this.plugin.settings.useFirstSeenDateFallback,
-              ),
+            },
           );
-          this.feed.items = this.feed.items.slice(0, newMaxItemsLimit);
+          this.feed.items = retentionLimitedFeed.items;
           new Notice(
-            `Feed updated and trimmed to ${newMaxItemsLimit} articles`,
+            `Feed updated; kept protected articles and up to ${newMaxItemsLimit} unprotected articles`,
           );
         } else {
           new Notice("Feed updated");

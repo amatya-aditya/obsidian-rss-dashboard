@@ -81,7 +81,7 @@ describe("ReaderView video-id-not-found Watch on YouTube link (#1297)", () => {
 
   it("omits the link when the feed link is not http(s)", async () => {
     const error = await renderError("javascript:alert(1)");
-    expect(error?.textContent).toContain("Video id not found");
+    expect(error?.textContent).toContain("Video ID not found");
     expect(error?.querySelector("a")).toBeNull();
   });
 

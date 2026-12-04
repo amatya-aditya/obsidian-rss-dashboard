@@ -55,7 +55,7 @@ describe("VideoPlayer", () => {
 
     expect(logSpy).toHaveBeenCalledWith(
       "[Stub Notice]",
-      "No video id provided",
+      "No video ID provided",
     );
     expect(container.querySelector(".rss-video-player")).toBeNull();
     expect(container.textContent).toContain("keep");

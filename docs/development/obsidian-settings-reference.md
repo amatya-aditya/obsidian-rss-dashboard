@@ -352,4 +352,4 @@ Use docs/development/obsidian-settings-reference.md as the primary reference for
 When changing plugin code:
 
 - edit TypeScript source in `src/`, not `main.js`
-- run `npm run build` before handing off
+- run `npm run build:validated` before handing off

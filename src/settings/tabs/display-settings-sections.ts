@@ -137,7 +137,7 @@ export function renderImageCachingSettings(
   new Setting(cache)
     .setName("Allow image caching")
     .setDesc(
-      "Store card and feed preview images locally to improve browsing performance. Each image is limited to one megabyte and uses additional vault storage. RSS dashboard does not include this cache in feed or settings sync, but a sync tool that copies plugin files may copy it.",
+      "Store card and feed preview images locally to improve browsing performance. Each image is limited to one megabyte and uses additional vault storage. RSS Dashboard does not include this cache in feed or settings sync, but a sync tool that copies plugin files may copy it.",
     )
     .addToggle((toggle) =>
       toggle

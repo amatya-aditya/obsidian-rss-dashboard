@@ -90,7 +90,7 @@ function buildProxyCheckRows(
       text: proxyCheckStatusLabel(result),
     });
     if (index === fastestIndex) {
-      item.createSpan({ cls: "rss-proxy-check-fastest", text: "fastest" });
+      item.createSpan({ cls: "rss-proxy-check-fastest", text: "Fastest" });
     }
   });
 
