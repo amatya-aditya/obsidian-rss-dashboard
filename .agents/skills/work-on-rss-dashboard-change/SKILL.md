@@ -121,10 +121,11 @@ Use a staged validation ladder:
 3. Run the full `npm run test:unit` suite for high-risk or broad changes,
    including storage migrations, synchronization, shared state or types,
    parser infrastructure, lifecycle orchestration, or multiple subsystems.
-4. Rely on GitHub Actions to run `npm run build` and the full unit suite for
-   the pull request. Run `npm run build` locally when CI is unavailable or to
-   diagnose a CI failure; do not repeat the complete gate in the pre-push
-   hook.
+4. Rely on GitHub Actions to run `npm run build:validated` and the full unit
+   suite for the pull request. Run `npm run build:validated` locally when CI is
+   unavailable or to diagnose a CI failure; do not repeat the complete gate in
+   the pre-push hook. `npm run build` creates only the production bundle for
+   scanner and fixture use.
 5. Run `git status --short` and confirm no unexpected generated files appear.
 
 The git hooks keep local feedback targeted: pre-commit lints staged files and

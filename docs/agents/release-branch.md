@@ -29,7 +29,7 @@ method those steps leave out.
 
 `npm run format:check`, `npm run lint`, `npm run check:test-types`,
 `npm exec -- tsc --noEmit --skipLibCheck`, `npm run check:platform`, `npm run test:unit`,
-`npm run build`. Keep each step's output (tee it to the scratchpad); a failure you cannot name is
+`npm run build:validated`. Keep each step's output (tee it to the scratchpad); a failure you cannot name is
 not a flake.
 
 ## Bump PR
