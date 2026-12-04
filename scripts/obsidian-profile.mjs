@@ -533,10 +533,11 @@ export function compareFixtureBuild({ repo, vault } = {}) {
  * Judges whether the plugin code in the running window is the code on disk.
  * Both halves are required: the repo build must equal the vault copy, and the
  * running `onload` text must appear verbatim in the vault's `main.js`.
- * `unverifiable` is deliberate for a missing instance or `[native code]`: those
- * say nothing about whether the file chain is right.
+ * `unverifiable` is deliberate when the probe could not run, the instance is
+ * missing, or the source is `[native code]`: none of those says anything about
+ * whether the file chain is right, and none should be blamed on the plugin.
  *
- * @param {{ build?: { name: string, state: string }[], probe?: { instance?: boolean, onloadSource?: string }, vaultMain?: string }} [input]
+ * @param {{ build?: { name: string, state: string }[], probe?: { ok?: boolean, instance?: boolean, onloadSource?: string, reason?: string }, vaultMain?: string }} [input]
  * @returns {{ status: "ok" | "fail" | "unverifiable", mainJs: string, sourceLength?: number, message: string }}
  */
 export function compareRunningBuild({ build = [], probe, vaultMain } = {}) {
@@ -545,7 +546,23 @@ export function compareRunningBuild({ build = [], probe, vaultMain } = {}) {
   const source =
     typeof probe?.onloadSource === "string" ? probe.onloadSource : undefined;
 
-  if (!probe?.instance) {
+  if (!probe) {
+    return {
+      status: "unverifiable",
+      mainJs,
+      message:
+        "The running plugin could not be probed; run plugin-build with --profile and --expect-vault <the open vault>.",
+    };
+  }
+  if (probe.ok === false) {
+    const reason = String(probe.reason ?? "no reason reported").trim();
+    return {
+      status: "unverifiable",
+      mainJs,
+      message: `The running plugin could not be probed: ${reason}`,
+    };
+  }
+  if (!probe.instance) {
     return {
       status: "unverifiable",
       mainJs,
@@ -553,12 +570,20 @@ export function compareRunningBuild({ build = [], probe, vaultMain } = {}) {
         "The plugin instance is not loaded, so the running code cannot be identified.",
     };
   }
-  if (!source || source.includes("[native code]")) {
+  if (!source) {
     return {
       status: "unverifiable",
       mainJs,
       message:
-        "The running onload has no readable source ([native code]), so it cannot be matched to a file.",
+        "The running plugin has no readable onload source, so it cannot be matched to a file.",
+    };
+  }
+  if (source.includes("[native code]")) {
+    return {
+      status: "unverifiable",
+      mainJs,
+      message:
+        "The running onload is native code, so it cannot be matched to a file.",
     };
   }
   if (mainJs !== "match") {
@@ -646,7 +671,9 @@ function verifyViewport({ options, env }) {
 
 /** Asks the harness which plugin code is in memory. Read-only. */
 function verifyPluginBuild({ options, env }) {
-  if (!options.profile) return undefined;
+  if (!options.profile) {
+    return { ok: false, reason: "no --profile was given" };
+  }
   const result = spawnSync(
     process.execPath,
     [
@@ -660,11 +687,19 @@ function verifyPluginBuild({ options, env }) {
     ],
     { encoding: "utf8", env },
   );
-  if (result.status !== 0) return undefined;
+  if (result.status !== 0) {
+    const reason =
+      result.error?.message ||
+      String(result.stderr ?? "")
+        .trim()
+        .split(/\r?\n/, 1)[0] ||
+      `plugin-build exited with status ${result.status}`;
+    return { ok: false, reason };
+  }
   try {
-    return JSON.parse(result.stdout.trim());
+    return { ok: true, ...JSON.parse(result.stdout.trim()) };
   } catch {
-    return undefined;
+    return { ok: false, reason: "plugin-build printed no readable JSON" };
   }
 }
 
