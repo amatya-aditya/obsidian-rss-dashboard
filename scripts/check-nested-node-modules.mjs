@@ -1,7 +1,7 @@
 // Guard: `node_modules` must be a usable install, not just a path that exists.
 //
 // Runs as `npm run check:node-modules`, from `check:compliance`, so
-// `npm run build`, the pre-commit hook, and CI all run it.
+// `npm run build:validated`, the pre-commit hook, and CI all run it.
 //
 // Two states it refuses, both of which otherwise surface far from their cause:
 //

@@ -50,13 +50,13 @@
 - [ ] Unit tests added/updated
 - [ ] Existing tests pass locally
 - [ ] Manual smoke test completed
-- [ ] Settings → About build hash matches the PR's latest commit and shows no `+dirty` (write "N/A, release build" when the test run used `npm run build`, which carries no hash)
+- [ ] Settings → About build hash matches the PR's latest commit and shows no `+dirty` (write "N/A, release build" when the test run used `npm run build` or `npm run build:validated`, which produce the production bundle without a hash)
 
 ### Test Evidence
 
 <!-- Commands run and key results. Example:
 - npm run test:unit
-- npm run build -->
+- npm run build:validated -->
 
 -
 
