@@ -85,7 +85,7 @@ export function renderAboutTab(
   });
 
   descriptionContainer.createEl("p", {
-    text: "RSS dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
+    text: "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
   });
 
   const featuresList = descriptionContainer.createEl("ul", {
@@ -111,7 +111,7 @@ export function renderAboutTab(
   originalCreatorLink.target = "_blank";
   originalCreatorLink.rel = "noopener noreferrer";
   attributionParagraph.createSpan({
-    text: ", with active development and support offered by ",
+    text: ", with active development and support since version 2.2.0 from ",
   });
   const maintainerLink = attributionParagraph.createEl("a", {
     text: "Marcd35",
@@ -121,7 +121,7 @@ export function renderAboutTab(
   maintainerLink.target = "_blank";
   maintainerLink.rel = "noopener noreferrer";
   attributionParagraph.createSpan({
-    text: " since version 2.2.0, alongside many contributions from the community.",
+    text: ", alongside many contributions from the community.",
   });
 
   const actionsRow = aboutContainer.createDiv({

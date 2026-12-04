@@ -85,7 +85,7 @@ export class VideoPlayer {
 
   loadVideo(item: FeedItem): void {
     if (!resolveVideoSource(item)) {
-      new Notice("No video id provided");
+      new Notice("No video ID provided");
       return;
     }
 

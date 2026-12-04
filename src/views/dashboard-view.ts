@@ -321,7 +321,7 @@ export class RssDashboardView extends ItemView {
   }
 
   getDisplayText(): string {
-    return "RSS dashboard";
+    return "RSS Dashboard";
   }
 
   getIcon(): string {

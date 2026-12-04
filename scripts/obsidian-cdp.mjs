@@ -47,6 +47,9 @@ const DEFAULT_SETTINGS_WAIT_MS = 10_000;
 const SETTINGS_URL = "about:blank";
 /** `Settings - <vault name> - Obsidian <version>`; a vault name may hold " - ". */
 const SETTINGS_TITLE = /^Settings - (.+) - Obsidian (\S+)$/;
+/** How long enable-plugin waits for the plugin to appear after enabling it. */
+const DEFAULT_PLUGIN_WAIT_MS = 30_000;
+
 /** Chromium writes this into --user-data-dir, naming the bound debug port. */
 const DEVTOOLS_ACTIVE_PORT_FILE = "DevToolsActivePort";
 
@@ -58,6 +61,7 @@ const COMMANDS = [
   "batch",
   "open-settings",
   "prepare-vault",
+  "enable-plugin",
   "version",
   "viewport",
   "help",
@@ -155,6 +159,13 @@ Commands:
                      the workspace side panes, leaving only the vault window.
                      Needs --profile and --expect-vault; --keep-settings and
                      --keep-left leave the named surface open.
+  enable-plugin      Turn community plugins on and enable rss-dashboard in the
+                     attached vault. A fresh profile starts in Restricted mode
+                     with them off, so this clicks a "Trust author" prompt when
+                     one is shown, loads the manifests, and waits for the plugin
+                     to appear. Leaves the Settings window open; run
+                     prepare-vault next to close it and collapse the panes.
+                     Needs --profile and --expect-vault.
   version            Print the running Obsidian version, read from the renderer.
                      Use --json for a machine-readable record. This is the
                      version to quote in evidence; Obsidian.exe's ProductVersion
@@ -292,6 +303,9 @@ function assertArity(command, args) {
   if (command === "prepare-vault" && args.length > 0) {
     throw new CdpError(`prepare-vault takes no argument, got "${args[0]}".`);
   }
+  if (command === "enable-plugin" && args.length > 0) {
+    throw new CdpError(`enable-plugin takes no argument, got "${args[0]}".`);
+  }
   if (command === "version" && args.length > 0) {
     throw new CdpError(`version takes no argument, got "${args[0]}".`);
   }
@@ -313,6 +327,7 @@ function assertSettingsFlag(options) {
     options.command === "targets" ||
     options.command === "open-settings" ||
     options.command === "prepare-vault" ||
+    options.command === "enable-plugin" ||
     options.command === "viewport"
   ) {
     throw new CdpError(`--settings does not apply to ${options.command}.`);
@@ -1020,6 +1035,40 @@ export function buildPrepareScript({
   }
   lines.push("  return done;", "})()");
   return lines.join("\n");
+}
+
+/**
+ * The expression enable-plugin runs in the vault window: dismiss a trust prompt
+ * if one is showing, turn community plugins on, and enable the plugin. It
+ * returns `{ enabled, error? }` synchronously because `evaluate` does not await
+ * a promise in repl mode; the async enable sequence is fired in order and
+ * caught, and the command polls the boolean until it turns true. It deliberately
+ * leaves the Settings window that enabling opens for prepare-vault to close,
+ * which is the documented order. Exported for unit tests.
+ */
+export function buildEnablePluginScript() {
+  return `(() => {
+  const enabled = () => {
+    try {
+      return Boolean(app.plugins.plugins["rss-dashboard"]);
+    } catch {
+      return false;
+    }
+  };
+  try {
+    const trust = [...document.querySelectorAll("button")].find((button) =>
+      /Trust author/.test(button.textContent ?? ""),
+    );
+    if (trust) trust.click();
+    Promise.resolve(app.plugins.setEnable(true))
+      .then(() => app.plugins.loadManifests())
+      .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
+      .catch(() => {});
+  } catch (error) {
+    return { enabled: enabled(), error: String(error) };
+  }
+  return { enabled: enabled() };
+})()`;
 }
 
 /** Fails with a pointed message when the runtime lacks a global WebSocket. */
@@ -2063,21 +2112,46 @@ export function assertClickGuard(options, pinnedPort) {
   }
 }
 
-/** Refuses prepare-vault before any side effect unless it can only touch our windows. */
-function assertPrepareVaultGuard(options, pinnedPort) {
+/**
+ * Refuses a vault-scoped write unless the port is pinned and the expected vault
+ * is known, so it can only touch this session's own instance.
+ */
+function assertVaultScopedGuard(
+  options,
+  pinnedPort,
+  { command, expectVault, profile },
+) {
   if (normalizeVaultPath(options.expectVault) === undefined) {
     throw new CdpError(
-      "Refusing prepare-vault: pass --expect-vault so the Settings window it " +
-        "closes can be matched to the vault you meant.",
+      `Refusing ${command}: pass --expect-vault ${expectVault}`,
     );
   }
   if (!pinnedPort) {
-    throw new CdpError(
-      "Refusing prepare-vault: pass --profile so the port is pinned to this " +
-        "session's own Obsidian. Without it it may close another session's " +
-        "picker or Settings window.",
-    );
+    throw new CdpError(`Refusing ${command}: pass --profile ${profile}`);
   }
+}
+
+/** Refuses prepare-vault before any side effect unless it can only touch our windows. */
+function assertPrepareVaultGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "prepare-vault",
+    expectVault:
+      "so the Settings window it closes can be matched to the vault you meant.",
+    profile:
+      "so the port is pinned to this session's own Obsidian. Without it it may " +
+      "close another session's picker or Settings window.",
+  });
+}
+
+/** Refuses enable-plugin before it changes a profile this session does not own. */
+export function assertEnablePluginGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "enable-plugin",
+    expectVault: "so the plugin is enabled only in the vault you meant.",
+    profile:
+      "so the port is pinned to this session's own Obsidian. Without it it may " +
+      "enable plugins in another session's vault.",
+  });
 }
 
 /** Waits for the expected vault's Settings window and returns its target. */
@@ -2175,6 +2249,39 @@ async function prepareVault(options, connection) {
   );
 }
 
+/**
+ * Enables rss-dashboard in the attached vault. A fresh `--user-data-dir` keeps
+ * Restricted mode on, and the only documented alternative is a UI click, so the
+ * sequence has to run in the renderer. It is separate from prepare-vault
+ * because prepare-vault is cleanup: folding an enable into it would re-enable a
+ * plugin a drive had deliberately disabled. The Settings window that enabling
+ * opens is left to prepare-vault, which runs next.
+ */
+async function enablePlugin(options, connection) {
+  const budgetMs = options.waitMs || DEFAULT_PLUGIN_WAIT_MS;
+  const script = buildEnablePluginScript();
+  await pollUntilReady({
+    attempt: async () => {
+      try {
+        const value = (await evaluate(connection, script)).value;
+        return value?.enabled ? value : undefined;
+      } catch {
+        // The vault window can still be initialising after CDP answers.
+        return undefined;
+      }
+    },
+    budgetMs,
+    onTimeout: () =>
+      new CdpError(
+        `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
+          `opened with the IPC vault-open call, and see its obsidian.log.`,
+      ),
+  });
+  console.log(
+    `enable-plugin: rss-dashboard is enabled in ${options.expectVault}.`,
+  );
+}
+
 async function listTargets(options) {
   const found = [];
   for (const port of options.ports) {
@@ -2239,6 +2346,9 @@ async function main() {
   if (options.command === "prepare-vault") {
     assertPrepareVaultGuard(options, pinnedPort);
   }
+  if (options.command === "enable-plugin") {
+    assertEnablePluginGuard(options, pinnedPort);
+  }
   if (
     (options.command === "viewport" ||
       steps.some((step) => step.kind === "viewport")) &&
@@ -2263,6 +2373,10 @@ async function main() {
     }
     if (options.command === "prepare-vault") {
       await prepareVault(options, connection);
+      return;
+    }
+    if (options.command === "enable-plugin") {
+      await enablePlugin(options, connection);
       return;
     }
     if (options.command === "version") {

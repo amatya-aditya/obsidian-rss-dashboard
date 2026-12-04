@@ -79,10 +79,14 @@ what loaded:
 ```sh
 node scripts/obsidian-profile.mjs prime --profile <dir>
 npm run fixture:doctor -- --profile <dir>
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin
 node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> eval "Boolean(app.plugins.plugins['rss-dashboard'])"
 ```
 
-The guarded expression must return `true` for the enabled plugin. After building
+A fresh profile starts in **Restricted mode** with community plugins off;
+`enable-plugin` turns them on, clicks the trust prompt if it appears, and waits
+for `rss-dashboard`. The guarded expression must then return `true` for the
+enabled plugin. After building
 and loading the branch under test, use the doctor's bundle comparison with
 `--vault <vault>` to confirm that the installed files match the build, then
 repeat the guarded expression after reload. If the disposable target is missing

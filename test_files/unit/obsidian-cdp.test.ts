@@ -17,6 +17,8 @@ import {
   assessVaultOwnership,
   assertWebSocket,
   assertClickGuard,
+  assertEnablePluginGuard,
+  buildEnablePluginScript,
   buildPrepareScript,
   choosePort,
   connect,
@@ -272,6 +274,21 @@ describe("obsidian-cdp parseArgs", () => {
       CdpError,
     );
     expect(() => parseArgs(["--keep-left", "targets"], noEnv)).toThrow(
+      CdpError,
+    );
+  });
+
+  it("reads the enable-plugin command", () => {
+    const options = parseArgs(["enable-plugin"], noEnv);
+    expect(options.command).toBe("enable-plugin");
+    expect(options.args).toEqual([]);
+  });
+
+  it("rejects enable-plugin misuse", () => {
+    expect(() => parseArgs(["enable-plugin", "extra"], noEnv)).toThrow(
+      CdpError,
+    );
+    expect(() => parseArgs(["--settings", "enable-plugin"], noEnv)).toThrow(
       CdpError,
     );
   });
@@ -833,6 +850,35 @@ describe("obsidian-cdp prepare-vault", () => {
     const keepLeft = buildPrepareScript({ keepLeft: true });
     expect(keepLeft).toContain("app.setting.close()");
     expect(keepLeft).not.toContain("collapse");
+  });
+});
+
+describe("obsidian-cdp enable-plugin", () => {
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertEnablePluginGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertEnablePluginGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertEnablePluginGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
+
+  it("clicks the trust prompt, turns community plugins on, and enables ours", () => {
+    const script = buildEnablePluginScript();
+    expect(script).toContain("Trust author");
+    expect(script).toContain("app.plugins.setEnable(true)");
+    expect(script).toContain("app.plugins.loadManifests()");
+    expect(script).toContain('enablePluginAndSave("rss-dashboard")');
+    expect(script).toContain('Boolean(app.plugins.plugins["rss-dashboard"])');
+    // evaluate does not await a promise in repl mode, so the result is sync.
+    expect(script).toContain("return { enabled: enabled() };");
+  });
+
+  it("leaves the Settings window for prepare-vault to close", () => {
+    expect(buildEnablePluginScript()).not.toContain("app.setting.close()");
   });
 });
 
