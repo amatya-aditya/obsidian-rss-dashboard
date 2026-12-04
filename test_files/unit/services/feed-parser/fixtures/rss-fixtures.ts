@@ -312,6 +312,20 @@ export const ATOM_WITH_LOGO = `<?xml version="1.0" encoding="UTF-8"?>
   </entry>
 </feed>`;
 
+export const ATOM_WITH_MEDIA_CONTENT_IMAGES = `<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xmlns:media="http://search.yahoo.com/mrss/">
+  <title>Atom Media Feed</title>
+  <entry>
+    <title>Article with images</title>
+    <link href="https://example.com/article" rel="alternate"/>
+    <id>https://example.com/article</id>
+    <media:content url="https://example.com/crop.jpg" medium="image" width="300" height="300"/>
+    <media:content url="https://example.com/full.jpg" medium="image" width="3840" height="2160"/>
+    <media:content url="https://example.com/video.mp4" medium="video" width="7680" height="4320"/>
+  </entry>
+</feed>`;
+
 // ─── Namespace-prefixed feeds (#1338) ─────────────────────────────────────────
 // A feed may bind the Atom, RSS 2.0 or RSS 1.0 namespace to any prefix. The
 // prefix carries no meaning, so `<ns6:entry>` is the same element as `<entry>`

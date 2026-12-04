@@ -20,6 +20,7 @@ import {
   ATOM_BASIC,
   ATOM_WITH_AUTHOR,
   ATOM_WITH_LOGO,
+  ATOM_WITH_MEDIA_CONTENT_IMAGES,
   ATOM_PREFIXED,
   RSS2_PREFIXED,
   RSS1_PREFIXED,
@@ -486,6 +487,12 @@ describe("CustomXMLParser - Atom Parsing", () => {
     expect(result.items[0].title).toBe("Atom Entry");
     expect(result.items[0].link).toBe("https://example.com/atom-entry");
     expect(result.items[0].guid).toBe("https://example.com/atom-entry");
+  });
+
+  it("selects the largest image from namespaced media:content candidates", () => {
+    const result = parser.parseString(ATOM_WITH_MEDIA_CONTENT_IMAGES);
+
+    expect(result.items[0]?.image?.url).toBe("https://example.com/full.jpg");
   });
 
   it("parses entry summary as description", () => {
