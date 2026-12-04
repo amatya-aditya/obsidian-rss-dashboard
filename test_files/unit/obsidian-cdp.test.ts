@@ -302,9 +302,7 @@ describe("obsidian-cdp parseArgs", () => {
   });
 
   it("rejects plugin-build misuse", () => {
-    expect(() => parseArgs(["plugin-build", "extra"], noEnv)).toThrow(
-      CdpError,
-    );
+    expect(() => parseArgs(["plugin-build", "extra"], noEnv)).toThrow(CdpError);
     expect(() => parseArgs(["--settings", "plugin-build"], noEnv)).toThrow(
       CdpError,
     );

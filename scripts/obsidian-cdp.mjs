@@ -63,6 +63,7 @@ const COMMANDS = [
   "prepare-vault",
   "enable-plugin",
   "version",
+  "plugin-build",
   "viewport",
   "help",
 ];
@@ -170,6 +171,11 @@ Commands:
                      Use --json for a machine-readable record. This is the
                      version to quote in evidence; Obsidian.exe's ProductVersion
                      is the installer's build and never the running one.
+  plugin-build       Print whether rss-dashboard is loaded and the text of its
+                     running onload function, so the loaded code can be matched
+                     to the vault's main.js. Read-only; use --json for a
+                     machine-readable record. Needs --profile and
+                     --expect-vault.
   viewport <size>    Resize the vault window to a stated canvas and print the
                      measured innerWidth x innerHeight @ devicePixelRatio.
                      Sizes: desktop (1440x900), phone (390x844), WxH, or
@@ -309,6 +315,9 @@ function assertArity(command, args) {
   if (command === "version" && args.length > 0) {
     throw new CdpError(`version takes no argument, got "${args[0]}".`);
   }
+  if (command === "plugin-build" && args.length > 0) {
+    throw new CdpError(`plugin-build takes no argument, got "${args[0]}".`);
+  }
   if (command === "viewport") {
     if (args.length > 1) {
       throw new CdpError(
@@ -328,6 +337,7 @@ function assertSettingsFlag(options) {
     options.command === "open-settings" ||
     options.command === "prepare-vault" ||
     options.command === "enable-plugin" ||
+    options.command === "plugin-build" ||
     options.command === "viewport"
   ) {
     throw new CdpError(`--settings does not apply to ${options.command}.`);
@@ -1071,6 +1081,26 @@ export function buildEnablePluginScript() {
 })()`;
 }
 
+/**
+ * The expression plugin-build runs in the vault window: report whether the
+ * plugin is loaded and the text of its running `onload`, which
+ * `Function.prototype.toString` returns as a slice of the evaluated source.
+ * Read-only; it never enables, disables, or closes anything. Exported for unit
+ * tests.
+ */
+export function buildPluginBuildScript() {
+  return `(() => {
+  const plugin = app.plugins.plugins["rss-dashboard"];
+  return {
+    instance: Boolean(plugin),
+    onloadSource:
+      typeof plugin?.onload === "function"
+        ? Function.prototype.toString.call(plugin.onload)
+        : undefined,
+  };
+})()`;
+}
+
 /** Fails with a pointed message when the runtime lacks a global WebSocket. */
 export function assertWebSocket(
   hasWebSocket = typeof WebSocket === "function",
@@ -1738,6 +1768,17 @@ async function readRunningVersion(connection) {
   return runningVersionFromProbe(JSON.parse(result.value));
 }
 
+/** Reads the loaded plugin's instance state and running onload text. */
+async function readPluginBuild(connection) {
+  const result = await evaluate(connection, buildPluginBuildScript());
+  const value = result?.value ?? {};
+  return {
+    instance: Boolean(value.instance),
+    onloadSource:
+      typeof value.onloadSource === "string" ? value.onloadSource : undefined,
+  };
+}
+
 /** Resolves a visible selector to the center of its bounds in CSS viewport pixels. */
 async function clickPoint(connection, selector) {
   const expression = `(() => {
@@ -2154,6 +2195,15 @@ export function assertEnablePluginGuard(options, pinnedPort) {
   });
 }
 
+/** Refuses plugin-build unless the probe can only read this session's vault. */
+export function assertPluginBuildGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "plugin-build",
+    expectVault: "so the probe reads the vault you meant.",
+    profile: "so the port is pinned to this session's own Obsidian.",
+  });
+}
+
 /** Waits for the expected vault's Settings window and returns its target. */
 async function waitForCompanion(options, budgetMs) {
   const port = options.ports[0];
@@ -2349,6 +2399,9 @@ async function main() {
   if (options.command === "enable-plugin") {
     assertEnablePluginGuard(options, pinnedPort);
   }
+  if (options.command === "plugin-build") {
+    assertPluginBuildGuard(options, pinnedPort);
+  }
   if (
     (options.command === "viewport" ||
       steps.some((step) => step.kind === "viewport")) &&
@@ -2377,6 +2430,18 @@ async function main() {
     }
     if (options.command === "enable-plugin") {
       await enablePlugin(options, connection);
+      return;
+    }
+    if (options.command === "plugin-build") {
+      const probe = await readPluginBuild(connection);
+      if (options.json) {
+        console.log(JSON.stringify(probe, null, 2));
+      } else {
+        console.log(
+          `plugin-build: instance ${probe.instance ? "true" : "false"}, ` +
+            `onload ${probe.onloadSource ? `${probe.onloadSource.length} chars` : "unreadable"}.`,
+        );
+      }
       return;
     }
     if (options.command === "version") {
