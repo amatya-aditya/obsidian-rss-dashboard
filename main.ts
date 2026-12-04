@@ -1195,7 +1195,7 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "open-discover",
-      name: "Open Discover",
+      name: "Open RSS Discover",
       callback: () => {
         void this.activateDiscoverView();
       },

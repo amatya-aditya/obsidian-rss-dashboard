@@ -34,12 +34,12 @@ sanitizeAndAppendHtml(container, html);
 - Avoid `eslint-disable` unless there is no viable typed or structural alternative.
 - Every disable must include a short inline reason.
 - An `obsidianmd/*` rule cannot be disabled at all: the plugin's recommended
-  config sets `eslint-comments/no-restricted-disable` on `obsidianmd/*` (only
-  `obsidianmd/no-misused-promises` and `obsidianmd/no-nodejs-modules` are
-  exempt), so a disable of one is itself an error. A finding the rule gets wrong
-  is fixed through that rule's own options in `eslint.config.mjs` — `brands`,
-  `acronyms`, `ignoreWords` and `ignoreRegex` for `obsidianmd/ui/sentence-case`,
-  for example — or by rewording the copy.
+  config sets `eslint-comments/no-restricted-disable` on `obsidianmd/*` with
+  only `obsidianmd/no-misused-promises` exempted, so a disable of one is itself
+  an error. A finding the rule gets wrong is fixed through that rule's own
+  options in `eslint.config.mjs` — `brands`, `acronyms`, `ignoreWords` and
+  `ignoreRegex` for `obsidianmd/ui/sentence-case`, for example — or by
+  rewording the copy.
 
 ### Pattern
 

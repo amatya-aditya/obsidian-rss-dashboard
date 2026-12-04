@@ -667,7 +667,7 @@ export class Sidebar {
     if (this.settings.feeds.length === 0) {
       feedFoldersSection.createDiv({
         cls: "rss-dashboard-empty-state",
-        text: "No feeds yet — add one of your own or visit the Discover tab!",
+        text: "No feeds yet — add one of your own or visit the RSS Discover tab!",
       });
     }
 

@@ -111,7 +111,7 @@ export function renderAboutTab(
   originalCreatorLink.target = "_blank";
   originalCreatorLink.rel = "noopener noreferrer";
   attributionParagraph.createSpan({
-    text: ", with active development and support offered by ",
+    text: ", with active development and support since version 2.2.0 from ",
   });
   const maintainerLink = attributionParagraph.createEl("a", {
     text: "Marcd35",
@@ -121,7 +121,7 @@ export function renderAboutTab(
   maintainerLink.target = "_blank";
   maintainerLink.rel = "noopener noreferrer";
   attributionParagraph.createSpan({
-    text: ", alongside many contributions from the community since version 2.2.0.",
+    text: ", alongside many contributions from the community.",
   });
 
   const actionsRow = aboutContainer.createDiv({
