@@ -1,3 +1,16 @@
+## 2.8.1 - December 4, 2026
+
+For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).
+
+### Fixes
+
+- Product and platform names now keep their capital letters everywhere the plugin shows them: the Dashboard, Discover and Kagi Smallweb tabs, the ribbon tooltip, the **Open RSS Discover** command, and the settings rows that name the plugin read `RSS Dashboard`, `RSS Discover` and `Kagi Smallweb` where some of them used a lower-case spelling, and `Mastodon` stays capitalised. Short labels follow sentence case too (`Fastest`, `View blog`, and `the reader` in the settings help text), the About tab's attribution reads as one sentence again while still crediting Marcd35's development and support since version 2.2.0, and the video and podcast errors and notices say `Video ID`, `Audio URL` and `Video URL` instead of `id` and `url`.
+- Saving a per-feed article limit now keeps articles protected by your General settings, including unread articles when **Protect unread articles** is enabled; the limit applies to unprotected articles, so a feed can retain more than the number you set. [GH Issue #1771](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1771)
+
+### Developer
+
+- The duplicate-issue notice on a pull request now runs on `pull_request` instead of the by-default-blocked `pull_request_target`, so it stops failing before its job starts; a pull request from a fork is skipped with a logged reason instead of failing, and its "already posted" check reads every page of comments so a long pull request no longer gets a second copy. [GH Issue #1866](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1866)
+
 ## 2.8.0 - December 3, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.0 release notes](docs/releases/2.8.0.md).

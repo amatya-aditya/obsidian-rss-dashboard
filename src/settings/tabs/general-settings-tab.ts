@@ -105,7 +105,7 @@ export function renderGeneralSettingsTab(
 
   new Setting(viewSettings)
     .setName("Dashboard view location")
-    .setDesc("Choose where to open the RSS dashboard")
+    .setDesc("Choose where to open the RSS Dashboard")
     .addDropdown((dropdown) =>
       dropdown
         .addOption("main", "Main view")

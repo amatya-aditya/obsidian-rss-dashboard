@@ -446,7 +446,7 @@ export class PodcastPlayer {
     }
 
     if (!this.hasAudioForCurrentItem) {
-      const errorText = "Audio url not found. Cannot play this podcast.";
+      const errorText = "Audio URL not found. Cannot play this podcast.";
       podcastContainer.createDiv({
         cls: "podcast-player-error",
         text: errorText,

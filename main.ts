@@ -1097,7 +1097,7 @@ export default class RssDashboardPlugin extends Plugin {
           String(err),
         );
       }
-      new Notice("Error initializing RSS dashboard plugin.");
+      new Notice("Error initializing RSS Dashboard plugin.");
     }
   }
 
@@ -1176,7 +1176,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private registerRibbonIconAndSettingTab(): void {
-    this.addRibbonIcon("compass", "RSS dashboard", () => {
+    this.addRibbonIcon("compass", "RSS Dashboard", () => {
       void this.activateView();
     });
 
@@ -1195,7 +1195,7 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.addCommand({
       id: "open-discover",
-      name: "Open discover",
+      name: "Open RSS Discover",
       callback: () => {
         void this.activateDiscoverView();
       },
@@ -1406,7 +1406,7 @@ export default class RssDashboardPlugin extends Plugin {
         void workspace.revealLeaf(leaf);
       }
     } catch {
-      new Notice("Error opening RSS dashboard view");
+      new Notice("Error opening RSS Dashboard view");
     }
   }
 
@@ -1431,7 +1431,7 @@ export default class RssDashboardPlugin extends Plugin {
         void workspace.revealLeaf(leaf);
       }
     } catch {
-      new Notice("Error opening RSS discover view");
+      new Notice("Error opening RSS Discover view");
     }
   }
 
@@ -1456,7 +1456,7 @@ export default class RssDashboardPlugin extends Plugin {
         void workspace.revealLeaf(leaf);
       }
     } catch {
-      new Notice("Error opening kagi smallweb");
+      new Notice("Error opening Kagi Smallweb");
     }
   }
 

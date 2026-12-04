@@ -140,7 +140,7 @@ describe("ApplyTagDefaultsModal", () => {
   const open = () => {
     const modal = new ApplyTagDefaultsModal(obsidian.App.createMock(), {
       renderPreview: (previewEl) => {
-        previewEl.createSpan({ text: "Now / After" });
+        previewEl.createSpan({ text: "Now / after" });
       },
     });
     const result = modal.waitForClose();
@@ -163,7 +163,7 @@ describe("ApplyTagDefaultsModal", () => {
     expect(
       modal.contentEl.querySelector(".rss-dashboard-confirm-preview")
         ?.textContent,
-    ).toBe("Now / After");
+    ).toBe("Now / after");
   });
 
   it.each([

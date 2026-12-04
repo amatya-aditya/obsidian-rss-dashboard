@@ -121,7 +121,7 @@ describe("PodcastPlayer characterization", () => {
       ).toBe(true);
       expect(
         container.querySelector(".podcast-player-error")?.textContent,
-      ).toBe("Audio url not found. Cannot play this podcast.");
+      ).toBe("Audio URL not found. Cannot play this podcast.");
     });
 
     it("clears the source of an existing audio element when the next episode has no audio", () => {

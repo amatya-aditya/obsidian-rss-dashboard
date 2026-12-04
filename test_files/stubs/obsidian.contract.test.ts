@@ -863,7 +863,7 @@ describe("Obsidian stub contract", () => {
     // Observed on Obsidian 1.14.4 desktop (Windows): an unknown name empties
     // the element and inserts nothing (probed with an element that held text).
     it("leaves the element empty for an unknown name", () => {
-      const el = createDiv({ text: "old content" });
+      const el = createDiv({ text: "Old content" });
 
       setIcon(el, "definitely-not-an-icon");
 
@@ -874,7 +874,7 @@ describe("Obsidian stub contract", () => {
     // Observed on Obsidian 1.14.4 desktop (Windows): setIcon replaces the
     // element's existing content rather than appending a second icon.
     it("replaces existing content", () => {
-      const el = createDiv({ text: "old content" });
+      const el = createDiv({ text: "Old content" });
 
       setIcon(el, "play");
       setIcon(el, "rss");
