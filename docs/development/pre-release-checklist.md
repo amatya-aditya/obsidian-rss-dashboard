@@ -173,10 +173,11 @@ before publishing the stable draft:
       Verify build provenance for each against the exact source commit and tag,
       and verify the SBOM attestation. Keep the draft unpublished until all
       comparisons and verifications pass.
-- [ ] Present the exact candidate SHA and all gate evidence to the maintainer
-      and receive explicit approval to tag and publish it. One approval may
-      cover both actions if it names both; do not push the tag or publish the
-      draft before approval.
+- [ ] Present the exact candidate SHA and all pre-tag gate evidence to the
+      maintainer and receive explicit approval to tag that SHA. Do not push
+      the tag before approval.
+- [ ] After the draft assets pass byte and attestation checks, obtain
+      release-owner sign-off before publishing the draft.
 
 Example PowerShell commands (run from the repository root). Set `$version`
 to the release version; `$candidate` is pinned to the refreshed remote

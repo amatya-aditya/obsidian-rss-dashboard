@@ -504,10 +504,11 @@ the CodeQL results for that candidate before tagging: fix newly introduced
 high or critical findings, and record an explicit maintainer disposition for
 each existing one. Do not tag while a high or critical result is untriaged.
 
-After every gate passes, present the exact candidate SHA and its evidence to
-the maintainer and obtain explicit approval to tag and publish that candidate.
-One approval can cover both actions when it names both; until then, do not push
-the tag or publish the draft release.
+After every pre-tag gate passes, present the exact candidate SHA and its
+evidence to the maintainer and obtain explicit approval to tag that candidate.
+Do not push the tag before that approval. After the draft assets have passed
+the byte and attestation checks, obtain release-owner sign-off before
+publishing the draft.
 
 When the candidate gates pass, tag the merged version-bump commit and push
 only that exact SHA. Confirm the remote release branch has not moved since
@@ -530,7 +531,7 @@ releases should use this workflow path so GitHub creates attestations.
 Publishing the release is not enough. The community directory reads `manifest.json` and scans the source on the **default branch** (`master`), not the release tag, and installs the release tagged with the version in `master`'s manifest. 2.7.1's tag built cleanly, yet the scorecard kept reporting the same build failure until the release branch was merged into `master`.
 
 1. Before publishing the draft, verify that its `main.js`, `styles.css`, and `manifest.json` bytes match the clean build from the exact version-bump commit, and verify their GitHub attestations against that commit and tag. The commands are in the [pre-release checklist](docs/development/pre-release-checklist.md#candidate-and-publication-gates). Do not publish if the bytes or provenance do not match.
-2. Publish the verified draft release first, so `master`'s manifest never names a version that has no release.
+2. Obtain release-owner sign-off after the draft's asset and attestation checks pass, then publish the verified draft so `master`'s manifest never names a version that has no release.
 3. Merge the already-open PR from `release/x.x.x` into `master` with **Create a merge commit**. This offers the update to regular users and lets the scanner see the release's source.
 4. Check the community page: the new version is current, the scorecard no longer lists a build-verification failure, and the install button works. A build failure that survives the release tag usually means the default branch still carries the old scripts.
 5. Merge `master` back into `dev` through a PR so `dev` carries the release history and version:
