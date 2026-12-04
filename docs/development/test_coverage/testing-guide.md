@@ -122,7 +122,7 @@ We use `jsdom` alongside custom polyfills (`test_files/unit/test-dom-polyfills.t
 `npm run test:mutation` runs StrykerJS over the two highest-risk pipelines to
 check that their tests not only execute the code but catch changes to it. It is
 an **opt-in, local/release-time command**: it is not part of `npm run test:unit`,
-`npm run build`, or any CI gate, and its result never blocks a pull request.
+`npm run build:validated`, or any CI gate, and its result never blocks a pull request.
 
 The run is scoped by `stryker.conf.json` (the mutated files) and
 `vitest.mutation.config.mjs` (the test files), which reuse this repository's real

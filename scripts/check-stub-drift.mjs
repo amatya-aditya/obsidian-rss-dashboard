@@ -13,7 +13,7 @@
 // the ledger in test_files/stubs/obsidian-console-probes.md.
 //
 // This is a canary, not a required gate (DEC-002): it is not part of
-// `check:compliance`, `npm run build`, or any pull-request check. The
+// `check:compliance`, `npm run build:validated`, or any pull-request check. The
 // weekly `.github/workflows/obsidian-canary.yml` runs it, files one
 // `obsidian-update` issue from `--report`, and fails only when a pinned fact is
 // gone.

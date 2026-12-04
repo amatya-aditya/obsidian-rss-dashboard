@@ -18,10 +18,10 @@ const PROBE_LINE = "// dev-loop benchmark probe";
 const STAGE_LABELS = {
   compliance: "`check:compliance`",
   lint: "`eslint .`",
-  typecheck: "type-check (as `npm run build` runs it)",
+  typecheck: "type-check (as `npm run build:validated` runs it)",
   bundle: "esbuild production bundle",
   test: "full unit suite",
-  build: "`npm run build`",
+  build: "`npm run build:validated`",
 };
 
 export function median(values) {
@@ -55,6 +55,15 @@ export function typecheckCommandFromBuild(buildScript) {
     .map((part) => part.trim())
     .find((part) => /^tsc\b/.test(part));
   return step ?? null;
+}
+
+export function validatedBuildForScripts(scripts) {
+  const name = scripts["build:validated"] ? "build:validated" : "build";
+  return {
+    name,
+    script: scripts[name] ?? "",
+    command: `npm run --silent ${name}`,
+  };
 }
 
 function secs(value) {
@@ -221,7 +230,8 @@ function runBenchmark({ cwd, label, runs, only }) {
   const pkg = JSON.parse(
     fs.readFileSync(path.join(cwd, "package.json"), "utf8"),
   );
-  const typecheck = typecheckCommandFromBuild(pkg.scripts.build);
+  const validatedBuild = validatedBuildForScripts(pkg.scripts);
+  const typecheck = typecheckCommandFromBuild(validatedBuild.script);
 
   const plain = {
     compliance: "npm run --silent check:compliance",
@@ -229,7 +239,7 @@ function runBenchmark({ cwd, label, runs, only }) {
     ...(typecheck ? { typecheck: `npm exec -- ${typecheck}` } : {}),
     bundle: "node esbuild.config.mjs production",
     test: "npm run --silent test:unit",
-    build: "npm run --silent build",
+    build: validatedBuild.command,
   };
   const hooks = {
     "pre-commit: prose only": ["README.md", `${sh} .githooks/pre-commit`],

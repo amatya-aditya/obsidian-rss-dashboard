@@ -1,7 +1,7 @@
 // Guard: every lucide icon id the production code names is carried by the
 // Obsidian test stub (ADR 0014).
 //
-// Runs as `npm run check:icons`, from `check:compliance`, so `npm run build`,
+// Runs as `npm run check:icons`, from `check:compliance`, so `npm run build:validated`,
 // the pre-commit hook, and CI all run it.
 //
 // Why a check script and not a unit test: the scan reads and TypeScript-parses
