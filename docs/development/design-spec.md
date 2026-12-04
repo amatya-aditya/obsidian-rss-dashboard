@@ -567,7 +567,7 @@ Rules:
 - Never ship global selectors like `.clickable-icon`, `.suggestion-container`, `.hidden`, `.status-bar-item`, or `.setting-item` without an `rss-` scope.
 - All icon visibility / sizing fixes must be component-scoped, e.g. `.rss-dashboard-modal .clickable-icon svg`, not `.clickable-icon svg`.
 - For Obsidian `AbstractInputSuggest` dropdowns, add a plugin-specific class to the suggest container and style that class (do not style `.suggestion-container` globally).
-- Keep the CSS collision guardrail passing: `npm run check:css-scope` (runs in `npm run build`).
+- Keep the CSS collision guardrail passing: `npm run check:css-scope` (runs in `npm run build:validated`).
 
 ### Implementation Structure
 

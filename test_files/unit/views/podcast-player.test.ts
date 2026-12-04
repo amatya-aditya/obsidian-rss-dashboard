@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
 import {
@@ -99,7 +107,29 @@ describe("PodcastPlayer", () => {
     it("keeps the styled placeholder visible until cover artwork loads", () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
-      const createElement = vi.spyOn(activeDocument, "createElement");
+
+      // The player builds its cover detached and only inserts it on `load`, so
+      // the image has to be captured at construction. jsdom 30 no longer routes
+      // `new Image()` through `document.createElement`, which is what this test
+      // used to rely on, so wrap the constructor instead (#512).
+      const defaultView = activeDocument.defaultView;
+      if (!defaultView) {
+        throw new Error("activeDocument has no defaultView");
+      }
+      const RealImage = defaultView.Image;
+      const createdImages: HTMLImageElement[] = [];
+      defaultView.Image = function (
+        width?: number,
+        height?: number,
+      ): HTMLImageElement {
+        const image = new RealImage(width, height);
+        createdImages.push(image);
+        return image;
+      } as unknown as typeof RealImage;
+      onTestFinished(() => {
+        defaultView.Image = RealImage;
+      });
+
       const app = new App();
       const player = new PodcastPlayer(container, app, "obsidian");
       const episode = {
@@ -114,13 +144,10 @@ describe("PodcastPlayer", () => {
       ).not.toBeNull();
       expect(container.querySelector(".podcast-cover")).toBeNull();
 
-      const artwork = createElement.mock.results
-        .map((result) => result.value)
-        .find(
-          (element): element is HTMLImageElement =>
-            element instanceof HTMLImageElement &&
-            element.classList.contains("podcast-cover"),
-        );
+      const artwork = createdImages.find((element) =>
+        element.classList.contains("podcast-cover"),
+      );
+      expect(artwork).toBeDefined();
       artwork?.dispatchEvent(new Event("load"));
 
       expect(container.querySelector(".podcast-cover-placeholder")).toBeNull();

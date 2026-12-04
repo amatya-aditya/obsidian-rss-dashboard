@@ -55,5 +55,5 @@ The UI and flows the moved code serves. This scopes the manual checklist.
 - [ ] Two commits, move only then wiring, each passing the gates
 - [ ] Scoped checklist passes in the fixture vault, including plugin disable/enable
 - [ ] Ratchet lowered and suppressions pruned in the wiring commit
-- [ ] `npm run build` and `npm run test:unit` green; raw `vitest` summary line and `git diff --stat` in the PR
+- [ ] `npm run build:validated` and `npm run test:unit` green; raw `vitest` summary line and `git diff --stat` in the PR
 - [ ] Bugs found filed as separate `status: blocked` issues and linked

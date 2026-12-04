@@ -10,6 +10,21 @@ const TITLE_TOOLTIP_MESSAGE =
 const ATTR_INLINE_MESSAGE =
   "Write the attr object inline (no variable or spread of one) so lint can check that it sets no title attribute. Use setTooltip(el, text) for tooltips.";
 
+// Casing in the plugin's copy that is data rather than prose, shared by the
+// source and the test block: this plugin's own views, the platforms it reads,
+// the backup file's name, and the embed host's domain. A test that pins this
+// copy through a text option is held to the same list as the source.
+const SENTENCE_CASE_PRESERVED = {
+  brands: ["RSS Dashboard", "RSS Discover", "Mastodon", "Kagi Smallweb"],
+  ignoreRegex: [
+    // The embed host's domain in the Media description: a domain's casing is
+    // data, and the brand list would capitalize "Obsidian" inside it.
+    "\\breleases\\.obsidian\\.md\\b",
+    // The backup file's name is the name the plugin writes, not prose.
+    "rss-dashboard-user-preferences\\.json\\.backup",
+  ],
+};
+
 // An `attr` value reaches its object literal directly or through a conditional,
 // logical, or type-assertion wrapper (`attr: cond ? { title } : undefined`).
 // Walking only those wrappers keeps `title` keys inside unrelated nested
@@ -34,6 +49,10 @@ export default defineConfig([
       ".claude/**",
       ".worktrees/**",
       ".tmp-*",
+      // Agent harness workspace: scratch scripts, reports and renders. It carries
+      // its own .gitignore, which ESLint does not read, so its files would
+      // otherwise be linted as plugin sources.
+      ".thinkrail/**",
       // Working copy of the fixture vault, holding a copied build (main.js).
       ".fixture-vault/**",
     ],
@@ -156,7 +175,13 @@ export default defineConfig([
         "warn",
         {
           acronyms: ["OPML", "XML", "API", "CORS", "URI", "URL", "RSS"],
-          brands: ["Obsidian", "Inoreader", "RSS Dashboard", "Twitch"],
+          brands: [
+            "Obsidian",
+            "Inoreader",
+            "Twitch",
+            ...SENTENCE_CASE_PRESERVED.brands,
+          ],
+          ignoreRegex: [...SENTENCE_CASE_PRESERVED.ignoreRegex],
           allowAutoFix: true,
         },
       ],
@@ -203,11 +228,20 @@ export default defineConfig([
         "error",
         {
           acronyms: ["OPML", "XML", "API", "CORS", "URI", "URL", "RSS", "JSON"],
-          brands: ["Obsidian", "Inoreader", "Twitch"],
+          // A `brands` list replaces the plugin's built-in one (61 names such as
+          // Google, VS Code and iCloud Drive), so every name this repository
+          // relies on has to be listed here.
+          brands: [
+            "Obsidian",
+            "Inoreader",
+            "Twitch",
+            ...SENTENCE_CASE_PRESERVED.brands,
+          ],
           ignoreRegex: [
             "^\\d+(?:\\.\\d+)?x$",
             "^\\d+ (?:day|days|week|weeks|month|months|year|years|item|items|minute|minutes|hour|hours)$",
             "^https?://",
+            ...SENTENCE_CASE_PRESERVED.ignoreRegex,
           ],
           allowAutoFix: true,
         },

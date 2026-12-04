@@ -1766,7 +1766,7 @@ export class ReaderView extends ItemView {
     } else {
       const errorContainer = container.createDiv({
         cls: "rss-reader-error",
-        text: "Video id not found. Cannot play this video.",
+        text: "Video ID not found. Cannot play this video.",
       });
       const watchHref = getOpenableHttpHref(item.link);
       if (watchHref) {
@@ -1860,7 +1860,7 @@ export class ReaderView extends ItemView {
       } else {
         container.createDiv({
           cls: "rss-reader-error",
-          text: "Audio url not found. Cannot play this podcast.",
+          text: "Audio URL not found. Cannot play this podcast.",
         });
         await this.displayArticle(item);
       }
@@ -3229,7 +3229,7 @@ export class ReaderView extends ItemView {
     } else {
       container.createDiv({
         cls: "rss-reader-error",
-        text: "Video url not found. Cannot play this video podcast.",
+        text: "Video URL not found. Cannot play this video podcast.",
       });
       await this.displayArticle(item);
       return;

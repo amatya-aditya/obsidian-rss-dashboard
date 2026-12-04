@@ -7,7 +7,7 @@ anything stray or orphaned remain.
 
 It runs as a **release gate**. `npm run check:release-ready -- <version>`
 includes the audit, so a release cannot be cut while a new or changed document
-breaks a rule. It is not part of `npm run build`, so ordinary pull requests
+breaks a rule. It is not part of `npm run build:validated`, so ordinary pull requests
 are not held to release-timing rules.
 
 ## Scope

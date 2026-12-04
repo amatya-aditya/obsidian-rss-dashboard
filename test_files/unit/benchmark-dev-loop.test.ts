@@ -4,6 +4,7 @@ import {
   median,
   summarizeStage,
   typecheckCommandFromBuild,
+  validatedBuildForScripts,
 } from "../../scripts/benchmark-dev-loop.mjs";
 
 const run = (secs: number, foreign = 0, exit = 0) => ({ secs, foreign, exit });
@@ -57,9 +58,9 @@ describe("summarizeStage", () => {
 });
 
 describe("typecheckCommandFromBuild", () => {
-  it("extracts the type-check step exactly as npm run build runs it", () => {
+  it("extracts the type-check step exactly as npm run build:validated runs it", () => {
     const build =
-      "npm run check:compliance && npm run lint && tsc -noEmit -skipLibCheck -incremental && node esbuild.config.mjs production";
+      "npm run check:compliance && npm run lint && tsc -noEmit -skipLibCheck -incremental && npm run build";
 
     expect(typecheckCommandFromBuild(build)).toBe(
       "tsc -noEmit -skipLibCheck -incremental",
@@ -68,6 +69,33 @@ describe("typecheckCommandFromBuild", () => {
 
   it("returns null when the build script has no type-check step", () => {
     expect(typecheckCommandFromBuild("node esbuild.config.mjs")).toBeNull();
+  });
+});
+
+describe("validatedBuildForScripts", () => {
+  it("selects the explicit validated build when a checkout provides it", () => {
+    expect(
+      validatedBuildForScripts({
+        build: "node esbuild.config.mjs production",
+        "build:validated": "npm run check:compliance && npm run build",
+      }),
+    ).toEqual({
+      name: "build:validated",
+      script: "npm run check:compliance && npm run build",
+      command: "npm run --silent build:validated",
+    });
+  });
+
+  it("falls back to build for historical checkouts", () => {
+    expect(
+      validatedBuildForScripts({
+        build: "npm run check:compliance && node esbuild.config.mjs production",
+      }),
+    ).toEqual({
+      name: "build",
+      script: "npm run check:compliance && node esbuild.config.mjs production",
+      command: "npm run --silent build",
+    });
   });
 });
 

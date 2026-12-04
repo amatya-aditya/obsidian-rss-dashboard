@@ -205,7 +205,7 @@ Get-ChildItem src -Recurse -File -Include *.ts | Select-String 'adapter\.'
 The repo's own gates cover several rows already: `npm run check:compliance`
 (architecture, CSS scope, platform, `!important`, release compatibility,
 pre-release, doc links, format), `npm run lint` (including
-`obsidianmd/ui/sentence-case`), and `npm run build`.
+`obsidianmd/ui/sentence-case`), and `npm run build:validated`.
 
 ## Related docs
 

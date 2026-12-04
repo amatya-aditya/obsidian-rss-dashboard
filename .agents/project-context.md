@@ -61,10 +61,10 @@ the issue body current as implementation decisions change. New ideas use dated
 draft names; accepted implementation work receives a canonical GitHub issue
 before coding begins.
 
-Keep fast feedback targeted during implementation. Before handoff, use
-`npm run build` as the full compliance, lint, type-check, and production-bundle
-gate. Run the complete unit suite when the skill classifies a change as broad
-or high risk.
+Keep fast feedback targeted during implementation. `npm run build` creates
+the production bundle; use `npm run build:validated` for the full compliance,
+lint, type-check, and production-bundle gate before handoff. Run the complete
+unit suite when the skill classifies a change as broad or high risk.
 
 Manual validation (Obsidian desktop over CDP, the Android emulator, FreshRSS
 gates): read the CDP section of `docs/development/fixture-vault.md` and

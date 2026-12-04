@@ -11,9 +11,9 @@ export function isGitCheckout(dir) {
 
 /**
  * Tells the reader why a check that needs git did nothing. A source archive or
- * a clean-environment build, such as the community directory scanner's, has no
- * `.git`, and `npm run build` must still complete there. The checks stay
- * enforced wherever git exists: the pre-commit hook and CI.
+ * clean-environment build has no `.git`; the production-only `npm run build`
+ * still creates its bundle there. Full Git-aware validation runs through
+ * `npm run build:validated` in a normal checkout and CI.
  */
 export function skipWithoutGit(checkName) {
   console.log(`${checkName}: not a git checkout, so this check is skipped.`);

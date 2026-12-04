@@ -81,9 +81,15 @@ the dashboard after every reset.
 1. Rebuild: `npm run build`, or let `npm run dev` rebuild on save.
 2. Run `npm run fixture:vault -- --plugin-only` to copy it in, or a plain
    `npm run fixture:vault` to also reset the data.
-3. In Obsidian, turn **RSS Dashboard** off and on again under **Settings** →
-   **Community plugins**, or run **Reload app without saving** from the
-   command palette.
+3. In Obsidian, run **Reload app without saving** from the command palette, or
+   `app.commands.executeCommandById('app:reload')` in the developer console.
+
+Turning the plugin off and on again under **Settings** → **Community plugins**
+is not an alternative: it re-runs `onload` on the instance already in memory, so
+the previous `main.js` stays loaded. The plugin version does not change between
+local builds, so confirm the code — for example, that a method the change added
+or removed is present or gone on `app.plugins.plugins['rss-dashboard']` — not
+the version.
 
 ### Migration testing
 
@@ -262,6 +268,12 @@ window.electron.ipcRenderer.sendSync(
   false,
 ); // true on success, else an error string
 ```
+
+**Restricted mode.** A fresh profile starts with community plugins off, so the
+plugin stays disabled after `vault-open` until
+`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin`
+turns them on, clicks a `Trust author` prompt if one is showing, and waits for
+`rss-dashboard`. It leaves the Settings window open for `prepare-vault` below.
 
 `--user-data-dir` is Chromium-only, so Obsidian still reads `%APPDATA%` for
 things outside the profile. A disposable profile nonetheless keeps its **own**

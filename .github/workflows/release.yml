@@ -33,7 +33,7 @@ jobs:
         run: node scripts/check-npm-audit.mjs
 
       - name: Lint and build plugin
-        run: npm run build
+        run: npm run build:validated
 
       # The tagged commit is the version actually shipping, so this is where
       # the note-per-release-line rule belongs. It is deliberately excluded

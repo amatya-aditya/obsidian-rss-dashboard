@@ -61,6 +61,11 @@ describe("PodcastPlayer sleep timer lifecycle", () => {
       audioUrl: "https://example.com/episode.mp3",
     };
     player.loadEpisode(episode, [episode]);
+    // jsdom 30 queues its own media task when the player sets the audio
+    // element's volume and playback rate; it would otherwise be counted as a
+    // leaked timer. Flush it so these assertions see only what the player
+    // schedules (#512).
+    vi.advanceTimersByTime(0);
     const button = container.querySelector<HTMLElement>(
       ".rss-sleep-timer-btn",
     )!;

@@ -102,11 +102,11 @@ describe("VideoPlayer with a Twitch VOD", () => {
   });
 
   it("still refuses an item that is neither YouTube, a Twitch VOD nor a channel", () => {
-    const container = getObsidianBody().createDiv({ text: "keep" });
+    const container = getObsidianBody().createDiv({ text: "Keep" });
     new VideoPlayer(container).loadVideo(vodItem({ link: NON_PLAYABLE_LINK }));
 
     expect(container.querySelector(".rss-video-player")).toBeNull();
-    expect(container.textContent).toContain("keep");
+    expect(container.textContent).toContain("Keep");
   });
 });
 
