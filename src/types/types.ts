@@ -12,6 +12,8 @@ export interface FeedItem {
   pubDate: string;
   guid: string;
   read?: boolean;
+  /** Rule IDs whose first matching exclusion has already been processed. */
+  autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
   feedTitle: string;
@@ -519,6 +521,10 @@ export interface KeywordFilterRule {
   applyToURL?: boolean;
   enabled: boolean;
   createdAt: number;
+  /** Marks an article read once when this exclusion rule first hides it. */
+  autoReadOnMatch?: boolean;
+  /** Future-only activation cutoff; older stored items stay unread. */
+  autoReadAfterMs?: number;
 }
 
 export interface GlobalKeywordRulesSettings {
@@ -544,6 +550,8 @@ export type FeedStorageMode =
 
 export interface ArticleUserState {
   read?: boolean;
+  /** Rule IDs already processed for this article, including manual unread overrides. */
+  autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
   saved?: boolean;

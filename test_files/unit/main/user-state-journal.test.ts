@@ -332,6 +332,37 @@ describe("device-local user-state journal (#1386)", () => {
     expect(starredOf(reloaded)).toBe(true);
   });
 
+  it("persists the one-time auto-read marker through manual unread and reload", async () => {
+    const { plugin } = await startPlugin();
+
+    await plugin.updateArticle(
+      GUID,
+      FEED_URL,
+      { read: true, autoReadRuleIds: ["global:rule-1"] } as Partial<FeedItem>,
+      false,
+    );
+    await plugin.flushPendingWrites();
+
+    expect(journalRecords(app)[0]?.changes).toMatchObject({
+      read: true,
+      autoReadRuleIds: ["global:rule-1"],
+    });
+    expect(snapshot(app).states["feed-1:guid-1"]?.autoReadRuleIds).toEqual([
+      "global:rule-1",
+    ]);
+
+    const { plugin: reloaded } = await startPlugin();
+    await reloaded.updateArticle(GUID, FEED_URL, { read: false }, false);
+    await reloaded.flushPendingWrites();
+
+    const { plugin: reloadedAgain } = await startPlugin();
+    const saved = reloadedAgain.settings.feeds[0].items.find(
+      (entry) => entry.guid === GUID,
+    ) as (FeedItem & { autoReadRuleIds?: string[] }) | undefined;
+    expect(saved?.read).toBe(false);
+    expect(saved?.autoReadRuleIds).toEqual(["global:rule-1"]);
+  });
+
   it("validates and replays inheriting tags and explicit orphan appearance", async () => {
     const tags = [
       { name: "Inherited" },

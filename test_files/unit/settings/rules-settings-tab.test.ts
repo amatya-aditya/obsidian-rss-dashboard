@@ -50,7 +50,11 @@ describe("renderRulesSettingsTab()", () => {
       state: unknown;
       onChange: (newState: {
         includeLogic: string;
-        rules: { kind: string; keyword: string }[];
+        rules: {
+          kind: string;
+          keyword: string;
+          autoReadOnMatch?: boolean;
+        }[];
       }) => void;
     }
     const callArgs = mockRender.mock.calls[0][0] as EditorArgs;
@@ -58,12 +62,12 @@ describe("renderRulesSettingsTab()", () => {
 
     callArgs.onChange({
       includeLogic: "OR",
-      rules: [{ kind: "include", keyword: "a" }],
+      rules: [{ kind: "exclude", keyword: "a", autoReadOnMatch: true }],
     });
 
     expect(plugin.settings.keywordRules?.includeLogic).toBe("OR");
     expect(plugin.settings.keywordRules?.rules).toEqual([
-      { kind: "include", keyword: "a" },
+      { kind: "exclude", keyword: "a", autoReadOnMatch: true },
     ]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
 

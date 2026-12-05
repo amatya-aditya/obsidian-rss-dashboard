@@ -351,6 +351,12 @@ export class EditFeedModal extends AccessibleModal {
           overrideGlobalRules: this.feedKeywordRules.overrideGlobalRules,
         },
         showOverrideToggle: true,
+        onEnableAutoRead: (rule) =>
+          this.plugin.chooseAutoReadMode(
+            rule,
+            this.feed,
+            this.feedKeywordRules,
+          ),
         onChange: (nextState) => {
           this.feedKeywordRules = {
             includeLogic: nextState.includeLogic,

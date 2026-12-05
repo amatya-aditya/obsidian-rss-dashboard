@@ -51,6 +51,8 @@ service cycle exists today.
 - Storage placement follows the mode: Shard v2 keeps per-feed content shards
   plus a separate `user-state.json`
   ([ADR 0004](../../docs/adr/0004-split-article-state-from-feed-content-in-shard-storage-v2.md)).
+- The one-time marker for an exclusion rule's read action is article state.
+  Persist it beside `read` so a later manual unread is not re-applied on reload.
 
 The concrete modes and their file layout are in
 [the feed data lifecycle](../development/data-flow.md).

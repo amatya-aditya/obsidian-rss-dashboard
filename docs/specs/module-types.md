@@ -31,8 +31,8 @@ every consumer's contract.
 - **`FeedStorageMode` is a three-value union** — `legacy-json`,
   `vault-shards`, `vault-shards-v2` — and no code assumes exactly one.
 - **`ArticleUserState` is the split state contract** of ADR 0004: read,
-  starred, tags, saved, saved path, and playback progress live apart from feed
-  content.
+  one-time hidden-rule read markers, starred, tags, saved, saved path, and
+  playback progress live apart from feed content.
 - **Stars and tags are independent.** `starred` and `tags` coexist; starring
   never creates, removes, or reserves a tag
   ([ADR 0011](../../docs/adr/0011-decouple-starred-state-from-tags.md)).
