@@ -390,7 +390,7 @@ git checkout dev && git checkout -b release/2.3.0
 
 ### Step 3 — Bump Version
 
-Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips the changelog-finalization and plan-archiving checks (entries stay under `Unreleased` until the stable cut) and adds the two `npm audit --audit-level=high` runs the release workflow performs after the tag.
+Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips changelog finalization and plan archiving (fragments stay active until the stable cut) and adds the two `npm audit --audit-level=high` runs the release workflow performs after the tag.
 
 Before tagging, bump the version with `npm version` to keep `package.json`, `package-lock.json`, `manifest.json`, and `versions.json` in sync:
 
@@ -455,7 +455,7 @@ When `dev` needs to take work meant for a later release (for example, a refactor
 
 ### Step 6 — Ship Stable
 
-Before running the commands below, finalize the changelog per [release-notes-workflow.md](docs/development/release-notes-workflow.md) and work through the [pre-release checklist](docs/development/pre-release-checklist.md) — including renaming `CHANGELOG.md`'s `## Unreleased` heading to the release version and adding the release line's curated What's New note under `src/release-notes/notes/`. Neither is part of the version-bump commit below.
+Before running the commands below, compile the active changelog fragments with `npm run changelog:compile -- <version>`, review the generated version section in `CHANGELOG.md`, and work through the [pre-release checklist](docs/development/pre-release-checklist.md). The compiler removes the old `Unreleased` section and archives consumed fragments. Add the release line's curated What's New note under `src/release-notes/notes/`. Neither is part of the version-bump commit below.
 
 Then confirm that release prep is actually complete:
 
@@ -463,7 +463,7 @@ Then confirm that release prep is actually complete:
 npm run check:release-ready -- 2.3.0
 ```
 
-This verifies the pieces that must exist _before_ the bump: the changelog heading has been renamed and nothing is left under `Unreleased`, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
+This verifies the pieces that must exist _before_ the bump: the changelog heading exists, no active fragments remain, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
 
 When confident, bump from the release branch:
 
@@ -536,7 +536,7 @@ Publishing the release is not enough. The community directory reads `manifest.js
 4. Check the community page: the new version is current, the scorecard no longer lists a build-verification failure, and the install button works. A build failure that survives the release tag usually means the default branch still carries the old scripts.
 5. Merge `master` back into `dev` through a PR so `dev` carries the release history and version:
    - If `dev` has not moved on, a plain merge is enough.
-   - If `dev` has diverged (for example after a refactor), a real merge conflicts in unrelated code. Use `git merge -s ours origin/master` to record the history without changing `dev`'s tree, then add one commit that brings over only the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`), the new changelog sections (remove from `## Unreleased` any bullet that shipped), and `docs/releases/x.x.x.md`. Fix relative doc links for `dev`'s layout and run `npm run check:doc-links`.
+   - If `dev` has diverged (for example after a refactor), a real merge conflicts in unrelated code. Use `git merge -s ours origin/master` to record the history without changing `dev`'s tree, then add one commit that brings over only the version files (`manifest.json`, `package.json`, `package-lock.json`, `versions.json`), the generated changelog section and archived release fragments, and `docs/releases/x.x.x.md`. Fix relative doc links for `dev`'s layout and run `npm run check:doc-links`.
 6. Only then announce the release publicly and delete the release branch.
 
 Dependabot's security PRs now open against the default branch (`master`). Do not merge them there; retarget them to `dev` or close them.

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   findAuditIssue,
+  findActiveChangelogFragmentsIssue,
   findChangelogHeadingIssue,
   findPrematureBumpIssue,
   findPublicReleaseNotesIssue,
@@ -93,6 +94,20 @@ describe("findUnreleasedLeftoverIssue", () => {
     const changelog = "## Unreleased\n\n- Forgotten entry\n";
 
     expect(findUnreleasedLeftoverIssue(changelog)).not.toBeNull();
+  });
+});
+
+describe("findActiveChangelogFragmentsIssue", () => {
+  it("passes when every fragment has been archived", () => {
+    expect(findActiveChangelogFragmentsIssue(["archive"])).toBeNull();
+  });
+
+  it("requires active fragments to be compiled before release", () => {
+    expect(
+      findActiveChangelogFragmentsIssue(["1839-article-references.md"]),
+    ).toMatchObject({
+      filePath: "changelog/",
+    });
   });
 });
 

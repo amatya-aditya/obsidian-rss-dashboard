@@ -13,6 +13,7 @@ import {
 const ROOT_DIR = join(import.meta.dirname, "..");
 const RELEASE_NOTES_DIR = join(ROOT_DIR, "src", "release-notes", "notes");
 const PUBLIC_RELEASE_NOTES_DIR = join(ROOT_DIR, "docs", "releases");
+const CHANGELOG_FRAGMENTS_DIR = join(ROOT_DIR, "changelog");
 const TARGET_VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 /**
@@ -45,7 +46,7 @@ export function findChangelogHeadingIssue(changelogSource, version) {
 
   return {
     filePath: "CHANGELOG.md",
-    reason: `no "## ${version} - <date>" heading; rename the Unreleased heading first`,
+    reason: `no "## ${version} - <date>" heading; compile the release fragments first`,
   };
 }
 
@@ -77,7 +78,16 @@ export function findUnreleasedLeftoverIssue(changelogSource) {
   return {
     filePath: "CHANGELOG.md",
     reason:
-      "the Unreleased section still has entries; move them under the release heading",
+      "the Unreleased section still has entries; compile fragments and remove the obsolete section",
+  };
+}
+
+export function findActiveChangelogFragmentsIssue(fragmentNames) {
+  const activeFragments = fragmentNames.filter((name) => name.endsWith(".md"));
+  if (activeFragments.length === 0) return null;
+  return {
+    filePath: "changelog/",
+    reason: `${activeFragments.length} active fragment(s) remain; compile and archive them before release`,
   };
 }
 
@@ -233,14 +243,20 @@ function main() {
       "check:release-ready: origin/master is not available, so the docs audit is skipped. Run git fetch origin first.",
     );
   }
-  // A beta keeps its entries under Unreleased until the stable cut renames the
-  // heading and plans move to their archive folder then, so those checks apply
-  // to stable versions only.
+  // A beta keeps its fragments active until the stable cut, so compilation
+  // and fragment-archive checks apply to stable versions only.
   const stable = !isPrerelease(targetVersion);
   const issues = [
     ...(docsAudit ? findDocsAuditIssues(docsAudit) : []),
     stable ? findChangelogHeadingIssue(changelogSource, targetVersion) : null,
     stable ? findUnreleasedLeftoverIssue(changelogSource) : null,
+    stable
+      ? findActiveChangelogFragmentsIssue(
+          existsSync(CHANGELOG_FRAGMENTS_DIR)
+            ? readdirSync(CHANGELOG_FRAGMENTS_DIR)
+            : [],
+        )
+      : null,
     findAuditIssue("production", runAudit(["--omit=dev"])),
     findAuditIssue("all", runAudit([])),
     findPublicReleaseNotesIssue(
@@ -275,7 +291,7 @@ function main() {
 
   console.log(
     `Release-ready check passed for ${targetVersion} ` +
-      `(${stable ? "changelog heading, public summary, " : ""}${noteScope}, ` +
+      `(${stable ? "changelog heading, compiled fragments, public summary, " : ""}${noteScope}, ` +
       `versions.json, clean tree, ${stable ? "archived plans, " : ""}npm audit).`,
   );
 }

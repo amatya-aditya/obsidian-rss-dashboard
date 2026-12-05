@@ -36,12 +36,10 @@
 | ------ | ----- |
 |        |       |
 
-## Release Notes Candidate
+## Changelog Fragment
 
-<!-- Copy/paste friendly text for CHANGELOG. Keep tense and style consistent. -->
-<!-- Keep this aligned with the entry under CHANGELOG.md > Unreleased. -->
-<!-- docs/releases is consolidated separately when the release is cut. -->
-<!-- Use "N/A" if this should not be included in release notes. -->
+<!-- Add changelog/<issue>-<slug>.md for user-visible changes. -->
+<!-- For no release note, apply the changelog: none label. -->
 
 -
 
@@ -79,7 +77,7 @@ Rollback plan:
 - [ ] No unrelated files included
 - [ ] If validation logic changed, tests updated
 - [ ] Accessibility-related changes cite the applicable WCAG 2.2 success criterion (or state the project/platform expectation), or are marked N/A (see [ACCESSIBILITY.md](../ACCESSIBILITY.md))
-- [ ] User-facing changes are recorded under `CHANGELOG.md` > `Unreleased`, or marked N/A
+- [ ] User-facing changes have a changelog fragment, or the PR has the `changelog: none` label
 
 ## Manual test checklist
 
