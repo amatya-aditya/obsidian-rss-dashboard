@@ -12,6 +12,62 @@
 
 /* No custom properties currently needed in this scope, inherited from modals.css */
 
+.rss-dashboard-content .rss-dashboard-selection-bar,
+.rss-dashboard-content .rss-dashboard-undo-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.rss-dashboard-selection-bar .rss-dashboard-selection-count,
+.rss-dashboard-undo-bar .rss-dashboard-undo-message {
+  margin-inline-end: auto;
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-selection-bar button,
+.rss-dashboard-undo-bar button {
+  min-height: 32px;
+}
+
+.rss-dashboard-articles.rss-dashboard-selecting-articles
+  .rss-dashboard-action-toolbar,
+.rss-dashboard-articles.rss-dashboard-selecting-articles
+  .rss-dashboard-feed-toolbar {
+  display: none;
+}
+
+.rss-dashboard-articles.rss-dashboard-selecting-articles
+  .rss-dashboard-grid-actions {
+  display: none;
+}
+
+.rss-dashboard-article-selection-checkbox {
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 8px;
+  vertical-align: middle;
+  accent-color: var(--interactive-accent);
+}
+
+.rss-dashboard-dropdown-menu .rss-dashboard-menu-select-row {
+  display: flex;
+  padding: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-menu-select-row .rss-dashboard-select-articles-button {
+  width: 100%;
+  min-height: 36px;
+}
+
 /* ============================================
  * 2. Header Layout & Search
  * ============================================ */

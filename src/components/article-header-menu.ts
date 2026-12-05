@@ -27,6 +27,8 @@ export interface ArticleHeaderMenuCallbacks {
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
   onShowShortcuts: () => void;
+  onSelectArticles?: () => void;
+  showSelectArticles?: boolean;
 }
 
 export class ArticleHeaderMenu {
@@ -352,7 +354,27 @@ export class ArticleHeaderMenu {
     });
     unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
 
+    this.createSelectArticlesRow(controls);
     this.createShortcutsRow(controls);
+  }
+
+  private createSelectArticlesRow(controls: HTMLElement): void {
+    if (
+      !this.callbacks.showSelectArticles ||
+      !this.callbacks.onSelectArticles
+    ) {
+      return;
+    }
+    const row = controls.createDiv({ cls: "rss-dashboard-menu-select-row" });
+    const button = row.createEl("button", {
+      cls: "rss-dashboard-select-articles-button",
+      attr: { type: "button" },
+      text: "Select articles",
+    });
+    button.addEventListener("click", () => {
+      this.closeMenu();
+      this.callbacks.onSelectArticles?.();
+    });
   }
 
   private createShortcutsRow(controls: HTMLElement): void {

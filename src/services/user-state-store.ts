@@ -48,6 +48,11 @@ function applyPersistedState(item: FeedItem, state: ArticleUserState): void {
   item.read = state.read ?? false;
   item.starred = state.starred ?? false;
   item.tags = state.tags ? cloneJson(state.tags) : [];
+  if (state.autoTagExceptions) {
+    item.autoTagExceptions = [...state.autoTagExceptions];
+  } else {
+    delete item.autoTagExceptions;
+  }
   item.saved = state.saved ?? false;
   if (state.autoReadRuleIds) {
     item.autoReadRuleIds = [...state.autoReadRuleIds];
@@ -57,6 +62,18 @@ function applyPersistedState(item: FeedItem, state: ArticleUserState): void {
   if (state.savedFilePath) item.savedFilePath = state.savedFilePath;
   if (state.playbackProgress)
     item.playbackProgress = cloneJson(state.playbackProgress);
+}
+
+function hasArticleStateSignal(item: FeedItem): boolean {
+  return Boolean(
+    item.read ||
+    item.starred ||
+    item.tags?.length ||
+    item.autoTagExceptions?.length ||
+    item.saved ||
+    item.autoReadRuleIds?.length ||
+    item.playbackProgress,
+  );
 }
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -724,15 +741,7 @@ export class UserStateStore {
       }
     }
 
-    const hasSignal = Boolean(
-      item.read ||
-      item.starred ||
-      (item.tags && item.tags.length > 0) ||
-      item.saved ||
-      (item.autoReadRuleIds && item.autoReadRuleIds.length > 0) ||
-      item.playbackProgress,
-    );
-    if (!hasSignal && !baseline) {
+    if (!hasArticleStateSignal(item) && !baseline) {
       return;
     }
 
@@ -745,6 +754,9 @@ export class UserStateStore {
         : {}),
     };
     if (item.tags && item.tags.length > 0) state.tags = cloneJson(item.tags);
+    if (item.autoTagExceptions && item.autoTagExceptions.length > 0) {
+      state.autoTagExceptions = [...item.autoTagExceptions];
+    }
     if (item.savedFilePath) state.savedFilePath = item.savedFilePath;
     if (item.playbackProgress)
       state.playbackProgress = cloneJson(item.playbackProgress);

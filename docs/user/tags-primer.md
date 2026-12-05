@@ -25,6 +25,12 @@ Feed-type defaults
 
 Tags are deduplicated by name using case-insensitive matching. When the same tag name appears at multiple levels, the most specific level wins, including its color.
 
+## Removing an Auto-Tag From an Article
+
+Removing a tag from an article with **Manage tags** records that choice for the article. RSS Dashboard does not add that tag again from feed-type defaults, folder auto-tags, or per-feed auto-tags during refresh or backfill. Explicitly adding the tag again clears the exception for that article.
+
+In the Dashboard, filter to exactly one tag and choose **Menu → Select articles** to remove that tag from a selected batch. The removal is undoable; Undo restores the previous tag assignment and auto-tag behavior for each affected article.
+
 ## Feed-Type Defaults
 
 Feed-type defaults are configured in Settings -> Tags -> Auto tagging. These defaults apply based on the feed or item media type, such as video, podcast, RSS article, Mastodon, and Smallweb.

@@ -18,7 +18,7 @@ export const USER_STATE_JOURNAL_FILE = "user-state-journal.jsonl";
  * `savedFilePath`, and `playbackProgress` have no "empty" JSON value.
  */
 export type ClearedArticleStateField =
-  "tags" | "savedFilePath" | "playbackProgress";
+  "tags" | "autoTagExceptions" | "savedFilePath" | "playbackProgress";
 
 /**
  * The changed fields of one article plus the fields a change explicitly clears.
@@ -97,6 +97,22 @@ function readAutoReadRuleIds(
   return true;
 }
 
+function readAutoTagExceptions(
+  value: Record<string, unknown>,
+  changes: UserStateJournalChanges,
+): boolean {
+  if (!("autoTagExceptions" in value)) return true;
+  const names = value.autoTagExceptions;
+  if (
+    !Array.isArray(names) ||
+    !names.every((name) => typeof name === "string")
+  ) {
+    return false;
+  }
+  changes.autoTagExceptions = [...names];
+  return true;
+}
+
 /**
  * The article-state fields of an in-memory update, ready to journal. Fields the
  * update does not carry are omitted so replay leaves them as the snapshot has
@@ -131,6 +147,14 @@ export function articleStateFromUpdates(
   } else if ("tags" in updates && updates.tags === undefined) {
     clearedFields.push("tags");
   }
+  if (Array.isArray(updates.autoTagExceptions)) {
+    state.autoTagExceptions = [...updates.autoTagExceptions];
+  } else if (
+    "autoTagExceptions" in updates &&
+    updates.autoTagExceptions === undefined
+  ) {
+    clearedFields.push("autoTagExceptions");
+  }
   if (updates.playbackProgress) {
     state.playbackProgress = {
       position: updates.playbackProgress.position,
@@ -160,6 +184,9 @@ export function articleStateFromItem(item: FeedItem): ArticleUserState {
   if (item.tags && item.tags.length > 0) {
     state.tags = item.tags.map(copyTag);
   }
+  if (item.autoTagExceptions && item.autoTagExceptions.length > 0) {
+    state.autoTagExceptions = [...item.autoTagExceptions];
+  }
   if (item.savedFilePath) state.savedFilePath = item.savedFilePath;
   if (item.playbackProgress) {
     state.playbackProgress = {
@@ -182,6 +209,7 @@ function isTag(value: unknown): value is Tag {
 
 const CLEARABLE_FIELDS = new Set<ClearedArticleStateField>([
   "tags",
+  "autoTagExceptions",
   "savedFilePath",
   "playbackProgress",
 ]);
@@ -213,7 +241,13 @@ function parseClearedFields(value: unknown): ClearedArticleStateField[] | null {
  */
 function readChangedFields(value: unknown): UserStateJournalChanges | null {
   const changes: UserStateJournalChanges = {};
-  if (!isRecord(value) || !readAutoReadRuleIds(value, changes)) return null;
+  if (
+    !isRecord(value) ||
+    !readAutoReadRuleIds(value, changes) ||
+    !readAutoTagExceptions(value, changes)
+  ) {
+    return null;
+  }
   for (const field of ["read", "starred", "saved"] as const) {
     if (!(field in value)) continue;
     if (typeof value[field] !== "boolean") return null;

@@ -94,3 +94,40 @@ describe("default tags left untouched (#930)", () => {
     expect(names(feeds.podcast, {})).toEqual(["Podcast", "Podcasts"]);
   });
 });
+
+describe("explicit article tag-removal exceptions", () => {
+  it("keeps an excluded tag off across media, folder, and feed defaults", () => {
+    const feed = {
+      ...feeds.rss,
+      customTags: ["RSS"],
+      items: [
+        { guid: "excluded", tags: [], autoTagExceptions: ["rss"] },
+        { guid: "normal", tags: [] },
+      ],
+    } as unknown as Feed;
+    const media = {
+      ...legacyAndArrays,
+      defaultRssTags: ["RSS"],
+    };
+    const folders = [
+      {
+        name: "News",
+        subfolders: [],
+        autoTags: [{ name: "RSS", color: "folder" }],
+      },
+    ];
+
+    const updated = MediaService.applyMediaTags(
+      feed,
+      availableTags,
+      media,
+      folders,
+    );
+
+    expect(updated.items[0].tags).toEqual([]);
+    expect(updated.items[0].autoTagExceptions).toEqual(["rss"]);
+    expect(updated.items[1].tags).toContainEqual(
+      expect.objectContaining({ name: "RSS" }),
+    );
+  });
+});

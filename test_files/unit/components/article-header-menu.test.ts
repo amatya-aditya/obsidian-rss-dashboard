@@ -66,6 +66,21 @@ describe("ArticleHeaderMenu Component", () => {
     ).not.toBeNull();
   });
 
+  it("offers Select articles when the current tag filter can be batch-edited", () => {
+    const onSelectArticles = vi.fn();
+    callbacks.onSelectArticles = onSelectArticles;
+    callbacks.showSelectArticles = true;
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    const selectButton = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-select-articles-button",
+    );
+    expect(selectButton?.textContent).toBe("Select articles");
+    selectButton?.click();
+    expect(onSelectArticles).toHaveBeenCalledOnce();
+  });
+
   it("associates the visible Card spacing label with its range control", () => {
     settings.viewStyle = "card";
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
