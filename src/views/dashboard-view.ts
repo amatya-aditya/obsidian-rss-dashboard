@@ -1711,7 +1711,7 @@ export class RssDashboardView extends ItemView {
       this.articleSelectionCountEl.textContent = `${count} selected`;
     }
     if (this.articleSelectionRemoveButton) {
-      this.articleSelectionRemoveButton.textContent = `Remove ${tagName} from ${count} articles`;
+      this.articleSelectionRemoveButton.textContent = `Remove ${tagName} tag from ${count} articles`;
       this.articleSelectionRemoveButton.disabled = count === 0;
     }
   }

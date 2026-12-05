@@ -410,6 +410,7 @@ describe.each(["list", "card", "feed"] as const)(
         ".rss-dashboard-selection-remove",
       );
       expect(remove?.disabled).toBe(false);
+      expect(remove?.textContent).toBe("Remove RSS tag from 1 articles");
       remove?.click();
       await Promise.resolve();
       await Promise.resolve();
