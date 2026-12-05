@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1573,10 +1573,11 @@ function makeProfile(): string {
 
 type CliResult = { status: number | null; stdout: string; stderr: string };
 
-function runCli(args: string[]): Promise<CliResult> {
+function runCli(args: string[], env?: NodeJS.ProcessEnv): Promise<CliResult> {
   return new Promise((done, reject) => {
     const child = spawn(execPath, [SCRIPT_PATH, ...args], {
       stdio: ["ignore", "pipe", "pipe"],
+      env: env ? { ...process.env, ...env } : process.env,
     });
     let stdout = "";
     let stderr = "";
@@ -1638,6 +1639,128 @@ describe("convergeWindowSize", () => {
 
     expect(viewport).toEqual({ width: 799, height: 651 });
     expect(apply).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("obsidian-cdp enable-plugin command", () => {
+  it("enables the plugin with one side effect over the command boundary", async () => {
+    const profile = makeProfile();
+    const expectedVault = join(profile, "vault");
+    const statePath = join(profile, "fake-cdp-state.json");
+    const preloadPath = join(profile, "fake-websocket.mjs");
+    writeFileSync(
+      preloadPath,
+      `import { writeFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+const state = { enableCalls: 0 };
+const persist = () => writeFileSync(
+  process.env.RSS_CDP_TEST_STATE_PATH,
+  JSON.stringify(state),
+);
+persist();
+const plugins = {
+  plugins: {},
+  setEnable() { return Promise.resolve(); },
+  loadManifests() { return Promise.resolve(); },
+  enablePluginAndSave(id) {
+    state.enableCalls += 1;
+    persist();
+    return new Promise((resolve) => setTimeout(() => {
+      this.plugins[id] = {};
+      persist();
+      resolve();
+    }, 25));
+  },
+};
+const context = {
+  app: {
+    plugins,
+    vault: { adapter: { getBasePath: () => process.env.RSS_CDP_TEST_VAULT_PATH } },
+  },
+  document: { querySelectorAll: () => [] },
+  setTimeout,
+};
+globalThis.WebSocket = class FakeWebSocket {
+  listeners = new Map();
+  constructor() { queueMicrotask(() => this.emit("open")); }
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+  emit(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  send(payload) {
+    const request = JSON.parse(payload);
+    const expression = request.params.expression;
+    const value = runInNewContext(expression, context);
+    persist();
+    const type = value === null ? "object" : typeof value;
+    queueMicrotask(() => this.emit("message", {
+      data: JSON.stringify({
+        id: request.id,
+        result: { result: { type, value } },
+      }),
+    }));
+  }
+  close() { this.emit("close"); }
+};
+`,
+    );
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          page({
+            title: "vault - Obsidian 1.15.1",
+            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+          }),
+        ]),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    writeFileSync(
+      join(profile, "DevToolsActivePort"),
+      `${port}\n/devtools/browser/fake-cdp\n`,
+    );
+
+    try {
+      const nodeOptions = [
+        process.env.NODE_OPTIONS,
+        `--import=${pathToFileURL(preloadPath).href}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const result = await runCli(
+        [
+          "--host",
+          "127.0.0.1",
+          "--profile",
+          profile,
+          "--expect-vault",
+          expectedVault,
+          "enable-plugin",
+        ],
+        {
+          NODE_OPTIONS: nodeOptions,
+          RSS_CDP_TEST_STATE_PATH: statePath,
+          RSS_CDP_TEST_VAULT_PATH: expectedVault,
+        },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("rss-dashboard is enabled");
+      expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({
+        enableCalls: 1,
+      });
+    } finally {
+      await new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done())),
+      );
+    }
   });
 });
 

@@ -1081,6 +1081,27 @@ export function buildEnablePluginScript() {
 })()`;
 }
 
+/** A read-only check for plugin-manager readiness and plugin state. */
+export function buildPluginEnabledProbeScript() {
+  return `(() => {
+  try {
+    const plugins = app.plugins;
+    const ready = Boolean(
+      plugins?.plugins &&
+      typeof plugins.setEnable === "function" &&
+      typeof plugins.loadManifests === "function" &&
+      typeof plugins.enablePluginAndSave === "function",
+    );
+    return {
+      ready,
+      enabled: ready && Boolean(plugins.plugins["rss-dashboard"]),
+    };
+  } catch {
+    return { ready: false, enabled: false };
+  }
+})()`;
+}
+
 /**
  * The expression plugin-build runs in the vault window: report whether the
  * plugin is loaded and the text of its running `onload`, which
@@ -2309,24 +2330,48 @@ async function prepareVault(options, connection) {
  */
 async function enablePlugin(options, connection) {
   const budgetMs = options.waitMs || DEFAULT_PLUGIN_WAIT_MS;
-  const script = buildEnablePluginScript();
-  await pollUntilReady({
+  const probe = async () => {
+    try {
+      return (await evaluate(connection, buildPluginEnabledProbeScript()))
+        .value;
+    } catch {
+      // The vault window can still be initialising after CDP answers.
+      return undefined;
+    }
+  };
+  const initial = await pollUntilReady({
     attempt: async () => {
-      try {
-        const value = (await evaluate(connection, script)).value;
-        return value?.enabled ? value : undefined;
-      } catch {
-        // The vault window can still be initialising after CDP answers.
-        return undefined;
-      }
+      const value = await probe();
+      return value?.ready ? value : undefined;
     },
     budgetMs,
     onTimeout: () =>
       new CdpError(
-        `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
+        `rss-dashboard could not become ready within ${budgetMs}ms. Confirm the vault was ` +
           `opened with the IPC vault-open call, and see its obsidian.log.`,
       ),
   });
+  if (!initial.enabled) {
+    const kickoff = (await evaluate(connection, buildEnablePluginScript()))
+      .value;
+    if (kickoff?.error) {
+      throw new CdpError(`Could not start rss-dashboard: ${kickoff.error}`);
+    }
+    if (!kickoff?.enabled) {
+      await pollUntilReady({
+        attempt: async () => {
+          const value = await probe();
+          return value?.enabled ? value : undefined;
+        },
+        budgetMs,
+        onTimeout: () =>
+          new CdpError(
+            `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
+              `opened with the IPC vault-open call, and see its obsidian.log.`,
+          ),
+      });
+    }
+  }
   console.log(
     `enable-plugin: rss-dashboard is enabled in ${options.expectVault}.`,
   );
