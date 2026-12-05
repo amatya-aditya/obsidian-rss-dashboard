@@ -82,8 +82,9 @@ ordinary build — it asks a question that only makes sense at a release cut, so
 it takes the target version as an argument rather than reading `manifest.json`
 (which is still on the previous version at that point).
 
-It fails when the changelog heading has not been renamed, entries are still
-stranded under `Unreleased`, `docs/releases/<version>.md` is missing, the
+It fails when the changelog heading is missing, active fragments remain after
+compilation, a legacy `Unreleased` section still has entries,
+`docs/releases/<version>.md` is missing, the
 release line has no curated What's New note, `versions.json` already lists the
 target version, the working tree is dirty. A prerelease bump
 skips the public-summary check, since `docs/releases/` only carries stable
@@ -111,10 +112,10 @@ which would false-positive on ordinary WIP if automated into
 - [ ] No catalog entry in `docs/archive/README.md` points at a moved or
       renamed file. (The reverse direction — an archived plan missing from the
       catalog — is now automated above.)
-- [ ] `CHANGELOG.md`'s `Unreleased` section reflects every user-visible merged
-      PR since the last release (`gh pr list --state merged`, filtered to
-      merge dates after the previous tag — see
-      [release-notes-workflow.md](release-notes-workflow.md)).
+- [ ] Every user-visible merged PR since the last release has a fragment
+      (`gh pr list --state merged`, filtered to merge dates after the previous
+      tag) and the release command has compiled/archived all active fragments —
+      see [release-notes-workflow.md](release-notes-workflow.md).
 - [ ] `npm run build:validated` passes clean on the branch you're about to cut from.
 - [ ] Any open `obsidian-update` issue (filed by the weekly stub-drift canary)
       is resolved or explicitly deferred, then the reference is re-certified:

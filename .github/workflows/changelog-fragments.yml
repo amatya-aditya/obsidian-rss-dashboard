@@ -1,0 +1,29 @@
+name: Changelog fragments
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Check PR release note declaration
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGELOG_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          echo "CHANGELOG_CHANGED_FILES<<EOF" >> "$GITHUB_ENV"
+          git diff --name-only "$BASE_SHA...$HEAD_SHA" >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+          node scripts/check-changelog-pr.mjs

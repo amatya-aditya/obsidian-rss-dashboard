@@ -1,14 +1,13 @@
 # Release Notes Workflow
 
-This workflow records completed user-visible changes while keeping release-cut
-editing efficient and accurate.
+This workflow records completed user-visible changes in per-PR fragments and
+compiles them into the consolidated changelog at release cut.
 
 ## Goal
 
-Add completed user-visible features and fixes to `CHANGELOG.md` under
-`Unreleased`, keep the PR Release Notes Candidate aligned with that entry, and
-consolidate the collected entries into a wider-audience summary under
-`docs/releases/` when cutting Beta/Stable releases.
+Add a fragment under `changelog/` for each completed user-visible issue. Keep
+`CHANGELOG.md` as the generated release record, and curate the wider-audience
+summary under `docs/releases/` when cutting Beta/Stable releases.
 
 ## Label Taxonomy
 
@@ -34,13 +33,15 @@ whichever fit, rather than inventing new ones.
 ## Day-to-Day Contributor Workflow
 
 1. Open PRs against dev.
-2. Do not add a changelog entry while behavior is incomplete or speculative.
-3. When a user-visible feature or fix is complete, add one concise bullet under
-   `Unreleased` -> `Features` or `Fixes`.
-4. When the work has a canonical GitHub issue, append its exact URL using
-   `[GH Issue #N](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/N)`.
-5. Copy the final changelog wording into the PR Release Notes Candidate, or use
-   `N/A` for internal-only refactors, tests, documentation, and tooling.
+2. Do not add a changelog fragment while behavior is incomplete or speculative.
+3. When a user-visible change is complete, add
+   `changelog/<issue>-<slug>.md` with YAML frontmatter fields `type` and
+   `issue`, followed by one Markdown release-note bullet. Supported types are
+   `feature`, `fix`, and `developer`; `issue` is the canonical issue URL.
+4. Keep one active fragment per issue. Update an existing fragment when a PR
+   supersedes its wording; do not create a duplicate.
+5. For PRs without a release note, apply the `changelog: none` label. CI checks
+   that every PR changes a valid fragment or has that label.
 6. Apply labels for type and area.
 7. Do not edit `docs/releases/` for an individual issue or feature.
 
@@ -53,18 +54,22 @@ whichever fit, rather than inventing new ones.
 
 ## Compiling Changelog and Public Release Notes
 
-1. Treat the existing `Unreleased` section as the primary release-note source.
-2. Identify merged PRs between the previous tag and HEAD of the release branch
+1. Run `npm run changelog:compile -- <version> --dry-run` and review the output.
+2. Run `npm run changelog:compile -- <version>` to generate the version section
+   and archive consumed fragments under `changelog/archive/<version>/`.
+3. Identify merged PRs between the previous tag and HEAD of the release branch
    (`gh pr list --state merged`, filtered to merge dates after the previous
    tag).
-3. Cross-check each PR's user-visible behavior against `Unreleased` and add
-   only genuinely missing entries.
-4. Deduplicate and polish wording while preserving canonical GitHub issue URLs.
-5. Move the final entries into the new version heading, grouped by type and area.
-6. Create or update `docs/releases/<version>.md` as the public-facing summary.
+4. Cross-check each PR's user-visible behavior against active fragments. Add a
+   missing fragment before compilation, or apply `changelog: none` when no
+   release note is appropriate; do not hand-edit generated changelog entries.
+5. Run the compiler again after adding any missing fragments, then review its
+   generated section.
+6. Deduplicate and polish wording while preserving canonical GitHub issue URLs.
+7. Create or update `docs/releases/<version>.md` as the public-facing summary.
    Consolidate related changelog bullets, lead with user impact, and omit
    implementation detail that does not help the wider audience.
-7. Add or update the release line's curated What's New note at
+8. Add or update the release line's curated What's New note at
    `src/release-notes/notes/<major.minor>.md`. For a meaningful bug fix, an
    optional exact patch note may be added at
    `src/release-notes/notes/<major.minor>.<patch>.md`. Follow the
@@ -73,9 +78,9 @@ whichever fit, rather than inventing new ones.
    and embedded into the bundle at build time. A major/minor release with no
    line note fails `npm run check:pre-release`; every note needs a valid
    filename, top-level heading, and HTTPS images with alt text.
-8. Preserve granular issue URLs in `CHANGELOG.md`. Include issue links in the
+9. Preserve granular issue URLs in `CHANGELOG.md`. Include issue links in the
    public release summary only when they add useful context.
-9. Exclude internal-only refactors unless they have direct user impact.
+10. Exclude internal-only refactors unless they have direct user impact.
 
 ## Useful Commands
 
@@ -93,14 +98,13 @@ git diff --name-only 2.3.0-beta.1..HEAD
 
 ## Practical Rules
 
-- Write user-facing wording in `CHANGELOG.md` when the behavior is complete.
-- Keep the PR Release Notes Candidate aligned with the changelog entry.
+- Write user-facing wording in the fragment when the behavior is complete.
 - Keep each PR focused so one PR maps to one release-note topic.
 - Prefer short, specific bullets over long paragraphs.
 - Update an existing matching bullet instead of adding a duplicate.
 - Preserve the exact canonical issue URL so GitHub can create a cross-reference.
-- Treat `CHANGELOG.md` as the granular record and `docs/releases/` as the
-  consolidated public narrative.
+- Treat fragments as release inputs, `CHANGELOG.md` as the generated granular
+  record, and `docs/releases/` as the curated public narrative.
 - Final grouping, consolidation, and public wording polish happens at release
   cut time.
 - Treat `docs/planning/` as supporting material rather than plans: a plan lives
@@ -124,11 +128,11 @@ Context rules:
 - If uncertain, explicitly mark uncertainty.
 - Keep commit subject under 72 characters.
 - Use imperative mood in commit subject.
-- Include release-notes candidate text suitable for changelog curation.
+- Include the fragment path or state that the PR carries the `changelog: none` label.
 
 Repository conventions:
-- PR must include: summary, testing evidence, risk/rollback, release notes candidate.
-- Completed user-visible changes are recorded under CHANGELOG.md > Unreleased.
+- PR must include: summary, testing evidence, risk/rollback, and a fragment or `changelog: none` label.
+- Completed user-visible changes are recorded in `changelog/` fragments.
 - Release-cut curation deduplicates the changelog and produces the consolidated
   public summary under docs/releases/.
 - Labels expected: type, area.
@@ -159,7 +163,7 @@ Output format:
 - User impact
 - Testing
 - Risk and rollback
-- Release Notes Candidate
+- Changelog Fragment
 - Labels to apply (type, area)
 
 Quality checks before final output:

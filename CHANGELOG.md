@@ -1,24 +1,3 @@
-## Unreleased
-
-### Features
-
-- Exclusion rules can now mark matching items as read once, with separate global and per-feed settings. When enabling the option with unread matches, choose whether to apply it to current and future items or future items only; a later manual unread stays unread. [GH Issue #1884](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1884)
-- Saved templates can opt into **Include article references and credits** for fetched saves, adding article-associated source credits, journal references, citations, notes and appendices after the main text. Recommendations and generic site sections are excluded, and the default body-only save stays unchanged. [GH Issue #1839](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1839)
-- Saved article templates can use `{{audioUrl}}` for the publisher-provided audio URL in note content, frontmatter, filename patterns, and web-viewer templates. It expands to an empty value when unavailable and does not download audio. [GH Issue #1757](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1757)
-- You can now choose whether the reader opens an article on its RSS content or on the fetched page. **Settings → Display → Reader → Show fetched content first** turns it on for every feed, and each feed's options have an **Article content shown first** dropdown (**Use global setting**, **RSS content** or **Fetched content**) that overrides it. With fetched content first, the reader switches to the fetched version once it loads, unless you have already started reading (scrolled past a line, used the keyboard, selected text or clicked); then it keeps the RSS content and offers **Show fetched content**. The setting applies to the dedicated reader and the inline article view. [GH Issue #1748](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1748)
-- On mobile, **Reader view location** now offers **Main view** and **Inline**. A saved sidebar reader location uses **Main view** on mobile and remains saved for desktop. [GH Issue #1777](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1777)
-- Sidebar search now finds feeds, folders, and tags from one query, including feeds whose articles carry a matching tag. Type `Saved` to combine all three, or narrow it with `feed:News`, `folder:Tech`, `tag:#Saved`, or `tag:Saved`; qualified searches start at one character, plain ones at three. Matching Tags rows and collapsed folders open while you filter and return to their previous state when you clear, close, or shorten the query. One status message announces the counts and any matching feeds hidden by **Hide empty feeds/no unread articles**, and focus stays in the field as results change. A new hint below the field explains the syntax, and the [Search the sidebar guide](docs/user/sidebar-search.md) covers desktop and mobile. [GH Issue #732](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/732)
-- Full-article fetches on the **auto** CORS proxy setting now remember, for the session, which built-in proxies have been working. After a proxy hangs, fails to resolve, or returns a server error, the next article tries the other proxies first, and a proxy that fails three times in a row is skipped for 5 minutes (longer if it keeps failing) before it gets one more try. A site's own refusal, such as a 403 or a bot challenge, never counts against a proxy, and if every proxy is skipped they are all tried anyway. Nothing extra is sent to any proxy, nothing is saved, and a single proxy you configure yourself is used as before. [GH Issue #955](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/955)
-
-### Fixes
-
-- Article previews now use the enclosure as their final image fallback when its media type is missing and its URL path ends in a supported image extension. An explicit non-image media type still takes precedence. [GH Issue #1840](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1840)
-- Atom articles now use the largest image declared by Media RSS `media:content`, including when a refresh updates a previously stored article. [GH Issue #1836](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1836)
-
-### Developer
-
-- The build comment on a pull request is now serialised per pull request, and its lookup reads every page of comments and only rewrites a comment the workflow itself created. Two `Test` runs finishing close together update that one comment instead of posting a second copy of it, so a push no longer sends the same notification twice. [GH Issue #1863](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1863)
-
 ## 2.8.1 - December 4, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).
@@ -27,7 +6,6 @@ For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/rel
 
 - Product and platform names now keep their capital letters everywhere the plugin shows them: the Dashboard, Discover and Kagi Smallweb tabs, the ribbon tooltip, the **Open RSS Discover** command, and the settings rows that name the plugin read `RSS Dashboard`, `RSS Discover` and `Kagi Smallweb` where some of them used a lower-case spelling, and `Mastodon` stays capitalised. Short labels follow sentence case too (`Fastest`, `View blog`, and `the reader` in the settings help text), the About tab's attribution reads as one sentence again while still crediting Marcd35's development and support since version 2.2.0, and the video and podcast errors and notices say `Video ID`, `Audio URL` and `Video URL` instead of `id` and `url`.
 - Saving a per-feed article limit now keeps articles protected by your General settings, including unread articles when **Protect unread articles** is enabled; the limit applies to unprotected articles, so a feed can retain more than the number you set. [GH Issue #1771](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1771)
-- A background refresh, a feed edit, a newly cached cover image or a Discover update no longer resets the article list to the top: with no article selected the list stays where you left it, and a selected article keeps its own position. [GH Issue #1855](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1855)
 
 ### Developer
 
