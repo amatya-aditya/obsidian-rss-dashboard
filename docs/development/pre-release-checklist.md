@@ -85,11 +85,7 @@ it takes the target version as an argument rather than reading `manifest.json`
 It fails when the changelog heading has not been renamed, entries are still
 stranded under `Unreleased`, `docs/releases/<version>.md` is missing, the
 release line has no curated What's New note, `versions.json` already lists the
-target version, the working tree is dirty, or a plan is still in
-`docs/archive/plans/unreleased/`. That last rule retires with the last
-unarchived plan: `docs/archive/plans/` is frozen history and plans are no
-longer written as files
-([ADR 0028](../adr/0028-plan-lives-in-its-issue-body.md)). A prerelease bump
+target version, the working tree is dirty. A prerelease bump
 skips the public-summary check, since `docs/releases/` only carries stable
 versions.
 
