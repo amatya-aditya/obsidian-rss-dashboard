@@ -520,6 +520,7 @@ export class AddFeedModal extends AccessibleModal {
           overrideGlobalRules: this.feedKeywordRules.overrideGlobalRules,
         },
         showOverrideToggle: true,
+        onEnableAutoRead: async () => "current-and-future",
         onChange: (nextState) => {
           this.feedKeywordRules = {
             includeLogic: nextState.includeLogic,

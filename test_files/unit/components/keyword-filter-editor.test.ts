@@ -33,7 +33,12 @@ type ObsidianHTMLElement = HTMLElement & {
 
 function setupEditor(
   initial: KeywordFilterEditorState,
-  opts?: { showOverrideToggle?: boolean },
+  opts?: {
+    showOverrideToggle?: boolean;
+    onEnableAutoRead?: (
+      rule: KeywordFilterRule,
+    ) => Promise<"current-and-future" | "future-only" | "cancel">;
+  },
 ) {
   const containerEl = (
     document.body as unknown as ObsidianHTMLElement
@@ -49,6 +54,7 @@ function setupEditor(
       containerEl,
       state,
       showOverrideToggle: opts?.showOverrideToggle,
+      onEnableAutoRead: opts?.onEnableAutoRead,
       onChange,
     });
   };
@@ -191,6 +197,83 @@ describe("renderKeywordFilterEditor", () => {
     expect(urlLabel).toBeTruthy();
     urlLabel.click();
     expect(getState().rules[0].applyToURL).toBe(true);
+  });
+
+  it("shows the auto-read option only for exclusion rules and defaults it off", () => {
+    const { getState } = setupEditor({
+      includeLogic: "AND",
+      rules: [createRule()],
+    });
+
+    expect(
+      document.body.querySelector(".rss-keyword-filter-mark-hidden-read"),
+    ).toBeNull();
+    (
+      document.body.querySelector(
+        '.rss-keyword-filter-rule-type-row [data-value="exclude"]',
+      ) as HTMLButtonElement
+    ).click();
+
+    const checkbox = document.body.querySelector(
+      ".rss-keyword-filter-mark-hidden-read",
+    ) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+
+    return Promise.resolve().then(() => {
+      expect(getState().rules[0].autoReadOnMatch).toBe(true);
+    });
+  });
+
+  it("keeps auto-read off when cancelled and stores the future-only cutoff when chosen", async () => {
+    let answer: "current-and-future" | "future-only" | "cancel" = "cancel";
+    const { getState } = setupEditor(
+      { includeLogic: "AND", rules: [createRule({ type: "exclude" })] },
+      { onEnableAutoRead: async () => answer },
+    );
+    vi.spyOn(Date, "now").mockReturnValue(456);
+    const toggle = () => {
+      const checkbox = document.body.querySelector(
+        ".rss-keyword-filter-mark-hidden-read",
+      ) as HTMLInputElement;
+      checkbox.checked = true;
+      checkbox.dispatchEvent(new Event("change"));
+    };
+
+    toggle();
+    await Promise.resolve();
+    expect(getState().rules[0].autoReadOnMatch).not.toBe(true);
+
+    answer = "future-only";
+    toggle();
+    await Promise.resolve();
+    expect(getState().rules[0]).toMatchObject({
+      autoReadOnMatch: true,
+      autoReadAfterMs: 456,
+    });
+  });
+
+  it("does not toggle auto-read from the label when the rule is disabled", () => {
+    const { getState } = setupEditor({
+      includeLogic: "AND",
+      rules: [createRule({ type: "exclude", enabled: false })],
+    });
+    const label = Array.from(document.body.querySelectorAll("label")).find(
+      (candidate) =>
+        candidate.textContent ===
+        "When this rule hides an item, mark it as read.",
+    );
+    expect(label).toBeTruthy();
+
+    label?.click();
+    const checkbox = document.body.querySelector(
+      ".rss-keyword-filter-mark-hidden-read",
+    ) as HTMLInputElement;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event("change"));
+
+    expect(getState().rules[0].autoReadOnMatch).not.toBe(true);
   });
 
   it("disables rule controls when a rule is disabled and delete removes rule", () => {

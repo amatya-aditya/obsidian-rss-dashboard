@@ -49,6 +49,11 @@ function applyPersistedState(item: FeedItem, state: ArticleUserState): void {
   item.starred = state.starred ?? false;
   item.tags = state.tags ? cloneJson(state.tags) : [];
   item.saved = state.saved ?? false;
+  if (state.autoReadRuleIds) {
+    item.autoReadRuleIds = [...state.autoReadRuleIds];
+  } else {
+    delete item.autoReadRuleIds;
+  }
   if (state.savedFilePath) item.savedFilePath = state.savedFilePath;
   if (state.playbackProgress)
     item.playbackProgress = cloneJson(state.playbackProgress);
@@ -724,6 +729,7 @@ export class UserStateStore {
       item.starred ||
       (item.tags && item.tags.length > 0) ||
       item.saved ||
+      (item.autoReadRuleIds && item.autoReadRuleIds.length > 0) ||
       item.playbackProgress,
     );
     if (!hasSignal && !baseline) {
@@ -734,6 +740,9 @@ export class UserStateStore {
       read: Boolean(item.read),
       starred: Boolean(item.starred),
       saved: Boolean(item.saved),
+      ...(item.autoReadRuleIds
+        ? { autoReadRuleIds: [...item.autoReadRuleIds] }
+        : {}),
     };
     if (item.tags && item.tags.length > 0) state.tags = cloneJson(item.tags);
     if (item.savedFilePath) state.savedFilePath = item.savedFilePath;

@@ -22,6 +22,7 @@ import {
   FeedMetadata,
   FeedRefreshState,
   FeedKeywordRulesSettings,
+  KeywordFilterRule,
   FeedIngestionCandidate,
   FeedIngestionOptions,
   FeedIngestionResult,
@@ -85,6 +86,7 @@ import {
   type FeedRefreshIntent,
 } from "./src/services/feed-refresh-runner";
 import { FeedSubscriptionService } from "./src/services/feed-subscription-service";
+import { KeywordAutoReadService } from "./src/services/keyword-auto-read-service";
 import { SettingsImportApplier } from "./src/services/settings-import-applier";
 import { SettingsStore } from "./src/services/settings-store";
 import { TagChipRadiusSync } from "./src/services/tag-chip-radius-sync";
@@ -98,6 +100,10 @@ import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
+import {
+  AutoReadRuleConfirmModal,
+  type AutoReadRuleMode,
+} from "./src/modals/auto-read-rule-confirm-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
 import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
 import { shouldShowStorageDeprecationPrompt } from "./src/utils/storage-deprecation-prompt";
@@ -206,6 +212,7 @@ export type {
 } from "./src/types/types";
 
 export default class RssDashboardPlugin extends Plugin {
+  private autoReadProcessing: Promise<void> = Promise.resolve();
   settings!: RssDashboardSettings;
   feedParser!: FeedParser;
   articleSaver!: ArticleSaver;
@@ -801,6 +808,47 @@ export default class RssDashboardPlugin extends Plugin {
 
   public notifyFiltersUpdated(payload: FiltersUpdatedEventPayload): void {
     this.app.workspace.trigger("rss-dashboard:filters-updated", payload);
+    void this.enqueueAutoReadProcessing();
+  }
+
+  public async chooseAutoReadMode(
+    rule: KeywordFilterRule,
+    feed?: Feed,
+    feedRules?: FeedKeywordRulesSettings,
+  ): Promise<AutoReadRuleMode> {
+    const unreadCount = KeywordAutoReadService.countCurrentUnreadMatches(
+      this.settings,
+      rule,
+      feed,
+      feedRules,
+    );
+    if (unreadCount === 0) return "current-and-future";
+    return new AutoReadRuleConfirmModal(this.app, unreadCount).choose();
+  }
+
+  private enqueueAutoReadProcessing(): Promise<void> {
+    const run = this.autoReadProcessing.then(async () => {
+      const updates = KeywordAutoReadService.planUpdates(this.settings);
+      for (const update of updates) {
+        await this.updateArticle(
+          update.guid,
+          update.feedUrl,
+          update.changes,
+          false,
+        );
+      }
+      if (updates.length > 0) {
+        await this.flushPendingWrites();
+        await this.refreshDashboardViews();
+      }
+    });
+    this.autoReadProcessing = run.catch((error: unknown) => {
+      console.error(
+        "[RSS Dashboard] Failed to mark hidden items as read:",
+        error,
+      );
+    });
+    return this.autoReadProcessing;
   }
 
   public async getActiveDiscoverView(): Promise<DiscoverView | null> {
@@ -1658,7 +1706,15 @@ export default class RssDashboardPlugin extends Plugin {
     selectedFeeds?: Feed[],
     intent?: FeedRefreshIntent,
   ): Promise<void> {
-    return this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    return this.runRefreshAndAutoRead(selectedFeeds, intent);
+  }
+
+  private async runRefreshAndAutoRead(
+    selectedFeeds?: Feed[],
+    intent?: FeedRefreshIntent,
+  ): Promise<void> {
+    await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    await this.enqueueAutoReadProcessing();
   }
 
   refreshFailedFeeds(): Promise<void> {
@@ -1673,8 +1729,9 @@ export default class RssDashboardPlugin extends Plugin {
     return this.feedSubscriptionService.applyFeedLimitsToAllFeeds();
   }
 
-  refreshSelectedFeed(feed: Feed): Promise<void> {
-    return this.feedRefreshRunner.refreshSelectedFeed(feed);
+  async refreshSelectedFeed(feed: Feed): Promise<void> {
+    await this.feedRefreshRunner.refreshSelectedFeed(feed);
+    await this.enqueueAutoReadProcessing();
   }
 
   refreshFeedsInFolder(folderPath: string): Promise<void> {
@@ -2437,7 +2494,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   // ✅ FolderService extracted — all 865 tests passing
 
-  addFeed(
+  async addFeed(
     title: string,
     url: string,
     folder: string,
@@ -2455,7 +2512,7 @@ export default class RssDashboardPlugin extends Plugin {
       globalOperation?: boolean;
     },
   ): Promise<boolean> {
-    return this.feedSubscriptionService.addFeed(
+    const added = await this.feedSubscriptionService.addFeed(
       title,
       url,
       folder,
@@ -2468,6 +2525,8 @@ export default class RssDashboardPlugin extends Plugin {
       customTags,
       options,
     );
+    if (added) await this.enqueueAutoReadProcessing();
+    return added;
   }
 
   addSubfolder(parentFolderName: string, subfolderName: string): Promise<void> {
@@ -2491,8 +2550,9 @@ export default class RssDashboardPlugin extends Plugin {
     );
   }
 
-  loadSettings(): Promise<void> {
-    return this.settingsStore.loadSettings();
+  async loadSettings(): Promise<void> {
+    await this.settingsStore.loadSettings();
+    await this.enqueueAutoReadProcessing();
   }
 
   onExternalSettingsChange(): Promise<void> {

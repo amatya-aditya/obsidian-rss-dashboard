@@ -19,6 +19,7 @@ export interface ArticleStateChange {
  */
 const ARTICLE_STATE_FIELDS = new Set<keyof FeedItem>([
   "read",
+  "autoReadRuleIds",
   "starred",
   "tags",
   "saved",

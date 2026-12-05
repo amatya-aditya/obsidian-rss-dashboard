@@ -62,5 +62,6 @@ export function renderRulesSettingsTab(
       })();
       onRefresh();
     },
+    onEnableAutoRead: (rule) => plugin.chooseAutoReadMode(rule),
   });
 }

@@ -42,5 +42,8 @@ keep.
   ([vocabulary](../../CONTEXT.md)).
 - Keyword rules run at ingestion/apply time and stay migrated in one place
   (`keyword-rules-migration`), so old rule shapes keep working.
+- Keyword matching remains pure. An opt-in hide-rule read action is planned
+  after rule or feed changes and refresh, then written through article-state
+  persistence with a per-article rule marker.
 - A multi-selection move is one operation over the selection, not one move per
   row, so undo semantics and ordering stay consistent.

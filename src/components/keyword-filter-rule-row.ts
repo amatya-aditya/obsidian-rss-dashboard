@@ -29,13 +29,22 @@ export function createSegmentedButton(
   });
 }
 
+export interface KeywordFilterRuleRowOptions {
+  rulesContainer: HTMLElement;
+  state: KeywordFilterEditorState;
+  rule: KeywordFilterRule;
+  index: number;
+  onChange: (next: KeywordFilterEditorState) => void;
+  onEnableAutoRead?: (
+    rule: KeywordFilterRule,
+  ) => Promise<"current-and-future" | "future-only" | "cancel">;
+}
+
 export function renderKeywordFilterRuleRow(
-  rulesContainer: HTMLElement,
-  state: KeywordFilterEditorState,
-  rule: KeywordFilterRule,
-  index: number,
-  onChange: (next: KeywordFilterEditorState) => void,
+  options: KeywordFilterRuleRowOptions,
 ): void {
+  const { rulesContainer, state, rule, index, onChange, onEnableAutoRead } =
+    options;
   const row = rulesContainer.createDiv({
     cls: "rss-keyword-filter-rule-row" + (rule.enabled ? "" : " is-disabled"),
   });
@@ -51,6 +60,81 @@ export function renderKeywordFilterRuleRow(
   renderMatchModeRow(ruleBody, state, rule, index, onChange);
   renderKeywordInput(ruleBody, state, rule, index, onChange);
   renderLocationToggles(ruleBody, state, rule, index, onChange);
+  if (rule.type === "exclude") {
+    renderAutoReadToggle({
+      ruleBody,
+      state,
+      rule,
+      index,
+      onChange,
+      onEnableAutoRead,
+    });
+  }
+}
+
+interface AutoReadToggleOptions {
+  ruleBody: HTMLElement;
+  state: KeywordFilterEditorState;
+  rule: KeywordFilterRule;
+  index: number;
+  onChange: (next: KeywordFilterEditorState) => void;
+  onEnableAutoRead?: (
+    rule: KeywordFilterRule,
+  ) => Promise<"current-and-future" | "future-only" | "cancel">;
+}
+
+function renderAutoReadToggle(options: AutoReadToggleOptions): void {
+  const { ruleBody, state, rule, index, onChange, onEnableAutoRead } = options;
+  const wrap = ruleBody.createDiv({ cls: "rss-keyword-filter-toggle-row" });
+  const checkbox = wrap.createEl("input", {
+    cls: "rss-keyword-filter-checkbox rss-keyword-filter-mark-hidden-read",
+    attr: {
+      type: "checkbox",
+      "aria-label": "When this rule hides an item, mark it as read.",
+    },
+  });
+  checkbox.checked = rule.autoReadOnMatch === true;
+  checkbox.disabled = !rule.enabled;
+  const label = wrap.createEl("label", {
+    text: "When this rule hides an item, mark it as read.",
+  });
+  label.addClass("rss-keyword-filter-label");
+  const enable = async () => {
+    const mode = await onEnableAutoRead?.(rule);
+    if (mode === "cancel") {
+      checkbox.checked = rule.autoReadOnMatch === true;
+      return;
+    }
+    onChange({
+      ...state,
+      rules: updateRule(state.rules, index, {
+        autoReadOnMatch: true,
+        autoReadAfterMs: mode === "future-only" ? Date.now() : undefined,
+      }),
+    });
+  };
+  checkbox.addEventListener("change", () => {
+    if (!rule.enabled) {
+      checkbox.checked = false;
+      return;
+    }
+    if (checkbox.checked) {
+      void enable();
+      return;
+    }
+    onChange({
+      ...state,
+      rules: updateRule(state.rules, index, {
+        autoReadOnMatch: false,
+        autoReadAfterMs: undefined,
+      }),
+    });
+  });
+  label.addEventListener("click", () => {
+    if (!rule.enabled) return;
+    checkbox.checked = !checkbox.checked;
+    checkbox.dispatchEvent(new Event("change"));
+  });
 }
 
 function renderRuleHeader(

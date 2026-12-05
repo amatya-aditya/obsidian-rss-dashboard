@@ -81,6 +81,22 @@ function copyTag(tag: Tag): Tag {
   };
 }
 
+function readAutoReadRuleIds(
+  value: Record<string, unknown>,
+  changes: UserStateJournalChanges,
+): boolean {
+  if (!("autoReadRuleIds" in value)) return true;
+  const ruleIds = value.autoReadRuleIds;
+  if (
+    !Array.isArray(ruleIds) ||
+    !ruleIds.every((id) => typeof id === "string")
+  ) {
+    return false;
+  }
+  changes.autoReadRuleIds = [...ruleIds];
+  return true;
+}
+
 /**
  * The article-state fields of an in-memory update, ready to journal. Fields the
  * update does not carry are omitted so replay leaves them as the snapshot has
@@ -94,6 +110,12 @@ export function articleStateFromUpdates(
   const state: UserStateJournalChanges = {};
   const clearedFields: ClearedArticleStateField[] = [];
   if (typeof updates.read === "boolean") state.read = updates.read;
+  if (
+    Array.isArray(updates.autoReadRuleIds) &&
+    updates.autoReadRuleIds.every((id) => typeof id === "string")
+  ) {
+    state.autoReadRuleIds = [...updates.autoReadRuleIds];
+  }
   if (typeof updates.starred === "boolean") state.starred = updates.starred;
   if (typeof updates.saved === "boolean") state.saved = updates.saved;
   if (typeof updates.savedFilePath === "string") {
@@ -131,6 +153,9 @@ export function articleStateFromItem(item: FeedItem): ArticleUserState {
     read: Boolean(item.read),
     starred: Boolean(item.starred),
     saved: Boolean(item.saved),
+    ...(item.autoReadRuleIds
+      ? { autoReadRuleIds: [...item.autoReadRuleIds] }
+      : {}),
   };
   if (item.tags && item.tags.length > 0) {
     state.tags = item.tags.map(copyTag);
@@ -187,9 +212,8 @@ function parseClearedFields(value: unknown): ClearedArticleStateField[] | null {
  * coercing keeps a partially written record from corrupting replay.
  */
 function readChangedFields(value: unknown): UserStateJournalChanges | null {
-  if (!isRecord(value)) return null;
-
   const changes: UserStateJournalChanges = {};
+  if (!isRecord(value) || !readAutoReadRuleIds(value, changes)) return null;
   for (const field of ["read", "starred", "saved"] as const) {
     if (!(field in value)) continue;
     if (typeof value[field] !== "boolean") return null;

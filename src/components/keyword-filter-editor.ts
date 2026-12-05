@@ -15,6 +15,9 @@ interface KeywordFilterEditorOptions {
   state: KeywordFilterEditorState;
   showOverrideToggle?: boolean;
   onChange: (next: KeywordFilterEditorState) => void;
+  onEnableAutoRead?: (
+    rule: KeywordFilterRule,
+  ) => Promise<"current-and-future" | "future-only" | "cancel">;
 }
 
 export function createDefaultKeywordFilterRule(): KeywordFilterRule {
@@ -35,7 +38,8 @@ export function createDefaultKeywordFilterRule(): KeywordFilterRule {
 export function renderKeywordFilterEditor(
   options: KeywordFilterEditorOptions,
 ): void {
-  const { containerEl, state, showOverrideToggle, onChange } = options;
+  const { containerEl, state, showOverrideToggle, onChange, onEnableAutoRead } =
+    options;
   containerEl.empty();
 
   const controlsRow = containerEl.createDiv({
@@ -128,7 +132,14 @@ export function renderKeywordFilterEditor(
     });
   } else {
     state.rules.forEach((rule, index) => {
-      renderKeywordFilterRuleRow(rulesContainer, state, rule, index, onChange);
+      renderKeywordFilterRuleRow({
+        rulesContainer,
+        state,
+        rule,
+        index,
+        onChange,
+        onEnableAutoRead,
+      });
     });
   }
 
