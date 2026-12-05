@@ -146,30 +146,39 @@ describe("metadata-only page read (#1702)", () => {
     expect(metadataOnly.failureReason).toBe(whole.failureReason);
   });
 
-  it("finds an image declared after a long head of inline styles", async () => {
-    const longHead = `<style>${"a{color:red}".repeat(18000)}</style>`; // ~200 KB
-    detailedMock.mockResolvedValue({
-      text: page(`${longHead}<meta property="og:image" content="${OG}">`, 20),
-      status: 200,
-    });
+  it.each([
+    [`og:image`, `<meta property="og:image" content="${OG}">`],
+    [`twitter:image`, `<meta name="twitter:image" content="${OG}">`],
+  ])(
+    "finds $0 after the metadata-only limit when the head closes",
+    async (_, declaration) => {
+      const longHead = `<style>${"a{color:red}".repeat(23000)}</style>`; // >256 KB
+      const html = page(`${longHead}${declaration}`, 20);
+      detailedMock.mockResolvedValue({ text: html, status: 200 });
+      const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
 
-    const result = await fetchWithProxyFallbackDetailed(
-      URL_,
-      undefined,
-      undefined,
-      { metadataOnly: true },
-    );
+      const result = await fetchWithProxyFallbackDetailed(
+        URL_,
+        undefined,
+        undefined,
+        { metadataOnly: true },
+      );
 
-    expect(resolvePageCoverImage(result.pageMetadata!, URL_)).toBe(OG);
-  });
+      expect(resolvePageCoverImage(result.pageMetadata!, URL_)).toBe(OG);
+      expect(String(parse.mock.calls[0]?.[0]).length).toBeGreaterThan(
+        256 * 1024,
+      );
+      expect(String(parse.mock.calls[0]?.[0])).toContain("</head>");
+      expect(String(parse.mock.calls[0]?.[0])).not.toContain("<body>");
+      expect(readability.constructed).not.toHaveBeenCalled();
+    },
+  );
 
-  it("does not see a declaration past the read limit, which the full read would", async () => {
+  it("keeps a metadata-only read bounded when the head never closes", async () => {
     const hugeHead = `<style>${"a{color:red}".repeat(30000)}</style>`; // ~360 KB
-    const html = page(
-      `${hugeHead}<meta property="og:image" content="${OG}">`,
-      20,
-    );
+    const html = `<html><head>${hugeHead}<meta property="og:image" content="${OG}">`;
     detailedMock.mockResolvedValue({ text: html, status: 200 });
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
 
     const headOnly = await fetchWithProxyFallbackDetailed(
       URL_,
@@ -181,6 +190,9 @@ describe("metadata-only page read (#1702)", () => {
 
     expect(resolvePageCoverImage(headOnly.pageMetadata!, URL_)).toBe("");
     expect(resolvePageCoverImage(whole.pageMetadata!, URL_)).toBe(OG);
+    for (const [input] of parse.mock.calls.slice(0, 1)) {
+      expect(String(input).length).toBeLessThanOrEqual(256 * 1024);
+    }
   });
 
   it("reads a page a proxy serves after a refusal through the head-only parser too", async () => {

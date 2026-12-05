@@ -23,5 +23,5 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CHANGELOG_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          CHANGELOG_CHANGED_FILES="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")" \
-            node scripts/check-changelog-pr.mjs
+          export CHANGELOG_CHANGED_FILES="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          node scripts/check-changelog-pr.mjs

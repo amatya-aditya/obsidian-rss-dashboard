@@ -399,22 +399,22 @@ export interface PageFetchOptions {
 }
 
 /**
- * The longest start of a page a metadata-only read will parse. Heads run long
- * with inline CSS and state, so this is generous; a declaration past it is not
- * seen. A literal `</head>` inside a head script would end the read early.
+ * The maximum metadata-only read when the page does not close its head. A
+ * closed head may be longer, especially when it contains inline CSS or state.
  */
 const METADATA_HEAD_LIMIT = 256 * 1024;
 
 /**
  * Reads a page's declared metadata from its head alone. The head ends at
- * `</head>`; a page that never closes it, or an unusually long one, is read up
- * to {@link METADATA_HEAD_LIMIT}. No Readability, no ad stripping, no URL
+ * `</head>`; a page that never closes it is read up to
+ * {@link METADATA_HEAD_LIMIT}. No Readability, no ad stripping, no URL
  * rewriting: those only serve the article body.
  */
 function parsePageMetadataOnly(html: string, pageUrl: string): ParsedPage {
-  const start = html.slice(0, METADATA_HEAD_LIMIT);
-  const close = /<\/head\s*>/i.exec(start);
-  const head = close ? start.slice(0, close.index + close[0].length) : start;
+  const close = /<\/head\s*>/i.exec(html);
+  const head = close
+    ? html.slice(0, close.index + close[0].length)
+    : html.slice(0, METADATA_HEAD_LIMIT);
   const doc = new DOMParser().parseFromString(
     ensureUtf8Meta(head),
     "text/html",
