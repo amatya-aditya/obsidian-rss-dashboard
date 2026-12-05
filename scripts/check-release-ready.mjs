@@ -118,17 +118,6 @@ export function findPrematureBumpIssue(version, versionsMap) {
   };
 }
 
-/**
- * Release-bound plans move from docs/archive/plans/unreleased/ into the
- * version's own archive folder at ship time (release-notes-workflow.md step 10).
- */
-export function findUnarchivedPlanIssues(unreleasedPlanPaths, version) {
-  return unreleasedPlanPaths.map((filePath) => ({
-    filePath,
-    reason: `still unreleased; move it to docs/archive/plans/v${version}/ and update released_in`,
-  }));
-}
-
 /** The working tree must be clean before the release commit is built. */
 export function findWorkingTreeIssue(porcelainOutput) {
   const dirtyPaths = porcelainOutput
@@ -201,31 +190,6 @@ function listMarkdownFileNames(directory) {
     .map((entry) => entry.name);
 }
 
-/**
- * Every tracked plan still under docs/archive/plans/unreleased/, including
- * ones nested in a plan's own ticket folder. Enumerated through git so the
- * listing recurses and ignores anything untracked.
- */
-function listUnreleasedPlanPaths() {
-  try {
-    const output = execFileSync(
-      "git",
-      ["ls-files", "-z", "docs/archive/plans/unreleased"],
-      { cwd: ROOT_DIR, encoding: "utf8" },
-    );
-
-    return output
-      .split("\0")
-      .filter(
-        (filePath) =>
-          filePath.endsWith(".md") &&
-          !filePath.toLowerCase().endsWith("/readme.md"),
-      );
-  } catch {
-    return [];
-  }
-}
-
 function readVersionsMap() {
   try {
     return JSON.parse(readFileSync(join(ROOT_DIR, "versions.json"), "utf8"));
@@ -289,9 +253,6 @@ function main() {
     ),
     findPrematureBumpIssue(targetVersion, readVersionsMap()),
     findWorkingTreeIssue(readWorkingTreeStatus()),
-    ...(stable
-      ? findUnarchivedPlanIssues(listUnreleasedPlanPaths(), targetVersion)
-      : []),
   ].filter((issue) => issue !== null);
 
   if (issues.length > 0) {

@@ -76,12 +76,6 @@ whichever fit, rather than inventing new ones.
 8. Preserve granular issue URLs in `CHANGELOG.md`. Include issue links in the
    public release summary only when they add useful context.
 9. Exclude internal-only refactors unless they have direct user impact.
-10. Move any plan still in `docs/archive/plans/unreleased/` into
-    `docs/archive/plans/v<version>/`, updating `released_in`, repository links,
-    and `docs/archive/README.md`. The archive is frozen history and plans are no
-    longer written as files
-    ([ADR 0028](../adr/0028-plan-lives-in-its-issue-body.md)), so this step
-    retires with the last unarchived plan.
 
 ## Useful Commands
 
