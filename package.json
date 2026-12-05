@@ -27,8 +27,8 @@
     "check:stub-drift": "node scripts/check-stub-drift.mjs",
     "build": "node esbuild.config.mjs production",
     "build:validated": "npm run check:compliance && npm run lint && tsc -noEmit -skipLibCheck -incremental -tsBuildInfoFile node_modules/.cache/tsc/main.tsbuildinfo && npm run check:test-types && npm run build",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format": "prettier --write . --cache",
+    "format:check": "prettier --check . --cache",
     "lint": "eslint . --max-warnings=0 --suppressions-location scripts/eslint-suppressions.json",
     "lint:dev": "eslint . --suppressions-location scripts/eslint-suppressions.json",
     "lint:obsidian-scanner": "eslint main.ts src --config scripts/obsidian-scanner-eslint.config.mjs",
@@ -53,7 +53,7 @@
     "node": "^24.15.0 || ^26.0.0"
   },
   "lint-staged": {
-    "*": "prettier --write --ignore-unknown"
+    "*": "prettier --write --ignore-unknown --cache"
   },
   "devDependencies": {
     "@electron/asar": "^4.3.4",
