@@ -687,7 +687,11 @@ export class ArticleList {
         ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
       ),
     )
-      .filter((element) => !element.classList.contains(SEARCH_HIDDEN_CLASS))
+      .filter(
+        (element) =>
+          !element.classList.contains(SEARCH_HIDDEN_CLASS) &&
+          !element.closest(".rss-dashboard-article-group-content.collapsed"),
+      )
       .map((element) =>
         this.articles.find(
           (article) =>

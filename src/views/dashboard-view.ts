@@ -1748,13 +1748,7 @@ export class RssDashboardView extends ItemView {
     );
     if (selectedArticles.length === 0) return;
 
-    const undoItems: Array<{
-      feedUrl: string;
-      guid: string;
-      tag: Tag | undefined;
-      index: number;
-      exception: string | undefined;
-    }> = [];
+    const undoItems: TagRemovalUndoItem[] = [];
     for (const article of selectedArticles) {
       const tags = article.tags ?? [];
       const index = tags.findIndex(
@@ -3654,6 +3648,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleToggleViewStyle(style: "list" | "card" | "feed"): void {
+    this.clearArticleSelection();
     this.settings.viewStyle = style;
     void this.plugin.saveSettings();
     void this.render();
@@ -5751,6 +5746,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleGroupChange(value: ArticleGroupByOption): void {
+    this.clearArticleSelection();
     this.settings.articleGroupBy = value;
     void this.plugin.saveSettings();
     void this.render();

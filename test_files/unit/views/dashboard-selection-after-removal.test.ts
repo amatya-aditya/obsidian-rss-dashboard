@@ -501,6 +501,45 @@ describe.each(["list", "card", "feed"] as const)(
   },
 );
 
+describe("article selection mode after layout changes", () => {
+  it.each([
+    ["view style", "handleToggleViewStyle", "card"],
+    ["grouping", "handleGroupChange", "feed"],
+  ] as const)(
+    "exits when the Dashboard %s changes",
+    async (_label, method, value) => {
+      const f = await fixture({ tagFilter: "RSS" });
+      f.view.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      f.view.containerEl
+        .querySelector<HTMLButtonElement>(
+          ".rss-dashboard-select-articles-button",
+        )
+        ?.click();
+
+      expect(
+        f.view.containerEl.querySelector(".rss-dashboard-selection-bar"),
+      ).not.toBeNull();
+
+      const layoutChange = (
+        f.seams as unknown as Record<string, (next: string) => void>
+      )[method];
+      layoutChange.call(f.view, value);
+      await Promise.resolve();
+
+      expect(
+        f.view.containerEl.querySelector(".rss-dashboard-selection-bar"),
+      ).toBeNull();
+      expect(
+        f.view.containerEl.querySelector(
+          ".rss-dashboard-article-selection-checkbox",
+        ),
+      ).toBeNull();
+    },
+  );
+});
+
 describe("mark read and next", () => {
   it("opens the advanced neighbour once when the filter removed the card", async () => {
     const f = await fixture();
