@@ -96,7 +96,8 @@ function renderFeedRefreshTimeoutSetting(
     .setName("Feed refresh timeout")
     .setDesc(
       "Use the global timeout, or set a limit for this feed in seconds. Use 0 for no deadline; allowed values are 0 or 5 to 120.",
-    );
+    )
+    .setClass("rss-feed-refresh-timeout-setting");
   let input: HTMLInputElement | null = null;
   const storedValue = host.getRefreshTimeoutSeconds();
   const normalizedGlobalTimeout = normalizeFeedRefreshTimeoutSeconds(

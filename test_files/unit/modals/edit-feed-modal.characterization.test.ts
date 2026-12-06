@@ -921,6 +921,17 @@ describe("EditFeedModal Feed options (characterization)", () => {
       expect(env.feed.refreshTimeoutSeconds).toBe(60);
     });
 
+    it("scopes the custom timeout row for its readable input layout", () => {
+      const { modal } = openModal();
+      setSelect(selectOf(modal, "Feed refresh timeout"), "custom");
+
+      expect(
+        getSetting(modal, "Feed refresh timeout").hasClass(
+          "rss-feed-refresh-timeout-setting",
+        ),
+      ).toBe(true);
+    });
+
     it("keeps the saved override when its input is cleared", async () => {
       const env = openModal({ feed: { refreshTimeoutSeconds: 60 } });
       const input = getSetting(env.modal, "Feed refresh timeout").querySelector(
