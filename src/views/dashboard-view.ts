@@ -1592,7 +1592,11 @@ export class RssDashboardView extends ItemView {
 
   private updateArticleSearchQuery(query: string): void {
     if (query === this.articleSearchQuery) return;
+    const wasSearchActive = isArticleSearchActive(this.articleSearchQuery);
     this.articleSearchQuery = query;
+    const isSearchActive = isArticleSearchActive(query);
+    if (!wasSearchActive && !isSearchActive) return;
+
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
     this.renderAfterSearchControlChange();
@@ -1601,6 +1605,8 @@ export class RssDashboardView extends ItemView {
   private updateArticleSearchScope(scope: ArticleSearchScope): void {
     if (scope === this.articleSearchScope) return;
     this.articleSearchScope = scope;
+    if (!isArticleSearchActive(this.articleSearchQuery)) return;
+
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
     this.renderAfterSearchControlChange();

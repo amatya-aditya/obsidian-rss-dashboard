@@ -312,6 +312,33 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(lastRestoredQuery()).toBe("");
   });
 
+  it("does not rerender when search scope changes before a query is entered", () => {
+    const { view } = createView();
+    const render = vi.spyOn(view, "render");
+    view.render();
+    render.mockClear();
+
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    expect(render).not.toHaveBeenCalled();
+    expect(latestListArguments[7]).toBe(1);
+  });
+
+  it("waits for the minimum search query before rerendering", () => {
+    const { view } = createView();
+    const render = vi.spyOn(view, "render");
+    view.render();
+    render.mockClear();
+
+    typeSearch("x");
+    typeSearch("xy");
+    expect(render).not.toHaveBeenCalled();
+
+    typeSearch("xyz");
+
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
   it("searches all filtered articles before pagination when All articles is selected", () => {
     const { view, feed } = createView();
     feed.items[22].title = "OpenAI releases a new model";
