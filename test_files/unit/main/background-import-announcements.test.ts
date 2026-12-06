@@ -1,11 +1,11 @@
 /**
  * Background import failure reporting (#1308, WCAG 2.2 4.1.3).
  *
- * Drives the plugin's real BackgroundImportService with a real dashboard view
- * open, and reads both surfaces the plugin writes to: the dashboard's live
- * region (which jsdom can assert) and the Notice the Obsidian stub records.
- * Actual delivery to a screen reader is verified in the fixture vault, since
- * jsdom cannot observe it.
+ * Drives the plugin's real BackgroundImportService with and without a
+ * Dashboard view, and reads the app-level import live region (which jsdom can
+ * assert) plus the Notice the Obsidian stub records. Actual delivery to a
+ * screen reader still needs an Obsidian fixture check, since jsdom cannot
+ * observe it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
