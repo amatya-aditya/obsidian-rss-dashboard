@@ -808,16 +808,75 @@ describe("ImportOpmlModal icon controls", () => {
   });
 
   it("announces concise selection summaries after bulk selection actions", async () => {
-    const content = await openWithOpml(TREE_OPML);
-    const selectionStatus = content.querySelector(
-      '[role="status"].import-selection-status',
+    const app = createMockApp();
+    const announced: string[] = [];
+    (
+      app.workspace as unknown as {
+        on: (name: string, callback: (message: string) => void) => unknown;
+      }
+    ).on("rss-dashboard:import-announcement", (message: string) => {
+      announced.push(message);
+    });
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(app, plugin as never);
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([TREE_OPML], "tree.opml", { type: "text/xml" }),
     );
+    const content = (modal as unknown as TestModal).contentEl;
+    const selectionSummary = content.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+
+    expect(selectionSummary?.getAttribute("aria-live")).toBeNull();
+    expect(selectionSummary?.getAttribute("role")).toBeNull();
 
     content
       .querySelector<HTMLButtonElement>(".import-preview-toolbar button")!
       .click();
 
-    expect(selectionStatus?.textContent).toBe("1 feed selected to import.");
+    expect(
+      content.querySelector(".import-selection-summary")?.textContent,
+    ).toBe("1 feed selected to import.");
+    expect(announced).toEqual(["1 feed selected to import."]);
+  });
+
+  it("updates the inspectable selection summary without announcing each checkbox change", async () => {
+    const app = createMockApp();
+    const onAnnouncement = vi.fn();
+    (
+      app.workspace as unknown as {
+        on: (name: string, callback: (...args: unknown[]) => void) => unknown;
+      }
+    ).on("rss-dashboard:import-announcement", onAnnouncement);
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(app, plugin as never);
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([TREE_OPML], "tree.opml", { type: "text/xml" }),
+    );
+    const content = (modal as unknown as TestModal).contentEl;
+    const feedCheckbox = content.querySelector<HTMLInputElement>(
+      ".import-preview-row--feed .import-preview-checkbox",
+    )!;
+    const selectionSummary = content.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+
+    feedCheckbox.click();
+
+    expect(selectionSummary?.textContent).toBe("0 feeds selected to import.");
+    expect(onAnnouncement).not.toHaveBeenCalled();
   });
 
   it("collapses and expands a folder when its toggle is clicked", async () => {

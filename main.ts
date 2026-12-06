@@ -69,6 +69,7 @@ import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
 import { FeedRefreshScheduler } from "./src/services/feed-refresh-scheduler";
 import {
+  IMPORT_ANNOUNCEMENT_EVENT,
   importBatchCompletedMessage,
   importBatchStartedMessage,
   hasImportFailures,
@@ -76,6 +77,7 @@ import {
   importBatchStoppedMessage,
 } from "./src/services/import-announcements";
 import { REFRESH_ANNOUNCEMENT_EVENT } from "./src/services/refresh-announcements";
+import { createLiveRegion } from "./src/utils/live-region";
 import { OpmlManager } from "./src/services/opml-manager";
 import { PreviewImageCache } from "./src/services/preview-image-cache";
 import {
@@ -414,7 +416,7 @@ export default class RssDashboardPlugin extends Plugin {
         const signal = this.feedOperationTracker.begin(total);
         if (signal) {
           this.app.workspace.trigger(
-            REFRESH_ANNOUNCEMENT_EVENT,
+            IMPORT_ANNOUNCEMENT_EVENT,
             importBatchStartedMessage(total),
           );
         }
@@ -435,16 +437,16 @@ export default class RssDashboardPlugin extends Plugin {
         if (hasImportFailures(summary)) {
           const message = importBatchFailureMessage(summary);
           new Notice(message);
-          this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
+          this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
           return;
         }
         const message = importBatchCompletedMessage(summary);
         new Notice(message);
-        this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
+        this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
       },
       onImportQueueCancelled: () =>
         this.app.workspace.trigger(
-          REFRESH_ANNOUNCEMENT_EVENT,
+          IMPORT_ANNOUNCEMENT_EVENT,
           importBatchStoppedMessage(),
         ),
     });
@@ -1095,6 +1097,23 @@ export default class RssDashboardPlugin extends Plugin {
     new ShortcutHelpModal(this.app, this.settings).open();
   }
 
+  private mountImportAnnouncer(): void {
+    const region = createLiveRegion(
+      this.app.workspace.rootSplit?.doc?.body ?? activeDocument.body,
+      "rss-dashboard-import-announcer",
+    );
+    this.register(() => region.el.remove());
+    this.registerEvent(
+      (
+        this.app.workspace as unknown as {
+          on: (name: string, callback: (message: string) => void) => unknown;
+        }
+      ).on(IMPORT_ANNOUNCEMENT_EVENT, (message: string) => {
+        region.announce(message);
+      }) as never,
+    );
+  }
+
   async onload() {
     const adapter = this.app.vault.adapter as unknown as VaultAdapterPathAccess;
     if (typeof adapter.getBasePath === "function") {
@@ -1103,6 +1122,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.vaultAbsolutePath = adapter.getFullPath(".");
     }
 
+    this.mountImportAnnouncer();
     await this.loadSettings();
     this.tagChipRadiusSync = new TagChipRadiusSync({
       workspace: this.app.workspace,

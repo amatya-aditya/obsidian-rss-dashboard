@@ -20,6 +20,7 @@ interface PluginSeams {
   addStatusBarItem: () => HTMLElement;
   feedParser: { parseFeed: (url: string) => Promise<Feed> };
   initializeSettingsBackedServices(): void;
+  mountImportAnnouncer(): void;
   backgroundImportService: {
     isBackgroundImporting: boolean;
     startBackgroundImport(feeds: Feed[]): void;
@@ -29,7 +30,7 @@ interface PluginSeams {
 interface Harness {
   plugin: RssDashboardPlugin;
   seams: PluginSeams;
-  view: RssDashboardView;
+  view: RssDashboardView | null;
   /** Texts the live region announced since the view opened. */
   announced: string[];
   regionText: () => string;
@@ -49,8 +50,11 @@ function feed(name: string): Feed {
   };
 }
 
-function createHarness(feeds: Feed[]): Harness {
+function createHarness(feeds: Feed[], withDashboard = true): Harness {
   const app = App.createMock();
+  (app.workspace as unknown as { rootSplit: { doc: Document } }).rootSplit = {
+    doc: document,
+  };
   const manifest: PluginManifest = {
     id: "rss-dashboard",
     name: "RSS Dashboard",
@@ -72,11 +76,15 @@ function createHarness(feeds: Feed[]): Harness {
   seams.addStatusBarItem = () => createDiv();
   seams.feedParser = { parseFeed: vi.fn() };
 
-  // A real dashboard view in the same app, so an announcement reaches it the
-  // way it reaches an open dashboard.
-  const leaf = { view: null, setViewState: vi.fn(), app } as never;
-  const view = new RssDashboardView(leaf, plugin);
-  document.body.appendChild(view.containerEl);
+  seams.mountImportAnnouncer();
+
+  const view = withDashboard
+    ? new RssDashboardView(
+        { view: null, setViewState: vi.fn(), app } as never,
+        plugin,
+      )
+    : null;
+  if (view) document.body.appendChild(view.containerEl);
   plugin.getActiveDashboardView = vi.fn().mockResolvedValue(view);
 
   created.push(plugin);
@@ -86,18 +94,17 @@ function createHarness(feeds: Feed[]): Harness {
     view,
     announced: [],
     regionText: () =>
-      view.containerEl.querySelector(".rss-dashboard-refresh-announcer")
-        ?.textContent ?? "",
+      document.querySelector(".rss-dashboard-import-announcer")?.textContent ??
+      "",
   };
 }
 
 /** Opens the view and starts recording what its live region announces. */
 async function openView(harness: Harness): Promise<void> {
+  if (!harness.view) throw new Error("The Dashboard view is not mounted.");
   await harness.view.onOpen();
-  const region = harness.view.containerEl.querySelector(
-    ".rss-dashboard-refresh-announcer",
-  );
-  if (!region) throw new Error("The dashboard has no live region.");
+  const region = document.querySelector(".rss-dashboard-import-announcer");
+  if (!region) throw new Error("The app has no import live region.");
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of Array.from(record.addedNodes)) {
@@ -246,6 +253,44 @@ describe("background import failure reporting", () => {
     );
     await flush();
 
+    expect(harness.announced).toEqual([
+      "Background import started. Fetching articles from 1 feed.",
+      "Background import completed. Processed 1 feed.",
+    ]);
+  });
+
+  it("announces a Settings import when no Dashboard view is open", async () => {
+    const harness = createHarness([feed("existing")], false);
+    harness.seams.feedParser.parseFeed = vi.fn().mockResolvedValue(feed("new"));
+    const region = document.querySelector(".rss-dashboard-import-announcer");
+    if (!region) throw new Error("The app has no import live region.");
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of Array.from(record.addedNodes)) {
+          const text = node.textContent ?? "";
+          if (text !== "") harness.announced.push(text);
+        }
+      }
+    });
+    observer.observe(region, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    observers.push(observer);
+
+    await harness.plugin.ingestFeedsForBackgroundImport(
+      [feed("new")].map(({ title, url, folder }) => ({ title, url, folder })),
+      { mode: "update", globalOperation: true },
+    );
+    await vi.waitFor(() =>
+      expect(harness.seams.backgroundImportService.isBackgroundImporting).toBe(
+        false,
+      ),
+    );
+    await flush();
+
+    expect(await harness.plugin.getActiveDashboardView()).toBeNull();
     expect(harness.announced).toEqual([
       "Background import started. Fetching articles from 1 feed.",
       "Background import completed. Processed 1 feed.",

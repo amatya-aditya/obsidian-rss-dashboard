@@ -14,7 +14,7 @@ import { ImporterShell } from "./importer-shell";
 import { OpmlOverwriteConfirmModal } from "./opml-overwrite-confirm-modal";
 import { addInputClearButton } from "../utils/input-clear-button";
 import { createIconButton } from "../utils/icon-button";
-import { REFRESH_ANNOUNCEMENT_EVENT } from "../services/refresh-announcements";
+import { IMPORT_ANNOUNCEMENT_EVENT } from "../services/import-announcements";
 
 /**
  * Import OPML Modal - Provides a preview-based import experience
@@ -262,9 +262,8 @@ export class ImportOpmlModal extends AccessibleModal {
     }
 
     this.previewContainer.createDiv({
-      cls: "import-selection-status",
+      cls: "import-selection-summary",
       text: `${stats.selectedImportableFeeds} ${stats.selectedImportableFeeds === 1 ? "feed" : "feeds"} selected to import.`,
-      attr: { role: "status", "aria-live": "polite", "aria-atomic": "true" },
     });
 
     const toolbar = this.previewContainer.createDiv({
@@ -288,6 +287,7 @@ export class ImportOpmlModal extends AccessibleModal {
       urls.forEach((url) => model.toggleFeed(url, true));
       this.renderPreview();
       this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     });
 
     makeButton("Select none", "square", () => {
@@ -295,6 +295,7 @@ export class ImportOpmlModal extends AccessibleModal {
       urls.forEach((url) => model.toggleFeed(url, false));
       this.renderPreview();
       this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     });
 
     makeButton("Expand all", "chevrons-down", () => {
@@ -714,6 +715,14 @@ export class ImportOpmlModal extends AccessibleModal {
     const model = this.previewModel;
     if (!model) return;
 
+    const selectionSummary = this.previewContainer.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+    if (selectionSummary) {
+      const selectedCount = model.getStats().selectedImportableFeeds;
+      selectionSummary.textContent = `${selectedCount} ${selectedCount === 1 ? "feed" : "feeds"} selected to import.`;
+    }
+
     const primaryBadge = this.previewContainer.querySelector<HTMLElement>(
       ".import-preview-count--primary",
     );
@@ -789,6 +798,15 @@ export class ImportOpmlModal extends AccessibleModal {
     this.updateImportButtonFromModel();
   }
 
+  private announceSelectionSummary(): void {
+    const summary = this.previewContainer.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    )?.textContent;
+    if (summary) {
+      this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, summary);
+    }
+  }
+
   private createModeSelector(container: HTMLElement) {
     container.empty();
     const groupId = ++ImportOpmlModal.nextAccessibilityId;
@@ -810,6 +828,7 @@ export class ImportOpmlModal extends AccessibleModal {
       );
       this.renderPreview();
       this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     };
 
     const createOption = (
@@ -924,7 +943,7 @@ export class ImportOpmlModal extends AccessibleModal {
     } catch (error) {
       const message = `Error importing OPML: ${error instanceof Error ? error.message : "Unknown error"}`;
       new Notice(message);
-      this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
+      this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
     }
   }
 

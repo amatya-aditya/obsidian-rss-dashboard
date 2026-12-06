@@ -32,6 +32,9 @@ export interface ImportBatchSummary {
   lastError?: string;
 }
 
+/** Workspace event for background-import status that must reach settings too. */
+export const IMPORT_ANNOUNCEMENT_EVENT = "rss-dashboard:import-announcement";
+
 /** One concise announcement when an OPML import begins fetching feeds. */
 export function importBatchStartedMessage(feedCount: number): string {
   return `Background import started. Fetching articles from ${feedCount} ${feedCount === 1 ? "feed" : "feeds"}.`;
