@@ -3392,7 +3392,7 @@ export class Sidebar {
       attr: { id: hintId },
     });
     hint.setText(
-      "Search by name, or try feed:news, folder:tech, or tag:#saved.",
+      "Search by name; use * for any text, or try feed:news, folder:tech, or tag:#saved.",
     );
 
     searchDock.createDiv({

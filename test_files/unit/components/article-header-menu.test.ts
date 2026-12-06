@@ -36,6 +36,7 @@ describe("ArticleHeaderMenu Component", () => {
 
     callbacks = {
       onSearch: vi.fn(),
+      onSearchScopeChange: vi.fn(),
       onSortChange: vi.fn(),
       onGroupChange: vi.fn(),
       onFilterChange: vi.fn(),
@@ -64,6 +65,44 @@ describe("ArticleHeaderMenu Component", () => {
     expect(
       container.querySelector(".rss-dashboard-dropdown-menu"),
     ).not.toBeNull();
+  });
+
+  it("reveals the synchronized search scope selector while the search area has focus", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks, "all");
+    menu.render(container);
+
+    const searchArea = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
+    const searchInput = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    const scope = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    );
+    expect(searchArea?.classList.contains("has-search-focus")).toBe(false);
+    expect(
+      scope?.querySelector(".rss-dashboard-themed-select-value")?.textContent,
+    ).toBe("All articles");
+    expect(scope?.getAttribute("aria-valuetext")).toBe("All articles");
+
+    searchInput?.focus();
+    expect(searchArea?.classList.contains("has-search-focus")).toBe(true);
+
+    if (!scope) throw new Error("Search scope selector did not render");
+    scope.click();
+    const pageOption = document.querySelector<HTMLElement>(
+      '.rss-dashboard-themed-menu-portal [role="option"][data-value="page"]',
+    );
+    if (!pageOption) throw new Error("This page option did not render");
+    pageOption.click();
+
+    expect(callbacks.onSearchScopeChange).toHaveBeenCalledWith("page");
+    expect(
+      scope
+        .closest(".rss-dashboard-select-with-icon")
+        ?.querySelector(".rss-dashboard-select-label")?.textContent,
+    ).toBe("Search in:");
   });
 
   it("offers Select articles when the current tag filter can be batch-edited", () => {
@@ -607,7 +646,7 @@ describe("ArticleHeaderMenu Component", () => {
       ".rss-dashboard-themed-select-trigger, .rss-dashboard-view-style-selector",
     );
 
-    expect(triggers.length).toBe(5);
+    expect(triggers.length).toBe(6);
     triggers.forEach((trigger) => {
       expect(trigger.getAttribute("role")).toBe("combobox");
       expect(trigger.getAttribute("aria-label")).toBeTruthy();

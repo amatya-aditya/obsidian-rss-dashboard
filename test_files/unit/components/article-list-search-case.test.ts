@@ -52,6 +52,21 @@ describe("ArticleList search query casing (#902)", () => {
     expect(isHidden(h, "2")).toBe(true);
   });
 
+  it("waits for three non-space characters before filtering the current page", () => {
+    setup();
+    typeSearch(h, "Sa");
+    expect(h.getVisibleArticleIds()).toEqual(["1", "2"]);
+
+    typeSearch(h, "Sam");
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
+  it("applies wildcard title matching consistently across article views", () => {
+    setup("list");
+    typeSearch(h, "Samsung*chip");
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
   it("keeps the match visible after the list is recreated by refilter", () => {
     setup();
     typeSearch(h, "Samsung");

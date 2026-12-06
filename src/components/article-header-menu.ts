@@ -3,6 +3,7 @@ import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
 import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
 import { addInputClearButton } from "../utils/input-clear-button";
+import type { ArticleSearchScope } from "../utils/article-search";
 
 let menuInstanceId = 0;
 
@@ -18,6 +19,7 @@ const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
 
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -34,6 +36,7 @@ export interface ArticleHeaderMenuCallbacks {
 export class ArticleHeaderMenu {
   private settings: RssDashboardSettings;
   private searchQuery: string;
+  private searchScope: ArticleSearchScope;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
   private hamburgerBtn: HTMLElement | null = null;
@@ -54,9 +57,11 @@ export class ArticleHeaderMenu {
     settings: RssDashboardSettings,
     searchQuery: string,
     callbacks: ArticleHeaderMenuCallbacks,
+    searchScope: ArticleSearchScope = "page",
   ) {
     this.settings = settings;
     this.searchQuery = searchQuery;
+    this.searchScope = searchScope;
     this.callbacks = callbacks;
   }
 
@@ -162,6 +167,20 @@ export class ArticleHeaderMenu {
     }
   }
 
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.searchScope = scope;
+    const trigger = this.rootEl?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    );
+    if (!trigger) return;
+    const label = scope === "all" ? "All articles" : "This page";
+    const value = trigger.querySelector<HTMLElement>(
+      ".rss-dashboard-themed-select-value",
+    );
+    if (value) value.setText(label);
+    trigger.setAttribute("aria-valuetext", label);
+  }
+
   /**
    * Opens the dropdown if it is closed, then focuses and selects its search
    * input. Resolves true once the input has focus, and false when the menu is
@@ -243,7 +262,19 @@ export class ArticleHeaderMenu {
       cls: "rss-dashboard-article-controls",
     });
 
-    const searchContainer = controls.createDiv({
+    const searchArea = controls.createDiv({
+      cls: "rss-dashboard-article-search-area",
+    });
+    searchArea.addEventListener("focusin", () => {
+      searchArea.addClass("has-search-focus");
+    });
+    searchArea.addEventListener("focusout", (event) => {
+      const nextTarget = event.relatedTarget;
+      if (nextTarget && searchArea.contains(nextTarget as Node)) return;
+      searchArea.removeClass("has-search-focus");
+    });
+
+    const searchContainer = searchArea.createDiv({
       cls: "rss-dashboard-article-search-container",
     });
     setIcon(
@@ -270,6 +301,25 @@ export class ArticleHeaderMenu {
       container: searchContainer,
       label: "Clear search",
     });
+
+    const scopeRow = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-scope-row",
+    });
+    this.popup.createSelector(
+      scopeRow,
+      "search",
+      "Search in:",
+      [
+        ["This page", "page"],
+        ["All articles", "all"],
+      ],
+      () => this.searchScope,
+      (value) => {
+        this.searchScope = value as ArticleSearchScope;
+        this.callbacks.onSearchScopeChange?.(this.searchScope);
+      },
+      "rss-dashboard-article-search-scope",
+    );
 
     this.popup.createSelector(
       controls,

@@ -323,6 +323,7 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onResolveCachedImageUrl",
   "onRestoreCoverImage",
   "onSearch",
+  "onSearchScopeChange",
   "onSelectArticles",
   "onShowShortcuts",
   "onSortChange",

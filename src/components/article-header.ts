@@ -11,6 +11,7 @@ import { COVER_IMAGE_FETCH_ICON } from "./article-list/utils/cover-image-action"
 import type { FetchAllCoversState } from "./article-list/utils/cover-image-bulk";
 import { renderHeaderFeedIcon } from "./article-list/utils/feed-icon";
 import { createIconButton } from "../utils/icon-button";
+import type { ArticleSearchScope } from "../utils/article-search";
 
 const FETCH_ALL_COVERS_LABELS: Record<FetchAllCoversState, string> = {
   idle: "Fetch cover images for all cards on this page",
@@ -26,12 +27,14 @@ interface ArticleHeaderMenuController {
   destroy(): void;
   render(parent: HTMLElement): void;
   setSearchQuery(query: string): void;
+  setSearchScope(scope: ArticleSearchScope): void;
   focusSearch(): Promise<boolean>;
 }
 
 export interface ArticleHeaderCallbacks {
   onToggleSidebar: () => void;
   onSearch: (query: string) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -72,6 +75,7 @@ export class ArticleHeader {
   private headerTitleEl: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private articleSearchQuery: string = "";
+  private articleSearchScope: ArticleSearchScope = "page";
   private headerMenu: ArticleHeaderMenuController | null = null;
   private filterMenu: ArticleFilterMenu | null = null;
   private fetchAllCoversBtn: HTMLButtonElement | null = null;
@@ -238,6 +242,10 @@ export class ArticleHeader {
           this.setSearchQuery(query);
           this.callbacks.onSearch(query);
         },
+        onSearchScopeChange: (scope) => {
+          this.articleSearchScope = scope;
+          this.callbacks.onSearchScopeChange?.(scope);
+        },
         onSortChange: (value) => this.callbacks.onSortChange(value),
         onGroupChange: (value) => this.callbacks.onGroupChange(value),
         onFilterChange: (event) => this.callbacks.onFilterChange(event),
@@ -250,6 +258,7 @@ export class ArticleHeader {
         onSelectArticles: () => this.callbacks.onSelectArticles?.(),
         showSelectArticles: this.callbacks.showSelectArticles,
       },
+      this.articleSearchScope,
     );
     this.headerMenu.render(rightSection);
   }
@@ -343,6 +352,11 @@ export class ArticleHeader {
   public setSearchQuery(query: string): void {
     this.articleSearchQuery = query;
     this.headerMenu?.setSearchQuery(query);
+  }
+
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.articleSearchScope = scope;
+    this.headerMenu?.setSearchScope(scope);
   }
 
   public updateFilterBadge(btn?: HTMLElement): void {

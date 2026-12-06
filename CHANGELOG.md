@@ -1,3 +1,9 @@
+## Unreleased
+
+### Features
+
+- Article search can stay on **This page** or search **All articles** in the current filtered view before pagination. Article titles and sidebar search support `*` wildcards. [GH Issue #1785](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1785)
+
 ## 2.8.1 - December 4, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).

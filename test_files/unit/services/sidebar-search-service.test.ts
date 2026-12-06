@@ -120,15 +120,16 @@ describe("SidebarSearchService matching rules", () => {
     ["tag:#a", "About", true],
     ["tag:Saved", "Unsaved", false],
     ["tag:A", "Read", false],
-    ["tag:Sa*", "Saved", false],
+    ["tag:Sa*", "Saved", true],
     ["tag:Sa*", "Sa*ved", true],
+    ["tag:*ave", "Unsaved", true],
     ["tag:Sa?", "Saved", false],
     ["tag:Sa?", "Sa?ved", true],
     ["tag:Save later", "Save for later", false],
     ["tag:Save later", "Save later/today", true],
     ["Sav", "Saved", true],
     ["ave", "Saved", false],
-    ["Save*", "Saved", false],
+    ["Save*", "Saved", true],
     ["Saved", "saved/later", true],
   ])(
     "matches %s against %s as a literal prefix: %s",
@@ -162,11 +163,21 @@ describe("SidebarSearchService matching rules", () => {
       ),
     ).toBe(true);
     expect(
-      SidebarSearchService.matchesFeed(query, "Daily cooking", "News/Daily"),
+      SidebarSearchService.matchesFeed(query, "Daily cooking", "Daily/News"),
     ).toBe(true);
     expect(SidebarSearchService.matchesFeed(query, "Daily cooking")).toBe(
       false,
     );
+  });
+
+  it("supports wildcards across feed titles and folder paths", () => {
+    const query = SidebarSearchService.parseQuery("daily*news");
+    expect(SidebarSearchService.matchesFeed(query, "Daily tech news")).toBe(
+      true,
+    );
+    expect(
+      SidebarSearchService.matchesFeed(query, "Daily cooking", "News/Daily"),
+    ).toBe(true);
   });
 
   it("requires every whitespace-separated word in a folder name or path", () => {

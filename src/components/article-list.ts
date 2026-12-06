@@ -31,7 +31,11 @@ import {
   ARTICLE_ROW_SELECTOR,
   findRenderedNeighbourRow,
 } from "../utils/article-list-focus";
-import { articleTitleMatchesSearch } from "../utils/article-search";
+import {
+  articleTitleMatchesSearch,
+  isArticleSearchActive,
+  type ArticleSearchScope,
+} from "../utils/article-search";
 import { getManualTagUpdates } from "../utils/tag-utils";
 import {
   groupArticles as groupArticlesUtil,
@@ -100,6 +104,7 @@ interface ArticleListCallbacks {
   onToggleViewStyle: (style: "list" | "card" | "feed") => void;
   onRefreshFeeds: () => Promise<void>;
   onSearch: (query: string) => void;
+  onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onOpenViewFilters?: (opener?: HTMLElement) => void;
   onOpenPerFeedSettings?: () => void;
 
@@ -211,6 +216,7 @@ export class ArticleList {
   private tagFilters: Set<string>;
   private filterLogic: "AND" | "OR";
   private articleSearchQuery: string = "";
+  private articleSearchScope: ArticleSearchScope = "page";
   private tagsDropdownCleanup: (() => void) | null = null;
   private currentTagsDropdownAnchor: HTMLElement | null = null;
   private tagsDropdownPortal: HTMLElement | null = null;
@@ -283,6 +289,11 @@ export class ArticleList {
           this.filterArticlesBySearch(this.articleSearchQuery);
           this.callbacks.onSearch(q);
         },
+        onSearchScopeChange: (scope) => {
+          this.articleSearchScope = scope;
+          this.filterArticlesBySearch(this.articleSearchQuery);
+          this.callbacks.onSearchScopeChange?.(scope);
+        },
         onFetchAllCovers: this.getBulkCoverImageFetcher()
           ? () => this.fetchAllCovers.toggle()
           : undefined,
@@ -352,6 +363,12 @@ export class ArticleList {
   public setSearchQuery(query: string): void {
     this.articleSearchQuery = query.trim().toLowerCase();
     this.header?.setSearchQuery(query);
+    this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchScope(scope: ArticleSearchScope): void {
+    this.articleSearchScope = scope;
+    this.header?.setSearchScope(scope);
     this.filterArticlesBySearch(this.articleSearchQuery);
   }
 
@@ -1500,6 +1517,9 @@ export class ArticleList {
 
     if (!articlesList) return;
 
+    const pageSearchActive =
+      this.articleSearchScope === "page" && isArticleSearchActive(query);
+
     const articleElements = articlesList.querySelectorAll(
       ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
     );
@@ -1511,7 +1531,7 @@ export class ArticleList {
         titleEl?.textContent ??
         "";
 
-      if (articleTitleMatchesSearch(title, query)) {
+      if (!pageSearchActive || articleTitleMatchesSearch(title, query)) {
         (el as HTMLElement).classList.remove(SEARCH_HIDDEN_CLASS);
       } else {
         (el as HTMLElement).classList.add(SEARCH_HIDDEN_CLASS);
