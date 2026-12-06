@@ -69,8 +69,11 @@ import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
 import { FeedRefreshScheduler } from "./src/services/feed-refresh-scheduler";
 import {
+  importBatchCompletedMessage,
+  importBatchStartedMessage,
   hasImportFailures,
   importBatchFailureMessage,
+  importBatchStoppedMessage,
 } from "./src/services/import-announcements";
 import { REFRESH_ANNOUNCEMENT_EVENT } from "./src/services/refresh-announcements";
 import { OpmlManager } from "./src/services/opml-manager";
@@ -407,7 +410,16 @@ export default class RssDashboardPlugin extends Plugin {
       ensureFolderExists: (folder, opts) =>
         this.ensureFolderExists(folder, opts),
       addStatusBarItem: () => this.addStatusBarItem(),
-      beginGlobalOperation: (total) => this.feedOperationTracker.begin(total),
+      beginGlobalOperation: (total) => {
+        const signal = this.feedOperationTracker.begin(total);
+        if (signal) {
+          this.app.workspace.trigger(
+            REFRESH_ANNOUNCEMENT_EVENT,
+            importBatchStartedMessage(total),
+          );
+        }
+        return signal;
+      },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
       endGlobalOperation: () => this.feedOperationTracker.end(),
@@ -426,10 +438,15 @@ export default class RssDashboardPlugin extends Plugin {
           this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
           return;
         }
-        new Notice(
-          `Background import completed. Processed ${summary.processedCount} feeds.`,
-        );
+        const message = importBatchCompletedMessage(summary);
+        new Notice(message);
+        this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message);
       },
+      onImportQueueCancelled: () =>
+        this.app.workspace.trigger(
+          REFRESH_ANNOUNCEMENT_EVENT,
+          importBatchStoppedMessage(),
+        ),
     });
   }
 

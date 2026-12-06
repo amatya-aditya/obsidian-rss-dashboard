@@ -52,6 +52,7 @@ export function computeBackgroundImportCadence(
  */
 export function createImportStatusBarItem(
   addStatusBarItem: () => HTMLElement,
+  totalFeeds: number,
 ): HTMLElement {
   const importStatusBarItem = addStatusBarItem();
   importStatusBarItem.textContent = "";
@@ -61,6 +62,13 @@ export function createImportStatusBarItem(
   setIcon(iconSpan, "rss");
   importStatusBarItem.createSpan({
     cls: "import-statusbar-text",
+    attr: {
+      role: "progressbar",
+      "aria-label": "Background import progress",
+      "aria-valuemin": "0",
+      "aria-valuemax": String(totalFeeds),
+      "aria-valuenow": "0",
+    },
   });
   return importStatusBarItem;
 }

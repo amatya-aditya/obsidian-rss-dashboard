@@ -32,6 +32,23 @@ export interface ImportBatchSummary {
   lastError?: string;
 }
 
+/** One concise announcement when an OPML import begins fetching feeds. */
+export function importBatchStartedMessage(feedCount: number): string {
+  return `Background import started. Fetching articles from ${feedCount} ${feedCount === 1 ? "feed" : "feeds"}.`;
+}
+
+/** Completion wording shared by the visual Notice and screen-reader status. */
+export function importBatchCompletedMessage(
+  summary: ImportBatchSummary,
+): string {
+  return `Background import completed. Processed ${summary.processedCount} ${summary.processedCount === 1 ? "feed" : "feeds"}.`;
+}
+
+/** Cancellation wording for the terminal state of a stopped import batch. */
+export function importBatchStoppedMessage(): string {
+  return "Background import stopped.";
+}
+
 /** Whether a settled batch has anything to report beyond its completion. */
 export function hasImportFailures(summary: ImportBatchSummary): boolean {
   return summary.failed > 0 || summary.timedOut > 0;

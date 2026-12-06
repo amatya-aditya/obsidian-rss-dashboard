@@ -211,7 +211,7 @@ describe("background import failure reporting", () => {
     expect(toasts()).toEqual([expected]);
   });
 
-  it("announces nothing and keeps only the completion notice when the import succeeds", async () => {
+  it("announces the completion and shows the same notice when the import succeeds", async () => {
     const harness = createHarness([feed("a"), feed("b")]);
     await openView(harness);
     harness.seams.feedParser.parseFeed = vi.fn((url: string) =>
@@ -224,10 +224,31 @@ describe("background import failure reporting", () => {
 
     await runImport(harness, harness.plugin.settings.feeds);
 
-    expect(harness.announced).toEqual([]);
-    expect(harness.regionText()).toBe("");
-    expect(toasts()).toEqual([
-      "Background import completed. Processed 2 feeds.",
+    const expected = "Background import completed. Processed 2 feeds.";
+    expect(harness.announced).toEqual([expected]);
+    expect(harness.regionText()).toBe(expected);
+    expect(toasts()).toEqual([expected]);
+  });
+
+  it("announces when a global OPML import starts and when it completes", async () => {
+    const harness = createHarness([feed("existing")]);
+    await openView(harness);
+    harness.seams.feedParser.parseFeed = vi.fn().mockResolvedValue(feed("new"));
+
+    await harness.plugin.ingestFeedsForBackgroundImport(
+      [feed("new")].map(({ title, url, folder }) => ({ title, url, folder })),
+      { mode: "update", globalOperation: true },
+    );
+    await vi.waitFor(() =>
+      expect(harness.seams.backgroundImportService.isBackgroundImporting).toBe(
+        false,
+      ),
+    );
+    await flush();
+
+    expect(harness.announced).toEqual([
+      "Background import started. Fetching articles from 1 feed.",
+      "Background import completed. Processed 1 feed.",
     ]);
   });
 });
