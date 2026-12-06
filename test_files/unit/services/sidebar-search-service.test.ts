@@ -83,6 +83,7 @@ describe("SidebarSearchService query parsing", () => {
   it.each([
     ["Saved", true],
     ["  sav  ", true],
+    ["a b", true],
     ["Sa", false],
     ["", false],
     ["   ", false],
@@ -120,16 +121,18 @@ describe("SidebarSearchService matching rules", () => {
     ["tag:#a", "About", true],
     ["tag:Saved", "Unsaved", false],
     ["tag:A", "Read", false],
-    ["tag:Sa*", "Saved", true],
+    ["tag:Sa*", "Saved", false],
     ["tag:Sa*", "Sa*ved", true],
-    ["tag:*ave", "Unsaved", true],
+    ["tag:*ave", "Unsaved", false],
+    ["tag:*ave", "*ave", true],
     ["tag:Sa?", "Saved", false],
     ["tag:Sa?", "Sa?ved", true],
     ["tag:Save later", "Save for later", false],
     ["tag:Save later", "Save later/today", true],
     ["Sav", "Saved", true],
     ["ave", "Saved", false],
-    ["Save*", "Saved", true],
+    ["Save*", "Saved", false],
+    ["Save*", "Save* later", true],
     ["Saved", "saved/later", true],
   ])(
     "matches %s against %s as a literal prefix: %s",
@@ -170,13 +173,18 @@ describe("SidebarSearchService matching rules", () => {
     );
   });
 
-  it("supports wildcards across feed titles and folder paths", () => {
+  it("treats asterisks as literal text in feed titles and folder paths", () => {
     const query = SidebarSearchService.parseQuery("daily*news");
     expect(SidebarSearchService.matchesFeed(query, "Daily tech news")).toBe(
-      true,
+      false,
     );
+    expect(SidebarSearchService.matchesFeed(query, "Daily*news")).toBe(true);
     expect(
-      SidebarSearchService.matchesFeed(query, "Daily cooking", "News/Daily"),
+      SidebarSearchService.matchesFeed(
+        query,
+        "Daily cooking",
+        "News/Daily*news",
+      ),
     ).toBe(true);
   });
 

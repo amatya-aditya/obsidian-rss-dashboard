@@ -1413,22 +1413,12 @@ export class RssDashboardView extends ItemView {
     articlesIgnoringAge: FeedItem[],
   ): void {
     this.renderToolbar(contentContainer);
-    const pageSize = this.getCurrentPageSize();
     const totalArticles = allFilteredArticles.length;
-    let currentPage = this.getCurrentPage();
-    const pagination = computePagination({
-      totalItems: totalArticles,
-      pageSize,
-      requestedPage: currentPage,
-    });
-    if (pagination.currentPage !== currentPage) {
+    const { pageSize, pagination, articlesForPage } =
+      this.getCurrentPageResults(allFilteredArticles);
+    if (pagination.currentPage !== this.getCurrentPage()) {
       this.setCurrentPageState(pagination.currentPage);
-      currentPage = pagination.currentPage;
     }
-    const articlesForPage = allFilteredArticles.slice(
-      pagination.startIdx,
-      pagination.endIdx,
-    );
     this.renderFilterSubheader(
       contentContainer,
       this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),
@@ -1451,7 +1441,7 @@ export class RssDashboardView extends ItemView {
       articlesForPage,
       this.selectedArticle,
       this.buildArticleListCallbacks(),
-      currentPage,
+      pagination.currentPage,
       pagination.totalPages,
       pageSize,
       totalArticles,
@@ -1490,6 +1480,23 @@ export class RssDashboardView extends ItemView {
 
     this.updateRefreshButtonText();
     this.setupSidebarResize();
+  }
+
+  private getCurrentPageResults(allFilteredArticles: FeedItem[]) {
+    const pageSize = this.getCurrentPageSize();
+    const pagination = computePagination({
+      totalItems: allFilteredArticles.length,
+      pageSize,
+      requestedPage: this.getCurrentPage(),
+    });
+    return {
+      pageSize,
+      pagination,
+      articlesForPage: allFilteredArticles.slice(
+        pagination.startIdx,
+        pagination.endIdx,
+      ),
+    };
   }
 
   private buildArticleListCallbacks(): ConstructorParameters<
@@ -4806,16 +4813,7 @@ export class RssDashboardView extends ItemView {
 
     const allFilteredArticles = this.getFilteredArticles();
     this.computeHighlightMatchCounts(allFilteredArticles);
-    const pageSize = this.getCurrentPageSize();
-    const pagination = computePagination({
-      totalItems: allFilteredArticles.length,
-      pageSize,
-      requestedPage: this.getCurrentPage(),
-    });
-    const articlesForPage = allFilteredArticles.slice(
-      pagination.startIdx,
-      pagination.endIdx,
-    );
+    const { articlesForPage } = this.getCurrentPageResults(allFilteredArticles);
     this.renderFilterSubheader(
       contentContainer,
       this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),

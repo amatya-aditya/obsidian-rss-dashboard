@@ -81,11 +81,11 @@ describe("ArticleList search query casing (#902)", () => {
     expect(h.getVisibleArticleIds()).toEqual(["1"]);
   });
 
-  it("applies wildcard title matching consistently across article views", () => {
+  it("treats an asterisk as literal text after submitting a query", () => {
     setup("list");
     typeSearch(h, "Samsung*chip");
     submitSearch(h);
-    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+    expect(h.getVisibleArticleIds()).toEqual([]);
   });
 
   it("keeps the match visible after the list is recreated by refilter", () => {

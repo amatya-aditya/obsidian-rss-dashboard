@@ -384,15 +384,11 @@ describe("Sidebar tag search", () => {
     expect(emptyState()?.textContent).toContain("No matches found.");
   });
 
-  it("treats an asterisk as a wildcard in tag searches", () => {
+  it("treats an asterisk as literal text rather than a wildcard", () => {
     openSearch();
     typeQuery("tag:Sa*");
-    expect(visibleTags()).toEqual(["Sa*ved", "Saved", "saved/later"]);
-    expect(visibleFeeds()).toEqual([
-      "Literal feed",
-      "Nested feed",
-      "Root feed",
-    ]);
+    expect(visibleTags()).toEqual(["Sa*ved"]);
+    expect(visibleFeeds()).toEqual(["Literal feed"]);
   });
 
   it("counts a matching tag with no articles as a result even when Tags was collapsed", () => {

@@ -20,13 +20,11 @@ describe("articleTitleMatchesSearch", () => {
     expect(articleTitleMatchesSearch("Something else", "samsung")).toBe(false);
   });
 
-  it("matches an asterisk as any sequence of title characters", () => {
+  it("treats an asterisk as literal title text", () => {
     expect(
       articleTitleMatchesSearch("OpenAI releases a model", "Open*model"),
-    ).toBe(true);
-    expect(
-      articleTitleMatchesSearch("OpenAI releases a model", "Open*Claude"),
     ).toBe(false);
+    expect(articleTitleMatchesSearch("Open*model", "Open*model")).toBe(true);
   });
 
   it("matches every title for an empty query", () => {

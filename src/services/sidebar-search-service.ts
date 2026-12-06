@@ -1,7 +1,6 @@
 import type { Feed, Folder, Tag } from "../types/types";
 import { collectFolderPaths } from "../utils/folder-paths";
 import {
-  isSearchQueryActive,
   matchesAllSearchTerms,
   matchesSearchTerm,
   parseSearchQuery,
@@ -79,10 +78,7 @@ export class SidebarSearchService {
    */
   static isActive(query: SidebarSearchQuery): boolean {
     if (!query.term) return false;
-    return isSearchQueryActive(
-      parseSearchQuery(query.term),
-      query.scope === "all" ? 3 : 1,
-    );
+    return query.term.length >= (query.scope === "all" ? 3 : 1);
   }
 
   static matchesFeed(
