@@ -119,6 +119,38 @@ export function withSavedTagName(tagNames: readonly string[]): string[] {
   return [...normalizedNames, AUTO_TAG_DEFINITIONS.saved.name];
 }
 
+/**
+ * Builds article-state updates for an explicit tag assignment edit. Removed
+ * names become durable exceptions to auto-tag rules; newly assigned names
+ * clear any prior exception for that article.
+ */
+export function getManualTagUpdates(
+  article: Pick<FeedItem, "tags" | "autoTagExceptions">,
+  nextTags: readonly Tag[],
+): Pick<FeedItem, "tags" | "autoTagExceptions"> {
+  const previousNames = new Set(
+    (article.tags ?? []).map((tag) => tag.name.toLowerCase()),
+  );
+  const nextNames = new Set(nextTags.map((tag) => tag.name.toLowerCase()));
+  const exceptions = new Map(
+    (article.autoTagExceptions ?? []).map((name) => [name.toLowerCase(), name]),
+  );
+
+  for (const tag of article.tags ?? []) {
+    const key = tag.name.toLowerCase();
+    if (!nextNames.has(key)) exceptions.set(key, tag.name);
+  }
+  for (const tag of nextTags) {
+    const key = tag.name.toLowerCase();
+    if (!previousNames.has(key)) exceptions.delete(key);
+  }
+
+  return {
+    tags: nextTags.map((tag) => ({ ...tag })),
+    autoTagExceptions: [...exceptions.values()],
+  };
+}
+
 export { updateTagInSettings } from "./tag-settings";
 
 export function showEditTagModal({
@@ -232,13 +264,25 @@ export function resolveArticleTags(
   perFeedTags: readonly Tag[] | undefined,
   folderPath: string,
   folders: readonly Folder[] | undefined,
-  mediaDefaultTags: readonly Tag[] | undefined,
+  options: {
+    mediaDefaultTags: readonly Tag[] | undefined;
+    excludedTagNames?: readonly string[];
+  },
 ): Tag[] {
+  const { mediaDefaultTags, excludedTagNames = [] } = options;
   // Order matters: more general to more specific (later overrides)
-  return mergeTagArrays(
+  const resolved = mergeTagArrays(
     mediaDefaultTags, // Feed-level defaults (settings)
     getFolderAutoTags(folderPath, folders), // Folder-level auto-tags
     perFeedTags, // Per-feed custom tags
     articleTags, // Article-specific tags
+  );
+  if (excludedTagNames.length === 0) return resolved;
+
+  const excludedNames = new Set(
+    excludedTagNames.map((name) => name.toLocaleLowerCase()),
+  );
+  return resolved.filter(
+    (tag) => !excludedNames.has(tag.name.toLocaleLowerCase()),
   );
 }

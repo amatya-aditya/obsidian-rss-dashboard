@@ -22,6 +22,7 @@ const ARTICLE_STATE_FIELDS = new Set<keyof FeedItem>([
   "autoReadRuleIds",
   "starred",
   "tags",
+  "autoTagExceptions",
   "saved",
   "savedFilePath",
   "playbackProgress",

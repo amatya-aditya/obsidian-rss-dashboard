@@ -426,13 +426,10 @@ export class MediaService {
         // Editing an auto-tag rule/folder tag shouldn't retroactively bloat user-state.json.
         // We need to ensure that auto-applied tags only persist to user-state.json for *new* items,
         // or ensure that editing a rule doesn't retroactively rewrite old item states.
-        tags: resolveArticleTags(
-          item.tags,
-          perFeedTags,
-          feed.folder,
-          folders,
-          shouldTagItem ? mediaTags : [],
-        ),
+        tags: resolveArticleTags(item.tags, perFeedTags, feed.folder, folders, {
+          mediaDefaultTags: shouldTagItem ? mediaTags : [],
+          excludedTagNames: item.autoTagExceptions,
+        }),
       };
     });
 

@@ -19,6 +19,7 @@ import {
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
+import { isArticleStateOnlyUpdate } from "../../../src/utils/article-update";
 import {
   UserStateJournal,
   articleStateFromUpdates,
@@ -378,6 +379,30 @@ describe("device-local user-state journal (#1386)", () => {
     expect(
       plugin.settings.feeds[0].items.find((entry) => entry.guid === GUID)?.tags,
     ).toEqual(tags);
+  });
+
+  it("restores auto-tag exceptions after a journaled article update and reload", async () => {
+    const { plugin } = await startPlugin();
+    await plugin.updateArticle(
+      GUID,
+      FEED_URL,
+      { tags: [], autoTagExceptions: ["RSS"] },
+      false,
+    );
+    await plugin.flushPendingWrites();
+
+    const { plugin: reloaded } = await startPlugin();
+    expect(
+      reloaded.settings.feeds[0].items.find((entry) => entry.guid === GUID)
+        ?.autoTagExceptions,
+    ).toEqual(["RSS"]);
+  });
+
+  it("journals auto-tag exceptions with article tag updates", () => {
+    expect(articleStateFromUpdates({ autoTagExceptions: ["RSS"] })).toEqual({
+      autoTagExceptions: ["RSS"],
+    });
+    expect(isArticleStateOnlyUpdate({ autoTagExceptions: ["RSS"] })).toBe(true);
   });
 
   it("ignores a truncated final record and keeps the earlier valid ones", async () => {

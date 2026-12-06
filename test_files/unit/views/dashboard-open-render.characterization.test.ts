@@ -295,6 +295,8 @@ const SIDEBAR_CALLBACK_NAMES = [
 ];
 
 const ARTICLE_LIST_CALLBACK_NAMES = [
+  "isArticleSelected",
+  "isArticleSelectionMode",
   "onArticleClick",
   "onArticleControlActivate",
   "onArticleCustomSave",
@@ -321,11 +323,14 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onResolveCachedImageUrl",
   "onRestoreCoverImage",
   "onSearch",
+  "onSelectArticles",
   "onShowShortcuts",
   "onSortChange",
   "onTagsMutated",
+  "onToggleArticleSelection",
   "onToggleSidebar",
   "onToggleViewStyle",
+  "showSelectArticles",
 ];
 
 beforeEach(() => {

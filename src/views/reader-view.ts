@@ -21,6 +21,7 @@ import {
   setTooltip,
 } from "obsidian";
 import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
+import { getManualTagUpdates } from "../utils/tag-utils";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
 import { setIcon, Scope } from "obsidian";
 import {
@@ -3061,6 +3062,7 @@ export class ReaderView extends ItemView {
 
   private toggleTag(item: FeedItem, tag: Tag, add: boolean): void {
     const previousTags = item.tags ?? [];
+    const previousExceptions = item.autoTagExceptions;
     let nextTags: Tag[];
     if (add) {
       nextTags = previousTags.some((t) => t.name === tag.name)
@@ -3072,13 +3074,16 @@ export class ReaderView extends ItemView {
 
     // Notify parent to persist the change. The plugin snapshots the article's
     // previous tags before this call returns, so the item is updated after it.
-    void this.persistUserUpdate(item, { tags: [...nextTags] }, false, () => {
+    const tagUpdates = getManualTagUpdates(item, nextTags);
+    void this.persistUserUpdate(item, tagUpdates, false, () => {
       item.tags = previousTags;
+      item.autoTagExceptions = previousExceptions;
       if (this.currentItem?.guid === item.guid) {
         this.refreshReaderHeaderTags();
       }
     });
-    item.tags = nextTags;
+    item.tags = tagUpdates.tags;
+    item.autoTagExceptions = tagUpdates.autoTagExceptions;
 
     if (this.currentItem?.guid === item.guid) {
       this.refreshReaderHeaderTags();

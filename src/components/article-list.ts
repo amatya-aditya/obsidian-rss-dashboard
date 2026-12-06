@@ -32,6 +32,7 @@ import {
   findRenderedNeighbourRow,
 } from "../utils/article-list-focus";
 import { articleTitleMatchesSearch } from "../utils/article-search";
+import { getManualTagUpdates } from "../utils/tag-utils";
 import {
   groupArticles as groupArticlesUtil,
   getFeedFolder as getFeedFolderUtil,
@@ -132,6 +133,11 @@ interface ArticleListCallbacks {
   onMarkAllAsRead?: () => void;
   onMarkAllAsUnread?: () => void;
   onShowShortcuts?: () => void;
+  onSelectArticles?: () => void;
+  showSelectArticles?: boolean;
+  isArticleSelectionMode?: () => boolean;
+  isArticleSelected?: (article: FeedItem) => boolean;
+  onToggleArticleSelection?: (article: FeedItem, extendRange: boolean) => void;
   onPersistSettings?: () => Promise<void> | void;
   onOpenTagsSettings?: () => Promise<void> | void;
   onTagsMutated?: () => void;
@@ -314,6 +320,8 @@ export class ArticleList {
         onShowShortcuts: () => {
           this.callbacks.onShowShortcuts?.();
         },
+        onSelectArticles: () => this.callbacks.onSelectArticles?.(),
+        showSelectArticles: this.callbacks.showSelectArticles,
       },
     );
   }
@@ -427,6 +435,9 @@ export class ArticleList {
         feedUrl: article.feedUrl,
       });
       article.tags = sourceArticle.tags?.map((tag) => ({ ...tag })) ?? [];
+      article.autoTagExceptions = sourceArticle.autoTagExceptions
+        ? [...sourceArticle.autoTagExceptions]
+        : undefined;
       this.articles[index] = article;
     });
   }
@@ -633,6 +644,7 @@ export class ArticleList {
     if (this.articleSearchQuery) {
       this.filterArticlesBySearch(this.articleSearchQuery);
     }
+    this.renderArticleSelectionControls();
 
     window.requestAnimationFrame(() => {
       const shouldForceCardTopAnchor =
@@ -648,6 +660,100 @@ export class ArticleList {
         });
       }
     });
+  }
+
+  /** Refreshes checkbox state after a selection changes without rebuilding cards. */
+  public refreshArticleSelectionControls(): void {
+    this.container
+      .querySelectorAll<HTMLInputElement>(
+        ".rss-dashboard-article-selection-checkbox",
+      )
+      .forEach((checkbox) => {
+        const article = this.articles.find(
+          (candidate) =>
+            candidate.guid === checkbox.dataset.articleGuid &&
+            candidate.feedUrl === checkbox.dataset.feedUrl,
+        );
+        checkbox.checked = article
+          ? (this.callbacks.isArticleSelected?.(article) ?? false)
+          : false;
+      });
+  }
+
+  /** The visible, expanded article order used by Shift-click selection. */
+  public getRenderedArticleOrder(): FeedItem[] {
+    return Array.from(
+      this.container.querySelectorAll<HTMLElement>(
+        ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
+      ),
+    )
+      .filter(
+        (element) =>
+          !element.classList.contains(SEARCH_HIDDEN_CLASS) &&
+          !element.closest(".rss-dashboard-article-group-content.collapsed"),
+      )
+      .map((element) =>
+        this.articles.find(
+          (article) =>
+            element.id === `article-${article.guid}` &&
+            element.dataset.feedUrl === article.feedUrl,
+        ),
+      )
+      .filter((article): article is FeedItem => article !== undefined);
+  }
+
+  private renderArticleSelectionControls(): void {
+    if (!this.callbacks.isArticleSelectionMode?.()) return;
+    const articleElements = this.container.querySelectorAll<HTMLElement>(
+      ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
+    );
+    articleElements.forEach((articleEl) => {
+      const article = this.articles.find(
+        (candidate) =>
+          articleEl.id === `article-${candidate.guid}` &&
+          articleEl.dataset.feedUrl === candidate.feedUrl,
+      );
+      const title = articleEl.querySelector<HTMLElement>(
+        ".rss-dashboard-article-title",
+      );
+      if (!article || !title) return;
+
+      const checkbox = title.ownerDocument.win.createEl("input");
+      checkbox.type = "checkbox";
+      checkbox.className = "rss-dashboard-article-selection-checkbox";
+      checkbox.setAttribute("aria-label", `Select ${article.title}`);
+      checkbox.dataset.articleGuid = article.guid;
+      checkbox.dataset.feedUrl = article.feedUrl;
+      checkbox.checked = this.callbacks.isArticleSelected?.(article) ?? false;
+      checkbox.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.callbacks.onToggleArticleSelection?.(article, event.shiftKey);
+      });
+      title.before(checkbox);
+
+      articleEl.addEventListener(
+        "click",
+        (event: MouseEvent) => {
+          const target = event.target;
+          const ElementType = articleEl.ownerDocument.defaultView?.Element;
+          if (!ElementType || !(target instanceof ElementType)) return;
+          if (
+            target.closest("button, input, select, textarea, [role='button']")
+          )
+            return;
+          if (
+            target.closest(".rss-dashboard-article-title") ||
+            !target.closest("a")
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.callbacks.onToggleArticleSelection?.(article, event.shiftKey);
+          }
+        },
+        true,
+      );
+    });
+    this.container.classList.add("rss-dashboard-selecting-articles");
   }
 
   private getArticlesListElement(): HTMLElement | null {
@@ -765,6 +871,7 @@ export class ArticleList {
     if (this.articleSearchQuery) {
       this.filterArticlesBySearch(this.articleSearchQuery);
     }
+    this.renderArticleSelectionControls();
     this.refreshFetchAllCoversState();
   }
 
@@ -1742,24 +1849,24 @@ export class ArticleList {
 
   private showTagsDropdownPortal(anchor: HTMLElement, article: FeedItem): void {
     this.createPortalDropdown(anchor, article, (tag, checked) => {
-      if (!article.tags) article.tags = [];
+      const previousTags = article.tags ?? [];
+      let nextTags = previousTags;
       if (checked) {
-        if (!article.tags.some((t) => t.name === tag.name)) {
-          article.tags.push({ ...tag });
+        if (!previousTags.some((t) => t.name === tag.name)) {
+          nextTags = [...previousTags, { ...tag }];
         }
       } else {
-        article.tags = article.tags.filter((t) => t.name !== tag.name);
+        nextTags = previousTags.filter((t) => t.name !== tag.name);
       }
+      const tagUpdates = getManualTagUpdates(article, nextTags);
+      article.tags = tagUpdates.tags;
+      article.autoTagExceptions = tagUpdates.autoTagExceptions;
 
       // Keep the rendered object in `this.articles`: the card's handlers hold
       // it, and tag edits resync only the objects listed there.
       this.updateArticleInPlace(article);
 
-      this.callbacks.onArticleUpdate(
-        article,
-        { tags: [...article.tags] },
-        false,
-      );
+      this.callbacks.onArticleUpdate(article, tagUpdates, false);
 
       const targetId = `article-${article.guid}`;
       const articleEls = Array.from(

@@ -16,6 +16,8 @@ export interface FeedItem {
   autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
+  /** Tag names explicitly removed from this article, overriding auto-tag rules. */
+  autoTagExceptions?: string[];
   feedTitle: string;
   feedUrl: string;
   coverImage: string;
@@ -554,6 +556,7 @@ export interface ArticleUserState {
   autoReadRuleIds?: string[];
   starred?: boolean;
   tags?: Tag[];
+  autoTagExceptions?: string[];
   saved?: boolean;
   savedFilePath?: string;
   playbackProgress?: {

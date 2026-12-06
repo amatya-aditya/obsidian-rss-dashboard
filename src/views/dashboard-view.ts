@@ -110,7 +110,10 @@ import { coverImageFailureNotice } from "../services/cover-image-notice";
 import { resolveStoredItemFeedCover } from "../services/feed-parser/feed-item-builder";
 import { attachRovingToolbar } from "../utils/roving-toolbar";
 import { toggleFeedInMultiSelection } from "../utils/feed-multi-select";
-import { applyAutomaticArticleTags } from "../utils/tag-utils";
+import {
+  applyAutomaticArticleTags,
+  getManualTagUpdates,
+} from "../utils/tag-utils";
 import { resolveItemExternalUrl } from "../utils/item-url-utils";
 import { buildArticleEmptyStateContext } from "../utils/filter-detection";
 import {
@@ -165,6 +168,14 @@ interface DashboardFilterChange {
   };
 }
 
+type TagRemovalUndoItem = {
+  feedUrl: string;
+  guid: string;
+  tag: Tag | undefined;
+  index: number;
+  exception: string | undefined;
+};
+
 export class RssDashboardView extends ItemView {
   private static readonly CARD_LAYOUT_RELAYOUT_DELAY_MS = 90;
   private static readonly CARD_LAYOUT_SAVE_DELAY_MS = 120;
@@ -189,6 +200,15 @@ export class RssDashboardView extends ItemView {
    * neighbour instead of advancing a second time (#1468).
    */
   private selectionAdvancedByRemoval: { next: FeedItem | null } | null = null;
+  private articleSelectionMode = false;
+  private selectedArticleKeys = new Set<string>();
+  private lastShiftSelectedArticleKey: string | null = null;
+  private articleSelectionCountEl: HTMLElement | null = null;
+  private articleSelectionRemoveButton: HTMLButtonElement | null = null;
+  private pendingTagRemovalUndo: {
+    tagName: string;
+    articles: TagRemovalUndoItem[];
+  } | null = null;
   private tagsCollapsed = true;
   private collapsedFolders: string[] = [];
   private allArticlesPage = 1;
@@ -1364,6 +1384,11 @@ export class RssDashboardView extends ItemView {
 
       this.renderToolbar(contentContainer);
       this.renderFilterSubheader(contentContainer);
+      if (this.articleSelectionMode) {
+        this.renderArticleSelectionBar(contentContainer);
+      } else if (this.pendingTagRemovalUndo) {
+        this.renderArticleUndoBar(contentContainer);
+      }
 
       const articlesContainer = contentContainer.createDiv({
         cls: "rss-dashboard-articles",
@@ -1452,7 +1477,12 @@ export class RssDashboardView extends ItemView {
       onSearch: (query) => {
         // The list filters locally; the view keeps the query so the next
         // render can hand it back to the rebuilt list (#1465).
+        const searchChanged = query !== this.articleSearchQuery;
         this.articleSearchQuery = query;
+        if (searchChanged && this.articleSelectionMode) {
+          this.clearArticleSelection();
+          void this.render();
+        }
       },
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);
@@ -1527,7 +1557,293 @@ export class RssDashboardView extends ItemView {
       onShowShortcuts: () => {
         this.actionOpenShortcutHelp();
       },
+      onSelectArticles: () => this.enterArticleSelectionMode(),
+      showSelectArticles:
+        !this.articleSelectionMode &&
+        this.getEligibleSelectionTag() !== null &&
+        this.getSelectableLoadedArticles().length > 0,
+      isArticleSelectionMode: () => this.articleSelectionMode,
+      isArticleSelected: (article) =>
+        this.selectedArticleKeys.has(this.articleSelectionKey(article)),
+      onToggleArticleSelection: (article, extendRange) =>
+        this.toggleArticleSelection(article, extendRange),
     };
+  }
+
+  private articleSelectionKey(article: FeedItem): string {
+    return `${article.feedUrl}\u0000${article.guid}`;
+  }
+
+  private getEligibleSelectionTag(): string | null {
+    const tags = new Map<string, string>();
+    for (const tag of [...this.selectedTags, ...this.activeTagFilters]) {
+      const key = tag.toLowerCase();
+      if (!tags.has(key)) tags.set(key, tag);
+    }
+    return tags.size === 1 ? ([...tags.values()][0] ?? null) : null;
+  }
+
+  private getSelectableLoadedArticles(): FeedItem[] {
+    return this.getFilteredArticles().filter((article) =>
+      articleTitleMatchesSearch(article.title, this.articleSearchQuery),
+    );
+  }
+
+  private enterArticleSelectionMode(): void {
+    if (
+      !this.getEligibleSelectionTag() ||
+      this.getSelectableLoadedArticles().length === 0
+    ) {
+      return;
+    }
+    this.articleSelectionMode = true;
+    this.selectedArticleKeys.clear();
+    this.lastShiftSelectedArticleKey = null;
+    this.render();
+    window.requestAnimationFrame(() => {
+      this.containerEl
+        .querySelector<HTMLInputElement>(
+          ".rss-dashboard-article-selection-checkbox",
+        )
+        ?.focus();
+    });
+  }
+
+  private toggleArticleSelection(
+    article: FeedItem,
+    extendRange: boolean,
+  ): void {
+    if (!this.articleSelectionMode) return;
+    const key = this.articleSelectionKey(article);
+    const visible = this.articleList?.getRenderedArticleOrder() ?? [];
+    const lastIndex = visible.findIndex(
+      (candidate) =>
+        this.articleSelectionKey(candidate) ===
+        this.lastShiftSelectedArticleKey,
+    );
+    const currentIndex = visible.findIndex(
+      (candidate) => this.articleSelectionKey(candidate) === key,
+    );
+    if (extendRange && lastIndex >= 0 && currentIndex >= 0) {
+      const start = Math.min(lastIndex, currentIndex);
+      const end = Math.max(lastIndex, currentIndex);
+      for (const candidate of visible.slice(start, end + 1)) {
+        this.selectedArticleKeys.add(this.articleSelectionKey(candidate));
+      }
+    } else if (this.selectedArticleKeys.has(key)) {
+      this.selectedArticleKeys.delete(key);
+    } else {
+      this.selectedArticleKeys.add(key);
+    }
+    this.lastShiftSelectedArticleKey = key;
+    this.articleList?.refreshArticleSelectionControls();
+    this.updateArticleSelectionBar();
+  }
+
+  private renderArticleSelectionBar(container: HTMLElement): void {
+    const tagName = this.getEligibleSelectionTag();
+    if (!tagName) return;
+    const bar = container.createDiv({
+      cls: "rss-dashboard-selection-bar",
+      attr: {
+        role: "group",
+        "aria-label": `Select articles tagged ${tagName}`,
+      },
+    });
+    const status = bar.createSpan({
+      cls: "rss-dashboard-selection-count",
+      attr: { "aria-live": "polite", role: "status" },
+    });
+    this.articleSelectionCountEl = status;
+    const cancelButton = bar.createEl("button", {
+      cls: "rss-dashboard-selection-cancel",
+      attr: { type: "button" },
+      text: "Cancel",
+    });
+    cancelButton.addEventListener("click", () =>
+      this.cancelArticleSelection(true),
+    );
+    const selectAllButton = bar.createEl("button", {
+      cls: "rss-dashboard-selection-select-all",
+      attr: { type: "button" },
+      text: "Select all loaded",
+    });
+    selectAllButton.addEventListener("click", () => {
+      this.selectedArticleKeys = new Set(
+        this.getSelectableLoadedArticles().map((article) =>
+          this.articleSelectionKey(article),
+        ),
+      );
+      this.articleList?.refreshArticleSelectionControls();
+      this.updateArticleSelectionBar();
+    });
+    const clearButton = bar.createEl("button", {
+      cls: "rss-dashboard-selection-clear",
+      attr: { type: "button" },
+      text: "Unselect all",
+    });
+    clearButton.addEventListener("click", () => {
+      this.selectedArticleKeys.clear();
+      this.lastShiftSelectedArticleKey = null;
+      this.articleList?.refreshArticleSelectionControls();
+      this.updateArticleSelectionBar();
+    });
+    this.articleSelectionRemoveButton = bar.createEl("button", {
+      cls: "rss-dashboard-selection-remove",
+      attr: { type: "button" },
+    });
+    this.articleSelectionRemoveButton.addEventListener("click", () => {
+      void this.removeSelectedArticleTag(tagName);
+    });
+    this.updateArticleSelectionBar();
+    container.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !this.articleSelectionMode) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelArticleSelection(true);
+    });
+  }
+
+  private updateArticleSelectionBar(): void {
+    const count = this.selectedArticleKeys.size;
+    const tagName = this.getEligibleSelectionTag() ?? "tag";
+    if (this.articleSelectionCountEl) {
+      this.articleSelectionCountEl.textContent = `${count} selected`;
+    }
+    if (this.articleSelectionRemoveButton) {
+      this.articleSelectionRemoveButton.textContent = `Remove ${tagName} tag from ${count} articles`;
+      this.articleSelectionRemoveButton.disabled = count === 0;
+    }
+  }
+
+  private clearArticleSelection(): void {
+    this.articleSelectionMode = false;
+    this.selectedArticleKeys.clear();
+    this.lastShiftSelectedArticleKey = null;
+    this.articleSelectionCountEl = null;
+    this.articleSelectionRemoveButton = null;
+  }
+
+  private cancelArticleSelection(focusMenu: boolean): void {
+    if (!this.articleSelectionMode) return;
+    this.clearArticleSelection();
+    void this.render();
+    if (focusMenu) this.focusArticleMenu();
+  }
+
+  private focusArticleMenu(): void {
+    window.requestAnimationFrame(() => {
+      this.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.focus();
+    });
+  }
+
+  private async removeSelectedArticleTag(tagName: string): Promise<void> {
+    const targetKey = tagName.toLowerCase();
+    const selectedArticles = this.settings.feeds.flatMap((feed) =>
+      feed.items.filter((article) =>
+        this.selectedArticleKeys.has(this.articleSelectionKey(article)),
+      ),
+    );
+    if (selectedArticles.length === 0) return;
+
+    const undoItems: TagRemovalUndoItem[] = [];
+    for (const article of selectedArticles) {
+      const tags = article.tags ?? [];
+      const index = tags.findIndex(
+        (tag) => tag.name.toLowerCase() === targetKey,
+      );
+      const priorException = article.autoTagExceptions?.find(
+        (name) => name.toLowerCase() === targetKey,
+      );
+      const tag = index >= 0 ? tags[index] : undefined;
+      const tagUpdates = getManualTagUpdates(
+        article,
+        tags.filter((candidate) => candidate.name.toLowerCase() !== targetKey),
+      );
+      if (await this.updateArticleStatus(article, tagUpdates, false)) {
+        undoItems.push({
+          feedUrl: article.feedUrl,
+          guid: article.guid,
+          tag: tag ? { ...tag } : undefined,
+          index,
+          exception: priorException,
+        });
+      }
+    }
+
+    if (undoItems.length === 0) return;
+    this.clearArticleSelection();
+    this.showTagRemovalUndo(tagName, undoItems);
+  }
+
+  private showTagRemovalUndo(
+    tagName: string,
+    undoItems: TagRemovalUndoItem[],
+  ): void {
+    this.pendingTagRemovalUndo = { tagName, articles: undoItems };
+    void this.render();
+    this.focusArticleMenu();
+  }
+
+  private renderArticleUndoBar(container: HTMLElement): void {
+    const undo = this.pendingTagRemovalUndo;
+    if (!undo) return;
+    const bar = container.createDiv({
+      cls: "rss-dashboard-undo-bar",
+      attr: { role: "group", "aria-label": "Undo tag removal" },
+    });
+    bar.createSpan({
+      cls: "rss-dashboard-undo-message",
+      attr: { role: "status", "aria-live": "polite" },
+      text: `Removed ${undo.tagName} from ${undo.articles.length} articles.`,
+    });
+    const undoButton = bar.createEl("button", {
+      cls: "rss-dashboard-tag-removal-undo",
+      attr: { type: "button" },
+      text: "Undo",
+    });
+    undoButton.addEventListener("click", () => {
+      void this.undoSelectedArticleTag(undo.tagName, undo.articles);
+    });
+  }
+
+  private async undoSelectedArticleTag(
+    tagName: string,
+    undoItems: TagRemovalUndoItem[],
+  ): Promise<void> {
+    this.pendingTagRemovalUndo = null;
+    const targetKey = tagName.toLowerCase();
+    for (const undoItem of undoItems) {
+      const feed = this.settings.feeds.find(
+        (candidate) => candidate.url === undoItem.feedUrl,
+      );
+      const article = feed?.items.find(
+        (candidate) => candidate.guid === undoItem.guid,
+      );
+      if (!article) continue;
+
+      const tags = (article.tags ?? []).filter(
+        (tag) => tag.name.toLowerCase() !== targetKey,
+      );
+      if (undoItem.tag) {
+        tags.splice(Math.min(undoItem.index, tags.length), 0, {
+          ...undoItem.tag,
+        });
+      }
+      const exceptions = (article.autoTagExceptions ?? []).filter(
+        (name) => name.toLowerCase() !== targetKey,
+      );
+      if (undoItem.exception) exceptions.push(undoItem.exception);
+      await this.updateArticleStatus(
+        article,
+        { tags, autoTagExceptions: exceptions },
+        false,
+      );
+    }
+    void this.render();
+    new Notice(`Restored ${tagName} on selected articles.`);
   }
 
   private scheduleRender(): void {
@@ -2493,6 +2809,7 @@ export class RssDashboardView extends ItemView {
 
   // --- Sidebar navigation and selection ---
   private handleFolderClick(folder: string | null): void {
+    this.clearArticleSelection();
     this.inlineArticle = null;
     this.selectedFolders = [];
     this.selectedFeeds = [];
@@ -2543,6 +2860,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleFeedMultiSelectClick(feed: Feed): void {
+    this.clearArticleSelection();
     // Adding or removing a feed changes the scope, which starts a fresh search
     // (#1465).
     this.articleSearchQuery = "";
@@ -2575,6 +2893,7 @@ export class RssDashboardView extends ItemView {
     }
 
     this.inlineArticle = null;
+    this.clearArticleSelection();
     this.selectedFolders = [];
     this.selectedFeeds = [];
     let scrollPosition = 0;
@@ -2613,6 +2932,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleTagToggle(tag: string): void {
+    this.clearArticleSelection();
     this.inlineArticle = null;
     if (this.selectedTags.includes(tag)) {
       this.selectedTags = this.selectedTags.filter((t) => t !== tag);
@@ -2624,11 +2944,13 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleClearTags(): void {
+    this.clearArticleSelection();
     this.selectedTags = [];
     void this.render();
   }
 
   private handleTagFilterModeChange(mode: "and" | "or" | "not"): void {
+    this.clearArticleSelection();
     this.settings.sidebarTagFilterMode = mode;
     void this.plugin.saveSettings();
     void this.render();
@@ -3326,6 +3648,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleToggleViewStyle(style: "list" | "card" | "feed"): void {
+    this.clearArticleSelection();
     this.settings.viewStyle = style;
     void this.plugin.saveSettings();
     void this.render();
@@ -4378,6 +4701,7 @@ export class RssDashboardView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.clearArticleSelection();
     this.closeInlineTagsDropdown();
     this.closeInlineReaderFormatPortal(true);
     this.articleRenderer?.cancelPendingDisplay();
@@ -4589,6 +4913,9 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleFilterChange(filter: DashboardFilterChange): void {
+    if (this.shouldClearArticleSelectionForFilterChange(filter)) {
+      this.clearArticleSelection();
+    }
     if (filter.type === "batch" && filter.batch) {
       if (this.applyBatchFilterChange(filter.batch)) {
         return;
@@ -4620,6 +4947,20 @@ export class RssDashboardView extends ItemView {
     }
 
     this.refilterAfterFilterChange();
+  }
+
+  private shouldClearArticleSelectionForFilterChange(
+    filter: DashboardFilterChange,
+  ): boolean {
+    if (!this.articleSelectionMode) return false;
+    if (filter.isTag || filter.checked !== undefined) return true;
+    if (filter.type === "age" || filter.type === "logic") return true;
+    return Boolean(
+      filter.type === "batch" &&
+      (filter.batch?.tagFilters ||
+        filter.batch?.statusFilters ||
+        filter.batch?.logic),
+    );
   }
 
   /** Creates the default global keyword rules when settings lack them. */
@@ -5160,7 +5501,11 @@ export class RssDashboardView extends ItemView {
     const nextTags = add
       ? [...previousTags, { ...tag }]
       : previousTags.filter((currentTag) => currentTag.name !== tag.name);
-    void this.updateArticleStatus(item, { tags: nextTags }, false);
+    void this.updateArticleStatus(
+      item,
+      getManualTagUpdates(item, nextTags),
+      false,
+    );
     this.refreshInlineArticleTags();
   }
 
@@ -5401,6 +5746,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleGroupChange(value: ArticleGroupByOption): void {
+    this.clearArticleSelection();
     this.settings.articleGroupBy = value;
     void this.plugin.saveSettings();
     void this.render();

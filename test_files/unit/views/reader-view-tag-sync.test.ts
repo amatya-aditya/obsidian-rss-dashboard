@@ -207,6 +207,31 @@ describe("ReaderView Tag Synchronization", () => {
     expect(tagsContainer).toBeNull();
   });
 
+  it("reflects removal and undo updates in the open Reader without resetting position", async () => {
+    const item = makeItem({ tags: [{ name: "RSS", color: "#8b5cf6" }] });
+    getInternals(readerView).fetchFullArticleContent = vi
+      .fn()
+      .mockResolvedValue({ content: "<p>Content</p>", failureType: "none" });
+    await readerView.displayItem(item);
+
+    const readingContainer = getInternals(readerView).readingContainer;
+    readingContainer.scrollTop = 420;
+    readerView.applyExternalUpdate("guid-1", { tags: [] });
+
+    expect(readingContainer.querySelector(".rss-reader-tags")).toBeNull();
+    expect(readingContainer.scrollTop).toBe(420);
+
+    readerView.applyExternalUpdate("guid-1", {
+      tags: [{ name: "RSS", color: "#8b5cf6" }],
+    });
+
+    expect(
+      readingContainer.querySelector<HTMLElement>(".rss-reader-tag")
+        ?.textContent,
+    ).toBe("RSS");
+    expect(readingContainer.scrollTop).toBe(420);
+  });
+
   it("does not apply same-guid updates from another feed", async () => {
     const item = makeItem({
       saved: true,

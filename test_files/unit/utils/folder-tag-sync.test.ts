@@ -78,6 +78,19 @@ describe("folder-tag-sync", () => {
     expect(item.tags).toEqual([techTag, manualTag]);
   });
 
+  it("does not restore a folder auto-tag excluded for the article", () => {
+    const item = {
+      ...createItem([]),
+      autoTagExceptions: ["Tech"],
+    };
+
+    const changed = syncFolderAutoTagsOnItem(item, [], [techTag]);
+
+    expect(changed).toBe(false);
+    expect(item.tags).toEqual([]);
+    expect(item.autoTagExceptions).toEqual(["Tech"]);
+  });
+
   it("syncFolderAutoTagsOnFeeds scopes updates to selected folder paths", () => {
     const feeds = [
       createFeed("Technology", [createItem([techTag])]),
