@@ -18,9 +18,9 @@ import { parseFetchErrorMessage } from "./feed-errors.js";
 import { CustomXMLParser } from "./xml-parser/custom-xml-parser.js";
 import { assertParsedFeedHasEntries } from "./parsed-feed-assert.js";
 import {
+  feedRefreshTimeoutMessage,
   FEED_REQUEST_TIMEOUT_MS,
   FEED_SOFT_TIMEOUT_MS,
-  TIMED_OUT_MESSAGE,
 } from "../feed-timeout.js";
 import { globalFetchSemaphore } from "./fetch-semaphore.js";
 import {
@@ -503,9 +503,10 @@ export class FeedParser {
 
   async refreshFeed(
     feed: Feed,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal; timeoutMs?: number },
   ): Promise<Feed> {
     let timeoutId: number | null = null;
+    const timeoutMs = options?.timeoutMs ?? FEED_REQUEST_TIMEOUT_MS;
     const abortController = new AbortController();
     let externalAbortHandler: (() => void) | null = null;
     if (options?.signal) {
@@ -523,15 +524,21 @@ export class FeedParser {
       }
     }
     try {
-      const refreshedFeed = await Promise.race([
-        this.parseFeed(feed.url, feed, { signal: abortController.signal }),
-        new Promise<Feed>((_, reject) => {
-          timeoutId = window.setTimeout(() => {
-            abortController.abort();
-            reject(new Error(TIMED_OUT_MESSAGE));
-          }, FEED_REQUEST_TIMEOUT_MS);
-        }),
-      ]);
+      const parsePromise = this.parseFeed(feed.url, feed, {
+        signal: abortController.signal,
+      });
+      const timeoutPromise =
+        timeoutMs > 0
+          ? new Promise<Feed>((_, reject) => {
+              timeoutId = window.setTimeout(() => {
+                abortController.abort();
+                reject(new Error(feedRefreshTimeoutMessage(timeoutMs)));
+              }, timeoutMs);
+            })
+          : null;
+      const refreshedFeed = await Promise.race(
+        timeoutPromise ? [parsePromise, timeoutPromise] : [parsePromise],
+      );
       // Clear any previous error on successful refresh
       refreshedFeed.lastFetchError = undefined;
       // A successful fetch also resolves a failed background import, so drop

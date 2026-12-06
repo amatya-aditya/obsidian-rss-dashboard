@@ -1,7 +1,7 @@
 /**
  * #1521 AC-019: a full save of a fixture vault writes the same data.json and
- * shard text as the base commit (cd7d183d), apart from the sync nonce, the
- * padding and the shard timestamp. The golden is generated from a checkout of
+ * shard text as the base commit (cd7d183d), apart from the refresh-timeout
+ * setting added by #1822, the sync nonce, padding and shard timestamp. The golden is generated from a checkout of
  * the base by saving `actual` below from that checkout; the branch then asserts it
  * writes the same text.
  */
@@ -52,6 +52,7 @@ function makeSettings(mode: RssDashboardSettings["storageMode"]) {
     folder: "RSS",
     feedId: `feed-${id}`,
     lastUpdated: index,
+    ...(index === 0 ? { refreshTimeoutSeconds: 45 } : {}),
     items: [makeItem("a"), makeItem("b"), makeItem("c", { title: id })],
   }));
   return settings;

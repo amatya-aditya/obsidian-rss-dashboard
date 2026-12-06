@@ -244,7 +244,9 @@ export class FeedOperationTracker {
         finish("cancelled");
         return;
       }
-      timeoutId = window.setTimeout(() => finish("timeout"), delayMs);
+      if (delayMs > 0) {
+        timeoutId = window.setTimeout(() => finish("timeout"), delayMs);
+      }
       if (signal) {
         abortHandler = () => finish("cancelled");
         signal.addEventListener("abort", abortHandler, { once: true });

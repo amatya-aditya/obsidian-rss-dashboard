@@ -59,6 +59,7 @@ export class EditFeedModal extends AccessibleModal {
   private autoDeleteDuration: number;
   private maxItemsLimit: number;
   private scanInterval: number;
+  private refreshTimeoutSeconds: number | undefined;
   private excludeFromRefresh: boolean;
   private customTemplate: string;
   private feedKeywordRules: FeedKeywordRulesSettings;
@@ -99,6 +100,7 @@ export class EditFeedModal extends AccessibleModal {
     this.maxItemsLimit =
       this.feed.maxItemsLimit ?? this.plugin.settings.maxItems;
     this.scanInterval = this.feed.scanInterval ?? 0;
+    this.refreshTimeoutSeconds = this.feed.refreshTimeoutSeconds;
     this.excludeFromRefresh = !!this.feed.excludeFromRefresh;
     this.customTemplate = this.feed.customTemplate || "";
 
@@ -455,6 +457,10 @@ export class EditFeedModal extends AccessibleModal {
       getScanInterval: () => this.scanInterval,
       setScanInterval: (value) => {
         this.scanInterval = value;
+      },
+      getRefreshTimeoutSeconds: () => this.refreshTimeoutSeconds,
+      setRefreshTimeoutSeconds: (value) => {
+        this.refreshTimeoutSeconds = value;
       },
       getExcludeFromRefresh: () => this.excludeFromRefresh,
       setExcludeFromRefresh: (value) => {

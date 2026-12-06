@@ -2,6 +2,10 @@
 import { createSettingsGroup } from "../settings-layout";
 import { Notice, Platform, Setting } from "obsidian";
 import { normalizeRefreshIntervalMinutes } from "../../utils/validation";
+import {
+  DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+  normalizeFeedRefreshTimeoutSeconds,
+} from "../../utils/refresh-timeout";
 import { isPresetRefreshInterval } from "../../utils/refresh-intervals";
 import {
   getPageSizeOptions,
@@ -221,6 +225,7 @@ function renderGlobalFeedsSettings(
 
   renderRefreshIntervalSetting(containerEl, plugin);
   renderStartupDelaySetting(containerEl, plugin);
+  renderFeedRefreshTimeoutSetting(containerEl, plugin);
   renderMaxItemsSetting(containerEl, plugin);
 }
 
@@ -322,6 +327,50 @@ function renderStartupDelaySetting(
           plugin.settings.startupRefreshDelaySeconds = Math.floor(parsed);
           await plugin.saveSettings();
         });
+    });
+}
+
+function renderFeedRefreshTimeoutSetting(
+  containerEl: HTMLElement,
+  plugin: GeneralSettingsPlugin,
+): void {
+  new Setting(containerEl)
+    .setName("Feed refresh timeout")
+    .setDesc(
+      "Maximum time for one feed refresh attempt, in seconds. Use 0 for no deadline. Allowed values are 0 or 5 to 120. A feed can override this timeout.",
+    )
+    .addText((text) => {
+      let lastValidTimeout =
+        plugin.settings.feedRefreshTimeoutSeconds ??
+        DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS;
+      text.inputEl.type = "number";
+      text.inputEl.min = "0";
+      text.inputEl.max = "120";
+      text.inputEl.step = "1";
+      text.inputEl.addClass("rss-dashboard-settings-number-input");
+      text
+        .setValue(
+          String(
+            plugin.settings.feedRefreshTimeoutSeconds ??
+              DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+          ),
+        )
+        .onChange(async (value) => {
+          if (value.trim() === "") return;
+          const normalized = normalizeFeedRefreshTimeoutSeconds(Number(value));
+          if (normalized === undefined) return;
+          lastValidTimeout = normalized;
+          plugin.settings.feedRefreshTimeoutSeconds = normalized;
+          await plugin.saveSettings();
+        });
+      text.inputEl.addEventListener("change", () => {
+        const normalized = text.inputEl.value.trim()
+          ? normalizeFeedRefreshTimeoutSeconds(Number(text.inputEl.value))
+          : undefined;
+        if (normalized === undefined) {
+          text.setValue(String(lastValidTimeout));
+        }
+      });
     });
 }
 
