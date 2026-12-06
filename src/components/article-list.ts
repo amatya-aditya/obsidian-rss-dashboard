@@ -104,6 +104,7 @@ interface ArticleListCallbacks {
   onToggleViewStyle: (style: "list" | "card" | "feed") => void;
   onRefreshFeeds: () => Promise<void>;
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onOpenViewFilters?: (opener?: HTMLElement) => void;
   onOpenPerFeedSettings?: () => void;
@@ -285,13 +286,10 @@ export class ArticleList {
       {
         onToggleSidebar: () => this.callbacks.onToggleSidebar(),
         onSearch: (q) => {
-          this.articleSearchQuery = q.trim().toLowerCase();
-          this.filterArticlesBySearch(this.articleSearchQuery);
           this.callbacks.onSearch(q);
         },
+        onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
         onSearchScopeChange: (scope) => {
-          this.articleSearchScope = scope;
-          this.filterArticlesBySearch(this.articleSearchQuery);
           this.callbacks.onSearchScopeChange?.(scope);
         },
         onFetchAllCovers: this.getBulkCoverImageFetcher()
@@ -370,6 +368,10 @@ export class ArticleList {
     this.articleSearchScope = scope;
     this.header?.setSearchScope(scope);
     this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.header?.setSearchDraft(query, scope);
   }
 
   public destroy(): void {

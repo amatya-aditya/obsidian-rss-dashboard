@@ -128,12 +128,26 @@ _Avoid_: Fetch error dialog, refresh details modal (when the merged dialog is me
 ## Sidebar search
 
 **Sidebar search**:
-A search over the sidebar's feeds, folders, and individual tags. It does not search article titles or article body text. The hamburger menu has a separate article-title search.
+A search over the sidebar's feeds, folders, and individual tags. It does not search article titles or article body text. The hamburger menu has a separate [[Dashboard article search]].
 _Avoid_: Global search, full-text search
 
 **Sidebar search qualifier**:
 An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them.
 _Avoid_: Required search prefix, tag operator (when describing the general Dashboard qualifier)
+
+## Dashboard article search
+
+**Dashboard article search**:
+A search over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted; clearing the query to empty removes the search immediately.
+_Avoid_: Sidebar search, global search
+
+**Search draft**:
+The query and scope currently being edited for [[Dashboard article search]]. Changing a nonempty draft does not change visible results until it is submitted.
+_Avoid_: Applied article search, search results
+
+**Applied article search**:
+The submitted title query and scope currently filtering the dashboard's article results. It remains in effect while a new nonempty [[Search draft]] is edited, and is replaced on submission or cleared when the query becomes empty or the navigation context changes.
+_Avoid_: Search draft, live query
 
 ## Reader view
 

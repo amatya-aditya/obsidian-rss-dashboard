@@ -43,10 +43,10 @@ describe("articleTitleMatchesSearch", () => {
     ).toBe(false);
   });
 
-  it("activates after three non-space query characters", () => {
-    expect(isArticleSearchActive("ab")).toBe(false);
-    expect(isArticleSearchActive("a b")).toBe(false);
-    expect(isArticleSearchActive("a bc")).toBe(true);
+  it("activates for any non-whitespace query", () => {
+    expect(isArticleSearchActive("a")).toBe(true);
+    expect(isArticleSearchActive("ab")).toBe(true);
+    expect(isArticleSearchActive("a b")).toBe(true);
     expect(isArticleSearchActive("   ")).toBe(false);
   });
 });

@@ -324,6 +324,7 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onRestoreCoverImage",
   "onSearch",
   "onSearchScopeChange",
+  "onSearchSubmit",
   "onSelectArticles",
   "onShowShortcuts",
   "onSortChange",

@@ -2,7 +2,7 @@
 
 ### Features
 
-- Article search can stay on **This page** or search **All articles** in the current filtered view before pagination. Article titles and sidebar search support `*` wildcards. [GH Issue #1785](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1785)
+- Article search can stay on **This page** or search **All articles** in the current filtered view before pagination. Submit searches with **Search** or Enter; clearing the query restores the current view immediately. Article titles and sidebar search support `*` wildcards. [GH Issue #1785](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1785)
 
 ## 2.8.1 - December 4, 2026
 

@@ -17,6 +17,7 @@ let latestCallbacks: ListCallbacks | null = null;
 let latestList: {
   setSearchQuery: ReturnType<typeof vi.fn>;
   setSearchScope: ReturnType<typeof vi.fn>;
+  setSearchDraft: ReturnType<typeof vi.fn>;
 } | null = null;
 let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
@@ -40,6 +41,7 @@ vi.mock("../../../src/components/article-list", () => ({
     setSelectedArticle = vi.fn();
     setSearchQuery = vi.fn();
     setSearchScope = vi.fn();
+    setSearchDraft = vi.fn();
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -156,6 +158,10 @@ function typeSearch(query: string): void {
   latestCallbacks?.onSearch(query);
 }
 
+function submitSearch(): void {
+  latestCallbacks?.onSearchSubmit?.();
+}
+
 function lastRestoredQuery(): string | undefined {
   const calls = latestList?.setSearchQuery.mock.calls ?? [];
   return calls[calls.length - 1]?.[0] as string | undefined;
@@ -184,6 +190,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handlePageChange(2);
 
@@ -194,6 +201,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("AI chip");
+    submitSearch();
 
     internals.render();
 
@@ -204,6 +212,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals, feed } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFeedClick(feed);
 
@@ -214,8 +223,10 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals, feed } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
     internals.handleFeedClick(feed);
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFeedClick(feed);
 
@@ -237,6 +248,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     };
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     multiSelect.handleFeedMultiSelectClick(other);
 
@@ -247,8 +259,10 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
     internals.handleFolderClick("News");
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFolderClick("News");
 
@@ -259,6 +273,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFolderClick("News");
 
@@ -282,6 +297,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
     latestCallbacks?.onSearchScopeChange?.("all");
 
     internals.handleFolderMultiSelect(["News", "Tech"]);
@@ -324,7 +340,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(latestListArguments[7]).toBe(1);
   });
 
-  it("waits for the minimum search query before rerendering", () => {
+  it("waits for submission and accepts a one-character query", () => {
     const { view } = createView();
     const render = vi.spyOn(view, "render");
     view.render();
@@ -333,10 +349,52 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     typeSearch("x");
     typeSearch("xy");
     expect(render).not.toHaveBeenCalled();
-
-    typeSearch("xyz");
+    submitSearch();
 
     expect(render).toHaveBeenCalledTimes(1);
+    expect(lastRestoredQuery()).toBe("xy");
+  });
+
+  it("clears applied results immediately when the draft becomes empty", () => {
+    const { view } = createView();
+    view.render();
+    typeSearch("OpenAI");
+    submitSearch();
+    expect(lastRestoredQuery()).toBe("OpenAI");
+
+    typeSearch("");
+
+    expect(lastRestoredQuery()).toBe("");
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+    ).toBeNull();
+  });
+
+  it("keeps submitted results and summary while a new non-empty query is edited", () => {
+    const { view, feed } = createView();
+    feed.items[22].title = "OpenAI releases a new model";
+    view.render();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("OpenAI");
+    submitSearch();
+
+    typeSearch("Nothing");
+
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("Search “OpenAI” in All articles: 1 match");
+
+    submitSearch();
+
+    expect(latestListArticles()).toEqual([]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("Search “Nothing” in All articles: 0 matches");
   });
 
   it("searches all filtered articles before pagination when All articles is selected", () => {
@@ -346,6 +404,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     latestCallbacks?.onSearchScopeChange?.("all");
     typeSearch("OpenAI");
+    submitSearch();
 
     expect(latestListArticles().map((article) => article.title)).toEqual([
       "OpenAI releases a new model",
@@ -364,6 +423,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     view.render();
     latestCallbacks?.onSearchScopeChange?.("all");
     typeSearch("Nothing");
+    submitSearch();
 
     expect(latestListArticles()).toEqual([]);
     expect(
@@ -378,6 +438,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     view.render();
     latestCallbacks?.onSearchScopeChange?.("all");
     typeSearch("Nothing");
+    submitSearch();
 
     // A view-filter update can briefly rerender the retained article collection
     // before the search-filtered collection is ready. Keep the search context
@@ -401,7 +462,17 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     internals.handlePageChange(2);
     latestCallbacks?.onSearchScopeChange?.("all");
     typeSearch("OpenAI");
+    submitSearch();
     latestCallbacks?.onSearchScopeChange?.("page");
+
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("All articles: 1 match");
+    submitSearch();
 
     expect(latestListArticles().map((article) => article.title)).toEqual(
       Array.from({ length: 10 }, (_, index) => `Item ${index}`),

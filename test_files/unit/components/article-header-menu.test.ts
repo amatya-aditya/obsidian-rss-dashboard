@@ -36,6 +36,7 @@ describe("ArticleHeaderMenu Component", () => {
 
     callbacks = {
       onSearch: vi.fn(),
+      onSearchSubmit: vi.fn(),
       onSearchScopeChange: vi.fn(),
       onSortChange: vi.fn(),
       onGroupChange: vi.fn(),
@@ -103,6 +104,64 @@ describe("ArticleHeaderMenu Component", () => {
         .closest(".rss-dashboard-select-with-icon")
         ?.querySelector(".rss-dashboard-select-label")?.textContent,
     ).toBe("Search in:");
+  });
+
+  it("submits non-empty search only by button or Enter", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const input = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    const button = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-article-search-submit-button",
+    );
+
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toBe("Search");
+    expect(button?.disabled).toBe(true);
+
+    input.value = "x";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(callbacks.onSearch).toHaveBeenCalledWith("x");
+    expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
+    expect(button?.disabled).toBe(false);
+
+    button?.click();
+    expect(callbacks.onSearchSubmit).toHaveBeenCalledOnce();
+
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Search disabled for whitespace and clears the draft through the input clear control", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const input = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    const button = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-article-search-submit-button",
+    )!;
+
+    input.value = "   ";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(button.disabled).toBe(true);
+
+    input.value = "query";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    container
+      .querySelector<HTMLButtonElement>(".search-input-clear-button")
+      ?.click();
+
+    expect(callbacks.onSearch).toHaveBeenLastCalledWith("");
+    expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
+    expect(button.disabled).toBe(true);
   });
 
   it("offers Select articles when the current tag filter can be batch-edited", () => {

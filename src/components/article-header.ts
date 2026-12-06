@@ -28,12 +28,14 @@ interface ArticleHeaderMenuController {
   render(parent: HTMLElement): void;
   setSearchQuery(query: string): void;
   setSearchScope(scope: ArticleSearchScope): void;
+  setSearchDraft(query: string, scope: ArticleSearchScope): void;
   focusSearch(): Promise<boolean>;
 }
 
 export interface ArticleHeaderCallbacks {
   onToggleSidebar: () => void;
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
@@ -239,9 +241,10 @@ export class ArticleHeader {
       this.articleSearchQuery,
       {
         onSearch: (query) => {
-          this.setSearchQuery(query);
+          this.articleSearchQuery = query;
           this.callbacks.onSearch(query);
         },
+        onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
         onSearchScopeChange: (scope) => {
           this.articleSearchScope = scope;
           this.callbacks.onSearchScopeChange?.(scope);
@@ -357,6 +360,12 @@ export class ArticleHeader {
   public setSearchScope(scope: ArticleSearchScope): void {
     this.articleSearchScope = scope;
     this.headerMenu?.setSearchScope(scope);
+  }
+
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.articleSearchQuery = query;
+    this.articleSearchScope = scope;
+    this.headerMenu?.setSearchDraft(query, scope);
   }
 
   public updateFilterBadge(btn?: HTMLElement): void {

@@ -16,6 +16,5 @@ export function articleTitleMatchesSearch(
 }
 
 export function isArticleSearchActive(query: string): boolean {
-  const { nonSpaceLength } = parseSearchQuery(query);
-  return nonSpaceLength >= 3;
+  return parseSearchQuery(query).nonSpaceLength > 0;
 }

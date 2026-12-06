@@ -19,6 +19,7 @@ const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
 
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
+  onSearchSubmit?: () => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
@@ -181,6 +182,11 @@ export class ArticleHeaderMenu {
     trigger.setAttribute("aria-valuetext", label);
   }
 
+  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+    this.setSearchQuery(query);
+    this.setSearchScope(scope);
+  }
+
   /**
    * Opens the dropdown if it is closed, then focuses and selects its search
    * input. Resolves true once the input has focus, and false when the menu is
@@ -295,6 +301,9 @@ export class ArticleHeaderMenu {
     searchInput.addEventListener("input", (e) => {
       const val = (e.target as HTMLInputElement).value;
       this.searchQuery = val;
+      searchArea.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!.disabled = val.trim().length === 0;
       this.callbacks.onSearch(val);
     });
     addInputClearButton(searchInput, {
@@ -320,6 +329,7 @@ export class ArticleHeaderMenu {
       },
       "rss-dashboard-article-search-scope",
     );
+    this.createSearchSubmitButton(scopeRow, searchInput);
 
     this.popup.createSelector(
       controls,
@@ -406,6 +416,26 @@ export class ArticleHeaderMenu {
 
     this.createSelectArticlesRow(controls);
     this.createShortcutsRow(controls);
+  }
+
+  private createSearchSubmitButton(
+    scopeRow: HTMLElement,
+    searchInput: HTMLInputElement,
+  ): void {
+    const searchButton = scopeRow.createEl("button", {
+      cls: "rss-dashboard-article-search-submit-button",
+      text: "Search",
+      attr: { type: "button" },
+    });
+    searchButton.disabled = this.searchQuery.trim().length === 0;
+    searchButton.addEventListener("click", () =>
+      this.callbacks.onSearchSubmit?.(),
+    );
+    searchInput.addEventListener("keydown", (event: KeyboardEvent) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      this.callbacks.onSearchSubmit?.();
+    });
   }
 
   private createSelectArticlesRow(controls: HTMLElement): void {
