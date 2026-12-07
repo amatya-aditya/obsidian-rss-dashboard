@@ -490,6 +490,22 @@
   border-color: var(--interactive-accent);
 }
 
+.rss-dashboard-modal
+  .rss-per-feed-controls-details
+  .rss-feed-refresh-timeout-setting
+  .setting-item-control {
+  flex-wrap: wrap;
+}
+.rss-dashboard-modal
+  .rss-per-feed-controls-details
+  .rss-feed-refresh-timeout-setting
+  .rss-custom-input {
+  flex: 0 0 4.5em;
+  width: 4.5em;
+  min-width: 4.5em;
+  max-width: 4.5em;
+}
+
 .rss-dashboard-modal .rss-custom-input {
   background-color: var(--background-primary);
   border: 1px solid var(--background-modifier-border);

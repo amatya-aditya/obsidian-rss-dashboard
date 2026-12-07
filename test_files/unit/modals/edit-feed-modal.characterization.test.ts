@@ -606,6 +606,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
       "Auto delete articles duration",
       "Max items limit",
       "Auto-refresh interval",
+      "Feed refresh timeout",
       "Exclude from refresh",
       "Article content shown first",
       "Article template",
@@ -637,6 +638,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
     expect(selectOf(modal, "Auto delete articles duration").value).toBe("30");
     expect(selectOf(modal, "Max items limit").value).toBe("100");
     expect(selectOf(modal, "Auto-refresh interval").value).toBe("15");
+    expect(selectOf(modal, "Feed refresh timeout").value).toBe("");
     expect(
       getSetting(modal, "Exclude from refresh")
         .querySelector(".checkbox-container")
@@ -860,6 +862,15 @@ describe("EditFeedModal Feed options (characterization)", () => {
       setSelect(selectOf(modal, "Auto delete articles duration"), "14");
       setSelect(selectOf(modal, "Max items limit"), "10");
       setSelect(selectOf(modal, "Auto-refresh interval"), "30");
+      setSelect(selectOf(modal, "Feed refresh timeout"), "custom");
+      const refreshTimeoutInput = getSetting(
+        modal,
+        "Feed refresh timeout",
+      ).querySelector<HTMLInputElement>(
+        "input[type=number]",
+      ) as HTMLInputElement;
+      refreshTimeoutInput.value = "45";
+      refreshTimeoutInput.dispatchEvent(new Event("change"));
       const exclude = getSetting(modal, "Exclude from refresh").querySelector(
         'input[type="checkbox"]',
       ) as HTMLInputElement;
@@ -873,6 +884,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
         autoDeleteDuration: 14,
         maxItemsLimit: 10,
         scanInterval: 30,
+        refreshTimeoutSeconds: 45,
         excludeFromRefresh: true,
         customTemplate: "tpl-1",
       });
@@ -889,6 +901,47 @@ describe("EditFeedModal Feed options (characterization)", () => {
 
       expect(env.feed.feedEncoding).toBeUndefined();
       expect(env.feed.customTemplate).toBeUndefined();
+    });
+
+    it("clears a saved timeout override when switched back to the global timeout", async () => {
+      const env = openModal({ feed: { refreshTimeoutSeconds: 45 } });
+      setSelect(selectOf(env.modal, "Feed refresh timeout"), "");
+      await save(env);
+      expect(env.feed.refreshTimeoutSeconds).toBeUndefined();
+    });
+
+    it("prefills a custom timeout from the current global value", async () => {
+      const env = openModal({ settings: { feedRefreshTimeoutSeconds: 60 } });
+      setSelect(selectOf(env.modal, "Feed refresh timeout"), "custom");
+      const input = getSetting(env.modal, "Feed refresh timeout").querySelector(
+        "input[type=number]",
+      ) as HTMLInputElement;
+      expect(input.value).toBe("60");
+      await save(env);
+      expect(env.feed.refreshTimeoutSeconds).toBe(60);
+    });
+
+    it("scopes the custom timeout row for its readable input layout", () => {
+      const { modal } = openModal();
+      setSelect(selectOf(modal, "Feed refresh timeout"), "custom");
+
+      expect(
+        getSetting(modal, "Feed refresh timeout").hasClass(
+          "rss-feed-refresh-timeout-setting",
+        ),
+      ).toBe(true);
+    });
+
+    it("keeps the saved override when its input is cleared", async () => {
+      const env = openModal({ feed: { refreshTimeoutSeconds: 60 } });
+      const input = getSetting(env.modal, "Feed refresh timeout").querySelector(
+        "input[type=number]",
+      ) as HTMLInputElement;
+      input.value = "";
+      input.dispatchEvent(new Event("change"));
+      expect(input.value).toBe("60");
+      await save(env);
+      expect(env.feed.refreshTimeoutSeconds).toBe(60);
     });
 
     it("keeps the feed's options when nothing is changed", async () => {

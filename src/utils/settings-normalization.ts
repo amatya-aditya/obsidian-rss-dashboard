@@ -23,6 +23,10 @@ import { normalizeTagChipRadius, repairTagChipRadius } from "./tag-chip-radius";
 import { canonicalizeItemIdentityUrl } from "./url-utils";
 import { normalizeRefreshIntervalMinutes } from "./validation";
 import {
+  DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS,
+  normalizeFeedRefreshTimeoutSeconds,
+} from "./refresh-timeout";
+import {
   getEffectiveDateMs,
   compareGuidOrdinal,
 } from "../services/feed-parser/feed-retention";
@@ -80,6 +84,12 @@ function normalizeScalarFields(settings: RssDashboardSettings): void {
   settings.refreshInterval = Number.isFinite(normalizedRefreshInterval)
     ? normalizeRefreshIntervalMinutes(normalizedRefreshInterval)
     : DEFAULT_SETTINGS.refreshInterval;
+
+  const normalizedFeedRefreshTimeout = normalizeFeedRefreshTimeoutSeconds(
+    settings.feedRefreshTimeoutSeconds,
+  );
+  settings.feedRefreshTimeoutSeconds =
+    normalizedFeedRefreshTimeout ?? DEFAULT_FEED_REFRESH_TIMEOUT_SECONDS;
 
   if (
     !Number.isFinite(settings.lastGlobalRefreshCompletedAt) ||
@@ -258,6 +268,17 @@ function normalizeFeedEntries(settings: RssDashboardSettings): void {
       DEFAULT_FEED_KEYWORD_RULES,
       feed.keywordRules ?? {},
     );
+
+    if (feed.refreshTimeoutSeconds !== undefined) {
+      const normalizedTimeout = normalizeFeedRefreshTimeoutSeconds(
+        feed.refreshTimeoutSeconds,
+      );
+      if (normalizedTimeout === undefined) {
+        delete feed.refreshTimeoutSeconds;
+      } else {
+        feed.refreshTimeoutSeconds = normalizedTimeout;
+      }
+    }
 
     if (typeof feed.autoDeleteDuration !== "number") {
       feed.autoDeleteDuration = settings.defaultAutoDeleteDuration;

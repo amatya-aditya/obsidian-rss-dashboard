@@ -181,6 +181,7 @@ describe("renderGeneralSettingsTab() characterization: layout", () => {
       { name: "Global feeds", heading: true },
       { name: "Auto-refresh interval", heading: false },
       { name: "Startup refresh delay", heading: false },
+      { name: "Feed refresh timeout", heading: false },
       { name: "Max item limit", heading: false },
       { name: "Data retention", heading: true },
       { name: "Default auto delete duration (new feeds)", heading: false },
@@ -460,6 +461,53 @@ describe("renderGeneralSettingsTab() characterization: startup delay", () => {
     typeInto(delayInput(containerEl), "");
     await flushPromises();
     expect(settings.startupRefreshDelaySeconds).toBe(0);
+  });
+});
+
+describe("renderGeneralSettingsTab() refresh timeout", () => {
+  it("defaults the global feed refresh timeout to 30 seconds and accepts 0 or 5 to 120", async () => {
+    const { containerEl, settings, saveSettings } = createFixture();
+    const setting = getSetting(containerEl, "Feed refresh timeout");
+    const input = setting.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("30");
+
+    typeInto(input, "0");
+    await flushPromises();
+    expect(settings.feedRefreshTimeoutSeconds).toBe(0);
+    typeInto(input, "121");
+    await flushPromises();
+    expect(settings.feedRefreshTimeoutSeconds).toBe(0);
+    expect(input.value).toBe("121");
+    input.dispatchEvent(new Event("change"));
+    expect(input.value).toBe("0");
+    typeInto(input, "5");
+    await flushPromises();
+    expect(settings.feedRefreshTimeoutSeconds).toBe(5);
+    typeInto(input, "");
+    await flushPromises();
+    expect(settings.feedRefreshTimeoutSeconds).toBe(5);
+    expect(input.value).toBe("");
+    input.dispatchEvent(new Event("change"));
+    expect(input.value).toBe("5");
+    expect(saveSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps an invalid first keystroke editable until the full timeout is entered", async () => {
+    const { containerEl, settings } = createFixture();
+    const input = getSetting(containerEl, "Feed refresh timeout").querySelector(
+      "input",
+    ) as HTMLInputElement;
+
+    input.value = "1";
+    input.dispatchEvent(new Event("input"));
+    expect(input.value).toBe("1");
+    expect(settings.feedRefreshTimeoutSeconds).toBe(30);
+
+    input.value = "10";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(input.value).toBe("10");
+    expect(settings.feedRefreshTimeoutSeconds).toBe(10);
   });
 });
 

@@ -25,6 +25,7 @@ export interface RefreshRunSummary {
 export interface FeedRefreshOutcome {
   newArticles: number;
   failed: boolean;
+  timedOut?: boolean;
 }
 
 /** Totals a run as its feeds settle, for the one message at the end. */
@@ -36,12 +37,13 @@ export class RefreshRunTally implements RefreshRunSummary {
   /** A feed whose fetch came back, with or without a recorded fetch error. */
   recordFeed(outcome: FeedRefreshOutcome): void {
     this.newArticles += outcome.newArticles;
-    if (outcome.failed) this.failed += 1;
+    if (outcome.timedOut) this.timedOut += 1;
+    else if (outcome.failed) this.failed += 1;
   }
 
   /** A feed whose fetch threw. */
   recordThrown(error: unknown): void {
-    if (error instanceof Error && error.message === TIMED_OUT_MESSAGE) {
+    if (error instanceof Error && error.message.startsWith(TIMED_OUT_MESSAGE)) {
       this.timedOut += 1;
     } else {
       this.failed += 1;

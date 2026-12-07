@@ -17,6 +17,7 @@ import { copyTextToClipboard } from "../../utils/export-utils";
 import { createIconButton } from "../../utils/icon-button";
 import { ConfirmTemplateReplacementModal } from "../../settings/modals/settings-modals";
 import { applyTagAppearance } from "../../utils/tag-colors";
+import { normalizeFeedRefreshTimeoutSeconds } from "../../utils/refresh-timeout";
 
 const PER_FEED_HIGHLIGHT_DURATION_MS = 3000;
 
@@ -28,6 +29,8 @@ export interface EditFeedOptionsHost extends AddFeedOptionsState {
   app: App;
   plugin: EditFeedPlugin;
   feed: Feed;
+  getRefreshTimeoutSeconds(): number | undefined;
+  setRefreshTimeoutSeconds(value: number | undefined): void;
   readonly options?: {
     expandSection?: "per-feed" | "rules";
     highlightSection?: "per-feed" | "rules";
@@ -73,6 +76,7 @@ export function renderEditFeedOptionsSection(
   renderInheritedTagsSetting(perFeedControlsBody, host, availableTags);
   renderLocalStorageAddressSetting(perFeedControlsBody, host);
   renderPerFeedLimitSettings(perFeedControlsBody, host);
+  renderFeedRefreshTimeoutSetting(perFeedControlsBody, host);
   renderExcludeFromRefreshSetting(perFeedControlsBody, host);
   renderArticleContentFirstSetting(perFeedControlsBody, host);
   renderEditArticleTemplateSetting(perFeedControlsBody, host);
@@ -82,6 +86,105 @@ export function renderEditFeedOptionsSection(
     availableTags,
     host.plugin?.settings,
   );
+}
+
+function renderFeedRefreshTimeoutSetting(
+  containerEl: HTMLElement,
+  host: EditFeedOptionsHost,
+): void {
+  const setting = new Setting(containerEl)
+    .setName("Feed refresh timeout")
+    .setDesc(
+      "Use the global timeout, or set a limit for this feed in seconds. Use 0 for no deadline; allowed values are 0 or 5 to 120.",
+    )
+    .setClass("rss-feed-refresh-timeout-setting");
+  let input: HTMLInputElement | null = null;
+  const storedValue = host.getRefreshTimeoutSeconds();
+  const normalizedGlobalTimeout = normalizeFeedRefreshTimeoutSeconds(
+    host.plugin.settings.feedRefreshTimeoutSeconds,
+  );
+  const defaultTimeout = normalizedGlobalTimeout ?? 30;
+  setting.addDropdown((dropdown) => {
+    dropdown
+      .addOption("", "Use global timeout")
+      .addOption("custom", "Custom timeout")
+      .setValue(storedValue === undefined ? "" : "custom")
+      .onChange((value) => {
+        const isCustom = value === "custom";
+        if (!input) {
+          const timeoutInput = setting.controlEl.createEl("input", {
+            type: "number",
+            cls: "rss-custom-input",
+          });
+          input = timeoutInput;
+          timeoutInput.min = "0";
+          timeoutInput.max = "120";
+          timeoutInput.step = "1";
+          timeoutInput.value = String(storedValue ?? defaultTimeout);
+          timeoutInput.addEventListener("change", () => {
+            if (timeoutInput.value.trim() === "") {
+              timeoutInput.value = String(
+                host.getRefreshTimeoutSeconds() ?? defaultTimeout,
+              );
+              return;
+            }
+            const normalized = normalizeFeedRefreshTimeoutSeconds(
+              Number(timeoutInput.value),
+            );
+            if (normalized === undefined) {
+              timeoutInput.value = String(
+                host.getRefreshTimeoutSeconds() ?? defaultTimeout,
+              );
+              return;
+            }
+            host.setRefreshTimeoutSeconds(normalized);
+          });
+        }
+        const activeInput = input;
+        if (!activeInput) return;
+        if (isCustom) {
+          activeInput.removeClass("hidden");
+          activeInput.addClass("visible");
+          if (host.getRefreshTimeoutSeconds() === undefined) {
+            activeInput.value = String(defaultTimeout);
+            host.setRefreshTimeoutSeconds(defaultTimeout);
+          }
+        } else {
+          activeInput.removeClass("visible");
+          activeInput.addClass("hidden");
+          host.setRefreshTimeoutSeconds(undefined);
+        }
+      });
+  });
+  if (storedValue !== undefined) {
+    const timeoutInput = setting.controlEl.createEl("input", {
+      type: "number",
+      cls: "rss-custom-input visible",
+    });
+    input = timeoutInput;
+    timeoutInput.min = "0";
+    timeoutInput.max = "120";
+    timeoutInput.step = "1";
+    timeoutInput.value = String(storedValue);
+    timeoutInput.addEventListener("change", () => {
+      if (timeoutInput.value.trim() === "") {
+        timeoutInput.value = String(
+          host.getRefreshTimeoutSeconds() ?? defaultTimeout,
+        );
+        return;
+      }
+      const normalized = normalizeFeedRefreshTimeoutSeconds(
+        Number(timeoutInput.value),
+      );
+      if (normalized === undefined) {
+        timeoutInput.value = String(
+          host.getRefreshTimeoutSeconds() ?? defaultTimeout,
+        );
+        return;
+      }
+      host.setRefreshTimeoutSeconds(normalized);
+    });
+  }
 }
 
 function renderInheritedTagsSetting(

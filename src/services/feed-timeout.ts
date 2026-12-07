@@ -5,11 +5,13 @@ export const MAX_CONCURRENT_FETCHES = 8;
 export const BACKGROUND_IMPORT_TIMEOUT_RETRY_COUNT = 0;
 export const BACKGROUND_IMPORT_CONCURRENCY = 2;
 
-/**
- * The error text a timed-out or cancelled fetch reports. The refresh tally and
- * the background importer key on this exact string, so it is defined once.
- */
+/** The error text a cancelled fetch and background importer key on. */
 export const TIMED_OUT_MESSAGE = "Timed out";
+
+export function feedRefreshTimeoutMessage(timeoutMs: number): string {
+  const seconds = Math.ceil(timeoutMs / 1000);
+  return `Timed out after ${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+}
 
 /**
  * Throw the shared timeout error when a fetch has been cancelled. A sequence

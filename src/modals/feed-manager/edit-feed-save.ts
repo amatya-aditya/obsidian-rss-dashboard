@@ -32,6 +32,7 @@ export interface EditFeedSaveHost {
   readonly autoDeleteDuration: number;
   readonly maxItemsLimit: number;
   readonly scanInterval: number;
+  readonly refreshTimeoutSeconds: number | undefined;
   readonly excludeFromRefresh: boolean;
   readonly feedEncoding: FeedEncoding;
   readonly articleContentFirst: ArticleContentFirst | undefined;
@@ -155,6 +156,7 @@ function applyOptionFields(host: EditFeedSaveHost, oldTitle: string): number {
 
   host.feed.maxItemsLimit = newMaxItemsLimit;
   host.feed.scanInterval = host.scanInterval;
+  host.feed.refreshTimeoutSeconds = host.refreshTimeoutSeconds;
   host.feed.excludeFromRefresh = host.excludeFromRefresh;
   host.feed.feedEncoding =
     host.feedEncoding === "windows-1251" ? host.feedEncoding : undefined;

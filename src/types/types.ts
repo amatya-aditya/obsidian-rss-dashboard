@@ -190,6 +190,8 @@ export interface Feed {
   autoDeleteDuration?: number;
   maxItemsLimit?: number;
   scanInterval?: number;
+  /** Per-feed refresh deadline in seconds; absent follows the global timeout. */
+  refreshTimeoutSeconds?: number;
   excludeFromRefresh?: boolean;
   /**
    * Completion time of the most recent refresh attempt, successful or not.
@@ -644,6 +646,7 @@ export interface RssDashboardSettings {
   /** Completion time for an explicit refresh of the complete eligible feed set. */
   lastGlobalRefreshCompletedAt: number;
   startupRefreshDelaySeconds: number;
+  feedRefreshTimeoutSeconds: number;
   maxItems: number;
   defaultAutoDeleteDuration: number;
   protectStarred: boolean;
@@ -846,6 +849,7 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
   lastRefreshTimestamp: 0,
   lastGlobalRefreshCompletedAt: 0,
   startupRefreshDelaySeconds: 5,
+  feedRefreshTimeoutSeconds: 30,
   maxItems: 50,
   defaultAutoDeleteDuration: 30,
   protectStarred: true,

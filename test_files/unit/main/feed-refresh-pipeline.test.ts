@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "obsidian";
+import { App, type RequestUrlResponse } from "obsidian";
+import * as obsidian from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { FeedParser } from "../../../src/services/feed-parser";
 import {
   DEFAULT_SETTINGS,
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
+import { RSS2_BASIC } from "../services/feed-parser/fixtures/rss-fixtures.js";
 
 let consoleLogSpy: ReturnType<typeof vi.spyOn>;
 
@@ -55,6 +58,20 @@ function createFeed(overrides: Partial<Feed> = {}): Feed {
     lastUpdated: 1,
     mediaType: "article",
     ...overrides,
+  };
+}
+
+function mockRequestUrlResponse(text: string): RequestUrlResponse {
+  const bytes = new TextEncoder().encode(text);
+  return {
+    text,
+    status: 200,
+    headers: {},
+    arrayBuffer: bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength,
+    ),
+    json: {},
   };
 }
 
@@ -125,6 +142,124 @@ beforeEach(() => {
 });
 
 describe("refreshFeeds() pipeline behavior", () => {
+  it("uses a feed timeout override for an existing subscription", async () => {
+    vi.useFakeTimers();
+    const feed = createFeed({ refreshTimeoutSeconds: 5 });
+    const plugin = createPluginWithSettings([feed]);
+    Object.assign(plugin.settings, { feedRefreshTimeoutSeconds: 30 });
+    plugin.feedParser = new FeedParser(
+      plugin.settings.display,
+      plugin.settings.availableTags,
+      plugin.settings.media,
+      () => plugin.settings.folders,
+      () => false,
+    ) as unknown as TestFeedParser;
+
+    let resolveRequest: ((response: RequestUrlResponse) => void) | undefined;
+    vi.spyOn(obsidian, "requestUrl").mockImplementation(
+      () =>
+        new Promise<RequestUrlResponse>((resolve) => {
+          resolveRequest = resolve;
+        }) as unknown as ReturnType<typeof obsidian.requestUrl>,
+    );
+
+    const refreshPromise = plugin.refreshFeeds([feed]);
+    try {
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(feed.lastFetchError).toBe("Timed out after 5 seconds");
+    } finally {
+      resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
+      await refreshPromise;
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses the global timeout snapshot for every feed in a batch", async () => {
+    vi.useFakeTimers();
+    const feeds = [
+      createFeed({ title: "Feed A", url: "https://example.com/a.xml" }),
+      createFeed({ title: "Feed B", url: "https://example.com/b.xml" }),
+    ];
+    const plugin = createPluginWithSettings(feeds);
+    Object.assign(plugin.settings, { feedRefreshTimeoutSeconds: 5 });
+    plugin.feedParser = new FeedParser(
+      plugin.settings.display,
+      plugin.settings.availableTags,
+      plugin.settings.media,
+      () => plugin.settings.folders,
+      () => false,
+    ) as unknown as TestFeedParser;
+
+    const resolveRequests: Array<(response: RequestUrlResponse) => void> = [];
+    vi.spyOn(obsidian, "requestUrl").mockImplementation(
+      () =>
+        new Promise<RequestUrlResponse>((resolve) => {
+          resolveRequests.push(resolve);
+        }) as unknown as ReturnType<typeof obsidian.requestUrl>,
+    );
+
+    const refreshPromise = plugin.refreshFeeds();
+    try {
+      await flushMicrotasks();
+      expect(resolveRequests).toHaveLength(2);
+      plugin.settings.feedRefreshTimeoutSeconds = 30;
+      await vi.advanceTimersByTimeAsync(5_000);
+      await refreshPromise;
+
+      expect(feeds.map((feed) => feed.lastFetchError)).toEqual([
+        "Timed out after 5 seconds",
+        "Timed out after 5 seconds",
+      ]);
+    } finally {
+      resolveRequests.forEach((resolveRequest) =>
+        resolveRequest(mockRequestUrlResponse(RSS2_BASIC)),
+      );
+      vi.useRealTimers();
+    }
+  });
+
+  it("inherits the global timeout and supports a zero timeout", async () => {
+    vi.useFakeTimers();
+    const feed = createFeed();
+    const plugin = createPluginWithSettings([feed]);
+    Object.assign(plugin.settings, { feedRefreshTimeoutSeconds: 5 });
+    plugin.feedParser = new FeedParser(
+      plugin.settings.display,
+      plugin.settings.availableTags,
+      plugin.settings.media,
+      () => plugin.settings.folders,
+      () => false,
+    ) as unknown as TestFeedParser;
+
+    let resolveRequest: ((response: RequestUrlResponse) => void) | undefined;
+    vi.spyOn(obsidian, "requestUrl").mockImplementation(
+      () =>
+        new Promise<RequestUrlResponse>((resolve) => {
+          resolveRequest = resolve;
+        }) as unknown as ReturnType<typeof obsidian.requestUrl>,
+    );
+
+    const refreshPromise = plugin.refreshFeeds([feed]);
+    try {
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(feed.lastFetchError).toBe("Timed out after 5 seconds");
+      resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
+      await refreshPromise;
+
+      feed.refreshTimeoutSeconds = 0;
+      feed.lastFetchError = undefined;
+      const noDeadlinePromise = plugin.refreshFeeds([feed]);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(feed.lastFetchError).toBeUndefined();
+      resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
+      await noDeadlinePromise;
+    } finally {
+      resolveRequest?.(mockRequestUrlResponse(RSS2_BASIC));
+      vi.useRealTimers();
+    }
+  });
+
   it("retries the current failed, non-excluded feeds and includes feeds with automatic refresh off", async () => {
     const failed = createFeed({
       title: "Failed Feed",
