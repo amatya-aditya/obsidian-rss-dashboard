@@ -91,6 +91,31 @@ describe("changelog fragments", () => {
     ).not.toEqual([]);
   });
 
+  it("rejects direct generated changelog edits outside a release PR to master", () => {
+    const generatedFile = { path: "CHANGELOG.md", source: "## Unreleased\n" };
+    expect(
+      validatePullRequest({
+        labels: [],
+        changedFiles: [generatedFile, makeFragment(10)],
+        baseRef: "dev",
+        headRef: "feature/example",
+      }).issues,
+    ).toContain(
+      "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master.",
+    );
+  });
+
+  it("allows direct generated changelog edits from a release branch to master", () => {
+    expect(
+      validatePullRequest({
+        labels: [],
+        changedFiles: [{ path: "CHANGELOG.md", source: "## 2.9.0\n" }],
+        baseRef: "master",
+        headRef: "release/2.9.0",
+      }).issues,
+    ).toEqual([]);
+  });
+
   it("compiles entries into the established release sections and removes Unreleased", () => {
     const changelog =
       "## Unreleased\n\n### Features\n\n- Old text\n\n## 2.8.1 - December 4, 2026\n\n- Historical text\n";

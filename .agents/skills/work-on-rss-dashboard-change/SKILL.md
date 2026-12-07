@@ -22,6 +22,14 @@ workflow proportional to risk while preserving the repository's audit gates.
   requests using [Claim an Issue Before You Start](../../../CONTRIBUTING.md#claim-an-issue-before-you-start).
   Record the claim status at intake. If a claim comment is needed, flag it while
   the user can still act on it and post it only with their authorization.
+- Before concluding that issue work is missing, complete, or ready to close,
+  audit both remote and local state: inspect open PRs linked to the issue and
+  run `git worktree list`. For each relevant local worktree, inspect
+  `git status --short --branch` and its commits relative to refreshed
+  `origin/dev`. Report its branch, dirty state, commit range, and whether the
+  work is local only, in an open PR, or merged. Recommend closing only after
+  the change is merged and its acceptance criteria are met. Do not reset,
+  rebase, or otherwise alter another worktree during the audit.
 - Read `AGENTS.md` and every file it requires. Read
   `.agents/project-context.md` before scoping the implementation.
 - Run `git status --short` and preserve unrelated changes.

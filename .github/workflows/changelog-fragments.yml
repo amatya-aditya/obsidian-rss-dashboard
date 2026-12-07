@@ -21,6 +21,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGELOG_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          CHANGELOG_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           CHANGELOG_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           export CHANGELOG_CHANGED_FILES="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"

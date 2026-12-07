@@ -1,18 +1,37 @@
 import { readFileSync } from "node:fs";
 import { parseFragment } from "./changelog-fragments.mjs";
 
-export function validatePullRequest({ labels, changedFiles }) {
+export function validatePullRequest({
+  labels,
+  changedFiles,
+  baseRef = "",
+  headRef = "",
+}) {
   const none = labels.includes("changelog: none");
+  const generatedChangelogFiles = changedFiles.filter(
+    (file) => file.path === "CHANGELOG.md",
+  );
+  const isReleaseBranch =
+    baseRef === "master" && headRef.startsWith("release/");
   const fragments = changedFiles.filter(
     (file) =>
       file.path.startsWith("changelog/") &&
       file.path.endsWith(".md") &&
       !file.path.startsWith("changelog/archive/"),
   );
-  const issues = fragments.flatMap(
-    (file) => parseFragment(file.source, file.path).issues,
+  const issues = generatedChangelogFiles.flatMap(() =>
+    isReleaseBranch
+      ? []
+      : [
+          "CHANGELOG.md is generated from changelog fragments; update a fragment instead. Direct edits are allowed only from a release/* branch to master.",
+        ],
   );
-  if (!none && fragments.length === 0) {
+  issues.push(
+    ...fragments.flatMap(
+      (file) => parseFragment(file.source, file.path).issues,
+    ),
+  );
+  if (!none && fragments.length === 0 && !isReleaseBranch) {
     issues.push(
       "PR must change a valid changelog fragment or carry the changelog: none label.",
     );
@@ -34,6 +53,8 @@ if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
   const { fragments, issues, none } = validatePullRequest({
     labels: JSON.parse(process.env.CHANGELOG_LABELS ?? "[]"),
     changedFiles,
+    baseRef: process.env.CHANGELOG_BASE_REF,
+    headRef: process.env.CHANGELOG_HEAD_REF,
   });
   if (issues.length) {
     console.error(issues.map((issue) => `- ${issue}`).join("\n"));

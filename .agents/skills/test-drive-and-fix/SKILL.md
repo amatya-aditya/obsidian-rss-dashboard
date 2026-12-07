@@ -39,6 +39,15 @@ window's vault path with `--expect-vault`. Escalate to Computer Use only under
 the conditions above; a request for screenshots or a visual inspection alone
 does not require real clicks.
 
+When capturing evidence, write `manifest.json` beside the captures in
+`.agent/test-evidence/<branch>/`. Record the tested commit SHA and build
+identity, Obsidian version, disposable vault profile (never a personal vault
+path), viewport, theme, scenario/state for each capture, and each capture
+filename. Do not include personal vault paths or user feed/article data. Update
+the manifest whenever evidence is recaptured or the tested build changes. Treat
+captures without a matching manifest as unverified and do not report them as
+current-build evidence.
+
 ## 3. Fix what fails
 
 A failure is a bug report in progress. Before touching code:
