@@ -677,9 +677,7 @@
 
 .import-mode-option.selected {
   border-color: var(--interactive-accent, #3498db);
-  border-width: 3px;
   background: rgba(52, 152, 219, 0.1);
-  box-shadow: 0 0 0 1px var(--interactive-accent, #3498db);
 }
 
 .import-mode-option-content {
