@@ -243,7 +243,7 @@ describe("Sidebar search", () => {
     expect(visibleFeeds()).toEqual(["Tagged feed"]);
   });
 
-  it.each(["ave", "tag:#ave", "tag:#Save*", "Save*"])(
+  it.each(["ave", "tag:#ave"])(
     "%s is a true miss for an existing Saved tag",
     (query) => {
       settings.feeds = [feed("Tagged feed", "Reading", [article("Tagged")])];

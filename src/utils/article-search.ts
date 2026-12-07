@@ -1,3 +1,7 @@
+import { matchesSearchTerm, parseSearchQuery } from "./search-query";
+
+export type ArticleSearchScope = "page" | "all";
+
 /**
  * The article search's one matching rule. The dashboard's list hides rows with
  * it and the dashboard's select-first action picks the first visible article
@@ -7,7 +11,10 @@ export function articleTitleMatchesSearch(
   title: string,
   query: string,
 ): boolean {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return true;
-  return (title ?? "").toLowerCase().includes(normalized);
+  const normalized = parseSearchQuery(query).normalized;
+  return matchesSearchTerm(title, normalized);
+}
+
+export function isArticleSearchActive(query: string): boolean {
+  return parseSearchQuery(query).nonSpaceLength > 0;
 }

@@ -1,5 +1,10 @@
 import type { Feed, Folder, Tag } from "../types/types";
 import { collectFolderPaths } from "../utils/folder-paths";
+import {
+  matchesAllSearchTerms,
+  matchesSearchTerm,
+  parseSearchQuery,
+} from "../utils/search-query";
 
 export type SidebarSearchScope = "all" | "feeds" | "folders" | "tags";
 
@@ -31,6 +36,7 @@ const SCOPE_PREFIXES: Record<string, SidebarSearchScope> = {
 export class SidebarSearchService {
   static parseQuery(rawQuery: string): SidebarSearchQuery {
     const raw = rawQuery.trim();
+    const parsed = parseSearchQuery(raw);
     if (!raw) {
       return {
         raw: "",
@@ -43,7 +49,7 @@ export class SidebarSearchService {
     if (!match) {
       return {
         raw,
-        term: raw.toLowerCase(),
+        term: parsed.normalized,
         scope: "all",
       };
     }
@@ -58,7 +64,7 @@ export class SidebarSearchService {
       };
     }
 
-    const term = (match[2] || "").trim().toLowerCase();
+    const term = parseSearchQuery(match[2] || "").normalized;
     return {
       raw,
       term: scope === "tags" ? term.replace(/^#/, "") : term,
@@ -72,9 +78,7 @@ export class SidebarSearchService {
    */
   static isActive(query: SidebarSearchQuery): boolean {
     if (!query.term) return false;
-    return query.scope === "all"
-      ? query.term.length >= 3
-      : query.term.length >= 1;
+    return query.term.length >= (query.scope === "all" ? 3 : 1);
   }
 
   static matchesFeed(
@@ -100,7 +104,7 @@ export class SidebarSearchService {
   static matchesTag(query: SidebarSearchQuery, tagName: string): boolean {
     if (!query.term) return true;
     if (query.scope !== "all" && query.scope !== "tags") return false;
-    return tagName.toLowerCase().startsWith(query.term);
+    return matchesSearchTerm(tagName, query.term, "prefix");
   }
 
   /**
@@ -178,15 +182,6 @@ export class SidebarSearchService {
   }
 
   private static matchesAllTokens(targets: string[], term: string): boolean {
-    const haystack = targets
-      .map((value) => value.toLowerCase())
-      .join(" ")
-      .trim();
-    if (!haystack) return false;
-
-    const tokens = term.split(/\s+/).filter((token) => token.length > 0);
-    if (tokens.length === 0) return true;
-
-    return tokens.every((token) => haystack.includes(token));
+    return matchesAllSearchTerms(targets, term);
   }
 }

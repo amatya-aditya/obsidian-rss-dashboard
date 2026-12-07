@@ -96,7 +96,11 @@ import {
   formatDashboardMultiFiltersTitle,
 } from "../utils/filter-title-format";
 import { computePagination } from "../utils/pagination-utils";
-import { articleTitleMatchesSearch } from "../utils/article-search";
+import {
+  articleTitleMatchesSearch,
+  isArticleSearchActive,
+  type ArticleSearchScope,
+} from "../utils/article-search";
 import { computeHighlightMatchCounts } from "../utils/highlight-match-counts";
 import { removeFolderByPath } from "../utils/folder-tree";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
@@ -195,6 +199,9 @@ export class RssDashboardView extends ItemView {
    * render, so the query lives here and is handed back to the new list (#1465).
    */
   private articleSearchQuery = "";
+  private articleSearchScope: ArticleSearchScope = "page";
+  private appliedArticleSearchQuery = "";
+  private appliedArticleSearchScope: ArticleSearchScope = "page";
   /**
    * Set when a removal moved the selection to its neighbour, so `,` opens that
    * neighbour instead of advancing a second time (#1468).
@@ -595,7 +602,8 @@ export class RssDashboardView extends ItemView {
   private firstArticleInSearchScope(
     articles: FeedItem[],
   ): FeedItem | undefined {
-    const query = this.articleSearchQuery;
+    const query = this.appliedArticleSearchQuery;
+    if (!isArticleSearchActive(query)) return articles[0];
     return articles.find((article) =>
       articleTitleMatchesSearch(article.title, query),
     );
@@ -1382,74 +1390,12 @@ export class RssDashboardView extends ItemView {
         return;
       }
 
-      this.renderToolbar(contentContainer);
-      this.renderFilterSubheader(contentContainer);
-      if (this.articleSelectionMode) {
-        this.renderArticleSelectionBar(contentContainer);
-      } else if (this.pendingTagRemovalUndo) {
-        this.renderArticleUndoBar(contentContainer);
-      }
-
-      const articlesContainer = contentContainer.createDiv({
-        cls: "rss-dashboard-articles",
-      });
-      const pageSize = this.getCurrentPageSize();
-      const totalArticles = allFilteredArticles.length;
-      let currentPage = this.getCurrentPage();
-      const pagination = computePagination({
-        totalItems: totalArticles,
-        pageSize,
-        requestedPage: currentPage,
-      });
-      if (pagination.currentPage !== currentPage) {
-        this.setCurrentPageState(pagination.currentPage);
-        currentPage = pagination.currentPage;
-      }
-      const articlesForPage = allFilteredArticles.slice(
-        pagination.startIdx,
-        pagination.endIdx,
+      this.renderArticleResults(
+        contentContainer,
+        allFilteredArticles,
+        scopedArticles,
+        articlesIgnoringAge,
       );
-      const titleInfo = this.getArticlesTitleInfo();
-      this.articleList = new ArticleList(
-        articlesContainer,
-        this.settings,
-        titleInfo.title,
-        titleInfo.tooltip,
-        articlesForPage,
-        this.selectedArticle,
-        this.buildArticleListCallbacks(),
-        currentPage,
-        pagination.totalPages,
-        pageSize,
-        totalArticles,
-        new Set(this.activeStatusFilters),
-        new Set(this.activeTagFilters),
-        this.filterLogic,
-        this.currentFeed?.url,
-        this.currentFeed === null,
-        this.app,
-      );
-
-      this.articleList.setEmptyStateContext(
-        buildArticleEmptyStateContext({
-          visibleCount: allFilteredArticles.length,
-          scopedCount: scopedArticles.length,
-          availableBeforeAgeFilterCount: articlesIgnoringAge.length,
-          viewFilterReasonLabel: this.getViewFilterReasonLabel(),
-          articleFilter: this.settings.articleFilter,
-          refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
-        }),
-      );
-
-      // The list is rebuilt on every render, so hand it the search the user
-      // typed on the previous one (#1465).
-      this.articleList.setSearchQuery(this.articleSearchQuery);
-      this.articleList.render();
-
-      this.updateRefreshButtonText();
-
-      // Recreate the resize handle after sidebar.render() clears the container.
-      this.setupSidebarResize();
     } finally {
       this.isRenderInProgress = false;
 
@@ -1458,6 +1404,99 @@ export class RssDashboardView extends ItemView {
         this.render();
       }
     }
+  }
+
+  private renderArticleResults(
+    contentContainer: HTMLElement,
+    allFilteredArticles: FeedItem[],
+    scopedArticles: FeedItem[],
+    articlesIgnoringAge: FeedItem[],
+  ): void {
+    this.renderToolbar(contentContainer);
+    const totalArticles = allFilteredArticles.length;
+    const { pageSize, pagination, articlesForPage } =
+      this.getCurrentPageResults(allFilteredArticles);
+    if (pagination.currentPage !== this.getCurrentPage()) {
+      this.setCurrentPageState(pagination.currentPage);
+    }
+    this.renderFilterSubheader(
+      contentContainer,
+      this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),
+    );
+    if (this.articleSelectionMode) {
+      this.renderArticleSelectionBar(contentContainer);
+    } else if (this.pendingTagRemovalUndo) {
+      this.renderArticleUndoBar(contentContainer);
+    }
+
+    const articlesContainer = contentContainer.createDiv({
+      cls: "rss-dashboard-articles",
+    });
+    const titleInfo = this.getArticlesTitleInfo();
+    this.articleList = new ArticleList(
+      articlesContainer,
+      this.settings,
+      titleInfo.title,
+      titleInfo.tooltip,
+      articlesForPage,
+      this.selectedArticle,
+      this.buildArticleListCallbacks(),
+      pagination.currentPage,
+      pagination.totalPages,
+      pageSize,
+      totalArticles,
+      new Set(this.activeStatusFilters),
+      new Set(this.activeTagFilters),
+      this.filterLogic,
+      this.currentFeed?.url,
+      this.currentFeed === null,
+      this.app,
+    );
+
+    const emptyStateContext = buildArticleEmptyStateContext({
+      visibleCount: allFilteredArticles.length,
+      scopedCount: scopedArticles.length,
+      availableBeforeAgeFilterCount: articlesIgnoringAge.length,
+      viewFilterReasonLabel: this.getViewFilterReasonLabel(),
+      articleFilter: this.settings.articleFilter,
+      refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
+    });
+    if (
+      this.appliedArticleSearchScope === "all" &&
+      isArticleSearchActive(this.appliedArticleSearchQuery)
+    ) {
+      emptyStateContext.searchQuery = this.appliedArticleSearchQuery.trim();
+    }
+    this.articleList.setEmptyStateContext(emptyStateContext);
+
+    // The list is rebuilt on every render, so keep the search controls in sync.
+    this.articleList.setSearchQuery(this.appliedArticleSearchQuery);
+    this.articleList.setSearchScope?.(this.appliedArticleSearchScope);
+    this.articleList.setSearchDraft?.(
+      this.articleSearchQuery,
+      this.articleSearchScope,
+    );
+    this.articleList.render();
+
+    this.updateRefreshButtonText();
+    this.setupSidebarResize();
+  }
+
+  private getCurrentPageResults(allFilteredArticles: FeedItem[]) {
+    const pageSize = this.getCurrentPageSize();
+    const pagination = computePagination({
+      totalItems: allFilteredArticles.length,
+      pageSize,
+      requestedPage: this.getCurrentPage(),
+    });
+    return {
+      pageSize,
+      pagination,
+      articlesForPage: allFilteredArticles.slice(
+        pagination.startIdx,
+        pagination.endIdx,
+      ),
+    };
   }
 
   private buildArticleListCallbacks(): ConstructorParameters<
@@ -1475,15 +1514,10 @@ export class RssDashboardView extends ItemView {
       onToggleViewStyle: this.handleToggleViewStyle.bind(this),
       onRefreshFeeds: this.handleRefreshFeeds.bind(this),
       onSearch: (query) => {
-        // The list filters locally; the view keeps the query so the next
-        // render can hand it back to the rebuilt list (#1465).
-        const searchChanged = query !== this.articleSearchQuery;
-        this.articleSearchQuery = query;
-        if (searchChanged && this.articleSelectionMode) {
-          this.clearArticleSelection();
-          void this.render();
-        }
+        this.updateArticleSearchQuery(query);
       },
+      onSearchSubmit: () => this.submitArticleSearch(),
+      onSearchScopeChange: (scope) => this.updateArticleSearchScope(scope),
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);
       },
@@ -1570,6 +1604,112 @@ export class RssDashboardView extends ItemView {
     };
   }
 
+  private updateArticleSearchQuery(query: string): void {
+    if (query === this.articleSearchQuery) return;
+    this.articleSearchQuery = query;
+    if (isArticleSearchActive(query)) return;
+
+    if (!isArticleSearchActive(this.appliedArticleSearchQuery)) return;
+    this.appliedArticleSearchQuery = "";
+    this.articleSearchQuery = "";
+    this.setCurrentPageState(1);
+    if (this.articleSelectionMode) this.clearArticleSelection();
+    this.renderAfterSearchControlChange();
+  }
+
+  private updateArticleSearchScope(scope: ArticleSearchScope): void {
+    this.articleSearchScope = scope;
+  }
+
+  private submitArticleSearch(): void {
+    if (!isArticleSearchActive(this.articleSearchQuery)) return;
+    if (
+      this.articleSearchQuery === this.appliedArticleSearchQuery &&
+      this.articleSearchScope === this.appliedArticleSearchScope
+    ) {
+      return;
+    }
+
+    this.appliedArticleSearchQuery = this.articleSearchQuery;
+    this.appliedArticleSearchScope = this.articleSearchScope;
+    this.setCurrentPageState(1);
+    if (this.articleSelectionMode) this.clearArticleSelection();
+    this.renderAfterSearchControlChange();
+  }
+
+  private renderAfterSearchControlChange(): void {
+    const ownerDocument = this.containerEl.ownerDocument;
+    const focused = ownerDocument.activeElement as HTMLElement | null;
+    const focusSnapshot = this.getArticleSearchFocusSnapshot(focused);
+    const menuWasOpen = !!this.containerEl.querySelector(
+      ".rss-dashboard-dropdown-menu.is-menu-open",
+    );
+
+    this.render();
+
+    if (!menuWasOpen) return;
+    if (focusSnapshot.control === null) {
+      this.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      return;
+    }
+    this.restoreArticleSearchFocus(focusSnapshot);
+  }
+
+  private getArticleSearchFocusSnapshot(focused: HTMLElement | null) {
+    let control: "search" | "scope" | "submit" | null = null;
+    if (focused?.classList.contains("rss-dashboard-article-search-input")) {
+      control = "search";
+    } else if (
+      focused?.classList.contains("rss-dashboard-article-search-scope")
+    ) {
+      control = "scope";
+    } else if (
+      focused?.classList.contains("rss-dashboard-article-search-submit-button")
+    ) {
+      control = "submit";
+    }
+
+    const input = control === "search" ? (focused as HTMLInputElement) : null;
+    return {
+      control,
+      selectionStart: input?.selectionStart ?? null,
+      selectionEnd: input?.selectionEnd ?? null,
+    };
+  }
+
+  private restoreArticleSearchFocus(focus: {
+    control: "search" | "scope" | "submit" | null;
+    selectionStart: number | null;
+    selectionEnd: number | null;
+  }): void {
+    if (focus.control === null) return;
+    this.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    const selectors = {
+      search: ".rss-dashboard-article-search-input",
+      scope: ".rss-dashboard-article-search-scope",
+      submit: ".rss-dashboard-article-search-submit-button",
+    };
+    const nextControl = this.containerEl.querySelector<HTMLElement>(
+      selectors[focus.control],
+    );
+    nextControl?.focus();
+    if (
+      focus.control === "search" &&
+      nextControl?.tagName === "INPUT" &&
+      focus.selectionStart !== null &&
+      focus.selectionEnd !== null
+    ) {
+      (nextControl as HTMLInputElement).setSelectionRange(
+        focus.selectionStart,
+        focus.selectionEnd,
+      );
+    }
+  }
+
   private articleSelectionKey(article: FeedItem): string {
     return `${article.feedUrl}\u0000${article.guid}`;
   }
@@ -1585,7 +1725,7 @@ export class RssDashboardView extends ItemView {
 
   private getSelectableLoadedArticles(): FeedItem[] {
     return this.getFilteredArticles().filter((article) =>
-      articleTitleMatchesSearch(article.title, this.articleSearchQuery),
+      articleTitleMatchesSearch(article.title, this.appliedArticleSearchQuery),
     );
   }
 
@@ -1894,7 +2034,10 @@ export class RssDashboardView extends ItemView {
    *
    * Collapse state persisted in this.isFilterSubheaderCollapsed across renders.
    */
-  private renderFilterSubheader(container: HTMLElement): void {
+  private renderFilterSubheader(
+    container: HTMLElement,
+    searchMatchCount?: number,
+  ): void {
     const userStateUnreadable = this.plugin.isUserStateUnreadable;
     const shardFolderHiddenFromSync = this.plugin.isShardFolderHiddenFromSync;
     const statusBarHidden = this.settings.display.showFilterStatusBar === false;
@@ -2011,6 +2154,10 @@ export class RssDashboardView extends ItemView {
       );
     }
 
+    if (searchMatchCount !== undefined) {
+      this.renderArticleSearchStatsRow(subheaderContent, searchMatchCount);
+    }
+
     const toggleButton = subheader.createEl("button", {
       cls: "rss-dashboard-filter-subheader-toggle",
       attr: { type: "button" },
@@ -2040,6 +2187,35 @@ export class RssDashboardView extends ItemView {
     });
 
     applyCollapsedState();
+  }
+
+  private renderArticleSearchStatsRow(
+    subheaderContent: HTMLElement,
+    matchCount: number,
+  ): void {
+    const scopeLabel =
+      this.appliedArticleSearchScope === "all" ? "All articles" : "This page";
+    const searchRow = subheaderContent.createDiv({
+      cls: "rss-dashboard-filter-stats-row rss-dashboard-article-search-stats-row",
+      attr: { role: "status", "aria-live": "polite" },
+    });
+    searchRow.createSpan({
+      cls: "rss-dashboard-filter-stats-text",
+      text: `Search “${this.appliedArticleSearchQuery.trim()}” in ${scopeLabel}: ${matchCount} ${matchCount === 1 ? "match" : "matches"}`,
+    });
+  }
+
+  private getArticleSearchMatchCount(
+    allFilteredArticles: FeedItem[],
+    articlesForPage: FeedItem[],
+  ): number | undefined {
+    if (!isArticleSearchActive(this.appliedArticleSearchQuery))
+      return undefined;
+    if (this.appliedArticleSearchScope === "all")
+      return allFilteredArticles.length;
+    return articlesForPage.filter((article) =>
+      articleTitleMatchesSearch(article.title, this.appliedArticleSearchQuery),
+    ).length;
   }
 
   /**
@@ -2421,6 +2597,18 @@ export class RssDashboardView extends ItemView {
     articles = articles.filter((item) =>
       this.matchesArticleEligibility(item, true),
     );
+
+    if (
+      this.appliedArticleSearchScope === "all" &&
+      isArticleSearchActive(this.appliedArticleSearchQuery)
+    ) {
+      articles = articles.filter((article) =>
+        articleTitleMatchesSearch(
+          article.title,
+          this.appliedArticleSearchQuery,
+        ),
+      );
+    }
 
     if (this.settings.articleSort === "oldest") {
       articles.sort(
@@ -2808,7 +2996,19 @@ export class RssDashboardView extends ItemView {
   }
 
   // --- Sidebar navigation and selection ---
+  private resetArticleSearchForNavigation(): void {
+    this.articleSearchQuery = "";
+    this.articleSearchScope = "page";
+    this.appliedArticleSearchQuery = "";
+    this.appliedArticleSearchScope = "page";
+  }
+
   private handleFolderClick(folder: string | null): void {
+    const navigationChanged =
+      this.currentFolder !== folder ||
+      this.currentFeed !== null ||
+      this.selectedFolders.length > 0 ||
+      this.selectedFeeds.length > 0;
     this.clearArticleSelection();
     this.inlineArticle = null;
     this.selectedFolders = [];
@@ -2825,9 +3025,9 @@ export class RssDashboardView extends ItemView {
     this.currentFeed = null;
     this.selectedTags = [];
 
-    if (this.currentFolder !== folder) {
+    if (navigationChanged) {
       // A different scope starts a fresh search (#1465).
-      this.articleSearchQuery = "";
+      this.resetArticleSearchForNavigation();
       if (folder === "unread") {
         this.unreadArticlesPage = 1;
       } else if (folder === "read") {
@@ -2863,7 +3063,7 @@ export class RssDashboardView extends ItemView {
     this.clearArticleSelection();
     // Adding or removing a feed changes the scope, which starts a fresh search
     // (#1465).
-    this.articleSearchQuery = "";
+    this.resetArticleSearchForNavigation();
     const next = toggleFeedInMultiSelection(
       {
         currentFolder: this.currentFolder,
@@ -2906,7 +3106,7 @@ export class RssDashboardView extends ItemView {
     }
     // A different feed starts a fresh search (#1465).
     if (this.currentFeed?.url !== feed.url) {
-      this.articleSearchQuery = "";
+      this.resetArticleSearchForNavigation();
     }
     this.currentFeed = feed;
     this.currentFolder = null;
@@ -3017,6 +3217,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleFolderMultiSelect(folders: string[]): void {
+    this.resetArticleSearchForNavigation();
     this.inlineArticle = null;
     this.selectedFolders = folders;
     this.selectedFeeds = [];
@@ -3037,6 +3238,9 @@ export class RssDashboardView extends ItemView {
 
   // The sidebar moved the selection; the tag filter and open folder stay.
   private handleSelectionCleared(): void {
+    if (this.selectedFolders.length > 0 || this.selectedFeeds.length > 0) {
+      this.resetArticleSearchForNavigation();
+    }
     this.selectedFolders = [];
     this.selectedFeeds = [];
     void this.render();
@@ -3061,6 +3265,7 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
+    this.resetArticleSearchForNavigation();
     this.inlineArticle = null;
     this.selectedFolders = selection.selectedFolders;
     this.selectedFeeds = selection.selectedFeeds;
@@ -4614,7 +4819,11 @@ export class RssDashboardView extends ItemView {
 
     const allFilteredArticles = this.getFilteredArticles();
     this.computeHighlightMatchCounts(allFilteredArticles);
-    this.renderFilterSubheader(contentContainer);
+    const { articlesForPage } = this.getCurrentPageResults(allFilteredArticles);
+    this.renderFilterSubheader(
+      contentContainer,
+      this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),
+    );
 
     const newSubheader = contentContainer.querySelector(
       ".rss-dashboard-filter-subheader",

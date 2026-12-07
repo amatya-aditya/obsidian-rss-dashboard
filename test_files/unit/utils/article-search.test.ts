@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { articleTitleMatchesSearch } from "../../../src/utils/article-search";
+import {
+  articleTitleMatchesSearch,
+  isArticleSearchActive,
+} from "../../../src/utils/article-search";
 
 // The article search's one matching rule: the list hides rows with it and
 // select-first picks the first visible article with it (#1465).
@@ -17,6 +20,13 @@ describe("articleTitleMatchesSearch", () => {
     expect(articleTitleMatchesSearch("Something else", "samsung")).toBe(false);
   });
 
+  it("treats an asterisk as literal title text", () => {
+    expect(
+      articleTitleMatchesSearch("OpenAI releases a model", "Open*model"),
+    ).toBe(false);
+    expect(articleTitleMatchesSearch("Open*model", "Open*model")).toBe(true);
+  });
+
   it("matches every title for an empty query", () => {
     expect(articleTitleMatchesSearch("Anything at all", "")).toBe(true);
     expect(articleTitleMatchesSearch("Anything at all", "   ")).toBe(true);
@@ -29,5 +39,12 @@ describe("articleTitleMatchesSearch", () => {
     expect(
       articleTitleMatchesSearch(undefined as unknown as string, "samsung"),
     ).toBe(false);
+  });
+
+  it("activates for any non-whitespace query", () => {
+    expect(isArticleSearchActive("a")).toBe(true);
+    expect(isArticleSearchActive("ab")).toBe(true);
+    expect(isArticleSearchActive("a b")).toBe(true);
+    expect(isArticleSearchActive("   ")).toBe(false);
   });
 });

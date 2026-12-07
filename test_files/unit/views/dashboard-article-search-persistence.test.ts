@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
+import {
+  ArticleHeaderMenu,
+  type ArticleHeaderMenuCallbacks,
+} from "../../../src/components/article-header-menu";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   DEFAULT_SETTINGS,
@@ -14,7 +18,14 @@ import type { ArticleList } from "../../../src/components/article-list";
 // must be handed to the new list or it disappears on the next page (#1465).
 type ListCallbacks = ConstructorParameters<typeof ArticleList>[6];
 let latestCallbacks: ListCallbacks | null = null;
-let latestList: { setSearchQuery: ReturnType<typeof vi.fn> } | null = null;
+let latestList: {
+  setSearchQuery: ReturnType<typeof vi.fn>;
+  setSearchScope: ReturnType<typeof vi.fn>;
+  setSearchDraft: ReturnType<typeof vi.fn>;
+} | null = null;
+let latestListArguments: unknown[] = [];
+let latestEmptyStateContext: unknown = null;
+let renderMenuInList = false;
 
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
@@ -24,21 +35,49 @@ vi.mock("../../../src/utils/platform-utils", () => ({
 
 vi.mock("../../../src/components/article-list", () => ({
   ArticleList: class ArticleListMock {
+    private searchQuery = "";
+    private searchScope: "page" | "all" = "page";
+    private headerMenu: ArticleHeaderMenu | null = null;
+
     constructor(...args: any[]) {
+      latestListArguments = args;
       latestCallbacks = args[6] as ListCallbacks;
       latestList = this as unknown as typeof latestList;
     }
-    render = vi.fn();
-    destroy = vi.fn();
+    render = vi.fn(() => {
+      if (!renderMenuInList) return;
+      this.headerMenu = new ArticleHeaderMenu(
+        latestListArguments[1] as RssDashboardSettings,
+        this.searchQuery,
+        latestListArguments[6] as ArticleHeaderMenuCallbacks,
+        this.searchScope,
+      );
+      this.headerMenu.render(latestListArguments[0] as HTMLElement);
+    });
+    destroy = vi.fn(() => this.headerMenu?.destroy());
     refilter = vi.fn();
     setSelectedArticle = vi.fn();
-    setSearchQuery = vi.fn();
+    setSearchQuery = vi.fn((query: string) => {
+      this.searchQuery = query;
+      this.headerMenu?.setSearchQuery(query);
+    });
+    setSearchScope = vi.fn((scope: "page" | "all") => {
+      this.searchScope = scope;
+      this.headerMenu?.setSearchScope(scope);
+    });
+    setSearchDraft = vi.fn((query: string, scope: "page" | "all") => {
+      this.searchQuery = query;
+      this.searchScope = scope;
+      this.headerMenu?.setSearchDraft(query, scope);
+    });
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
     updateArticleInPlace = vi.fn();
     updateRefreshButtonText = vi.fn();
-    setEmptyStateContext = vi.fn();
+    setEmptyStateContext = vi.fn((context: unknown) => {
+      latestEmptyStateContext = context;
+    });
   },
 }));
 
@@ -101,9 +140,17 @@ function makeArticles(count: number, feedUrl: string): FeedItem[] {
 
 interface ViewInternals {
   render(): void;
+  renderArticleResults(
+    contentContainer: HTMLElement,
+    allFilteredArticles: FeedItem[],
+    scopedArticles: FeedItem[],
+    articlesIgnoringAge: FeedItem[],
+  ): void;
   handlePageChange(page: number): void;
   handleFeedClick(feed: Feed): void;
   handleFolderClick(folder: string | null): void;
+  handleFolderMultiSelect(folders: string[]): void;
+  handleSidebarRangeSelect(clickedKey: string, visibleKeys: string[]): void;
   setupSidebarResize(): void;
 }
 
@@ -139,9 +186,22 @@ function typeSearch(query: string): void {
   latestCallbacks?.onSearch(query);
 }
 
+function submitSearch(): void {
+  latestCallbacks?.onSearchSubmit?.();
+}
+
 function lastRestoredQuery(): string | undefined {
   const calls = latestList?.setSearchQuery.mock.calls ?? [];
   return calls[calls.length - 1]?.[0] as string | undefined;
+}
+
+function lastRestoredScope(): string | undefined {
+  const calls = latestList?.setSearchScope.mock.calls ?? [];
+  return calls[calls.length - 1]?.[0] as string | undefined;
+}
+
+function latestListArticles(): FeedItem[] {
+  return latestListArguments[4] as FeedItem[];
 }
 
 describe("Dashboard article search across re-renders (#1465)", () => {
@@ -150,12 +210,20 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     document.body.empty();
     latestCallbacks = null;
     latestList = null;
+    latestListArguments = [];
+    latestEmptyStateContext = null;
+    renderMenuInList = false;
+  });
+
+  afterEach(() => {
+    document.body.empty();
   });
 
   it("hands the typed search to the list the next page builds", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handlePageChange(2);
 
@@ -166,6 +234,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("AI chip");
+    submitSearch();
 
     internals.render();
 
@@ -176,6 +245,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals, feed } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFeedClick(feed);
 
@@ -186,8 +256,10 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals, feed } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
     internals.handleFeedClick(feed);
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFeedClick(feed);
 
@@ -209,6 +281,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     };
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     multiSelect.handleFeedMultiSelectClick(other);
 
@@ -219,8 +292,10 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
     internals.handleFolderClick("News");
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFolderClick("News");
 
@@ -231,10 +306,51 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const { view, internals } = createView();
     view.render();
     typeSearch("Samsung");
+    submitSearch();
 
     internals.handleFolderClick("News");
 
     expect(lastRestoredQuery()).toBe("");
+  });
+
+  it("resets search when returning from a feed to All Feeds", () => {
+    const { view, internals, feed } = createView();
+    view.render();
+    internals.handleFeedClick(feed);
+    typeSearch("Samsung");
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    internals.handleFolderClick(null);
+
+    expect(lastRestoredQuery()).toBe("");
+    expect(lastRestoredScope()).toBe("page");
+  });
+
+  it("resets search when entering a multi-folder selection", () => {
+    const { view, internals } = createView();
+    view.render();
+    typeSearch("Samsung");
+    submitSearch();
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    internals.handleFolderMultiSelect(["News", "Tech"]);
+
+    expect(lastRestoredQuery()).toBe("");
+    expect(lastRestoredScope()).toBe("page");
+  });
+
+  it("resets search when a range selection changes the navigation context", () => {
+    const { view, internals, feed } = createView();
+    view.render();
+    typeSearch("Samsung");
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    internals.handleSidebarRangeSelect(`feed:${feed.url}`, [
+      `feed:${feed.url}`,
+    ]);
+
+    expect(lastRestoredQuery()).toBe("");
+    expect(lastRestoredScope()).toBe("page");
   });
 
   it("restores nothing on the first render", () => {
@@ -243,5 +359,231 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     view.render();
 
     expect(lastRestoredQuery()).toBe("");
+  });
+
+  it("does not rerender when search scope changes before a query is entered", () => {
+    const { view } = createView();
+    const render = vi.spyOn(view, "render");
+    view.render();
+    render.mockClear();
+
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    expect(render).not.toHaveBeenCalled();
+    expect(latestListArguments[7]).toBe(1);
+  });
+
+  it("waits for submission and accepts a one-character query", () => {
+    const { view } = createView();
+    const render = vi.spyOn(view, "render");
+    view.render();
+    render.mockClear();
+
+    typeSearch("x");
+    typeSearch("xy");
+    expect(render).not.toHaveBeenCalled();
+    submitSearch();
+
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(lastRestoredQuery()).toBe("xy");
+  });
+
+  it("clears applied results immediately when the draft becomes empty", () => {
+    const { view } = createView();
+    view.render();
+    typeSearch("OpenAI");
+    submitSearch();
+    expect(lastRestoredQuery()).toBe("OpenAI");
+
+    typeSearch("");
+
+    expect(lastRestoredQuery()).toBe("");
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+    ).toBeNull();
+  });
+
+  it("keeps the search controls and hamburger open until the query is cleared", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")!
+      .click();
+    const input = view.containerEl.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    input.focus();
+    input.value = "workout";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    view.containerEl
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!
+      .click();
+
+    const searchArea = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
+    expect(searchArea?.classList.contains("has-search-query")).toBe(true);
+    expect(
+      searchArea?.querySelector(".rss-dashboard-article-search-scope-row"),
+    ).not.toBeNull();
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-dropdown-menu")
+        ?.classList.contains("is-menu-open"),
+    ).toBe(true);
+
+    const scope = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    )!;
+    scope.click();
+    document
+      .querySelector<HTMLElement>(
+        '.rss-dashboard-themed-menu-portal [role="option"][data-value="all"]',
+      )!
+      .click();
+
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-dropdown-menu")
+        ?.classList.contains("is-menu-open"),
+    ).toBe(true);
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-query"),
+    ).toBe(true);
+
+    const currentInput = view.containerEl.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    currentInput.value = "";
+    currentInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-query"),
+    ).toBe(false);
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-focus"),
+    ).toBe(false);
+  });
+
+  it("keeps submitted results and summary while a new non-empty query is edited", () => {
+    const { view, feed } = createView();
+    feed.items[22].title = "OpenAI releases a new model";
+    view.render();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("OpenAI");
+    submitSearch();
+
+    typeSearch("Nothing");
+
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("Search “OpenAI” in All articles: 1 match");
+
+    submitSearch();
+
+    expect(latestListArticles()).toEqual([]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("Search “Nothing” in All articles: 0 matches");
+  });
+
+  it("searches all filtered articles before pagination when All articles is selected", () => {
+    const { view, feed } = createView();
+    feed.items[22].title = "OpenAI releases a new model";
+    view.render();
+
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("OpenAI");
+    submitSearch();
+
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+    expect(latestListArguments[7]).toBe(1);
+    expect(latestListArguments[8]).toBe(1);
+    expect(latestListArguments[10]).toBe(1);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("All articles: 1 match");
+  });
+
+  it("reports zero matches within the current view and sets the search empty state", () => {
+    const { view } = createView();
+    view.render();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("Nothing");
+    submitSearch();
+
+    expect(latestListArticles()).toEqual([]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("0 matches");
+    expect(latestEmptyStateContext).toMatchObject({ searchQuery: "Nothing" });
+  });
+
+  it("keeps the global search empty state context while filtered articles refresh", () => {
+    const { view, feed } = createView();
+    view.render();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("Nothing");
+    submitSearch();
+
+    // A view-filter update can briefly rerender the retained article collection
+    // before the search-filtered collection is ready. Keep the search context
+    // available so an empty ArticleList still explains that no search matched.
+    const contentContainer = view.containerEl.createDiv();
+    const retainedArticles = [feed.items[0]];
+    (view as unknown as ViewInternals).renderArticleResults(
+      contentContainer,
+      retainedArticles,
+      retainedArticles,
+      retainedArticles,
+    );
+
+    expect(latestEmptyStateContext).toMatchObject({ searchQuery: "Nothing" });
+  });
+
+  it("returns to page-level search and page one when the scope changes", () => {
+    const { view, internals, feed } = createView();
+    feed.items[22].title = "OpenAI releases a new model";
+    view.render();
+    internals.handlePageChange(2);
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("OpenAI");
+    submitSearch();
+    latestCallbacks?.onSearchScopeChange?.("page");
+
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("All articles: 1 match");
+    submitSearch();
+
+    expect(latestListArticles().map((article) => article.title)).toEqual(
+      Array.from({ length: 10 }, (_, index) => `Item ${index}`),
+    );
+    expect(latestListArguments[7]).toBe(1);
+    expect(latestListArguments[8]).toBe(3);
+    expect(latestListArguments[10]).toBe(25);
   });
 });
