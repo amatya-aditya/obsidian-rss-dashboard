@@ -1647,7 +1647,13 @@ export class RssDashboardView extends ItemView {
 
     this.render();
 
-    if (!menuWasOpen || focusSnapshot.control === null) return;
+    if (!menuWasOpen) return;
+    if (focusSnapshot.control === null) {
+      this.containerEl
+        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+        ?.click();
+      return;
+    }
     this.restoreArticleSearchFocus(focusSnapshot);
   }
 

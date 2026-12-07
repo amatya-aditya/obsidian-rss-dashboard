@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
+import {
+  ArticleHeaderMenu,
+  type ArticleHeaderMenuCallbacks,
+} from "../../../src/components/article-header-menu";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   DEFAULT_SETTINGS,
@@ -21,6 +25,7 @@ let latestList: {
 } | null = null;
 let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
+let renderMenuInList = false;
 
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
@@ -30,18 +35,41 @@ vi.mock("../../../src/utils/platform-utils", () => ({
 
 vi.mock("../../../src/components/article-list", () => ({
   ArticleList: class ArticleListMock {
+    private searchQuery = "";
+    private searchScope: "page" | "all" = "page";
+    private headerMenu: ArticleHeaderMenu | null = null;
+
     constructor(...args: any[]) {
       latestListArguments = args;
       latestCallbacks = args[6] as ListCallbacks;
       latestList = this as unknown as typeof latestList;
     }
-    render = vi.fn();
-    destroy = vi.fn();
+    render = vi.fn(() => {
+      if (!renderMenuInList) return;
+      this.headerMenu = new ArticleHeaderMenu(
+        latestListArguments[1] as RssDashboardSettings,
+        this.searchQuery,
+        latestListArguments[6] as ArticleHeaderMenuCallbacks,
+        this.searchScope,
+      );
+      this.headerMenu.render(latestListArguments[0] as HTMLElement);
+    });
+    destroy = vi.fn(() => this.headerMenu?.destroy());
     refilter = vi.fn();
     setSelectedArticle = vi.fn();
-    setSearchQuery = vi.fn();
-    setSearchScope = vi.fn();
-    setSearchDraft = vi.fn();
+    setSearchQuery = vi.fn((query: string) => {
+      this.searchQuery = query;
+      this.headerMenu?.setSearchQuery(query);
+    });
+    setSearchScope = vi.fn((scope: "page" | "all") => {
+      this.searchScope = scope;
+      this.headerMenu?.setSearchScope(scope);
+    });
+    setSearchDraft = vi.fn((query: string, scope: "page" | "all") => {
+      this.searchQuery = query;
+      this.searchScope = scope;
+      this.headerMenu?.setSearchDraft(query, scope);
+    });
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -184,6 +212,11 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     latestList = null;
     latestListArguments = [];
     latestEmptyStateContext = null;
+    renderMenuInList = false;
+  });
+
+  afterEach(() => {
+    document.body.empty();
   });
 
   it("hands the typed search to the list the next page builds", () => {
@@ -368,6 +401,78 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
     ).toBeNull();
+  });
+
+  it("keeps the search controls and hamburger open until the query is cleared", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")!
+      .click();
+    const input = view.containerEl.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    input.focus();
+    input.value = "workout";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    view.containerEl
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!
+      .click();
+
+    const searchArea = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
+    expect(searchArea?.classList.contains("has-search-query")).toBe(true);
+    expect(
+      searchArea?.querySelector(".rss-dashboard-article-search-scope-row"),
+    ).not.toBeNull();
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-dropdown-menu")
+        ?.classList.contains("is-menu-open"),
+    ).toBe(true);
+
+    const scope = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    )!;
+    scope.click();
+    document
+      .querySelector<HTMLElement>(
+        '.rss-dashboard-themed-menu-portal [role="option"][data-value="all"]',
+      )!
+      .click();
+
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-dropdown-menu")
+        ?.classList.contains("is-menu-open"),
+    ).toBe(true);
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-query"),
+    ).toBe(true);
+
+    const currentInput = view.containerEl.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    currentInput.value = "";
+    currentInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-query"),
+    ).toBe(false);
+    expect(
+      view.containerEl
+        .querySelector(".rss-dashboard-article-search-area")
+        ?.classList.contains("has-search-focus"),
+    ).toBe(false);
   });
 
   it("keeps submitted results and summary while a new non-empty query is edited", () => {

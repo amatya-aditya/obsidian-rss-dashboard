@@ -166,6 +166,9 @@ export class ArticleHeaderMenu {
     if (this.searchInput) {
       this.searchInput.value = query;
     }
+    this.rootEl
+      ?.querySelector<HTMLElement>(".rss-dashboard-article-search-area")
+      ?.classList.toggle("has-search-query", query.length > 0);
   }
 
   public setSearchScope(scope: ArticleSearchScope): void {
@@ -271,6 +274,10 @@ export class ArticleHeaderMenu {
     const searchArea = controls.createDiv({
       cls: "rss-dashboard-article-search-area",
     });
+    searchArea.classList.toggle(
+      "has-search-query",
+      this.searchQuery.length > 0,
+    );
     searchArea.addEventListener("focusin", () => {
       searchArea.addClass("has-search-focus");
     });
@@ -301,6 +308,7 @@ export class ArticleHeaderMenu {
     searchInput.addEventListener("input", (e) => {
       const val = (e.target as HTMLInputElement).value;
       this.searchQuery = val;
+      searchArea.classList.toggle("has-search-query", val.length > 0);
       searchArea.querySelector<HTMLButtonElement>(
         ".rss-dashboard-article-search-submit-button",
       )!.disabled = val.trim().length === 0;

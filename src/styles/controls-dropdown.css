@@ -240,6 +240,12 @@
   display: flex;
 }
 
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-area.has-search-query
+  .rss-dashboard-article-search-scope-row {
+  display: flex;
+}
+
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-icon {
   position: absolute;
   left: 14px;

@@ -139,6 +139,30 @@ describe("ArticleHeaderMenu Component", () => {
     expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps search scope controls expanded until the query is cleared", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const input = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+    const searchArea = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
+
+    input.focus();
+    input.value = "workout";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.blur();
+
+    expect(searchArea?.classList.contains("has-search-query")).toBe(true);
+
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.blur();
+
+    expect(searchArea?.classList.contains("has-search-query")).toBe(false);
+  });
+
   it("keeps Search disabled for whitespace and clears the draft through the input clear control", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
