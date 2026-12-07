@@ -40,6 +40,7 @@ export class ArticleHeaderMenu {
   private searchScope: ArticleSearchScope;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
+  private searchFeedback: string | null = null;
   private hamburgerBtn: HTMLElement | null = null;
   private dropdownMenu: HTMLElement | null = null;
   private rootEl: HTMLElement | null = null;
@@ -59,10 +60,12 @@ export class ArticleHeaderMenu {
     searchQuery: string,
     callbacks: ArticleHeaderMenuCallbacks,
     searchScope: ArticleSearchScope = "page",
+    searchFeedback: string | null = null,
   ) {
     this.settings = settings;
     this.searchQuery = searchQuery;
     this.searchScope = searchScope;
+    this.searchFeedback = searchFeedback;
     this.callbacks = callbacks;
   }
 
@@ -93,7 +96,7 @@ export class ArticleHeaderMenu {
     const dropdownControls = dropdownMenu.createDiv({
       cls: "rss-dashboard-dropdown-controls",
     });
-    this.createControls(dropdownControls);
+    this.createControls(dropdownControls, instanceId);
 
     this.hamburgerBtn = hamburgerBtn;
     this.dropdownMenu = dropdownMenu;
@@ -190,6 +193,18 @@ export class ArticleHeaderMenu {
     this.setSearchScope(scope);
   }
 
+  public setSearchFeedback(message: string | null): void {
+    this.searchFeedback = message;
+    const feedback = this.rootEl?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-feedback",
+    );
+    if (feedback) feedback.setText(message ?? "");
+    if (this.searchInput) {
+      if (message === null) this.searchInput.removeAttribute("aria-invalid");
+      else this.searchInput.setAttribute("aria-invalid", "true");
+    }
+  }
+
   /**
    * Opens the dropdown if it is closed, then focuses and selects its search
    * input. Resolves true once the input has focus, and false when the menu is
@@ -266,78 +281,12 @@ export class ArticleHeaderMenu {
     return Math.max(0, Math.min(40, Math.round(value)));
   }
 
-  private createControls(container: HTMLElement): void {
+  private createControls(container: HTMLElement, instanceId: number): void {
     const controls = container.createDiv({
       cls: "rss-dashboard-article-controls",
     });
 
-    const searchArea = controls.createDiv({
-      cls: "rss-dashboard-article-search-area",
-    });
-    searchArea.classList.toggle(
-      "has-search-query",
-      this.searchQuery.length > 0,
-    );
-    searchArea.addEventListener("focusin", () => {
-      searchArea.addClass("has-search-focus");
-    });
-    searchArea.addEventListener("focusout", (event) => {
-      const nextTarget = event.relatedTarget;
-      if (nextTarget && searchArea.contains(nextTarget as Node)) return;
-      searchArea.removeClass("has-search-focus");
-    });
-
-    const searchContainer = searchArea.createDiv({
-      cls: "rss-dashboard-article-search-container",
-    });
-    setIcon(
-      searchContainer.createDiv({ cls: "rss-dashboard-article-search-icon" }),
-      "search",
-    );
-    const searchInput = searchContainer.createEl("input", {
-      cls: "rss-dashboard-article-search-input",
-      attr: {
-        type: "text",
-        placeholder: "Search articles...",
-        autocomplete: "off",
-        spellcheck: "false",
-      },
-    });
-    searchInput.value = this.searchQuery;
-    this.searchInput = searchInput;
-    searchInput.addEventListener("input", (e) => {
-      const val = (e.target as HTMLInputElement).value;
-      this.searchQuery = val;
-      searchArea.classList.toggle("has-search-query", val.length > 0);
-      searchArea.querySelector<HTMLButtonElement>(
-        ".rss-dashboard-article-search-submit-button",
-      )!.disabled = val.trim().length === 0;
-      this.callbacks.onSearch(val);
-    });
-    addInputClearButton(searchInput, {
-      container: searchContainer,
-      label: "Clear search",
-    });
-
-    const scopeRow = searchArea.createDiv({
-      cls: "rss-dashboard-article-search-scope-row",
-    });
-    this.popup.createSelector(
-      scopeRow,
-      "search",
-      "Search in:",
-      [
-        ["This page", "page"],
-        ["All articles", "all"],
-      ],
-      () => this.searchScope,
-      (value) => {
-        this.searchScope = value as ArticleSearchScope;
-        this.callbacks.onSearchScopeChange?.(this.searchScope);
-      },
-      "rss-dashboard-article-search-scope",
-    );
-    this.createSearchSubmitButton(scopeRow, searchInput);
+    this.createArticleSearchControls(controls, instanceId);
 
     this.popup.createSelector(
       controls,
@@ -426,6 +375,99 @@ export class ArticleHeaderMenu {
     this.createShortcutsRow(controls);
   }
 
+  private createArticleSearchControls(
+    controls: HTMLElement,
+    instanceId: number,
+  ): void {
+    const searchArea = controls.createDiv({
+      cls: "rss-dashboard-article-search-area",
+    });
+    searchArea.classList.toggle(
+      "has-search-query",
+      this.searchQuery.length > 0,
+    );
+    searchArea.addEventListener("focusin", () => {
+      searchArea.addClass("has-search-focus");
+    });
+    searchArea.addEventListener("focusout", (event) => {
+      const nextTarget = event.relatedTarget;
+      if (nextTarget && searchArea.contains(nextTarget as Node)) return;
+      searchArea.removeClass("has-search-focus");
+    });
+
+    const searchContainer = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-container",
+    });
+    setIcon(
+      searchContainer.createDiv({ cls: "rss-dashboard-article-search-icon" }),
+      "search",
+    );
+    const searchInput = searchContainer.createEl("input", {
+      cls: "rss-dashboard-article-search-input",
+      attr: {
+        type: "text",
+        placeholder: "Search articles...",
+        "aria-label":
+          "Search article titles. Plain search ignores case; regex is case-sensitive unless i is used.",
+        "aria-describedby": `rss-dashboard-article-search-help-${instanceId} rss-dashboard-article-search-feedback-${instanceId}`,
+        autocomplete: "off",
+        spellcheck: "false",
+      },
+    });
+    if (this.searchFeedback !== null) {
+      searchInput.setAttribute("aria-invalid", "true");
+    }
+    searchInput.value = this.searchQuery;
+    this.searchInput = searchInput;
+    searchInput.addEventListener("input", (e) => {
+      const val = (e.target as HTMLInputElement).value;
+      this.searchQuery = val;
+      searchArea.classList.toggle("has-search-query", val.length > 0);
+      searchArea.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!.disabled = val.trim().length === 0;
+      this.callbacks.onSearch(val);
+    });
+    addInputClearButton(searchInput, {
+      container: searchContainer,
+      label: "Clear search",
+    });
+
+    searchArea.createDiv({
+      cls: "rss-dashboard-article-search-help",
+      attr: { id: `rss-dashboard-article-search-help-${instanceId}` },
+      text: "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+    });
+    searchArea.createDiv({
+      cls: "rss-dashboard-article-search-feedback",
+      attr: {
+        id: `rss-dashboard-article-search-feedback-${instanceId}`,
+        role: "status",
+        "aria-live": "polite",
+      },
+      text: this.searchFeedback ?? "",
+    });
+
+    const scopeRow = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-scope-row",
+    });
+    this.popup.createSelector(
+      scopeRow,
+      "search",
+      "Search in:",
+      [
+        ["This page", "page"],
+        ["All articles", "all"],
+      ],
+      () => this.searchScope,
+      (value) => {
+        this.searchScope = value as ArticleSearchScope;
+        this.callbacks.onSearchScopeChange?.(this.searchScope);
+      },
+      "rss-dashboard-article-search-scope",
+    );
+    this.createSearchSubmitButton(scopeRow, searchInput);
+  }
   private createSearchSubmitButton(
     scopeRow: HTMLElement,
     searchInput: HTMLInputElement,

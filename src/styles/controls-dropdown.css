@@ -196,6 +196,22 @@
   gap: 0;
 }
 
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-feedback:empty {
+  display: none;
+}
+
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-help {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-feedback:not(:empty) {
+  color: var(--text-error);
+  font-size: var(--font-ui-smaller);
+  margin-top: 0.35em;
+}
+
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-scope-row {
   display: none;
   flex-direction: column;

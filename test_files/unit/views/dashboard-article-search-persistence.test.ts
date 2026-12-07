@@ -13,6 +13,11 @@ import {
 } from "../../../src/types/types";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 import type { ArticleList } from "../../../src/components/article-list";
+import type {
+  ArticleRegexSearchEntry,
+  ArticleRegexSearchResult,
+  ArticleRegexSearchWorkerRunner,
+} from "../../../src/utils/article-regex-search-worker";
 
 // The view rebuilds its ArticleList on every render, so the search a user typed
 // must be handed to the new list or it disappears on the next page (#1465).
@@ -140,6 +145,7 @@ function makeArticles(count: number, feedUrl: string): FeedItem[] {
 
 interface ViewInternals {
   render(): void;
+  articleRegexSearchWorker: ArticleRegexSearchWorkerRunner | null;
   renderArticleResults(
     contentContainer: HTMLElement,
     allFilteredArticles: FeedItem[],
@@ -521,6 +527,93 @@ describe("Dashboard article search across re-renders (#1465)", () => {
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
         ?.textContent,
     ).toContain("All articles: 1 match");
+  });
+
+  it("applies the submitted query and scope when a regex worker finishes", async () => {
+    const { view } = createView();
+    view.render();
+
+    let candidates: ArticleRegexSearchEntry[] = [];
+    let resolveSearch: ((result: ArticleRegexSearchResult) => void) | undefined;
+    const runner = {
+      cancel: vi.fn(),
+      search: vi.fn((entries: ArticleRegexSearchEntry[]) => {
+        candidates = entries;
+        return new Promise<ArticleRegexSearchResult>((resolve) => {
+          resolveSearch = resolve;
+        });
+      }),
+    };
+    (view as unknown as ViewInternals).articleRegexSearchWorker =
+      runner as unknown as ArticleRegexSearchWorkerRunner;
+
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("/^Item 1$/");
+    submitSearch();
+
+    typeSearch("/^Item 2$/");
+    latestCallbacks?.onSearchScopeChange?.("page");
+    resolveSearch?.({
+      kind: "matches",
+      keys: candidates
+        .filter((entry) => entry.title === "Item 1")
+        .map((entry) => entry.key),
+    });
+
+    await Promise.resolve();
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toContain("Search “/^Item 1$/” in All articles: 1 match");
+    expect(lastRestoredQuery()).toBe("/^Item 1$/");
+    expect(lastRestoredScope()).toBe("all");
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "Item 1",
+    ]);
+  });
+
+  it("cancels pending regex work when the applied query is resubmitted", async () => {
+    const { view } = createView();
+    view.render();
+
+    const pendingResults: Array<(result: ArticleRegexSearchResult) => void> =
+      [];
+    const runner = {
+      cancel: vi.fn(),
+      search: vi.fn(
+        (_entries: ArticleRegexSearchEntry[]) =>
+          new Promise<ArticleRegexSearchResult>((resolve) => {
+            pendingResults.push(resolve);
+          }),
+      ),
+    };
+    (view as unknown as ViewInternals).articleRegexSearchWorker =
+      runner as unknown as ArticleRegexSearchWorkerRunner;
+
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("Item");
+    submitSearch();
+    expect(latestListArguments[10]).toBe(25);
+
+    typeSearch("/^Item 1$/");
+    submitSearch();
+    expect(runner.search).toHaveBeenCalledOnce();
+
+    typeSearch("Item");
+    submitSearch();
+    expect(runner.cancel).toHaveBeenCalled();
+
+    pendingResults[0]?.({
+      kind: "matches",
+      keys: [
+        "https://example.com/feed.xml\u0000https://example.com/feed.xml#1",
+      ],
+    });
+    await Promise.resolve();
+
+    expect(lastRestoredQuery()).toBe("Item");
+    expect(lastRestoredScope()).toBe("all");
+    expect(latestListArguments[10]).toBe(25);
   });
 
   it("reports zero matches within the current view and sets the search empty state", () => {

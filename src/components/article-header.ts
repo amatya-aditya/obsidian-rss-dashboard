@@ -29,6 +29,7 @@ interface ArticleHeaderMenuController {
   setSearchQuery(query: string): void;
   setSearchScope(scope: ArticleSearchScope): void;
   setSearchDraft(query: string, scope: ArticleSearchScope): void;
+  setSearchFeedback(message: string | null): void;
   focusSearch(): Promise<boolean>;
 }
 
@@ -78,6 +79,7 @@ export class ArticleHeader {
   private resizeObserver: ResizeObserver | null = null;
   private articleSearchQuery: string = "";
   private articleSearchScope: ArticleSearchScope = "page";
+  private articleSearchFeedback: string | null = null;
   private headerMenu: ArticleHeaderMenuController | null = null;
   private filterMenu: ArticleFilterMenu | null = null;
   private fetchAllCoversBtn: HTMLButtonElement | null = null;
@@ -262,6 +264,7 @@ export class ArticleHeader {
         showSelectArticles: this.callbacks.showSelectArticles,
       },
       this.articleSearchScope,
+      this.articleSearchFeedback,
     );
     this.headerMenu.render(rightSection);
   }
@@ -366,6 +369,11 @@ export class ArticleHeader {
     this.articleSearchQuery = query;
     this.articleSearchScope = scope;
     this.headerMenu?.setSearchDraft(query, scope);
+  }
+
+  public setSearchFeedback(message: string | null): void {
+    this.articleSearchFeedback = message;
+    this.headerMenu?.setSearchFeedback(message);
   }
 
   public updateFilterBadge(btn?: HTMLElement): void {

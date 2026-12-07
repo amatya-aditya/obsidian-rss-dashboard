@@ -97,10 +97,13 @@ import {
 } from "../utils/filter-title-format";
 import { computePagination } from "../utils/pagination-utils";
 import {
+  articleSearchKey,
   articleTitleMatchesSearch,
   isArticleSearchActive,
+  parseArticleSearchQuery,
   type ArticleSearchScope,
 } from "../utils/article-search";
+import { ArticleRegexSearchWorkerRunner } from "../utils/article-regex-search-worker";
 import { computeHighlightMatchCounts } from "../utils/highlight-match-counts";
 import { removeFolderByPath } from "../utils/folder-tree";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
@@ -202,6 +205,11 @@ export class RssDashboardView extends ItemView {
   private articleSearchScope: ArticleSearchScope = "page";
   private appliedArticleSearchQuery = "";
   private appliedArticleSearchScope: ArticleSearchScope = "page";
+  private articleRegexSearchMatchKeys: Set<string> | null = null;
+  private articleSearchFeedback: string | null = null;
+  private articleRegexSearchWorker: ArticleRegexSearchWorkerRunner | null =
+    null;
+  private articleSearchSubmissionId = 0;
   /**
    * Set when a removal moved the selection to its neighbour, so `,` opens that
    * neighbour instead of advancing a second time (#1468).
@@ -605,7 +613,7 @@ export class RssDashboardView extends ItemView {
     const query = this.appliedArticleSearchQuery;
     if (!isArticleSearchActive(query)) return articles[0];
     return articles.find((article) =>
-      articleTitleMatchesSearch(article.title, query),
+      this.articleMatchesAppliedSearch(article),
     );
   }
 
@@ -1471,6 +1479,10 @@ export class RssDashboardView extends ItemView {
 
     // The list is rebuilt on every render, so keep the search controls in sync.
     this.articleList.setSearchQuery(this.appliedArticleSearchQuery);
+    this.articleList.setSearchMatchTitles?.(
+      this.getArticleRegexSearchMatchTitles(allFilteredArticles),
+    );
+    this.articleList.setSearchFeedback?.(this.articleSearchFeedback);
     this.articleList.setSearchScope?.(this.appliedArticleSearchScope);
     this.articleList.setSearchDraft?.(
       this.articleSearchQuery,
@@ -1516,7 +1528,9 @@ export class RssDashboardView extends ItemView {
       onSearch: (query) => {
         this.updateArticleSearchQuery(query);
       },
-      onSearchSubmit: () => this.submitArticleSearch(),
+      onSearchSubmit: () => {
+        void this.submitArticleSearch();
+      },
       onSearchScopeChange: (scope) => this.updateArticleSearchScope(scope),
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);
@@ -1607,10 +1621,16 @@ export class RssDashboardView extends ItemView {
   private updateArticleSearchQuery(query: string): void {
     if (query === this.articleSearchQuery) return;
     this.articleSearchQuery = query;
+    this.articleSearchFeedback = null;
+    this.articleList?.setSearchFeedback?.(null);
     if (isArticleSearchActive(query)) return;
 
+    this.articleSearchSubmissionId += 1;
+    this.articleRegexSearchWorker?.cancel();
     if (!isArticleSearchActive(this.appliedArticleSearchQuery)) return;
     this.appliedArticleSearchQuery = "";
+    this.articleRegexSearchMatchKeys = null;
+    this.articleSearchFeedback = null;
     this.articleSearchQuery = "";
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
@@ -1621,20 +1641,103 @@ export class RssDashboardView extends ItemView {
     this.articleSearchScope = scope;
   }
 
-  private submitArticleSearch(): void {
-    if (!isArticleSearchActive(this.articleSearchQuery)) return;
+  private async submitArticleSearch(): Promise<void> {
+    const submissionId = ++this.articleSearchSubmissionId;
+    this.articleRegexSearchWorker?.cancel();
+    const submittedQuery = this.articleSearchQuery;
+    const submittedScope = this.articleSearchScope;
+    if (!isArticleSearchActive(submittedQuery)) return;
     if (
-      this.articleSearchQuery === this.appliedArticleSearchQuery &&
-      this.articleSearchScope === this.appliedArticleSearchScope
+      submittedQuery === this.appliedArticleSearchQuery &&
+      submittedScope === this.appliedArticleSearchScope
     ) {
       return;
     }
 
-    this.appliedArticleSearchQuery = this.articleSearchQuery;
-    this.appliedArticleSearchScope = this.articleSearchScope;
+    const parsed = parseArticleSearchQuery(submittedQuery);
+    if (parsed.kind === "invalid") {
+      this.articleSearchFeedback = parsed.message;
+      this.renderAfterSearchControlChange();
+      return;
+    }
+
+    this.articleSearchFeedback = null;
+    if (parsed.kind === "regex") {
+      const candidates = this.getUnfilteredArticles();
+      const result = await this.getArticleRegexSearchWorker().search(
+        candidates.map((article) => ({
+          key: articleSearchKey(article.feedUrl, article.guid),
+          title: article.title ?? "",
+        })),
+        parsed.pattern,
+        parsed.flags,
+      );
+      if (
+        result.kind === "cancelled" ||
+        submissionId !== this.articleSearchSubmissionId
+      ) {
+        return;
+      }
+      if (result.kind === "timeout") {
+        this.articleSearchFeedback =
+          "Regular expression search timed out after 250 ms. Try a simpler pattern.";
+        this.renderAfterSearchControlChange();
+        return;
+      }
+      if (result.kind === "invalid") {
+        this.articleSearchFeedback = `Invalid JavaScript regular expression: ${result.message}`;
+        this.renderAfterSearchControlChange();
+        return;
+      }
+      this.articleRegexSearchMatchKeys = new Set(result.keys);
+    } else {
+      this.articleRegexSearchMatchKeys = null;
+    }
+
+    this.appliedArticleSearchQuery = submittedQuery;
+    this.appliedArticleSearchScope = submittedScope;
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
     this.renderAfterSearchControlChange();
+  }
+
+  private getArticleRegexSearchWorker(): ArticleRegexSearchWorkerRunner {
+    if (!this.articleRegexSearchWorker) {
+      const view = this.containerEl.ownerDocument.defaultView;
+      if (!view) throw new Error("Dashboard document has no window.");
+      this.articleRegexSearchWorker = new ArticleRegexSearchWorkerRunner(view);
+    }
+    return this.articleRegexSearchWorker;
+  }
+
+  private getArticleRegexSearchMatchTitles(
+    articles: FeedItem[],
+  ): Set<string> | null {
+    if (!this.articleRegexSearchMatchKeys) return null;
+    const titles = new Set<string>();
+    for (const article of articles) {
+      if (
+        this.articleRegexSearchMatchKeys.has(
+          articleSearchKey(article.feedUrl, article.guid),
+        )
+      ) {
+        titles.add(article.title ?? "");
+      }
+    }
+    return titles;
+  }
+
+  private articleMatchesAppliedSearch(article: FeedItem): boolean {
+    if (!isArticleSearchActive(this.appliedArticleSearchQuery)) return true;
+    if (this.articleRegexSearchMatchKeys) {
+      return this.articleRegexSearchMatchKeys.has(
+        articleSearchKey(article.feedUrl, article.guid),
+      );
+    }
+    return articleTitleMatchesSearch(
+      article.title,
+      this.appliedArticleSearchQuery,
+    );
   }
 
   private renderAfterSearchControlChange(): void {
@@ -1725,7 +1828,7 @@ export class RssDashboardView extends ItemView {
 
   private getSelectableLoadedArticles(): FeedItem[] {
     return this.getFilteredArticles().filter((article) =>
-      articleTitleMatchesSearch(article.title, this.appliedArticleSearchQuery),
+      this.articleMatchesAppliedSearch(article),
     );
   }
 
@@ -2214,7 +2317,7 @@ export class RssDashboardView extends ItemView {
     if (this.appliedArticleSearchScope === "all")
       return allFilteredArticles.length;
     return articlesForPage.filter((article) =>
-      articleTitleMatchesSearch(article.title, this.appliedArticleSearchQuery),
+      this.articleMatchesAppliedSearch(article),
     ).length;
   }
 
@@ -2582,6 +2685,7 @@ export class RssDashboardView extends ItemView {
 
   private buildFilteredArticles(
     feedsByUrl?: ReadonlyMap<string, Feed>,
+    applySearch = true,
   ): FeedItem[] {
     this.syncCurrentFeedReference();
     let articles = getFilteredArticleScope(this.getArticleScopeState());
@@ -2599,14 +2703,12 @@ export class RssDashboardView extends ItemView {
     );
 
     if (
+      applySearch &&
       this.appliedArticleSearchScope === "all" &&
       isArticleSearchActive(this.appliedArticleSearchQuery)
     ) {
       articles = articles.filter((article) =>
-        articleTitleMatchesSearch(
-          article.title,
-          this.appliedArticleSearchQuery,
-        ),
+        this.articleMatchesAppliedSearch(article),
       );
     }
 
@@ -2997,10 +3099,14 @@ export class RssDashboardView extends ItemView {
 
   // --- Sidebar navigation and selection ---
   private resetArticleSearchForNavigation(): void {
+    this.articleSearchSubmissionId += 1;
+    this.articleRegexSearchWorker?.cancel();
     this.articleSearchQuery = "";
     this.articleSearchScope = "page";
     this.appliedArticleSearchQuery = "";
     this.appliedArticleSearchScope = "page";
+    this.articleRegexSearchMatchKeys = null;
+    this.articleSearchFeedback = null;
   }
 
   private handleFolderClick(folder: string | null): void {
@@ -4910,6 +5016,8 @@ export class RssDashboardView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.articleSearchSubmissionId += 1;
+    this.articleRegexSearchWorker?.cancel();
     this.clearArticleSelection();
     this.closeInlineTagsDropdown();
     this.closeInlineReaderFormatPortal(true);
