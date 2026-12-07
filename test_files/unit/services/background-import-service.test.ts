@@ -23,6 +23,7 @@ import {
   type BackgroundImportServiceDeps,
 } from "../../../src/services/background-import-service";
 import type { ImportBatchSummary } from "../../../src/services/import-announcements";
+import { createImportStatusBarItem } from "../../../src/services/background-import-runner";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 // Testable interface for accessing private members of BackgroundImportService
@@ -529,10 +530,13 @@ describe("BackgroundImportService", () => {
 
   describe("updateBackgroundImportProgress", () => {
     it("updates the .import-statusbar-text span with current/total and feed title", async () => {
-      const statusBarItem = createDiv();
-      const textSpan = createSpan();
-      textSpan.className = "import-statusbar-text";
-      statusBarItem.appendChild(textSpan);
+      const statusBarItem = createImportStatusBarItem(
+        () => document.body.createDiv(),
+        10,
+      );
+      const textSpan = statusBarItem.querySelector<HTMLElement>(
+        ".import-statusbar-text",
+      )!;
 
       const deps = makeDeps();
       deps.addStatusBarItem = vi.fn(() => statusBarItem);
@@ -547,6 +551,17 @@ describe("BackgroundImportService", () => {
 
       expect(textSpan.textContent).toContain("3/10");
       expect(textSpan.textContent).toContain("My Feed");
+      expect(textSpan.getAttribute("role")).toBe("progressbar");
+      expect(textSpan.getAttribute("aria-label")).toBe(
+        "Background import progress",
+      );
+      expect(textSpan.getAttribute("aria-valuemin")).toBe("0");
+      expect(textSpan.getAttribute("aria-valuemax")).toBe("10");
+      expect(textSpan.getAttribute("aria-valuenow")).toBe("3");
+      expect(textSpan.getAttribute("aria-valuetext")).toBe(
+        "3 of 10 feeds processed. Currently fetching My Feed.",
+      );
+      expect(textSpan.hasAttribute("aria-live")).toBe(false);
     });
   });
 

@@ -1,4 +1,4 @@
-import { App, setIcon } from "obsidian";
+import { App, setIcon, setTooltip } from "obsidian";
 import type { RssDashboardSettings, SidebarIconConfig } from "../types/types";
 import {
   SIDEBAR_ICON_IDS,
@@ -16,6 +16,10 @@ type AppWithInternalSettings = App & {
     openTabById?: (id: string) => void;
   };
 };
+
+let manageFeedsLabelCounter = 0;
+const MANAGE_FEEDS_DESCRIPTION =
+  "Opens feed management, including OPML/XML import and export.";
 
 /**
  * What the sidebar header needs from its owner. `Sidebar` keeps the state and
@@ -142,7 +146,18 @@ function buildManageFeedsButton(
     }
   };
   host.iconActions.set("manageFeeds", action);
-  return createToolbarButton(iconConfig, action);
+  const button = createToolbarButton(iconConfig, action);
+  const label = button.createSpan({
+    cls: "rss-dashboard-sidebar-icon-label",
+    text: iconConfig.label,
+  });
+  label.id = `rss-dashboard-manage-feeds-label-${++manageFeedsLabelCounter}`;
+  // Obsidian uses aria-label as tooltip text. Label from hidden text so that
+  // the tooltip and description do not replace the button's short name.
+  button.setAttribute("aria-labelledby", label.id);
+  button.setAttribute("aria-description", MANAGE_FEEDS_DESCRIPTION);
+  setTooltip(button, MANAGE_FEEDS_DESCRIPTION);
+  return button;
 }
 
 function buildSearchButton(

@@ -1489,7 +1489,9 @@ body .rss-folder-name-modal {
 
 .rss-dashboard-refresh-details-sr-only,
 .rss-dashboard-sidebar-landmark-label,
+.rss-dashboard-sidebar-icon-label,
 .rss-dashboard-refresh-announcer,
+.rss-dashboard-import-announcer,
 .rss-dashboard-search-status,
 .rss-dashboard-feed-error-badge-name {
   position: absolute;

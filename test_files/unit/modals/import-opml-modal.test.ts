@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { ImportOpmlModal } from "../../../src/modals/import-opml-modal";
+import { IMPORT_ANNOUNCEMENT_EVENT } from "../../../src/services/import-announcements";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -392,6 +393,7 @@ describe("ImportOpmlModal", () => {
 
   it("calls the optional callback when update mode finds no new feeds", async () => {
     const app = createMockApp();
+    const trigger = vi.spyOn(app.workspace, "trigger");
     const plugin: TestPlugin = {
       settings: cloneSettings(),
       saveSettings: vi.fn(async () => {}),
@@ -425,6 +427,10 @@ describe("ImportOpmlModal", () => {
     await flushPromises();
 
     expect(onImportStarted).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveBeenCalledWith(
+      IMPORT_ANNOUNCEMENT_EVENT,
+      "No new feeds found in the OPML file.",
+    );
   });
 
   it("parses nested folders and imports derived folders", async () => {
@@ -597,8 +603,8 @@ describe("ImportOpmlModal", () => {
   });
 
   it.each([
-    ["folder", "Rename folder", "Clear folder name"],
-    ["feed", "Rename feed", "Clear feed title"],
+    ["folder", "Rename folder News", "Clear folder name"],
+    ["feed", "Rename feed Feed One", "Clear feed title"],
   ])(
     "keeps the %s rename editor alive when focus moves to its clear button",
     async (_kind, renameLabel, clearLabel) => {
@@ -644,8 +650,8 @@ describe("ImportOpmlModal", () => {
   );
 
   it.each([
-    ["folder", "Rename folder", "Clear folder name"],
-    ["feed", "Rename feed", "Clear feed title"],
+    ["folder", "Rename folder News", "Clear folder name"],
+    ["feed", "Rename feed Feed One", "Clear feed title"],
   ])(
     "commits the %s rename when focus leaves the editor for elsewhere",
     async (_kind, renameLabel, clearLabel) => {
@@ -741,28 +747,155 @@ describe("ImportOpmlModal icon controls", () => {
     const content = await openWithOpml(TREE_OPML);
 
     expectNativeButton(
-      content.querySelector<HTMLElement>('[aria-label="Rename folder"]'),
-      "Rename folder",
+      content.querySelector<HTMLElement>('[aria-label="Rename folder News"]'),
+      "Rename folder News",
     );
     expectNativeButton(
-      content.querySelector<HTMLElement>('[aria-label="Rename feed"]'),
-      "Rename feed",
+      content.querySelector<HTMLElement>('[aria-label="Rename feed Feed One"]'),
+      "Rename feed Feed One",
     );
     expectNativeButton(
-      content.querySelector<HTMLElement>('[aria-label="Collapse folder"]'),
-      "Collapse folder",
+      content.querySelector<HTMLElement>('[aria-label="Collapse folder News"]'),
+      "Collapse folder News",
     );
+  });
+
+  it("exposes import mode as a labeled native radio group with Update selected", async () => {
+    const content = await openWithOpml(TREE_OPML);
+    const group = content.querySelector("fieldset.import-mode-label");
+    const radios = Array.from(
+      content.querySelectorAll<HTMLInputElement>(
+        '.import-mode-options input[type="radio"]',
+      ),
+    );
+
+    expect(group?.querySelector("legend")?.textContent).toBe("Import mode:");
+    expect(radios).toHaveLength(2);
+    expect(radios.map((radio) => radio.value)).toEqual(["update", "overwrite"]);
+    expect(radios.every((radio) => radio.name === radios[0]?.name)).toBe(true);
+    expect(radios[0]?.checked).toBe(true);
+    expect(radios[1]?.checked).toBe(false);
+    expect(radios.every((radio) => Boolean(radio.labels?.length))).toBe(true);
+  });
+
+  it("associates folder and feed checkboxes with visible names and contextual row actions", async () => {
+    const content = await openWithOpml(TREE_OPML);
+    const folderRow = content.querySelector<HTMLElement>(
+      '.import-preview-row--folder[data-folder-path="News"]',
+    )!;
+    const feedRow = content.querySelector<HTMLElement>(
+      '.import-preview-row--feed[data-feed-url="https://example.com/one.xml"]',
+    )!;
+    const folderCheckbox = folderRow.querySelector<HTMLInputElement>(
+      ".import-preview-checkbox",
+    )!;
+    const feedCheckbox = feedRow.querySelector<HTMLInputElement>(
+      ".import-preview-checkbox",
+    )!;
+
+    expect(
+      folderRow.querySelector(
+        `#${folderCheckbox.getAttribute("aria-labelledby")}`,
+      )?.textContent,
+    ).toBe("News");
+    expect(
+      feedRow.querySelector(`#${feedCheckbox.getAttribute("aria-labelledby")}`)
+        ?.textContent,
+    ).toBe("Feed One");
+    expect(
+      folderRow.querySelector('[aria-label="Rename folder News"]'),
+    ).not.toBeNull();
+    expect(
+      folderRow.querySelector('[aria-label="Collapse folder News"]'),
+    ).not.toBeNull();
+    expect(
+      feedRow.querySelector('[aria-label="Rename feed Feed One"]'),
+    ).not.toBeNull();
+  });
+
+  it("announces concise selection summaries after bulk selection actions", async () => {
+    const app = createMockApp();
+    const announced: string[] = [];
+    (
+      app.workspace as unknown as {
+        on: (name: string, callback: (message: string) => void) => unknown;
+      }
+    ).on("rss-dashboard:import-announcement", (message: string) => {
+      announced.push(message);
+    });
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(app, plugin as never);
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([TREE_OPML], "tree.opml", { type: "text/xml" }),
+    );
+    const content = (modal as unknown as TestModal).contentEl;
+    const selectionSummary = content.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+
+    expect(selectionSummary?.getAttribute("aria-live")).toBeNull();
+    expect(selectionSummary?.getAttribute("role")).toBeNull();
+
+    content
+      .querySelector<HTMLButtonElement>(".import-preview-toolbar button")!
+      .click();
+
+    expect(
+      content.querySelector(".import-selection-summary")?.textContent,
+    ).toBe("1 feed selected to import.");
+    expect(announced).toEqual(["1 feed selected to import."]);
+  });
+
+  it("updates the inspectable selection summary without announcing each checkbox change", async () => {
+    const app = createMockApp();
+    const onAnnouncement = vi.fn();
+    (
+      app.workspace as unknown as {
+        on: (name: string, callback: (...args: unknown[]) => void) => unknown;
+      }
+    ).on("rss-dashboard:import-announcement", onAnnouncement);
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(app, plugin as never);
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([TREE_OPML], "tree.opml", { type: "text/xml" }),
+    );
+    const content = (modal as unknown as TestModal).contentEl;
+    const feedCheckbox = content.querySelector<HTMLInputElement>(
+      ".import-preview-row--feed .import-preview-checkbox",
+    )!;
+    const selectionSummary = content.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+
+    feedCheckbox.click();
+
+    expect(selectionSummary?.textContent).toBe("0 feeds selected to import.");
+    expect(onAnnouncement).not.toHaveBeenCalled();
   });
 
   it("collapses and expands a folder when its toggle is clicked", async () => {
     const content = await openWithOpml(TREE_OPML);
 
     content
-      .querySelector<HTMLElement>('[aria-label="Collapse folder"]')!
+      .querySelector<HTMLElement>('[aria-label="Collapse folder News"]')!
       .click();
     expect(content.querySelector(".import-preview-row--feed")).toBeNull();
 
-    content.querySelector<HTMLElement>('[aria-label="Expand folder"]')!.click();
+    content
+      .querySelector<HTMLElement>('[aria-label="Expand folder News"]')!
+      .click();
     expect(content.querySelector(".import-preview-row--feed")).not.toBeNull();
   });
 

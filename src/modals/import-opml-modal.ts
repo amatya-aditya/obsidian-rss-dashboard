@@ -14,12 +14,14 @@ import { ImporterShell } from "./importer-shell";
 import { OpmlOverwriteConfirmModal } from "./opml-overwrite-confirm-modal";
 import { addInputClearButton } from "../utils/input-clear-button";
 import { createIconButton } from "../utils/icon-button";
+import { IMPORT_ANNOUNCEMENT_EVENT } from "../services/import-announcements";
 
 /**
  * Import OPML Modal - Provides a preview-based import experience
  * Allows users to select, validate, preview, and import OPML files
  */
 export class ImportOpmlModal extends AccessibleModal {
+  private static nextAccessibilityId = 0;
   plugin: RssDashboardPlugin;
   private readonly onImportStarted?: () => void;
 
@@ -259,6 +261,11 @@ export class ImportOpmlModal extends AccessibleModal {
       });
     }
 
+    this.previewContainer.createDiv({
+      cls: "import-selection-summary",
+      text: `${stats.selectedImportableFeeds} ${stats.selectedImportableFeeds === 1 ? "feed" : "feeds"} selected to import.`,
+    });
+
     const toolbar = this.previewContainer.createDiv({
       cls: "import-preview-toolbar",
     });
@@ -280,6 +287,7 @@ export class ImportOpmlModal extends AccessibleModal {
       urls.forEach((url) => model.toggleFeed(url, true));
       this.renderPreview();
       this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     });
 
     makeButton("Select none", "square", () => {
@@ -287,6 +295,7 @@ export class ImportOpmlModal extends AccessibleModal {
       urls.forEach((url) => model.toggleFeed(url, false));
       this.renderPreview();
       this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     });
 
     makeButton("Expand all", "chevrons-down", () => {
@@ -475,6 +484,8 @@ export class ImportOpmlModal extends AccessibleModal {
       cls: "import-preview-name-text",
       text: displayName,
     });
+    nameText.id = `import-folder-name-${++ImportOpmlModal.nextAccessibilityId}`;
+    checkbox.setAttribute("aria-labelledby", nameText.id);
 
     const nameValidation = isValidFolderName(node.name);
     if (!nameValidation.valid) {
@@ -530,7 +541,7 @@ export class ImportOpmlModal extends AccessibleModal {
     createIconButton({
       parent: nameWrap,
       cls: "clickable-icon import-preview-edit",
-      label: "Rename folder",
+      label: `Rename folder ${node.path === UNCATEGORIZED_FOLDER ? "<None>" : node.path}`,
       icon: "pencil",
       onClick: (e) => {
         e.preventDefault();
@@ -560,7 +571,7 @@ export class ImportOpmlModal extends AccessibleModal {
     const toggle = createIconButton({
       parent: folderRow,
       cls: "clickable-icon import-preview-toggle",
-      label: collapsed ? "Expand folder" : "Collapse folder",
+      label: `${collapsed ? "Expand" : "Collapse"} folder ${node.path === UNCATEGORIZED_FOLDER ? "<None>" : node.path}`,
       icon: collapsed ? "chevron-right" : "chevron-down",
       onClick: (e) => {
         e.preventDefault();
@@ -605,10 +616,6 @@ export class ImportOpmlModal extends AccessibleModal {
     checkbox.disabled = duplicate;
     if (duplicate) {
       setTooltip(row, "Already exists — unavailable in Update mode.");
-      checkbox.setAttr(
-        "aria-label",
-        `${feed.title}: already exists, unavailable in Update mode`,
-      );
     }
     checkbox.addEventListener("change", () => {
       model.toggleFeed(url, checkbox.checked);
@@ -623,6 +630,8 @@ export class ImportOpmlModal extends AccessibleModal {
       cls: "import-preview-name-text",
       text: feed.title,
     });
+    titleText.id = `import-feed-name-${++ImportOpmlModal.nextAccessibilityId}`;
+    checkbox.setAttribute("aria-labelledby", titleText.id);
 
     const titleValidation = isValidFeedTitle(feed.title);
     if (!titleValidation.valid && selected && !duplicate) {
@@ -678,7 +687,7 @@ export class ImportOpmlModal extends AccessibleModal {
     createIconButton({
       parent: nameWrap,
       cls: "clickable-icon import-preview-edit",
-      label: "Rename feed",
+      label: `Rename feed ${feed.title}`,
       icon: "pencil",
       onClick: (e) => {
         e.preventDefault();
@@ -687,6 +696,8 @@ export class ImportOpmlModal extends AccessibleModal {
     });
 
     const meta = row.createDiv({ cls: "import-preview-meta" });
+    meta.id = `import-feed-status-${++ImportOpmlModal.nextAccessibilityId}`;
+    if (duplicate) checkbox.setAttribute("aria-describedby", meta.id);
     if (this.importMode === "update" && duplicate) {
       meta.textContent = "Already exists";
       row.addClass("is-duplicate");
@@ -703,6 +714,14 @@ export class ImportOpmlModal extends AccessibleModal {
   private updateSelectionPresentation(): void {
     const model = this.previewModel;
     if (!model) return;
+
+    const selectionSummary = this.previewContainer.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    );
+    if (selectionSummary) {
+      const selectedCount = model.getStats().selectedImportableFeeds;
+      selectionSummary.textContent = `${selectedCount} ${selectedCount === 1 ? "feed" : "feeds"} selected to import.`;
+    }
 
     const primaryBadge = this.previewContainer.querySelector<HTMLElement>(
       ".import-preview-count--primary",
@@ -779,73 +798,88 @@ export class ImportOpmlModal extends AccessibleModal {
     this.updateImportButtonFromModel();
   }
 
+  private announceSelectionSummary(): void {
+    const summary = this.previewContainer.querySelector<HTMLElement>(
+      ".import-selection-summary",
+    )?.textContent;
+    if (summary) {
+      this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, summary);
+    }
+  }
+
   private createModeSelector(container: HTMLElement) {
     container.empty();
+    const groupId = ++ImportOpmlModal.nextAccessibilityId;
+    const group = container.createEl("fieldset", {
+      cls: "import-mode-label",
+    });
+    group.createEl("legend", { text: "Import mode:" });
+    const optionsWrapper = group.createDiv({ cls: "import-mode-options" });
 
-    const label = container.createDiv({ cls: "import-mode-label" });
-    label.textContent = "Import mode:";
-
-    const optionsWrapper = container.createDiv({ cls: "import-mode-options" });
-
-    // Update option - click to select
-    const updateOption = optionsWrapper.createDiv({
-      cls: "import-mode-option selected",
-    });
-    const updateContent = updateOption.createDiv({
-      cls: "import-mode-option-content",
-    });
-    updateContent.createDiv({
-      cls: "import-mode-option-title",
-      text: "Update",
-    });
-    updateContent.createDiv({
-      cls: "import-mode-option-desc",
-      text: "Add new feeds to your existing list (duplicates will be skipped)",
-    });
-
-    // Replace option (import mode "overwrite") - click to select
-    const overwriteOption = optionsWrapper.createDiv({
-      cls: "import-mode-option",
-    });
-    const overwriteContent = overwriteOption.createDiv({
-      cls: "import-mode-option-content",
-    });
-    overwriteContent.createDiv({
-      cls: "import-mode-option-title",
-      text: "Replace",
-    });
-    overwriteContent.createDiv({
-      cls: "import-mode-option-desc",
-      text: "Replace all existing feeds and folders with the imported ones",
-    });
-
-    // Add click handlers after elements are created
-    updateOption.onclick = () => {
-      this.importMode = "update";
-      updateOption.addClass("selected");
-      overwriteOption.removeClass("selected");
-
-      if (this.previewModel) {
-        const existingUrls = new Set(
-          this.plugin.settings.feeds.map((f) => f.url),
-        );
-        this.previewModel.setImportMode("update", existingUrls);
-        this.renderPreview();
-        this.updateImportButtonFromModel();
-      }
+    const chooseMode = (mode: "update" | "overwrite") => {
+      this.importMode = mode;
+      if (!this.previewModel) return;
+      const existingUrls = new Set(
+        this.plugin.settings.feeds.map((feed) => feed.url),
+      );
+      this.previewModel.setImportMode(
+        mode,
+        mode === "update" ? existingUrls : new Set(),
+      );
+      this.renderPreview();
+      this.updateImportButtonFromModel();
+      this.announceSelectionSummary();
     };
 
-    overwriteOption.onclick = () => {
-      this.importMode = "overwrite";
-      overwriteOption.addClass("selected");
-      updateOption.removeClass("selected");
-
-      if (this.previewModel) {
-        this.previewModel.setImportMode("overwrite", new Set());
-        this.renderPreview();
-        this.updateImportButtonFromModel();
-      }
+    const createOption = (
+      value: "update" | "overwrite",
+      title: string,
+      description: string,
+    ) => {
+      const id = `import-mode-${value}-${groupId}`;
+      const option = optionsWrapper.createEl("label", {
+        cls: `import-mode-option${this.importMode === value ? " selected" : ""}`,
+        attr: { for: id },
+      });
+      const radio = option.createEl("input", {
+        cls: "import-mode-radio",
+        attr: {
+          type: "radio",
+          name: `import-mode-${groupId}`,
+          value,
+          id,
+        },
+      });
+      radio.checked = this.importMode === value;
+      radio.addEventListener("change", () => {
+        if (radio.checked) {
+          optionsWrapper
+            .querySelectorAll<HTMLElement>(".import-mode-option")
+            .forEach((optionEl) => {
+              optionEl.classList.toggle(
+                "selected",
+                optionEl.querySelector<HTMLInputElement>("input")?.checked ??
+                  false,
+              );
+            });
+          chooseMode(value);
+        }
+      });
+      const content = option.createDiv({ cls: "import-mode-option-content" });
+      content.createDiv({ cls: "import-mode-option-title", text: title });
+      content.createDiv({ cls: "import-mode-option-desc", text: description });
     };
+
+    createOption(
+      "update",
+      "Update",
+      "Add new feeds to your existing list (duplicates will be skipped)",
+    );
+    createOption(
+      "overwrite",
+      "Replace",
+      "Replace all existing feeds and folders with the imported ones",
+    );
   }
 
   private showOverwriteWarning() {
@@ -894,7 +928,9 @@ export class ImportOpmlModal extends AccessibleModal {
       this.onImportStarted?.();
 
       if (this.importMode === "update" && result.addedCount === 0) {
-        new Notice("No new feeds found in the OPML file.");
+        const message = "No new feeds found in the OPML file.";
+        new Notice(message);
+        this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
         this.close();
         return;
       }
@@ -907,9 +943,9 @@ export class ImportOpmlModal extends AccessibleModal {
 
       this.close();
     } catch (error) {
-      new Notice(
-        `Error importing OPML: ${error instanceof Error ? error.message : "Unknown error"}`,
-      );
+      const message = `Error importing OPML: ${error instanceof Error ? error.message : "Unknown error"}`;
+      new Notice(message);
+      this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
     }
   }
 

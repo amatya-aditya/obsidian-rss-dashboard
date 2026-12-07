@@ -54,10 +54,14 @@ export interface ImporterShellOptions<
  * supplied by the importer that composes this shell.
  */
 export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
+  private static nextId = 0;
   private readonly options: ImporterShellOptions<TParsed, TModel>;
   private filePathInput!: HTMLInputElement;
+  private fileButton!: HTMLButtonElement;
+  private fileStatus!: HTMLElement;
   private errorContainer!: HTMLDivElement;
   private previewContainer!: HTMLDivElement;
+  private previewHeadingId = "";
   private actionButton!: HTMLButtonElement;
   private model: TModel | null = null;
 
@@ -69,6 +73,8 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
   }
 
   mount(contentEl: HTMLElement, buttonContainer: HTMLElement): void {
+    const id = ++ImporterShell.nextId;
+    this.previewHeadingId = `import-preview-heading-${id}`;
     const fileSelector = contentEl.createDiv({ cls: "import-file-selector" });
     this.filePathInput = fileSelector.createEl("input", {
       type: "text",
@@ -76,19 +82,34 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
       attr: { placeholder: "No file selected...", disabled: "true" },
     });
 
-    const fileButton = fileSelector.createEl("button", {
+    this.fileButton = fileSelector.createEl("button", {
       cls: "import-file-button",
     });
-    setIcon(fileButton, "folder-open");
-    fileButton.createSpan({ text: " Import file..." });
-    fileButton.onclick = () => this.openFilePicker();
+    setIcon(this.fileButton, "folder-open");
+    this.fileButton.createSpan({ text: " Import file..." });
+    this.fileButton.onclick = () => this.openFilePicker();
+
+    this.fileStatus = fileSelector.createDiv({
+      cls: "import-file-status",
+      attr: {
+        id: `import-file-status-${id}`,
+        role: "status",
+        "aria-live": "polite",
+      },
+    });
 
     this.errorContainer = contentEl.createDiv({
       cls: "import-error-container import-hidden",
     });
     this.previewContainer = contentEl.createDiv({
       cls: "import-preview-container import-hidden",
+      attr: {
+        id: `import-preview-${id}`,
+        "aria-labelledby": this.previewHeadingId,
+      },
     });
+    this.fileButton.setAttribute("aria-controls", this.previewContainer.id);
+    this.fileButton.setAttribute("aria-describedby", this.fileStatus.id);
     // The modal creates its action row first so it can add format-specific
     // controls. Move it after the shell content to preserve the established
     // file selector -> preview -> format controls -> actions reading order.
@@ -111,6 +132,7 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
     this.options.onFileSelected?.(file);
     this.selectedFile = file;
     this.filePathInput.value = file.name;
+    this.fileStatus.textContent = `Reading ${file.name}…`;
     this.model = null;
     this.state = "validating";
 
@@ -129,7 +151,9 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
         return;
       }
       this.state = "preview";
+      this.fileStatus.textContent = `Loaded ${file.name}.`;
       this.renderPreview();
+      this.fileButton.focus();
     } catch (error) {
       this.showError(
         error instanceof Error ? error.message : "Unable to import file.",
@@ -199,6 +223,10 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
       rerender: () => this.refreshPreview(),
       updateAction: () => this.updateAction(),
     });
+    const heading = this.previewContainer.querySelector<HTMLElement>(
+      "h1, h2, h3, h4, h5, h6",
+    );
+    if (heading) heading.id = this.previewHeadingId;
     this.updateAction();
   }
 
@@ -207,6 +235,9 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
     this.errorContainer.removeClass("import-hidden");
     this.errorContainer.addClass("import-visible");
     this.errorContainer.empty();
+    this.errorContainer.setAttribute("tabindex", "-1");
+    this.errorContainer.setAttribute("role", "group");
+    this.errorContainer.setAttribute("aria-label", "File validation error");
     if (this.options.renderError) {
       this.options.renderError(this.errorContainer, error);
     } else {
@@ -215,6 +246,7 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
         text: error,
       });
     }
+    this.errorContainer.focus();
     this.previewContainer.removeClass("import-visible");
     this.previewContainer.addClass("import-hidden");
     this.options.onPreviewVisibilityChange?.(false);
