@@ -43,6 +43,15 @@ statement is true, and name what is still missing rather than claiming it passed
 When a section does not apply, write the template's own opt-out ("N/A", "No
 direct user impact", "Not applicable (explain why)") instead of deleting it.
 
+### Changelog checks
+
+Before opening or updating a PR, check the base branch's changelog workflow and
+use its exact no-release-note label when the change has no user-facing behavior.
+In this repository, add `changelog: none`; writing `N/A` in the release-note
+section does not satisfy the CI check. After adding the label, verify that a
+changelog check passes. If labeling does not start a new run, rerun the failed
+changelog check.
+
 ### Fallback template
 
 ```markdown

@@ -86,7 +86,7 @@ interface TestPlugin {
   feedParser: TestFeedParser;
   refreshFeeds: (
     selectedFeeds?: Feed[],
-    intent?: "global" | "targeted" | "due" | "failed",
+    intent?: "global" | "scheduled" | "targeted" | "due" | "failed",
   ) => Promise<void>;
   refreshFailedFeeds: () => Promise<void>;
   getActiveDashboardView: ReturnType<typeof vi.fn>;
@@ -142,6 +142,34 @@ beforeEach(() => {
 });
 
 describe("refreshFeeds() pipeline behavior", () => {
+  it.each([
+    ["manual global", "global"],
+    ["scheduled global", "scheduled"],
+  ] as const)(
+    "uses the current global timeout on each %s refresh for an inheriting feed",
+    async (_description, intent) => {
+      const feed = createFeed();
+      const plugin = createPluginWithSettings([feed]);
+      Object.assign(plugin.settings, { feedRefreshTimeoutSeconds: 5 });
+      plugin.feedParser.refreshFeed.mockResolvedValue(feed);
+
+      await plugin.refreshFeeds([feed], intent);
+
+      expect(plugin.feedParser.refreshFeed).toHaveBeenLastCalledWith(
+        feed,
+        expect.objectContaining({ timeoutMs: 5_000 }),
+      );
+
+      plugin.settings.feedRefreshTimeoutSeconds = 17;
+      await plugin.refreshFeeds([feed], intent);
+
+      expect(plugin.feedParser.refreshFeed).toHaveBeenLastCalledWith(
+        feed,
+        expect.objectContaining({ timeoutMs: 17_000 }),
+      );
+    },
+  );
+
   it("uses a feed timeout override for an existing subscription", async () => {
     vi.useFakeTimers();
     const feed = createFeed({ refreshTimeoutSeconds: 5 });
