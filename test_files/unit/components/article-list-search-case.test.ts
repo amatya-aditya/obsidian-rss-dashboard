@@ -63,6 +63,23 @@ describe("ArticleList search query casing (#902)", () => {
     },
   );
 
+  it("applies worker-selected regex results when Enter is pressed", () => {
+    setup();
+    h.list.setSearchMatchTitles(new Set(["Samsung unveils new AI chip"]));
+    typeSearch(h, "/^Samsung/");
+    h.container
+      .querySelector<HTMLInputElement>(".rss-dashboard-article-search-input")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
   it("matches a multi-word mixed-case query and ignores surrounding whitespace", () => {
     setup();
     typeSearch(h, "  AI Chip ");
@@ -86,6 +103,42 @@ describe("ArticleList search query casing (#902)", () => {
     typeSearch(h, "Samsung*chip");
     submitSearch(h);
     expect(h.getVisibleArticleIds()).toEqual([]);
+  });
+
+  it.each(["list", "card", "feed"] as const)(
+    "renders worker-selected regex titles in %s view",
+    (viewStyle) => {
+      setup(viewStyle);
+      h.list.setSearchQuery("/^Samsung/");
+      h.list.setSearchMatchTitles(new Set(["Samsung unveils new AI chip"]));
+
+      expect(h.getVisibleArticleIds()).toEqual(["1"]);
+      expect(
+        h.container.querySelector<HTMLInputElement>(
+          ".rss-dashboard-article-search-input",
+        )?.value,
+      ).toBe("/^Samsung/");
+    },
+  );
+
+  it("announces search feedback and marks the search input invalid", () => {
+    setup();
+    h.list.setSearchFeedback("Unsupported regular expression flag: g.");
+
+    const input = h.container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    const helpId = input?.getAttribute("aria-describedby")?.split(" ")[0];
+    expect(input?.getAttribute("aria-label")).toContain(
+      "Search article titles",
+    );
+    expect(h.container.querySelector(`#${helpId}`)?.textContent).toContain(
+      "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+    );
+    expect(input?.getAttribute("aria-invalid")).toBe("true");
+    expect(h.container.querySelector('[role="status"]')?.textContent).toContain(
+      "Unsupported regular expression flag: g.",
+    );
   });
 
   it("keeps the match visible after the list is recreated by refilter", () => {

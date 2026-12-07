@@ -34,6 +34,7 @@ import {
 import {
   articleTitleMatchesSearch,
   isArticleSearchActive,
+  parseArticleSearchQuery,
   type ArticleSearchScope,
 } from "../utils/article-search";
 import { getManualTagUpdates } from "../utils/tag-utils";
@@ -218,6 +219,7 @@ export class ArticleList {
   private filterLogic: "AND" | "OR";
   private articleSearchQuery: string = "";
   private articleSearchScope: ArticleSearchScope = "page";
+  private articleSearchMatchTitles: Set<string> | null = null;
   private tagsDropdownCleanup: (() => void) | null = null;
   private currentTagsDropdownAnchor: HTMLElement | null = null;
   private tagsDropdownPortal: HTMLElement | null = null;
@@ -359,9 +361,18 @@ export class ArticleList {
    * would otherwise drop the query with the old list (#1465).
    */
   public setSearchQuery(query: string): void {
-    this.articleSearchQuery = query.trim().toLowerCase();
+    this.articleSearchQuery = query;
     this.header?.setSearchQuery(query);
     this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchMatchTitles(titles: Set<string> | null): void {
+    this.articleSearchMatchTitles = titles;
+    this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchFeedback(message: string | null): void {
+    this.header?.setSearchFeedback(message);
   }
 
   public setSearchScope(scope: ArticleSearchScope): void {
@@ -1526,6 +1537,7 @@ export class ArticleList {
       ".rss-dashboard-article-item, .rss-dashboard-article-card, .rss-dashboard-feed-item",
     );
 
+    const parsedQuery = parseArticleSearchQuery(query);
     articleElements.forEach((el) => {
       const titleEl = el.querySelector(".rss-dashboard-article-title");
       const title =
@@ -1533,7 +1545,11 @@ export class ArticleList {
         titleEl?.textContent ??
         "";
 
-      if (!pageSearchActive || articleTitleMatchesSearch(title, query)) {
+      const matches =
+        parsedQuery.kind === "regex"
+          ? (this.articleSearchMatchTitles?.has(title) ?? false)
+          : articleTitleMatchesSearch(title, query);
+      if (!pageSearchActive || matches) {
         (el as HTMLElement).classList.remove(SEARCH_HIDDEN_CLASS);
       } else {
         (el as HTMLElement).classList.add(SEARCH_HIDDEN_CLASS);
