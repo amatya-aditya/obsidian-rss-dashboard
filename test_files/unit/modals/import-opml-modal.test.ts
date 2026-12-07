@@ -5,6 +5,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { ImportOpmlModal } from "../../../src/modals/import-opml-modal";
+import { IMPORT_ANNOUNCEMENT_EVENT } from "../../../src/services/import-announcements";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -392,6 +393,7 @@ describe("ImportOpmlModal", () => {
 
   it("calls the optional callback when update mode finds no new feeds", async () => {
     const app = createMockApp();
+    const trigger = vi.spyOn(app.workspace, "trigger");
     const plugin: TestPlugin = {
       settings: cloneSettings(),
       saveSettings: vi.fn(async () => {}),
@@ -425,6 +427,10 @@ describe("ImportOpmlModal", () => {
     await flushPromises();
 
     expect(onImportStarted).toHaveBeenCalledTimes(1);
+    expect(trigger).toHaveBeenCalledWith(
+      IMPORT_ANNOUNCEMENT_EVENT,
+      "No new feeds found in the OPML file.",
+    );
   });
 
   it("parses nested folders and imports derived folders", async () => {

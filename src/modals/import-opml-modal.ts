@@ -928,7 +928,9 @@ export class ImportOpmlModal extends AccessibleModal {
       this.onImportStarted?.();
 
       if (this.importMode === "update" && result.addedCount === 0) {
-        new Notice("No new feeds found in the OPML file.");
+        const message = "No new feeds found in the OPML file.";
+        new Notice(message);
+        this.app.workspace.trigger(IMPORT_ANNOUNCEMENT_EVENT, message);
         this.close();
         return;
       }
