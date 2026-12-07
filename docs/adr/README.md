@@ -92,6 +92,7 @@ See the [ADR Policy](POLICY.md) for the complete lifecycle, authoring, and maint
 | [0044](0044-reopen-the-last-closed-main-reader-on-swipe.md)                    | Reopen the Last Closed Main Reader on Swipe                              | accepted | Close Main Reader on swipe-return and let dashboard swipe-left reopen the most recently closed article for the current session.                                                  |
 | [0045](0045-keep-article-supplements-opt-in-for-saved-templates.md)            | Keep Article Supplements Opt-In for Saved Templates                      | accepted | Keep recognized article references separate from the fetched body and append them only for templates that opt in, preserving body-only output by default.                        |
 | [0046](0046-use-per-pr-changelog-fragments.md)                                 | Use Per-PR Changelog Fragments                                           | accepted | Use issue-linked PR fragments as release inputs and generate the consolidated changelog at release cut.                                                                          |
+| [0047](0047-safe-regex-search-across-existing-search-surfaces.md)              | Safe Regex Search Across Existing Search Surfaces                        | accepted | Use explicit slash-delimited JavaScript regex across the existing article and sidebar search targets, with validation and a worker time limit.                                   |
 
 ## Creating a new ADR
 

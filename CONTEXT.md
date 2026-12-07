@@ -132,13 +132,17 @@ A search over the sidebar's feeds, folders, and individual tags. It does not sea
 _Avoid_: Global search, full-text search
 
 **Sidebar search qualifier**:
-An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them.
+An optional `feed:`, `folder:`, or `tag:` prefix that narrows sidebar search to that category. For Dashboard tags, `tag:Saved` and `tag:#Saved` refer to the same tag; matching tags also reveal feeds carrying them. A [[Regex search expression]] can be used as the qualifier's value.
 _Avoid_: Required search prefix, tag operator (when describing the general Dashboard qualifier)
+
+**Regex search expression**:
+A slash-delimited, JavaScript-flavored pattern used by [[Dashboard article search]] or [[Sidebar search]], optionally followed by supported flags such as `i` for case-insensitive matching. In sidebar search, a [[Sidebar search qualifier]] can restrict the values it matches.
+_Avoid_: Regex mode (there is no separate mode toggle), regular-expression dialect (when naming this feature)
 
 ## Dashboard article search
 
 **Dashboard article search**:
-A search over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted; clearing the query to empty removes the search immediately.
+A plain or [[Regex search expression]] over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted; clearing the query to empty removes the search immediately.
 _Avoid_: Sidebar search, global search
 
 **Search draft**:
