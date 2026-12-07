@@ -83,6 +83,12 @@ _Avoid_: Full-list rendering, unbounded scrolling
 An RSS Dashboard subscription to one public YouTube channel's uploads; each item represents a video published by that channel.
 _Avoid_: YouTube playlist feed
 
+## Feed refresh
+
+**Feed refresh timeout**:
+The deadline for refreshing one feed, measured from the start of its refresh attempt and covering its initial fetch and fallback requests. A feed inherits the global timeout unless it has a per-feed override; zero means no Dashboard-imposed deadline, and this setting applies to later refreshes rather than the initial import fetch.
+_Avoid_: Auto-refresh interval, refresh frequency
+
 ## Sidebar feed management
 
 **Per-feed refresh status**:
