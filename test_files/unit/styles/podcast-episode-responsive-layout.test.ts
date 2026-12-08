@@ -109,5 +109,21 @@ describe("podcast episode row responsive layout", () => {
         ".rss-reader-podcast-container .podcast-download-status.is-downloaded|color",
       ),
     ).toBe("var(--interactive-accent)");
+    const iconDeclarations = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (
+        rule.selector.replace(/\s+/g, " ").trim() !==
+        ".rss-reader-podcast-container .podcast-download-status-icon"
+      ) {
+        return;
+      }
+      rule.walkDecls((decl) => {
+        iconDeclarations.set(decl.prop, decl.value);
+      });
+    });
+    expect(iconDeclarations.get("border-radius")).toBe("50%");
+    expect(iconDeclarations.get("background")).toBe(
+      "var(--interactive-accent)",
+    );
   });
 });

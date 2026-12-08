@@ -75,6 +75,7 @@ export class PodcastPlayer {
   private unsubscribePodcastDownloads?: () => void;
   private playlistComponent: PodcastEpisodeList | null = null;
   private downloadedStatusEl: HTMLElement | null = null;
+  private downloadedStatusTextEl: HTMLElement | null = null;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -421,6 +422,14 @@ export class PodcastPlayer {
     this.downloadedStatusEl = textInfo.createDiv({
       cls: "podcast-download-status",
       attr: { role: "status" },
+    });
+    const downloadedStatusIcon = this.downloadedStatusEl.createSpan({
+      cls: "podcast-download-status-icon",
+      attr: { "aria-hidden": "true" },
+    });
+    setIcon(downloadedStatusIcon, "check");
+    this.downloadedStatusTextEl = this.downloadedStatusEl.createSpan({
+      cls: "podcast-download-status-text",
     });
     this.updateDownloadedStatus();
 
@@ -822,11 +831,18 @@ export class PodcastPlayer {
   }
 
   private updateDownloadedStatus(): void {
-    if (!this.downloadedStatusEl || !this.currentItem) return;
+    if (
+      !this.downloadedStatusEl ||
+      !this.downloadedStatusTextEl ||
+      !this.currentItem
+    )
+      return;
     const isDownloaded = Boolean(
       this.downloadService?.findDownloadedEpisode(this.currentItem),
     );
-    this.downloadedStatusEl.setText(isDownloaded ? "Podcast downloaded" : "");
+    this.downloadedStatusTextEl.setText(
+      isDownloaded ? "Podcast downloaded" : "",
+    );
     this.downloadedStatusEl.toggleClass("is-downloaded", isDownloaded);
   }
 
@@ -1396,6 +1412,7 @@ export class PodcastPlayer {
     this.unsubscribePodcastDownloads = undefined;
     this.playlistComponent = null;
     this.downloadedStatusEl = null;
+    this.downloadedStatusTextEl = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();

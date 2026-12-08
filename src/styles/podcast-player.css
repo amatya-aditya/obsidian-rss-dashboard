@@ -117,10 +117,36 @@
   opacity: 0.7;
 }
 
+.rss-reader-podcast-container .podcast-download-status {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
 .rss-reader-podcast-container .podcast-download-status.is-downloaded {
+  display: inline-flex;
   color: var(--interactive-accent);
   font-size: 0.9rem;
   font-weight: 600;
+}
+
+.rss-reader-podcast-container .podcast-download-status-icon {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-reader-podcast-container .podcast-download-status-icon svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
 }
 
 /* 1.1.5 Tags Section */

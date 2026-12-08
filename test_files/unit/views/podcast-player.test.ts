@@ -199,6 +199,11 @@ describe("PodcastPlayer", () => {
       container.querySelector(".podcast-download-status")?.textContent,
     ).toBe("Podcast downloaded");
     expect(
+      container.querySelector(
+        ".podcast-download-status-icon svg.svg-icon.lucide-check",
+      ),
+    ).not.toBeNull();
+    expect(
       container
         .querySelector(".podcast-download-status")
         ?.classList.contains("is-downloaded"),
