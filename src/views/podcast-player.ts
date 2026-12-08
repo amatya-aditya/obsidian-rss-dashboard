@@ -73,6 +73,8 @@ export class PodcastPlayer {
   private onPlaySpeedChange?: (speed: number) => void;
   private downloadService?: PodcastDownloadService;
   private unsubscribePodcastDownloads?: () => void;
+  private playlistComponent: PodcastEpisodeList | null = null;
+  private downloadedStatusEl: HTMLElement | null = null;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -132,8 +134,17 @@ export class PodcastPlayer {
     this.onPlaybackProgress = onPlaybackProgress;
     this.onPlaySpeedChange = onPlaySpeedChange;
     this.downloadService = options?.downloadService;
-    this.unsubscribePodcastDownloads = this.downloadService?.subscribe(() =>
-      this.replacePlaylistSection(),
+    this.unsubscribePodcastDownloads = this.downloadService?.subscribe(
+      (item) => {
+        if (item) {
+          this.playlistComponent?.refreshAudioDownloadState(item);
+          if (item.guid === this.currentItem?.guid)
+            this.updateDownloadedStatus();
+        } else {
+          this.replacePlaylistSection();
+          this.updateDownloadedStatus();
+        }
+      },
     );
   }
 
@@ -192,6 +203,7 @@ export class PodcastPlayer {
     }
 
     this.render();
+    this.updateDownloadedStatus();
     this.syncAudioElementToItem(item, autoplay);
   }
 
@@ -406,6 +418,11 @@ export class PodcastPlayer {
       cls: "podcast-meta-display",
       text: `${item.feedTitle}${itemAuthorText(item) ? " - " + itemAuthorText(item) : ""}`,
     });
+    this.downloadedStatusEl = textInfo.createDiv({
+      cls: "podcast-download-status",
+      attr: { role: "status" },
+    });
+    this.updateDownloadedStatus();
 
     // Tags section
     this.renderTagStrip(infoSection, item.tags);
@@ -748,7 +765,7 @@ export class PodcastPlayer {
   }
 
   private renderPlaylistSection(): void {
-    new PodcastEpisodeList(this.container, {
+    const list = new PodcastEpisodeList(this.container, {
       episodes: this.playlist,
       activeEpisodeGuid: this.currentItem?.guid,
       theme: this.theme,
@@ -766,6 +783,8 @@ export class PodcastPlayer {
           ? "deletion-pending"
           : "available";
       },
+      getAudioDownloadProgress: (episode) =>
+        this.downloadService?.getDownloadProgress(episode) ?? null,
       onDownloadRequested: (episode) => {
         void this.downloadService?.downloadEpisode(episode);
       },
@@ -789,7 +808,9 @@ export class PodcastPlayer {
       onVisibleCountChanged: (count) => {
         this.episodeVisibleCount = count;
       },
-    }).render();
+    });
+    this.playlistComponent = list;
+    list.render();
   }
 
   private replacePlaylistSection(): void {
@@ -798,6 +819,15 @@ export class PodcastPlayer {
       .forEach((el) => el.remove());
 
     this.renderPlaylistSection();
+  }
+
+  private updateDownloadedStatus(): void {
+    if (!this.downloadedStatusEl || !this.currentItem) return;
+    const isDownloaded = Boolean(
+      this.downloadService?.findDownloadedEpisode(this.currentItem),
+    );
+    this.downloadedStatusEl.setText(isDownloaded ? "Podcast downloaded" : "");
+    this.downloadedStatusEl.toggleClass("is-downloaded", isDownloaded);
   }
 
   private createCoverPlaceholder(container: HTMLElement): HTMLElement {
@@ -1364,6 +1394,8 @@ export class PodcastPlayer {
   destroy(): void {
     this.unsubscribePodcastDownloads?.();
     this.unsubscribePodcastDownloads = undefined;
+    this.playlistComponent = null;
+    this.downloadedStatusEl = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();

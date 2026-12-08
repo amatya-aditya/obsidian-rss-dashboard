@@ -1,3 +1,9 @@
+## Unreleased
+
+### Features
+
+- Podcast episode downloads now show truthful percentage progress when the audio server reports a total size, with an indeterminate downloading state otherwise. Playlist actions have icons, Delete is red, selected episodes use a full purple border and gray background, and the player shows the exact `Podcast downloaded` status. [GH Issue #1911](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1911)
+
 ## 2.8.1 - December 4, 2026
 
 For a user-facing overview, see the [RSS Dashboard 2.8.1 release notes](docs/releases/2.8.1.md).

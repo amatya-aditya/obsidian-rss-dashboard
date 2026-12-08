@@ -1,6 +1,10 @@
-import { Notice, normalizePath, requestUrl, TFile, type App } from "obsidian";
+import { Notice, normalizePath, TFile, type App } from "obsidian";
 import type { FeedItem } from "../types/types";
 import { ensureVaultFolder, trashVaultFile } from "../utils/vault-files";
+import {
+  downloadPodcastAudio,
+  type PodcastDownloadProgress,
+} from "./podcast-download-transfer";
 
 const DEFAULT_AUDIO_FOLDER = "RSS Dashboard/Saved podcasts";
 
@@ -77,8 +81,12 @@ export interface PodcastDownloadServiceOptions {
 }
 
 export class PodcastDownloadService {
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new Set<(item?: FeedItem) => void>();
   private readonly pendingDeletes = new Set<string>();
+  private readonly downloadProgress = new Map<
+    string,
+    PodcastDownloadProgress
+  >();
   private readonly downloadsInProgress = new Map<
     string,
     Promise<TFile | null>
@@ -89,9 +97,13 @@ export class PodcastDownloadService {
     private readonly getFolder: () => string = () => DEFAULT_AUDIO_FOLDER,
   ) {}
 
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: (item?: FeedItem) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  getDownloadProgress(item: FeedItem): PodcastDownloadProgress | null {
+    return this.downloadProgress.get(this.getExpectedPath(item)) ?? null;
   }
 
   getExpectedPath(item: FeedItem): string {
@@ -126,12 +138,19 @@ export class PodcastDownloadService {
     const inProgress = this.downloadsInProgress.get(targetPath);
     if (inProgress) return inProgress;
 
+    this.downloadProgress.set(targetPath, {
+      bytesWritten: 0,
+      totalBytes: null,
+    });
+    this.notifyChanged(item);
     const download = this.fetchAndSave(item, audioUrl, targetPath);
     this.downloadsInProgress.set(targetPath, download);
     try {
       return await download;
     } finally {
       this.downloadsInProgress.delete(targetPath);
+      this.downloadProgress.delete(targetPath);
+      this.notifyChanged(item);
     }
   }
 
@@ -147,14 +166,14 @@ export class PodcastDownloadService {
     new Notice(
       "Podcast audio will move to the configured trash when Obsidian closes. Use undo in the episode controls to cancel.",
     );
-    this.notifyChanged();
+    this.notifyChanged(item);
     return true;
   }
 
   undoDeleteEpisode(item: FeedItem): boolean {
     const file = this.findDownloadedEpisode(item);
     if (!file || !this.pendingDeletes.delete(file.path)) return false;
-    this.notifyChanged();
+    this.notifyChanged(item);
     new Notice("Podcast audio deletion canceled.");
     return true;
   }
@@ -182,16 +201,25 @@ export class PodcastDownloadService {
     targetPath: string,
   ): Promise<TFile | null> {
     try {
-      const response = await requestUrl({ url: audioUrl, method: "GET" });
       await ensureVaultFolder(
         this.app,
         targetPath.slice(0, targetPath.lastIndexOf("/")),
       );
-      const file = await this.app.vault.createBinary(
+      await downloadPodcastAudio(
+        this.app.vault,
+        audioUrl,
         targetPath,
-        response.arrayBuffer,
+        (progress) => {
+          this.downloadProgress.set(targetPath, progress);
+          this.notifyChanged(item);
+        },
       );
-      this.notifyChanged();
+      const file = this.app.vault.getAbstractFileByPath(targetPath);
+      if (!(file instanceof TFile)) {
+        throw new Error(
+          "The downloaded podcast file is not available in the vault.",
+        );
+      }
       new Notice(
         `Saved “${item.title}” for offline listening on this device. It may not sync to other devices.`,
       );
@@ -225,7 +253,7 @@ export class PodcastDownloadService {
     return segments.join("/") || DEFAULT_AUDIO_FOLDER;
   }
 
-  private notifyChanged(): void {
-    this.listeners.forEach((listener) => listener());
+  private notifyChanged(item?: FeedItem): void {
+    this.listeners.forEach((listener) => listener(item));
   }
 }

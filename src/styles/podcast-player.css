@@ -117,6 +117,12 @@
   opacity: 0.7;
 }
 
+.rss-reader-podcast-container .podcast-download-status.is-downloaded {
+  color: var(--interactive-accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 /* 1.1.5 Tags Section */
 .podcast-tag-strip {
   display: flex;
@@ -862,7 +868,8 @@
 .rss-reader-podcast-container .episode-list-row-container {
   position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   min-width: 240px;
@@ -877,23 +884,18 @@
 }
 
 @media (max-width: 400px) {
-  .rss-reader-podcast-container .episode-list {
-    min-width: 270px;
-  }
-
   .rss-reader-podcast-container .episode-list-row-container {
-    min-width: 270px;
+    min-width: 0;
   }
 
-  .rss-reader-podcast-container .episode-list-row-info {
-    width: 84px;
+  .rss-reader-podcast-container .episode-list-row-container .episode-list-row {
+    flex: 1 1 100%;
   }
 
   .rss-reader-podcast-container
     .episode-list-row-container
     .episode-list-audio-action {
-    width: 72px;
-    padding-inline: 6px;
+    margin-inline-start: 76px;
   }
 }
 
@@ -911,7 +913,11 @@
 .rss-reader-podcast-container .episode-list-audio-action {
   align-self: center;
   flex: 0 0 auto;
-  width: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 84px;
   min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--background-modifier-border);
@@ -921,8 +927,30 @@
   cursor: pointer;
 }
 
+.rss-reader-podcast-container .episode-list-audio-action.is-delete {
+  border-color: var(--text-error);
+  color: var(--text-error);
+}
+
 .rss-reader-podcast-container .episode-list-audio-action:hover {
   background: var(--interactive-hover);
+}
+
+.rss-reader-podcast-container .episode-list-audio-progress {
+  align-self: center;
+  min-width: 84px;
+  padding: 8px 10px;
+  color: var(--text-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme]
+  .episode-list-row-container.active {
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
 }
 
 .rss-reader-podcast-container .episode-list-row-container:hover {
@@ -948,15 +976,6 @@
   font-size: var(--font-ui-small);
   line-height: 1.4;
   pointer-events: none;
-}
-
-.rss-reader-podcast-container .episode-list-audio-status {
-  flex: 1 1 100%;
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  color: var(--text-muted);
-  line-height: 1.35;
 }
 
 /* The hover treatment stays inside the row: `.episode-list` is a scroll

@@ -194,9 +194,15 @@ describe("PodcastPlayer", () => {
     const row = container.querySelector(
       '.episode-list-row[data-episode-guid="guid-ep1"]',
     )?.parentElement;
-    expect(row?.querySelector(".episode-list-audio-status")?.textContent).toBe(
-      "Downloaded",
-    );
+    expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
+    expect(
+      container.querySelector(".podcast-download-status")?.textContent,
+    ).toBe("Podcast downloaded");
+    expect(
+      container
+        .querySelector(".podcast-download-status")
+        ?.classList.contains("is-downloaded"),
+    ).toBe(true);
     row
       ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
       ?.click();
@@ -205,9 +211,7 @@ describe("PodcastPlayer", () => {
     const queuedRow = container.querySelector(
       '.episode-list-row[data-episode-guid="guid-ep1"]',
     )?.parentElement;
-    expect(
-      queuedRow?.querySelector(".episode-list-audio-status")?.textContent,
-    ).toContain("Deletion queued");
+    expect(queuedRow?.querySelector(".episode-list-audio-status")).toBeNull();
     queuedRow
       ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
       ?.click();
