@@ -23,18 +23,22 @@ To close search, select **Search** again. Your text is kept and filtered results
 
 A plain query starts filtering at three characters. A query with a qualifier starts at one character. Matching is case-insensitive.
 
-| Query         | What it searches                                                                                                        |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Saved`       | Feed titles and the folder paths they live in, folder names and paths, and tag names. All matching kinds show together. |
-| `feed:News`   | Feed titles and their folder paths. Shows matching feeds and the folders needed to reach them.                          |
-| `folder:Tech` | Folder names and paths. Shows matching folders and the eligible feeds inside them.                                      |
-| `tag:#Saved`  | Tag names and feeds with at least one article tagged with a matching tag.                                               |
-| `tag:Saved`   | The same as `tag:#Saved`. The leading `#` is optional and both forms are equivalent.                                    |
+| Query              | What it searches                                                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `Saved`            | Feed titles and the folder paths they live in, folder names and paths, and tag names. All matching kinds show together. |
+| `feed:News`        | Feed titles and their folder paths. Shows matching feeds and the folders needed to reach them.                          |
+| `folder:Tech`      | Folder names and paths. Shows matching folders and the eligible feeds inside them.                                      |
+| `tag:#Saved`       | Tag names and feeds with at least one article tagged with a matching tag.                                               |
+| `tag:Saved`        | The same as `tag:#Saved`. The leading `#` is optional and both forms are equivalent.                                    |
+| `/^Science$/i`     | Every Sidebar value whose full name or path is `Science`, ignoring case.                                                |
+| `tag:/^science$/i` | Full tag names equal to `science`, ignoring case, and feeds that use those tags.                                        |
 
 Use one qualifier at the start of the query. These aliases work too: `feeds:`, `folders:`, `path:`, and `tags:`. A second qualifier is treated as search text, and an unknown prefix such as `title:` is plain text.
 
 - **Feeds and folders** use case-insensitive substring matching. Every whitespace-separated word must appear in that entity's name and path. For example, `daily news` matches a feed titled "Daily technology news" and a feed titled "Daily cooking" inside a `News` folder.
 - **Tags** use a case-insensitive literal prefix. `Sav` matches `Saved`, but `ave` and `Save*` do not. There are no wildcards, typo correction, or nested-tag rules. A bare `#Saved` without the `tag:` qualifier is plain search text, so it does not match the tag.
+- **Regex** uses complete slash-delimited JavaScript expressions such as `/^Science$/i`. Regex is case-sensitive unless you add `i`; `m`, `s`, and `u` are also supported. Regex checks each feed, folder/path, and tag value separately. In a tag query, it checks the full tag name, while plain tag search keeps its prefix behavior. A complete expression can follow a qualifier, as in `tag:/^science$/i`.
+- Sidebar search stays live with its 150 ms debounce. Regex starts after three pattern characters when unqualified or one when qualified; slashes and flags do not count. Incomplete slash text remains a plain query. Invalid patterns, unsupported flags, and searches that exceed the 250 ms worker limit show an error beside the field and keep the last complete results.
 - A blank field, a bare qualifier such as `feed:`, and `tag:#` leave the sidebar unchanged and show no result message.
 
 ## Results and announcements
@@ -54,6 +58,7 @@ Use one qualifier at the start of the query. These aliases work too: `feeds:`, `
 - `feed:Tech` — shows a feed whose title contains "Tech" and a feed titled "Weekly roundup" that lives under `News/Tech`, together with its ancestor folders.
 - `folder:News` — shows the `News` folder and all eligible feeds beneath it, opening collapsed folders as needed.
 - `ave` — a true miss even when a `Saved` tag exists, because tag matching only checks the start of the name.
+- `tag:/^science$/i` — matches only the full tag name `science`, regardless of case, and shows feeds that use it.
 
 ## Find an article by title
 

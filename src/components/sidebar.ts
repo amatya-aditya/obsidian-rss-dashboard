@@ -42,6 +42,10 @@ import {
   type SidebarSearchMatches,
   type SidebarSearchQuery,
 } from "../services/sidebar-search-service";
+import {
+  ArticleRegexSearchWorkerRunner,
+  type SearchWorkerFactory,
+} from "../utils/article-regex-search-worker";
 import { FolderNameModal } from "../modals/folder-name-modal";
 import type RssDashboardPlugin from "../../main";
 import { applyFeedSortOrder } from "../utils/sidebar-sort-utils";
@@ -219,6 +223,9 @@ export class Sidebar {
   private isSearchExpanded = false;
   private searchQuery = "";
   private searchTimeout: number | null = null;
+  private regexSearchWorker: ArticleRegexSearchWorkerRunner | null = null;
+  private regexSearchVersion = 0;
+  private readonly searchWorkerFactory?: SearchWorkerFactory;
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
   private isAddTagExpanded = false;
@@ -440,6 +447,7 @@ export class Sidebar {
     settings: RssDashboardSettings,
     options: SidebarOptions,
     callbacks: SidebarCallbacks,
+    searchWorkerFactory?: SearchWorkerFactory,
   ) {
     this.app = app;
     this.container = container;
@@ -447,6 +455,7 @@ export class Sidebar {
     this.settings = settings;
     this.options = options;
     this.callbacks = callbacks;
+    this.searchWorkerFactory = searchWorkerFactory;
     this.detachFocusSync = attachSidebarFocusSync(container, {
       onKeyboardFocus: (target) => this.syncKeyboardFocusFromDom(target),
       onFocusLeaveSidebar: () => this.blurSidebarFocus(),
@@ -457,6 +466,7 @@ export class Sidebar {
     this.detachFocusSync?.();
     this.detachFocusSync = null;
     this.clearSearchTimeout();
+    this.cancelRegexSearch();
     this.clearRefreshStatusDetails();
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -466,6 +476,7 @@ export class Sidebar {
 
   public render(): void {
     this.clearSearchTimeout();
+    this.cancelRegexSearch();
     const scrollPosition = this.container.scrollTop;
 
     // Also preserve folders section scroll if it exists
@@ -3362,6 +3373,34 @@ export class Sidebar {
     }
   }
 
+  private cancelRegexSearch(): void {
+    this.regexSearchVersion += 1;
+    this.regexSearchWorker?.cancel();
+  }
+
+  private getRegexSearchWorker(): ArticleRegexSearchWorkerRunner | null {
+    if (this.regexSearchWorker) return this.regexSearchWorker;
+    const view = this.container.ownerDocument.defaultView;
+    if (!view) return null;
+    this.regexSearchWorker = new ArticleRegexSearchWorkerRunner(
+      view,
+      undefined,
+      this.searchWorkerFactory,
+    );
+    return this.regexSearchWorker;
+  }
+
+  private setSearchError(message: string | null): void {
+    const error = this.container.querySelector<HTMLElement>(
+      ".rss-dashboard-search-error",
+    );
+    const input = this.getSearchInput();
+    if (!error || !input) return;
+    error.setText(message ?? "");
+    if (message) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+
   private renderSearchDock(parentEl: HTMLElement): void {
     if (!this.isSearchExpanded) return;
 
@@ -3374,13 +3413,14 @@ export class Sidebar {
     const hintId = `rss-dashboard-sidebar-search-hint-${Math.random()
       .toString(36)
       .slice(2)}`;
+    const errorId = `${hintId}-error`;
     const searchInput = searchContainer.createEl("input", {
       cls: "rss-dashboard-search-input",
       attr: {
         type: "text",
         placeholder: "Search sidebar",
         "aria-label": "Search sidebar",
-        "aria-describedby": hintId,
+        "aria-describedby": `${hintId} ${errorId}`,
         autocomplete: "off",
         spellcheck: "false",
         value: this.searchQuery,
@@ -3392,8 +3432,13 @@ export class Sidebar {
       attr: { id: hintId },
     });
     hint.setText(
-      "Search by name; use * for any text, or try feed:news, folder:tech, or tag:#saved.",
+      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.",
     );
+
+    searchDock.createDiv({
+      cls: "rss-dashboard-search-error",
+      attr: { id: errorId, role: "alert", "aria-live": "assertive" },
+    });
 
     searchDock.createDiv({
       cls: "rss-dashboard-search-status",
@@ -3406,6 +3451,8 @@ export class Sidebar {
       onClear: () => {
         this.searchQuery = "";
         this.clearSearchTimeout();
+        this.cancelRegexSearch();
+        this.setSearchError(null);
         this.filterFeedsAndFolders("");
       },
     });
@@ -3428,6 +3475,7 @@ export class Sidebar {
       const rawQuery = (e.target as HTMLInputElement)?.value || "";
       this.searchQuery = rawQuery;
       this.clearSearchTimeout();
+      this.cancelRegexSearch();
       this.searchTimeout = window.setTimeout(() => {
         this.searchTimeout = null;
         this.filterFeedsAndFolders(rawQuery);
@@ -4435,9 +4483,93 @@ export class Sidebar {
    */
   private filterFeedsAndFolders(query: string): void {
     const focusedRow = this.captureFocusedSearchRow();
+    this.cancelRegexSearch();
+    const parsedQuery = SidebarSearchService.parseQuery(query);
+
+    if (parsedQuery.regex.kind === "invalid") {
+      this.setSearchError(parsedQuery.regex.message);
+      return;
+    }
+
+    this.setSearchError(null);
+    if (parsedQuery.regex.kind === "regex") {
+      if (!SidebarSearchService.isActive(parsedQuery)) {
+        this.applyFeedsAndFoldersFilter("");
+        this.restoreFocusAfterSearch(focusedRow);
+        this.syncSidebarTabStop();
+        return;
+      }
+      const version = this.regexSearchVersion;
+      void this.applyRegexSearch(parsedQuery, version, focusedRow);
+      return;
+    }
+
     this.applyFeedsAndFoldersFilter(query);
     this.restoreFocusAfterSearch(focusedRow);
     // Rows the search hid or revealed change which row can hold the Tab stop.
+    this.syncSidebarTabStop();
+  }
+
+  private async applyRegexSearch(
+    query: SidebarSearchQuery,
+    version: number,
+    focusedRow: HTMLElement | null,
+  ): Promise<void> {
+    if (query.regex.kind !== "regex") return;
+    const worker = this.getRegexSearchWorker();
+    if (!worker) {
+      this.setSearchError("Regular expression search could not start.");
+      return;
+    }
+
+    const feeds = this.settings.feeds;
+    const folders = this.settings.folders ?? [];
+    const tags = this.settings.availableTags;
+    const entries = SidebarSearchService.createRegexEntries(
+      query,
+      feeds,
+      folders,
+      tags,
+    );
+    const { pattern, flags } = query.regex;
+    const result = await worker.search(entries, pattern, flags);
+    if (version !== this.regexSearchVersion || result.kind === "cancelled") {
+      return;
+    }
+    if (result.kind === "invalid") {
+      this.setSearchError(result.message);
+      return;
+    }
+    if (result.kind === "timeout") {
+      this.setSearchError(
+        "Regular expression search timed out. Refine the pattern and try again.",
+      );
+      return;
+    }
+
+    const matches = SidebarSearchService.summarizeRegex(
+      query,
+      new Set(result.keys),
+      feeds,
+      folders,
+      tags,
+    );
+    this.applyRegexSearchResults(query, matches, focusedRow);
+  }
+
+  private applyRegexSearchResults(
+    query: SidebarSearchQuery,
+    matches: SidebarSearchMatches,
+    focusedRow: HTMLElement | null,
+  ): void {
+    this.setSearchError(null);
+    this.resetSidebarSearchPresentation();
+    this.updateTagsForSearch(true, matches.matchingTags);
+    this.applyFeedAndFolderVisibility(matches);
+    const shownFeedUrls = this.getShownFeedUrls();
+    this.updateAllFeedsButtonVisibility(shownFeedUrls.size);
+    this.updateSearchFeedback(query, matches, shownFeedUrls);
+    this.restoreFocusAfterSearch(focusedRow);
     this.syncSidebarTabStop();
   }
 

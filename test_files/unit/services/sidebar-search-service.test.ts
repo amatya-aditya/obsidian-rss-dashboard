@@ -28,6 +28,31 @@ const folder = (name: string, subfolders: Folder[] = []): Folder => ({
 });
 
 describe("SidebarSearchService query parsing", () => {
+  it.each([
+    ["/^science$/i", "all", "^science$", "i"],
+    ["tag:/^science$/i", "tags", "^science$", "i"],
+    ["path:/^News\\/Tech$/", "folders", "^News\\/Tech$", ""],
+  ])(
+    "parses %s as a case-sensitive-by-default regex in the %s scope",
+    (raw, scope, pattern, flags) => {
+      expect(SidebarSearchService.parseQuery(raw)).toMatchObject({
+        scope,
+        regex: { kind: "regex", pattern, flags },
+      });
+    },
+  );
+
+  it.each(["//", "/foo/g"])("reports %s as an invalid regex", (raw) => {
+    expect(SidebarSearchService.parseQuery(raw).regex.kind).toBe("invalid");
+  });
+
+  it("keeps incomplete slash text as a plain query", () => {
+    expect(SidebarSearchService.parseQuery("/science")).toMatchObject({
+      term: "/science",
+      regex: { kind: "plain", query: "/science" },
+    });
+  });
+
   it.each(["tag:Saved", "tag:#Saved", " TAG: #SaVeD ", "tags:#Saved"])(
     "normalizes %s to a case-insensitive tag term",
     (raw) => {
@@ -97,6 +122,22 @@ describe("SidebarSearchService query parsing", () => {
       SidebarSearchService.isActive(SidebarSearchService.parseQuery(raw)),
     ).toBe(active);
   });
+
+  it.each([
+    ["/.+/", false],
+    ["/abc/", true],
+    ["tag:/a/", true],
+    ["tag:/\\d/", true],
+    ["tag:/^$/", true],
+    ["//", false],
+  ])(
+    "uses regex pattern length for the activation threshold in %s",
+    (raw, active) => {
+      expect(
+        SidebarSearchService.isActive(SidebarSearchService.parseQuery(raw)),
+      ).toBe(active);
+    },
+  );
 });
 
 describe("SidebarSearchService matching rules", () => {
@@ -154,6 +195,128 @@ describe("SidebarSearchService matching rules", () => {
     expect(SidebarSearchService.matchesFolder(query, "Saved", "Saved")).toBe(
       false,
     );
+  });
+
+  it("builds independent regex targets and resolves full tag matches to their feeds", () => {
+    const feeds = [
+      feed("Science Weekly", "Reading/Science", [
+        article("First", ["Science/AI"]),
+      ]),
+      feed("Other feed", "Reading", [article("Second", ["Not science"])]),
+    ];
+    const folders = [folder("Reading", [folder("Science")])];
+    const tags = [tag("Science"), tag("Science/AI"), tag("Not science")];
+    const query = SidebarSearchService.parseQuery("tag:/^science$/i");
+    const entries = SidebarSearchService.createRegexEntries(
+      query,
+      feeds,
+      folders,
+      tags,
+    );
+
+    expect(entries.map((entry) => entry.title)).toEqual([
+      "Science",
+      "Science/AI",
+      "Not science",
+      "Science/AI",
+      "Not science",
+    ]);
+    const matches = SidebarSearchService.summarizeRegex(
+      query,
+      new Set(["tag:0"]),
+      feeds,
+      folders,
+      tags,
+    );
+
+    expect(matches.matchingTags.map((item) => item.name)).toEqual(["Science"]);
+    expect([...matches.matchingFeedUrls]).toEqual([]);
+  });
+
+  it("matches article tags fully when they surface a feed without a tag row", () => {
+    const feeds = [feed("Tagged feed", "", [article("First", ["Science/AI"])])];
+    const query = SidebarSearchService.parseQuery("tag:/^Science\\/AI$/");
+    const entries = SidebarSearchService.createRegexEntries(
+      query,
+      feeds,
+      [],
+      [],
+    );
+    expect(query.regex).toEqual({
+      kind: "regex",
+      pattern: "^Science\\/AI$",
+      flags: "",
+    });
+    expect(entries.map((entry) => entry.key)).toEqual(["article-tag:0:0"]);
+    const matches = SidebarSearchService.summarizeRegex(
+      query,
+      new Set(entries.map((entry) => entry.key)),
+      feeds,
+      [],
+      [],
+    );
+
+    expect(matches.matchingTags).toEqual([]);
+    expect([...matches.matchingFeedUrls]).toEqual([feeds[0]?.url]);
+  });
+
+  it.each([
+    ["feed:/^Science$/", "feed"],
+    ["folder:/^Science$/", "folder"],
+    ["path:/^News\\/Science$/", "path"],
+    ["tag:/^Science$/", "tag"],
+  ])("restricts %s to its Sidebar domain", (raw, _scope) => {
+    const feeds = [
+      feed("Science", "News/Science", [article("First", ["Science"])]),
+      feed("Other", "News", [article("Second", ["Science/AI"])]),
+    ];
+    const folders = [folder("News", [folder("Science")])];
+    const tags = [tag("Science"), tag("Science/AI")];
+    const query = SidebarSearchService.parseQuery(raw);
+    const entries = SidebarSearchService.createRegexEntries(
+      query,
+      feeds,
+      folders,
+      tags,
+    );
+    const { pattern, flags } = query.regex as {
+      kind: "regex";
+      pattern: string;
+      flags: string;
+    };
+    const expression = new RegExp(pattern, flags);
+    const matchingKeys = new Set(
+      entries
+        .filter((entry) => expression.test(entry.title))
+        .map((entry) => entry.key),
+    );
+    const matches = SidebarSearchService.summarizeRegex(
+      query,
+      matchingKeys,
+      feeds,
+      folders,
+      tags,
+    );
+
+    if (raw.startsWith("feed:")) {
+      expect([...matches.matchingFeedUrls]).toEqual([feeds[0]?.url]);
+      expect(matches.matchingTags).toEqual([]);
+      expect(matches.directFolderPaths).toEqual([]);
+    } else if (raw.startsWith("tag:")) {
+      expect(matches.matchingTags.map((item) => item.name)).toEqual([
+        "Science",
+      ]);
+      expect([...matches.matchingFeedUrls]).toEqual([feeds[0]?.url]);
+      expect(matches.directFolderPaths).toEqual([]);
+    } else if (raw.startsWith("folder:")) {
+      expect(matches.directFolderPaths).toEqual(["News/Science"]);
+      expect([...matches.matchingFeedUrls]).toEqual([feeds[0]?.url]);
+      expect(matches.matchingTags).toEqual([]);
+    } else {
+      expect(matches.directFolderPaths).toEqual(["News/Science"]);
+      expect([...matches.matchingFeedUrls]).toEqual([feeds[0]?.url]);
+      expect(matches.matchingTags).toEqual([]);
+    }
   });
 
   it("requires every whitespace-separated word in a feed title or folder path", () => {
