@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Menu, Scope } from "obsidian";
+import { App, Menu, Scope } from "obsidian";
 import { ReaderView } from "../../../src/views/reader-view";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import {
@@ -31,48 +31,157 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Reader podcast audio download action", () => {
-  it("offers the shared single-episode download operation in the Save menu", async () => {
-    const app = {
-      scope: new Scope(),
-      workspace: {},
-      vault: { getRoot: () => ({ children: [] }) },
-    };
-    const item = createPodcastItem();
-    const settings = { ...DEFAULT_SETTINGS } as RssDashboardSettings;
-    const downloadEpisode = vi.fn(async () => null);
-    const service = { downloadEpisode } as unknown as PodcastDownloadService;
-    const leaf = { app, view: { app } };
-    const view = new ReaderView(
-      leaf as never,
-      settings,
-      { saveArticle: vi.fn() } as never,
-      vi.fn(),
-      vi.fn(),
-      { podcastDownloadService: service },
-    );
-    const viewInternals = view as unknown as {
-      currentItem: FeedItem | null;
-      contentEl?: HTMLElement;
-    };
-    viewInternals.contentEl ??= view.containerEl.createDiv();
-    document.body.appendChild(view.containerEl);
-    await view.onOpen();
-    viewInternals.currentItem = item;
-
+async function openReader(item: FeedItem, service: PodcastDownloadService) {
+  const app = {
+    scope: new Scope(),
+    workspace: {},
+    vault: { getRoot: () => ({ children: [] }) },
+  };
+  const view = new ReaderView(
+    { app, view: { app } } as never,
+    { ...DEFAULT_SETTINGS } as RssDashboardSettings,
+    { saveArticle: vi.fn() } as never,
+    vi.fn(),
+    vi.fn(),
+    { podcastDownloadService: service },
+  );
+  const internals = view as unknown as {
+    currentItem: FeedItem | null;
+    contentEl?: HTMLElement;
+    openSavedArticle: (article: FeedItem) => Promise<void>;
+  };
+  const openSavedArticle = vi
+    .spyOn(internals, "openSavedArticle")
+    .mockResolvedValue();
+  internals.contentEl ??= view.containerEl.createDiv();
+  document.body.appendChild(view.containerEl);
+  await view.onOpen();
+  internals.currentItem = item;
+  const openMenu = () =>
     view.containerEl
-      .querySelector<HTMLElement>('[aria-label="Save article"]')
-      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      .querySelector<HTMLButtonElement>('[data-rss-action="save"]')!
+      .click();
+  return { openMenu, openSavedArticle };
+}
 
-    const downloadOption = Menu.lastItems.find(
-      (menuItem) => menuItem.title === "Download podcast audio",
-    );
-    expect(downloadOption?.icon).toBe("download");
-    expect(Menu.lastItems.map((menuItem) => menuItem.title)).toContain(
-      "Save with default settings",
-    );
-    downloadOption?.trigger();
+function option(title: string) {
+  return Menu.lastItems.find((menuItem) => menuItem.title === title);
+}
 
+describe("Reader podcast audio download action", () => {
+  it("offers to download an episode with no local audio", async () => {
+    const item = createPodcastItem();
+    const service = new PodcastDownloadService(App.createMock());
+    const downloadEpisode = vi
+      .spyOn(service, "downloadEpisode")
+      .mockResolvedValue(null);
+    const { openMenu } = await openReader(item, service);
+
+    openMenu();
+    expect(option("Download podcast audio")?.icon).toBe("download");
+    expect(option("Save with default settings")).toBeDefined();
+    option("Download podcast audio")?.trigger();
     expect(downloadEpisode).toHaveBeenCalledWith(item);
+  });
+
+  it("mirrors playlist deletion and undo even when the episode has a saved note", async () => {
+    const item = {
+      ...createPodcastItem(),
+      saved: true,
+      savedFilePath: "Notes/Episode.md",
+    };
+    const app = App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    await app.vault.create(service.getExpectedPath(item), "audio");
+    const { openMenu, openSavedArticle } = await openReader(item, service);
+
+    openMenu();
+    expect(openSavedArticle).not.toHaveBeenCalled();
+    expect(option("Download podcast audio")).toBeUndefined();
+    expect(option("Save a copy with a custom template…")).toBeDefined();
+    expect(option("Save with default settings")).toBeUndefined();
+    option("Open saved note")?.trigger();
+    expect(openSavedArticle).toHaveBeenCalledWith(item);
+    const staleDelete = option("Delete downloaded audio");
+    expect(staleDelete).toBeDefined();
+    await service.queueDeleteEpisode(item);
+    const queueDelete = vi.spyOn(service, "queueDeleteEpisode");
+    staleDelete?.trigger();
+    expect(queueDelete).not.toHaveBeenCalled();
+
+    openMenu();
+    expect(option("Download podcast audio")).toBeUndefined();
+    expect(option("Undo delete")).toBeDefined();
+    option("Undo delete")?.trigger();
+    expect(service.isDeletionPending(item)).toBe(false);
+
+    openMenu();
+    await option("Delete downloaded audio")?.trigger();
+    expect(service.isDeletionPending(item)).toBe(true);
+    await service.flushPendingDeletions();
+    openMenu();
+    expect(option("Download podcast audio")).toBeDefined();
+    expect(option("Undo delete")).toBeUndefined();
+  });
+
+  it("offers Cancel while downloading and disables it while stopping or saving", async () => {
+    const item = createPodcastItem();
+    const service = new PodcastDownloadService(App.createMock());
+    const progress = vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+      bytesWritten: 25,
+      totalBytes: 100,
+    });
+    const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
+    const { openMenu } = await openReader(item, service);
+
+    openMenu();
+    expect(option("Download podcast audio")).toBeUndefined();
+    expect(option("Cancel download")?.disabled).toBe(false);
+    option("Cancel download")?.trigger();
+    expect(cancel).toHaveBeenCalledWith(item);
+
+    progress.mockReturnValue({
+      bytesWritten: 25,
+      totalBytes: 100,
+      canceling: true,
+    });
+    openMenu();
+    expect(option("Canceling download…")?.disabled).toBe(true);
+    progress.mockReturnValue({
+      bytesWritten: 100,
+      totalBytes: 100,
+      saving: true,
+    });
+    openMenu();
+    expect(option("Saving podcast audio…")?.disabled).toBe(true);
+  });
+
+  it("still offers note saves for a podcast without an audio URL", async () => {
+    const item = { ...createPodcastItem(), audioUrl: undefined };
+    const { openMenu } = await openReader(
+      item,
+      new PodcastDownloadService(App.createMock()),
+    );
+
+    openMenu();
+    expect(option("Download podcast audio")).toBeUndefined();
+    expect(option("Save with default settings")).toBeDefined();
+    expect(option("Save to custom folder...")).toBeDefined();
+  });
+
+  it("retains the direct saved-note shortcut for non-podcasts", async () => {
+    const item: FeedItem = {
+      ...createPodcastItem(),
+      mediaType: undefined,
+      saved: true,
+    };
+    const { openMenu, openSavedArticle } = await openReader(
+      item,
+      new PodcastDownloadService(App.createMock()),
+    );
+    openMenu();
+    expect(openSavedArticle).toHaveBeenCalledWith(item);
   });
 });

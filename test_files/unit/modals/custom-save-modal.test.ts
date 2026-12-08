@@ -7,7 +7,8 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { App } from "obsidian";
+import { App, TFile } from "obsidian";
+import { ArticleSaver } from "../../../src/services/article-saver";
 import {
   CustomSaveModal,
   type CustomSaveModalContext,
@@ -914,5 +915,85 @@ describe("CustomSaveModal", () => {
 
       expect(harness.feed.customTemplate).toBe("t1");
     });
+  });
+});
+
+describe("saving a copy from the custom template dialog", () => {
+  it("previews and creates a separate note without repointing or rewriting the original", async () => {
+    const app = App.createMock();
+    await app.vault.createFolder("Original");
+    await app.vault.createFolder("Copies");
+    const original = await app.vault.create(
+      "Original/Fixture article.md",
+      "My notes",
+    );
+    const collision = await app.vault.create(
+      "Copies/Fixture article.md",
+      "Keep me",
+    );
+    const item = {
+      ...createItem(),
+      mediaType: "podcast" as const,
+      saved: true,
+      savedFilePath: original.path,
+    };
+    const settings = structuredClone(DEFAULT_SETTINGS);
+    settings.articleSaving.defaultFolder = "Copies";
+    settings.articleSaving.saveVersion = "rss";
+    const saver = new ArticleSaver(app, settings.articleSaving);
+    const onArticleSave = vi.fn();
+    const saveSettings = vi.fn(async () => {});
+    new CustomSaveModal(app, item, {
+      mode: "copy",
+      getSettings: () => settings,
+      getArticleSaver: () => saver,
+      displayTitle: undefined,
+      getSavedTemplateForArticle: () => undefined,
+      saveSettings,
+      saveArticle: (article, request) =>
+        saver.saveArticleWithContentPolicy(
+          article,
+          request.folder,
+          request.template,
+          request.savedTemplate,
+        ),
+      onArticleSave,
+    }).open();
+
+    const dialog = modal();
+    const input = dialog.querySelector<HTMLTextAreaElement>(
+      "#rss-dashboard-save-template",
+    )!;
+    input.value = "Custom copy: {{title}}";
+    expect(
+      dialog.querySelector("#rss-dashboard-filename-preview")?.textContent,
+    ).toContain("Copies/Fixture article 2.md");
+    expect(
+      dialog.querySelector(".rss-dashboard-custom-save-template-button"),
+    ).toBeNull();
+    dialog
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-custom-save-confirm-button",
+      )!
+      .click();
+
+    await vi.waitFor(() => {
+      expect(
+        app.vault.getAbstractFileByPath("Copies/Fixture article 2.md"),
+      ).not.toBeNull();
+      expect(
+        document.body.querySelector(".rss-dashboard-custom-save-modal"),
+      ).toBeNull();
+    });
+    const copy = app.vault.getAbstractFileByPath("Copies/Fixture article 2.md");
+    if (!(copy instanceof TFile)) throw new Error("Expected the new copy");
+    expect(await app.vault.read(copy)).toContain(
+      "Custom copy: Fixture article",
+    );
+    expect(await app.vault.read(original)).toBe("My notes");
+    expect(await app.vault.read(collision)).toBe("Keep me");
+    expect(item.savedFilePath).toBe(original.path);
+    expect(onArticleSave).not.toHaveBeenCalled();
+    expect(saveSettings).not.toHaveBeenCalled();
   });
 });

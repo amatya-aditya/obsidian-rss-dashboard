@@ -145,6 +145,7 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
+import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { VideoPlayer } from "./video-player";
 import { RSS_DASHBOARD_VIEW_TYPE, RssDashboardView } from "./dashboard-view";
@@ -1312,7 +1313,10 @@ export class ReaderView extends ItemView {
       action: "save",
       region,
       onClick: (e) => {
-        if (this.currentItem && this.currentItem.saved) {
+        if (
+          this.currentItem?.saved &&
+          this.currentItem.mediaType !== "podcast"
+        ) {
           void this.openSavedArticle(this.currentItem);
           return;
         }
@@ -1488,14 +1492,24 @@ export class ReaderView extends ItemView {
     const displayTitle = this.currentDisplayTitle;
 
     if (item.mediaType === "podcast" && this.podcastDownloadService) {
-      menu.addItem((menuItem: MenuItem) => {
+      addPodcastAudioMenuItem(menu, this.podcastDownloadService, item);
+    }
+
+    if (item.mediaType === "podcast" && item.saved) {
+      menu.addItem((menuItem) =>
         menuItem
-          .setTitle("Download podcast audio")
-          .setIcon("download")
-          .onClick(() => {
-            void this.podcastDownloadService?.downloadEpisode(item);
-          });
-      });
+          .setTitle("Open saved note")
+          .setIcon("file-text")
+          .onClick(() => void this.openSavedArticle(item)),
+      );
+      menu.addItem((menuItem) =>
+        menuItem
+          .setTitle("Save a copy with a custom template…")
+          .setIcon("copy")
+          .onClick(() => this.showCustomSaveModal(item, "copy")),
+      );
+      menu.showAtMouseEvent(event);
+      return;
     }
 
     menu.addItem((menuItem: MenuItem) => {
@@ -1540,12 +1554,11 @@ export class ReaderView extends ItemView {
     menu.showAtMouseEvent(event);
   }
 
-  private showCustomSaveModal(item: FeedItem): void {
-    new CustomSaveModal(
-      this.app,
-      item,
-      this.getCustomSaveModalContext(),
-    ).open();
+  private showCustomSaveModal(item: FeedItem, mode?: "copy"): void {
+    new CustomSaveModal(this.app, item, {
+      ...this.getCustomSaveModalContext(),
+      mode,
+    }).open();
   }
 
   private getCustomSaveModalContext(): CustomSaveModalContext {
@@ -2697,7 +2710,9 @@ export class ReaderView extends ItemView {
    * The tooltip of the Reader's save control, naming the version this article's
    * save will write (#1184).
    */
-  private getSaveTooltip(item: FeedItem): string {
+  private getSaveTooltip(item: FeedItem, saved: boolean): string {
+    if (item.mediaType === "podcast") return "Podcast save options";
+    if (saved) return SAVED_ARTICLE_TOOLTIP;
     return saveVersionTooltip(
       resolveSaveVersion(
         this.settings.articleSaving,
@@ -2713,10 +2728,7 @@ export class ReaderView extends ItemView {
 
     if (this.saveButton) {
       this.saveButton.toggleClass("saved", saved);
-      setTooltip(
-        this.saveButton,
-        saved ? SAVED_ARTICLE_TOOLTIP : this.getSaveTooltip(this.currentItem),
-      );
+      setTooltip(this.saveButton, this.getSaveTooltip(this.currentItem, saved));
     }
   }
 
@@ -3175,7 +3187,7 @@ export class ReaderView extends ItemView {
       this.saveButton.toggleClass("saved", isSaved);
       setTooltip(
         this.saveButton,
-        isSaved ? SAVED_ARTICLE_TOOLTIP : this.getSaveTooltip(this.currentItem),
+        this.getSaveTooltip(this.currentItem, isSaved),
       );
     }
   }

@@ -80,6 +80,9 @@ export interface PodcastDownloadServiceOptions {
   getFolder?: () => string;
 }
 
+export type PodcastAudioFileState =
+  "not-downloaded" | "available" | "deletion-pending";
+
 interface PodcastDownloadJob {
   controller: AbortController;
   progress: PodcastDownloadProgress;
@@ -129,9 +132,16 @@ export class PodcastDownloadService {
     return file instanceof TFile ? file : null;
   }
 
-  isDeletionPending(item: FeedItem): boolean {
+  getAudioFileState(item: FeedItem): PodcastAudioFileState {
     const file = this.findDownloadedEpisode(item);
-    return file ? this.pendingDeletes.has(file.path) : false;
+    if (!file) return "not-downloaded";
+    return this.pendingDeletes.has(file.path)
+      ? "deletion-pending"
+      : "available";
+  }
+
+  isDeletionPending(item: FeedItem): boolean {
+    return this.getAudioFileState(item) === "deletion-pending";
   }
 
   async downloadEpisode(item: FeedItem): Promise<TFile | null> {

@@ -802,14 +802,8 @@ export class PodcastPlayer {
       visibleCount: this.episodeVisibleCount,
       progressData: this.progressData,
       tagAppearanceSettings: this.tagAppearanceSettings,
-      getAudioDownloadState: (episode) => {
-        if (!this.downloadService?.findDownloadedEpisode(episode)) {
-          return "not-downloaded";
-        }
-        return this.downloadService.isDeletionPending(episode)
-          ? "deletion-pending"
-          : "available";
-      },
+      getAudioDownloadState: (episode) =>
+        this.downloadService?.getAudioFileState(episode) ?? "not-downloaded",
       getAudioDownloadProgress: (episode) =>
         this.downloadService?.getDownloadProgress(episode) ?? null,
       onDownloadRequested: (episode) => {
