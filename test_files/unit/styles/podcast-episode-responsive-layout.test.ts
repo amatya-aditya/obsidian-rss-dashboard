@@ -9,6 +9,10 @@ const playerStyles = path.resolve(
   testDir,
   "../../../src/styles/podcast-player.css",
 );
+const podcastThemeStyles = path.resolve(
+  testDir,
+  "../../../src/styles/podcast-themes.css",
+);
 const rowSelector = ".rss-reader-podcast-container .episode-list-row-container";
 const listSelector = ".rss-reader-podcast-container .episode-list";
 
@@ -79,6 +83,75 @@ describe("podcast episode row responsive layout", () => {
     expect(declarations.get("box-shadow")).toContain(
       "var(--interactive-accent)",
     );
+  });
+
+  it("keeps Minimal playlist rows as rounded gray cards with a full selected outline", () => {
+    const root = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
+    const rowSelector =
+      '.rss-reader-podcast-container .podcast-episode-list-section[data-podcast-theme="minimal"] .episode-list-row-container';
+    const activeRowSelector = `${rowSelector}.active`;
+    const declarationsBySelector = new Map<string, Map<string, string>>();
+
+    root.walkRules((rule) => {
+      const selector = rule.selector.replace(/\s+/g, " ").trim();
+      if (selector !== rowSelector && selector !== activeRowSelector) return;
+
+      const declarations = declarationsBySelector.get(selector) ?? new Map();
+      rule.walkDecls((decl) => {
+        declarations.set(decl.prop, decl.value);
+      });
+      declarationsBySelector.set(selector, declarations);
+    });
+
+    const rowDeclarations = declarationsBySelector.get(rowSelector);
+    expect(rowDeclarations?.get("background")).toBe(
+      "var(--background-primary)",
+    );
+    expect(rowDeclarations?.get("border")).toBe(
+      "1px solid var(--background-modifier-border)",
+    );
+    expect(rowDeclarations?.get("border-radius")).toBe("14px");
+
+    const activeRowDeclarations = declarationsBySelector.get(activeRowSelector);
+    expect(activeRowDeclarations?.get("background")).toBe(
+      "var(--background-secondary)",
+    );
+    expect(activeRowDeclarations?.get("border")).toBe(
+      "1px solid var(--interactive-accent)",
+    );
+    expect(activeRowDeclarations?.get("box-shadow")).toContain(
+      "var(--interactive-accent)",
+    );
+  });
+
+  it("keeps Download and Delete on the same rounded gray action surface", () => {
+    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
+    const actionSelector =
+      ".rss-reader-podcast-container .episode-list-audio-action";
+    const deleteSelector = `${actionSelector}.is-delete`;
+    const declarationsBySelector = new Map<string, Map<string, string>>();
+
+    root.walkRules((rule) => {
+      const selector = rule.selector.replace(/\s+/g, " ").trim();
+      if (selector !== actionSelector && selector !== deleteSelector) return;
+
+      const declarations = declarationsBySelector.get(selector) ?? new Map();
+      rule.walkDecls((decl) => {
+        declarations.set(decl.prop, decl.value);
+      });
+      declarationsBySelector.set(selector, declarations);
+    });
+
+    const actionDeclarations = declarationsBySelector.get(actionSelector);
+    expect(actionDeclarations?.get("background")).toBe(
+      "var(--interactive-normal)",
+    );
+    expect(actionDeclarations?.get("border-radius")).toBe("10px");
+
+    const deleteDeclarations = declarationsBySelector.get(deleteSelector);
+    expect(deleteDeclarations?.has("background")).toBe(false);
+    expect(deleteDeclarations?.has("border-radius")).toBe(false);
+    expect(deleteDeclarations?.get("color")).toBe("var(--text-error)");
   });
 
   it("styles Delete as a red action and the player download confirmation purple", () => {

@@ -4100,6 +4100,29 @@
   > summary:focus-visible {
   outline-color: rgba(255, 255, 255, 0.8);
 }
+
+/* Keep Minimal episode cards aligned with the shared playlist card treatment. */
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme="minimal"]
+  .episode-list-row-container {
+  background: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme="minimal"]
+  .episode-list-row-container:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme="minimal"]
+  .episode-list-row-container.active {
+  background: var(--background-secondary);
+  border: 1px solid var(--interactive-accent);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
 .rss-reader-podcast-container[data-podcast-theme="spotify"]
   .podcast-playback-options
   > summary {
