@@ -43,6 +43,31 @@ import {
 
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
+function decorateResponsiveSettingRows(container: HTMLElement): void {
+  container.querySelectorAll<HTMLElement>(".setting-item").forEach((item) => {
+    const control = Array.from(item.children).find((child) =>
+      child.classList.contains("setting-item-control"),
+    );
+    if (!control) return;
+
+    const children = Array.from(control.children);
+    const onlyChild = children.length === 1 ? children[0] : undefined;
+    const checkboxOnly =
+      onlyChild?.classList.contains("checkbox-container") ?? false;
+    const buttonOnly = onlyChild?.matches("button") ?? false;
+    const hasSelect = children.some((child) => child.matches("select"));
+
+    item.classList.toggle("rss-dashboard-settings-checkbox-row", checkboxOnly);
+    control.classList.toggle(
+      "rss-dashboard-settings-checkbox-only",
+      checkboxOnly,
+    );
+    item.classList.toggle("rss-dashboard-settings-select-row", hasSelect);
+    item.classList.toggle("rss-dashboard-settings-button-row", buttonOnly);
+    control.classList.toggle("rss-dashboard-settings-button-only", buttonOnly);
+  });
+}
+
 // ── Main class ────────────────────────────────────────────────────────────────
 
 export class RssDashboardSettingTab extends PluginSettingTab {
@@ -175,5 +200,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         this.pendingSection = null;
         break;
     }
+    decorateResponsiveSettingRows(tabContent);
   }
 }

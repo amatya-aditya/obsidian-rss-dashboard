@@ -1387,7 +1387,7 @@ export class MockDataVault {
       fn: callback,
       off: () => entries.delete(entry),
     };
-    return ref as unknown as ObsidianApi.EventRef;
+    return ref;
   }
 
   offref(ref: ObsidianApi.EventRef): void {

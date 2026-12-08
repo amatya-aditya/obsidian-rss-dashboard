@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { auditTagOpacity } from "../../scripts/check-settings-layout.mjs";
+import {
+  auditTagOpacity,
+  waitForMobileSettingsReadiness,
+} from "../../scripts/check-settings-layout.mjs";
 
 function opacityRow(sliderWidth: number, rowWidth: number) {
   const parent = createDiv();
@@ -66,5 +69,46 @@ describe("tag opacity layout audit", () => {
     expect(auditTagOpacity(pane)).toEqual([
       "Opacity: slider, number field, or percent suffix missing",
     ]);
+  });
+});
+
+describe("mobile settings readiness", () => {
+  it("waits until fixture setup becomes ready", async () => {
+    let now = 0;
+    let attempts = 0;
+    const ready = await waitForMobileSettingsReadiness({
+      phase: "settings tab registration",
+      attempt: async () => {
+        attempts += 1;
+        return attempts === 3;
+      },
+      budgetMs: 500,
+      intervalMs: 100,
+      now: () => now,
+      sleep: async (ms: number) => {
+        now += ms;
+      },
+    });
+
+    expect(ready).toBe(true);
+    expect(attempts).toBe(3);
+  });
+
+  it("reports fixture setup timeout separately from layout failures", async () => {
+    let now = 0;
+    await expect(
+      waitForMobileSettingsReadiness({
+        phase: "plugin settings pane and tab controls",
+        attempt: async () => false,
+        budgetMs: 200,
+        intervalMs: 100,
+        now: () => now,
+        sleep: async (ms: number) => {
+          now += ms;
+        },
+      }),
+    ).rejects.toThrow(
+      "Mobile settings fixture setup did not become ready: plugin settings pane and tab controls (timed out after 200ms).",
+    );
   });
 });

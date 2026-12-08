@@ -943,9 +943,7 @@ export class SettingsStore {
     keptGroups: Record<string, unknown>,
   ): Record<string, unknown> {
     const normalized = loadAndNormalizeSettings(
-      structuredClone({ ...file, ...keptGroups }) as unknown as Parameters<
-        typeof loadAndNormalizeSettings
-      >[0],
+      structuredClone({ ...file, ...keptGroups }),
     ) as unknown as Record<string, unknown>;
     return Object.fromEntries(
       Object.keys(keptGroups).map((group) => [group, normalized[group]]),

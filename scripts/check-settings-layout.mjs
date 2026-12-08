@@ -25,6 +25,7 @@ import {
   connect,
   evaluate,
   pageTargetsOn,
+  pollUntilReady,
   readDevToolsActivePort,
 } from "./obsidian-cdp.mjs";
 import { basename, sep } from "node:path";
@@ -50,6 +51,7 @@ const REVIEWED_TABS = [
  */
 const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
+const MOBILE_SETTINGS_READY_TIMEOUT_MS = 10_000;
 
 const HOST = "localhost";
 
@@ -232,37 +234,170 @@ async function clickTab(connection, tab) {
   );
 }
 
+/** Waits for one mobile-settings setup condition, keeping setup failures clear. */
+export async function waitForMobileSettingsReadiness({
+  attempt,
+  phase,
+  budgetMs = MOBILE_SETTINGS_READY_TIMEOUT_MS,
+  intervalMs,
+  now,
+  sleep,
+}) {
+  return pollUntilReady({
+    attempt: async () => ((await attempt()) ? true : undefined),
+    budgetMs,
+    intervalMs,
+    now,
+    sleep,
+    onTimeout: () =>
+      new Error(
+        `Mobile settings fixture setup did not become ready: ${phase} (timed out after ${budgetMs}ms).`,
+      ),
+  });
+}
+
 /** Opens Settings on the plugin tab inside the vault window, as a phone does. */
 async function prepareMobileSettings(pages, options) {
   const page = vaultWindow(pages, options.expectVault);
   const connection = connect(page.webSocketDebuggerUrl);
-  await connection.opened;
-  await evaluate(
-    connection,
-    "(() => { window.app.emulateMobile(true); return 'mobile'; })()",
-  );
-  await delay(700);
-  await evaluate(
-    connection,
-    "(() => { window.app.setting.open(); return 'settings'; })()",
-  );
-  await delay(900);
-  const opened = await evaluate(
-    connection,
-    "(() => {\n" +
-      "  const tab = window.app.setting.pluginTabs.find((entry) => entry.id === 'rss-dashboard');\n" +
-      "  if (!tab) return 'missing';\n" +
-      "  window.app.setting.openTabById('rss-dashboard');\n" +
-      "  return 'tab';\n" +
-      "})()",
-  );
-  if (opened.value !== "tab") {
-    throw new Error(
-      "The rss-dashboard settings tab is not available. Enable the plugin in this profile first.",
+  let settingsConnection = connection;
+  try {
+    await connection.opened;
+    await waitForMobileSettingsReadiness({
+      phase: "Obsidian mobile settings API",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "Boolean(window.app?.setting && typeof window.app.emulateMobile === 'function')",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await evaluate(
+      connection,
+      "(() => { window.app.emulateMobile(true); return 'mobile'; })()",
     );
+    await waitForMobileSettingsReadiness({
+      phase: "mobile workspace initialization",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "document.readyState === 'complete' && Boolean(window.app?.setting && window.app.workspace?.activeLeaf)",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "opening Obsidian Settings",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "(() => { if (!window.app?.setting?.open) return false; window.app.setting.open(); return true; })()",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "rss-dashboard settings tab registration",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "window.app.setting.pluginTabs.some((entry) => entry.id === 'rss-dashboard')",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "opening the rss-dashboard settings tab",
+      attempt: async () => {
+        try {
+          return (
+            (
+              await evaluate(
+                connection,
+                "(() => { if (!window.app?.setting?.openTabById) return false; window.app.setting.openTabById('rss-dashboard'); return true; })()",
+              )
+            ).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    await waitForMobileSettingsReadiness({
+      phase: "plugin settings pane and tab controls",
+      attempt: async () => {
+        try {
+          const readyExpression =
+            "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 8); })()";
+          if (
+            (await evaluate(settingsConnection, readyExpression)).value === true
+          ) {
+            return true;
+          }
+
+          if (settingsConnection === connection) {
+            const settingsPage = settingsWindow(
+              await pageTargetsOn(
+                HOST,
+                options.port ?? readDevToolsActivePort(options.profile),
+              ),
+              options.expectVault,
+            );
+            settingsConnection = connect(settingsPage.webSocketDebuggerUrl);
+            await settingsConnection.opened;
+          }
+          return (
+            (await evaluate(settingsConnection, readyExpression)).value === true
+          );
+        } catch {
+          return false;
+        }
+      },
+    });
+    return { connection: settingsConnection, mobileConnection: connection };
+  } catch (error) {
+    try {
+      await evaluate(
+        connection,
+        "(() => { window.app.emulateMobile(false); return 'desktop'; })()",
+      );
+    } catch {
+      // The profile is disposable; cleanup is best effort if setup failed.
+    }
+    if (settingsConnection !== connection) settingsConnection.close();
+    connection.close();
+    throw error;
   }
-  await delay(900);
-  return connection;
 }
 
 export function auditTagOpacity(pane) {
@@ -427,14 +562,15 @@ async function main() {
   const port = options.port ?? readDevToolsActivePort(options.profile);
   const pages = await pageTargetsOn(HOST, port);
 
-  const connection = options.mobile
+  const connections = options.mobile
     ? await prepareMobileSettings(pages, options)
     : await (async () => {
         const page = settingsWindow(pages, options.expectVault);
         const opened = connect(page.webSocketDebuggerUrl);
         await opened.opened;
-        return opened;
+        return { connection: opened, mobileConnection: null };
       })();
+  const { connection, mobileConnection } = connections;
 
   let sweep;
   try {
@@ -443,7 +579,7 @@ async function main() {
     if (options.mobile) {
       try {
         await evaluate(
-          connection,
+          mobileConnection,
           "(() => { window.app.emulateMobile(false); return 'desktop'; })()",
         );
       } catch {
@@ -452,6 +588,7 @@ async function main() {
       }
     }
     connection.close();
+    if (mobileConnection !== connection) mobileConnection.close();
   }
 
   for (const note of sweep.truncationNotes) {

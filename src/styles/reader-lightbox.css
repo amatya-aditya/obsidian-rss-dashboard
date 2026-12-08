@@ -254,7 +254,7 @@ body .rss-reader-lightbox-backdrop.rss-reader-lightbox-above-modal {
     bottom: calc(60px + env(safe-area-inset-bottom, 0px));
   }
 
-  .rss-reader-lightbox-backdrop:has(.rss-reader-lightbox-external-link)
+  .rss-reader-lightbox-backdrop.rss-reader-lightbox-has-external-link
     .rss-reader-lightbox-caption {
     bottom: calc(104px + env(safe-area-inset-bottom, 0px));
   }

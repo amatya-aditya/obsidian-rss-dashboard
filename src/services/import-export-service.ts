@@ -1,5 +1,4 @@
 import type {
-  Feed,
   FeedBundle,
   PortableDataBundle,
   RssDashboardSettings,
@@ -475,7 +474,7 @@ export class ImportExportService {
           ? {
               current: this.countCurrentFeedData(),
               incoming: countFeedData(
-                Array.isArray(feeds) ? (feeds as Feed[]) : this.settings.feeds,
+                Array.isArray(feeds) ? feeds : this.settings.feeds,
                 Array.isArray(folders) ? folders : this.settings.folders,
                 Array.isArray(availableTags)
                   ? availableTags
