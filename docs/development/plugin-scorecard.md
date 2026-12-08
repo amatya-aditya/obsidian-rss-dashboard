@@ -6,15 +6,48 @@ This document tracks compliance status against the Obsidian Community Plugin aud
 
 ## Current Public Snapshot
 
-Checked October 11, 2026. The public listing reports RSS Dashboard version
-2.7.1 with **Health: Excellent** and **Review: Satisfactory**. The scanner run
-behind the review reported five warnings and no errors or risks; the **2.7.1
-scanner findings** section below records each one and its 2.8.0 disposition.
+Checked December 7, 2026 against the community scorecard screenshots supplied
+for this update. The public listing reports RSS Dashboard version 2.8.1 with
+**Health: Excellent** and **Review: Satisfactory**. The latest review reports
+30 automated scan results: 7 passed and 23 warnings. It also lists 7 items
+under **Other** and 3 disclosures. The **2.8.1 scanner findings** section
+below records the observed results; their remediation is a separate follow-up.
 Recheck the listing during release, compliance, security, platform, storage,
 and audit-remediation work.
 
 Current CSS policy requires zero `!important` declarations in `src/styles/`.
 `npm run check:important` enforces this without comment-based exceptions.
+
+## 2.8.1 scanner findings
+
+The community scorecard for 2.8.1 (checked December 7, 2026) reports 23
+warnings, 7 passed checks, 7 informational items under **Other**, and 3
+disclosures. The findings below transcribe the warning categories and source
+locations visible in the supplied screenshots. This record does not claim any
+2.8.1 warning has been remediated; remediation and any revised dispositions
+will be tracked separately.
+
+| Warning                                                                                                                          | Count | Locations                                                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------- | ----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Avoid `:has` because broad selector invalidation can cause performance issues                                                    |    12 | `src/styles/card-view.css:653`; `src/styles/reader-lightbox.css:257`; `src/styles/settings.css:454`, `455`, `499`, `500`, `920`, `927`, `1161`, `1168`, `1185`, `1192` |
+| Unnecessary type assertion                                                                                                       |     4 | `src/services/import-export-service.ts:478`; `src/services/settings-store.ts:946–948`; `src/utils/article-update.ts:51`; `test_files/stubs/obsidian.ts:1390`           |
+| Replace `lint-staged` with an alternative package                                                                                |     1 | `package.json:68`                                                                                                                                                      |
+| `PluginSettingTab` does not implement `getSettingDefinitions()`; settings will not appear in Settings search on Obsidian 1.13.0+ |     1 | `src/settings/settings-tab.ts:48`                                                                                                                                      |
+| Use `window.setTimeout()` instead of `setTimeout()` for popout compatibility                                                     |     1 | `test_files/unit/sync-simulator.ts:106`                                                                                                                                |
+| Use `.instanceOf(Element)` instead of native `instanceof Element` for cross-window checks                                        |     1 | `test_files/unit/test-toggle-helpers.ts:19`                                                                                                                            |
+| Unexpected browser feature `text-decoration` is only partially supported by Obsidian 1.7.4                                       |     1 | `src/styles/settings.css:131`                                                                                                                                          |
+| Unexpected browser feature `multicolumn` is only partially supported by Obsidian 1.7.4                                           |     1 | `src/styles/tag-color-palette.css:246`                                                                                                                                 |
+| Unexpected browser feature `css-display-contents` is only partially supported by Obsidian 1.7.4                                  |     1 | `src/styles/tag-color-palette.css:251`                                                                                                                                 |
+
+The 7 passed checks are verified attestations for `main.js` and `styles.css`,
+Vault Read, Vault Write, no vulnerable dependencies, no obfuscation detected,
+and a byte-for-byte reproduced release `main.js`.
+
+The 7 items under **Other** are four `display()` deprecation notices at
+`src/settings/settings-tab.ts:64`, `:70`, `:96`, and `:115`; the extra release
+file `rss-dashboard.spdx.json`; Clipboard Access; and Local Storage. The 3
+disclosures are the number of network request calls, malware scan not
+available, and network requests scan not available.
 
 ## 2.7.1 scanner findings and 2.8.0 remediation
 
