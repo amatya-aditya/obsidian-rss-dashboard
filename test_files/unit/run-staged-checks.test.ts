@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   planStagedChecks,
+  formatProgressHeartbeat,
+  formatProgressStart,
   summarizeStep,
   vitestFileSummary,
 } from "../../scripts/run-staged-checks.mjs";
@@ -116,6 +118,20 @@ describe("summarizeStep", () => {
     expect(summary.ok).toBe(false);
     expect(summary.text).toBe(
       "[pre-commit] Running unit tests... FAILED\nFAIL a.test.ts\nboom\n",
+    );
+  });
+});
+
+describe("related-test progress messages", () => {
+  it("prints a short start message", () => {
+    expect(formatProgressStart("Related unit tests")).toBe(
+      "[pre-commit] Related unit tests started\n",
+    );
+  });
+
+  it("rounds elapsed time up in heartbeat messages", () => {
+    expect(formatProgressHeartbeat("Related unit tests", 18_100)).toBe(
+      "[pre-commit] Related unit tests still running (19s)...\n",
     );
   });
 });
