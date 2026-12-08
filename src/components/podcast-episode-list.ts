@@ -30,6 +30,7 @@ export interface PodcastEpisodeListOptions {
     episode: FeedItem,
   ) => PodcastDownloadProgress | null;
   onDownloadRequested?: (episode: FeedItem) => void;
+  onCancelDownloadRequested?: (episode: FeedItem) => void;
   onDeleteRequested?: (episode: FeedItem) => void;
   onUndoDeleteRequested?: (episode: FeedItem) => void;
   onEpisodeSelected: (episode: FeedItem) => void;
@@ -254,16 +255,31 @@ export class PodcastEpisodeList {
     rowContainer: HTMLElement,
     episode: FeedItem,
   ): void {
-    rowContainer
-      .querySelector(".episode-list-audio-action, .episode-list-audio-progress")
-      ?.remove();
-    const state =
-      this.options.getAudioDownloadState?.(episode) ?? "not-downloaded";
     const progress = this.options.getAudioDownloadProgress?.(episode);
+    const progressGroup = rowContainer.querySelector<HTMLElement>(
+      ".episode-list-audio-transfer",
+    );
+    const actionButton = rowContainer.querySelector<HTMLButtonElement>(
+      ":scope > .episode-list-audio-action",
+    );
     if (progress) {
-      this.renderDownloadProgress(rowContainer, episode, progress);
+      const transfer =
+        progressGroup ?? this.createDownloadProgress(rowContainer, episode);
+      this.updateDownloadProgress(transfer, episode, progress);
+      if (actionButton === row.ownerDocument.activeElement) {
+        transfer.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+      actionButton?.remove();
       return;
     }
+
+    const restoreFocus = progressGroup?.contains(
+      row.ownerDocument.activeElement,
+    );
+    progressGroup?.remove();
+    actionButton?.remove();
+    const state =
+      this.options.getAudioDownloadState?.(episode) ?? "not-downloaded";
 
     if (state !== "not-downloaded") {
       this.addLocalDownloadTooltip(row);
@@ -273,11 +289,34 @@ export class PodcastEpisodeList {
     if (!hasAudio && state === "not-downloaded") return;
     const action = this.getAudioAction(state);
     if (!action.callback) return;
-    this.renderAudioAction(rowContainer, episode, action);
+    const button = this.renderAudioAction(rowContainer, episode, action);
+    if (restoreFocus) button.focus();
   }
 
-  private renderDownloadProgress(
+  private createDownloadProgress(
     rowContainer: HTMLElement,
+    episode: FeedItem,
+  ): HTMLElement {
+    const group = rowContainer.createDiv({
+      cls: "episode-list-audio-transfer",
+    });
+    group.createDiv({
+      cls: "episode-list-audio-progress",
+      attr: { role: "status" },
+    });
+    if (this.options.onCancelDownloadRequested) {
+      this.renderAudioAction(group, episode, {
+        label: "Cancel",
+        icon: "x",
+        isDelete: false,
+        callback: this.options.onCancelDownloadRequested,
+      });
+    }
+    return group;
+  }
+
+  private updateDownloadProgress(
+    group: HTMLElement,
     episode: FeedItem,
     progress: PodcastDownloadProgress,
   ): void {
@@ -287,15 +326,26 @@ export class PodcastEpisodeList {
           Math.floor((progress.bytesWritten / progress.totalBytes) * 100),
         )
       : null;
-    const label = percent === null ? "Downloading…" : `Downloading ${percent}%`;
-    rowContainer.createDiv({
-      cls: "episode-list-audio-progress",
-      text: label,
-      attr: {
-        role: "status",
-        "aria-label": `${label} for ${episode.title}`,
-      },
-    });
+    const label = progress.canceling
+      ? "Canceling…"
+      : progress.saving
+        ? "Saving…"
+        : percent === null
+          ? "Downloading…"
+          : `Downloading ${percent}%`;
+    const status = group.querySelector<HTMLElement>(
+      ".episode-list-audio-progress",
+    );
+    if (status && status.textContent !== label) {
+      status.setText(label);
+      status.setAttribute("aria-label", `${label} for ${episode.title}`);
+    }
+    group
+      .querySelector("button")
+      ?.setAttribute(
+        "aria-disabled",
+        String(Boolean(progress.canceling || progress.saving)),
+      );
   }
 
   private getAudioAction(
@@ -339,7 +389,7 @@ export class PodcastEpisodeList {
       isDelete: boolean;
       callback?: (episode: FeedItem) => void;
     },
-  ): void {
+  ): HTMLButtonElement {
     const button = rowContainer.createEl("button", {
       cls: `episode-list-audio-action${action.isDelete ? " is-delete" : ""}`,
       attr: {
@@ -351,8 +401,11 @@ export class PodcastEpisodeList {
     button.createSpan({ text: action.label });
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      action.callback?.(episode);
+      if (button.getAttribute("aria-disabled") !== "true") {
+        action.callback?.(episode);
+      }
     });
+    return button;
   }
 
   private addLocalDownloadTooltip(row: HTMLElement): void {

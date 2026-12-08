@@ -80,17 +80,21 @@ export interface PodcastDownloadServiceOptions {
   getFolder?: () => string;
 }
 
+interface PodcastDownloadJob {
+  controller: AbortController;
+  progress: PodcastDownloadProgress;
+  committing: boolean;
+  result: Promise<TFile | null>;
+}
+
+function episodeKey(item: FeedItem): string {
+  return JSON.stringify([item.feedUrl, item.guid || item.link]);
+}
+
 export class PodcastDownloadService {
   private readonly listeners = new Set<(item?: FeedItem) => void>();
   private readonly pendingDeletes = new Set<string>();
-  private readonly downloadProgress = new Map<
-    string,
-    PodcastDownloadProgress
-  >();
-  private readonly downloadsInProgress = new Map<
-    string,
-    Promise<TFile | null>
-  >();
+  private readonly downloadsInProgress = new Map<string, PodcastDownloadJob>();
 
   constructor(
     private readonly app: App,
@@ -103,7 +107,16 @@ export class PodcastDownloadService {
   }
 
   getDownloadProgress(item: FeedItem): PodcastDownloadProgress | null {
-    return this.downloadProgress.get(this.getExpectedPath(item)) ?? null;
+    return this.downloadsInProgress.get(episodeKey(item))?.progress ?? null;
+  }
+
+  cancelDownload(item: FeedItem): boolean {
+    const job = this.downloadsInProgress.get(episodeKey(item));
+    if (!job || job.committing || job.controller.signal.aborted) return false;
+    job.progress = { ...job.progress, canceling: true };
+    job.controller.abort();
+    this.notifyChanged(item);
+    return true;
   }
 
   getExpectedPath(item: FeedItem): string {
@@ -134,22 +147,25 @@ export class PodcastDownloadService {
       return existingFile;
     }
 
-    const targetPath = this.getExpectedPath(item);
-    const inProgress = this.downloadsInProgress.get(targetPath);
-    if (inProgress) return inProgress;
+    const key = episodeKey(item);
+    const inProgress = this.downloadsInProgress.get(key);
+    if (inProgress) return inProgress.result;
 
-    this.downloadProgress.set(targetPath, {
-      bytesWritten: 0,
-      totalBytes: null,
-    });
+    const targetPath = this.getExpectedPath(item);
+    const job: PodcastDownloadJob = {
+      controller: new AbortController(),
+      progress: { bytesWritten: 0, totalBytes: null },
+      committing: false,
+      result: Promise.resolve().then(() =>
+        this.fetchAndSave(item, audioUrl, targetPath, job),
+      ),
+    };
+    this.downloadsInProgress.set(key, job);
     this.notifyChanged(item);
-    const download = this.fetchAndSave(item, audioUrl, targetPath);
-    this.downloadsInProgress.set(targetPath, download);
     try {
-      return await download;
+      return await job.result;
     } finally {
-      this.downloadsInProgress.delete(targetPath);
-      this.downloadProgress.delete(targetPath);
+      this.downloadsInProgress.delete(key);
       this.notifyChanged(item);
     }
   }
@@ -199,22 +215,28 @@ export class PodcastDownloadService {
     item: FeedItem,
     audioUrl: string,
     targetPath: string,
+    job: PodcastDownloadJob,
   ): Promise<TFile | null> {
+    const { signal } = job.controller;
     try {
+      signal.throwIfAborted();
       await ensureVaultFolder(
         this.app,
         targetPath.slice(0, targetPath.lastIndexOf("/")),
       );
-      await downloadPodcastAudio(
-        this.app.vault,
-        audioUrl,
-        targetPath,
-        (progress) => {
-          this.downloadProgress.set(targetPath, progress);
+      await downloadPodcastAudio(this.app.vault, audioUrl, targetPath, {
+        signal,
+        onProgress: (progress) => {
+          job.progress = progress;
           this.notifyChanged(item);
         },
-      );
-      const file = this.app.vault.getAbstractFileByPath(targetPath);
+        onCommit: () => {
+          job.committing = true;
+          job.progress = { ...job.progress, saving: true };
+          this.notifyChanged(item);
+        },
+      });
+      const file = await this.waitForIndexedFile(targetPath);
       if (!(file instanceof TFile)) {
         throw new Error(
           "The downloaded podcast file is not available in the vault.",
@@ -225,6 +247,7 @@ export class PodcastDownloadService {
       );
       return file;
     } catch (error) {
+      if (signal.aborted) return null;
       // A second caller or sync may have created the file after our first
       // existence check. createBinary refuses to overwrite; reuse that file.
       const existingFile = this.app.vault.getAbstractFileByPath(targetPath);
@@ -241,6 +264,32 @@ export class PodcastDownloadService {
       );
       return null;
     }
+  }
+
+  private waitForIndexedFile(path: string): Promise<TFile | null> {
+    const { vault } = this.app;
+    const file = vault.getAbstractFileByPath(path);
+    if (file instanceof TFile) return Promise.resolve(file);
+
+    return new Promise((resolve) => {
+      const check = () => {
+        const indexedFile = vault.getAbstractFileByPath(path);
+        if (indexedFile instanceof TFile) finish(indexedFile);
+      };
+      const finish = (indexedFile: TFile | null) => {
+        window.clearTimeout(timeout);
+        vault.offref(created);
+        vault.offref(renamed);
+        resolve(indexedFile);
+      };
+      const created = vault.on("create", check);
+      const renamed = vault.on("rename", check);
+      const timeout = window.setTimeout(() => {
+        const indexedFile = vault.getAbstractFileByPath(path);
+        finish(indexedFile instanceof TFile ? indexedFile : null);
+      }, 2000);
+      check();
+    });
   }
 
   private normalizedFolder(): string {

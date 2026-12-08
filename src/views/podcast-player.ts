@@ -94,6 +94,7 @@ export class PodcastPlayer {
   private sleepTimerEndTime: number | null = null;
   private stopAtEndOfEpisode = false;
   private sleepTimerButton: HTMLElement | null = null;
+  private sleepTimerMenu: Menu | null = null;
   private sleepTimerIconEl: HTMLElement | null = null;
   private sleepTimerTextEl: HTMLElement | null = null;
 
@@ -306,6 +307,7 @@ export class PodcastPlayer {
     this.chapterLabelEl = null;
     this.progressFilledEl = null;
     this.sleepBandEl = null;
+    this.sleepTimerMenu?.hide();
     this.container.empty();
 
     const podcastContainer = this.container.createDiv({
@@ -538,12 +540,28 @@ export class PodcastPlayer {
     this.speedButtonEl.onchange = () => this.applySelectedPlaySpeed();
 
     // Sleep timer button
+    let menuWasOpenOnPress = false;
     this.sleepTimerButton = createIconButton({
       parent: toolsSection,
       cls: "rss-sleep-timer-btn clickable-icon",
       label: "Sleep timer",
       icon: "moon",
-      onClick: (e) => this.showSleepTimerMenu(e),
+      hasPopup: "menu",
+      expanded: false,
+      onClick: (event) => {
+        const close =
+          this.sleepTimerMenu || (event.detail > 0 && menuWasOpenOnPress);
+        menuWasOpenOnPress = false;
+        if (close) {
+          this.sleepTimerMenu?.hide();
+          return;
+        }
+        this.showSleepTimerMenu(event);
+      },
+    });
+    this.sleepTimerButton.addEventListener("pointerdown", () => {
+      // The native menu may close on outside mousedown before click reaches us.
+      menuWasOpenOnPress = Boolean(this.sleepTimerMenu);
     });
     // The button holds the icon and a countdown, so the icon moves into its own
     // span that the countdown state can hide.
@@ -797,6 +815,9 @@ export class PodcastPlayer {
       onDownloadRequested: (episode) => {
         void this.downloadService?.downloadEpisode(episode);
       },
+      onCancelDownloadRequested: (episode) => {
+        this.downloadService?.cancelDownload(episode);
+      },
       onDeleteRequested: (episode) => {
         void this.downloadService?.queueDeleteEpisode(episode);
       },
@@ -972,7 +993,15 @@ export class PodcastPlayer {
   }
 
   private showSleepTimerMenu(event: MouseEvent): void {
+    const button = this.sleepTimerButton;
+    if (!button) return;
     const menu = new Menu();
+    this.sleepTimerMenu = menu;
+    button.setAttribute("aria-expanded", "true");
+    menu.onHide(() => {
+      if (this.sleepTimerMenu === menu) this.sleepTimerMenu = null;
+      button.setAttribute("aria-expanded", "false");
+    });
 
     const options = [
       { label: "Off", action: () => this.clearSleepTimer() },
@@ -991,6 +1020,7 @@ export class PodcastPlayer {
       menu.addItem((item) => {
         item.setTitle(opt.label);
         item.onClick(() => {
+          if (this.sleepTimerMenu === menu) menu.hide();
           if (opt.action) opt.action();
           else if (opt.minutes) this.setSleepTimer(opt.minutes);
         });
@@ -1008,11 +1038,14 @@ export class PodcastPlayer {
       });
     });
 
-    if (event.detail === 0 && this.sleepTimerButton) {
+    if (event.detail === 0) {
       // Enter or Space on the button arrives as a click with no pointer
       // position (detail 0), so open under the button
-      const rect = this.sleepTimerButton.getBoundingClientRect();
-      menu.showAtPosition({ x: rect.left, y: rect.bottom });
+      const rect = button.getBoundingClientRect();
+      menu.showAtPosition(
+        { x: rect.left, y: rect.bottom },
+        button.ownerDocument,
+      );
     } else {
       menu.showAtMouseEvent(event);
     }
@@ -1408,6 +1441,7 @@ export class PodcastPlayer {
   }
 
   destroy(): void {
+    this.sleepTimerMenu?.hide();
     this.unsubscribePodcastDownloads?.();
     this.unsubscribePodcastDownloads = undefined;
     this.playlistComponent = null;

@@ -6,6 +6,14 @@ const MAX_DOWNLOAD_SIZE = 2 * 1024 * 1024 * 1024;
 export interface PodcastDownloadProgress {
   bytesWritten: number;
   totalBytes: number | null;
+  canceling?: boolean;
+  saving?: boolean;
+}
+
+interface TransferOptions {
+  signal: AbortSignal;
+  onProgress: (progress: PodcastDownloadProgress) => void;
+  onCommit: () => void;
 }
 
 interface DownloadResponse {
@@ -61,17 +69,22 @@ export async function downloadPodcastAudio(
   vault: App["vault"],
   url: string,
   targetPath: string,
-  onProgress: (progress: PodcastDownloadProgress) => void,
+  { signal, onProgress, onCommit }: TransferOptions,
 ): Promise<void> {
   const adapter = vault.adapter;
+  const request = podcastRequester(url, signal);
+  signal.throwIfAborted();
   if (!requireApiVersion("1.12.3")) {
-    const response = await requestUrl({ url, method: "GET" });
+    const response = await request();
+    signal.throwIfAborted();
     assertWithinLimit(response.arrayBuffer.byteLength);
-    await vault.createBinary(targetPath, response.arrayBuffer);
     onProgress({
       bytesWritten: response.arrayBuffer.byteLength,
       totalBytes: response.arrayBuffer.byteLength,
     });
+    signal.throwIfAborted();
+    onCommit();
+    await vault.createBinary(targetPath, response.arrayBuffer);
     return;
   }
 
@@ -81,7 +94,9 @@ export async function downloadPodcastAudio(
   let totalBytes: number | null = null;
   try {
     for (;;) {
-      const response = await requestRange(url, bytesWritten);
+      signal.throwIfAborted();
+      const response = await request(bytesWritten);
+      signal.throwIfAborted();
       if (response.status === 416) break;
       const progress =
         response.status === 200
@@ -97,19 +112,20 @@ export async function downloadPodcastAudio(
               partialPath,
               bytesWritten,
             );
+      signal.throwIfAborted();
       bytesWritten = progress.bytesWritten;
       totalBytes = progress.totalBytes;
       onProgress({ bytesWritten, totalBytes });
       if (progress.complete) break;
     }
 
-    await finalizePartial(
-      adapter,
-      partialPath,
-      targetPath,
-      bytesWritten,
-      totalBytes,
-    );
+    assertCompleteTransfer(bytesWritten, totalBytes);
+    if (await adapter.exists(targetPath)) {
+      throw new Error("Podcast audio already exists at the download path.");
+    }
+    signal.throwIfAborted();
+    onCommit();
+    await adapter.rename(partialPath, targetPath);
     moved = true;
   } finally {
     if (!moved && (await adapter.exists(partialPath))) {
@@ -118,17 +134,58 @@ export async function downloadPodcastAudio(
   }
 }
 
-async function requestRange(
+function podcastRequester(url: string, signal: AbortSignal) {
+  let useNativeRequest = false;
+  return async (start?: number): Promise<DownloadResponse> => {
+    signal.throwIfAborted();
+    const headers =
+      start === undefined
+        ? undefined
+        : { Range: `bytes=${start}-${start + DOWNLOAD_CHUNK_SIZE - 1}` };
+    if (!useNativeRequest) {
+      const response = await fetchPodcastResponse(url, headers, signal);
+      if (response) return response;
+      useNativeRequest = true;
+    }
+    signal.throwIfAborted();
+    return requestUrl({ url, method: "GET", ...(headers && { headers }) });
+  };
+}
+
+async function fetchPodcastResponse(
   url: string,
-  bytesWritten: number,
-): Promise<DownloadResponse> {
-  return (await requestUrl({
-    url,
-    method: "GET",
-    headers: {
-      Range: `bytes=${bytesWritten}-${bytesWritten + DOWNLOAD_CHUNK_SIZE - 1}`,
-    },
-  })) as unknown as DownloadResponse;
+  headers: Record<string, string> | undefined,
+  signal: AbortSignal,
+): Promise<DownloadResponse | null> {
+  let response: Response;
+  try {
+    response = await window.fetch(url, {
+      headers,
+      signal,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!(error instanceof TypeError)) throw error;
+    // Podcast hosts may reject cross-origin requests. Keep the Obsidian route.
+    return null;
+  }
+
+  // Some hosts allow the request but do not expose Content-Range to JavaScript.
+  if (response.status === 206 && !response.headers.has("content-range")) {
+    await response.body?.cancel();
+    return null;
+  }
+  if (response.status !== 416 && !response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Podcast server returned HTTP ${response.status}.`);
+  }
+  return {
+    status: response.status,
+    headers: Object.fromEntries(response.headers.entries()),
+    arrayBuffer: await response.arrayBuffer(),
+  };
 }
 
 async function writeWholeResponse(
@@ -179,13 +236,10 @@ async function writeRangeResponse(
   return { bytesWritten: nextBytesWritten, totalBytes, complete };
 }
 
-async function finalizePartial(
-  adapter: App["vault"]["adapter"],
-  partialPath: string,
-  targetPath: string,
+function assertCompleteTransfer(
   bytesWritten: number,
   totalBytes: number | null,
-): Promise<void> {
+): void {
   if (totalBytes !== null && bytesWritten !== totalBytes) {
     throw new Error(
       `Incomplete podcast download: received ${bytesWritten} of ${totalBytes} bytes.`,
@@ -194,10 +248,6 @@ async function finalizePartial(
   if (bytesWritten === 0) {
     throw new Error("Podcast server returned an empty audio file.");
   }
-  if (await adapter.exists(targetPath)) {
-    throw new Error("Podcast audio already exists at the download path.");
-  }
-  await adapter.rename(partialPath, targetPath);
 }
 
 function assertWithinLimit(byteLength: number): void {

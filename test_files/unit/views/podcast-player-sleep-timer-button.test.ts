@@ -94,6 +94,18 @@ describe("PodcastPlayer sleep timer button", () => {
     expect(atMouse).not.toHaveBeenCalled();
   });
 
+  it("closes the open menu on another activation and can reopen it", () => {
+    const button = loadButton();
+    const show = vi.spyOn(Menu.prototype, "showAtPosition");
+    button.click();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    button.click();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(show).toHaveBeenCalledTimes(1);
+    button.click();
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
   it("lists the same timer options", () => {
     const button = loadButton();
     button.click();

@@ -38,7 +38,7 @@ describe("podcast episode row responsive layout", () => {
         const selector = rule.selector.replace(/\s+/g, " ").trim();
         if (
           selector !==
-          ".rss-reader-podcast-container .episode-list-row-container .episode-list-audio-action"
+          ".rss-reader-podcast-container .episode-list-row-container :is(.episode-list-audio-action, .episode-list-audio-transfer)"
         ) {
           return;
         }
@@ -49,7 +49,9 @@ describe("podcast episode row responsive layout", () => {
     });
 
     expect(responsiveDecls.get("flex")).toBe("1 1 100%");
-    expect(responsiveDecls.get("action-margin-inline-start")).toBe("76px");
+    expect(responsiveDecls.get("action-margin-inline-start")).toBe(
+      "min(76px, 15%)",
+    );
     let listHasForcedWidth = false;
     root.walkRules((rule) => {
       if (rule.selector.replace(/\s+/g, " ").trim() !== listSelector) return;
@@ -153,6 +155,7 @@ describe("podcast episode row responsive layout", () => {
     root.walkRules((rule) => {
       const selector = rule.selector.replace(/\s+/g, " ").trim();
       if (selector !== actionSelector && selector !== deleteSelector) return;
+      if (rule.parent?.type !== "root") return;
 
       const declarations = declarationsBySelector.get(selector) ?? new Map();
       rule.walkDecls((decl) => {
@@ -166,13 +169,28 @@ describe("podcast episode row responsive layout", () => {
       "var(--interactive-normal)",
     );
     expect(actionDeclarations?.get("border-radius")).toBe("10px");
-    expect(actionDeclarations?.get("inline-size")).toBe("112px");
-    expect(actionDeclarations?.get("min-height")).toBe("44px");
+    expect(actionDeclarations?.get("inline-size")).toBe("84px");
+    expect(actionDeclarations?.get("min-height")).toBe("33px");
 
     const deleteDeclarations = declarationsBySelector.get(deleteSelector);
     expect(deleteDeclarations?.has("background")).toBe(false);
     expect(deleteDeclarations?.has("border-radius")).toBe(false);
     expect(deleteDeclarations?.get("color")).toBe("var(--text-error)");
+  });
+
+  it("uses the Obsidian surface tokens on the Episode details summary", () => {
+    const base =
+      ".rss-reader-podcast-container .podcast-episode-details > summary";
+    const fills = new Map<string, string>();
+    postcss.parse(readFileSync(playerStyles, "utf-8")).walkRules((rule) => {
+      const selector = rule.selector.replace(/\s+/g, " ").trim();
+      if (selector !== base && selector !== `${base}:hover`) return;
+      rule.walkDecls("background", (decl) => {
+        fills.set(selector, decl.value);
+      });
+    });
+    expect(fills.get(base)).toBe("var(--background-primary)");
+    expect(fills.get(`${base}:hover`)).toBe("var(--background-modifier-hover)");
   });
 
   it("styles Delete as a red action and the player download confirmation purple", () => {

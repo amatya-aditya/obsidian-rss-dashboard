@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import type { FeedItem } from "../../../src/types/types";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
@@ -16,7 +16,12 @@ const episode: FeedItem = {
   audioUrl: "https://cdn.example.com/audio/episode-42.mp3",
 };
 
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("CORS")));
+});
+
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -62,6 +67,108 @@ describe("PodcastDownloadService", () => {
       partials.delete(path);
     });
   }
+
+  it("aborts an active browser request without falling back to Obsidian", async () => {
+    const app = obsidian.App.createMock();
+    const written = mockBinaryWrites(app);
+    mockTransferWrites(app, written);
+    const service = new PodcastDownloadService(app, () => "Audio");
+    const request = vi.spyOn(obsidian, "requestUrl");
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    vi.mocked(window.fetch).mockImplementation((_input, init) => {
+      started();
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new Error("Browser request canceled")),
+          { once: true },
+        );
+      });
+    });
+
+    const download = service.downloadEpisode(episode);
+    await ready;
+    expect(service.cancelDownload(episode)).toBe(true);
+    expect(await download).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+    expect(written.size).toBe(0);
+    expect(service.getDownloadProgress(episode)).toBeNull();
+  });
+
+  it("keeps a save already in progress and waits for Obsidian to see the file", async () => {
+    const app = obsidian.App.createMock();
+    mockTransferWrites(app, mockBinaryWrites(app));
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: {},
+      arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
+    } as unknown as obsidian.RequestUrlResponse);
+    const service = new PodcastDownloadService(app, () => "Audio");
+    const rename = vi.mocked(app.vault.adapter.rename).getMockImplementation()!;
+    vi.mocked(app.vault.adapter.rename).mockImplementation((source, target) => {
+      expect(service.cancelDownload(episode)).toBe(false);
+      window.setTimeout(() => {
+        void rename(source, target).then(() => {
+          app.vault.trigger("create", app.vault.getAbstractFileByPath(target));
+        });
+      }, 0);
+      return Promise.resolve();
+    });
+    const file = await service.downloadEpisode(episode);
+    expect(file?.path).toBe(service.getExpectedPath(episode));
+    expect(service.findDownloadedEpisode(episode)).toBe(file);
+  });
+
+  it("cleans up a canceled partial after the current request settles and allows a fresh retry", async () => {
+    const app = obsidian.App.createMock();
+    const written = mockBinaryWrites(app);
+    mockTransferWrites(app, written);
+    const response = (start: number, total: number) =>
+      ({
+        status: 206,
+        headers: { "content-range": `bytes ${start}-${start + 3}/${total}` },
+        arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
+      }) as unknown as obsidian.RequestUrlResponse;
+    let startSecond!: () => void;
+    const secondStarted = new Promise<void>((resolve) => {
+      startSecond = resolve;
+    });
+    let finishSecond!: (value: obsidian.RequestUrlResponse) => void;
+    const pending = new Promise<obsidian.RequestUrlResponse>((resolve) => {
+      finishSecond = resolve;
+    });
+    const request = vi
+      .spyOn(obsidian, "requestUrl")
+      .mockResolvedValueOnce(response(0, 8))
+      .mockImplementationOnce(() => {
+        startSecond();
+        return pending as obsidian.RequestUrlResponsePromise;
+      })
+      .mockResolvedValueOnce(response(0, 4));
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    const download = service.downloadEpisode(episode);
+    await secondStarted;
+    expect(service.cancelDownload(episode)).toBe(true);
+    expect(service.getDownloadProgress(episode)?.canceling).toBe(true);
+    const duplicate = service.downloadEpisode(episode);
+    finishSecond(response(4, 8));
+    expect(await download).toBeNull();
+    expect(await duplicate).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(written.size).toBe(0);
+    expect(app.vault.adapter.remove).toHaveBeenCalledTimes(1);
+    expect(service.getDownloadProgress(episode)).toBeNull();
+    expect(await service.downloadEpisode(episode)).not.toBeNull();
+    expect(request).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        headers: { Range: "bytes=0-4194303" },
+      }),
+    );
+  });
 
   it("saves the RSS audio bytes unchanged under the configured feed folder", async () => {
     const app = obsidian.App.createMock();
@@ -116,7 +223,7 @@ describe("PodcastDownloadService", () => {
     service.subscribe((item) => {
       if (item?.guid === episode.guid) {
         const progress = service.getDownloadProgress(item);
-        if (progress) observed.push(progress);
+        if (progress && !progress.saving) observed.push(progress);
       }
     });
 
@@ -148,7 +255,7 @@ describe("PodcastDownloadService", () => {
     service.subscribe((item) => {
       if (item?.guid === episode.guid) {
         const progress = service.getDownloadProgress(item);
-        if (progress) observed.push(progress);
+        if (progress && !progress.saving) observed.push(progress);
       }
     });
 

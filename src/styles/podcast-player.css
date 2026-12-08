@@ -698,7 +698,7 @@
   overflow: hidden;
 }
 
-.podcast-episode-details > summary {
+.rss-reader-podcast-container .podcast-episode-details > summary {
   cursor: pointer;
   list-style: none;
   display: flex;
@@ -708,7 +708,7 @@
   padding: 10px 12px;
   font-weight: 700;
   color: var(--text-normal);
-  background: var(--background-secondary);
+  background: var(--background-primary);
   border-bottom: 1px solid transparent;
   user-select: none;
   transition:
@@ -730,7 +730,7 @@
   text-align: center;
 }
 
-.podcast-episode-details > summary:hover {
+.rss-reader-podcast-container .podcast-episode-details > summary:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -920,8 +920,14 @@
 
   .rss-reader-podcast-container
     .episode-list-row-container
+    :is(.episode-list-audio-action, .episode-list-audio-transfer) {
+    margin-inline-start: min(76px, 15%);
+  }
+
+  .rss-reader-podcast-container
+    .episode-list-audio-transfer
     .episode-list-audio-action {
-    margin-inline-start: 76px;
+    margin-inline-start: 0;
   }
 }
 
@@ -942,11 +948,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   box-sizing: border-box;
-  inline-size: 112px;
-  min-height: 44px;
-  padding: 8px 10px;
+  inline-size: 84px;
+  min-height: 33px;
+  padding: 4px 6px;
+  font-size: var(--font-ui-small);
   border: 1px solid var(--background-modifier-border);
   border-radius: 10px;
   background: var(--interactive-normal);
@@ -968,13 +975,34 @@
   outline-offset: 2px;
 }
 
+.rss-reader-podcast-container .episode-list-audio-action > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.rss-reader-podcast-container .episode-list-audio-transfer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
 .rss-reader-podcast-container .episode-list-audio-progress {
-  align-self: center;
-  min-width: 84px;
-  padding: 8px 10px;
   color: var(--text-muted);
   text-align: center;
-  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .rss-reader-podcast-container .episode-list-audio-action {
+    min-height: 44px;
+  }
 }
 
 .rss-reader-podcast-container

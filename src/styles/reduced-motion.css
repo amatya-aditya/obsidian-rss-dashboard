@@ -451,7 +451,7 @@
   .podcast-sleep-band,
   .seek-bar-marker,
   .seek-bar-marker::before,
-  .podcast-episode-details > summary,
+  .rss-reader-podcast-container .podcast-episode-details > summary,
   .podcast-episode-details > summary::before,
   .episode-list-sort,
   .rss-reader-podcast-container .episode-list-row,

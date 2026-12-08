@@ -316,10 +316,15 @@ describe("PodcastEpisodeList", () => {
       { ...episode(1), audioUrl: "https://example.com/1.mp3" },
       { ...episode(2), audioUrl: "https://example.com/2.mp3" },
     ];
-    let progress: { bytesWritten: number; totalBytes: number | null } | null = {
+    let progress: {
+      bytesWritten: number;
+      totalBytes: number | null;
+      canceling?: boolean;
+    } | null = {
       bytesWritten: 27,
       totalBytes: 100,
     };
+    const cancel = vi.fn<(item: FeedItem) => void>();
     const list = new PodcastEpisodeList(container, {
       episodes,
       theme: "obsidian",
@@ -327,6 +332,7 @@ describe("PodcastEpisodeList", () => {
       getAudioDownloadState: () => "not-downloaded",
       getAudioDownloadProgress: () => progress,
       onDownloadRequested: vi.fn(),
+      onCancelDownloadRequested: cancel,
       onEpisodeSelected: vi.fn(),
       onSortRequested: vi.fn(),
     });
@@ -335,7 +341,13 @@ describe("PodcastEpisodeList", () => {
     const row = container.querySelector(
       '.episode-list-row[data-episode-guid="episode-1"]',
     )?.parentElement;
-    expect(row?.querySelector(".episode-list-audio-action")).toBeNull();
+    const button = row?.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Cancel audio"]',
+    );
+    expect(button).not.toBeNull();
+    button?.focus();
+    button?.click();
+    expect(cancel).toHaveBeenCalledWith(episodes[0]);
     expect(
       row?.querySelector(".episode-list-audio-progress")?.textContent,
     ).toBe("Downloading 27%");
@@ -345,6 +357,22 @@ describe("PodcastEpisodeList", () => {
     expect(
       row?.querySelector(".episode-list-audio-progress")?.textContent,
     ).toBe("Downloading…");
+    expect(row?.querySelector(".episode-list-audio-action")).toBe(button);
+    expect(document.activeElement).toBe(button);
+
+    progress = { bytesWritten: 27, totalBytes: null, canceling: true };
+    list.refreshAudioDownloadState(episodes[0]);
+    expect(row?.querySelector('[role="status"]')?.textContent).toBe(
+      "Canceling…",
+    );
+    expect(button?.getAttribute("aria-disabled")).toBe("true");
+    button?.click();
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    progress = null;
+    list.refreshAudioDownloadState(episodes[0]);
+    expect(row?.querySelector('[role="status"]')).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Download");
   });
 
   it("places Autoplay next episode above the count and sort row", () => {
