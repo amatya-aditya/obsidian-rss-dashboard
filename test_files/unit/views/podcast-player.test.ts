@@ -197,7 +197,7 @@ describe("PodcastPlayer", () => {
     expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
     expect(
       container.querySelector(".podcast-download-status")?.textContent,
-    ).toBe("Podcast downloaded");
+    ).toBe("Downloaded on this device");
     expect(
       container.querySelector(
         ".podcast-download-status-icon svg.svg-icon.lucide-check",

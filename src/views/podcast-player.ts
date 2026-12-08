@@ -841,7 +841,7 @@ export class PodcastPlayer {
       this.downloadService?.findDownloadedEpisode(this.currentItem),
     );
     this.downloadedStatusTextEl.setText(
-      isDownloaded ? "Podcast downloaded" : "",
+      isDownloaded ? "Downloaded on this device" : "",
     );
     this.downloadedStatusEl.toggleClass("is-downloaded", isDownloaded);
   }
