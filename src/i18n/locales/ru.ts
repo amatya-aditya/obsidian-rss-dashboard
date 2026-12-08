@@ -1,0 +1,18 @@
+/**
+ * Russian catalog. Keys are the English source strings from `./en.ts`.
+ * Terms that name controls still shown in English (title, preview, content,
+ * URL, Partial, Exact) stay in English until those controls are translated.
+ */
+import type { LocaleCatalog } from "../types";
+
+export const ru: LocaleCatalog = {
+  "Keyword rules": "Правила ключевых слов",
+  "Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules.":
+    "Создавайте глобальные правила ключевых слов для включения и исключения. Правила не учитывают регистр, а настройки отдельной ленты при желании могут переопределять эти глобальные правила.",
+  "Each rule can search four fields: title (the article title), preview (the preview text the feed supplied, shown on cards and in the feed view, even when summaries are hidden), content (the article body, or the feed description when there is none), and URL (the article link). Partial matches the keyword anywhere in a field. Exact matches it only as a whole word.":
+    "Каждое правило может искать в четырёх полях: title (заголовок статьи), preview (текст предпросмотра, который предоставила лента; он показывается на карточках и в виде ленты, даже когда краткие содержания скрыты), content (текст статьи или описание ленты, если текста нет) и URL (ссылка на статью). Режим Partial находит ключевое слово в любом месте поля. Режим Exact находит его только как отдельное слово.",
+  "The bypass keyword rules option in the dashboard filter menu turns off all keyword rules at once, including per-feed rules, so it also passes every article.":
+    "Параметр Bypass keyword rules в меню фильтров панели сразу отключает все правила ключевых слов, включая правила отдельных лент, поэтому пропускает и все статьи.",
+  "Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited.":
+    "При открытии статьи может загружаться описание страницы, из-за чего меняется текст предпросмотра на её карточке. Правила ключевых слов игнорируют это загруженное описание: область preview сопоставляется только с текстом, который предоставила лента. Поэтому открытие статьи никогда не меняет того, включает правило статью или исключает. Правила перепроверяются при каждой отрисовке списка статей и сразу после изменения правила.",
+};

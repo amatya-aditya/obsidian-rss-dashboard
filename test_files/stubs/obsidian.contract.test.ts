@@ -14,6 +14,7 @@ import {
   App,
   Component,
   debounce,
+  getLanguage,
   ItemView,
   MarkdownRenderer,
   Menu,
@@ -24,7 +25,9 @@ import {
   Scope,
   Setting,
   TFolder,
+  __resetObsidianLanguage,
   __resetObsidianVersion,
+  __setObsidianLanguage,
   __setObsidianVersion,
   apiVersion,
   moment,
@@ -94,6 +97,28 @@ describe("Obsidian stub contract", () => {
       __setObsidianVersion("1.8.7");
       expect(requireApiVersion("1.8.7")).toBe(true);
       expect(requireApiVersion("1.8.8")).toBe(false);
+    });
+  });
+
+  describe("getLanguage", () => {
+    afterEach(() => {
+      __resetObsidianLanguage();
+    });
+
+    // Documented in obsidian.d.ts (@since 1.8.7): "Defaults to 'en'". Not yet
+    // observed through a console probe on a real install.
+    it("defaults to en", () => {
+      expect(getLanguage()).toBe("en");
+    });
+
+    // Stub tooling, not an Obsidian behavior: the hook lets a test pretend the
+    // app language is another one.
+    it("follows the language hook", () => {
+      __setObsidianLanguage("ru");
+      expect(getLanguage()).toBe("ru");
+
+      __resetObsidianLanguage();
+      expect(getLanguage()).toBe("en");
     });
   });
 
