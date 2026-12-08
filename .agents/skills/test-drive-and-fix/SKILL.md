@@ -20,6 +20,9 @@ application state, or screenshots that CDP can provide. Before escalating,
 state which observable CDP could not establish; then read and follow the
 Computer Use skill's access and interaction rules.
 
+To toggle Obsidian mobile emulation from the Chrome DevTools Console, run
+`this.app.emulateMobile(!this.app.isMobile);`.
+
 ## 1. Build the checklist
 
 Read `docs/development/test_coverage/test-scenarios.md` in full and build the

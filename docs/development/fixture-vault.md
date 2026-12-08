@@ -571,7 +571,9 @@ node scripts/check-settings-layout.mjs --profile "$env:TEMP\<profile>" \
 `scripts/check-settings-layout.mjs` owns the checks that used to be a hand-run
 sweep: no settings pane or control clips its content, every dropdown row follows
 the 400px pane rule, and every reviewed row keeps a visible fill from the
-platform's own tokens. It covers the eight reviewed tabs at five window widths.
+platform's own tokens. It covers the eight reviewed tabs at five window widths,
+then checks that visible clear buttons in Storage stay compact and aligned to the
+input end on desktop and touch-emulated desktop widths.
 
 For a build with tag opacity controls, add `--tag-opacity` to the desktop
 sweep and to a mobile sweep with `--widths 390,1024,1366`. The check opens each
