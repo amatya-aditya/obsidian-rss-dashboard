@@ -10,6 +10,7 @@ import { stripVTControlCharacters } from "node:util";
 
 const LINTABLE = /\.(?:ts|mjs|cjs|js)$/;
 const TEST_INPUT = /\.(?:ts|mjs|md)$/;
+const STYLESHEET_INPUT = /^src\/styles\/.*\.css$/;
 
 // Files whose change can alter any test's outcome without appearing in a
 // test's import graph: runner configuration, shared setup, the Obsidian stub,
@@ -38,6 +39,8 @@ export function planStagedChecks(stagedPaths) {
     return { lint, tests: { mode: "all", files: [] } };
   }
 
+  const hasStylesheetChanges = paths.some((p) => STYLESHEET_INPUT.test(p));
+
   const files = paths.filter(
     (p) =>
       TEST_INPUT.test(p) &&
@@ -49,8 +52,9 @@ export function planStagedChecks(stagedPaths) {
 
   return {
     lint,
-    tests:
-      files.length > 0
+    tests: hasStylesheetChanges
+      ? { mode: "styles", files }
+      : files.length > 0
         ? { mode: "related", files }
         : { mode: "none", files: [] },
   };
@@ -258,6 +262,13 @@ async function main() {
       "Running the full unit suite...",
       vitest,
       ["run", ...vitestArgs],
+      vitestFileSummary,
+    );
+  } else if (plan.tests.mode === "styles") {
+    runNode(
+      "Running stylesheet contract tests...",
+      vitest,
+      ["run", ...vitestArgs, "test_files/unit/styles", ...plan.tests.files],
       vitestFileSummary,
     );
   } else if (plan.tests.mode === "related") {
