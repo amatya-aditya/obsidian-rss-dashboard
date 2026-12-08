@@ -11,12 +11,12 @@ export type ArticleRegexSearchResult =
   | { kind: "timeout" }
   | { kind: "cancelled" };
 
-interface WorkerMessageEvent extends MessageEvent {
+export interface SearchWorkerMessageEvent extends MessageEvent {
   data: { matchedIndexes?: number[]; error?: string };
 }
 
-interface SearchWorker {
-  onmessage: ((event: WorkerMessageEvent) => void) | null;
+export interface SearchWorker {
+  onmessage: ((event: SearchWorkerMessageEvent) => void) | null;
   onerror: ((event: ErrorEvent) => void) | null;
   postMessage(message: unknown): void;
   terminate(): void;
@@ -103,7 +103,7 @@ export class ArticleRegexSearchWorkerRunner {
         worker.terminate();
         resolve(result);
       };
-      worker.onmessage = (event) => {
+      worker.onmessage = (event: SearchWorkerMessageEvent) => {
         if (event.data.error) {
           finish({ kind: "invalid", message: event.data.error });
           return;

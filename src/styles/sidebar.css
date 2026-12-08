@@ -1192,6 +1192,14 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   overflow-wrap: anywhere;
 }
 
+.rss-dashboard-search-dock .rss-dashboard-search-error:not(:empty) {
+  padding: 4px 6px 0;
+  color: var(--text-error);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* Zero-results feedback, styled after Obsidian core search's empty state */
 .rss-dashboard-search-empty-state {
   display: flex;

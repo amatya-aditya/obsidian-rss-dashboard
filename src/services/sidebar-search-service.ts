@@ -1,4 +1,6 @@
 import type { Feed, Folder, Tag } from "../types/types";
+import { parseArticleSearchQuery } from "../utils/article-search";
+import type { ArticleRegexSearchEntry } from "../utils/article-regex-search-worker";
 import { collectFolderPaths } from "../utils/folder-paths";
 import {
   matchesAllSearchTerms,
@@ -7,11 +9,15 @@ import {
 } from "../utils/search-query";
 
 export type SidebarSearchScope = "all" | "feeds" | "folders" | "tags";
+type SidebarSearchExpression =
+  | ReturnType<typeof parseArticleSearchQuery>
+  | { kind: "invalid"; reason: "invalid-pattern"; message: string };
 
 export interface SidebarSearchQuery {
   raw: string;
   term: string;
   scope: SidebarSearchScope;
+  regex: SidebarSearchExpression;
 }
 
 export interface SidebarSearchMatches {
@@ -33,42 +39,81 @@ const SCOPE_PREFIXES: Record<string, SidebarSearchScope> = {
   tags: "tags",
 };
 
+function getArticleTagNames(feed: Feed): string[] {
+  const names = new Set<string>();
+  for (const item of feed.items) {
+    for (const tag of item.tags ?? []) names.add(tag.name);
+  }
+  return [...names];
+}
+
 export class SidebarSearchService {
   static parseQuery(rawQuery: string): SidebarSearchQuery {
     const raw = rawQuery.trim();
-    const parsed = parseSearchQuery(raw);
     if (!raw) {
-      return {
-        raw: "",
-        term: "",
-        scope: "all",
-      };
+      return this.parseTerm(raw, "", "all");
     }
 
     const match = raw.match(/^([a-z]+)\s*:\s*(.*)$/i);
     if (!match) {
-      return {
-        raw,
-        term: parsed.normalized,
-        scope: "all",
-      };
+      return this.parseTerm(raw, raw, "all");
     }
 
     const prefix = match[1]?.toLowerCase() ?? "";
     const scope = SCOPE_PREFIXES[prefix];
     if (!scope) {
-      return {
-        raw,
-        term: raw.toLowerCase(),
-        scope: "all",
-      };
+      return this.parseTerm(raw, raw, "all");
     }
 
-    const term = parseSearchQuery(match[2] || "").normalized;
+    return this.parseTerm(raw, match[2] || "", scope);
+  }
+
+  private static parseTerm(
+    raw: string,
+    rawTerm: string,
+    scope: SidebarSearchScope,
+  ): SidebarSearchQuery {
+    const regex = parseArticleSearchQuery(rawTerm);
+    let validatedRegex: SidebarSearchExpression = regex;
+    if (regex.kind === "regex") {
+      try {
+        // Compilation does not evaluate the pattern. Matching remains in the
+        // terminable worker, while syntax errors can be reported below the
+        // live-search activation threshold.
+        new RegExp(regex.pattern, regex.flags);
+      } catch (error) {
+        validatedRegex = {
+          kind: "invalid",
+          reason: "invalid-pattern",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Invalid regular expression pattern.",
+        };
+      }
+    }
+    const normalizedRegex =
+      validatedRegex.kind === "invalid" &&
+      validatedRegex.reason === "empty-pattern"
+        ? {
+            ...validatedRegex,
+            message:
+              "Enter a pattern between the slashes. Use /^$/ to match an empty value.",
+          }
+        : validatedRegex;
+    const normalizedTerm = parseSearchQuery(
+      regex.kind === "plain" ? regex.query : "",
+    ).normalized;
     return {
       raw,
-      term: scope === "tags" ? term.replace(/^#/, "") : term,
+      term:
+        validatedRegex.kind === "regex"
+          ? validatedRegex.pattern
+          : scope === "tags"
+            ? normalizedTerm.replace(/^#/, "")
+            : normalizedTerm,
       scope,
+      regex: normalizedRegex,
     };
   }
 
@@ -77,6 +122,10 @@ export class SidebarSearchService {
    * one. Blank input, a bare qualifier, and a bare tag hash are inactive.
    */
   static isActive(query: SidebarSearchQuery): boolean {
+    if (query.regex.kind === "invalid") return false;
+    if (query.regex.kind === "regex") {
+      return query.regex.pattern.length >= (query.scope === "all" ? 3 : 1);
+    }
     if (!query.term) return false;
     return query.term.length >= (query.scope === "all" ? 3 : 1);
   }
@@ -86,6 +135,7 @@ export class SidebarSearchService {
     feedTitle: string,
     feedFolderPath = "",
   ): boolean {
+    if (query.regex.kind !== "plain") return false;
     if (!query.term) return true;
     if (query.scope !== "all" && query.scope !== "feeds") return false;
     return this.matchesAllTokens([feedTitle, feedFolderPath], query.term);
@@ -96,12 +146,14 @@ export class SidebarSearchService {
     folderName: string,
     folderPath = "",
   ): boolean {
+    if (query.regex.kind !== "plain") return false;
     if (!query.term) return true;
     if (query.scope !== "all" && query.scope !== "folders") return false;
     return this.matchesAllTokens([folderName, folderPath], query.term);
   }
 
   static matchesTag(query: SidebarSearchQuery, tagName: string): boolean {
+    if (query.regex.kind !== "plain") return false;
     if (!query.term) return true;
     if (query.scope !== "all" && query.scope !== "tags") return false;
     return matchesSearchTerm(tagName, query.term, "prefix");
@@ -117,7 +169,7 @@ export class SidebarSearchService {
     folders: Folder[],
     availableTags: Tag[],
   ): SidebarSearchMatches {
-    if (!this.isActive(query)) {
+    if (query.regex.kind !== "plain" || !this.isActive(query)) {
       return {
         matchingTags: [],
         directFolderPaths: [],
@@ -144,6 +196,105 @@ export class SidebarSearchService {
         matchingFeedUrls.add(feed.url);
       }
     }
+
+    return { matchingTags, directFolderPaths, matchingFeedUrls };
+  }
+
+  /** Builds one worker entry for each Sidebar value that regex may match. */
+  static createRegexEntries(
+    query: SidebarSearchQuery,
+    feeds: Feed[],
+    folders: Folder[],
+    availableTags: Tag[],
+  ): ArticleRegexSearchEntry[] {
+    if (query.regex.kind !== "regex") return [];
+    const entries: ArticleRegexSearchEntry[] = [];
+    const add = (key: string, title: string): void => {
+      entries.push({ key, title });
+    };
+
+    if (query.scope === "all" || query.scope === "tags") {
+      availableTags.forEach((tag, index) => add(`tag:${index}`, tag.name));
+      feeds.forEach((feed, feedIndex) => {
+        getArticleTagNames(feed).forEach((name, tagIndex) => {
+          add(`article-tag:${feedIndex}:${tagIndex}`, name);
+        });
+      });
+    }
+
+    if (query.scope === "all" || query.scope === "folders") {
+      collectFolderPaths(folders, { sort: false }).forEach((path, index) => {
+        add(`folder:${index}:name`, path.slice(path.lastIndexOf("/") + 1));
+        add(`folder:${index}:path`, path);
+      });
+    }
+
+    if (query.scope === "all" || query.scope === "feeds") {
+      feeds.forEach((feed, index) => {
+        add(`feed:${index}:title`, feed.title);
+        if (feed.folder) add(`feed:${index}:path`, feed.folder);
+      });
+    }
+
+    return entries;
+  }
+
+  /** Resolves matched worker keys into the same result groups as plain search. */
+  static summarizeRegex(
+    query: SidebarSearchQuery,
+    matchingKeys: ReadonlySet<string>,
+    feeds: Feed[],
+    folders: Folder[],
+    availableTags: Tag[],
+  ): SidebarSearchMatches {
+    if (query.regex.kind !== "regex" || !this.isActive(query)) {
+      return {
+        matchingTags: [],
+        directFolderPaths: [],
+        matchingFeedUrls: new Set<string>(),
+      };
+    }
+
+    const matchingTags =
+      query.scope === "all" || query.scope === "tags"
+        ? availableTags.filter((_tag, index) =>
+            matchingKeys.has(`tag:${index}`),
+          )
+        : [];
+
+    const folderPaths = collectFolderPaths(folders, { sort: false });
+    const directFolderPaths =
+      query.scope === "all" || query.scope === "folders"
+        ? folderPaths.filter(
+            (_path, index) =>
+              matchingKeys.has(`folder:${index}:name`) ||
+              matchingKeys.has(`folder:${index}:path`),
+          )
+        : [];
+    const matchingFeedUrls = new Set<string>();
+
+    feeds.forEach((feed, feedIndex) => {
+      if (!feed.url) return;
+      const matchesFeedValue =
+        (query.scope === "all" || query.scope === "feeds") &&
+        (matchingKeys.has(`feed:${feedIndex}:title`) ||
+          matchingKeys.has(`feed:${feedIndex}:path`));
+      const matchesArticleTag =
+        (query.scope === "all" || query.scope === "tags") &&
+        getArticleTagNames(feed).some((_name, tagIndex) =>
+          matchingKeys.has(`article-tag:${feedIndex}:${tagIndex}`),
+        );
+      const folderPath = feed.folder ?? "";
+      const inMatchedFolder =
+        (query.scope === "all" || query.scope === "folders") &&
+        directFolderPaths.some(
+          (path) => folderPath === path || folderPath.startsWith(`${path}/`),
+        );
+
+      if (matchesFeedValue || matchesArticleTag || inMatchedFolder) {
+        matchingFeedUrls.add(feed.url);
+      }
+    });
 
     return { matchingTags, directFolderPaths, matchingFeedUrls };
   }

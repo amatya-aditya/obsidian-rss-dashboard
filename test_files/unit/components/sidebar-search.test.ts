@@ -13,6 +13,12 @@ import {
   type Tag,
 } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
+import type {
+  ArticleRegexSearchEntry,
+  SearchWorker,
+  SearchWorkerFactory,
+  SearchWorkerMessageEvent,
+} from "../../../src/utils/article-regex-search-worker";
 import { App } from "../../stubs/obsidian";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -48,6 +54,37 @@ const folder = (name: string, subfolders: Folder[] = []): Folder => ({
   name,
   subfolders,
 });
+const searchWorkerFactory: SearchWorkerFactory = () => {
+  const worker: SearchWorker = {
+    onmessage: null,
+    onerror: null,
+    postMessage(message: unknown) {
+      const payload = message as {
+        entries: ArticleRegexSearchEntry[];
+        pattern: string;
+        flags: string;
+      };
+      if (payload.pattern === "timeout") return;
+      try {
+        const expression = new RegExp(payload.pattern, payload.flags);
+        const matchedIndexes = payload.entries.flatMap((entry, index) =>
+          expression.test(entry.title) ? [index] : [],
+        );
+        worker.onmessage?.({
+          data: { matchedIndexes },
+        } as SearchWorkerMessageEvent);
+      } catch (error) {
+        worker.onmessage?.({
+          data: {
+            error: error instanceof Error ? error.message : String(error),
+          },
+        } as SearchWorkerMessageEvent);
+      }
+    },
+    terminate: vi.fn(),
+  };
+  return worker;
+};
 
 describe("Sidebar search", () => {
   let container: HTMLElement;
@@ -109,6 +146,7 @@ describe("Sidebar search", () => {
       settings,
       options,
       callbacks,
+      searchWorkerFactory,
     );
     sidebar.render();
   });
@@ -145,6 +183,10 @@ describe("Sidebar search", () => {
     searchInput.value = query;
     searchInput.dispatchEvent(new Event("input"));
     vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+  };
+  const typeRegexQuery = async (query: string): Promise<void> => {
+    typeQuery(query);
+    await Promise.resolve();
   };
   const clearSearch = (): void => {
     const clear = container.querySelector<HTMLElement>(
@@ -241,6 +283,107 @@ describe("Sidebar search", () => {
 
     expect(visibleTags()).toEqual(["Saved", "Saved/later"]);
     expect(visibleFeeds()).toEqual(["Tagged feed"]);
+  });
+
+  it("matches every Sidebar value independently for an unqualified regex", async () => {
+    settings.feeds = [
+      feed("Science", "Science", [article("Article title", ["Science"])]),
+      feed("Other feed", "", [article("Unrelated title", ["Science"])]),
+      feed("No match", "", [article("Another title")]),
+    ];
+    settings.folders = [folder("Science")];
+    settings.availableTags = [tag("Science"), tag("Science weekly")];
+    sidebar.render();
+    openSearch();
+
+    await typeRegexQuery("/^Science$/");
+
+    expect(visibleTags()).toEqual(["Science"]);
+    expect(visibleFolders()).toEqual(["Science"]);
+    expect(new Set(visibleFeeds())).toEqual(new Set(["Other feed", "Science"]));
+  });
+
+  it("matches regex tags by full name and honors the case-insensitive flag", async () => {
+    settings.feeds = [
+      feed("Exact tag feed", "", [article("First", ["Science"])]),
+      feed("Nested tag feed", "", [article("Second", ["Science/AI"])]),
+    ];
+    settings.folders = [];
+    settings.availableTags = [tag("Science"), tag("Science/AI")];
+    sidebar.render();
+    openSearch();
+
+    await typeRegexQuery("tag:/^science$/");
+    expect(visibleTags()).toEqual([]);
+    expect(visibleFeeds()).toEqual([]);
+
+    await typeRegexQuery("tag:/^science$/i");
+
+    expect(visibleTags()).toEqual(["Science"]);
+    expect(visibleFeeds()).toEqual(["Exact tag feed"]);
+  });
+
+  it("shows invalid regex feedback without replacing the last complete results", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    const previousFeeds = visibleFeeds();
+    const previousStatus = searchStatus()?.textContent;
+
+    await typeRegexQuery("tag:/^Saved$/g");
+
+    expect(visibleFeeds()).toEqual(previousFeeds);
+    expect(searchStatus()?.textContent).toBe(previousStatus);
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Unsupported regular expression flags",
+    );
+  });
+
+  it("reports empty, malformed, and over-limit regex patterns accessibly", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    const previousFeeds = visibleFeeds();
+
+    for (const query of ["//", "/[/", `/${"a".repeat(257)}/`]) {
+      await typeRegexQuery(query);
+
+      expect(visibleFeeds(), `results after ${query}`).toEqual(previousFeeds);
+      expect(input().getAttribute("aria-invalid")).toBe("true");
+      expect(container.querySelector('[role="alert"]')?.textContent).not.toBe(
+        "",
+      );
+    }
+  });
+
+  it("shows a timeout beside search while keeping the last complete results", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    const previousFeeds = visibleFeeds();
+    const previousStatus = searchStatus()?.textContent;
+
+    typeQuery("tag:/timeout/");
+    vi.advanceTimersByTime(250);
+    await Promise.resolve();
+
+    expect(visibleFeeds()).toEqual(previousFeeds);
+    expect(searchStatus()?.textContent).toBe(previousStatus);
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "search timed out",
+    );
+  });
+
+  it("cancels a pending regex when the user enters a newer query", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    typeQuery("tag:/timeout/");
+
+    await typeRegexQuery("tag:/^Unsaved$/");
+
+    expect(visibleTags()).toEqual(["Unsaved"]);
+    expect(visibleFeeds()).toEqual([]);
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("");
   });
 
   it.each(["ave", "tag:#ave"])(
@@ -507,6 +650,26 @@ describe("Sidebar search", () => {
     expect(searchStatus()?.textContent).toBe("");
   });
 
+  it("restores Sidebar state when an unqualified regex drops below its minimum", async () => {
+    openSearch();
+    await typeRegexQuery("/Saved/");
+    expect(visibleFeeds()).not.toEqual(allFeedTitles());
+    expect(tagsSection()).not.toBeNull();
+    expect(folderHeader("News")?.classList.contains("collapsed")).toBe(false);
+
+    await typeRegexQuery("/Sa/");
+
+    expect(visibleFeeds()).toEqual(allFeedTitles());
+    expect(tagsSection()).toBeNull();
+    expect(folderHeader("News")?.classList.contains("collapsed")).toBe(true);
+    expect(folderHeader("News/Tech")?.classList.contains("collapsed")).toBe(
+      true,
+    );
+    expect(emptyState()).toBeNull();
+    expect(searchStatus()?.textContent).toBe("");
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+  });
+
   it("hides an initially open Tags section during a query without tag matches", () => {
     button("Tags").click();
     openSearch();
@@ -532,6 +695,22 @@ describe("Sidebar search", () => {
     expect(visibleFeeds()).toEqual(allFeedTitles());
   });
 
+  it("restores Sidebar state when clearing a regex tag match", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    expect(visibleTags()).toEqual(["Saved"]);
+    expect(visibleFeeds()).toEqual(["Saved feed"]);
+
+    clearSearch();
+
+    expect(input().value).toBe("");
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("");
+    expect(tagsSection()).toBeNull();
+    expect(visibleFeeds()).toEqual(allFeedTitles());
+    expect(searchStatus()?.textContent).toBe("");
+  });
+
   it("restores fold state when search closes and reapplies retained text when it reopens", () => {
     openSearch();
     typeQuery("tag:Sav");
@@ -546,6 +725,28 @@ describe("Sidebar search", () => {
     expect(input().value).toBe("tag:Sav");
     expect(visibleTags()).toEqual(["Saved", "Saved/later"]);
     expect(visibleFeeds()).toEqual(["Saved feed", "Tagged feed"]);
+  });
+
+  it("restores and reapplies a regex query when search closes and reopens", async () => {
+    openSearch();
+    await typeRegexQuery("tag:/^Saved$/");
+    expect(visibleTags()).toEqual(["Saved"]);
+    expect(visibleFeeds()).toEqual(["Saved feed"]);
+
+    button("Search").click();
+
+    expect(container.querySelector(".rss-dashboard-search-input")).toBeNull();
+    expect(tagsSection()).toBeNull();
+    expect(visibleFeeds()).toEqual(allFeedTitles());
+    expect(folderHeader("News")?.classList.contains("collapsed")).toBe(true);
+
+    openSearch();
+    await Promise.resolve();
+
+    expect(input().value).toBe("tag:/^Saved$/");
+    expect(visibleTags()).toEqual(["Saved"]);
+    expect(visibleFeeds()).toEqual(["Saved feed"]);
+    expect(input().hasAttribute("aria-invalid")).toBe(false);
   });
 
   it("keeps focus and the caret in the search input as results update", () => {
@@ -684,11 +885,17 @@ describe("Sidebar search", () => {
 
     const describedBy = searchInput.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    const hint = document.getElementById(describedBy ?? "");
+    const ids = (describedBy ?? "").split(" ");
+    const hint = document.getElementById(ids[0] ?? "");
     expect(hint?.classList.contains("rss-dashboard-search-hint")).toBe(true);
     expect(hint?.textContent).toContain("Search by name");
     expect(hint?.textContent).toContain("feed:news");
     expect(hint?.textContent).toContain("folder:tech");
-    expect(hint?.textContent).toContain("tag:#saved");
+    expect(hint?.textContent).toContain("tag:/^science$/i");
+    expect(hint?.textContent).not.toContain("* for any text");
+    expect(ids[1]).toBeTruthy();
+    expect(document.getElementById(ids[1] ?? "")?.getAttribute("role")).toBe(
+      "alert",
+    );
   });
 });
