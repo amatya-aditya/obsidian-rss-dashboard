@@ -194,9 +194,9 @@ describe("PodcastPlayer", () => {
     const row = container.querySelector(
       '.episode-list-row[data-episode-guid="guid-ep1"]',
     )?.parentElement;
-    expect(
-      row?.querySelector(".episode-list-audio-status")?.textContent,
-    ).toContain("Available offline on this device");
+    expect(row?.querySelector(".episode-list-audio-status")?.textContent).toBe(
+      "Downloaded",
+    );
     row
       ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
       ?.click();

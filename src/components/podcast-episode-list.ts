@@ -1,3 +1,4 @@
+import { setTooltip } from "obsidian";
 import type { FeedItem } from "../types/types";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import {
@@ -7,6 +8,9 @@ import {
 } from "../utils/tag-colors";
 
 const EPISODE_BATCH_SIZE = 20;
+const LOCAL_DOWNLOAD_CAVEAT =
+  "Downloaded audio is stored on this device and may not sync to other devices.";
+let downloadTooltipId = 0;
 
 export interface PodcastEpisodeListOptions {
   episodes: FeedItem[];
@@ -139,6 +143,8 @@ export class PodcastEpisodeList {
   private renderRow(list: HTMLElement, episode: FeedItem): void {
     const isActive = episode.guid === this.options.activeEpisodeGuid;
     const rowContainer = list.createDiv({ cls: "episode-list-row-container" });
+    rowContainer.classList.toggle("active", isActive);
+    rowContainer.setAttribute("data-episode-guid", episode.guid);
     const row = rowContainer.createEl("button", {
       cls: "episode-list-row",
       attr: { type: "button", "data-episode-guid": episode.guid },
@@ -149,6 +155,7 @@ export class PodcastEpisodeList {
 
     const progress = this.options.progressData?.get(episode.guid);
     if (progress && progress.position > 0 && progress.duration > 0) {
+      rowContainer.addClass("has-progress");
       row.addClass("has-progress");
       row.style.setProperty(
         "--progress-width",
@@ -188,11 +195,49 @@ export class PodcastEpisodeList {
       meta.createSpan({ cls: "episode-list-row-duration", text: duration });
     }
     this.renderTags(meta, episode.tags);
-    this.renderAudioDownloadState(meta, rowContainer, episode);
+    this.renderAudioDownloadState(meta, row, rowContainer, episode);
+    this.keepRowTallEnoughForItsContent(rowContainer, row);
+  }
+
+  private keepRowTallEnoughForItsContent(
+    rowContainer: HTMLElement,
+    row: HTMLElement,
+  ): void {
+    const ownerWindow = row.ownerDocument.defaultView;
+    if (!ownerWindow?.ResizeObserver) return;
+
+    const updateHeight = () => {
+      if (!rowContainer.isConnected) return;
+      const containerStyle = ownerWindow.getComputedStyle(rowContainer);
+      const verticalSpacing = [
+        containerStyle.paddingTop,
+        containerStyle.paddingBottom,
+        containerStyle.borderTopWidth,
+        containerStyle.borderBottomWidth,
+      ].reduce((total, value) => total + Number.parseFloat(value || "0"), 0);
+      const contentHeight = Math.max(
+        row.getBoundingClientRect().height,
+        row.scrollHeight,
+      );
+      rowContainer.style.minHeight = `${Math.max(86, contentHeight + verticalSpacing)}px`;
+    };
+    const resizeObserver = new ownerWindow.ResizeObserver(updateHeight);
+    const lifecycleObserver = new ownerWindow.MutationObserver(() => {
+      if (rowContainer.isConnected) return;
+      resizeObserver.disconnect();
+      lifecycleObserver.disconnect();
+    });
+    resizeObserver.observe(row);
+    lifecycleObserver.observe(row.ownerDocument.body, {
+      childList: true,
+      subtree: true,
+    });
+    updateHeight();
   }
 
   private renderAudioDownloadState(
     meta: HTMLElement,
+    row: HTMLElement,
     rowContainer: HTMLElement,
     episode: FeedItem,
   ): void {
@@ -204,10 +249,14 @@ export class PodcastEpisodeList {
         : state === "deletion-pending"
           ? "Deletion queued; audio remains available until Obsidian closes and may not sync to other devices"
           : "Not downloaded on this device";
-    meta.createSpan({
+    const status = meta.createSpan({
       cls: "episode-list-audio-status",
-      text: label,
+      text: state === "available" ? "Downloaded" : label,
     });
+    if (state !== "not-downloaded") {
+      setTooltip(status, LOCAL_DOWNLOAD_CAVEAT);
+      this.addLocalDownloadTooltip(row);
+    }
 
     const hasAudio = Boolean(episode.audioUrl || episode.enclosure?.url);
     const action =
@@ -236,6 +285,69 @@ export class PodcastEpisodeList {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       callback(episode);
+    });
+  }
+
+  private addLocalDownloadTooltip(row: HTMLElement): void {
+    const ownerDocument = row.ownerDocument;
+    const ownerWindow = ownerDocument.defaultView;
+    if (!ownerWindow) return;
+
+    const tooltipId = `rss-podcast-download-caveat-${++downloadTooltipId}`;
+    const tooltip = ownerDocument.win.createDiv({
+      cls: "rss-reader-podcast-container rss-podcast-download-caveat",
+      text: LOCAL_DOWNLOAD_CAVEAT,
+      attr: { id: tooltipId, role: "tooltip" },
+    });
+    let isFocused = false;
+    let dismissed = false;
+    let cleanupObserver: MutationObserver | null = null;
+    const hide = () => {
+      cleanupObserver?.disconnect();
+      cleanupObserver = null;
+      tooltip.remove();
+      row.removeAttribute("aria-describedby");
+    };
+    const position = (anchor: HTMLElement) => {
+      const bounds = anchor.getBoundingClientRect();
+      const tooltipBounds = tooltip.getBoundingClientRect();
+      const left = Math.max(
+        8,
+        Math.min(bounds.left, ownerWindow.innerWidth - tooltipBounds.width - 8),
+      );
+      const below =
+        bounds.bottom + tooltipBounds.height + 8 <= ownerWindow.innerHeight;
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${below ? bounds.bottom + 8 : Math.max(8, bounds.top - tooltipBounds.height - 8)}px`;
+    };
+    const show = () => {
+      if (dismissed || !row.isConnected) return;
+      if (!tooltip.isConnected) {
+        ownerDocument.body.appendChild(tooltip);
+        cleanupObserver = new ownerWindow.MutationObserver(() => {
+          if (!row.isConnected) hide();
+        });
+        cleanupObserver.observe(ownerDocument.body, {
+          childList: true,
+          subtree: true,
+        });
+      }
+      position(row);
+      if (isFocused) row.setAttribute("aria-describedby", tooltipId);
+    };
+    row.addEventListener("focus", () => {
+      isFocused = true;
+      show();
+    });
+    row.addEventListener("blur", () => {
+      isFocused = false;
+      hide();
+      dismissed = false;
+    });
+    row.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !tooltip.isConnected) return;
+      dismissed = true;
+      hide();
     });
   }
 

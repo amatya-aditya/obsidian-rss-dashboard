@@ -188,7 +188,7 @@ describe("PodcastEpisodeList", () => {
     expect(onAutoplayChanged).toHaveBeenCalledWith(true);
   });
 
-  it("offers per-episode download and delete controls with device-local status", () => {
+  it("keeps download actions inside the shared row and describes local downloads", async () => {
     const container = document.body.createDiv();
     const episodes = [
       { ...episode(1), audioUrl: "https://example.com/1.mp3" },
@@ -213,6 +213,16 @@ describe("PodcastEpisodeList", () => {
     const firstRow = container.querySelector(
       '.episode-list-row[data-episode-guid="episode-1"]',
     )?.parentElement;
+    const firstSelection =
+      firstRow?.querySelector<HTMLButtonElement>(".episode-list-row");
+    const firstAction = firstRow?.querySelector<HTMLButtonElement>(
+      ".episode-list-audio-action",
+    );
+    expect(firstRow?.contains(firstSelection ?? null)).toBe(true);
+    expect(firstRow?.contains(firstAction ?? null)).toBe(true);
+    expect(firstAction?.parentElement).toBe(firstRow);
+    expect(firstSelection?.getAttribute("aria-current")).toBeNull();
+    expect(firstSelection?.getAttribute("aria-description")).toBeNull();
     expect(
       firstRow?.querySelector(".episode-list-audio-status")?.textContent,
     ).toBe("Not downloaded on this device");
@@ -226,6 +236,7 @@ describe("PodcastEpisodeList", () => {
     const downloadedContainer = document.body.createDiv();
     new PodcastEpisodeList(downloadedContainer, {
       episodes,
+      activeEpisodeGuid: "episode-2",
       theme: "obsidian",
       sortOrder: "recent",
       onEpisodeSelected,
@@ -242,7 +253,39 @@ describe("PodcastEpisodeList", () => {
     )?.parentElement;
     expect(
       downloadedRow?.querySelector(".episode-list-audio-status")?.textContent,
-    ).toContain("may not sync to other devices");
+    ).toBe("Downloaded");
+    expect(
+      downloadedRow
+        ?.querySelector(".episode-list-row")
+        ?.getAttribute("aria-description"),
+    ).toBeNull();
+    const downloadedSelection =
+      downloadedRow?.querySelector<HTMLButtonElement>(".episode-list-row");
+    expect(downloadedSelection?.getAttribute("aria-current")).toBe("true");
+    expect(downloadedRow?.classList.contains("active")).toBe(true);
+    const downloadedStatus = downloadedRow?.querySelector<HTMLElement>(
+      ".episode-list-audio-status",
+    );
+    expect(downloadedStatus?.getAttribute("aria-label")).toBe(
+      "Downloaded audio is stored on this device and may not sync to other devices.",
+    );
+    expect(downloadedStatus?.hasAttribute("title")).toBe(false);
+
+    downloadedSelection?.focus();
+    let caveat = document.body.querySelector<HTMLElement>(
+      ".rss-podcast-download-caveat",
+    );
+    expect(caveat?.textContent).toBe(
+      "Downloaded audio is stored on this device and may not sync to other devices.",
+    );
+    expect(downloadedSelection?.getAttribute("aria-describedby")).toBe(
+      caveat?.id,
+    );
+    downloadedSelection?.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(caveat?.isConnected).toBe(false);
+    downloadedSelection?.blur();
     downloadedRow
       ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
       ?.click();
@@ -258,6 +301,16 @@ describe("PodcastEpisodeList", () => {
       ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
       ?.click();
     expect(onUndoDeleteRequested).toHaveBeenCalledWith(episodes[0]);
+    expect(onEpisodeSelected).not.toHaveBeenCalled();
+    downloadedSelection?.click();
+    expect(onEpisodeSelected).toHaveBeenCalledWith(episodes[1]);
+    downloadedSelection?.focus();
+    caveat = document.body.querySelector<HTMLElement>(
+      ".rss-podcast-download-caveat",
+    );
+    downloadedRow?.remove();
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    expect(caveat?.isConnected).toBe(false);
   });
 
   it("places Autoplay next episode above the count and sort row", () => {

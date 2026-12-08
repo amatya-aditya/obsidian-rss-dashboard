@@ -838,6 +838,7 @@
   gap: 8px;
   max-height: 300px;
   overflow-y: auto;
+  overflow-x: auto;
   padding-inline-end: 8px;
 }
 
@@ -847,32 +848,70 @@
   gap: 16px;
   padding: 12px; /* specificity: rss-container scope beats Obsidian list-row padding */
   height: auto; /* specificity: rss-container scope beats Obsidian fixed-height list rows */
-  min-height: 86px; /* specificity: rss-container scope ensures touch-friendly row height */
-  border-radius: 14px;
   cursor: pointer;
   transition: all 0.2s ease;
-  border: 1px solid transparent;
-  width: 100%;
   background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  width: auto;
   color: inherit;
   text-align: start;
 }
 
 .rss-reader-podcast-container .episode-list-row-container {
+  position: relative;
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 8px;
+  width: 100%;
+  min-width: 240px;
+  min-height: 86px;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+  background: var(--background-primary);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+@media (max-width: 400px) {
+  .rss-reader-podcast-container .episode-list {
+    min-width: 270px;
+  }
+
+  .rss-reader-podcast-container .episode-list-row-container {
+    min-width: 270px;
+  }
+
+  .rss-reader-podcast-container .episode-list-row-info {
+    width: 84px;
+  }
+
+  .rss-reader-podcast-container
+    .episode-list-row-container
+    .episode-list-audio-action {
+    width: 72px;
+    padding-inline: 6px;
+  }
 }
 
 .rss-reader-podcast-container .episode-list-row-container .episode-list-row {
-  flex: 1 1 auto;
-  width: auto;
+  align-self: flex-start;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  flex: 1 1 0;
   min-width: 0;
+  padding: 0;
+  white-space: normal;
 }
 
 .rss-reader-podcast-container .episode-list-audio-action {
   align-self: center;
   flex: 0 0 auto;
+  width: 84px;
   min-height: 44px;
   padding: 8px 10px;
   border: 1px solid var(--background-modifier-border);
@@ -886,8 +925,36 @@
   background: var(--interactive-hover);
 }
 
+.rss-reader-podcast-container .episode-list-row-container:hover {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 1px var(--color-base-50);
+}
+
+.rss-reader-podcast-container .episode-list-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -3px;
+}
+
+.rss-reader-podcast-container.rss-podcast-download-caveat {
+  position: fixed;
+  z-index: var(--layer-tooltip, 1000);
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  pointer-events: none;
+}
+
 .rss-reader-podcast-container .episode-list-audio-status {
-  flex: 1 0 100%;
+  flex: 1 1 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
   color: var(--text-muted);
   line-height: 1.35;
 }
@@ -900,11 +967,6 @@
    background, and the accent-bordered `.active` row stays distinct from it.
    The outline is a neutral palette step one above Obsidian's own hover
    border, so it still reads against the themes' hardcoded row colours. */
-.rss-reader-podcast-container .episode-list-row:hover {
-  background: var(--background-modifier-hover);
-  box-shadow: inset 0 0 0 1px var(--color-base-50);
-}
-
 .episode-list-cover {
   width: 60px;
   height: 60px;
@@ -914,7 +976,7 @@
 }
 
 .episode-list-row-info {
-  flex: 1;
+  flex: none;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1164,25 +1226,21 @@
 
 /* .active { theme specific styles apply via podcast-themes.css } */
 
-.rss-reader-podcast-container .episode-list-row.has-progress,
-.rss-reader-podcast-container .episode-list-row.active,
-.rss-reader-podcast-container .episode-list-row.has-progress.active {
-  position: relative;
+.rss-reader-podcast-container .episode-list-row-container.has-progress {
   overflow: hidden;
-  display: flex; /* specificity: rss-container scope beats Obsidian list-row layout defaults */
-  align-items: center; /* ensure inherited from base row when Obsidian overrides flex layout */
-  gap: 16px;
-  padding: 12px; /* specificity: rss-container scope beats Obsidian list-row padding */
-  height: auto; /* specificity: rss-container scope beats Obsidian fixed-height list rows */
-  min-height: 86px; /* specificity: rss-container scope ensures touch-friendly row height */
 }
 
-.rss-reader-podcast-container .episode-list-row.has-progress::after {
+.rss-reader-podcast-container .episode-list-row-container.has-progress::after {
   content: "";
   position: absolute;
   bottom: 0;
-  left: 0;
+  inset-inline-start: 0;
   height: 3px;
   width: var(--progress-width, 0%);
   background: var(--rss-podcast-progress-color, #1db954);
+}
+
+.rss-reader-podcast-container .episode-list-row-container.active {
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
 }
