@@ -194,6 +194,10 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     DEFAULT_SETTINGS.media,
     withLegacyYouTubeFocusMode(settings.media),
   );
+  if (typeof settings.media.podcastAudioFolder !== "string") {
+    settings.media.podcastAudioFolder =
+      DEFAULT_SETTINGS.media.podcastAudioFolder;
+  }
   if (typeof settings.media.showPodcastChapterMarkers !== "boolean") {
     settings.media.showPodcastChapterMarkers =
       DEFAULT_SETTINGS.media.showPodcastChapterMarkers;

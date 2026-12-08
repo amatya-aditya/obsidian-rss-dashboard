@@ -2,6 +2,7 @@ import { FeedItem } from "../types/types";
 import { App, setIcon, Menu, Notice } from "obsidian";
 import { PodcastEpisodeList } from "../components/podcast-episode-list";
 import { MediaService } from "../services/media-service";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import {
   renderEpisodeDetails,
   selectEpisodeNotesHtml,
@@ -70,6 +71,8 @@ export class PodcastPlayer {
     flush?: boolean,
   ) => void;
   private onPlaySpeedChange?: (speed: number) => void;
+  private downloadService?: PodcastDownloadService;
+  private unsubscribePodcastDownloads?: () => void;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -112,6 +115,7 @@ export class PodcastPlayer {
     onPlaySpeedChange?: (speed: number) => void,
     chapterMarkersEnabled = true,
     sleepTimerBandEnabled = true,
+    options?: { downloadService?: PodcastDownloadService },
   ) {
     this.container = container;
     this.app = app;
@@ -127,6 +131,10 @@ export class PodcastPlayer {
     this.onEpisodeSelected = onEpisodeSelected;
     this.onPlaybackProgress = onPlaybackProgress;
     this.onPlaySpeedChange = onPlaySpeedChange;
+    this.downloadService = options?.downloadService;
+    this.unsubscribePodcastDownloads = this.downloadService?.subscribe(() =>
+      this.replacePlaylistSection(),
+    );
   }
 
   setPlaylist(playlist: FeedItem[]) {
@@ -200,8 +208,12 @@ export class PodcastPlayer {
 
   private syncAudioElementToItem(item: FeedItem, autoplay: boolean): void {
     if (this.audioElement) {
-      if (item.audioUrl) {
-        this.audioElement.src = item.audioUrl;
+      const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
+      const audioSource = downloadedFile
+        ? this.app.vault.getResourcePath(downloadedFile)
+        : item.audioUrl;
+      if (audioSource) {
+        this.audioElement.src = audioSource;
         this.audioElement.load();
         this.audioElement.playbackRate = this.defaultPlaySpeed;
         this.audioElement.defaultPlaybackRate = this.defaultPlaySpeed;
@@ -746,6 +758,23 @@ export class PodcastPlayer {
       visibleCount: this.episodeVisibleCount,
       progressData: this.progressData,
       tagAppearanceSettings: this.tagAppearanceSettings,
+      getAudioDownloadState: (episode) => {
+        if (!this.downloadService?.findDownloadedEpisode(episode)) {
+          return "not-downloaded";
+        }
+        return this.downloadService.isDeletionPending(episode)
+          ? "deletion-pending"
+          : "available";
+      },
+      onDownloadRequested: (episode) => {
+        void this.downloadService?.downloadEpisode(episode);
+      },
+      onDeleteRequested: (episode) => {
+        void this.downloadService?.queueDeleteEpisode(episode);
+      },
+      onUndoDeleteRequested: (episode) => {
+        this.downloadService?.undoDeleteEpisode(episode);
+      },
       onEpisodeSelected: (episode) => {
         this.loadEpisode(episode, undefined, {
           notify: true,
@@ -1333,6 +1362,8 @@ export class PodcastPlayer {
   }
 
   destroy(): void {
+    this.unsubscribePodcastDownloads?.();
+    this.unsubscribePodcastDownloads = undefined;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();

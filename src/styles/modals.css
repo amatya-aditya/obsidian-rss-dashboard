@@ -1726,3 +1726,31 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
 .rss-edit-feed-modal .rss-dashboard-feed-error-section {
   margin-top: 0;
 }
+.rss-podcast-folder-picker .rss-podcast-folder-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  margin-top: 12px;
+  overflow-y: auto;
+}
+
+.rss-podcast-folder-picker .rss-podcast-folder-choice {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--interactive-normal);
+  color: var(--text-normal);
+  text-align: start;
+}
+
+.rss-podcast-folder-picker .rss-podcast-folder-choice:hover {
+  background: var(--interactive-hover);
+}
+
+.rss-podcast-folder-picker .rss-podcast-folder-choice-limit {
+  padding: 8px 12px;
+  color: var(--text-muted);
+}
