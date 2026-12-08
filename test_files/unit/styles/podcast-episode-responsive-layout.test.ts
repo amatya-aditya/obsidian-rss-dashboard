@@ -85,6 +85,25 @@ describe("podcast episode row responsive layout", () => {
     );
   });
 
+  it("keeps the original tinted selected surface and thin border in the Obsidian podcast theme", () => {
+    const root = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
+    const selected =
+      '.rss-reader-podcast-container .podcast-episode-list-section[data-podcast-theme="obsidian"] .episode-list-row-container.active';
+    const declarations = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (rule.selector.replace(/\s+/g, " ").trim() !== selected) return;
+      rule.walkDecls((decl) => {
+        declarations.set(decl.prop, decl.value);
+      });
+    });
+
+    expect(declarations.get("background")).toBe(
+      "rgba(var(--interactive-accent-rgb, 72, 120, 240), 0.1)",
+    );
+    expect(declarations.get("border-color")).toBe("var(--interactive-accent)");
+    expect(declarations.get("box-shadow")).toBe("none");
+  });
+
   it("keeps Minimal playlist rows as rounded gray cards with a full selected outline", () => {
     const root = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
     const rowSelector =
@@ -147,6 +166,8 @@ describe("podcast episode row responsive layout", () => {
       "var(--interactive-normal)",
     );
     expect(actionDeclarations?.get("border-radius")).toBe("10px");
+    expect(actionDeclarations?.get("inline-size")).toBe("112px");
+    expect(actionDeclarations?.get("min-height")).toBe("44px");
 
     const deleteDeclarations = declarationsBySelector.get(deleteSelector);
     expect(deleteDeclarations?.has("background")).toBe(false);

@@ -2020,9 +2020,12 @@
   background: var(--background-modifier-hover);
 }
 
-[data-podcast-theme="obsidian"] .episode-list-row-container.active {
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme="obsidian"]
+  .episode-list-row-container.active {
   background: rgba(var(--interactive-accent-rgb, 72, 120, 240), 0.1);
   border-color: var(--interactive-accent);
+  box-shadow: none;
 }
 
 [data-podcast-theme="obsidian"]
