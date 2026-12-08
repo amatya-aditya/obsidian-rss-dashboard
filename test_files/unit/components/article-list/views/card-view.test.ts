@@ -68,6 +68,42 @@ describe("card-view", () => {
     ).toBe(false);
   });
 
+  it("clears the card focus-visible state when focus moves outside the card", () => {
+    renderCardView(
+      container,
+      [makeArticle()],
+      { ...baseViewContext(), showCardToolbar: true },
+      baseViewDeps(),
+    );
+
+    const card = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-card",
+    );
+    const title = card?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-title",
+    );
+    if (!card || !title) throw new Error("card title was not rendered");
+    const outside = container.createEl("button");
+    vi.spyOn(title, "matches").mockReturnValue(true);
+    vi.spyOn(outside, "matches").mockReturnValue(true);
+
+    title.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(true);
+
+    title.dispatchEvent(
+      new FocusEvent("focusout", {
+        bubbles: true,
+        relatedTarget: outside,
+      }),
+    );
+
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(false);
+  });
+
   it("renders card tags from the registry when article copies are stale", () => {
     const context = baseViewContext();
     context.tagAppearanceSettings = {

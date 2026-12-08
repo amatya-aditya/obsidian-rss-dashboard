@@ -105,6 +105,7 @@ function createCard(
     const hasVisibleFocus =
       ElementConstructor !== undefined &&
       target instanceof ElementConstructor &&
+      card.contains(target) &&
       target.matches(":focus-visible");
     card.classList.toggle(
       "rss-dashboard-article-card--focus-visible",
