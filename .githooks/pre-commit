@@ -12,7 +12,7 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "[pre-commit] Formatting staged files..."
-npx --no-install lint-staged
+npx --no-install git-format-staged -f 'prettier --ignore-unknown --stdin-filepath "{}"' '*'
 if [ $? -ne 0 ]; then
   exit 1
 fi

@@ -46,6 +46,53 @@ beforeEach(() => {
 });
 
 describe("RssDashboardSettingTab (orchestrator)", () => {
+  it("marks checkbox-only, select, and button-only rows for responsive styling", async () => {
+    const { RssDashboardSettingTab } =
+      await import("../../../src/settings/settings-tab");
+    const general =
+      await import("../../../src/settings/tabs/general-settings-tab");
+    vi.mocked(general.renderGeneralSettingsTab).mockImplementation(
+      (container) => {
+        const checkboxRow = container.createDiv({ cls: "setting-item" });
+        checkboxRow
+          .createDiv({ cls: "setting-item-control" })
+          .createDiv({ cls: "checkbox-container" });
+        const selectRow = container.createDiv({ cls: "setting-item" });
+        selectRow.createDiv({ cls: "setting-item-control" }).createEl("select");
+        const buttonRow = container.createDiv({ cls: "setting-item" });
+        buttonRow.createDiv({ cls: "setting-item-control" }).createEl("button");
+        return undefined;
+      },
+    );
+
+    const app = obsidian.App.createMock();
+    const plugin = { app } as unknown as RssDashboardPlugin;
+    const tab = new RssDashboardSettingTab(app, plugin);
+    tab.containerEl = document.body.appendChild(createDiv());
+    tab.refresh();
+
+    const rows = tab.containerEl.querySelectorAll<HTMLElement>(".setting-item");
+    expect(
+      rows[0].classList.contains("rss-dashboard-settings-checkbox-row"),
+    ).toBe(true);
+    expect(
+      rows[0]
+        .querySelector(".setting-item-control")
+        ?.classList.contains("rss-dashboard-settings-checkbox-only"),
+    ).toBe(true);
+    expect(
+      rows[1].classList.contains("rss-dashboard-settings-select-row"),
+    ).toBe(true);
+    expect(
+      rows[2].classList.contains("rss-dashboard-settings-button-row"),
+    ).toBe(true);
+    expect(
+      rows[2]
+        .querySelector(".setting-item-control")
+        ?.classList.contains("rss-dashboard-settings-button-only"),
+    ).toBe(true);
+  });
+
   it("renders tab bar + default General tab renderer", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");

@@ -312,7 +312,7 @@ describe("responsive settings row layout", () => {
     expect(
       hasCssDeclarations(
         "settings.css",
-        ".rss-dashboard-settings-reviewed .setting-item:has(> .setting-item-control > select)",
+        ".rss-dashboard-settings-reviewed .setting-item.rss-dashboard-settings-select-row",
         [
           ["flex-direction", "column"],
           ["align-items", "stretch"],

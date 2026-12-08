@@ -80,7 +80,7 @@ function createCard(
   ctx: CardViewContext,
   hasTags: boolean,
 ): HTMLElement {
-  return container.createDiv({
+  const card = container.createDiv({
     cls:
       "rss-dashboard-article-card" +
       (hasTags ? " rss-dashboard-article-card--has-tags" : "") +
@@ -100,6 +100,24 @@ function createCard(
       "data-feed-url": article.feedUrl,
     },
   });
+  const updateFocusVisibleState = (target: EventTarget | null): void => {
+    const ElementConstructor = card.ownerDocument.defaultView?.Element;
+    const hasVisibleFocus =
+      ElementConstructor !== undefined &&
+      target instanceof ElementConstructor &&
+      target.matches(":focus-visible");
+    card.classList.toggle(
+      "rss-dashboard-article-card--focus-visible",
+      hasVisibleFocus,
+    );
+  };
+  card.addEventListener("focusin", (event) =>
+    updateFocusVisibleState(event.target),
+  );
+  card.addEventListener("focusout", (event) =>
+    updateFocusVisibleState(event.relatedTarget),
+  );
+  return card;
 }
 
 function createOpenButton(card: HTMLElement, article: FeedItem): HTMLElement {

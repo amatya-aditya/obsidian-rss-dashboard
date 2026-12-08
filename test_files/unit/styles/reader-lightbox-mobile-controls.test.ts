@@ -100,7 +100,7 @@ describe("Reader lightbox controls on a touch device (#1722)", () => {
   it("lifts the caption above the bar, higher when the link pill adds a row", () => {
     const caption = declarations(".rss-reader-lightbox-caption", "touch");
     const captionWithLink = declarations(
-      ".rss-reader-lightbox-backdrop:has(.rss-reader-lightbox-external-link) .rss-reader-lightbox-caption",
+      ".rss-reader-lightbox-backdrop.rss-reader-lightbox-has-external-link .rss-reader-lightbox-caption",
       "touch",
     );
 

@@ -34,6 +34,40 @@ describe("card-view", () => {
     ).toBe("Test Article");
   });
 
+  it("tracks focus-visible state on the card without changing the focused control", () => {
+    renderCardView(
+      container,
+      [makeArticle()],
+      { ...baseViewContext(), showCardToolbar: true },
+      baseViewDeps(),
+    );
+
+    const card = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-card",
+    );
+    const title = card?.querySelector<HTMLElement>(
+      ".rss-dashboard-article-title",
+    );
+    if (!card || !title) throw new Error("card title was not rendered");
+    const matches = vi
+      .spyOn(title, "matches")
+      .mockImplementation((selector) => selector === ":focus-visible");
+
+    title.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(true);
+    expect(document.activeElement).not.toBe(title);
+
+    matches.mockReturnValue(false);
+    title.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(false);
+  });
+
   it("renders card tags from the registry when article copies are stale", () => {
     const context = baseViewContext();
     context.tagAppearanceSettings = {

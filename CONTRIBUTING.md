@@ -40,6 +40,7 @@ A claim lapses, and a maintainer may release the issue, when there's no PR withi
   - If you use `nvm` (Mac/Linux): `nvm use` (reads `.nvmrc`)
   - If you use `nvm-windows` (Windows): `nvm use 24`
   - Check your version: `node --version` (should be v24.x.x or v26.x.x)
+- **Python 3.8 or later** — Required by the pre-commit formatter `git-format-staged`. On Windows, Python is not usually installed by default; make sure `python` is available on `PATH` before committing. Check with `python --version`.
 
 ### Clone & Install
 
@@ -56,10 +57,10 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 `npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and pushes thorough:
 
-| Hook         | Runs                                                                                                                                                                        | Typical time                                    |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `pre-commit` | Prettier on the staged files (`lint-staged`), `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                        | under a second                                  |
+| Hook         | Runs                                                                                                                                                                                                           | Typical time                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
+| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                                                           | under a second                                  |
 
 The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 

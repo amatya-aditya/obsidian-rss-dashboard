@@ -6,6 +6,10 @@ export const INPUT_CLEAR_CONTAINER_CLASS = "rss-input-clear";
  * app.css draws the filled circle-x, sizes it per platform, and colors it.
  */
 export const INPUT_CLEAR_BUTTON_CLASS = "search-input-clear-button";
+const FIXED_SETTING_INPUT_CLASSES = [
+  "rss-dashboard-settings-number-input",
+  "rss-dashboard-color-hex-input",
+];
 
 export interface InputClearButtonOptions {
   /**
@@ -45,6 +49,14 @@ export function addInputClearButton(
 ): HTMLButtonElement {
   const container = options.container ?? wrapInput(input, options.fill);
   container.addClass(INPUT_CLEAR_CONTAINER_CLASS);
+  if (
+    container.classList.contains("rss-input-clear-wrap") &&
+    FIXED_SETTING_INPUT_CLASSES.some((className) =>
+      input.classList.contains(className),
+    )
+  ) {
+    container.addClass("rss-dashboard-settings-fixed-input-wrap");
+  }
   if (!input.placeholder) input.placeholder = " ";
 
   // The plugin class lets input-clear-button.css outrank host button rules.

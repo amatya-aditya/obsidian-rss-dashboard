@@ -73,6 +73,34 @@ describe("addInputClearButton", () => {
     ).toBe(true);
   });
 
+  it("marks number and hex input wrappers so responsive settings CSS can preserve their widths", () => {
+    const numberInput = host.createEl("input", { type: "number" });
+    numberInput.addClass("rss-dashboard-settings-number-input");
+    const colorInput = host.createEl("input", { type: "text" });
+    colorInput.addClass("rss-dashboard-color-hex-input");
+    const textInput = host.createEl("input", { type: "text" });
+
+    addInputClearButton(numberInput);
+    addInputClearButton(colorInput);
+    addInputClearButton(textInput);
+
+    expect(
+      numberInput.parentElement?.classList.contains(
+        "rss-dashboard-settings-fixed-input-wrap",
+      ),
+    ).toBe(true);
+    expect(
+      colorInput.parentElement?.classList.contains(
+        "rss-dashboard-settings-fixed-input-wrap",
+      ),
+    ).toBe(true);
+    expect(
+      textInput.parentElement?.classList.contains(
+        "rss-dashboard-settings-fixed-input-wrap",
+      ),
+    ).toBe(false);
+  });
+
   it("gives an input without a placeholder a blank one so CSS can hide the button while empty", () => {
     const bare = host.createEl("input", { type: "text" });
     const named = host.createEl("input", {

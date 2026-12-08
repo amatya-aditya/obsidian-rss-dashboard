@@ -46,11 +46,11 @@ export function snapshotArticleFields(
   article: FeedItem,
   updates: Partial<FeedItem>,
 ): Partial<FeedItem> {
-  const snapshot: Record<string, unknown> = {};
+  const snapshot: Partial<FeedItem> = {};
   for (const key of Object.keys(updates) as (keyof FeedItem)[]) {
-    snapshot[key] = article[key];
+    Object.assign(snapshot, { [key]: article[key] });
   }
-  return snapshot as Partial<FeedItem>;
+  return snapshot;
 }
 
 /**
