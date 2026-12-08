@@ -858,6 +858,40 @@
   text-align: start;
 }
 
+.rss-reader-podcast-container .episode-list-row-container {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rss-reader-podcast-container .episode-list-row-container .episode-list-row {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action {
+  align-self: center;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--interactive-normal);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action:hover {
+  background: var(--interactive-hover);
+}
+
+.rss-reader-podcast-container .episode-list-audio-status {
+  flex: 1 0 100%;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
 /* The hover treatment stays inside the row: `.episode-list` is a scroll
    container, so it clips anything a row paints outside its own box, and the
    2px lift this used to carry cost the first row its top border and both top
@@ -901,6 +935,7 @@
 
 .episode-list-row-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;

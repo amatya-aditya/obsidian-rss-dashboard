@@ -1168,6 +1168,7 @@ export class RssDashboardView extends ItemView {
         );
       },
       onPersistSettings: () => this.plugin.saveSettings(),
+      podcastDownloadService: this.plugin.podcastDownloadService,
     });
   }
 

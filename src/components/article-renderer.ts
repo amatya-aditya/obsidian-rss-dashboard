@@ -65,6 +65,7 @@ import { getOpenableHttpHref } from "../utils/url-utils";
 import { applyReaderImageLoading } from "../utils/reader-image-loading";
 import { PodcastPlayer } from "../views/podcast-player";
 import { VideoPlayer } from "../views/video-player";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 
 export interface ArticleRendererOptions {
   app: App;
@@ -87,6 +88,7 @@ export interface ArticleRendererOptions {
   ) => void;
   /** Persists the settings object after this renderer mutates it. */
   onPersistSettings?: () => Promise<void>;
+  podcastDownloadService?: PodcastDownloadService;
 }
 
 export class ArticleRenderer {
@@ -108,6 +110,7 @@ export class ArticleRenderer {
     flush?: boolean,
   ) => void;
   private onPersistSettings?: () => Promise<void>;
+  private podcastDownloadService?: PodcastDownloadService;
   private readonly onPodcastPlaySpeedChange = (speed: number): void => {
     // Remember the speed the user picked in the inline player so later players
     // start from it, and persist it through the owning view (#1269).
@@ -140,6 +143,7 @@ export class ArticleRenderer {
     this.onOpenSavedArticle = options.onOpenSavedArticle;
     this.onPlaybackProgress = options.onPlaybackProgress;
     this.onPersistSettings = options.onPersistSettings;
+    this.podcastDownloadService = options.podcastDownloadService;
   }
 
   // Plugin imports replace plugin.settings with a new object, so resolve it per read.
@@ -369,6 +373,7 @@ export class ArticleRenderer {
         this.onPodcastPlaySpeedChange,
         this.settings.media.showPodcastChapterMarkers ?? true,
         this.settings.media.showPodcastSleepTimerBand ?? true,
+        { downloadService: this.podcastDownloadService },
       );
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
       renderSourceFooter(container, item);

@@ -145,6 +145,7 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { VideoPlayer } from "./video-player";
 import { RSS_DASHBOARD_VIEW_TYPE, RssDashboardView } from "./dashboard-view";
 import {
@@ -223,6 +224,7 @@ export class ReaderView extends ItemView {
     duration: number,
     flush?: boolean,
   ) => void;
+  private podcastDownloadService?: PodcastDownloadService;
   private readToggleButton: HTMLElement | null = null;
   private starToggleButton: HTMLElement | null = null;
   private headerEl: HTMLElement | null = null;
@@ -422,6 +424,7 @@ export class ReaderView extends ItemView {
         duration: number,
         flush?: boolean,
       ) => void;
+      podcastDownloadService?: PodcastDownloadService;
     },
   ) {
     super(leaf);
@@ -434,6 +437,7 @@ export class ReaderView extends ItemView {
     this.flushPendingWrites = options?.flushPendingWrites;
     this.onArticleUpdate = onArticleUpdate;
     this.onPlaybackProgress = options?.onPlaybackProgress;
+    this.podcastDownloadService = options?.podcastDownloadService;
     addMathTurndownRule(this.turndownService);
     addTableTurndownRule(this.turndownService);
     addYouTubeEmbedTurndownRule(this.turndownService);
@@ -1483,6 +1487,17 @@ export class ReaderView extends ItemView {
     const menu = new Menu();
     const displayTitle = this.currentDisplayTitle;
 
+    if (item.mediaType === "podcast" && this.podcastDownloadService) {
+      menu.addItem((menuItem: MenuItem) => {
+        menuItem
+          .setTitle("Download podcast audio")
+          .setIcon("download")
+          .onClick(() => {
+            void this.podcastDownloadService?.downloadEpisode(item);
+          });
+      });
+    }
+
     menu.addItem((menuItem: MenuItem) => {
       menuItem
         .setTitle("Save with default settings")
@@ -1830,6 +1845,7 @@ export class ReaderView extends ItemView {
         this.onPodcastPlaySpeedChange,
         this.settings.media.showPodcastChapterMarkers ?? true,
         this.settings.media.showPodcastSleepTimerBand ?? true,
+        { downloadService: this.podcastDownloadService },
       );
       this.podcastPlayer.setTagAppearanceSettings(this.settings);
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
@@ -1854,6 +1870,7 @@ export class ReaderView extends ItemView {
           this.onPodcastPlaySpeedChange,
           this.settings.media.showPodcastChapterMarkers ?? true,
           this.settings.media.showPodcastSleepTimerBand ?? true,
+          { downloadService: this.podcastDownloadService },
         );
         this.podcastPlayer.setTagAppearanceSettings(this.settings);
         this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes);

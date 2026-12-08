@@ -188,6 +188,78 @@ describe("PodcastEpisodeList", () => {
     expect(onAutoplayChanged).toHaveBeenCalledWith(true);
   });
 
+  it("offers per-episode download and delete controls with device-local status", () => {
+    const container = document.body.createDiv();
+    const episodes = [
+      { ...episode(1), audioUrl: "https://example.com/1.mp3" },
+      { ...episode(2), audioUrl: "https://example.com/2.mp3" },
+    ];
+    const onEpisodeSelected = vi.fn();
+    const onDownloadRequested = vi.fn();
+    const onDeleteRequested = vi.fn();
+    const onUndoDeleteRequested = vi.fn();
+    new PodcastEpisodeList(container, {
+      episodes,
+      theme: "obsidian",
+      sortOrder: "recent",
+      onEpisodeSelected,
+      onSortRequested: vi.fn(),
+      getAudioDownloadState: () => "not-downloaded",
+      onDownloadRequested,
+      onDeleteRequested,
+      onUndoDeleteRequested,
+    }).render();
+
+    const firstRow = container.querySelector(
+      '.episode-list-row[data-episode-guid="episode-1"]',
+    )?.parentElement;
+    expect(
+      firstRow?.querySelector(".episode-list-audio-status")?.textContent,
+    ).toBe("Not downloaded on this device");
+    firstRow
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+
+    expect(onDownloadRequested).toHaveBeenCalledWith(episodes[0]);
+    expect(onEpisodeSelected).not.toHaveBeenCalled();
+
+    const downloadedContainer = document.body.createDiv();
+    new PodcastEpisodeList(downloadedContainer, {
+      episodes,
+      theme: "obsidian",
+      sortOrder: "recent",
+      onEpisodeSelected,
+      onSortRequested: vi.fn(),
+      getAudioDownloadState: (item) =>
+        item.guid === "episode-1" ? "deletion-pending" : "available",
+      onDownloadRequested,
+      onDeleteRequested,
+      onUndoDeleteRequested,
+    }).render();
+
+    const downloadedRow = downloadedContainer.querySelector(
+      '.episode-list-row[data-episode-guid="episode-2"]',
+    )?.parentElement;
+    expect(
+      downloadedRow?.querySelector(".episode-list-audio-status")?.textContent,
+    ).toContain("may not sync to other devices");
+    downloadedRow
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(onDeleteRequested).toHaveBeenCalledWith(episodes[1]);
+
+    const queuedRow = downloadedContainer.querySelector(
+      '.episode-list-row[data-episode-guid="episode-1"]',
+    )?.parentElement;
+    expect(
+      queuedRow?.querySelector(".episode-list-audio-status")?.textContent,
+    ).toContain("Deletion queued");
+    queuedRow
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(onUndoDeleteRequested).toHaveBeenCalledWith(episodes[0]);
+  });
+
   it("places Autoplay next episode above the count and sort row", () => {
     const container = document.body.createDiv();
     new PodcastEpisodeList(container, {

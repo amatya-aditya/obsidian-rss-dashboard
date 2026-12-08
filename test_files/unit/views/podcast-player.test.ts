@@ -9,6 +9,7 @@ import {
 } from "vitest";
 import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
+import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import {
   installMediaElementPolyfills,
   installObsidianDomPolyfills,
@@ -153,6 +154,68 @@ describe("PodcastPlayer", () => {
       expect(container.querySelector(".podcast-cover-placeholder")).toBeNull();
       expect(container.querySelector(".podcast-cover")).not.toBeNull();
     });
+  });
+
+  it("plays an existing local episode and lets its row queue or undo deletion", async () => {
+    const container = document.body.createDiv();
+    const app = App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Feed");
+    const episode = baseEpisode();
+    const existingFile = await app.vault.create(
+      service.getExpectedPath(episode),
+      "audio",
+    );
+    const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+    app.vault.getResourcePath = vi.fn(() => localResource);
+    const nextEpisode = { ...episode, title: "Ep 2", guid: "guid-ep2" };
+    const player = new PodcastPlayer(
+      container,
+      app,
+      "obsidian",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { downloadService: service },
+    );
+
+    player.loadEpisode(episode, [episode, nextEpisode]);
+
+    expect(container.querySelector("audio")?.getAttribute("src")).toBe(
+      localResource,
+    );
+    const row = container.querySelector(
+      '.episode-list-row[data-episode-guid="guid-ep1"]',
+    )?.parentElement;
+    expect(
+      row?.querySelector(".episode-list-audio-status")?.textContent,
+    ).toContain("Available offline on this device");
+    row
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(service.isDeletionPending(episode)).toBe(true);
+
+    const queuedRow = container.querySelector(
+      '.episode-list-row[data-episode-guid="guid-ep1"]',
+    )?.parentElement;
+    expect(
+      queuedRow?.querySelector(".episode-list-audio-status")?.textContent,
+    ).toContain("Deletion queued");
+    queuedRow
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(service.isDeletionPending(episode)).toBe(false);
+    expect(app.vault.getAbstractFileByPath(existingFile.path)).toBe(
+      existingFile,
+    );
+    player.destroy();
   });
 
   describe("sorting", () => {

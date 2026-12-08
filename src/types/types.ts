@@ -338,6 +338,8 @@ export interface MediaSettings {
   defaultYouTubeTag: string;
   defaultYouTubeTags: string[];
   defaultPodcastFolder: string;
+  /** Folder for episode audio saved locally on this device. */
+  podcastAudioFolder?: string;
   defaultPodcastTags: string[];
   defaultRssFolder: string;
   defaultRssTag: string;
@@ -908,6 +910,7 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     defaultYouTubeTag: "Video",
     defaultYouTubeTags: ["Video"],
     defaultPodcastFolder: "Podcasts",
+    podcastAudioFolder: "RSS Dashboard/Saved podcasts",
     defaultPodcastTags: ["podcast"],
     defaultRssFolder: "RSS",
     defaultRssTag: "RSS",
