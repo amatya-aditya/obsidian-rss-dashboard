@@ -1,8 +1,51 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditSettingsClearButtons,
   auditTagOpacity,
   waitForMobileSettingsReadiness,
 } from "../../scripts/check-settings-layout.mjs";
+
+function clearButtonRow(inputBox: DOMRect, buttonBox: DOMRect) {
+  const pane = createDiv();
+  const row = createDiv();
+  const label = createDiv();
+  const wrap = createDiv();
+  const input = createEl("input");
+  const button = createEl("button");
+  row.className = "setting-item";
+  label.className = "setting-item-name";
+  label.textContent = "Default RSS folder";
+  wrap.className = "rss-input-clear-wrap";
+  button.className = "search-input-clear-button rss-input-clear-button";
+  input.getBoundingClientRect = () => inputBox;
+  button.getBoundingClientRect = () => buttonBox;
+  wrap.append(input, button);
+  row.append(label, wrap);
+  pane.append(row);
+  return pane;
+}
+
+describe("Storage clear button layout audit", () => {
+  it("accepts a compact clear button pinned to the input end", () => {
+    const pane = clearButtonRow(
+      new DOMRect(100, 0, 300, 32),
+      new DOMRect(372, 2, 28, 28),
+    );
+
+    expect(auditSettingsClearButtons(pane)).toEqual([]);
+  });
+
+  it("reports a full-width clear button centered inside the input", () => {
+    const pane = clearButtonRow(
+      new DOMRect(100, 0, 300, 32),
+      new DOMRect(100, 2, 300, 28),
+    );
+
+    expect(auditSettingsClearButtons(pane)).toEqual([
+      "Default RSS folder: clear button is 300px wide with 0px end offset (expected at most 32px wide and 2px offset)",
+    ]);
+  });
+});
 
 function opacityRow(sliderWidth: number, rowWidth: number) {
   const parent = createDiv();

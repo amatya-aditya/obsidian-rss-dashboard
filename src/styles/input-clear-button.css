@@ -66,6 +66,17 @@
   color: var(--search-clear-button-color);
 }
 
+/* In Settings rows, Obsidian's generic control rule gives buttons full width.
+ * Keep this clear button compact so its absolute end alignment stays visible. */
+.rss-dashboard-settings-tab-content
+  .setting-item
+  .setting-item-control
+  .rss-input-clear
+  > input
+  ~ button.search-input-clear-button.rss-input-clear-button {
+  width: 28px;
+}
+
 /* Phones: Obsidian stretches buttons in modal setting rows (Settings is a
  * modal there) with `.is-phone .modal .setting-item-control
  * button:not(.clickable-icon) { width: 100%; margin: 0 }` and `padding: 10px`,
