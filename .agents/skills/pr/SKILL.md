@@ -211,6 +211,15 @@ template, `## Evidence` under the fallback. Do not capture them yourself — a
 capture is a deliberate `/pr-screenshots` run. The rest of the execution
 evidence belongs in the template's testing section.
 
+If after-state captures exist but no before captures exist, ask the user
+whether they want the available after-state screenshots attached on their
+own. Skipping before captures does not decide whether to include after-only
+evidence. When the user approves, use the `pr-screenshots` skill to attach the
+screenshots and label them as after-state captures without implying a before
+comparison. When the user declines, write one line in place of a table:
+
+    No screenshots: after-state captures were available, but the user chose not to attach them without before images.
+
 If the change is visual but no captures exist, write one line in place of a
 table:
 
