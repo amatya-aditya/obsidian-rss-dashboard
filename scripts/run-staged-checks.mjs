@@ -1,7 +1,7 @@
 // Fast pre-commit gate: lint only the staged files and run only the unit tests
 // that exercise them. CI runs the full lint, type-check, and test suite, so
 // this hook trades breadth for a short loop.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,6 +78,15 @@ export function vitestFileSummary(output) {
   return "";
 }
 
+export function formatProgressStart(label) {
+  return `[pre-commit] ${label} started\n`;
+}
+
+export function formatProgressHeartbeat(label, elapsedMs) {
+  const elapsedSeconds = Math.ceil(elapsedMs / 1000);
+  return `[pre-commit] ${label} still running (${elapsedSeconds}s)...\n`;
+}
+
 // Passing steps print a summary. Failing steps retain their output in a log.
 // Set PRECOMMIT_VERBOSE=1 to stream every step's output as it runs.
 export function summarizeStep(label, result, elapsedMs) {
@@ -136,7 +145,89 @@ function runNode(label, script, args, summarizeOutput = () => "") {
   process.exit(result.status ?? 1);
 }
 
-function main() {
+async function runNodeWithProgress(
+  label,
+  script,
+  args,
+  summarizeOutput = () => "",
+) {
+  const verbose = process.env.PRECOMMIT_VERBOSE === "1";
+  const started = Date.now();
+  const heartbeat = "Related unit tests";
+  process.stdout.write(formatProgressStart(heartbeat));
+
+  let stdout = "";
+  let stderr = "";
+  let error;
+  let settled = false;
+  let interval;
+  const result = await new Promise((resolve) => {
+    const child = spawn(process.execPath, [script, ...args], {
+      stdio: verbose ? "inherit" : ["ignore", "pipe", "pipe"],
+    });
+    interval = setInterval(() => {
+      process.stdout.write(
+        formatProgressHeartbeat(heartbeat, Date.now() - started),
+      );
+    }, 15_000);
+    const finish = (status) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(interval);
+      resolve({ status, stdout, stderr, error });
+    };
+    if (!verbose) {
+      child.stdout.setEncoding("utf8");
+      child.stderr.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+    }
+    child.on("error", (spawnError) => {
+      error = spawnError;
+      finish(1);
+    });
+    child.on("close", (status) => finish(status ?? 1));
+  });
+
+  if (verbose) {
+    if (result.status !== 0) {
+      process.stderr.write(result.error?.stack ?? "");
+      process.exit(result.status);
+    }
+    return;
+  }
+
+  const summary = summarizeStep(label, result, Date.now() - started);
+  const details = summarizeOutput(stdout);
+  if (summary.ok) {
+    process.stdout.write(
+      summary.text.trimEnd() + (details ? " — " + details : "") + "\n",
+    );
+    return;
+  }
+
+  let logPath;
+  try {
+    logPath = join(
+      mkdtempSync(join(tmpdir(), "rss-dashboard-hook-")),
+      "failure.log",
+    );
+    writeFileSync(logPath, summary.text + (result.error?.stack ?? ""));
+  } catch {
+    process.stderr.write(summary.text + (result.error?.stack ?? ""));
+    process.exit(result.status ?? 1);
+  }
+  process.stderr.write(
+    `[pre-commit] ${label} FAILED${details ? " — " + details : ""}. Full output: ${logPath}\n`,
+  );
+  process.exit(result.status ?? 1);
+}
+
+async function main() {
   const plan = planStagedChecks(stagedPaths());
 
   if (plan.lint.length > 0) {
@@ -170,7 +261,7 @@ function main() {
       vitestFileSummary,
     );
   } else if (plan.tests.mode === "related") {
-    runNode(
+    await runNodeWithProgress(
       "Running unit tests related to staged files...",
       vitest,
       [
@@ -188,5 +279,8 @@ function main() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main();
+  main().catch((error) => {
+    process.stderr.write(error?.stack ?? String(error));
+    process.exit(1);
+  });
 }

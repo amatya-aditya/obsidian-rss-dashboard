@@ -8,6 +8,22 @@ when the PR should close an issue on merge, or `Refs #NNN` when it should link
 without closing it. Include exactly one issue-closing reference for each issue
 being closed.
 
+GitHub may insert the default-branch (`master`) template even when a PR targets
+`dev`. Keep that template's section order. For a `dev` PR, put the exact prose
+from `changelog/<issue>-<slug>.md` in its **Release Notes Candidate** section
+and identify the fragment path there. In the default template's Checklist,
+leave the `CHANGELOG.md` > `Unreleased` item unchecked until an Unreleased
+entry actually exists; add a note beneath the checklist item naming the
+included dev fragment and saying Unreleased consolidation is deferred to the
+release. Mark the item complete only when its literal condition is met, or
+when the change is marked N/A. Do not imply that a fragment has already been
+copied into `CHANGELOG.md`.
+
+Keep the default template unchanged on `dev` while this mismatch is being
+resolved. Synchronize its section and changelog guidance through the next
+permitted release merge, which updates the default branch; do not commit the
+template change directly to `master` or a release branch.
+
 Run the applicable manual-test-checklist before writing the PR body when the
 change has manual testing steps. Append its checklist and results in the
 template's final **Manual test checklist** section, marking whether it was
