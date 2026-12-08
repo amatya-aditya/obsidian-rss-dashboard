@@ -101,10 +101,19 @@ function createCard(
     },
   });
   const updateFocusVisibleState = (target: EventTarget | null): void => {
-    const ElementConstructor = card.ownerDocument.defaultView?.Element;
+    // Focus events can cross the main-window/popout boundary, so constructor
+    // identity is not reliable even when the target is inside this card.
+    const isElementTarget = (
+      candidate: EventTarget | null,
+    ): candidate is Element =>
+      candidate !== null &&
+      typeof candidate === "object" &&
+      "nodeType" in candidate &&
+      candidate.nodeType === 1 &&
+      "matches" in candidate &&
+      typeof candidate.matches === "function";
     const hasVisibleFocus =
-      ElementConstructor !== undefined &&
-      target instanceof ElementConstructor &&
+      isElementTarget(target) &&
       card.contains(target) &&
       target.matches(":focus-visible");
     card.classList.toggle(

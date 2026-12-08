@@ -48,6 +48,11 @@ the manifest whenever evidence is recaptured or the tested build changes. Treat
 captures without a matching manifest as unverified and do not report them as
 current-build evidence.
 
+When a failure is reproduced, capture its broken state before changing code.
+Give that capture a unique failure-state filename beside the base and fixed
+captures, add it to the manifest, and verify the file exists. Never overwrite a
+failure-state capture with a fixed-state screenshot.
+
 ## 3. Fix what fails
 
 A failure is a bug report in progress. Before touching code:

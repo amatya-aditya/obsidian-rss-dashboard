@@ -66,6 +66,10 @@ the production bundle; use `npm run build:validated` for the full compliance,
 lint, type-check, and production-bundle gate before handoff. Run the complete
 unit suite when the skill classifies a change as broad or high risk.
 
+When discovering connected tools, filter by tool name first and inspect full
+descriptions or schemas only for shortlisted candidates. Avoid broad discovery
+queries whose generic description matches return unrelated tool definitions.
+
 Manual validation (Obsidian desktop over CDP, the Android emulator, FreshRSS
 gates): read the CDP section of `docs/development/fixture-vault.md` and
 `docs/development/freshrss-android-validation-runbook.md` first, and drive the

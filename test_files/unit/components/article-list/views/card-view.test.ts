@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { JSDOM } from "jsdom";
 import { renderCardView } from "../../../../../src/components/article-list/views/card-view";
 import type { BaseViewContext } from "../../../../../src/components/article-list/views/view-types";
 import { baseViewContext, baseViewDeps, makeArticle } from "./test-helpers";
@@ -102,6 +103,44 @@ describe("card-view", () => {
     expect(
       card.classList.contains("rss-dashboard-article-card--focus-visible"),
     ).toBe(false);
+  });
+
+  it("tracks focus-visible state for controls adopted from a popout window", () => {
+    renderCardView(
+      container,
+      [makeArticle()],
+      { ...baseViewContext(), showCardToolbar: true },
+      baseViewDeps(),
+    );
+
+    const card = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-card",
+    );
+    if (!card) throw new Error("article card was not rendered");
+
+    const popout = new JSDOM("<!doctype html><html><body></body></html>");
+    const popoutControl = popout.window.document.createElement("button");
+    card.appendChild(popoutControl);
+    vi.spyOn(popoutControl, "matches").mockReturnValue(true);
+    const outside = container.createEl("button");
+
+    popoutControl.dispatchEvent(
+      new popout.window.FocusEvent("focusin", { bubbles: true }),
+    );
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(true);
+
+    popoutControl.dispatchEvent(
+      new popout.window.FocusEvent("focusout", {
+        bubbles: true,
+        relatedTarget: outside,
+      }),
+    );
+    expect(
+      card.classList.contains("rss-dashboard-article-card--focus-visible"),
+    ).toBe(false);
+    popout.window.close();
   });
 
   it("renders card tags from the registry when article copies are stale", () => {
