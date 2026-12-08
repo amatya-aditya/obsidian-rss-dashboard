@@ -376,11 +376,8 @@
   gap: 6px;
   contain: layout style;
   cursor: pointer;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
-  background: var(--interactive-normal);
   transition: all 0.2s ease;
-  opacity: 1;
 }
 
 .rss-sleep-timer-icon > svg {
@@ -392,12 +389,8 @@
   will-change: transform;
 }
 
-.rss-sleep-timer-btn:hover {
-  background: var(--background-modifier-hover);
-  opacity: 1;
-}
-
-.rss-sleep-timer-btn.is-active {
+.rss-reader-podcast-container[data-podcast-theme]
+  .rss-sleep-timer-btn.is-active {
   color: var(--rss-sleep-timer-color);
 }
 
@@ -415,14 +408,6 @@
 
 .rss-sleep-timer-btn.has-countdown .rss-sleep-timer-inline-value {
   display: inline;
-}
-
-/* A native button (#1478): the player-wide button.clickable-icon reset drops the
-   border, so this one restores its own and drops the UA shadow and font. */
-.rss-reader-podcast-container button.rss-sleep-timer-btn {
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: none;
-  font-family: inherit;
 }
 
 .rss-reader-podcast-container .hidden {
@@ -950,9 +935,11 @@
   justify-content: center;
   gap: 4px;
   box-sizing: border-box;
-  inline-size: 84px;
+  /* Reserve room for the longer label, 14px icon, gap, padding and border. */
+  inline-size: max(84px, 5em + 32px);
+  max-inline-size: 100%;
   min-height: 33px;
-  padding: 4px 6px;
+  padding: 6px;
   font-size: var(--font-ui-small);
   border: 1px solid var(--background-modifier-border);
   border-radius: 10px;
@@ -1218,9 +1205,6 @@
   .rss-sleep-timer-btn {
     order: 3;
     flex: 0 0 auto;
-    background: var(--interactive-normal);
-    border: 1px solid var(--background-modifier-border);
-    opacity: 1;
   }
 
   .rss-reader-podcast-container .rss-volume-slider {

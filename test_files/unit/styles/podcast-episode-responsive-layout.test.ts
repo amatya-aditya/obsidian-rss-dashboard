@@ -169,7 +169,10 @@ describe("podcast episode row responsive layout", () => {
       "var(--interactive-normal)",
     );
     expect(actionDeclarations?.get("border-radius")).toBe("10px");
-    expect(actionDeclarations?.get("inline-size")).toBe("84px");
+    expect(actionDeclarations?.get("inline-size")).toBe(
+      "max(84px, 5em + 32px)",
+    );
+    expect(actionDeclarations?.get("padding")).toBe("6px");
     expect(actionDeclarations?.get("min-height")).toBe("33px");
 
     const deleteDeclarations = declarationsBySelector.get(deleteSelector);
@@ -178,19 +181,27 @@ describe("podcast episode row responsive layout", () => {
     expect(deleteDeclarations?.get("color")).toBe("var(--text-error)");
   });
 
-  it("uses the Obsidian surface tokens on the Episode details summary", () => {
-    const base =
-      ".rss-reader-podcast-container .podcast-episode-details > summary";
+  it("gives each podcast theme its own Episode details disclosure colors", () => {
     const fills = new Map<string, string>();
-    postcss.parse(readFileSync(playerStyles, "utf-8")).walkRules((rule) => {
+    const themes = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
+    themes.walkRules((rule) => {
       const selector = rule.selector.replace(/\s+/g, " ").trim();
-      if (selector !== base && selector !== `${base}:hover`) return;
+      const match = selector.match(
+        /data-podcast-theme="([^"]+)".*\.podcast-episode-details.* > summary(:hover)?$/,
+      );
+      if (!match) return;
       rule.walkDecls("background", (decl) => {
-        fills.set(selector, decl.value);
+        fills.set(match[1] + (match[2] ?? ""), decl.value);
       });
     });
-    expect(fills.get(base)).toBe("var(--background-primary)");
-    expect(fills.get(`${base}:hover`)).toBe("var(--background-modifier-hover)");
+
+    expect(fills.get("obsidian")).toBe("var(--background-primary)");
+    expect(fills.get("obsidian:hover")).toBe(
+      "var(--background-modifier-hover)",
+    );
+    expect(fills.get("minimal")).toBe("transparent");
+    expect(fills.get("spotify")).toBe("#282828");
+    expect(fills.size).toBe(20);
   });
 
   it("styles Delete as a red action and the player download confirmation purple", () => {
