@@ -1,4 +1,11 @@
-import { Notice, normalizePath, TFile, type App } from "obsidian";
+import {
+  Notice,
+  normalizePath,
+  TFile,
+  type App,
+  type EventRef,
+  type TAbstractFile,
+} from "obsidian";
 import type { FeedItem } from "../types/types";
 import { ensureVaultFolder, trashVaultFile } from "../utils/vault-files";
 import {
@@ -98,15 +105,26 @@ export class PodcastDownloadService {
   private readonly listeners = new Set<(item?: FeedItem) => void>();
   private readonly pendingDeletes = new Set<string>();
   private readonly downloadsInProgress = new Map<string, PodcastDownloadJob>();
+  private readonly folderWatchers: EventRef[] = [];
 
   constructor(
     private readonly app: App,
     private readonly getFolder: () => string = () => DEFAULT_AUDIO_FOLDER,
   ) {}
 
+  /**
+   * Listeners hear every change to the stored copies: a transfer, a queued
+   * deletion, or a file that vanished from the vault while it was the source.
+   * The folder watcher that reports the last one lives only while somebody is
+   * listening, so a plugin with no player open holds no vault subscription.
+   */
   subscribe(listener: (item?: FeedItem) => void): () => void {
     this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
+    this.watchAudioFolder();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stopWatchingAudioFolder();
+    };
   }
 
   getDownloadProgress(item: FeedItem): PodcastDownloadProgress | null {
@@ -314,5 +332,36 @@ export class PodcastDownloadService {
 
   private notifyChanged(item?: FeedItem): void {
     this.listeners.forEach((listener) => listener(item));
+  }
+
+  /**
+   * Watches the audio folder, because a stored copy is found by path and can go
+   * away without the plugin doing it: deleted in the file explorer, moved out
+   * of the folder, carried off by a sync. Any of those turns the loaded
+   * episode's local source into something the element cannot play, so every
+   * surface that reads the download state has to hear about it.
+   */
+  private watchAudioFolder(): void {
+    if (this.folderWatchers.length > 0) return;
+    const holdsStoredCopy = (path: string): boolean => {
+      const folder = this.normalizedFolder();
+      // The folder itself counts: deleting or moving it removes every copy.
+      return path === folder || path.startsWith(`${folder}/`);
+    };
+    this.folderWatchers.push(
+      this.app.vault.on("delete", (file: TAbstractFile) => {
+        if (holdsStoredCopy(file.path)) this.notifyChanged();
+      }),
+      this.app.vault.on("rename", (file: TAbstractFile, oldPath: string) => {
+        if (holdsStoredCopy(file.path) || holdsStoredCopy(oldPath)) {
+          this.notifyChanged();
+        }
+      }),
+    );
+  }
+
+  private stopWatchingAudioFolder(): void {
+    this.folderWatchers.forEach((ref) => this.app.vault.offref(ref));
+    this.folderWatchers.length = 0;
   }
 }

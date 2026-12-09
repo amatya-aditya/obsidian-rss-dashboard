@@ -14,6 +14,7 @@ import { PodcastDownloadService } from "../../../src/services/podcast-download-s
 import {
   installMediaElementPolyfills,
   installObsidianDomPolyfills,
+  signalMediaMetadata,
 } from "../test-dom-polyfills";
 import { lucideIconId } from "../test-icon-helpers";
 import type { FeedItem, Tag } from "../../../src/types/types";
@@ -629,13 +630,789 @@ describe("PodcastPlayer", () => {
       const audio = container.querySelector("audio")!;
       expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
       audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
 
       await service.downloadEpisode(episode);
+      signalMediaMetadata(audio);
 
       // Mid-episode download: the player must stop streaming the remote URL
       // and hand the element the file it just wrote, without losing the spot.
       expect(audio.getAttribute("src")).toBe(localResource);
       expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("keeps the spot until the local copy reports its metadata", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      app.vault.getResourcePath = vi.fn(() => localResource);
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+
+      await service.downloadEpisode(episode);
+
+      // Mid-episode download: the player stops streaming the remote URL and
+      // hands the element the file it just wrote. `load()` emptied the element,
+      // so the spot comes back with the local copy's metadata — before it, the
+      // element honestly sits at the start.
+      expect(audio.getAttribute("src")).toBe(localResource);
+      expect(audio.currentTime).toBe(0);
+
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("shows the spot it kept rather than the emptied element's start", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+      const shownTime = () =>
+        container.querySelector(".rss-current-time")!.textContent;
+      expect(shownTime()).toBe("0:42");
+
+      await service.downloadEpisode(episode);
+      // The swapped-in source has not opened yet, so the element reports 0:00.
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      expect(shownTime()).toBe("0:42");
+
+      signalMediaMetadata(audio);
+
+      expect(shownTime()).toBe("0:42");
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("picks playback back up once the switched-in local copy opens", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+      const playSpy = vi.spyOn(audio, "play");
+
+      await service.downloadEpisode(episode);
+
+      // Nothing plays from the emptied element: the source is not ready.
+      expect(playSpy).not.toHaveBeenCalled();
+
+      signalMediaMetadata(audio);
+
+      expect(playSpy).toHaveBeenCalledTimes(1);
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("keeps a paused episode paused at the same place across the switch", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      const playSpy = vi.spyOn(audio, "play");
+
+      await service.downloadEpisode(episode);
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(42);
+      expect(playSpy).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("returns to the publisher at the last heard position when the copy disappears", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      app.vault.getResourcePath = vi.fn(() => localResource);
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      expect(audio.getAttribute("src")).toBe(localResource);
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      // The stored copy leaves the vault behind the plugin's back.
+      app.vault.externalDelete(localFile.path);
+
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      signalMediaMetadata(audio);
+
+      // Seven and a half minutes in, on the publisher instead of nowhere.
+      expect(audio.currentTime).toBe(450);
+      player.destroy();
+    });
+
+    it("leaves the loaded episode alone when another episode's copy disappears", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const otherEpisode = {
+        ...baseEpisode(),
+        title: "Ep 2",
+        guid: "guid-ep2",
+        audioUrl: "https://example.com/ep2.mp3",
+      };
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      app.vault.getResourcePath = vi.fn(() => localResource);
+      const otherFile = await app.vault.create(
+        service.getExpectedPath(otherEpisode),
+        "audio",
+      );
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [episode, otherEpisode]);
+      const audio = container.querySelector("audio")!;
+      const source = audio.getAttribute("src");
+      audio.currentTime = 42;
+
+      app.vault.externalDelete(otherFile.path);
+
+      expect(audio.getAttribute("src")).toBe(source);
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("streams the publisher when the stored copy cannot open", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      await service.downloadEpisode(episode);
+      // The file is there but unplayable: the element reports an error instead
+      // of metadata.
+      audio.dispatchEvent(new Event("error"));
+
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      // The file is still there, so the download state stays as it was.
+      expect(
+        container.querySelector(".podcast-download-status-text")!.textContent,
+      ).toBe("Downloaded on this device");
+
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("returns to the publisher when a playing stored copy stops opening", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      app.vault.getResourcePath = vi.fn(() => localResource);
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      expect(audio.getAttribute("src")).toBe(localResource);
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      // The copy turns unreadable mid-episode, with no switch in flight.
+      audio.dispatchEvent(new Event("error"));
+
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(450);
+      player.destroy();
+    });
+
+    it("saves no progress record of its own while it switches", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const onPlaybackProgress = vi.fn();
+      const player = new PodcastPlayer(
+        container,
+        app,
+        "obsidian",
+        undefined,
+        undefined,
+        onPlaybackProgress,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { downloadService: service },
+      );
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+      onPlaybackProgress.mockClear();
+
+      await service.downloadEpisode(episode);
+      // The emptied element reports the start, which must not reach the record.
+      audio.dispatchEvent(new Event("timeupdate"));
+      signalMediaMetadata(audio);
+
+      expect(onPlaybackProgress).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("keeps waiting for a slow source instead of dropping the place", async () => {
+      vi.useFakeTimers();
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      app.vault.externalDelete(localFile.path);
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+
+      // The publisher is slower than the guard. Giving up on the switch would
+      // leave the listener at the start of the episode with nothing playing.
+      vi.advanceTimersByTime(6000);
+      expect(container.querySelector(".rss-current-time")!.textContent).toBe(
+        "7:30",
+      );
+
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(450);
+      player.destroy();
+      vi.useRealTimers();
+    });
+
+    it("falls back from the last heard position when the element already reset", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      // A real element forgets the position when its source fails, so the error
+      // arrives on an element that already reports the start.
+      audio.currentTime = 0;
+      audio.dispatchEvent(new Event("error"));
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(450);
+      player.destroy();
+    });
+
+    it("holds the chapter line, scrubber and sleep band while the local copy opens", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = {
+        ...baseEpisode(),
+        description:
+          "<p>desc</p><p>00:00 Cold open<br>01:00 First<br>02:00 Second</p>",
+      };
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      Object.defineProperty(audio, "duration", {
+        configurable: true,
+        value: 600,
+      });
+      // Two and a half minutes in: the third chapter, so a playhead that falls
+      // back to the emptied element's 0 would show a different one.
+      audio.currentTime = 150;
+      audio.dispatchEvent(new Event("play"));
+      signalMediaMetadata(audio);
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      const chapter = () =>
+        container.querySelector(".podcast-chapter-label")!.textContent;
+      const shownLength = () =>
+        container.querySelector(".rss-duration")!.textContent;
+      const scrubber = () =>
+        container.querySelector<HTMLProgressElement>(".podcast-progress-bar")!;
+      const bandStart = () =>
+        container
+          .querySelector<HTMLElement>(".podcast-sleep-band")!
+          .style.getPropertyValue("--sleep-band-start");
+
+      container.querySelector<HTMLElement>(".rss-sleep-timer-btn")!.click();
+      Menu.lastItems.find((entry) => entry.title === "5 minutes")!.trigger();
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      expect(chapter()).toBe("Second");
+      expect(shownLength()).toBe("10:00");
+      expect(scrubber().value).toBe(150);
+      expect(bandStart()).toBe("25%");
+
+      await service.downloadEpisode(episode);
+      // The emptied element reports neither a position nor a length.
+      Object.defineProperty(audio, "duration", {
+        configurable: true,
+        value: NaN,
+      });
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      expect(chapter()).toBe("Second");
+      expect(shownLength()).toBe("10:00");
+      expect(scrubber().value).toBe(150);
+      expect(scrubber().max).toBe(600);
+      expect(bandStart()).toBe("25%");
+      player.destroy();
+    });
+
+    it("keeps the last heard position on screen when every source fails", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 450;
+      audio.dispatchEvent(new Event("play"));
+      audio.dispatchEvent(new Event("timeupdate"));
+
+      app.vault.externalDelete(localFile.path);
+      // The publisher fails too, so there is nothing left to play.
+      audio.dispatchEvent(new Event("error"));
+
+      expect(container.querySelector(".rss-current-time")!.textContent).toBe(
+        "7:30",
+      );
+      player.destroy();
+    });
+
+    it("does not resume a switch the listener paused while it waited", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+
+      app.vault.externalDelete(localFile.path);
+      const playSpy = vi.spyOn(audio, "play");
+      const pauseSpy = vi.spyOn(audio, "pause");
+
+      // The element is already paused while the stream opens, so the control
+      // must pause by intent rather than read the element back.
+      container.querySelector<HTMLElement>(".rss-play-pause")!.click();
+      expect(pauseSpy).toHaveBeenCalledTimes(1);
+
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(42);
+      expect(playSpy).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("does not resume after the sleep timer ends during a switch", async () => {
+      vi.useFakeTimers();
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      Object.defineProperty(audio, "duration", {
+        configurable: true,
+        value: 600,
+      });
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+      container.querySelector<HTMLElement>(".rss-sleep-timer-btn")!.click();
+      Menu.lastItems.find((entry) => entry.title === "5 minutes")!.trigger();
+
+      app.vault.externalDelete(localFile.path);
+      const playSpy = vi.spyOn(audio, "play");
+
+      // The timer ends while the publisher is still opening.
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1000);
+      signalMediaMetadata(audio);
+
+      expect(playSpy).not.toHaveBeenCalled();
+      expect(
+        container
+          .querySelector(".rss-sleep-timer-btn")!
+          .classList.contains("is-active"),
+      ).toBe(false);
+      player.destroy();
+      vi.useRealTimers();
+    });
+
+    it("moves 30 seconds from the held position while a switch waits", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+
+      app.vault.externalDelete(localFile.path);
+      // The element reports 0 while the stream is not open yet.
+      container.querySelector<HTMLElement>(".rss-forward")!.click();
+
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(72);
+      player.destroy();
+    });
+
+    it("does not report a failure for an episode with no audio URL", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const player = buildPlayer(container, app, service);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const episode = {
+        ...baseEpisode(),
+        audioUrl: undefined,
+        enclosure: undefined,
+        description: "<p>desc</p>",
+      };
+
+      player.loadEpisode(episode, [episode]);
+      container.querySelector("audio")!.dispatchEvent(new Event("error"));
+
+      // The player already says there is no audio; an empty source is not a
+      // source failure and must not write to the console.
+      expect(errorSpy).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("logs a refused play instead of letting it escape", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const player = buildPlayer(container, app, service);
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const episode = baseEpisode();
+
+      player.loadEpisode(episode, [episode]);
+      const audio = container.querySelector("audio")!;
+      vi.spyOn(audio, "play").mockRejectedValue(
+        new DOMException("nothing to play", "NotSupportedError"),
+      );
+
+      container.querySelector<HTMLElement>(".rss-play-pause")!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        "Failed to play audio:",
+        expect.anything(),
+      );
+      player.destroy();
+    });
+
+    it("adds nothing that announces the switch", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+      audio.dispatchEvent(new Event("play"));
+      const announceRegions = () =>
+        container.querySelectorAll('[aria-live], [role="status"]').length;
+      const before = announceRegions();
+
+      await service.downloadEpisode(episode);
+      signalMediaMetadata(audio);
+
+      expect(announceRegions()).toBe(before);
+      player.destroy();
+    });
+
+    it("leaves the element alone when a transfer fails", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      stubDownload(app);
+      vi.spyOn(obsidian, "requestUrl").mockRejectedValue(new Error("offline"));
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.currentTime = 42;
+
+      await service.downloadEpisode(episode);
+
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("opens a corrupt stored copy at the saved position on the publisher", async () => {
+      // jsdom applies a seek immediately, so the element reports the saved
+      // position here where a browser would still be queuing it. The player
+      // records the same position when it applies it, which is what carries the
+      // place into the fallback when the element never reports it at all.
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = {
+        ...baseEpisode(),
+        playbackProgress: { position: 320, duration: 600, lastUpdated: 0 },
+      };
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      expect(audio.currentTime).toBe(320);
+
+      // The stored copy will not open, and a failing source forgets the place.
+      audio.currentTime = 0;
+      audio.dispatchEvent(new Event("error"));
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      signalMediaMetadata(audio);
+
+      expect(audio.currentTime).toBe(320);
       player.destroy();
     });
 

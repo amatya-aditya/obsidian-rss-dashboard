@@ -405,4 +405,90 @@ describe("PodcastDownloadService", () => {
     expect(trashFile).toHaveBeenCalledWith(file);
     expect(app.vault.getAbstractFileByPath(file.path)).toBeNull();
   });
+
+  describe("a stored copy removed from the vault", () => {
+    async function storedEpisode(): Promise<{
+      app: obsidian.MockApp;
+      service: PodcastDownloadService;
+      file: obsidian.TFile;
+    }> {
+      const app = obsidian.App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Example Show");
+      const file = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      return { app, service, file };
+    }
+
+    it("tells listeners, so every surface drops the local copy", async () => {
+      const { app, service, file } = await storedEpisode();
+      const listener = vi.fn();
+      service.subscribe(listener);
+      listener.mockClear();
+
+      app.vault.externalDelete(file.path);
+
+      expect(listener).toHaveBeenCalled();
+    });
+
+    it("tells listeners when the stored copy is moved away", async () => {
+      const { app, service, file } = await storedEpisode();
+      const listener = vi.fn();
+      service.subscribe(listener);
+      listener.mockClear();
+
+      // The stub's own rename fires nothing (the #1403 ledger records that
+      // gap), so the host event a move produces is raised directly: the file
+      // leaves the audio folder, so only its old path still matches.
+      app.vault.trigger("rename", { path: "Archive/Ep 1.wav" }, file.path);
+
+      expect(listener).toHaveBeenCalled();
+    });
+
+    it("tells listeners when the podcast folder itself is removed", async () => {
+      const { app, service } = await storedEpisode();
+      const listener = vi.fn();
+      service.subscribe(listener);
+      listener.mockClear();
+
+      // Deleting the folder takes every stored copy with it.
+      app.vault.trigger("delete", { path: "Audio" });
+
+      expect(listener).toHaveBeenCalled();
+    });
+
+    it("ignores a removal outside the podcast folder", async () => {
+      const { app, service } = await storedEpisode();
+      const listener = vi.fn();
+      service.subscribe(listener);
+      await app.vault.createFolder("notes");
+      app.vault.externalWrite("notes/other.md", "text");
+      listener.mockClear();
+
+      app.vault.externalDelete("notes/other.md");
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it("detaches its vault watcher when the last listener leaves", async () => {
+      const { app, service, file } = await storedEpisode();
+      const offref = vi.spyOn(app.vault, "offref");
+      const stop = service.subscribe(() => {});
+      stop();
+
+      // The watcher must go with the last listener, not linger on the vault.
+      expect(offref).toHaveBeenCalledTimes(2);
+
+      const listener = vi.fn();
+      service.subscribe(listener);
+      listener.mockClear();
+      app.vault.externalDelete(file.path);
+
+      // A watcher left behind would report the same removal twice.
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+  });
 });

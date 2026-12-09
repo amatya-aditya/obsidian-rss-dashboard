@@ -42,7 +42,7 @@ The publisher-provided URL for an article's audio media. In templates, `{{audioU
 _Avoid_: Downloaded audio, local audio file
 
 **Downloaded audio**:
-The episode's audio bytes stored in the configured podcast folder of this vault, played through the host's resource URL for that file.
+The episode's audio bytes stored in the configured podcast folder of this vault, played through the host's resource URL for that file. It is identified by the path the plugin derives for the episode, so the audio is gone when that path is: a delete, a rename or move out of the folder, or a sync that removes it.
 _Avoid_: Local audio file, cached audio, offline copy
 
 **Playback source**:

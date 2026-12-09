@@ -713,10 +713,26 @@ export function migrateElementToWindow(el: HTMLElement, win: Window): void {
   windowMigrationListeners.get(el)?.forEach((listener) => listener(win));
 }
 
+/**
+ * Models the media-element behaviour the podcast player depends on and jsdom
+ * leaves out. `HTMLMediaElement` is a jsdom gap rather than an Obsidian stub
+ * behaviour, so ADR 0014's contract test, probes and canary carry no media
+ * facts; what is modeled here is recorded in the testing guide.
+ *
+ * - `play()` and `pause()` settle the element's paused state and fire their
+ *   event, as a real element does. jsdom leaves `paused` true whatever the
+ *   method that ran, and exposes it read-only.
+ * - `load()` empties the element: a real one forgets its position and fires
+ *   `emptied` before the new source can play, which is what loses a listener's
+ *   place across a source switch unless the player re-seeks it.
+ * - Metadata is never fetched, so nothing fires `loadedmetadata` on its own;
+ *   a test that needs the source ready calls `signalMediaMetadata()`.
+ */
 export function installMediaElementPolyfills(): void {
   HTMLMediaElement.prototype.play = function play(
     this: HTMLMediaElement,
   ): Promise<void> {
+    setMediaPaused(this, false);
     this.dispatchEvent(new Event("play"));
     return Promise.resolve();
   };
@@ -724,10 +740,38 @@ export function installMediaElementPolyfills(): void {
   HTMLMediaElement.prototype.pause = function pause(
     this: HTMLMediaElement,
   ): void {
-    this.dispatchEvent(new Event("pause"));
+    const wasPlaying = this.paused === false;
+    setMediaPaused(this, true);
+    // A paused element is silent: pausing it again is not a state change.
+    if (wasPlaying) this.dispatchEvent(new Event("pause"));
   };
 
-  HTMLMediaElement.prototype.load = function load(): void {
-    // no-op for jsdom
+  HTMLMediaElement.prototype.load = function load(
+    this: HTMLMediaElement,
+  ): void {
+    // A real element empties itself: paused, with no `pause` event, position
+    // back to the start, and `emptied` before the new source can play.
+    setMediaPaused(this, true);
+    this.currentTime = 0;
+    this.dispatchEvent(new Event("emptied"));
   };
+}
+
+/** Settles the element's `paused` state, which jsdom exposes read-only. */
+function setMediaPaused(el: HTMLMediaElement, paused: boolean): void {
+  Object.defineProperty(el, "paused", {
+    configurable: true,
+    writable: true,
+    value: paused,
+  });
+}
+
+/**
+ * Signals that the element's current source reported its metadata, which a real
+ * element does once the resource is open. It is the moment after which a seek
+ * holds, so a test that switches a source calls this to let the player apply
+ * the position it kept.
+ */
+export function signalMediaMetadata(el: HTMLMediaElement): void {
+  el.dispatchEvent(new Event("loadedmetadata"));
 }

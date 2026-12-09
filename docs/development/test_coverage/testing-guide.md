@@ -101,6 +101,26 @@ We use `jsdom` alongside custom polyfills (`test_files/unit/test-dom-polyfills.t
 - Always clean up the DOM between tests with `document.body.empty()`.
 - Mock file system and external network calls (e.g., using `vi.spyOn(obsidian, "requestUrl")`).
 
+### What the media-element polyfills model
+
+`installMediaElementPolyfills()` imitates the parts of a real audio or video
+element that the podcast player depends on, and it is deliberately not a no-op:
+`play()` settles `paused` and fires `play`; `pause()` does the same and fires
+`pause` **only when the element was playing**; and `load()` empties the element
+— `paused` back to true **without a `pause` event**, position back to 0, and
+`emptied` — which is what loses a listener's place across a source switch
+unless the player re-seeks it, and why the player keeps the play intent itself
+rather than reading `paused` back. The `play()`/`pause()`/`load()` shapes were
+measured in Chromium, the engine Obsidian ships.
+
+Nothing is fetched, so a source never opens by itself. A test that needs a
+switched-in source to become playable calls `signalMediaMetadata()`, and one
+that needs it to fail dispatches an `error` event. `HTMLMediaElement` is a gap in
+jsdom rather than an Obsidian behaviour, so ADR 0014's contract test, probe
+ledger and canary carry no media facts; this section and the polyfill's own
+comment are where the modelled behaviour is recorded. Strengthen either when
+you find a media behaviour the player relies on and the polyfill does not have.
+
 ## 7. Best Practices
 
 1. **Mocking Obsidian APIs**: Use the stubs in `test_files/stubs/obsidian.ts`. If a required API is missing, expand the stub.
