@@ -12,7 +12,7 @@ are not held to release-timing rules.
 
 ## Scope
 
-- **Included:** every tracked `*.md` file: root documents, `docs/**`,
+- **Included:** every tracked `*.md` file: root documents, `changelog/**`, `docs/**`,
   `.agents/**`, `.github/**`, `test_files/**`, and `src/**/README.md`.
 - **Excluded:** `CHANGELOG.md`, `docs/releases/**`, `src/release-notes/**`,
   and `docs/development/whats-new-note-template.md`. Release notes have their
