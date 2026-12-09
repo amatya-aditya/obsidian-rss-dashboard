@@ -1,5 +1,5 @@
 /**
- * What the Downloaded podcasts table shows.
+ * What the Downloaded podcasts list shows.
  *
  * The listing is derived from the audio files inside the configured podcast
  * folder, never from a record of what the plugin downloaded (ADR 0048), so a
@@ -36,8 +36,27 @@ export const PODCAST_AUDIO_EXTENSIONS = [
   "audio",
 ] as const;
 
-/** How many rows a group renders before offering to reveal the rest. */
-export const PODCAST_DOWNLOAD_INITIAL_ROWS = 50;
+/**
+ * How many rows a group renders before offering to reveal the rest. Kept small
+ * so a folder with many shows still leaves the rest of the settings tab in
+ * view, and roomy enough that a normal show needs no second click.
+ */
+export const PODCAST_DOWNLOAD_INITIAL_ROWS = 5;
+
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 const AUDIO_EXTENSION_SET: ReadonlySet<string> = new Set(
   PODCAST_AUDIO_EXTENSIONS,
@@ -65,6 +84,11 @@ export interface PodcastDownloadRow {
   episode: FeedItem | null;
   /** Epoch ms of this device's successful download, or null when unrecorded. */
   downloadedAt: number | null;
+  /**
+   * The episode's publication day: the date in the filename when it carries
+   * one, otherwise the matched episode's own date. Null when neither exists.
+   */
+  date: number | null;
 }
 
 export interface PodcastDownloadGroup {
@@ -138,14 +162,36 @@ function compareText(first: string, second: string): number {
 }
 
 function compareRows(first: PodcastDownloadRow, second: PodcastDownloadRow) {
-  const firstDate = downloadDate(first.path);
-  const secondDate = downloadDate(second.path);
-  if (firstDate !== null && secondDate === null) return -1;
-  if (firstDate === null && secondDate !== null) return 1;
-  if (firstDate !== null && secondDate !== null && firstDate !== secondDate) {
-    return secondDate - firstDate;
+  if (first.date !== null && second.date === null) return -1;
+  if (first.date === null && second.date !== null) return 1;
+  if (
+    first.date !== null &&
+    second.date !== null &&
+    first.date !== second.date
+  ) {
+    return second.date - first.date;
   }
   return compareText(first.title, second.title);
+}
+
+/**
+ * The short day a row shows before its title, e.g. `Nov 29`. Committed to UTC
+ * so a filename date (midnight UTC) and a feed date render the same day
+ * everywhere. An unknown date renders as an empty string, never a guess.
+ */
+export function formatDownloadDate(date: number | null): string {
+  if (date === null) return "";
+  const value = new Date(date);
+  const month = MONTH_LABELS[value.getUTCMonth()] ?? "";
+  return `${month} ${value.getUTCDate()}`;
+}
+
+/** The episode's publication day, when the feed gave a usable one. */
+function episodeDate(episode: FeedItem | null): number | null {
+  const publishedAt = episode?.pubDate?.trim();
+  if (!publishedAt) return null;
+  const parsed = Date.parse(publishedAt);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function episodeIndex(
@@ -187,6 +233,7 @@ export function buildPodcastDownloadInventory(
       size: file.size,
       episode,
       downloadedAt: input.downloadedAt?.(path) ?? null,
+      date: downloadDate(path) ?? episodeDate(episode),
     });
     groupsByDirectory.set(directory, rows);
   }

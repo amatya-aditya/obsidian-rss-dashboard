@@ -7,7 +7,7 @@
  * ages that a later retention feature reads (#1915). The record therefore lives
  * in vault-local storage, never in `data.json` and never in an export bundle.
  *
- * The record is metadata only. The Downloaded podcasts table is derived from
+ * The record is metadata only. The Downloaded podcasts list is derived from
  * the files in the folder (ADR 0048) and shows a row whether or not this device
  * has a record for it; only a retention rule may care that the time is absent.
  */

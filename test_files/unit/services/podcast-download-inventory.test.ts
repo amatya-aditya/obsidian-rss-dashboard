@@ -4,6 +4,7 @@ import {
   PODCAST_AUDIO_EXTENSIONS,
   PODCAST_DOWNLOAD_INITIAL_ROWS,
   buildPodcastDownloadInventory,
+  formatDownloadDate,
   isPodcastAudioPath,
   podcastDownloadTitle,
   type PodcastInventoryFile,
@@ -249,5 +250,59 @@ describe("podcast download inventory - order and records", () => {
     expect(inventory.groups[0].totalSize).toBe(
       (PODCAST_DOWNLOAD_INITIAL_ROWS + 5) * 10,
     );
+  });
+});
+
+describe("podcast download inventory - row dates", () => {
+  it("takes the date from the filename when it carries one", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(`${folder}/Show/Episode - 2026-04-03-abcdef123456.mp3`)],
+      episodes: [],
+    });
+
+    expect(inventory.groups[0].rows[0].date).toBe(
+      Date.parse("2026-04-03T00:00:00.000Z"),
+    );
+    expect(formatDownloadDate(inventory.groups[0].rows[0].date)).toBe("Apr 3");
+  });
+
+  it("falls back to the matched episode's publication date", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(knownPath)],
+      episodes: [knownEpisode],
+    });
+
+    expect(formatDownloadDate(inventory.groups[0].rows[0].date)).toBe("Apr 3");
+  });
+
+  it("leaves the date unknown rather than guessing one", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(`${folder}/Show/my recording.mp3`)],
+      episodes: [],
+    });
+
+    expect(inventory.groups[0].rows[0].date).toBeNull();
+    expect(formatDownloadDate(null)).toBe("");
+  });
+
+  it("orders by whichever date a row has", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [
+        file(`${folder}/Example Show/Undated.mp3`),
+        file(knownPath),
+        file(`${folder}/Example Show/Older - 2025-01-01-abcdef123456.mp3`),
+      ],
+      episodes: [knownEpisode],
+    });
+
+    expect(inventory.groups[0].rows.map((row) => row.title)).toEqual([
+      "A useful episode",
+      "Older",
+      "Undated",
+    ]);
   });
 });

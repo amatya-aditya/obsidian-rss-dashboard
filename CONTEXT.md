@@ -46,7 +46,7 @@ The episode's audio bytes stored in the [[Podcast audio folder]] of this vault, 
 _Avoid_: Local audio file, cached audio, offline copy
 
 **Podcast audio folder**:
-The vault folder, set in Media settings, that downloaded episodes are written into and the only folder the [[Downloaded podcasts table]] looks in. Changing it affects future downloads only; audio already downloaded stays where it is.
+The vault folder, set in Media settings, that downloaded episodes are written into and the only folder the [[Downloaded podcasts list]] looks in. Changing it affects future downloads only; audio already downloaded stays where it is.
 _Avoid_: Download folder, podcast folder (unqualified), Saved podcasts (the last segment of the default path)
 
 **Playback source**:
@@ -54,15 +54,15 @@ Which of the two addresses the podcast player's audio element currently holds: t
 _Avoid_: Download status, offline mode
 
 **Feed directory**:
-A folder inside the [[Podcast audio folder]] named after the feed's title at the moment an episode was downloaded. It is the [[Downloaded podcasts table]]'s grouping axis and may no longer match the feed's current title.
+A folder inside the [[Podcast audio folder]] named after the feed's title at the moment an episode was downloaded. It is the [[Downloaded podcasts list]]'s grouping axis and may no longer match the feed's current title.
 _Avoid_: Podcast folder, show folder, feed name
 
-**Downloaded podcasts table**:
-The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. Rows show the title and size with a Delete action and an Undo action, and the listing shows what is on disk rather than what the plugin remembers downloading: it has no relink or rescan, and it can only be deleted from, never edited.
-_Avoid_: Download manager, offline library, downloaded list, playlist
+**Downloaded podcasts list**:
+The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. Five rows show per show with one control to reveal the rest; each row shows the day and title with a Delete and an Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows what is on disk rather than what the plugin remembers downloading: no relink, no rescan, and it can only be deleted from, never edited.
+_Avoid_: Download manager, offline library, downloaded table, playlist
 
 **Download time**:
-When this device finished writing a file's audio into the [[Podcast audio folder]], recorded per file for a later retention rule. It is not a record of what the [[Downloaded podcasts table]] shows: a file without one is still listed, and only a file with one may ever be aged automatically.
+When this device finished writing a file's audio into the [[Podcast audio folder]], recorded per file for a later retention rule. It is not a record of what the [[Downloaded podcasts list]] shows: a file without one is still listed, and only a file with one may ever be aged automatically.
 _Avoid_: Download date, cached at, file date, modified time
 
 **Episode list**:
