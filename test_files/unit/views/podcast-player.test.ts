@@ -227,6 +227,164 @@ describe("PodcastPlayer", () => {
     player.destroy();
   });
 
+  describe("download status line", () => {
+    function buildPlayer(
+      container: HTMLElement,
+      app: App,
+      service: PodcastDownloadService,
+    ): PodcastPlayer {
+      return new PodcastPlayer(
+        container,
+        app,
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { downloadService: service },
+      );
+    }
+
+    function statusLine(container: HTMLElement): HTMLElement {
+      return container.querySelector<HTMLElement>(".podcast-download-status")!;
+    }
+
+    function statusText(container: HTMLElement): string {
+      return (
+        container.querySelector<HTMLElement>(".podcast-download-status-text")
+          ?.textContent ?? ""
+      );
+    }
+
+    it("shows the real percentage and a Cancel action while transferring", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const episode = baseEpisode();
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [episode]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("Downloading 42%");
+      expect(status.classList.contains("is-transfer")).toBe(true);
+      // The playlist row is this episode's announcer; the player line is not.
+      expect(status.getAttribute("aria-live")).toBe("off");
+      const action = status.querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(action.textContent).toBe("Cancel");
+      action.click();
+      expect(cancel).toHaveBeenCalledWith(episode);
+      player.destroy();
+    });
+
+    it("stays indeterminate when the server reports no total size", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 700,
+        totalBytes: null,
+      });
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      expect(statusText(container)).toBe("Downloading…");
+      player.destroy();
+    });
+
+    it("disables Cancel once the transfer can no longer be stopped", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const episode = baseEpisode();
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 100,
+        totalBytes: 100,
+        canceling: true,
+      });
+      const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [episode]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("Canceling…");
+      const action = status.querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(action.getAttribute("aria-disabled")).toBe("true");
+      action.click();
+      expect(cancel).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("follows a queued deletion from the row and undoes it from the status line", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      // The playlist only lists a feed with more than one episode.
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      expect(statusText(container)).toBe("Downloaded on this device");
+
+      container
+        .querySelector<HTMLButtonElement>(".episode-list-audio-action")!
+        .click();
+      expect(service.isDeletionPending(episode)).toBe(true);
+      expect(statusText(container)).toBe("Deletion pending");
+      expect(statusLine(container).classList.contains("is-pending")).toBe(true);
+
+      const undo = statusLine(container).querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(undo.textContent).toBe("Undo");
+      undo.click();
+
+      expect(service.isDeletionPending(episode)).toBe(false);
+      expect(statusText(container)).toBe("Downloaded on this device");
+      player.destroy();
+    });
+
+    it("stays out of the way for an episode with no local audio", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("");
+      expect(status.classList.contains("is-transfer")).toBe(false);
+      expect(
+        status.querySelector(".podcast-download-status-action"),
+      ).toBeNull();
+      player.destroy();
+    });
+  });
+
   describe("sorting", () => {
     it("renders a bounded episode list and loads additional episodes without recreating audio", async () => {
       const container: HTMLDivElement = createDiv();

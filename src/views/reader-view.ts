@@ -146,6 +146,11 @@ import {
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
 import { addPodcastAudioMenuItem } from "./podcast-download-menu";
+import {
+  bindPodcastAudioIconButton,
+  createPodcastAudioIconButton,
+  refreshPodcastAudioIconButtons,
+} from "../components/podcast-audio-state";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { VideoPlayer } from "./video-player";
 import { RSS_DASHBOARD_VIEW_TYPE, RssDashboardView } from "./dashboard-view";
@@ -231,6 +236,7 @@ export class ReaderView extends ItemView {
   private headerEl: HTMLElement | null = null;
   private tagsToggleButton: HTMLElement | null = null;
   private saveButton: HTMLElement | null = null;
+  private podcastAudioButton: HTMLButtonElement | null = null;
   private returnLeaf: WorkspaceLeaf | null = null;
   private swipeNavigator: SwipeNavigator | null = null;
   private swipeReturnAnimationListener:
@@ -1206,6 +1212,16 @@ export class ReaderView extends ItemView {
   onOpen(): Promise<void> {
     this.contentEl.empty();
     this.contentEl.addClass("rss-reader-view");
+    // The toolbar's audio control follows transfers started anywhere, so it
+    // never describes a state the playlist has already left (#1911).
+    const podcastDownloads = this.podcastDownloadService;
+    if (podcastDownloads) {
+      this.register(
+        podcastDownloads.subscribe(() => {
+          refreshPodcastAudioIconButtons(this.containerEl, podcastDownloads);
+        }),
+      );
+    }
 
     // Make the view container focusable so keyboard events are routed through
     // Obsidian's scope system when this view is active.
@@ -1325,6 +1341,17 @@ export class ReaderView extends ItemView {
         }
       },
     });
+
+    this.podcastAudioButton = this.podcastDownloadService
+      ? createPodcastAudioIconButton({
+          parent: actions,
+          service: this.podcastDownloadService,
+          episode: null,
+          cls: "rss-reader-action-button rss-podcast-audio-toggle",
+          action: "podcast-audio",
+          region,
+        })
+      : null;
 
     this.readToggleButton = createIconButton({
       parent: actions,
@@ -3130,6 +3157,14 @@ export class ReaderView extends ItemView {
 
   private updateToggleButtons(): void {
     if (!this.currentItem) return;
+
+    if (this.podcastAudioButton && this.podcastDownloadService) {
+      bindPodcastAudioIconButton(
+        this.podcastAudioButton,
+        this.podcastDownloadService,
+        this.currentItem.mediaType === "podcast" ? this.currentItem : null,
+      );
+    }
 
     // Update read toggle
     if (this.readToggleButton) {

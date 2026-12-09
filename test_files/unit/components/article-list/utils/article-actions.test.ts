@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { FeedItem } from "../../../../../src/types/types";
-import { Menu } from "obsidian";
+import { App, Menu } from "obsidian";
+import { PodcastDownloadService } from "../../../../../src/services/podcast-download-service";
 import {
   createSaveButton,
   createReadToggle,
@@ -9,6 +10,74 @@ import {
   createActionButtons,
   type CreateActionButtonArgs,
 } from "../../../../../src/components/article-list/utils/article-actions";
+
+describe("createActionButtons podcast audio control", () => {
+  const podcast = (): FeedItem => ({
+    title: "Episode",
+    link: "https://example.com/episode",
+    description: "",
+    pubDate: "2026-03-01T00:00:00.000Z",
+    guid: "podcast-episode",
+    read: false,
+    starred: false,
+    tags: [],
+    feedTitle: "Show",
+    feedUrl: "https://example.com/show.xml",
+    coverImage: "",
+    mediaType: "podcast",
+    audioUrl: "https://example.com/episode.mp3",
+  });
+
+  function args(
+    overrides: Partial<CreateActionButtonArgs>,
+  ): CreateActionButtonArgs {
+    return {
+      article: podcast(),
+      actionToolbar: createDiv(),
+      mode: "full",
+      settings: {},
+      callbacks: {},
+      deps: { showTagsDropdown: () => {} },
+      ...overrides,
+    };
+  }
+
+  it("puts the audio control beside save when the dashboard has a download service", () => {
+    const service = new PodcastDownloadService(App.createMock());
+    const toolbar = createDiv();
+    createActionButtons(
+      args({ actionToolbar: toolbar, podcastDownloadService: service }),
+    );
+
+    const audio = toolbar.querySelector(".rss-dashboard-podcast-audio-toggle");
+    expect(audio).not.toBeNull();
+    expect(audio?.hasAttribute("hidden")).toBe(false);
+    // Save keeps its own meaning for the note (#1913 builds on it).
+    expect(toolbar.querySelector(".rss-dashboard-save-toggle")).not.toBeNull();
+    const order = Array.from(toolbar.querySelectorAll("button")).map(
+      (button) => button.className,
+    );
+    expect(
+      order.findIndex((cls) => cls.includes("podcast-audio")),
+    ).toBeLessThan(order.findIndex((cls) => cls.includes("save-toggle")));
+  });
+
+  it("adds nothing for an article that is not a podcast", () => {
+    const service = new PodcastDownloadService(App.createMock());
+    const toolbar = createDiv();
+    createActionButtons(
+      args({
+        actionToolbar: toolbar,
+        podcastDownloadService: service,
+        article: { ...podcast(), mediaType: "article", audioUrl: undefined },
+      }),
+    );
+
+    expect(
+      toolbar.querySelector(".rss-dashboard-podcast-audio-toggle"),
+    ).toBeNull();
+  });
+});
 
 describe("article-actions utils", () => {
   let actionToolbar: HTMLElement;

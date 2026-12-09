@@ -11,6 +11,11 @@ export interface CustomSaveHooks {
 export interface SaveOptionHandlers {
   onDefaultSave: () => void;
   onCustomSave: () => void;
+  /**
+   * Extra entries for a surface whose save menu also carries the podcast audio
+   * action (#1911). Runs after the two save choices.
+   */
+  extraItems?: (menu: Menu) => void;
 }
 
 /** Adds the two save choices (Default save and Custom save) to a menu. */
@@ -30,6 +35,7 @@ export function addSaveOptionItems(
       .setIcon("folder")
       .onClick(() => handlers.onCustomSave());
   });
+  handlers.extraItems?.(menu);
 }
 
 /**

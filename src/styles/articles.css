@@ -330,6 +330,17 @@
     background-color 150ms ease;
 }
 
+/* Podcast audio control: its own state beside save, red for Delete. */
+.rss-dashboard-action-toolbar .rss-dashboard-podcast-audio-toggle.is-delete {
+  color: var(--text-error);
+}
+
+.rss-dashboard-action-toolbar
+  .rss-dashboard-podcast-audio-toggle[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
 body .rss-dashboard-save-toggle svg,
 body .rss-dashboard-read-toggle svg,
 body .rss-dashboard-star-toggle svg,

@@ -18,6 +18,14 @@ import {
 } from "../utils/podcast-chapters";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import {
+  attachLocalDownloadCaveat,
+  describePodcastAudioTransfer,
+  isSamePodcastEpisode,
+  resolvePodcastAudioViewState,
+  type PodcastAudioViewState,
+} from "../components/podcast-audio-state";
+import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
+import {
   applyTagAppearance,
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
@@ -25,6 +33,31 @@ import {
 
 /** The speeds the player's control offers, in menu order. */
 const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/**
+ * The status line's text for a state. The transfer wording is the playlist
+ * row's, so the two surfaces cannot describe the same download differently.
+ */
+function downloadStatusLabel(
+  state: PodcastAudioViewState | null,
+  progress: PodcastDownloadProgress | null,
+): string {
+  switch (state) {
+    case "available":
+      return "Downloaded on this device";
+    case "deletion-pending":
+      return "Deletion pending";
+    case "downloading":
+    case "canceling":
+    case "saving":
+      return progress
+        ? describePodcastAudioTransfer(progress).label
+        : "Downloading…";
+    case "not-downloaded":
+    case null:
+      return "";
+  }
+}
 
 export class PodcastPlayer {
   private container: HTMLElement;
@@ -74,8 +107,11 @@ export class PodcastPlayer {
   private downloadService?: PodcastDownloadService;
   private unsubscribePodcastDownloads?: () => void;
   private playlistComponent: PodcastEpisodeList | null = null;
-  private downloadedStatusEl: HTMLElement | null = null;
-  private downloadedStatusTextEl: HTMLElement | null = null;
+  private downloadStatusEl: HTMLElement | null = null;
+  private downloadStatusIconEl: HTMLElement | null = null;
+  private downloadStatusTextEl: HTMLElement | null = null;
+  private downloadStatusActionEl: HTMLButtonElement | null = null;
+  private renderedDownloadState: PodcastAudioViewState | null = null;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -140,11 +176,11 @@ export class PodcastPlayer {
       (item) => {
         if (item) {
           this.playlistComponent?.refreshAudioDownloadState(item);
-          if (item.guid === this.currentItem?.guid)
-            this.updateDownloadedStatus();
+          if (isSamePodcastEpisode(item, this.currentItem))
+            this.renderDownloadStatus();
         } else {
           this.replacePlaylistSection();
-          this.updateDownloadedStatus();
+          this.renderDownloadStatus();
         }
       },
     );
@@ -205,7 +241,8 @@ export class PodcastPlayer {
     }
 
     this.render();
-    this.updateDownloadedStatus();
+    this.renderDownloadStatus();
+
     this.syncAudioElementToItem(item, autoplay);
   }
 
@@ -421,19 +458,27 @@ export class PodcastPlayer {
       cls: "podcast-meta-display",
       text: `${item.feedTitle}${itemAuthorText(item) ? " - " + itemAuthorText(item) : ""}`,
     });
-    this.downloadedStatusEl = textInfo.createDiv({
+    this.downloadStatusEl = textInfo.createDiv({
       cls: "podcast-download-status",
-      attr: { role: "status" },
+      // The playlist row is this episode's announcer; this line is visual only,
+      // so a transfer is not read out twice on every progress tick.
+      attr: { role: "status", "aria-live": "off" },
     });
-    const downloadedStatusIcon = this.downloadedStatusEl.createSpan({
+    this.downloadStatusIconEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-icon",
       attr: { "aria-hidden": "true" },
     });
-    setIcon(downloadedStatusIcon, "check");
-    this.downloadedStatusTextEl = this.downloadedStatusEl.createSpan({
+    setIcon(this.downloadStatusIconEl, "check");
+    this.downloadStatusTextEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-text",
     });
-    this.updateDownloadedStatus();
+    attachLocalDownloadCaveat(this.downloadStatusTextEl, {
+      hover: true,
+      when: () => this.downloadStatusCarriesCaveat(),
+    });
+    // A re-render builds fresh nodes, so the cached state must not skip them.
+    this.renderedDownloadState = null;
+    this.renderDownloadStatus();
 
     // Tags section
     this.renderTagStrip(infoSection, item.tags);
@@ -845,20 +890,105 @@ export class PodcastPlayer {
     this.renderPlaylistSection();
   }
 
-  private updateDownloadedStatus(): void {
-    if (
-      !this.downloadedStatusEl ||
-      !this.downloadedStatusTextEl ||
-      !this.currentItem
-    )
-      return;
-    const isDownloaded = Boolean(
-      this.downloadService?.findDownloadedEpisode(this.currentItem),
+  /**
+   * The live status line under the episode's meta row. It reads the shared
+   * download service directly, so a transfer or a queued deletion started on
+   * any other surface reaches it without a re-render.
+   */
+  private renderDownloadStatus(): void {
+    const statusEl = this.downloadStatusEl;
+    const textEl = this.downloadStatusTextEl;
+    const iconEl = this.downloadStatusIconEl;
+    if (!statusEl || !textEl || !iconEl) return;
+
+    const item = this.currentItem;
+    const service = this.downloadService;
+    const state =
+      item && service ? resolvePodcastAudioViewState(service, item) : null;
+    const progress = item && service ? service.getDownloadProgress(item) : null;
+
+    if (state !== this.renderedDownloadState) {
+      this.renderedDownloadState = state;
+      this.renderDownloadStatusState(statusEl, textEl, iconEl, state, progress);
+    }
+
+    const label = downloadStatusLabel(state, progress);
+    if (textEl.textContent !== label) textEl.setText(label);
+  }
+
+  private renderDownloadStatusState(
+    statusEl: HTMLElement,
+    textEl: HTMLElement,
+    iconEl: HTMLElement,
+    state: PodcastAudioViewState | null,
+    progress: PodcastDownloadProgress | null,
+  ): void {
+    this.downloadStatusActionEl?.remove();
+    this.downloadStatusActionEl = null;
+
+    const transfer =
+      state === "downloading" || state === "canceling" || state === "saving";
+    statusEl.toggleClass("is-downloaded", state === "available");
+    statusEl.toggleClass("is-transfer", transfer);
+    statusEl.toggleClass("is-pending", state === "deletion-pending");
+    iconEl.hidden = state !== "available";
+    // Keyboard reach for the local-only caveat, which only these states carry.
+    if (state === "available" || state === "deletion-pending") {
+      textEl.setAttribute("tabindex", "0");
+    } else {
+      textEl.removeAttribute("tabindex");
+    }
+
+    if (transfer) {
+      this.downloadStatusActionEl = this.createDownloadStatusAction(
+        "Cancel",
+        "x",
+        Boolean(progress && describePodcastAudioTransfer(progress).disabled),
+        (service, item) => service.cancelDownload(item),
+      );
+    } else if (state === "deletion-pending") {
+      this.downloadStatusActionEl = this.createDownloadStatusAction(
+        "Undo",
+        "rotate-ccw",
+        false,
+        (service, item) => service.undoDeleteEpisode(item),
+      );
+    }
+  }
+
+  private createDownloadStatusAction(
+    label: string,
+    icon: string,
+    disabled: boolean,
+    run: (service: PodcastDownloadService, item: FeedItem) => void,
+  ): HTMLButtonElement | null {
+    const statusEl = this.downloadStatusEl;
+    const item = this.currentItem;
+    const service = this.downloadService;
+    if (!statusEl || !item || !service) return null;
+    const button = statusEl.createEl("button", {
+      cls: "podcast-download-status-action",
+      attr: {
+        type: "button",
+        "aria-label": `${label} podcast download for ${item.title}`,
+      },
+    });
+    setIcon(button, icon);
+    button.createSpan({ text: label });
+    if (disabled) button.setAttribute("aria-disabled", "true");
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-disabled") === "true") return;
+      run(service, item);
+    });
+    return button;
+  }
+
+  /** Whether the local-only caveat applies to the state on screen. */
+  private downloadStatusCarriesCaveat(): boolean {
+    return (
+      this.renderedDownloadState === "available" ||
+      this.renderedDownloadState === "deletion-pending"
     );
-    this.downloadedStatusTextEl.setText(
-      isDownloaded ? "Downloaded on this device" : "",
-    );
-    this.downloadedStatusEl.toggleClass("is-downloaded", isDownloaded);
   }
 
   private createCoverPlaceholder(container: HTMLElement): HTMLElement {
@@ -1439,8 +1569,11 @@ export class PodcastPlayer {
     this.unsubscribePodcastDownloads?.();
     this.unsubscribePodcastDownloads = undefined;
     this.playlistComponent = null;
-    this.downloadedStatusEl = null;
-    this.downloadedStatusTextEl = null;
+    this.downloadStatusEl = null;
+    this.downloadStatusIconEl = null;
+    this.downloadStatusTextEl = null;
+    this.downloadStatusActionEl = null;
+    this.renderedDownloadState = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();

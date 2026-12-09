@@ -7,11 +7,13 @@ import {
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../utils/tag-colors";
+import {
+  attachLocalDownloadCaveat,
+  describePodcastAudioAction,
+  describePodcastAudioTransfer,
+} from "./podcast-audio-state";
 
 const EPISODE_BATCH_SIZE = 20;
-const LOCAL_DOWNLOAD_CAVEAT =
-  "Downloaded audio is stored on this device and may not sync to other devices.";
-let downloadTooltipId = 0;
 
 export interface PodcastEpisodeListOptions {
   episodes: FeedItem[];
@@ -282,7 +284,7 @@ export class PodcastEpisodeList {
       this.options.getAudioDownloadState?.(episode) ?? "not-downloaded";
 
     if (state !== "not-downloaded") {
-      this.addLocalDownloadTooltip(row);
+      attachLocalDownloadCaveat(row);
     }
 
     const hasAudio = Boolean(episode.audioUrl || episode.enclosure?.url);
@@ -320,19 +322,7 @@ export class PodcastEpisodeList {
     episode: FeedItem,
     progress: PodcastDownloadProgress,
   ): void {
-    const percent = progress.totalBytes
-      ? Math.min(
-          100,
-          Math.floor((progress.bytesWritten / progress.totalBytes) * 100),
-        )
-      : null;
-    const label = progress.canceling
-      ? "Canceling…"
-      : progress.saving
-        ? "Saving…"
-        : percent === null
-          ? "Downloading…"
-          : `Downloading ${percent}%`;
+    const { label, disabled } = describePodcastAudioTransfer(progress);
     const status = group.querySelector<HTMLElement>(
       ".episode-list-audio-progress",
     );
@@ -342,10 +332,7 @@ export class PodcastEpisodeList {
     }
     group
       .querySelector("button")
-      ?.setAttribute(
-        "aria-disabled",
-        String(Boolean(progress.canceling || progress.saving)),
-      );
+      ?.setAttribute("aria-disabled", String(disabled));
   }
 
   private getAudioAction(
@@ -356,28 +343,14 @@ export class PodcastEpisodeList {
     isDelete: boolean;
     callback?: (episode: FeedItem) => void;
   } {
-    if (state === "available") {
-      return {
-        label: "Delete",
-        icon: "trash-2",
-        isDelete: true,
-        callback: this.options.onDeleteRequested,
-      };
-    }
-    if (state === "deletion-pending") {
-      return {
-        label: "Undo",
-        icon: "rotate-ccw",
-        isDelete: false,
-        callback: this.options.onUndoDeleteRequested,
-      };
-    }
-    return {
-      label: "Download",
-      icon: "download",
-      isDelete: false,
-      callback: this.options.onDownloadRequested,
-    };
+    const { label, icon, destructive } = describePodcastAudioAction(state);
+    const callback =
+      state === "available"
+        ? this.options.onDeleteRequested
+        : state === "deletion-pending"
+          ? this.options.onUndoDeleteRequested
+          : this.options.onDownloadRequested;
+    return { label, icon, isDelete: destructive, callback };
   }
 
   private renderAudioAction(
@@ -406,69 +379,6 @@ export class PodcastEpisodeList {
       }
     });
     return button;
-  }
-
-  private addLocalDownloadTooltip(row: HTMLElement): void {
-    const ownerDocument = row.ownerDocument;
-    const ownerWindow = ownerDocument.defaultView;
-    if (!ownerWindow) return;
-
-    const tooltipId = `rss-podcast-download-caveat-${++downloadTooltipId}`;
-    const tooltip = ownerDocument.win.createDiv({
-      cls: "rss-reader-podcast-container rss-podcast-download-caveat",
-      text: LOCAL_DOWNLOAD_CAVEAT,
-      attr: { id: tooltipId, role: "tooltip" },
-    });
-    let isFocused = false;
-    let dismissed = false;
-    let cleanupObserver: MutationObserver | null = null;
-    const hide = () => {
-      cleanupObserver?.disconnect();
-      cleanupObserver = null;
-      tooltip.remove();
-      row.removeAttribute("aria-describedby");
-    };
-    const position = (anchor: HTMLElement) => {
-      const bounds = anchor.getBoundingClientRect();
-      const tooltipBounds = tooltip.getBoundingClientRect();
-      const left = Math.max(
-        8,
-        Math.min(bounds.left, ownerWindow.innerWidth - tooltipBounds.width - 8),
-      );
-      const below =
-        bounds.bottom + tooltipBounds.height + 8 <= ownerWindow.innerHeight;
-      tooltip.style.left = `${left}px`;
-      tooltip.style.top = `${below ? bounds.bottom + 8 : Math.max(8, bounds.top - tooltipBounds.height - 8)}px`;
-    };
-    const show = () => {
-      if (dismissed || !row.isConnected) return;
-      if (!tooltip.isConnected) {
-        ownerDocument.body.appendChild(tooltip);
-        cleanupObserver = new ownerWindow.MutationObserver(() => {
-          if (!row.isConnected) hide();
-        });
-        cleanupObserver.observe(ownerDocument.body, {
-          childList: true,
-          subtree: true,
-        });
-      }
-      position(row);
-      if (isFocused) row.setAttribute("aria-describedby", tooltipId);
-    };
-    row.addEventListener("focus", () => {
-      isFocused = true;
-      show();
-    });
-    row.addEventListener("blur", () => {
-      isFocused = false;
-      hide();
-      dismissed = false;
-    });
-    row.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape" || !tooltip.isConnected) return;
-      dismissed = true;
-      hide();
-    });
   }
 
   private renderTags(

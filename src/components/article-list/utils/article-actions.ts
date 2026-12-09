@@ -1,6 +1,8 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import { withBindingHint } from "../../../hotkeys/keymap";
 import { createIconButton } from "../../../utils/icon-button";
+import { createPodcastAudioIconButton } from "../../podcast-audio-state";
+import type { PodcastDownloadService } from "../../../services/podcast-download-service";
 import {
   resolveSaveVersion,
   SAVED_ARTICLE_TOOLTIP,
@@ -27,6 +29,11 @@ export type CreateActionButtonArgs = {
    * name the version that save writes (#1184).
    */
   savedTemplate?: SavedTemplate;
+  /**
+   * Present when the dashboard can manage local podcast audio. A podcast row
+   * then carries the audio control beside its save control (#1911).
+   */
+  podcastDownloadService?: PodcastDownloadService;
   settings: {
     articleSaving?: Partial<ArticleSavingSettings>;
     display?: Partial<DisplaySettings>;
@@ -276,6 +283,16 @@ export function createActionButtons(arg: CreateActionButtonArgs): void {
   createReadToggle(arg);
   if (arg.mode === "minimal-read") {
     return;
+  }
+  // Save keeps meaning "save the note"; a podcast gets its local-audio state
+  // as its own control so neither meaning hides the other.
+  if (arg.article.mediaType === "podcast" && arg.podcastDownloadService) {
+    createPodcastAudioIconButton({
+      parent: arg.actionToolbar,
+      service: arg.podcastDownloadService,
+      episode: arg.article,
+      cls: "rss-dashboard-podcast-audio-toggle clickable-icon",
+    });
   }
   createSaveButton(arg);
   createStarToggle(arg);
