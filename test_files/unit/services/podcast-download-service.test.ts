@@ -624,3 +624,94 @@ describe("PodcastDownloadService - downloaded-podcasts table", () => {
     expect(records.entries.get(file.path)).toBe(1_767_000_000_000);
   });
 });
+
+describe("PodcastDownloadService - pending deletions that outlive the session", () => {
+  function queueStore(): {
+    paths: string[];
+    load: () => string[];
+    save: (paths: readonly string[]) => void;
+  } {
+    const state = { paths: [] as string[] };
+    return {
+      get paths() {
+        return state.paths;
+      },
+      load: () => [...state.paths],
+      save: (paths) => {
+        state.paths = [...paths];
+      },
+    };
+  }
+
+  async function serviceWithQueue(
+    store: ReturnType<typeof queueStore>,
+  ): Promise<{
+    app: obsidian.App;
+    service: PodcastDownloadService;
+    path: string;
+  }> {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(
+      app,
+      () => "Audio",
+      undefined,
+      store as never,
+    );
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const file = await app.vault.create(
+      service.getExpectedPath(episode),
+      "audio",
+    );
+    return { app, service, path: file.path };
+  }
+
+  it("persists a queued delete and finishes it on the next load", async () => {
+    const store = queueStore();
+    const first = await serviceWithQueue(store);
+
+    expect(first.service.queueDeletePath(first.path)).toBe(true);
+    expect(store.paths).toEqual([first.path]);
+
+    // A new session: the in-memory set is empty until the queue is read.
+    const next = new PodcastDownloadService(
+      first.app,
+      () => "Audio",
+      undefined,
+      store as never,
+    );
+    expect(next.pendingDeletePaths()).toEqual([first.path]);
+
+    await next.flushPendingDeletions();
+
+    expect(first.app.vault.getAbstractFileByPath(first.path)).toBeNull();
+    expect(next.pendingDeletePaths()).toEqual([]);
+    expect(store.paths).toEqual([]);
+  });
+
+  it("keeps a path the trash refused so the next load can retry it", async () => {
+    const store = queueStore();
+    const { app, service, path } = await serviceWithQueue(store);
+    service.queueDeletePath(path);
+    vi.spyOn(app.fileManager, "trashFile").mockRejectedValueOnce(
+      new Error("file is locked"),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await service.flushPendingDeletions();
+
+    expect(service.pendingDeletePaths()).toEqual([path]);
+    expect(store.paths).toEqual([path]);
+    expect(app.vault.getAbstractFileByPath(path)).not.toBeNull();
+  });
+
+  it("drops an undone path from the persisted queue", async () => {
+    const store = queueStore();
+    const { service, path } = await serviceWithQueue(store);
+    service.queueDeletePath(path);
+
+    expect(service.undoDeletePath(path)).toBe(true);
+
+    expect(store.paths).toEqual([]);
+  });
+});

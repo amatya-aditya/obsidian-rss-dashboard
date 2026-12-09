@@ -138,6 +138,7 @@ import { registerPaletteCommands } from "./src/commands/palette-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
 import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
 import { PodcastDownloadService } from "./src/services/podcast-download-service";
+import { PodcastDeletionQueue } from "./src/services/podcast-deletion-queue";
 import { PodcastDownloadRecordStore } from "./src/services/podcast-download-records";
 
 export interface FiltersUpdatedEventPayload {
@@ -255,11 +256,13 @@ export default class RssDashboardPlugin extends Plugin {
   private readonly savedArticleAssociationService =
     new SavedArticleAssociationService();
   public readonly podcastDownloadRecords: PodcastDownloadRecordStore;
+  public readonly podcastDeletionQueue: PodcastDeletionQueue;
   public readonly podcastDownloadService: PodcastDownloadService;
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
     this.podcastDownloadRecords = new PodcastDownloadRecordStore(app);
+    this.podcastDeletionQueue = new PodcastDeletionQueue(app);
     this.podcastDownloadService = new PodcastDownloadService(
       app,
       () =>
@@ -267,6 +270,7 @@ export default class RssDashboardPlugin extends Plugin {
         DEFAULT_SETTINGS.media.podcastAudioFolder ??
         "RSS Dashboard/Saved podcasts",
       this.podcastDownloadRecords,
+      this.podcastDeletionQueue,
     );
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
@@ -1210,6 +1214,9 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
+      // A queue carried over from a previous session means Obsidian closed
+      // before the trash finished; finish it now, before any table is read.
+      void this.podcastDownloadService.flushPendingDeletions();
     });
   }
 

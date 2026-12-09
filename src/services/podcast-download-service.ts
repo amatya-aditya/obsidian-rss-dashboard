@@ -34,6 +34,16 @@ export interface PodcastDownloadRecordWriter {
   forgetMany(paths: readonly string[]): void;
 }
 
+/**
+ * Where queued deletions are kept for the next session. Obsidian can tear a
+ * vault window down before an async trash finishes, so the in-memory set alone
+ * would forget the file and never delete it.
+ */
+export interface PodcastDeletionQueueStore {
+  load(): string[];
+  save(paths: readonly string[]): void;
+}
+
 interface PodcastDownloadJob {
   controller: AbortController;
   progress: PodcastDownloadProgress;
@@ -56,7 +66,12 @@ export class PodcastDownloadService {
     private readonly getFolder: () => string = () =>
       DEFAULT_PODCAST_AUDIO_FOLDER,
     private readonly records?: PodcastDownloadRecordWriter,
-  ) {}
+    private readonly pendingQueue?: PodcastDeletionQueueStore,
+  ) {
+    for (const path of this.pendingQueue?.load() ?? []) {
+      this.pendingDeletes.add(normalizePath(path));
+    }
+  }
 
   /**
    * Listeners hear every change to the stored copies: a transfer, a queued
@@ -164,6 +179,7 @@ export class PodcastDownloadService {
     if (this.pendingDeletes.has(file.path)) return true;
 
     this.pendingDeletes.add(file.path);
+    this.persistPendingDeletes();
     new Notice(
       "Podcast audio will move to the configured trash when Obsidian closes. Use undo to cancel.",
     );
@@ -179,6 +195,7 @@ export class PodcastDownloadService {
 
   undoDeletePath(path: string): boolean {
     if (!this.pendingDeletes.delete(normalizePath(path))) return false;
+    this.persistPendingDeletes();
     this.notifyChanged();
     new Notice("Podcast audio deletion canceled.");
     return true;
@@ -193,9 +210,14 @@ export class PodcastDownloadService {
     return [...this.pendingDeletes];
   }
 
+  /**
+   * Moves every queued file to the configured trash. A file the trash refuses
+   * stays queued, so the next load retries it instead of losing the deletion.
+   */
   async flushPendingDeletions(): Promise<void> {
     const queued = [...this.pendingDeletes];
-    this.pendingDeletes.clear();
+    if (queued.length === 0) return;
+
     const trashed: string[] = [];
     for (const path of queued) {
       try {
@@ -209,8 +231,15 @@ export class PodcastDownloadService {
         new Notice("Could not move podcast audio to the configured trash.");
       }
     }
+
+    for (const path of trashed) this.pendingDeletes.delete(path);
+    this.persistPendingDeletes();
     if (trashed.length > 0) this.records?.forgetMany(trashed);
-    if (queued.length > 0) this.notifyChanged();
+    this.notifyChanged();
+  }
+
+  private persistPendingDeletes(): void {
+    this.pendingQueue?.save([...this.pendingDeletes]);
   }
 
   private async fetchAndSave(
