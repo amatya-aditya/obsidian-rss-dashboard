@@ -107,6 +107,11 @@ interface ArticleListCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onOpenViewFilters?: (opener?: HTMLElement) => void;
   onOpenPerFeedSettings?: () => void;
@@ -297,6 +302,8 @@ export class ArticleList {
           this.callbacks.onSearch(q);
         },
         onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
+        onExplainSearch: (query, scope, opener) =>
+          this.callbacks.onExplainSearch?.(query, scope, opener),
         onSearchScopeChange: (scope) => {
           this.callbacks.onSearchScopeChange?.(scope);
         },

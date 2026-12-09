@@ -37,6 +37,11 @@ export interface ArticleHeaderCallbacks {
   onToggleSidebar: () => void;
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
@@ -247,6 +252,8 @@ export class ArticleHeader {
           this.callbacks.onSearch(query);
         },
         onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
+        onExplainSearch: (query, scope, opener) =>
+          this.callbacks.onExplainSearch?.(query, scope, opener),
         onSearchScopeChange: (scope) => {
           this.articleSearchScope = scope;
           this.callbacks.onSearchScopeChange?.(scope);

@@ -42,6 +42,10 @@ import {
   type SidebarSearchMatches,
   type SidebarSearchQuery,
 } from "../services/sidebar-search-service";
+import type {
+  SearchExplanationRequest,
+  SearchExplanationTarget,
+} from "../services/search-explanation-service";
 import {
   ArticleRegexSearchWorkerRunner,
   type SearchWorkerFactory,
@@ -164,6 +168,7 @@ export interface SidebarCallbacks {
   // The sidebar moved its selection: clear it, and nothing else.
   onSelectionCleared?: () => void;
   onRangeSelect?: (clickedKey: string, visibleKeys: string[]) => void;
+  onExplainSearch?: (request: SearchExplanationRequest) => void;
 }
 
 type SidebarFocusTarget =
@@ -3426,6 +3431,14 @@ export class Sidebar {
         value: this.searchQuery,
       },
     });
+    const explainButton = searchContainer.createEl("button", {
+      cls: "rss-dashboard-sidebar-search-explain-button",
+      text: "Explain search",
+      attr: { type: "button" },
+    });
+    explainButton.addEventListener("click", () => {
+      this.callbacks.onExplainSearch?.(this.createSearchExplanationRequest());
+    });
 
     const hint = searchDock.createDiv({
       cls: "rss-dashboard-search-hint",
@@ -3493,6 +3506,56 @@ export class Sidebar {
         }, 100);
       }
     });
+  }
+
+  private createSearchExplanationRequest(): SearchExplanationRequest {
+    const query = SidebarSearchService.parseQuery(this.searchQuery);
+    const values = SidebarSearchService.createSearchValues(
+      query,
+      this.settings.feeds,
+      this.settings.folders ?? [],
+      this.settings.availableTags,
+    );
+    const targets: SearchExplanationTarget[] = values.map((entry) => ({
+      ...entry,
+      plainMatch:
+        query.regex.kind === "plain" &&
+        (entry.group === "tags"
+          ? SidebarSearchService.matchesTag(query, entry.value)
+          : entry.group === "folders"
+            ? SidebarSearchService.matchesFolder(query, entry.value)
+            : SidebarSearchService.matchesFeed(query, entry.value)),
+    }));
+    if (query.regex.kind === "plain") {
+      this.settings.feeds.forEach((feed, index) => {
+        if (query.scope !== "all" && query.scope !== "feeds") return;
+        const titleKey = `feed:${index}:title`;
+        const pathKey = `feed:${index}:path`;
+        const individualMatch = targets.some(
+          (target) =>
+            (target.key === titleKey || target.key === pathKey) &&
+            target.plainMatch,
+        );
+        if (
+          individualMatch ||
+          !SidebarSearchService.matchesFeed(
+            query,
+            feed.title,
+            feed.folder ?? "",
+          )
+        ) {
+          return;
+        }
+        targets.push({
+          key: `feed:${index}:combined`,
+          value: [feed.title, feed.folder].filter(Boolean).join(" — "),
+          group: "feeds",
+          plainMatch: true,
+          regexMatch: false,
+        });
+      });
+    }
+    return { surface: "sidebar", query: this.searchQuery, targets };
   }
 
   private showAddFeedModal(defaultFolder = "Uncategorized"): void {

@@ -28,6 +28,26 @@ const folder = (name: string, subfolders: Folder[] = []): Folder => ({
 });
 
 describe("SidebarSearchService query parsing", () => {
+  it("exposes each scoped searchable value with its source group", () => {
+    const feeds = [
+      feed("Daily News", "World/Technology", [
+        article("Article", ["Saved", "Research"]),
+      ]),
+    ];
+    const values = SidebarSearchService.createSearchValues(
+      SidebarSearchService.parseQuery("tag:/saved/i"),
+      feeds,
+      [folder("World", [folder("Technology")])],
+      [tag("Saved")],
+    );
+
+    expect(values).toEqual([
+      { key: "tag:0", value: "Saved", group: "tags" },
+      { key: "article-tag:0:0", value: "Saved", group: "tags" },
+      { key: "article-tag:0:1", value: "Research", group: "tags" },
+    ]);
+  });
+
   it.each([
     ["/^science$/i", "all", "^science$", "i"],
     ["tag:/^science$/i", "tags", "^science$", "i"],
