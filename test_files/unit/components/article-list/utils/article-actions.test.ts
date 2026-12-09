@@ -11,7 +11,7 @@ import {
   type CreateActionButtonArgs,
 } from "../../../../../src/components/article-list/utils/article-actions";
 
-describe("createActionButtons podcast audio control", () => {
+describe("podcast audio action in the card Save menu", () => {
   const podcast = (): FeedItem => ({
     title: "Episode",
     link: "https://example.com/episode",
@@ -36,33 +36,81 @@ describe("createActionButtons podcast audio control", () => {
       actionToolbar: createDiv(),
       mode: "full",
       settings: {},
-      callbacks: {},
+      callbacks: {
+        onArticleCustomSave: vi.fn(),
+        onArticleSave: vi.fn(),
+        onOpenSavedArticle: vi.fn(),
+      },
       deps: { showTagsDropdown: () => {} },
       ...overrides,
     };
   }
 
-  it("puts the audio control beside save when the dashboard has a download service", () => {
+  it("puts the download action in the Save menu, not a second toolbar icon", () => {
     const service = new PodcastDownloadService(App.createMock());
     const toolbar = createDiv();
     createActionButtons(
       args({ actionToolbar: toolbar, podcastDownloadService: service }),
     );
 
-    const audio = toolbar.querySelector(".rss-dashboard-podcast-audio-toggle");
-    expect(audio).not.toBeNull();
-    expect(audio?.hasAttribute("hidden")).toBe(false);
-    // Save keeps its own meaning for the note (#1913 builds on it).
-    expect(toolbar.querySelector(".rss-dashboard-save-toggle")).not.toBeNull();
-    const order = Array.from(toolbar.querySelectorAll("button")).map(
-      (button) => button.className,
-    );
+    // Four controls, as on every other card: read, save, star, tags.
+    expect(toolbar.querySelectorAll("button").length).toBe(4);
     expect(
-      order.findIndex((cls) => cls.includes("podcast-audio")),
-    ).toBeLessThan(order.findIndex((cls) => cls.includes("save-toggle")));
+      toolbar.querySelector(".rss-dashboard-podcast-audio-toggle"),
+    ).toBeNull();
+
+    toolbar
+      .querySelector<HTMLButtonElement>(".rss-dashboard-save-toggle")!
+      .click();
+    expect(Menu.lastItems.map((item) => item.title)).toEqual([
+      "Download podcast audio",
+      "Save with default settings",
+      "Save to custom folder...",
+    ]);
   });
 
-  it("adds nothing for an article that is not a podcast", () => {
+  it("says delete once the episode is downloaded", () => {
+    const service = new PodcastDownloadService(App.createMock());
+    vi.spyOn(service, "getAudioFileState").mockReturnValue("available");
+    const toolbar = createDiv();
+    createActionButtons(
+      args({ actionToolbar: toolbar, podcastDownloadService: service }),
+    );
+
+    toolbar
+      .querySelector<HTMLButtonElement>(".rss-dashboard-save-toggle")!
+      .click();
+
+    expect(Menu.lastItems[0]?.title).toBe("Delete podcast download");
+  });
+
+  it("opens the menu for a saved podcast instead of jumping to the note", () => {
+    const service = new PodcastDownloadService(App.createMock());
+    const article = { ...podcast(), saved: true };
+    const callbacks = args({}).callbacks;
+    const toolbar = createDiv();
+    createActionButtons(
+      args({
+        actionToolbar: toolbar,
+        podcastDownloadService: service,
+        article,
+        callbacks,
+      }),
+    );
+
+    toolbar
+      .querySelector<HTMLButtonElement>(".rss-dashboard-save-toggle")!
+      .click();
+
+    expect(callbacks.onOpenSavedArticle).not.toHaveBeenCalled();
+    expect(Menu.lastItems.map((item) => item.title)).toEqual([
+      "Download podcast audio",
+      "Open saved note",
+      "Save a copy with a custom template…",
+    ]);
+  });
+
+  it("leaves a non-podcast card with the two note choices", () => {
     const service = new PodcastDownloadService(App.createMock());
     const toolbar = createDiv();
     createActionButtons(
@@ -73,9 +121,14 @@ describe("createActionButtons podcast audio control", () => {
       }),
     );
 
-    expect(
-      toolbar.querySelector(".rss-dashboard-podcast-audio-toggle"),
-    ).toBeNull();
+    toolbar
+      .querySelector<HTMLButtonElement>(".rss-dashboard-save-toggle")!
+      .click();
+
+    expect(Menu.lastItems.map((item) => item.title)).toEqual([
+      "Save with default settings",
+      "Save to custom folder...",
+    ]);
   });
 });
 

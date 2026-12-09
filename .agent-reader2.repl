@@ -1,0 +1,11 @@
+@vault
+@eval (() => { app.workspace.setActiveLeaf(app.workspace.getLeavesOfType('rss-dashboard-view')[0], { focus: true }); const cards = Array.from(document.querySelectorAll('.rss-dashboard-podcast-article')); const card = cards.find((c) => /episode 4/i.test(c.textContent ?? '')); if (!card) return 'no ep4 card'; card.scrollIntoView({ block: 'center' }); window.__ep4 = card; return 'framed ep4'; })()
+@wait 700
+@eval (() => { window.__ep4.querySelector('.rss-dashboard-article-title').click(); return 'opened ep4'; })()
+@wait 2600
+@eval (() => { const pane = document.querySelector('.workspace-leaf-content[data-type="rss-reader-view"]'); const control = pane.querySelector('.rss-reader-actions .rss-podcast-audio-toggle'); return JSON.stringify({ title: pane.querySelector('.rss-reader-title')?.textContent, state: pane.querySelector('.podcast-download-status-text')?.textContent, toolbarHidden: control.hasAttribute('hidden'), toolbarAria: control.getAttribute('aria-label'), pill: pane.querySelector('.podcast-download-status-action')?.textContent }); })()
+@shot .agent/test-evidence/feat-1911-podcast-episode-download/16-reader-pending-undo-control-after.png
+@eval (() => { const pane = document.querySelector('.workspace-leaf-content[data-type="rss-reader-view"]'); const control = pane.querySelector('.rss-reader-actions .rss-podcast-audio-toggle'); control.click(); return 'clicked toolbar undo'; })()
+@wait 1100
+@eval (() => { const pane = document.querySelector('.workspace-leaf-content[data-type="rss-reader-view"]'); const control = pane.querySelector('.rss-reader-actions .rss-podcast-audio-toggle'); return JSON.stringify({ afterUndoStatus: pane.querySelector('.podcast-download-status-text')?.textContent, toolbarHidden: control.hasAttribute('hidden'), toolbarDisplay: getComputedStyle(control).display, pill: pane.querySelector('.podcast-download-status-action')?.textContent ?? null }); })()
+@shot .agent/test-evidence/feat-1911-podcast-episode-download/16-reader-downloaded-no-control-after.png

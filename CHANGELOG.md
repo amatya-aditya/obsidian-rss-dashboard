@@ -2,7 +2,7 @@
 
 ### Features
 
-- Podcast episode downloads now show truthful percentage progress when the audio server reports a total size, with an indeterminate downloading state otherwise. Playlist actions have icons, Delete is red, selected episodes use a full purple border and gray background, and the player shows `Downloaded on this device` with a purple check icon. The player's status line also shows the download's real progress with Cancel and a queued deletion with Undo, and dashboard article cards and both Reader toolbars carry the same Download, transfer, and Undo control beside their save control, shown only while it can act (a downloaded episode hides it, so Delete stays the labeled action on the playlist row and in the Reader's Save menu). [GH Issue #1911](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1911)
+- Podcast episode downloads now show truthful percentage progress when the audio server reports a total size, with an indeterminate downloading state otherwise. Playlist actions have icons, Delete is red, selected episodes use a full purple border and gray background, and the player shows `Downloaded on this device` with a purple check icon. The player's status line also shows the download's real progress with Cancel and a queued deletion with Undo, and dashboard article cards and both Reader toolbars carry the podcast download as an entry in their Save menu instead of an extra toolbar icon (the entry reads `Delete podcast download` once the episode is stored locally), leaving four controls on a card and six in each Reader toolbar, while the playlist row keeps its labeled Download, Delete, and Undo actions. [GH Issue #1911](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1911)
 
 ## 2.8.1 - December 4, 2026
 

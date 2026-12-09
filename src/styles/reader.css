@@ -175,23 +175,6 @@
   color: var(--interactive-accent);
 }
 
-/* The shared icon-button rule sets `display: flex`, which would outrank the
-   [hidden] attribute the audio control uses while it has nothing to manage. */
-.rss-reader-actions .rss-reader-action-button.rss-podcast-audio-toggle[hidden] {
-  display: none;
-}
-
-/* The podcast audio control mirrors the playlist row: red for Delete. */
-.rss-reader-actions
-  button.rss-reader-action-button.rss-podcast-audio-toggle.is-delete {
-  color: var(--text-error);
-}
-
-.rss-reader-actions
-  button.rss-reader-action-button.rss-podcast-audio-toggle[aria-disabled="true"] {
-  color: var(--text-muted);
-  cursor: default;
-}
 .rss-reader-actions button.rss-reader-save-toggle:not(.saved):hover,
 .rss-reader-actions button.rss-reader-save-toggle:not(.saved):focus-visible {
   color: var(--interactive-accent);

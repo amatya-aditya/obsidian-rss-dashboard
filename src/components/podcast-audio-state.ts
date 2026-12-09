@@ -1,10 +1,8 @@
-import { setIcon, setTooltip } from "obsidian";
 import type {
   PodcastAudioFileState,
   PodcastDownloadService,
 } from "../services/podcast-download-service";
 import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
-import { createIconButton } from "../utils/icon-button";
 import type { FeedItem } from "../types/types";
 
 /**
@@ -121,7 +119,7 @@ export function describePodcastAudioAction(
     case "available":
       return {
         label: "Delete",
-        title: "Delete downloaded audio",
+        title: "Delete podcast download",
         icon: "trash-2",
         destructive: true,
       };
@@ -185,39 +183,7 @@ export function podcastAudioButtonAction(
   }
 }
 
-/**
- * The face of an icon-only control, which has no room for visible text: the
- * percentage a screen reader hears is the only place the number can live.
- */
-export interface PodcastAudioIconFace {
-  icon: string;
-  label: string;
-  destructive: boolean;
-  disabled: boolean;
-  action: PodcastAudioButtonAction | null;
-}
-
-/** The face an icon-only control renders. */
-export function describePodcastAudioIconFace(
-  state: PodcastAudioViewState,
-  progress: PodcastDownloadProgress | null,
-): PodcastAudioIconFace {
-  const action = podcastAudioButtonAction(state);
-  if (state === "downloading" && progress) {
-    const { label } = describePodcastAudioTransfer(progress);
-    return {
-      icon: "loader-2",
-      label: `${label}. Cancel download`,
-      destructive: false,
-      disabled: false,
-      action,
-    };
-  }
-  const { title, icon, destructive } = describePodcastAudioAction(state);
-  return { icon, label: title, destructive, disabled: action === null, action };
-}
-
-/** Runs the action an icon control's state offers, on the one shared service. */
+/** Runs an action against the one shared download service. */
 export function runPodcastAudioButtonAction(
   service: PodcastDownloadService,
   episode: FeedItem,
@@ -237,137 +203,6 @@ export function runPodcastAudioButtonAction(
       service.undoDeleteEpisode(episode);
       return;
   }
-}
-
-/** Marks a button this module renders, whatever surface it sits on. */
-export const PODCAST_AUDIO_BUTTON_ATTRIBUTE = "data-rss-podcast-audio";
-
-const episodeByButton = new WeakMap<HTMLElement, FeedItem>();
-
-export interface PodcastAudioIconButtonOptions {
-  parent: HTMLElement;
-  service: PodcastDownloadService;
-  /** The episode this control manages, or null for one bound later. */
-  episode: FeedItem | null;
-  /** Surface classes; the module adds its own state classes. */
-  cls: string;
-  /** Test hook, forwarded to the icon button's `action` option. */
-  action?: string;
-  /** Test hook, forwarded to the icon button's `region` option. */
-  region?: string;
-}
-
-/**
- * Builds the icon-only audio control a dashboard card or a reader toolbar
- * shows. The button owns its click: the action is re-derived from the live
- * state, never from the render. A button built without an episode stays hidden
- * until {@link updatePodcastAudioIconButton} binds one.
- */
-export function createPodcastAudioIconButton(
-  options: PodcastAudioIconButtonOptions,
-): HTMLButtonElement {
-  const button = createIconButton({
-    parent: options.parent,
-    cls: options.cls,
-    label: "Podcast audio",
-    icon: "download",
-    action: options.action,
-    region: options.region,
-  });
-  button.setAttribute(PODCAST_AUDIO_BUTTON_ATTRIBUTE, "");
-  button.hidden = true;
-  button.addEventListener("click", (event) => {
-    event.stopPropagation();
-    if (button.getAttribute("aria-disabled") === "true") return;
-    const episode = episodeByButton.get(button);
-    const current = episode
-      ? resolvePodcastAudioViewState(options.service, episode)
-      : null;
-    const action = current ? podcastAudioButtonAction(current) : null;
-    if (!episode || !action) return;
-    runPodcastAudioButtonAction(options.service, episode, action);
-  });
-  if (options.episode) {
-    bindPodcastAudioIconButton(button, options.service, options.episode);
-  }
-  return button;
-}
-
-/**
- * Whether an icon-only surface shows its audio control at all. A downloaded
- * episode hides it: an unlabeled trash glyph beside Save read as deleting the
- * note, and the labeled Delete lives on the playlist row and in the Save menu.
- */
-function iconControlIsShown(state: PodcastAudioViewState | null): boolean {
-  return state !== null && state !== "available";
-}
-
-/**
- * Binds a control to the episode it should now describe — a reader toolbar's
- * button outlives the episode it points at. Returns false when this episode
- * has no audio to manage, after hiding the control.
- */
-export function bindPodcastAudioIconButton(
-  button: HTMLButtonElement,
-  service: PodcastDownloadService,
-  episode: FeedItem | null,
-): boolean {
-  if (!episode) {
-    episodeByButton.delete(button);
-  } else {
-    episodeByButton.set(button, episode);
-  }
-  const state = episode ? resolvePodcastAudioViewState(service, episode) : null;
-  button.hidden = !iconControlIsShown(state);
-  if (state === null) return false;
-  applyPodcastAudioIconFace(
-    button,
-    state,
-    episode ? service.getDownloadProgress(episode) : null,
-  );
-  return true;
-}
-
-function applyPodcastAudioIconFace(
-  button: HTMLButtonElement,
-  state: PodcastAudioViewState,
-  progress: PodcastDownloadProgress | null,
-): void {
-  const face = describePodcastAudioIconFace(state, progress);
-  const previousState = button.getAttribute("data-podcast-audio-state");
-  const previousLabel = button.getAttribute("aria-label");
-  button.classList.toggle("is-delete", face.destructive);
-  button.setAttribute("aria-disabled", String(face.disabled));
-  // A transfer's name carries its percentage, so it changes while the state
-  // stays `downloading`; every other state's face is stable.
-  if (previousState === state && previousLabel === face.label) return;
-  setIcon(button, face.icon);
-  setTooltip(button, face.label);
-  button.setAttribute("data-podcast-audio-state", state);
-}
-
-/** Rewrites one icon control from the service, hiding it when nothing is left. */
-function applyPodcastAudioIconButton(
-  button: HTMLButtonElement,
-  service: PodcastDownloadService,
-): void {
-  const episode = episodeByButton.get(button);
-  if (!episode) return;
-  bindPodcastAudioIconButton(button, service, episode);
-}
-
-/**
- * Re-reads every audio icon control under `root`. Owners call this from their
- * download-service subscription, so a transfer or a queued deletion started on
- * another surface reaches the control without a re-render.
- */
-export function refreshPodcastAudioIconButtons(
-  root: ParentNode,
-  service: PodcastDownloadService,
-): void {
-  root
-    .querySelectorAll<HTMLButtonElement>(`[${PODCAST_AUDIO_BUTTON_ATTRIBUTE}]`)
-    .forEach((button) => applyPodcastAudioIconButton(button, service));
 }
 
 export interface PodcastAudioCaveatOptions {

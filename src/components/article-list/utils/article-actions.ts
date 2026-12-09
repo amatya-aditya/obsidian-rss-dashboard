@@ -1,7 +1,7 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import { withBindingHint } from "../../../hotkeys/keymap";
 import { createIconButton } from "../../../utils/icon-button";
-import { createPodcastAudioIconButton } from "../../podcast-audio-state";
+import { addPodcastAudioMenuItem } from "../../../views/podcast-download-menu";
 import type { PodcastDownloadService } from "../../../services/podcast-download-service";
 import {
   resolveSaveVersion,
@@ -91,7 +91,12 @@ export function createReadToggle(
 export function createSaveButton(
   arg: Pick<
     CreateActionButtonArgs,
-    "article" | "actionToolbar" | "savedTemplate" | "settings" | "callbacks"
+    | "article"
+    | "actionToolbar"
+    | "savedTemplate"
+    | "settings"
+    | "callbacks"
+    | "podcastDownloadService"
   >,
 ): HTMLButtonElement {
   const saveButton = createIconButton({
@@ -176,16 +181,22 @@ export function createSaveButton(
     }
   };
 
+  const openSavedNote = () => {
+    if (arg.callbacks.onOpenSavedArticle) {
+      void arg.callbacks.onOpenSavedArticle(arg.article);
+    } else {
+      new Notice("Article already saved. Look in your notes.");
+    }
+  };
+
   const toggleSave = async (e: UIEvent) => {
     e.stopPropagation();
     e.preventDefault();
 
-    if (arg.article.saved) {
-      if (arg.callbacks.onOpenSavedArticle) {
-        await arg.callbacks.onOpenSavedArticle(arg.article);
-      } else {
-        new Notice("Article already saved. Look in your notes.");
-      }
+    // A saved podcast still opens the menu: the audio action lives there, so
+    // jumping straight to the note would strand the download/delete entry.
+    if (arg.article.saved && arg.article.mediaType !== "podcast") {
+      openSavedNote();
     } else if (arg.callbacks.onArticleCustomSave) {
       if (saveButton.classList.contains("saving")) {
         return;
@@ -193,6 +204,17 @@ export function createSaveButton(
       showSaveOptionsMenu(e, saveButton, {
         onDefaultSave: () => void defaultSave(),
         onCustomSave: () => void customSave(),
+        isSaved: Boolean(arg.article.saved),
+        openSavedNote,
+        extraItems: (menu) => {
+          if (arg.article.mediaType !== "podcast") return;
+          if (!arg.podcastDownloadService) return;
+          addPodcastAudioMenuItem(
+            menu,
+            arg.podcastDownloadService,
+            arg.article,
+          );
+        },
       });
     } else {
       await defaultSave();
@@ -283,16 +305,6 @@ export function createActionButtons(arg: CreateActionButtonArgs): void {
   createReadToggle(arg);
   if (arg.mode === "minimal-read") {
     return;
-  }
-  // Save keeps meaning "save the note"; a podcast gets its local-audio state
-  // as its own control so neither meaning hides the other.
-  if (arg.article.mediaType === "podcast" && arg.podcastDownloadService) {
-    createPodcastAudioIconButton({
-      parent: arg.actionToolbar,
-      service: arg.podcastDownloadService,
-      episode: arg.article,
-      cls: "rss-dashboard-podcast-audio-toggle clickable-icon",
-    });
   }
   createSaveButton(arg);
   createStarToggle(arg);

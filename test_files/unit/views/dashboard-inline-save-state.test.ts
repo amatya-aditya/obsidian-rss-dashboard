@@ -10,7 +10,6 @@ import {
 } from "../../../src/types/types";
 import type { CustomSaveModalContext } from "../../../src/modals/custom-save-modal";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
-import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
@@ -211,95 +210,6 @@ describe("Dashboard inline Reader save state", () => {
     installObsidianDomPolyfills();
     document.body.empty();
     modalOpens.contexts.length = 0;
-  });
-
-  it("offers the podcast download action and shows the audio control inline", async () => {
-    const settings = summarySettings();
-    settings.feeds = [makeFeed("https://example.com/feed")];
-    const { view, plugin } = await makeView(settings);
-    const service = new PodcastDownloadService(App.createMock());
-    (
-      plugin as unknown as { podcastDownloadService?: PodcastDownloadService }
-    ).podcastDownloadService = service;
-    const article = {
-      ...settings.feeds[0].items[0],
-      mediaType: "podcast" as const,
-      audioUrl: "https://example.com/episode.mp3",
-    };
-    const saveButton = openInline(view, article);
-
-    const control = view.containerEl.querySelector<HTMLButtonElement>(
-      ".rss-podcast-audio-toggle",
-    );
-    expect(control).not.toBeNull();
-    expect(control?.hasAttribute("hidden")).toBe(false);
-    expect(control?.getAttribute("aria-label")).toBe("Download podcast audio");
-
-    saveButton.click();
-    const titles = Menu.lastItems.map((entry) => entry.title);
-    expect(titles).toContain("Download podcast audio");
-    // The note choices stay available beside it.
-    expect(titles).toContain("Save with default settings");
-  });
-
-  it("refreshes the inline audio control when the state changes elsewhere", async () => {
-    const settings = summarySettings();
-    settings.feeds = [makeFeed("https://example.com/feed")];
-    const { view, plugin } = await makeView(settings);
-    const service = new PodcastDownloadService(App.createMock());
-    const notifyListeners: Array<() => void> = [];
-    vi.spyOn(service, "subscribe").mockImplementation((listener) => {
-      notifyListeners.push(() => listener());
-      return () => {};
-    });
-    let fileState: "available" | "deletion-pending" = "available";
-    vi.spyOn(service, "getAudioFileState").mockImplementation(() => fileState);
-    (
-      plugin as unknown as { podcastDownloadService?: PodcastDownloadService }
-    ).podcastDownloadService = service;
-    (
-      view as unknown as { registerPodcastDownloadRefresh: () => void }
-    ).registerPodcastDownloadRefresh();
-    const article = {
-      ...settings.feeds[0].items[0],
-      mediaType: "podcast" as const,
-      audioUrl: "https://example.com/episode.mp3",
-    };
-    openInline(view, article);
-
-    const control = view.containerEl.querySelector<HTMLButtonElement>(
-      ".rss-podcast-audio-toggle",
-    )!;
-    // A downloaded episode offers no control on a card (#1911): the labeled
-    // Delete lives on the playlist row and in the Reader's Save menu.
-    expect(control.hidden).toBe(true);
-
-    // The subscription the view registered is the path that updates it; a
-    // row queued this deletion somewhere else.
-    fileState = "deletion-pending";
-    notifyListeners.forEach((notify) => notify());
-
-    expect(control.hidden).toBe(false);
-    expect(control.getAttribute("aria-label")).toBe("Undo delete");
-    expect(control.classList.contains("is-delete")).toBe(false);
-    expect(view.render).not.toHaveBeenCalled();
-  });
-
-  it("leaves the inline audio control hidden for an article", async () => {
-    const settings = summarySettings();
-    settings.feeds = [makeFeed("https://example.com/feed")];
-    const { view, plugin } = await makeView(settings);
-    (
-      plugin as unknown as { podcastDownloadService?: PodcastDownloadService }
-    ).podcastDownloadService = new PodcastDownloadService(App.createMock());
-    const article = settings.feeds[0].items[0];
-    openInline(view, article);
-
-    expect(
-      view.containerEl
-        .querySelector<HTMLButtonElement>(".rss-podcast-audio-toggle")
-        ?.hasAttribute("hidden"),
-    ).toBe(true);
   });
 
   it("applies the saved state and tooltip immediately after a default save", async () => {

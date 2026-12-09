@@ -69,53 +69,6 @@ function option(title: string) {
 }
 
 describe("Reader podcast audio download action", () => {
-  it("keeps the toolbar audio control in step with the download service", async () => {
-    const app = App.createMock();
-    const service = new PodcastDownloadService(app, () => "Audio");
-    await app.vault.createFolder("Audio");
-    await app.vault.createFolder("Audio/Example Show");
-    const item = createPodcastItem();
-    await app.vault.create(service.getExpectedPath(item), "audio");
-
-    const view = new ReaderView(
-      { app, view: { app } } as never,
-      { ...DEFAULT_SETTINGS } as RssDashboardSettings,
-      { saveArticle: vi.fn() } as never,
-      vi.fn(),
-      vi.fn(),
-      { podcastDownloadService: service },
-    );
-    const internals = view as unknown as {
-      currentItem: FeedItem | null;
-      contentEl?: HTMLElement;
-      updateToggleButtons: () => void;
-    };
-    internals.contentEl ??= view.containerEl.createDiv();
-    document.body.appendChild(view.containerEl);
-    await view.onOpen();
-    internals.currentItem = item;
-    internals.updateToggleButtons();
-
-    const control = view.containerEl.querySelector<HTMLButtonElement>(
-      ".rss-podcast-audio-toggle",
-    )!;
-    // Downloaded: the toolbar offers nothing, so an unlabeled trash glyph
-    // cannot be mistaken for deleting the note.
-    expect(control.hasAttribute("hidden")).toBe(true);
-
-    // The playlist row queues the deletion; the toolbar follows without a
-    // reopen, which is the mismatch #1923 reported.
-    await service.queueDeleteEpisode(item);
-
-    expect(control.hasAttribute("hidden")).toBe(false);
-    expect(control.getAttribute("aria-label")).toBe("Undo delete");
-    expect(control.classList.contains("is-delete")).toBe(false);
-
-    internals.currentItem = { ...item, mediaType: "article" };
-    internals.updateToggleButtons();
-    expect(control.hasAttribute("hidden")).toBe(true);
-  });
-
   it("offers to download an episode with no local audio", async () => {
     const item = createPodcastItem();
     const service = new PodcastDownloadService(App.createMock());
@@ -151,7 +104,7 @@ describe("Reader podcast audio download action", () => {
     expect(option("Save with default settings")).toBeUndefined();
     option("Open saved note")?.trigger();
     expect(openSavedArticle).toHaveBeenCalledWith(item);
-    const staleDelete = option("Delete downloaded audio");
+    const staleDelete = option("Delete podcast download");
     expect(staleDelete).toBeDefined();
     await service.queueDeleteEpisode(item);
     const queueDelete = vi.spyOn(service, "queueDeleteEpisode");
@@ -165,7 +118,7 @@ describe("Reader podcast audio download action", () => {
     expect(service.isDeletionPending(item)).toBe(false);
 
     openMenu();
-    await option("Delete downloaded audio")?.trigger();
+    await option("Delete podcast download")?.trigger();
     expect(service.isDeletionPending(item)).toBe(true);
     await service.flushPendingDeletions();
     openMenu();

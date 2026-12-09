@@ -2,18 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import {
   attachLocalDownloadCaveat,
-  createPodcastAudioIconButton,
   describePodcastAudioAction,
-  describePodcastAudioIconFace,
   describePodcastAudioTransfer,
   isSamePodcastEpisode,
   LOCAL_DOWNLOAD_CAVEAT,
-  refreshPodcastAudioIconButtons,
   resolvePodcastAudioViewState,
 } from "../../../src/components/podcast-audio-state";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
-import { lucideIconId } from "../test-icon-helpers";
 import type { FeedItem } from "../../../src/types/types";
 
 function episode(overrides: Partial<FeedItem> = {}): FeedItem {
@@ -126,113 +122,12 @@ describe("podcast audio state", () => {
       });
       expect(describePodcastAudioAction("available")).toEqual({
         label: "Delete",
-        title: "Delete downloaded audio",
+        title: "Delete podcast download",
         icon: "trash-2",
         destructive: true,
       });
       expect(describePodcastAudioAction("deletion-pending").label).toBe("Undo");
       expect(describePodcastAudioAction("downloading").label).toBe("Cancel");
-    });
-
-    it("carries the percentage in the name of an icon-only control", () => {
-      const face = describePodcastAudioIconFace("downloading", {
-        bytesWritten: 42,
-        totalBytes: 100,
-      });
-      expect(face.icon).toBe("loader-2");
-      expect(face.label).toBe("Downloading 42%. Cancel download");
-      expect(face.action).toBe("cancel");
-    });
-
-    it("disables the control while the transfer cannot be stopped", () => {
-      const face = describePodcastAudioIconFace("saving", {
-        bytesWritten: 100,
-        totalBytes: 100,
-        saving: true,
-      });
-      expect(face.disabled).toBe(true);
-      expect(face.action).toBeNull();
-    });
-  });
-
-  describe("icon button", () => {
-    function build(service: PodcastDownloadService, item: FeedItem) {
-      const host = document.body.createDiv();
-      const button = createPodcastAudioIconButton({
-        parent: host,
-        service,
-        episode: item,
-        cls: "rss-dashboard-podcast-audio-toggle",
-        action: "podcast-audio",
-        region: "article-card",
-      });
-      return { host, button };
-    }
-
-    it("acts on the live state instead of the state it was rendered in", async () => {
-      const service = new PodcastDownloadService(App.createMock());
-      const item = episode();
-      const download = vi
-        .spyOn(service, "downloadEpisode")
-        .mockResolvedValue(null);
-      const { button } = build(service, item);
-
-      expect(button).not.toBeNull();
-      expect(lucideIconId(button)).toBe("download");
-      button.click();
-      expect(download).toHaveBeenCalledWith(item);
-
-      vi.spyOn(service, "getAudioFileState").mockReturnValue("available");
-      const queueDelete = vi
-        .spyOn(service, "queueDeleteEpisode")
-        .mockResolvedValue(true);
-      refreshPodcastAudioIconButtons(document.body, service);
-
-      expect(lucideIconId(button)).toBe("trash-2");
-      expect(button.classList.contains("is-delete")).toBe(true);
-      button.click();
-      expect(queueDelete).toHaveBeenCalledWith(item);
-    });
-
-    it("follows the transfer percentage in the control's name", () => {
-      const service = new PodcastDownloadService(App.createMock());
-      const item = episode();
-      const progress = vi.spyOn(service, "getDownloadProgress");
-      progress.mockReturnValue({ bytesWritten: 42, totalBytes: 100 });
-      const { button } = build(service, item);
-      expect(button.getAttribute("aria-label")).toBe(
-        "Downloading 42%. Cancel download",
-      );
-
-      progress.mockReturnValue({ bytesWritten: 84, totalBytes: 100 });
-      refreshPodcastAudioIconButtons(document.body, service);
-      expect(button.getAttribute("aria-label")).toBe(
-        "Downloading 84%. Cancel download",
-      );
-    });
-
-    it("hides itself once the episode is downloaded", () => {
-      const service = new PodcastDownloadService(App.createMock());
-      const item = episode();
-      vi.spyOn(service, "getAudioFileState").mockReturnValue("available");
-      const { button } = build(service, item);
-
-      // An unlabeled trash glyph beside Save read as deleting the note.
-      expect(button.hidden).toBe(true);
-
-      vi.spyOn(service, "getAudioFileState").mockReturnValue(
-        "deletion-pending",
-      );
-      refreshPodcastAudioIconButtons(document.body, service);
-      expect(button.hidden).toBe(false);
-      expect(button.getAttribute("aria-label")).toBe("Undo delete");
-    });
-
-    it("hides the control when the episode has nothing to manage", () => {
-      const service = new PodcastDownloadService(App.createMock());
-      const item = episode({ audioUrl: undefined });
-      const { button } = build(service, item);
-      expect(button.hidden).toBe(true);
     });
   });
 
