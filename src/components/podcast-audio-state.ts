@@ -163,7 +163,11 @@ export function describePodcastAudioAction(
   }
 }
 
-function actionForState(
+/**
+ * The action a state's control runs. This is the one state→action table; menus,
+ * icon buttons and the player all read it instead of their own copy.
+ */
+export function podcastAudioButtonAction(
   state: PodcastAudioViewState,
 ): PodcastAudioButtonAction | null {
   switch (state) {
@@ -197,7 +201,7 @@ export function describePodcastAudioIconFace(
   state: PodcastAudioViewState,
   progress: PodcastDownloadProgress | null,
 ): PodcastAudioIconFace {
-  const action = actionForState(state);
+  const action = podcastAudioButtonAction(state);
   if (state === "downloading" && progress) {
     const { label } = describePodcastAudioTransfer(progress);
     return {
@@ -278,7 +282,7 @@ export function createPodcastAudioIconButton(
     const current = episode
       ? resolvePodcastAudioViewState(options.service, episode)
       : null;
-    const action = current ? actionForState(current) : null;
+    const action = current ? podcastAudioButtonAction(current) : null;
     if (!episode || !action) return;
     runPodcastAudioButtonAction(options.service, episode, action);
   });
@@ -363,6 +367,7 @@ export interface PodcastAudioCaveatOptions {
   when?: () => boolean;
 }
 
+const CAVEAT_ANCHOR_ATTRIBUTE = "data-rss-podcast-download-caveat";
 let caveatId = 0;
 
 /**
@@ -377,6 +382,11 @@ export function attachLocalDownloadCaveat(
   const ownerDocument = anchor.ownerDocument;
   const ownerWindow = ownerDocument.defaultView;
   if (!ownerWindow) return;
+
+  // A row refreshes its action on every download notification, so attaching
+  // again would stack duplicate listeners on the same surviving anchor.
+  if (anchor.hasAttribute(CAVEAT_ANCHOR_ATTRIBUTE)) return;
+  anchor.setAttribute(CAVEAT_ANCHOR_ATTRIBUTE, "");
 
   const id = `rss-podcast-download-caveat-${++caveatId}`;
   const tooltip = ownerDocument.win.createDiv({

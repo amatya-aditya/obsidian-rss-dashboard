@@ -242,6 +242,46 @@ describe("Dashboard inline Reader save state", () => {
     expect(titles).toContain("Save with default settings");
   });
 
+  it("refreshes the inline audio control when the state changes elsewhere", async () => {
+    const settings = summarySettings();
+    settings.feeds = [makeFeed("https://example.com/feed")];
+    const { view, plugin } = await makeView(settings);
+    const service = new PodcastDownloadService(App.createMock());
+    const notifyListeners: Array<() => void> = [];
+    vi.spyOn(service, "subscribe").mockImplementation((listener) => {
+      notifyListeners.push(() => listener());
+      return () => {};
+    });
+    let fileState: "available" | "deletion-pending" = "available";
+    vi.spyOn(service, "getAudioFileState").mockImplementation(() => fileState);
+    (
+      plugin as unknown as { podcastDownloadService?: PodcastDownloadService }
+    ).podcastDownloadService = service;
+    (
+      view as unknown as { registerPodcastDownloadRefresh: () => void }
+    ).registerPodcastDownloadRefresh();
+    const article = {
+      ...settings.feeds[0].items[0],
+      mediaType: "podcast" as const,
+      audioUrl: "https://example.com/episode.mp3",
+    };
+    openInline(view, article);
+
+    const control = view.containerEl.querySelector<HTMLButtonElement>(
+      ".rss-podcast-audio-toggle",
+    )!;
+    expect(control.getAttribute("aria-label")).toBe("Delete downloaded audio");
+
+    // The subscription the view registered is the path that updates it; a
+    // row queued this deletion somewhere else.
+    fileState = "deletion-pending";
+    notifyListeners.forEach((notify) => notify());
+
+    expect(control.getAttribute("aria-label")).toBe("Undo delete");
+    expect(control.classList.contains("is-delete")).toBe(false);
+    expect(view.render).not.toHaveBeenCalled();
+  });
+
   it("leaves the inline audio control hidden for an article", async () => {
     const settings = summarySettings();
     settings.feeds = [makeFeed("https://example.com/feed")];

@@ -4,20 +4,10 @@ import type { FeedItem } from "../types/types";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import {
   describePodcastAudioAction,
+  podcastAudioButtonAction,
   resolvePodcastAudioViewState,
   runPodcastAudioButtonAction,
-  type PodcastAudioButtonAction,
-  type PodcastAudioViewState,
 } from "../components/podcast-audio-state";
-
-const stateActions: Partial<
-  Record<PodcastAudioViewState, PodcastAudioButtonAction>
-> = {
-  "not-downloaded": "download",
-  downloading: "cancel",
-  available: "delete",
-  "deletion-pending": "undo",
-};
 
 /**
  * Adds the episode's audio action to the Reader's Save menu. The menu is a
@@ -33,7 +23,7 @@ export function addPodcastAudioMenuItem(
   if (!state) return;
 
   const action = describePodcastAudioAction(state);
-  const buttonAction = stateActions[state];
+  const buttonAction = podcastAudioButtonAction(state);
   menu.addItem((entry) => {
     entry.setTitle(action.title).setIcon(action.icon);
     if (action.destructive) markMenuItemDestructive(entry);

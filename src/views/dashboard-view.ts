@@ -1013,17 +1013,7 @@ export class RssDashboardView extends ItemView {
   onOpen(): Promise<void> {
     this.listenForHotkeysInHostDocument();
     this.createArticleRenderer();
-    // A transfer or a queued deletion started on any surface lands on the
-    // visible card and inline-Reader controls without a dashboard re-render.
-    // A partial view double may not expose the plugin's download service.
-    const podcastDownloads = this.plugin.podcastDownloadService;
-    if (podcastDownloads) {
-      this.register(
-        podcastDownloads.subscribe(() => {
-          refreshPodcastAudioIconButtons(this.containerEl, podcastDownloads);
-        }),
-      );
-    }
+    this.registerPodcastDownloadRefresh();
     this.syncInlineSwipeOriginTracking();
 
     this.swipeNavigator = new SwipeNavigator(this.containerEl, {
@@ -1526,6 +1516,22 @@ export class RssDashboardView extends ItemView {
         pagination.endIdx,
       ),
     };
+  }
+
+  /**
+   * Keeps the visible card and inline-Reader audio controls in step with the
+   * shared download service, so a transfer or a queued deletion started on any
+   * surface lands here without a dashboard re-render.
+   */
+  private registerPodcastDownloadRefresh(): void {
+    // A partial view double may not expose the plugin's download service.
+    const podcastDownloads = this.plugin.podcastDownloadService;
+    if (!podcastDownloads) return;
+    this.register(
+      podcastDownloads.subscribe(() => {
+        refreshPodcastAudioIconButtons(this.containerEl, podcastDownloads);
+      }),
+    );
   }
 
   private buildArticleListCallbacks(): ConstructorParameters<

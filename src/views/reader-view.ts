@@ -1633,10 +1633,10 @@ export class ReaderView extends ItemView {
     this.currentFullContentFetchAttempted = false;
     this.syncReaderTitle();
 
-    // Update toggle button states
-    this.updateToggleButtons();
-
+    // The podcast route extracts an audio URL from the show notes, so the
+    // toolbar's audio control binds after the route resolves (#1911).
     const route = resolveReaderMediaRoute(item);
+    this.updateToggleButtons();
     this.syncVideoFocusChrome(this.settings.media.youtubeFocusMode);
     if (route === "video") {
       await this.displayVideo(item);

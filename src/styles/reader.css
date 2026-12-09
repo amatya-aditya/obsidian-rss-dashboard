@@ -175,6 +175,12 @@
   color: var(--interactive-accent);
 }
 
+/* The shared icon-button rule sets `display: flex`, which would outrank the
+   [hidden] attribute the audio control uses while it has nothing to manage. */
+.rss-reader-actions .rss-reader-action-button.rss-podcast-audio-toggle[hidden] {
+  display: none;
+}
+
 /* The podcast audio control mirrors the playlist row: red for Delete. */
 .rss-reader-actions
   button.rss-reader-action-button.rss-podcast-audio-toggle.is-delete {

@@ -309,7 +309,8 @@
 .rss-dashboard-save-toggle,
 .rss-dashboard-read-toggle,
 .rss-dashboard-star-toggle,
-.rss-dashboard-tags-toggle {
+.rss-dashboard-tags-toggle,
+.rss-dashboard-podcast-audio-toggle {
   --icon-size: 16px;
   cursor: pointer;
   color: var(--text-muted);
@@ -328,6 +329,11 @@
   transition:
     color 150ms ease,
     background-color 150ms ease;
+}
+
+/* The hidden state must win over the shared rule's `display: flex`. */
+.rss-dashboard-action-toolbar .rss-dashboard-podcast-audio-toggle[hidden] {
+  display: none;
 }
 
 /* Podcast audio control: its own state beside save, red for Delete. */
@@ -843,7 +849,8 @@ body .rss-dashboard-tag-action-button svg {
   .rss-dashboard-action-toolbar .rss-dashboard-save-toggle,
   .rss-dashboard-action-toolbar .rss-dashboard-read-toggle,
   .rss-dashboard-action-toolbar .rss-dashboard-star-toggle,
-  .rss-dashboard-action-toolbar .rss-dashboard-tags-toggle {
+  .rss-dashboard-action-toolbar .rss-dashboard-tags-toggle,
+  .rss-dashboard-action-toolbar .rss-dashboard-podcast-audio-toggle {
     border: 1px solid var(--background-modifier-border);
     background-color: var(--background-primary);
   }
@@ -854,7 +861,8 @@ body .rss-dashboard-tag-action-button svg {
   .rss-dashboard-action-toolbar .rss-dashboard-save-toggle,
   .rss-dashboard-action-toolbar .rss-dashboard-read-toggle,
   .rss-dashboard-action-toolbar .rss-dashboard-star-toggle,
-  .rss-dashboard-action-toolbar .rss-dashboard-tags-toggle {
+  .rss-dashboard-action-toolbar .rss-dashboard-tags-toggle,
+  .rss-dashboard-action-toolbar .rss-dashboard-podcast-audio-toggle {
     width: auto;
     min-width: 40px;
     height: 36px;
@@ -875,6 +883,9 @@ body .rss-dashboard-tag-action-button svg {
   .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
     .rss-dashboard-grid-actions
     .rss-dashboard-tags-toggle,
+  .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-left-grid
+    .rss-dashboard-grid-actions
+    .rss-dashboard-podcast-audio-toggle,
   .rss-dashboard-articles-list.rss-dashboard-mobile-list-style-minimal
     .rss-dashboard-grid-actions
     .rss-dashboard-read-toggle {

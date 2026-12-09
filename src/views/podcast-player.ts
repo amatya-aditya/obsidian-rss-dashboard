@@ -19,6 +19,7 @@ import {
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import {
   attachLocalDownloadCaveat,
+  describePodcastAudioAction,
   describePodcastAudioTransfer,
   isSamePodcastEpisode,
   resolvePodcastAudioViewState,
@@ -460,9 +461,13 @@ export class PodcastPlayer {
     });
     this.downloadStatusEl = textInfo.createDiv({
       cls: "podcast-download-status",
-      // The playlist row is this episode's announcer; this line is visual only,
-      // so a transfer is not read out twice on every progress tick.
-      attr: { role: "status", "aria-live": "off" },
+      // A playlist row announces this episode unless the feed has only one
+      // episode (no list is drawn), so only then does this line speak up —
+      // otherwise a transfer would be read out twice on every progress tick.
+      attr: {
+        role: "status",
+        "aria-live": this.playlist.length > 1 ? "off" : "polite",
+      },
     });
     this.downloadStatusIconEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-icon",
@@ -923,6 +928,11 @@ export class PodcastPlayer {
     state: PodcastAudioViewState | null,
     progress: PodcastDownloadProgress | null,
   ): void {
+    // A state change rebuilds the pill (downloading → canceling, queued →
+    // undone), so a keyboard user's focus moves to its replacement.
+    const hadFocus =
+      this.downloadStatusActionEl !== null &&
+      this.downloadStatusActionEl === statusEl.ownerDocument.activeElement;
     this.downloadStatusActionEl?.remove();
     this.downloadStatusActionEl = null;
 
@@ -940,19 +950,25 @@ export class PodcastPlayer {
     }
 
     if (transfer) {
+      const face = describePodcastAudioAction("downloading");
       this.downloadStatusActionEl = this.createDownloadStatusAction(
-        "Cancel",
-        "x",
+        face.label,
+        face.icon,
         Boolean(progress && describePodcastAudioTransfer(progress).disabled),
         (service, item) => service.cancelDownload(item),
       );
     } else if (state === "deletion-pending") {
+      const face = describePodcastAudioAction("deletion-pending");
       this.downloadStatusActionEl = this.createDownloadStatusAction(
-        "Undo",
-        "rotate-ccw",
+        face.label,
+        face.icon,
         false,
         (service, item) => service.undoDeleteEpisode(item),
       );
+    }
+
+    if (hadFocus) {
+      (this.downloadStatusActionEl ?? textEl).focus({ preventScroll: true });
     }
   }
 

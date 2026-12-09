@@ -273,7 +273,11 @@ describe("PodcastPlayer", () => {
       const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
       const player = buildPlayer(container, app, service);
 
-      player.loadEpisode(episode, [episode]);
+      // Two episodes: the playlist row is the announcer in that case.
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
 
       const status = statusLine(container);
       expect(statusText(container)).toBe("Downloading 42%");
@@ -364,6 +368,53 @@ describe("PodcastPlayer", () => {
 
       expect(service.isDeletionPending(episode)).toBe(false);
       expect(statusText(container)).toBe("Downloaded on this device");
+      player.destroy();
+    });
+
+    it("announces the status itself when the feed has no playlist row", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      // A one-episode feed draws no list, so nothing else would announce it.
+      expect(statusLine(container).getAttribute("aria-live")).toBe("polite");
+      player.destroy();
+    });
+
+    it("moves focus to the status text when the action it was on disappears", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      await service.queueDeleteEpisode(episode);
+      const undo = statusLine(container).querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      undo.focus();
+      undo.click();
+
+      expect(service.isDeletionPending(episode)).toBe(false);
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      expect(container.ownerDocument.activeElement).toBe(text);
       player.destroy();
     });
 
