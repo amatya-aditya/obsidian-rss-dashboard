@@ -146,8 +146,8 @@ export function findWorkingTreeIssue(porcelainOutput) {
 }
 
 /**
- * The release workflow runs `npm audit --audit-level=high` after the tag is
- * pushed, so a finding there means deleting a public tag. Catch it before.
+ * The release workflow runs the audit after the tag is pushed, so any audit
+ * failure there means deleting a public tag. Catch it before.
  */
 export function findAuditIssue(label, exitStatus) {
   if (exitStatus === 0) {
@@ -156,7 +156,7 @@ export function findAuditIssue(label, exitStatus) {
 
   return {
     filePath: "package-lock.json",
-    reason: `npm audit (${label}) reports a high or critical finding; the release workflow would fail after the tag`,
+    reason: `npm audit (${label}) failed with exit status ${exitStatus}. Rerun the release audit command for details.`,
   };
 }
 
@@ -165,7 +165,7 @@ function runAudit(args) {
     const productionOnly = args.includes("--omit=dev");
     const executable = productionOnly ? "npm" : process.execPath;
     const command = productionOnly
-      ? ["audit", ...args, "--audit-level=high"]
+      ? ["audit", "--offline=false", ...args, "--audit-level=high"]
       : [join(ROOT_DIR, "scripts", "check-npm-audit.mjs")];
     execFileSync(executable, command, {
       cwd: ROOT_DIR,

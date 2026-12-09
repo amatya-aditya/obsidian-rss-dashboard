@@ -1,8 +1,14 @@
 # ADR 0046: Use Per-PR Changelog Fragments
 
-- **Status:** Accepted
-- **Date:** 2026-12-04
-- **Issue:** [#901](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/901)
+Issue: [#901](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/901)
+
+## Status
+
+accepted
+
+## Date
+
+2026-12-04
 
 ## Context and problem
 

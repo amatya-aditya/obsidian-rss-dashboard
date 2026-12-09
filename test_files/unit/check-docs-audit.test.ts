@@ -256,6 +256,8 @@ describe("findStrayMarkdown", () => {
     expect(
       findStrayMarkdown([
         "README.md",
+        "changelog/1911-podcast-episode-download.md",
+        "changelog/archive/2.8.1/1901-feature.md",
         "docs/user/syncing.md",
         ".agents/skills/pr/SKILL.md",
         ".github/PULL_REQUEST_TEMPLATE.md",

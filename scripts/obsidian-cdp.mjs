@@ -511,6 +511,16 @@ function describeTargets(pages) {
   return pages.map((target) => `  ${describeTarget(target)}`).join("\n");
 }
 
+function describeOwnershipRefusal(ownership, port, target) {
+  return (
+    `${ownership.message}\n` +
+    `CDP port probed: ${port}.\n` +
+    `Selected window title: ${target.title || "(untitled)"}.\n` +
+    "Inspect available windows with `node scripts/obsidian-cdp.mjs targets`. " +
+    "Pass --profile <dir> for the intended session's recorded port."
+  );
+}
+
 /**
  * Picks the page target to attach to: the one whose title matches `title`, or
  * the Obsidian app window, or the only page. Exported for unit tests.
@@ -1972,10 +1982,11 @@ async function tryAttachOnce({
   });
   if (!ownership.ok) {
     connection.close();
+    const refusal = describeOwnershipRefusal(ownership, chosen.port, target);
     if (pinnedPort) {
-      throw new CdpError(ownership.message);
+      throw new CdpError(refusal);
     }
-    return { ok: false, sawTargets: true, reason: ownership.message };
+    return { ok: false, sawTargets: true, reason: refusal };
   }
   if (!settings) {
     return { ok: true, connection, port: chosen.port, target, vaultPath };

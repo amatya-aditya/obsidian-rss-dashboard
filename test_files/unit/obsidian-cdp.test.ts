@@ -1810,3 +1810,101 @@ describe("obsidian-cdp targets follows --profile", () => {
     expect(result.stderr).not.toContain(String(DEFAULT_PORTS[0]));
   });
 });
+
+describe("obsidian-cdp wrong-vault diagnostics", () => {
+  it.each([
+    { pinned: true, label: "pinned refusal" },
+    { pinned: false, label: "unpinned timeout" },
+  ])("preserves target context through a $label", async ({ pinned }) => {
+    const profile = makeProfile();
+    const expectedVault = join(profile, "expected-vault");
+    const actualVault = join(profile, "actual-vault");
+    const preloadPath = join(profile, "fake-websocket.mjs");
+    writeFileSync(
+      preloadPath,
+      `globalThis.WebSocket = class FakeWebSocket {
+  listeners = new Map();
+  constructor() { queueMicrotask(() => this.emit("open")); }
+  addEventListener(type, listener) {
+    const listeners = this.listeners.get(type) ?? [];
+    listeners.push(listener);
+    this.listeners.set(type, listeners);
+  }
+  emit(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
+  send(payload) {
+    const request = JSON.parse(payload);
+    queueMicrotask(() => this.emit("message", {
+      data: JSON.stringify({
+        id: request.id,
+        result: { result: { type: "string", value: process.env.RSS_CDP_TEST_VAULT_PATH } },
+      }),
+    }));
+  }
+  close() { this.emit("close"); }
+};
+`,
+    );
+
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify([
+          page({
+            title: "actual-vault - Obsidian 1.14.0",
+            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+          }),
+          page({
+            id: "settings",
+            title: "Settings - actual-vault - Obsidian 1.14.0",
+            url: "about:blank",
+          }),
+        ]),
+      );
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const address = server.address();
+    const port = typeof address === "object" && address ? address.port : 0;
+    writeFileSync(
+      join(profile, "DevToolsActivePort"),
+      `${port}\n/devtools/browser/fake\n`,
+    );
+    const probePath = join(profile, "probe.js");
+    writeFileSync(probePath, "1 + 1");
+
+    try {
+      const nodeOptions = [
+        process.env.NODE_OPTIONS,
+        `--import=${pathToFileURL(preloadPath).href}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const args = ["--host", "127.0.0.1"];
+      if (pinned) {
+        args.push("--profile", profile);
+      } else {
+        args.push("--port", String(port), "--wait", "5");
+      }
+      args.push("--expect-vault", expectedVault, "eval", probePath);
+      const result = await runCli(args, {
+        NODE_OPTIONS: nodeOptions,
+        RSS_CDP_TEST_VAULT_PATH: actualVault,
+      });
+
+      expect(result.status).not.toBe(0);
+      const output = `${result.stdout}\n${result.stderr}`;
+      expect(output).toContain(expectedVault);
+      expect(output).toContain(actualVault);
+      expect(output).toContain(`CDP port probed: ${port}`);
+      expect(output).toContain("actual-vault - Obsidian 1.14.0");
+      expect(output).toContain("node scripts/obsidian-cdp.mjs targets");
+      expect(output).toContain("--profile <dir>");
+      if (!pinned) expect(output).toContain("Timed out after");
+    } finally {
+      await new Promise<void>((done, reject) =>
+        server.close((error) => (error ? reject(error) : done())),
+      );
+    }
+  });
+});
