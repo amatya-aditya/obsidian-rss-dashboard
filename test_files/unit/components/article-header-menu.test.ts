@@ -106,6 +106,38 @@ describe("ArticleHeaderMenu Component", () => {
     ).toBe("Search in:");
   });
 
+  it("shows regex help only while the article search input is focused", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    const searchInput = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    const searchButton = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-article-search-submit-button",
+    );
+    const help = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-help",
+    );
+
+    expect(help?.hidden).toBe(true);
+    if (!searchInput) throw new Error("Article search input did not render");
+    if (!searchButton) throw new Error("Search button did not render");
+    searchInput.value = "OpenAI";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+    searchInput.focus();
+    expect(help?.hidden).toBe(false);
+
+    searchButton.focus();
+    expect(document.activeElement).toBe(searchButton);
+    expect(help?.hidden).toBe(true);
+
+    searchInput.focus();
+    searchInput.blur();
+    expect(help?.hidden).toBe(true);
+  });
+
   it("submits non-empty search only by button or Enter", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
