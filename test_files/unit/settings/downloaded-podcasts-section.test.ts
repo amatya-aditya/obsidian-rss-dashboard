@@ -219,6 +219,25 @@ describe("podcast downloads section", () => {
 });
 
 describe("downloaded podcasts list", () => {
+  it("names each group by its visible label, never by an aria-label", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    const { container } = await renderTab(app);
+
+    const group = container.querySelector<HTMLElement>(
+      "[data-downloads-group]",
+    );
+    expect(group?.getAttribute("role")).toBe("group");
+    // Obsidian draws a tooltip from an aria-label, so a group must not carry
+    // one; it names itself from the visible label instead.
+    expect(group?.hasAttribute("aria-label")).toBe(false);
+    const labelId = group?.getAttribute("aria-labelledby");
+    expect(labelId).toBeTruthy();
+    expect(container.querySelector(`#${labelId}`)?.textContent).toBe(
+      "Example Show",
+    );
+  });
+
   it("summarises the folder in the mockup's words", async () => {
     const app = App.createMock();
     await addAudio(app, `${folder}/Example Show/a.mp3`);

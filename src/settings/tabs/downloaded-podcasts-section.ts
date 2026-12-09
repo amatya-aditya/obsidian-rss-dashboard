@@ -88,6 +88,8 @@ class DownloadedPodcastsView {
   private readonly groups = new Map<string, string[]>();
   private pendingFocusPath: string | null = null;
   private pendingFocusDirectory: string | null = null;
+  /** Unique ids so a group can be named without an `aria-label` tooltip. */
+  private groupSeq = 0;
 
   constructor(
     private readonly plugin: DownloadedPodcastsPlugin,
@@ -111,6 +113,7 @@ class DownloadedPodcastsView {
     this.body.empty();
     this.sizes.clear();
     this.groups.clear();
+    this.groupSeq = 0;
 
     const folder = this.folder();
     const inventory = this.inventory(folder);
@@ -180,12 +183,16 @@ class DownloadedPodcastsView {
   }
 
   private renderGroup(list: HTMLElement, group: PodcastDownloadGroup): void {
+    // Named through `aria-labelledby`, not `aria-label`: Obsidian draws its own
+    // tooltip from an `aria-label`, which would pop "Show, N episodes" over the
+    // rows whenever the pointer crossed the group.
+    const labelId = `rss-dashboard-downloads-group-${(this.groupSeq += 1)}`;
     const container = list.createDiv({
       cls: "rss-dashboard-downloads-group",
       attr: {
         "data-downloads-group": group.directory,
         role: "group",
-        "aria-label": `${group.label}, ${group.fileCount} ${plural(group.fileCount, "episode", "episodes")}`,
+        "aria-labelledby": labelId,
       },
     });
     this.groups.set(
@@ -195,7 +202,7 @@ class DownloadedPodcastsView {
     for (const row of group.rows) this.sizes.set(row.path, row.size);
 
     const collapsed = this.collapsed.has(group.directory);
-    this.renderGroupRow(container, group, collapsed);
+    this.renderGroupRow(container, group, collapsed, labelId);
     if (collapsed) return;
 
     const expanded = this.expanded.has(group.directory);
@@ -212,6 +219,7 @@ class DownloadedPodcastsView {
     container: HTMLElement,
     group: PodcastDownloadGroup,
     collapsed: boolean,
+    labelId: string,
   ): void {
     const row = container.createDiv({
       cls: "rss-dashboard-downloads-row rss-dashboard-downloads-row--group",
@@ -229,6 +237,7 @@ class DownloadedPodcastsView {
       })
       .createSpan({
         cls: "rss-dashboard-downloads-name-text",
+        attr: { id: labelId },
         text: group.label,
       });
     row.createDiv({
