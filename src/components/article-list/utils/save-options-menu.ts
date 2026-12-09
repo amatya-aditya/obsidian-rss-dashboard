@@ -18,11 +18,16 @@ export interface SaveOptionHandlers {
   extraItems?: (menu: Menu) => void;
 }
 
-/** Adds the two save choices (Default save and Custom save) to a menu. */
+/**
+ * Adds the two save choices (Default save and Custom save) to a menu, after
+ * any surface-specific entries. The Reader view's own Save menu puts the
+ * podcast audio action first, so both readers' menus read the same way (#1911).
+ */
 export function addSaveOptionItems(
   menu: Menu,
   handlers: SaveOptionHandlers,
 ): void {
+  handlers.extraItems?.(menu);
   menu.addItem((item: MenuItem) => {
     item
       .setTitle(SAVE_DEFAULT_TITLE)
@@ -35,7 +40,6 @@ export function addSaveOptionItems(
       .setIcon("folder")
       .onClick(() => handlers.onCustomSave());
   });
-  handlers.extraItems?.(menu);
 }
 
 /**
