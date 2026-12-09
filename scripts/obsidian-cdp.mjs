@@ -516,8 +516,8 @@ function describeOwnershipRefusal(ownership, port, target) {
     `${ownership.message}\n` +
     `CDP port probed: ${port}.\n` +
     `Selected window title: ${target.title || "(untitled)"}.\n` +
-    "Inspect available windows with `node scripts/obsidian-cdp.mjs targets`; " +
-    "pass --profile <dir> for the intended session's recorded port."
+    "Inspect available windows with `node scripts/obsidian-cdp.mjs targets`. " +
+    "Pass --profile <dir> for the intended session's recorded port."
   );
 }
 

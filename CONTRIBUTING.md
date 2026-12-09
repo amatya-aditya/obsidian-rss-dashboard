@@ -57,16 +57,16 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 `npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and pushes thorough:
 
-| Hook         | Runs                                                                                                                                                                                                           | Typical time                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance`, then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                                                           | under a second                                  |
+| Hook         | Runs                                                                                                                                                                                                                                                                       | Typical time                                    |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance:local` (intentionally omits the network-dependent npm audit), then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
+| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                                                                                                                       | under a second                                  |
 
 The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 
 Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev` or `master`.
 
-Staged checks report elapsed time and the Vitest file count. If a step fails, open the full log at the path printed by the hook. Set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-push hook is informational and does not block pushes; GitHub Actions runs full validation on pull requests and pushes to `dev` or `master`.
+Staged checks report elapsed time and the Vitest file count. If a step fails, open the full log at the path printed by the hook. Set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-commit hook omits npm audit because the audit requires network access. `check:compliance`, `build:validated`, and CI run the strict audit. The pre-push hook prints where to find full validation. GitHub Actions runs it on pull requests and pushes to `dev` or `master`.
 
 To compare test selection costs, time the commands from the same checkout using
 the paths passed to related mode. Compare elapsed time and the reported test

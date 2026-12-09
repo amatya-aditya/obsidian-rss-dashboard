@@ -140,7 +140,7 @@ to apply formatting, and run the focused unit tests separately because
 `build:validated` does not run tests.
 
 - Run `npm run format` for every change; `npm run format:check` must pass. The policy lives in **Formatting** in `CONTRIBUTING.md`.
-- Run `npm run check:changelog-pr` before pushing a pull request. It reproduces the `Changelog fragments` workflow: a branch must add or update a `changelog/` fragment and must never edit `CHANGELOG.md`, which is generated. `build:validated` does not include it.
+- Before pushing a PR to `dev`, run `npm run check:changelog-pr` separately from `build:validated`. The check requires a changelog fragment or the `changelog: none` label. To reproduce the label exemption locally, set `CHANGELOG_LABELS` to a JSON array containing that label. CI reads labels from the PR and allows generated `CHANGELOG.md` edits on `release/*` PRs targeting `master`.
 - Run ESLint for every changed TypeScript file, or `npm run lint` when practical.
 - Run `npm run check:platform` whenever a `src/` TypeScript file changes.
 - Run `npm run check:settings-layout` (desktop and `--mobile`) for a settings layout change, with the fixture vault open; see [Fixture Vault](./docs/development/fixture-vault.md#checking-the-settings-layout).

@@ -17,8 +17,8 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-echo "[pre-commit] Running compliance checks..."
-npm run --silent check:compliance
+echo "[pre-commit] Running local compliance checks (network-dependent npm audit is omitted)..."
+npm run --silent check:compliance:local
 if [ $? -ne 0 ]; then
   exit 1
 fi

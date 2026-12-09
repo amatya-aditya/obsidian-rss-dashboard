@@ -366,7 +366,8 @@ prints the expected and actual vault paths, the port it probed, and the title of
 the selected window. Obsidian's page title includes the vault name and running
 version. Check that the actual path is the fixture vault you intended to use.
 If the reported port came from `--profile`, confirm that profile belongs to
-this worktree and was launched for this session; a stale profile can point to
+this worktree and was launched for this session.
+A stale profile can point to
 an older or unrelated Obsidian process. Follow the disposable profile setup
 above to launch a fresh one, then retry with that profile and the expected
 vault. Run `targets` as described below to inspect all available windows and

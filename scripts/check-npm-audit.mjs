@@ -140,9 +140,33 @@ export function findNpmAuditIssues(audit, exceptions, now = new Date()) {
   return issues;
 }
 
+/** Whether parsed JSON has the report fields emitted by npm audit. */
+function isNpmAuditReport(audit) {
+  const counts = audit?.metadata?.vulnerabilities;
+  return (
+    audit !== null &&
+    typeof audit === "object" &&
+    Number.isInteger(audit.auditReportVersion) &&
+    audit.vulnerabilities !== null &&
+    typeof audit.vulnerabilities === "object" &&
+    !Array.isArray(audit.vulnerabilities) &&
+    counts !== null &&
+    typeof counts === "object" &&
+    !Array.isArray(counts) &&
+    ["total", "moderate", "high", "critical"].every(
+      (key) => Number.isInteger(counts[key]) && counts[key] >= 0,
+    )
+  );
+}
+
 function main() {
   const npmCli = process.env.npm_execpath;
-  const auditArgs = ["audit", "--audit-level=high", "--json"];
+  const auditArgs = [
+    "audit",
+    "--offline=false",
+    "--audit-level=high",
+    "--json",
+  ];
   const result = npmCli
     ? spawnSync(process.execPath, [npmCli, ...auditArgs], {
         cwd: ROOT_DIR,
@@ -154,24 +178,29 @@ function main() {
         shell: process.platform === "win32",
       });
 
+  if (result.error || (result.status !== 0 && result.status !== 1)) {
+    console.error(
+      `npm audit could not complete (exit ${result.status ?? "unknown"}).`,
+    );
+    if (result.error) console.error(result.error.message);
+    if (result.stderr) console.error(result.stderr.trim());
+    process.exit(1);
+  }
+
   let audit;
   try {
     audit = JSON.parse(result.stdout ?? "");
   } catch {
     console.error("npm audit did not return a parseable JSON report.");
-    if (result.stderr) {
-      console.error(result.stderr.trim());
-    }
+    if (result.stderr) console.error(result.stderr.trim());
     process.exit(1);
   }
 
-  if (result.error || (result.status !== 0 && result.status !== 1)) {
+  if (!isNpmAuditReport(audit)) {
     console.error(
-      `npm audit could not complete (exit ${result.status ?? "unknown"}).`,
+      "npm audit returned malformed or unrecognized JSON instead of an audit report.",
     );
-    if (result.stderr) {
-      console.error(result.stderr.trim());
-    }
+    if (result.stderr) console.error(result.stderr.trim());
     process.exit(1);
   }
 
@@ -179,17 +208,15 @@ function main() {
     readFileSync(EXCEPTIONS_PATH, "utf8"),
   ).exceptions;
   const issues = findNpmAuditIssues(audit, exceptions);
-  const counts = audit.metadata?.vulnerabilities ?? {};
+  const counts = audit.metadata.vulnerabilities;
   console.log(
-    `npm audit: ${counts.total ?? "unknown"} vulnerabilities ` +
-      `(${counts.moderate ?? 0} moderate, ${counts.high ?? 0} high, ${counts.critical ?? 0} critical).`,
+    `npm audit: ${counts.total} vulnerabilities ` +
+      `(${counts.moderate} moderate, ${counts.high} high, ${counts.critical} critical).`,
   );
 
   if (issues.length > 0) {
     console.error("Unaccepted high or critical npm audit findings:");
-    for (const issue of issues) {
-      console.error(`- ${issue}`);
-    }
+    for (const issue of issues) console.error(`- ${issue}`);
     process.exit(1);
   }
 
