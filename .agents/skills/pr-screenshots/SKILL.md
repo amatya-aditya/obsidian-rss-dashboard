@@ -20,14 +20,6 @@ approval for that exact action. Draft it, name the action ("edit the body of PR
 
 ## 1. Reuse captures first
 
-Before selecting images, make a short coverage inventory from the issue's
-accepted criteria and the PR's Summary and User Impact. Include one comparison
-for each primary screen or workflow that adds visible behavior. A screenshot
-of one layout refinement does not cover separate settings, Reader, and list
-features; combine changes only when the same screen and state show them clearly.
-Use the prose and test evidence to cover important behavior that a static image
-cannot show.
-
 After `@test-drive-and-fix` the captures already exist. Look in
 `<repo>/.agent/test-evidence/<branch>/` for pairs named
 `<NN>-<slug>-before.png` and `<NN>-<slug>-after.png` — the same `NN` and `slug`
@@ -36,13 +28,6 @@ on each side. Use the slug as the case label.
 **Reuse is the default.** If no pair exists, do not capture here; the `pr` skill
 writes `No screenshots: <reason>.` instead. Capturing is a deliberate standalone
 run, below.
-
-Compare the coverage inventory with the usable pairs. If a primary visual
-addition is uncovered because its pair is missing, stale, or after-only, report
-that exact gap to the user and leave the PR body identified as incomplete. Run
-the dedicated capture workflow when the user explicitly asks for screenshots;
-otherwise get authorization before capturing. Never let a screenshot of the
-last UI polish stand in for the rest of the feature.
 
 Before reuse, read the adjacent `manifest.json`. Confirm that each filename is
 listed, its scenario and before/after state match the case, and its tested
