@@ -20,6 +20,11 @@ const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
+  onExplainSearch?: (
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
@@ -473,7 +478,22 @@ export class ArticleHeaderMenu {
       },
       "rss-dashboard-article-search-scope",
     );
-    this.createSearchSubmitButton(scopeRow, searchInput);
+    const searchActions = scopeRow.createDiv({
+      cls: "rss-dashboard-article-search-actions",
+    });
+    this.createSearchSubmitButton(searchActions, searchInput);
+    const explainButton = searchActions.createEl("button", {
+      cls: "rss-dashboard-article-search-explain-button",
+      text: "Explain search",
+      attr: { type: "button" },
+    });
+    explainButton.addEventListener("click", () =>
+      this.callbacks.onExplainSearch?.(
+        this.searchQuery,
+        this.searchScope,
+        explainButton,
+      ),
+    );
   }
   private createSearchSubmitButton(
     scopeRow: HTMLElement,

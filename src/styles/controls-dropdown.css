@@ -245,8 +245,18 @@
   min-width: 0;
 }
 
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-submit-button {
-  align-self: flex-end;
+  padding: 4px 10px;
+}
+
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-explain-button {
   padding: 4px 10px;
 }
 

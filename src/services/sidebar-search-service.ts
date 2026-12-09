@@ -29,6 +29,12 @@ export interface SidebarSearchMatches {
   matchingFeedUrls: Set<string>;
 }
 
+export interface SidebarSearchValue {
+  key: string;
+  value: string;
+  group: "feeds" | "folders" | "tags";
+}
+
 const SCOPE_PREFIXES: Record<string, SidebarSearchScope> = {
   feed: "feeds",
   feeds: "feeds",
@@ -208,35 +214,57 @@ export class SidebarSearchService {
     availableTags: Tag[],
   ): ArticleRegexSearchEntry[] {
     if (query.regex.kind !== "regex") return [];
-    const entries: ArticleRegexSearchEntry[] = [];
-    const add = (key: string, title: string): void => {
-      entries.push({ key, title });
+    return this.createSearchValues(query, feeds, folders, availableTags).map(
+      ({ key, value }) => ({ key, title: value }),
+    );
+  }
+
+  /** Builds a snapshot of each local value the current query may search. */
+  static createSearchValues(
+    query: SidebarSearchQuery,
+    feeds: Feed[],
+    folders: Folder[],
+    availableTags: Tag[],
+  ): SidebarSearchValue[] {
+    const values: SidebarSearchValue[] = [];
+    const add = (
+      key: string,
+      value: string,
+      group: SidebarSearchValue["group"],
+    ): void => {
+      values.push({ key, value, group });
     };
 
     if (query.scope === "all" || query.scope === "tags") {
-      availableTags.forEach((tag, index) => add(`tag:${index}`, tag.name));
+      availableTags.forEach((tag, index) =>
+        add(`tag:${index}`, tag.name, "tags"),
+      );
       feeds.forEach((feed, feedIndex) => {
         getArticleTagNames(feed).forEach((name, tagIndex) => {
-          add(`article-tag:${feedIndex}:${tagIndex}`, name);
+          add(`article-tag:${feedIndex}:${tagIndex}`, name, "tags");
         });
       });
     }
 
     if (query.scope === "all" || query.scope === "folders") {
       collectFolderPaths(folders, { sort: false }).forEach((path, index) => {
-        add(`folder:${index}:name`, path.slice(path.lastIndexOf("/") + 1));
-        add(`folder:${index}:path`, path);
+        add(
+          `folder:${index}:name`,
+          path.slice(path.lastIndexOf("/") + 1),
+          "folders",
+        );
+        add(`folder:${index}:path`, path, "folders");
       });
     }
 
     if (query.scope === "all" || query.scope === "feeds") {
       feeds.forEach((feed, index) => {
-        add(`feed:${index}:title`, feed.title);
-        if (feed.folder) add(`feed:${index}:path`, feed.folder);
+        add(`feed:${index}:title`, feed.title, "feeds");
+        if (feed.folder) add(`feed:${index}:path`, feed.folder, "feeds");
       });
     }
 
-    return entries;
+    return values;
   }
 
   /** Resolves matched worker keys into the same result groups as plain search. */

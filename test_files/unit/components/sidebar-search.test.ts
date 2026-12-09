@@ -90,6 +90,7 @@ describe("Sidebar search", () => {
   let container: HTMLElement;
   let sidebar: Sidebar;
   let settings: RssDashboardSettings;
+  let explainSearch: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     // Fake timers drive the search debounce and the focus frames.
@@ -125,6 +126,7 @@ describe("Sidebar search", () => {
       collapsedFolders: [...settings.collapsedFolders],
       selectedFolders: [],
     };
+    explainSearch = vi.fn();
     const callbacks = {
       onFolderClick: vi.fn(),
       onFeedClick: vi.fn(),
@@ -134,6 +136,7 @@ describe("Sidebar search", () => {
       onToggleTagsCollapse: vi.fn(),
       onToggleFolderCollapse: vi.fn(),
       onToggleSidebar: vi.fn(),
+      onExplainSearch: explainSearch,
     } as unknown as SidebarCallbacks;
     const plugin = {
       settings,
@@ -204,6 +207,60 @@ describe("Sidebar search", () => {
     ).sort();
   const allFeedTitles = (): string[] =>
     settings.feeds.map((item) => item.title).sort();
+
+  it("explains the live query draft without waiting for filtering", () => {
+    openSearch();
+    const before = visibleFeeds();
+    const searchInput = input();
+    searchInput.value = "tag:/^saved$/i";
+    searchInput.dispatchEvent(new Event("input"));
+
+    container
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-sidebar-search-explain-button",
+      )
+      ?.click();
+
+    expect(explainSearch).toHaveBeenCalledOnce();
+    expect(explainSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        surface: "sidebar",
+        query: "tag:/^saved$/i",
+        targets: expect.arrayContaining([
+          expect.objectContaining({ value: "Saved", group: "tags" }),
+        ]),
+      }),
+    );
+    expect(visibleFeeds()).toEqual(before);
+  });
+
+  it("explains a plain feed match whose terms span its title and folder", () => {
+    openSearch();
+    const searchInput = input();
+    searchInput.value = "feed:daily reading";
+    searchInput.dispatchEvent(new Event("input"));
+    container
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-sidebar-search-explain-button",
+      )
+      ?.click();
+
+    const request = explainSearch.mock.calls[0]?.[0] as {
+      targets: Array<{
+        key: string;
+        group: string;
+        plainMatch: boolean;
+        regexMatch?: boolean;
+      }>;
+    };
+    expect(request.targets).toContainEqual({
+      key: "feed:4:combined",
+      value: "Daily tech news — Reading",
+      group: "feeds",
+      plainMatch: true,
+      regexMatch: false,
+    });
+  });
   const visibleTags = (): string[] =>
     Array.from(
       container.querySelectorAll<HTMLElement>(

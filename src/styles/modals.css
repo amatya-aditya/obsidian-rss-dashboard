@@ -1754,3 +1754,73 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
   padding: 8px 12px;
   color: var(--text-muted);
 }
+
+.rss-search-explanation-modal .rss-dashboard-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 1.5rem 0;
+}
+
+.rss-search-explanation-modal .rss-dashboard-header-title {
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+.rss-search-explanation-modal .rss-dashboard-header-close-button {
+  width: 36px;
+  height: 36px;
+}
+
+.rss-search-explanation-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 1rem 1.5rem 1.5rem;
+}
+
+.rss-search-explanation-query pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--background-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-monospace);
+}
+
+.rss-search-explanation-detail {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.35fr) minmax(0, 1fr);
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.rss-search-explanation-status {
+  color: var(--text-muted);
+}
+
+.rss-search-explanation-counts {
+  margin: 0;
+  padding-inline-start: 1.5em;
+}
+
+.rss-search-explanation-content > p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+@media (max-width: 768px) {
+  .rss-search-explanation-modal .rss-dashboard-header {
+    padding: 1rem 1rem 0;
+  }
+
+  .rss-search-explanation-content {
+    padding: 0.75rem 1rem 1rem;
+  }
+
+  .rss-search-explanation-detail {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}

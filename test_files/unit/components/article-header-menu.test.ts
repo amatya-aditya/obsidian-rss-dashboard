@@ -37,6 +37,7 @@ describe("ArticleHeaderMenu Component", () => {
     callbacks = {
       onSearch: vi.fn(),
       onSearchSubmit: vi.fn(),
+      onExplainSearch: vi.fn(),
       onSearchScopeChange: vi.fn(),
       onSortChange: vi.fn(),
       onGroupChange: vi.fn(),
@@ -169,6 +170,41 @@ describe("ArticleHeaderMenu Component", () => {
       }),
     );
     expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers an explanation for the current draft without submitting it", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    const input = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    if (!input) throw new Error("Article search input did not render");
+    input.value = "/^OpenAI/i";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    const explainButton = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-article-search-explain-button",
+    );
+    expect(explainButton?.textContent).toBe("Explain search");
+    expect(
+      explainButton?.parentElement?.classList.contains(
+        "rss-dashboard-article-search-actions",
+      ),
+    ).toBe(true);
+    expect(
+      explainButton?.parentElement?.querySelector(
+        ".rss-dashboard-article-search-submit-button",
+      ),
+    ).not.toBeNull();
+    explainButton?.click();
+
+    expect(callbacks.onExplainSearch).toHaveBeenCalledWith(
+      "/^OpenAI/i",
+      "page",
+      explainButton,
+    );
+    expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
   });
 
   it("keeps search scope controls expanded until the query is cleared", () => {

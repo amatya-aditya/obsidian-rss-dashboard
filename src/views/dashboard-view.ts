@@ -134,6 +134,7 @@ import {
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
+import { SearchExplanationModal } from "../modals/search-explanation-modal";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
 import { withBindingHint } from "../hotkeys/keymap";
 import { scheduleProcessMathElements } from "../utils/math-rendering";
@@ -1257,6 +1258,9 @@ export class RssDashboardView extends ItemView {
             const modal = new FeedManagerModal(this.app, this.plugin);
             modal.open();
           },
+          onExplainSearch: (request) => {
+            new SearchExplanationModal(this.app, request).open();
+          },
         },
       );
     }
@@ -1513,6 +1517,31 @@ export class RssDashboardView extends ItemView {
     };
   }
 
+  private openArticleSearchExplanation(
+    query: string,
+    scope: ArticleSearchScope,
+    opener: HTMLButtonElement,
+  ): void {
+    const eligible = this.buildFilteredArticles(undefined, false);
+    const targets =
+      scope === "all"
+        ? eligible
+        : this.getCurrentPageResults(eligible).articlesForPage;
+    const modal = new SearchExplanationModal(this.app, {
+      surface: "dashboard",
+      query,
+      scope,
+      targets: targets.map((article) => ({
+        key: articleSearchKey(article.feedUrl, article.guid),
+        value: article.title ?? "",
+        group: "articles",
+        plainMatch: articleTitleMatchesSearch(article.title ?? "", query),
+      })),
+    });
+    opener.focus();
+    modal.open();
+  }
+
   private buildArticleListCallbacks(): ConstructorParameters<
     typeof ArticleList
   >[6] {
@@ -1533,6 +1562,8 @@ export class RssDashboardView extends ItemView {
       onSearchSubmit: () => {
         void this.submitArticleSearch();
       },
+      onExplainSearch: (query, scope, opener) =>
+        this.openArticleSearchExplanation(query, scope, opener),
       onSearchScopeChange: (scope) => this.updateArticleSearchScope(scope),
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);

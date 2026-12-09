@@ -1184,6 +1184,11 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   position: relative;
 }
 
+.rss-dashboard-sidebar-search-explain-button {
+  margin-top: 6px;
+  min-height: 32px;
+}
+
 .rss-dashboard-search-hint {
   padding: 4px 6px 0;
   color: var(--text-muted);
