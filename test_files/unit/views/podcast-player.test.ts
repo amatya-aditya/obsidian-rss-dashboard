@@ -418,6 +418,64 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
+    it("explains on the status line that local audio may not sync", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      const caveat = document.querySelector('[role="tooltip"]');
+      expect(caveat).toBeNull();
+
+      text.dispatchEvent(new FocusEvent("focus"));
+
+      const tooltip = document.querySelector('[role="tooltip"]');
+      expect(tooltip?.textContent).toBe(
+        "Downloaded audio is stored on this device and may not sync to other devices.",
+      );
+      expect(text.getAttribute("aria-describedby")).toBe(
+        tooltip?.getAttribute("id"),
+      );
+
+      text.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      player.destroy();
+    });
+
+    it("keeps the caveat away while the episode is only downloading", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      text.dispatchEvent(new FocusEvent("focus"));
+
+      // Nothing local exists yet, so there is nothing to caveat.
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      expect(text.getAttribute("tabindex")).toBeNull();
+      player.destroy();
+    });
+
     it("stays out of the way for an episode with no local audio", () => {
       const container = document.body.createDiv();
       const app = App.createMock();

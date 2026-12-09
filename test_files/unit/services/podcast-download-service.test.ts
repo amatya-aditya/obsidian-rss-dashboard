@@ -311,6 +311,43 @@ describe("PodcastDownloadService", () => {
     expect(service.findDownloadedEpisode(undatedEpisode)).toBe(file);
   });
 
+  it("creates the folder chain a first download needs", async () => {
+    const app = obsidian.App.createMock();
+    const bytes = new Uint8Array([0, 1, 127, 128, 254, 255]).buffer;
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-type": "audio/mpeg" },
+      arrayBuffer: bytes,
+      json: null,
+      text: "",
+    } as unknown as obsidian.RequestUrlResponse);
+    const writtenBytes = mockBinaryWrites(app);
+    mockTransferWrites(app, writtenBytes);
+    const service = new PodcastDownloadService(
+      app,
+      () => "RSS Dashboard/Saved podcasts",
+    );
+    const episodeFolder = "RSS Dashboard/Saved podcasts/Example Show";
+
+    // Nothing is pre-created: this download is the first one in the vault.
+    expect(app.vault.getAbstractFileByPath("RSS Dashboard")).toBeNull();
+    expect(app.vault.getAbstractFileByPath(episodeFolder)).toBeNull();
+
+    const file = await service.downloadEpisode(episode);
+
+    expect(app.vault.getAbstractFileByPath("RSS Dashboard")).toBeInstanceOf(
+      obsidian.TFolder,
+    );
+    expect(
+      app.vault.getAbstractFileByPath("RSS Dashboard/Saved podcasts"),
+    ).toBeInstanceOf(obsidian.TFolder);
+    expect(app.vault.getAbstractFileByPath(episodeFolder)).toBeInstanceOf(
+      obsidian.TFolder,
+    );
+    expect(file?.path).toBe(service.getExpectedPath(episode));
+    expect(writtenBytes.get(file?.path ?? "")).toBeDefined();
+  });
+
   it("recognizes an existing episode and never fetches or overwrites it", async () => {
     const app = obsidian.App.createMock();
     const service = new PodcastDownloadService(app, () => "Audio");
