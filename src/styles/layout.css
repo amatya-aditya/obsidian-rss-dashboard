@@ -232,3 +232,16 @@
     padding: 0;
   }
 }
+
+/* Content assistive technology should read but the screen should not show. */
+.rss-dashboard-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

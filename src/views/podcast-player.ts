@@ -140,6 +140,7 @@ export class PodcastPlayer {
   private downloadStatusEl: HTMLElement | null = null;
   private downloadStatusIconEl: HTMLElement | null = null;
   private downloadStatusTextEl: HTMLElement | null = null;
+  private downloadStatusCaveatEl: HTMLElement | null = null;
   private downloadStatusActionEl: HTMLButtonElement | null = null;
   /** The URL last handed to the audio element, to avoid re-loading it. */
   private appliedAudioSource: string | null = null;
@@ -740,6 +741,14 @@ export class PodcastPlayer {
     this.downloadStatusTextEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-text",
     });
+    // "Downloaded" alone would not tell a screen reader that the audio is
+    // local, so the sentence also sits in the status region as hidden content.
+    // The visible caveat stays the hover/focus tooltip attached below.
+    this.downloadStatusCaveatEl = this.downloadStatusEl.createSpan({
+      cls: "rss-dashboard-visually-hidden",
+      text: LOCAL_DOWNLOAD_CAVEAT,
+    });
+    this.downloadStatusCaveatEl.hidden = true;
     attachLocalDownloadCaveat(this.downloadStatusTextEl, {
       hover: true,
       when: () => this.downloadStatusCarriesCaveat(),
@@ -1190,12 +1199,10 @@ export class PodcastPlayer {
 
     const label = downloadStatusLabel(state, progress);
     if (textEl.textContent !== label) textEl.setText(label);
-    // "Downloaded" is the visible word; a screen reader hearing only that word
-    // would never learn the audio is local, so the caveat joins the name.
-    if (this.downloadStatusCarriesCaveat()) {
-      textEl.setAttribute("aria-label", `${label}. ${LOCAL_DOWNLOAD_CAVEAT}`);
-    } else {
-      textEl.removeAttribute("aria-label");
+    // The hidden caveat belongs to the states that describe local audio, and a
+    // re-render of the status (not just its text) has to follow the state.
+    if (this.downloadStatusCaveatEl) {
+      this.downloadStatusCaveatEl.hidden = !this.downloadStatusCarriesCaveat();
     }
   }
 
@@ -1891,6 +1898,7 @@ export class PodcastPlayer {
     this.downloadStatusEl = null;
     this.downloadStatusIconEl = null;
     this.downloadStatusTextEl = null;
+    this.downloadStatusCaveatEl = null;
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
     this.appliedAudioSource = null;

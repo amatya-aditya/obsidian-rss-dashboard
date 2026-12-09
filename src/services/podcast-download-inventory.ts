@@ -43,16 +43,12 @@ const AUDIO_EXTENSION_SET: ReadonlySet<string> = new Set(
   PODCAST_AUDIO_EXTENSIONS,
 );
 
-/** The shortest suffix treated as a download hash rather than a title word. */
-const MIN_HASH_SUFFIX_LENGTH = 8;
-
-/** The longest suffix treated as a download hash rather than a title word. */
-const MAX_HASH_SUFFIX_LENGTH = 14;
-
+/**
+ * A download's own suffix. Only this shape is stripped: a bare `-<hash>` tail
+ * cannot be told from the last word of a name the listener chose, and eating
+ * that word would mislabel the row and could make two rows indistinguishable.
+ */
 const DATED_SUFFIX = /^(.*?) - \d{4}-\d{2}-\d{2}-([a-z0-9]+)$/;
-const HASH_SUFFIX = new RegExp(
-  `^(.*?)-[a-z0-9]{${MIN_HASH_SUFFIX_LENGTH},${MAX_HASH_SUFFIX_LENGTH}}$`,
-);
 const FILE_NAME_DATE = / - (\d{4}-\d{2}-\d{2})-[a-z0-9]+$/;
 
 /** A vault file, reduced to what the table needs to describe a row. */
@@ -126,8 +122,7 @@ export function isPodcastAudioPath(path: string): boolean {
 export function podcastDownloadTitle(path: string): string {
   const name = withoutExtension(baseName(path));
   const dated = name.match(DATED_SUFFIX);
-  const hashed = name.match(HASH_SUFFIX);
-  const stripped = dated?.[1]?.trim() || hashed?.[1]?.trim() || "";
+  const stripped = dated?.[1]?.trim() ?? "";
   return stripped || name;
 }
 

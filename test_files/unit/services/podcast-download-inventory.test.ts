@@ -144,7 +144,7 @@ describe("podcast download inventory - titles", () => {
     });
   });
 
-  it("falls back to the filename without the date and hash suffix", () => {
+  it("falls back to the filename without a download's dated suffix", () => {
     const inventory = buildPodcastDownloadInventory({
       folder,
       files: [
@@ -162,14 +162,20 @@ describe("podcast download inventory - titles", () => {
       "Retired episode",
       "holiday-special",
       "My Great Episode",
-      "No date but hashed",
+      "No date but hashed-abc123def456",
     ]);
   });
 
-  it("keeps a hyphenated title that only looks like a suffix", () => {
-    expect(podcastDownloadTitle(`${folder}/Show/this-is-episode.mp3`)).toBe(
+  it("keeps every hyphenated name that only looks like a hash suffix", () => {
+    for (const name of [
       "this-is-episode",
-    );
+      "Interview-transcript",
+      "deep-dive-analysis",
+      "notes-20260403",
+      "my-episode-recording",
+    ]) {
+      expect(podcastDownloadTitle(`${folder}/Show/${name}.mp3`)).toBe(name);
+    }
     expect(
       podcastDownloadTitle(`${folder}/Show/show - 2026-04-03-abc.mp3`),
     ).toBe("show");

@@ -161,13 +161,34 @@ describe("downloaded podcasts table", () => {
     );
   });
 
-  it("explains the folder scope above the table", async () => {
+  it("explains the folder scope between the folder field and the table", async () => {
     const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
     const { container } = await renderTab(app);
 
-    expect(container.textContent).toContain(
+    const helper = container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-helper",
+    );
+    expect(helper?.textContent).toBe(
       "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.",
     );
+    const folderField = Array.from(
+      container.querySelectorAll<HTMLInputElement>("input[type='text']"),
+    ).find((candidate) => candidate.value === folder);
+    const table = container.querySelector(".rss-dashboard-downloads-table");
+    expect(folderField).toBeDefined();
+    expect(table).not.toBeNull();
+    if (!helper || !folderField || !table) return;
+
+    // Document order is the contract: the sentence sits between the field it
+    // describes and the table it points at.
+    expect(
+      folderField.compareDocumentPosition(helper) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(
+      helper.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("lists the audio files in the configured folder, grouped by feed", async () => {
@@ -328,12 +349,46 @@ describe("downloaded podcasts table", () => {
     if (!input) return;
     input.value = "Elsewhere";
     input.dispatchEvent(new Event("input"));
+
+    // Typing commits the setting per keystroke, but the listing must not scan
+    // the newly typed folder until the field is committed.
+    expect(container.textContent).toContain(
+      "This folder does not exist yet. A download will create it.",
+    );
+
     input.dispatchEvent(new Event("change"));
 
     expect(
       container.querySelector(".rss-dashboard-downloads-table"),
     ).not.toBeNull();
     expect(summary(container)?.textContent).toBe("1 file · 8 B in this folder");
+  });
+
+  it("keeps keyboard focus on a group's reveal control across a refresh", async () => {
+    const app = App.createMock();
+    for (let index = 0; index < PODCAST_DOWNLOAD_INITIAL_ROWS + 2; index += 1) {
+      await addAudio(
+        app,
+        `${folder}/Example Show/episode-${String(index).padStart(3, "0")}.mp3`,
+      );
+    }
+    const { container, service } = await renderTab(app);
+    const reveal = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-downloads-reveal",
+    );
+    reveal?.focus();
+    expect(document.activeElement).toBe(reveal);
+
+    // A download or a deletion elsewhere notifies every surface and this one
+    // re-renders; the control the reader was on has to survive that.
+    service.queueDeletePath(`${folder}/Example Show/episode-000.mp3`);
+
+    expect(
+      container.querySelector(".rss-dashboard-downloads-reveal"),
+    ).not.toBeNull();
+    expect(document.activeElement?.className).toContain(
+      "rss-dashboard-downloads-reveal",
+    );
   });
 });
 

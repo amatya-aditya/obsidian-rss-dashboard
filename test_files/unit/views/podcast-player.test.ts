@@ -198,7 +198,7 @@ describe("PodcastPlayer", () => {
     )?.parentElement;
     expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
     expect(
-      container.querySelector(".podcast-download-status")?.textContent,
+      container.querySelector(".podcast-download-status-text")?.textContent,
     ).toBe("Downloaded");
     expect(
       container.querySelector(
@@ -438,12 +438,19 @@ describe("PodcastPlayer", () => {
       const text = container.querySelector<HTMLElement>(
         ".podcast-download-status-text",
       )!;
-      // The visible word stays short, but the accessible name carries the
-      // caveat, so a screen reader that never focuses the line still hears it.
+      // The visible word stays short; the caveat is content a screen reader
+      // reads with the status, without an author-supplied name on a generic
+      // span (which ARIA does not allow to be named) and without Obsidian
+      // drawing a second tooltip from an `aria-label`.
       expect(text.textContent).toBe("Downloaded");
-      expect(text.getAttribute("aria-label")).toBe(
-        "Downloaded. Downloaded audio is stored on this device and may not sync to other devices.",
+      expect(text.getAttribute("aria-label")).toBeNull();
+      const hiddenCaveat = container.querySelector<HTMLElement>(
+        ".rss-dashboard-visually-hidden",
       );
+      expect(hiddenCaveat?.textContent).toBe(
+        "Downloaded audio is stored on this device and may not sync to other devices.",
+      );
+      expect(hiddenCaveat?.hidden).toBe(false);
       expect(document.querySelector('[role="tooltip"]')).toBeNull();
 
       text.dispatchEvent(new FocusEvent("focus"));
@@ -479,6 +486,10 @@ describe("PodcastPlayer", () => {
       // Nothing local exists yet, so there is nothing to caveat.
       expect(document.querySelector('[role="tooltip"]')).toBeNull();
       expect(text.getAttribute("tabindex")).toBeNull();
+      expect(
+        container.querySelector<HTMLElement>(".rss-dashboard-visually-hidden")
+          ?.hidden,
+      ).toBe(true);
       player.destroy();
     });
 

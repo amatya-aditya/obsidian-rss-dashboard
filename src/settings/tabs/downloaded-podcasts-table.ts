@@ -68,12 +68,12 @@ class DownloadedPodcastsView {
   ) {}
 
   render(): void {
+    const active = this.body.ownerDocument.activeElement;
     const focusPath =
       this.pendingFocusPath ??
-      this.body.ownerDocument.activeElement?.getAttribute(
-        "data-downloads-path",
-      ) ??
+      active?.getAttribute("data-downloads-path") ??
       null;
+    const focusDirectory = active?.getAttribute("data-downloads-directory");
     this.pendingFocusPath = null;
     this.body.empty();
 
@@ -93,7 +93,7 @@ class DownloadedPodcastsView {
       for (const group of inventory.groups) this.renderGroup(table, group);
     }
 
-    this.restoreFocus(focusPath);
+    this.restoreFocus(focusPath, focusDirectory ?? null);
   }
 
   private folder(): string {
@@ -157,7 +157,7 @@ class DownloadedPodcastsView {
     });
     const header = body.createEl("tr").createEl("th", {
       cls: "rss-dashboard-downloads-group-header",
-      attr: { colspan: "3", scope: "colgroup" },
+      attr: { colspan: "3", scope: "rowgroup" },
     });
     header.createSpan({
       cls: "rss-dashboard-downloads-group-name",
@@ -246,7 +246,10 @@ class DownloadedPodcastsView {
     });
     const button = cell.createEl("button", {
       cls: "rss-dashboard-downloads-reveal",
-      attr: { type: "button" },
+      attr: {
+        type: "button",
+        "data-downloads-directory": group.directory,
+      },
     });
     button.setText(`Show all ${group.fileCount} episodes`);
     button.addEventListener("click", () => {
@@ -257,12 +260,20 @@ class DownloadedPodcastsView {
     });
   }
 
-  private restoreFocus(path: string | null): void {
-    if (!path) return;
+  /**
+   * A re-render replaces every node, including whichever one had focus, so each
+   * control carries its identity: a row action by file path, a group's reveal
+   * control by its directory.
+   */
+  private restoreFocus(path: string | null, directory: string | null): void {
+    if (!path && directory === null) return;
+    const attribute = path ? "data-downloads-path" : "data-downloads-directory";
     const target = Array.from(
-      this.body.querySelectorAll<HTMLElement>("[data-downloads-path]"),
-    ).find(
-      (candidate) => candidate.getAttribute("data-downloads-path") === path,
+      this.body.querySelectorAll<HTMLElement>(`[${attribute}]`),
+    ).find((candidate) =>
+      path
+        ? candidate.getAttribute(attribute) === path
+        : candidate.getAttribute(attribute) === directory,
     );
     target?.focus({ preventScroll: true });
   }

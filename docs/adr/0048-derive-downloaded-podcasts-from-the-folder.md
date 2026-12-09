@@ -2,7 +2,7 @@
 
 ## Status
 
-proposed
+accepted
 
 ## Date
 
@@ -36,7 +36,7 @@ The Downloaded podcasts table is derived from the podcast audio folder on every 
 
 **Grouping.** Group by the first path segment below the configured folder, labelled exactly as the directory is named on disk — the [[Feed directory]], not the feed's current title. Audio sitting directly in the configured folder is grouped last, under a group named for the folder's own name, rather than dropped.
 
-**Row identity.** Match each file's path against the deterministic path of every podcast episode the vault knows about, built once per render. A matched row shows the episode's canonical title and keeps its episode identity; an unmatched row shows its filename with the date and hash suffix stripped. A file the plugin never wrote is listed and deleted like any other: the table describes the folder, not the plugin's history.
+**Row identity.** Match each file's path against the deterministic path of every podcast episode the vault knows about, built once per render. A matched row shows the episode's canonical title and keeps its episode identity; an unmatched row shows its filename with a download's ` - YYYY-MM-DD-<hash>` suffix stripped, and otherwise keeps the name it has. A bare `-<hash>` tail is deliberately not stripped: it is indistinguishable from the last word of a name the listener chose (`interview-transcript`), and a wrong title is worse than an untidy one — it can even make two rows' accessible names identical. A file the plugin never wrote is listed and deleted like any other: the table describes the folder, not the plugin's history.
 
 **Order and content.** Feed directories are alphabetical; episodes are newest first by the date in the filename where present, otherwise by name. Each group header carries its name, episode count and total size.
 
