@@ -9,79 +9,14 @@ import {
 import type { FeedItem } from "../types/types";
 import { ensureVaultFolder, trashVaultFile } from "../utils/vault-files";
 import {
+  DEFAULT_PODCAST_AUDIO_FOLDER,
+  expectedPodcastAudioPath,
+  normalizedPodcastAudioFolder,
+} from "./podcast-download-paths";
+import {
   downloadPodcastAudio,
   type PodcastDownloadProgress,
 } from "./podcast-download-transfer";
-
-const DEFAULT_AUDIO_FOLDER = "RSS Dashboard/Saved podcasts";
-
-function safePathSegment(value: string, fallback: string): string {
-  const safe = Array.from(value, (character) =>
-    character.charCodeAt(0) < 32 ? "-" : character,
-  )
-    .join("")
-    .replace(/[\\/:*?"<>|]/g, "-")
-    .replace(/[. ]+$/g, "")
-    .trim()
-    .slice(0, 120)
-    .replace(/[. ]+$/g, "");
-  return safe && safe !== "." && safe !== ".." ? safe : fallback;
-}
-
-function stableEpisodeSuffix(guid: string): string {
-  let first = 0x811c9dc5;
-  let second = 0x9e3779b9;
-  for (let index = 0; index < guid.length; index += 1) {
-    const code = guid.charCodeAt(index);
-    first = Math.imul(first ^ code, 0x01000193);
-    second = Math.imul(second ^ code, 0x85ebca6b);
-  }
-  return `${(first >>> 0).toString(36)}${(second >>> 0).toString(36)}`;
-}
-
-function publicationDate(item: FeedItem): string | null {
-  const publishedAt = item.pubDate?.trim();
-  if (!publishedAt || !/^\d{4}/.test(publishedAt)) return null;
-  const timestamp = Date.parse(publishedAt);
-  if (!Number.isFinite(timestamp)) return null;
-  const date = new Date(timestamp);
-  if (date.getUTCFullYear() < 1970) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-function audioExtension(item: FeedItem): string {
-  const audioUrl = item.audioUrl || item.enclosure?.url || "";
-  try {
-    const pathname = new URL(audioUrl).pathname;
-    const extension = pathname.match(/\.([a-z0-9]{2,5})$/i)?.[1];
-    if (extension) return extension.toLowerCase();
-  } catch {
-    // Fall back to the enclosure's MIME type below.
-  }
-
-  const mimeType = item.enclosure?.type?.toLowerCase();
-  const extensionByMimeType: Record<string, string> = {
-    "audio/aac": "aac",
-    "audio/flac": "flac",
-    "audio/mp4": "m4a",
-    "audio/mpeg": "mp3",
-    "audio/ogg": "ogg",
-    "audio/opus": "opus",
-    "audio/wav": "wav",
-    "audio/x-wav": "wav",
-  };
-  return extensionByMimeType[mimeType ?? ""] ?? "audio";
-}
-
-function filePathForEpisode(folder: string, item: FeedItem): string {
-  const podcastFolder = safePathSegment(item.feedTitle, "Podcast");
-  const title = safePathSegment(item.title, "Episode");
-  const date = publicationDate(item);
-  const uniqueSuffix = stableEpisodeSuffix(item.guid || item.link);
-  const dateSuffix = date ? ` - ${date}` : "";
-  const path = `${folder}/${podcastFolder}/${title}${dateSuffix}-${uniqueSuffix}.${audioExtension(item)}`;
-  return normalizePath(path);
-}
 
 export interface PodcastDownloadServiceOptions {
   getFolder?: () => string;
@@ -89,6 +24,15 @@ export interface PodcastDownloadServiceOptions {
 
 export type PodcastAudioFileState =
   "not-downloaded" | "available" | "deletion-pending";
+
+/**
+ * Where a completed download's time is written. The service owns the moment;
+ * the injected record keeps it, so this module never learns how it is stored.
+ */
+export interface PodcastDownloadRecordWriter {
+  record(path: string, at?: number): number;
+  forgetMany(paths: readonly string[]): void;
+}
 
 interface PodcastDownloadJob {
   controller: AbortController;
@@ -109,7 +53,9 @@ export class PodcastDownloadService {
 
   constructor(
     private readonly app: App,
-    private readonly getFolder: () => string = () => DEFAULT_AUDIO_FOLDER,
+    private readonly getFolder: () => string = () =>
+      DEFAULT_PODCAST_AUDIO_FOLDER,
+    private readonly records?: PodcastDownloadRecordWriter,
   ) {}
 
   /**
@@ -141,7 +87,7 @@ export class PodcastDownloadService {
   }
 
   getExpectedPath(item: FeedItem): string {
-    return filePathForEpisode(this.normalizedFolder(), item);
+    return expectedPodcastAudioPath(this.normalizedFolder(), item);
   }
 
   findDownloadedEpisode(item: FeedItem): TFile | null {
@@ -204,30 +150,57 @@ export class PodcastDownloadService {
       new Notice("No downloaded audio was found on this device.");
       return false;
     }
+    return this.queueDeletePath(file.path);
+  }
+
+  /**
+   * Queues a file the downloaded-podcasts table found on disk. A table row is
+   * a file, not an episode: audio left behind by a renamed or removed feed, a
+   * folder change, or the listener's own copy still has to be deletable.
+   */
+  queueDeletePath(path: string): boolean {
+    const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
+    if (!(file instanceof TFile)) return false;
     if (this.pendingDeletes.has(file.path)) return true;
 
     this.pendingDeletes.add(file.path);
     new Notice(
-      "Podcast audio will move to the configured trash when Obsidian closes. Use undo in the episode controls to cancel.",
+      "Podcast audio will move to the configured trash when Obsidian closes. Use undo to cancel.",
     );
-    this.notifyChanged(item);
+    this.notifyChanged();
     return true;
   }
 
   undoDeleteEpisode(item: FeedItem): boolean {
     const file = this.findDownloadedEpisode(item);
-    if (!file || !this.pendingDeletes.delete(file.path)) return false;
-    this.notifyChanged(item);
+    if (!file) return false;
+    return this.undoDeletePath(file.path);
+  }
+
+  undoDeletePath(path: string): boolean {
+    if (!this.pendingDeletes.delete(normalizePath(path))) return false;
+    this.notifyChanged();
     new Notice("Podcast audio deletion canceled.");
     return true;
+  }
+
+  isPathDeletionPending(path: string): boolean {
+    return this.pendingDeletes.has(normalizePath(path));
+  }
+
+  /** The files queued for deletion, in the order they were queued. */
+  pendingDeletePaths(): string[] {
+    return [...this.pendingDeletes];
   }
 
   async flushPendingDeletions(): Promise<void> {
     const queued = [...this.pendingDeletes];
     this.pendingDeletes.clear();
+    const trashed: string[] = [];
     for (const path of queued) {
       try {
         await trashVaultFile(this.app, path);
+        trashed.push(path);
       } catch (error) {
         console.error(
           `[RSS Dashboard] Could not trash podcast audio: ${path}`,
@@ -236,6 +209,7 @@ export class PodcastDownloadService {
         new Notice("Could not move podcast audio to the configured trash.");
       }
     }
+    if (trashed.length > 0) this.records?.forgetMany(trashed);
     if (queued.length > 0) this.notifyChanged();
   }
 
@@ -270,6 +244,7 @@ export class PodcastDownloadService {
           "The downloaded podcast file is not available in the vault.",
         );
       }
+      this.records?.record(file.path);
       new Notice(
         `Saved “${item.title}” for offline listening on this device. It may not sync to other devices.`,
       );
@@ -321,13 +296,7 @@ export class PodcastDownloadService {
   }
 
   private normalizedFolder(): string {
-    const configured = this.getFolder().trim() || DEFAULT_AUDIO_FOLDER;
-    const segments = normalizePath(configured)
-      .split("/")
-      .filter(Boolean)
-      .map((segment) => safePathSegment(segment, ""))
-      .filter(Boolean);
-    return segments.join("/") || DEFAULT_AUDIO_FOLDER;
+    return normalizedPodcastAudioFolder(this.getFolder());
   }
 
   private notifyChanged(item?: FeedItem): void {

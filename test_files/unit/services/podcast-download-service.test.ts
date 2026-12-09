@@ -25,49 +25,49 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+function mockBinaryWrites(app: obsidian.App): Map<string, ArrayBuffer> {
+  const writtenBytes = new Map<string, ArrayBuffer>();
+  app.vault.createBinary = vi.fn(async (path, data) => {
+    writtenBytes.set(path, data);
+    return app.vault.create(path, "");
+  });
+  return writtenBytes;
+}
+
+function mockTransferWrites(
+  app: obsidian.App,
+  writtenBytes: Map<string, ArrayBuffer>,
+): void {
+  const adapter = app.vault.adapter;
+  const partials = new Map<string, Uint8Array>();
+  const originalExists = adapter.exists.bind(adapter);
+  adapter.exists = vi.fn(
+    async (path) => partials.has(path) || originalExists(path),
+  );
+  adapter.writeBinary = vi.fn(async (path, data) => {
+    partials.set(path, new Uint8Array(data));
+  });
+  adapter.appendBinary = vi.fn(async (path, data) => {
+    const current = partials.get(path) ?? new Uint8Array();
+    const next = new Uint8Array(current.length + data.byteLength);
+    next.set(current);
+    next.set(new Uint8Array(data), current.length);
+    partials.set(path, next);
+  });
+  adapter.rename = vi.fn(async (from, to) => {
+    const bytes = partials.get(from);
+    if (!bytes) throw new Error("Partial file was not written");
+    const buffer = bytes.slice().buffer;
+    writtenBytes.set(to, buffer);
+    await app.vault.createBinary(to, buffer);
+    partials.delete(from);
+  });
+  adapter.remove = vi.fn(async (path) => {
+    partials.delete(path);
+  });
+}
+
 describe("PodcastDownloadService", () => {
-  function mockBinaryWrites(app: obsidian.App): Map<string, ArrayBuffer> {
-    const writtenBytes = new Map<string, ArrayBuffer>();
-    app.vault.createBinary = vi.fn(async (path, data) => {
-      writtenBytes.set(path, data);
-      return app.vault.create(path, "");
-    });
-    return writtenBytes;
-  }
-
-  function mockTransferWrites(
-    app: obsidian.App,
-    writtenBytes: Map<string, ArrayBuffer>,
-  ): void {
-    const adapter = app.vault.adapter;
-    const partials = new Map<string, Uint8Array>();
-    const originalExists = adapter.exists.bind(adapter);
-    adapter.exists = vi.fn(
-      async (path) => partials.has(path) || originalExists(path),
-    );
-    adapter.writeBinary = vi.fn(async (path, data) => {
-      partials.set(path, new Uint8Array(data));
-    });
-    adapter.appendBinary = vi.fn(async (path, data) => {
-      const current = partials.get(path) ?? new Uint8Array();
-      const next = new Uint8Array(current.length + data.byteLength);
-      next.set(current);
-      next.set(new Uint8Array(data), current.length);
-      partials.set(path, next);
-    });
-    adapter.rename = vi.fn(async (from, to) => {
-      const bytes = partials.get(from);
-      if (!bytes) throw new Error("Partial file was not written");
-      const buffer = bytes.slice().buffer;
-      writtenBytes.set(to, buffer);
-      await app.vault.createBinary(to, buffer);
-      partials.delete(from);
-    });
-    adapter.remove = vi.fn(async (path) => {
-      partials.delete(path);
-    });
-  }
-
   it("aborts an active browser request without falling back to Obsidian", async () => {
     const app = obsidian.App.createMock();
     const written = mockBinaryWrites(app);
@@ -490,5 +490,137 @@ describe("PodcastDownloadService", () => {
       // A watcher left behind would report the same removal twice.
       expect(listener).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe("PodcastDownloadService - downloaded-podcasts table", () => {
+  function recordWriter(): {
+    entries: Map<string, number>;
+    record: (path: string, at?: number) => number;
+    forgetMany: (paths: readonly string[]) => void;
+  } {
+    const entries = new Map<string, number>();
+    return {
+      entries,
+      record: vi.fn((path: string, at = 1_767_000_000_000) => {
+        entries.set(path, at);
+        return at;
+      }),
+      forgetMany: vi.fn((paths: readonly string[]) => {
+        for (const path of paths) entries.delete(path);
+      }),
+    };
+  }
+
+  async function serviceWithAudio(
+    records?: ReturnType<typeof recordWriter>,
+  ): Promise<{
+    app: obsidian.App;
+    service: PodcastDownloadService;
+    file: obsidian.TFile;
+  }> {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(
+      app,
+      () => "Audio",
+      records as never,
+    );
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const file = await app.vault.create(
+      service.getExpectedPath(episode),
+      "audio",
+    );
+    return { app, service, file };
+  }
+
+  it("records the successful download time of the file it wrote", async () => {
+    const app = obsidian.App.createMock();
+    const records = recordWriter();
+    mockTransferWrites(app, mockBinaryWrites(app));
+    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+      status: 200,
+      headers: { "content-length": "2" },
+      arrayBuffer: new Uint8Array([1, 2]).buffer,
+    } as unknown as obsidian.RequestUrlResponse);
+    const service = new PodcastDownloadService(
+      app,
+      () => "Audio",
+      records as never,
+    );
+
+    const file = await service.downloadEpisode(episode);
+
+    expect(file).not.toBeNull();
+    expect(records.record).toHaveBeenCalledWith(file?.path);
+    expect(records.entries.get(file?.path ?? "")).toBe(1_767_000_000_000);
+  });
+
+  it("queues and restores a file by path without needing its episode", async () => {
+    const { service, file } = await serviceWithAudio();
+    const other = file.path;
+
+    expect(service.queueDeletePath(other)).toBe(true);
+
+    expect(service.isPathDeletionPending(other)).toBe(true);
+    expect(service.pendingDeletePaths()).toEqual([other]);
+    expect(service.undoDeletePath(other)).toBe(true);
+    expect(service.isPathDeletionPending(other)).toBe(false);
+    expect(service.pendingDeletePaths()).toEqual([]);
+  });
+
+  it("refuses to queue a path that is not a file in the vault", async () => {
+    const { service } = await serviceWithAudio();
+
+    expect(service.queueDeletePath("Audio/Example Show/missing.mp3")).toBe(
+      false,
+    );
+    expect(service.pendingDeletePaths()).toEqual([]);
+  });
+
+  it("shares pending state between the table and the episode controls", async () => {
+    const { service, file } = await serviceWithAudio();
+
+    expect(service.queueDeletePath(file.path)).toBe(true);
+    expect(service.isDeletionPending(episode)).toBe(true);
+    expect(service.getAudioFileState(episode)).toBe("deletion-pending");
+
+    expect(service.undoDeleteEpisode(episode)).toBe(true);
+    expect(service.isPathDeletionPending(file.path)).toBe(false);
+  });
+
+  it("notifies subscribers about a change that has no episode behind it", async () => {
+    const { service, file } = await serviceWithAudio();
+    const seen: Array<FeedItem | undefined> = [];
+    service.subscribe((item) => seen.push(item));
+
+    service.queueDeletePath(file.path);
+    service.undoDeletePath(file.path);
+
+    expect(seen).toEqual([undefined, undefined]);
+  });
+
+  it("forgets the download time of a file it trashes at unload", async () => {
+    const records = recordWriter();
+    const { service, file } = await serviceWithAudio(records);
+    records.record(file.path);
+
+    service.queueDeletePath(file.path);
+    await service.flushPendingDeletions();
+
+    expect(records.forgetMany).toHaveBeenCalledWith([file.path]);
+    expect(records.entries.has(file.path)).toBe(false);
+  });
+
+  it("keeps the download time of a file whose deletion was undone", async () => {
+    const records = recordWriter();
+    const { service, file } = await serviceWithAudio(records);
+    records.record(file.path);
+
+    service.queueDeletePath(file.path);
+    service.undoDeletePath(file.path);
+    await service.flushPendingDeletions();
+
+    expect(records.entries.get(file.path)).toBe(1_767_000_000_000);
   });
 });

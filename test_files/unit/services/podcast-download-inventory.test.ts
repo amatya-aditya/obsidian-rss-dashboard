@@ -1,0 +1,247 @@
+import { describe, expect, it } from "vitest";
+import type { FeedItem } from "../../../src/types/types";
+import {
+  PODCAST_AUDIO_EXTENSIONS,
+  PODCAST_DOWNLOAD_INITIAL_ROWS,
+  buildPodcastDownloadInventory,
+  isPodcastAudioPath,
+  podcastDownloadTitle,
+  type PodcastInventoryFile,
+} from "../../../src/services/podcast-download-inventory";
+import { expectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
+
+const folder = "RSS Dashboard/Saved podcasts";
+
+function episode(overrides: Partial<FeedItem> = {}): FeedItem {
+  return {
+    title: "A useful episode",
+    link: "https://example.com/episode",
+    description: "",
+    pubDate: "2026-04-03T12:00:00.000Z",
+    guid: "episode-42",
+    feedTitle: "Example Show",
+    feedUrl: "https://example.com/feed.xml",
+    coverImage: "",
+    mediaType: "podcast",
+    audioUrl: "https://cdn.example.com/audio/episode-42.mp3",
+    ...overrides,
+  };
+}
+
+function file(path: string, size = 100): PodcastInventoryFile {
+  return { path, size };
+}
+
+const knownEpisode = episode();
+const knownPath = expectedPodcastAudioPath(folder, knownEpisode);
+
+describe("podcast download inventory - files", () => {
+  it("lists only audio files inside the configured folder", () => {
+    expect(
+      buildPodcastDownloadInventory({
+        folder,
+        files: [
+          file(`${folder}/Example Show/a.mp3`),
+          file(`${folder}/Example Show/b.M4A`),
+          file(`${folder}/Example Show/c.audio`),
+          file(`${folder}/Example Show/cover.jpg`),
+          file(`${folder}/Example Show/.d.podcast-partial`),
+          file(`${folder}/Example Show/notes.md`),
+          file("Elsewhere/Example Show/d.mp3"),
+          file(`Other folder/e.mp3`),
+        ],
+        episodes: [],
+      }).fileCount,
+    ).toBe(3);
+  });
+
+  it("recognises every extension the downloader can write", () => {
+    for (const extension of PODCAST_AUDIO_EXTENSIONS) {
+      expect(isPodcastAudioPath(`Shows/x.${extension}`)).toBe(true);
+      expect(isPodcastAudioPath(`Shows/x.${extension.toUpperCase()}`)).toBe(
+        true,
+      );
+    }
+    expect(isPodcastAudioPath("Shows/x.txt")).toBe(false);
+    expect(isPodcastAudioPath("Shows/x.podcast-partial")).toBe(false);
+    expect(isPodcastAudioPath("Shows/no-extension")).toBe(false);
+  });
+
+  it("matches the configured folder regardless of surrounding slashes", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder: `/${folder}/`,
+      files: [file(`${folder}/Example Show/a.mp3`), file(`${folder}/root.mp3`)],
+      episodes: [],
+    });
+
+    expect(inventory.fileCount).toBe(2);
+    expect(inventory.groups.map((group) => group.label)).toEqual([
+      "Example Show",
+      "Saved podcasts",
+    ]);
+  });
+});
+
+describe("podcast download inventory - grouping", () => {
+  it("groups by the first folder below the configured folder, last the loose files", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [
+        file(`${folder}/Zeta Show/z.mp3`),
+        file(`${folder}/Alpha Show/nested/a.mp3`),
+        file(`${folder}/loose.mp3`),
+        file(`${folder}/Alpha Show/b.mp3`),
+      ],
+      episodes: [],
+    });
+
+    expect(inventory.groups.map((group) => group.label)).toEqual([
+      "Alpha Show",
+      "Zeta Show",
+      "Saved podcasts",
+    ]);
+    expect(inventory.groups[0].fileCount).toBe(2);
+    expect(inventory.groups[2].fileCount).toBe(1);
+  });
+
+  it("totals each group and the whole folder", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [
+        file(`${folder}/Show One/a.mp3`, 1000),
+        file(`${folder}/Show One/b.mp3`, 2500),
+        file(`${folder}/Show Two/c.mp3`, 500),
+      ],
+      episodes: [],
+    });
+
+    expect(inventory.groups[0]).toMatchObject({
+      label: "Show One",
+      fileCount: 2,
+      totalSize: 3500,
+    });
+    expect(inventory.groups[1]).toMatchObject({
+      label: "Show Two",
+      fileCount: 1,
+      totalSize: 500,
+    });
+    expect(inventory).toMatchObject({ fileCount: 3, totalSize: 4000 });
+  });
+});
+
+describe("podcast download inventory - titles", () => {
+  it("uses the episode's title when the file is at its expected path", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(knownPath)],
+      episodes: [knownEpisode],
+    });
+
+    expect(inventory.groups[0].rows[0]).toMatchObject({
+      path: knownPath,
+      title: "A useful episode",
+      episode: knownEpisode,
+    });
+  });
+
+  it("falls back to the filename without the date and hash suffix", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [
+        file(
+          `${folder}/Old Show/Retired episode - 2025-01-02-k3j4h5g6f7d8.mp3`,
+        ),
+        file(`${folder}/Old Show/No date but hashed-abc123def456.mp3`),
+        file(`${folder}/Old Show/holiday-special.mp3`),
+        file(`${folder}/Old Show/My Great Episode.mp3`),
+      ],
+      episodes: [],
+    });
+
+    expect(inventory.groups[0].rows.map((row) => row.title)).toEqual([
+      "Retired episode",
+      "holiday-special",
+      "My Great Episode",
+      "No date but hashed",
+    ]);
+  });
+
+  it("keeps a hyphenated title that only looks like a suffix", () => {
+    expect(podcastDownloadTitle(`${folder}/Show/this-is-episode.mp3`)).toBe(
+      "this-is-episode",
+    );
+    expect(
+      podcastDownloadTitle(`${folder}/Show/show - 2026-04-03-abc.mp3`),
+    ).toBe("show");
+  });
+
+  it("ignores a file whose suffix strip leaves nothing", () => {
+    expect(podcastDownloadTitle(`${folder}/Show/ - 2026-04-03-abc.mp3`)).toBe(
+      " - 2026-04-03-abc",
+    );
+  });
+});
+
+describe("podcast download inventory - order and records", () => {
+  it("orders episodes newest first by the filename date, undated by name last", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [
+        file(`${folder}/Show/Older - 2025-01-01-aaaaaaaa.mp3`),
+        file(`${folder}/Show/Newer - 2026-05-06-bbbbbbbb.mp3`),
+        file(`${folder}/Show/zulu.mp3`),
+        file(`${folder}/Show/alpha.mp3`),
+      ],
+      episodes: [],
+    });
+
+    expect(inventory.groups[0].rows.map((row) => row.title)).toEqual([
+      "Newer",
+      "Older",
+      "alpha",
+      "zulu",
+    ]);
+  });
+
+  it("carries the recorded download time when this device has one", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(knownPath), file(`${folder}/Show/other.mp3`)],
+      episodes: [knownEpisode],
+      downloadedAt: (path) => (path === knownPath ? 1_767_000_000_000 : null),
+    });
+
+    const rows = inventory.groups.flatMap((group) => group.rows);
+    expect(rows.find((row) => row.path === knownPath)?.downloadedAt).toBe(
+      1_767_000_000_000,
+    );
+    expect(rows.find((row) => row.path !== knownPath)?.downloadedAt).toBeNull();
+  });
+
+  it("caps a rendered group without capping its totals", () => {
+    const files = Array.from(
+      { length: PODCAST_DOWNLOAD_INITIAL_ROWS + 5 },
+      (_, index) =>
+        file(
+          `${folder}/Show/episode-${String(index).padStart(3, "0")}.mp3`,
+          10,
+        ),
+    );
+
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files,
+      episodes: [],
+    });
+
+    expect(inventory.groups[0].rows).toHaveLength(
+      PODCAST_DOWNLOAD_INITIAL_ROWS + 5,
+    );
+    expect(inventory.groups[0].fileCount).toBe(
+      PODCAST_DOWNLOAD_INITIAL_ROWS + 5,
+    );
+    expect(inventory.groups[0].totalSize).toBe(
+      (PODCAST_DOWNLOAD_INITIAL_ROWS + 5) * 10,
+    );
+  });
+});

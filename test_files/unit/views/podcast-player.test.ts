@@ -199,7 +199,7 @@ describe("PodcastPlayer", () => {
     expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
     expect(
       container.querySelector(".podcast-download-status")?.textContent,
-    ).toBe("Downloaded on this device");
+    ).toBe("Downloaded");
     expect(
       container.querySelector(
         ".podcast-download-status-icon svg.svg-icon.lucide-check",
@@ -353,7 +353,7 @@ describe("PodcastPlayer", () => {
         episode,
         { ...episode, title: "Ep 2", guid: "guid-ep2" },
       ]);
-      expect(statusText(container)).toBe("Downloaded on this device");
+      expect(statusText(container)).toBe("Downloaded");
 
       container
         .querySelector<HTMLButtonElement>(".episode-list-audio-action")!
@@ -369,7 +369,7 @@ describe("PodcastPlayer", () => {
       undo.click();
 
       expect(service.isDeletionPending(episode)).toBe(false);
-      expect(statusText(container)).toBe("Downloaded on this device");
+      expect(statusText(container)).toBe("Downloaded");
       player.destroy();
     });
 
@@ -438,8 +438,13 @@ describe("PodcastPlayer", () => {
       const text = container.querySelector<HTMLElement>(
         ".podcast-download-status-text",
       )!;
-      const caveat = document.querySelector('[role="tooltip"]');
-      expect(caveat).toBeNull();
+      // The visible word stays short, but the accessible name carries the
+      // caveat, so a screen reader that never focuses the line still hears it.
+      expect(text.textContent).toBe("Downloaded");
+      expect(text.getAttribute("aria-label")).toBe(
+        "Downloaded. Downloaded audio is stored on this device and may not sync to other devices.",
+      );
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
 
       text.dispatchEvent(new FocusEvent("focus"));
 
@@ -447,9 +452,8 @@ describe("PodcastPlayer", () => {
       expect(tooltip?.textContent).toBe(
         "Downloaded audio is stored on this device and may not sync to other devices.",
       );
-      expect(text.getAttribute("aria-describedby")).toBe(
-        tooltip?.getAttribute("id"),
-      );
+      // The name already says it; describing the same control would repeat it.
+      expect(text.getAttribute("aria-describedby")).toBeNull();
 
       text.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
       expect(document.querySelector('[role="tooltip"]')).toBeNull();

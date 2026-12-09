@@ -172,7 +172,8 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         this.pendingSection = null;
         break;
       case "Media":
-        renderMediaSettingsTab(tabContent, this.plugin);
+        this.displaySettingsCleanup =
+          renderMediaSettingsTab(tabContent, this.plugin) ?? null;
         this.pendingSection = null;
         break;
       case "Article saving":

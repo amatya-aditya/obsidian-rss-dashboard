@@ -1,0 +1,132 @@
+/*
+ * Downloaded podcasts table — Media settings (#1912).
+ *
+ * The table shows a whole vault folder, so it has to survive a 324px settings
+ * pane, a phone, and both themes: the title column wraps, the size and action
+ * columns hold their width, and nothing is clipped or scrolled sideways.
+ */
+
+.rss-dashboard-downloads-callout {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: var(--size-4-1) 0 var(--size-4-2);
+}
+
+.rss-dashboard-downloads-helper {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0 0 var(--size-4-2);
+}
+
+.rss-dashboard-downloads-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin: var(--size-4-2) 0 var(--size-4-1);
+}
+
+.rss-dashboard-downloads-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+/* The heading above the table names it for a reader; the caption names it for
+   assistive technology without repeating itself on screen. */
+.rss-dashboard-downloads-caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-column-label {
+  padding: var(--size-2-2) var(--size-2-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  text-align: start;
+}
+
+.rss-dashboard-downloads-group-header {
+  padding: var(--size-4-2) var(--size-2-3) var(--size-2-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+  text-align: start;
+}
+
+.rss-dashboard-downloads-group-name {
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-downloads-group-meta {
+  margin-inline-start: var(--size-4-2);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+}
+
+.rss-dashboard-downloads-title {
+  padding: var(--size-2-2) var(--size-2-3);
+  font-weight: var(--font-normal);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.rss-dashboard-downloads-size {
+  width: 1%;
+  padding: var(--size-2-2) var(--size-2-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-actions {
+  width: 1%;
+  padding: var(--size-2-1) var(--size-2-3);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-row.is-pending .rss-dashboard-downloads-title {
+  color: var(--text-muted);
+}
+
+.rss-dashboard-downloads-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-2-1);
+  min-height: 32px;
+  padding: 0 var(--size-4-2);
+  font-size: var(--font-ui-small);
+}
+
+.rss-dashboard-downloads-action.is-destructive {
+  color: var(--text-error);
+}
+
+.rss-dashboard-downloads-action svg {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}
+
+.rss-dashboard-downloads-reveal {
+  width: 100%;
+  min-height: 32px;
+  margin: var(--size-2-2) 0;
+  text-align: start;
+}
+
+@media (pointer: coarse) {
+  .rss-dashboard-downloads-action,
+  .rss-dashboard-downloads-reveal {
+    min-height: 44px;
+  }
+}

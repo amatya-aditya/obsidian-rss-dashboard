@@ -22,6 +22,7 @@ import {
   describePodcastAudioAction,
   describePodcastAudioTransfer,
   isSamePodcastEpisode,
+  LOCAL_DOWNLOAD_CAVEAT,
   resolvePodcastAudioViewState,
   type PodcastAudioViewState,
 } from "../components/podcast-audio-state";
@@ -73,7 +74,7 @@ function downloadStatusLabel(
 ): string {
   switch (state) {
     case "available":
-      return "Downloaded on this device";
+      return "Downloaded";
     case "deletion-pending":
       return "Deletion pending";
     case "downloading":
@@ -742,6 +743,9 @@ export class PodcastPlayer {
     attachLocalDownloadCaveat(this.downloadStatusTextEl, {
       hover: true,
       when: () => this.downloadStatusCarriesCaveat(),
+      // The accessible name below carries the caveat, so the tooltip does not
+      // also describe the control and read the sentence twice.
+      describeByFocus: false,
     });
     // A re-render builds fresh nodes, so the cached state must not skip them.
     this.renderedDownloadState = null;
@@ -1186,6 +1190,13 @@ export class PodcastPlayer {
 
     const label = downloadStatusLabel(state, progress);
     if (textEl.textContent !== label) textEl.setText(label);
+    // "Downloaded" is the visible word; a screen reader hearing only that word
+    // would never learn the audio is local, so the caveat joins the name.
+    if (this.downloadStatusCarriesCaveat()) {
+      textEl.setAttribute("aria-label", `${label}. ${LOCAL_DOWNLOAD_CAVEAT}`);
+    } else {
+      textEl.removeAttribute("aria-label");
+    }
   }
 
   private renderDownloadStatusState(

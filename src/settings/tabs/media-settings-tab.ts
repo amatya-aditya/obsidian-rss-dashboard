@@ -8,14 +8,18 @@
 import { createSettingsGroup } from "../settings-layout";
 import { App, Notice, Setting } from "obsidian";
 import { PodcastTheme } from "../../types/types";
-import type { MediaSettings } from "../../types/types";
+import type { Feed, MediaSettings } from "../../types/types";
 import { ConfirmActionModal } from "../modals/settings-modals";
 import { PodcastFolderPickerModal } from "../modals/podcast-folder-picker-modal";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 import { VaultFolderSuggest } from "../../components/folder-suggest";
+import type { PodcastDownloadService } from "../../services/podcast-download-service";
+import type { PodcastDownloadRecordStore } from "../../services/podcast-download-records";
+import { renderDownloadedPodcastsSection } from "./downloaded-podcasts-table";
 
 interface MediaTabSettings {
   media: MediaSettings;
+  feeds?: Feed[];
 }
 
 interface MediaSettingsPlugin {
@@ -29,6 +33,8 @@ interface MediaSettingsPlugin {
   applyVideoFocusMode(hide: boolean): Promise<void>;
   applyPodcastChapterMarkers(enabled: boolean): Promise<void>;
   applyPodcastSleepTimerBand(enabled: boolean): Promise<void>;
+  podcastDownloadService?: PodcastDownloadService;
+  podcastDownloadRecords?: PodcastDownloadRecordStore;
 }
 
 /**
@@ -73,6 +79,7 @@ function renderPodcastSeekBarSettings(
 function renderPodcastAudioFolderSetting(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
+  onFolderCommitted: () => void,
 ): void {
   let audioFolderInput: HTMLInputElement | null = null;
   new Setting(containerEl)
@@ -96,6 +103,9 @@ function renderPodcastAudioFolderSetting(
         });
       audioFolderInput = text.inputEl;
       new VaultFolderSuggest(plugin.app, text.inputEl);
+      // A `change` event is the commit: blur or Enter, never each keystroke,
+      // so the table below does not re-list the vault while a path is typed.
+      text.inputEl.addEventListener("change", onFolderCommitted);
     })
     .addButton((button) =>
       button.setButtonText("Choose folder").onClick(() => {
@@ -103,6 +113,7 @@ function renderPodcastAudioFolderSetting(
           plugin.settings.media.podcastAudioFolder = folder.path;
           if (audioFolderInput) audioFolderInput.value = folder.path;
           void plugin.saveSettings();
+          onFolderCommitted();
         }).open();
       }),
     );
@@ -111,11 +122,12 @@ function renderPodcastAudioFolderSetting(
 function renderPodcastPlayerSettings(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
+  onFolderCommitted: () => void,
 ): void {
   const podcast = createSettingsGroup(containerEl);
   new Setting(podcast).setName("Podcast player").setHeading();
 
-  renderPodcastAudioFolderSetting(podcast, plugin);
+  renderPodcastAudioFolderSetting(podcast, plugin, onFolderCommitted);
 
   new Setting(podcast)
     .setName("Default play speed")
@@ -184,7 +196,12 @@ function renderPodcastPlayerSettings(
 export function renderMediaSettingsTab(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
-): void {
+): (() => void) | null {
+  // The downloaded-podcasts table is rendered after the folder field it
+  // describes, so the field's commit callback reaches it through this holder.
+  let refreshDownloads: () => void = () => {};
+  const onFolderCommitted = () => refreshDownloads();
+
   const progress = createSettingsGroup(containerEl);
   new Setting(progress).setName("Playback progress").setHeading();
 
@@ -249,7 +266,10 @@ export function renderMediaSettingsTab(
         }),
     );
 
-  renderPodcastPlayerSettings(containerEl, plugin);
+  renderPodcastPlayerSettings(containerEl, plugin, onFolderCommitted);
+
+  const downloads = renderDownloadedPodcastsSection(containerEl, plugin);
+  refreshDownloads = downloads ? () => downloads.refresh() : () => {};
 
   const services = createSettingsGroup(containerEl);
   new Setting(services).setName("Third-party services").setHeading();
@@ -282,4 +302,6 @@ export function renderMediaSettingsTab(
   youtubeTosSetting.descEl.createSpan({
     text: ". Playing a video in the reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID.",
   });
+
+  return downloads ? () => downloads.cleanup() : null;
 }
