@@ -99,13 +99,15 @@ describe("Reader podcast audio download action", () => {
     const control = view.containerEl.querySelector<HTMLButtonElement>(
       ".rss-podcast-audio-toggle",
     )!;
-    expect(control.hasAttribute("hidden")).toBe(false);
-    expect(control.getAttribute("aria-label")).toBe("Delete downloaded audio");
+    // Downloaded: the toolbar offers nothing, so an unlabeled trash glyph
+    // cannot be mistaken for deleting the note.
+    expect(control.hasAttribute("hidden")).toBe(true);
 
     // The playlist row queues the deletion; the toolbar follows without a
     // reopen, which is the mismatch #1923 reported.
     await service.queueDeleteEpisode(item);
 
+    expect(control.hasAttribute("hidden")).toBe(false);
     expect(control.getAttribute("aria-label")).toBe("Undo delete");
     expect(control.classList.contains("is-delete")).toBe(false);
 

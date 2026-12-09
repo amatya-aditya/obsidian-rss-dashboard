@@ -60,6 +60,13 @@ describe("podcast player download status line", () => {
     expect(iconDeclarations.get("height")).toBe("14px");
   });
 
+  it("shows a hand cursor over the pill but not while it is disabled", () => {
+    expect(declarationsFor(action).get("cursor")).toBe("pointer");
+    expect(
+      declarationsFor(`${action}[aria-disabled="true"]`).get("cursor"),
+    ).toBe("default");
+  });
+
   it("respects the [hidden] attribute the renderer sets", () => {
     expect(
       declarationsFor(

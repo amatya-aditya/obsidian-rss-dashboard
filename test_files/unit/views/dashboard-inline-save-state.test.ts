@@ -270,13 +270,16 @@ describe("Dashboard inline Reader save state", () => {
     const control = view.containerEl.querySelector<HTMLButtonElement>(
       ".rss-podcast-audio-toggle",
     )!;
-    expect(control.getAttribute("aria-label")).toBe("Delete downloaded audio");
+    // A downloaded episode offers no control on a card (#1911): the labeled
+    // Delete lives on the playlist row and in the Reader's Save menu.
+    expect(control.hidden).toBe(true);
 
     // The subscription the view registered is the path that updates it; a
     // row queued this deletion somewhere else.
     fileState = "deletion-pending";
     notifyListeners.forEach((notify) => notify());
 
+    expect(control.hidden).toBe(false);
     expect(control.getAttribute("aria-label")).toBe("Undo delete");
     expect(control.classList.contains("is-delete")).toBe(false);
     expect(view.render).not.toHaveBeenCalled();

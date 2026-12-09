@@ -197,6 +197,7 @@ export interface PodcastAudioIconFace {
   action: PodcastAudioButtonAction | null;
 }
 
+/** The face an icon-only control renders. */
 export function describePodcastAudioIconFace(
   state: PodcastAudioViewState,
   progress: PodcastDownloadProgress | null,
@@ -293,6 +294,15 @@ export function createPodcastAudioIconButton(
 }
 
 /**
+ * Whether an icon-only surface shows its audio control at all. A downloaded
+ * episode hides it: an unlabeled trash glyph beside Save read as deleting the
+ * note, and the labeled Delete lives on the playlist row and in the Save menu.
+ */
+function iconControlIsShown(state: PodcastAudioViewState | null): boolean {
+  return state !== null && state !== "available";
+}
+
+/**
  * Binds a control to the episode it should now describe — a reader toolbar's
  * button outlives the episode it points at. Returns false when this episode
  * has no audio to manage, after hiding the control.
@@ -308,7 +318,7 @@ export function bindPodcastAudioIconButton(
     episodeByButton.set(button, episode);
   }
   const state = episode ? resolvePodcastAudioViewState(service, episode) : null;
-  button.hidden = state === null;
+  button.hidden = !iconControlIsShown(state);
   if (state === null) return false;
   applyPodcastAudioIconFace(
     button,

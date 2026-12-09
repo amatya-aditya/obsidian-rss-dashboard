@@ -211,6 +211,23 @@ describe("podcast audio state", () => {
       );
     });
 
+    it("hides itself once the episode is downloaded", () => {
+      const service = new PodcastDownloadService(App.createMock());
+      const item = episode();
+      vi.spyOn(service, "getAudioFileState").mockReturnValue("available");
+      const { button } = build(service, item);
+
+      // An unlabeled trash glyph beside Save read as deleting the note.
+      expect(button.hidden).toBe(true);
+
+      vi.spyOn(service, "getAudioFileState").mockReturnValue(
+        "deletion-pending",
+      );
+      refreshPodcastAudioIconButtons(document.body, service);
+      expect(button.hidden).toBe(false);
+      expect(button.getAttribute("aria-label")).toBe("Undo delete");
+    });
+
     it("hides the control when the episode has nothing to manage", () => {
       const service = new PodcastDownloadService(App.createMock());
       const item = episode({ audioUrl: undefined });
