@@ -112,6 +112,8 @@ export class PodcastPlayer {
   private downloadStatusIconEl: HTMLElement | null = null;
   private downloadStatusTextEl: HTMLElement | null = null;
   private downloadStatusActionEl: HTMLButtonElement | null = null;
+  /** The URL last handed to the audio element, to avoid re-loading it. */
+  private appliedAudioSource: string | null = null;
   private renderedDownloadState: PodcastAudioViewState | null = null;
 
   private playerEl: HTMLElement | null = null;
@@ -177,11 +179,14 @@ export class PodcastPlayer {
       (item) => {
         if (item) {
           this.playlistComponent?.refreshAudioDownloadState(item);
-          if (isSamePodcastEpisode(item, this.currentItem))
+          if (isSamePodcastEpisode(item, this.currentItem)) {
             this.renderDownloadStatus();
+            this.syncAudioSourceToCurrentItem();
+          }
         } else {
           this.replacePlaylistSection();
           this.renderDownloadStatus();
+          this.syncAudioSourceToCurrentItem();
         }
       },
     );
@@ -258,6 +263,40 @@ export class PodcastPlayer {
     return resolvedAudioUrl;
   }
 
+  /**
+   * Re-points the audio element when the source for the loaded episode changed
+   * underneath it — a download that completed mid-episode, or a stored file
+   * that went away. Playback position and play state survive the swap, so a
+   * listener stops streaming the moment the local copy exists instead of
+   * having to reselect the episode.
+   */
+  private syncAudioSourceToCurrentItem(): void {
+    const item = this.currentItem;
+    const audio = this.audioElement;
+    if (!item || !audio) return;
+
+    const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
+    const source = downloadedFile
+      ? this.app.vault.getResourcePath(downloadedFile)
+      : item.audioUrl;
+    if (!source || source === this.appliedAudioSource) return;
+
+    const position = audio.currentTime;
+    const wasPlaying = !audio.paused;
+    this.appliedAudioSource = source;
+    audio.src = source;
+    audio.load();
+    audio.playbackRate = this.defaultPlaySpeed;
+    audio.defaultPlaybackRate = this.defaultPlaySpeed;
+    if (position > 0) audio.currentTime = position;
+    if (wasPlaying) {
+      void audio.play().catch((error) => {
+        this.updatePlayButtonIcon(false);
+        console.error("Failed to resume audio:", error);
+      });
+    }
+  }
+
   private syncAudioElementToItem(item: FeedItem, autoplay: boolean): void {
     if (this.audioElement) {
       const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
@@ -265,6 +304,7 @@ export class PodcastPlayer {
         ? this.app.vault.getResourcePath(downloadedFile)
         : item.audioUrl;
       if (audioSource) {
+        this.appliedAudioSource = audioSource;
         this.audioElement.src = audioSource;
         this.audioElement.load();
         this.audioElement.playbackRate = this.defaultPlaySpeed;
@@ -286,6 +326,7 @@ export class PodcastPlayer {
           });
         }
       } else {
+        this.appliedAudioSource = null;
         this.audioElement.pause();
         this.audioElement.src = "";
         this.audioElement.load();
@@ -1590,6 +1631,7 @@ export class PodcastPlayer {
     this.downloadStatusTextEl = null;
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
+    this.appliedAudioSource = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();
