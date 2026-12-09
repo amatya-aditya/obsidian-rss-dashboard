@@ -109,17 +109,26 @@ decision requires user input.
 
 ## 5. Record the User-Visible Change
 
-- After the behavior is complete, add one concise bullet under
-  `CHANGELOG.md` -> `Unreleased` -> `Features` or `Fixes`.
-- Append `[GH Issue #N](exact-url)` when a canonical GitHub issue URL is
-  supplied. Preserve the exact URL so GitHub can create the repository
-  cross-reference.
-- Update an existing matching bullet rather than creating a duplicate.
+**`CHANGELOG.md` is generated from `changelog/` fragments — never edit it on a
+feature or fix branch.** The CI gate `scripts/check-changelog-pr.mjs` fails a
+pull request that changes `CHANGELOG.md`, unless a `release/*` branch targets
+`master` (the release cut compiles the fragments into it).
+
+- After the behavior is complete, write one concise bullet in
+  `changelog/<issue>-<slug>.md` under a frontmatter `type:` of `feature`,
+  `fix`, `chore`, or `docs`, following an existing fragment's shape.
+- Put the exact `[GH Issue #N](exact-url)` link in the fragment when a canonical
+  GitHub issue URL is supplied. Preserve the exact URL so GitHub can create the
+  repository cross-reference.
+- Update an existing matching fragment rather than creating a duplicate.
 - When no issue URL exists, write the same user-facing bullet without a link.
-- Do not add a changelog entry for internal-only refactors, tests, or tooling.
+- Do not add a changelog entry for internal-only refactors, tests, or tooling;
+  a pull request with no release note carries the `changelog: none` label.
 - Do not update `docs/releases/` for an individual issue. At release cut, use
   the versioned changelog entries to consolidate related changes into an
   audience-focused `docs/releases/<version>.md` summary.
+- Run `npm run check:changelog-pr` before pushing: it reproduces the CI gate
+  locally against `origin/dev`.
 
 ## 6. Validate Efficiently
 
@@ -130,7 +139,9 @@ Use a staged validation ladder:
    with `npm run test:unit -- <matching-test-file>`, or let Vitest select every
    test that imports the changed files with
    `npm exec -- vitest related --run <changed-files>`.
-2. Run `npm run check:platform` early when `main.ts` or `src/**/*.ts` changes.
+2. Run `npm run check:changelog-pr` before pushing: it mirrors the CI
+   changelog gate, which `build:validated` does not cover. Then run
+   `npm run check:platform` early when `main.ts` or `src/**/*.ts` changes.
    Run `npm run check:architecture -- --base HEAD` for meaningful production
    TypeScript changes and resolve any enforced regression before continuing.
    For CSS changes, run `npm run check:css-scope` and
