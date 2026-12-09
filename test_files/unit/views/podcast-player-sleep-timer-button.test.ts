@@ -94,6 +94,18 @@ describe("PodcastPlayer sleep timer button", () => {
     expect(atMouse).not.toHaveBeenCalled();
   });
 
+  it("closes the open menu on another activation and can reopen it", () => {
+    const button = loadButton();
+    const show = vi.spyOn(Menu.prototype, "showAtPosition");
+    button.click();
+    expect(button.getAttribute("aria-expanded")).toBe("true");
+    button.click();
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(show).toHaveBeenCalledTimes(1);
+    button.click();
+    expect(show).toHaveBeenCalledTimes(2);
+  });
+
   it("lists the same timer options", () => {
     const button = loadButton();
     button.click();
@@ -114,34 +126,26 @@ describe("PodcastPlayer sleep timer button", () => {
 
 describe("sleep timer button styles", () => {
   const testDir = path.dirname(fileURLToPath(import.meta.url));
-  const css = readFileSync(
-    path.resolve(testDir, "../../../src/styles/podcast-player.css"),
-    "utf-8",
-  );
 
-  // jsdom does not run Obsidian's stylesheet, so this is a stylesheet contract:
-  // the button must keep its own border and drop the UA shadow and font.
-  it("keeps its border and resets the UA shadow and font, scoped under the player", () => {
-    let found = false;
+  it("shares the playback speed surface, hover and focus rules in each theme", () => {
+    const css = readFileSync(
+      path.resolve(testDir, "../../../src/styles/podcast-themes.css"),
+      "utf-8",
+    );
+    const themes = new Map<string, Set<string>>();
     postcss.parse(css).walkRules((rule) => {
-      const scoped = rule.selectors.some(
-        (s) =>
-          s.replace(/\s+/g, " ").trim() ===
-          ".rss-reader-podcast-container button.rss-sleep-timer-btn",
+      const shared = rule.selector.match(
+        /data-podcast-theme="([^"]+)"\]\s+:is\(\s*\.rss-speed-control,\s*\.rss-sleep-timer-btn\s*\)(?::(hover|focus))?/,
       );
-      if (!scoped) return;
-      const decls = new Map<string, string>();
-      rule.walkDecls((d) => {
-        decls.set(d.prop, d.value);
-      });
-      expect(decls.get("border")).toBe(
-        "1px solid var(--background-modifier-border)",
-      );
-      expect(decls.get("box-shadow")).toBe("none");
-      expect(decls.get("font-family")).toBe("inherit");
-      found = true;
+      if (!shared) return;
+      const states = themes.get(shared[1]) ?? new Set<string>();
+      states.add(shared[2] ?? "rest");
+      themes.set(shared[1], states);
     });
-    expect(found).toBe(true);
+    expect(themes.size).toBe(10);
+    for (const states of themes.values()) {
+      expect(states).toEqual(new Set(["rest", "hover", "focus"]));
+    }
   });
 });
 

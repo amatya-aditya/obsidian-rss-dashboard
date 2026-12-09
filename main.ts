@@ -137,6 +137,7 @@ import { ProxyCheckStore } from "./src/utils/proxy-check";
 import { registerPaletteCommands } from "./src/commands/palette-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
 import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
+import { PodcastDownloadService } from "./src/services/podcast-download-service";
 
 export interface FiltersUpdatedEventPayload {
   source: string;
@@ -252,9 +253,17 @@ export default class RssDashboardPlugin extends Plugin {
   private readonly settingsImportApplier: SettingsImportApplier;
   private readonly savedArticleAssociationService =
     new SavedArticleAssociationService();
+  public readonly podcastDownloadService: PodcastDownloadService;
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
+    this.podcastDownloadService = new PodcastDownloadService(
+      app,
+      () =>
+        this.settings?.media?.podcastAudioFolder ??
+        DEFAULT_SETTINGS.media.podcastAudioFolder ??
+        "RSS Dashboard/Saved podcasts",
+    );
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
       shouldWriteSnapshot: () => {
@@ -1250,6 +1259,7 @@ export default class RssDashboardPlugin extends Plugin {
                 item,
               );
             },
+            podcastDownloadService: this.podcastDownloadService,
           },
         ),
     );
@@ -2802,7 +2812,10 @@ export default class RssDashboardPlugin extends Plugin {
     this.versionStatusBar = null;
     this.autoRefreshScheduler?.stop();
     const flushBackups = async (): Promise<void> => {
-      await this.flushPendingWrites();
+      await Promise.all([
+        this.flushPendingWrites(),
+        this.podcastDownloadService.flushPendingDeletions(),
+      ]);
       await this.autoBackupCoordinator.flushOnUnload();
     };
 
@@ -2813,10 +2826,10 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.cancelPendingStartupRefresh(true);
 
-    // Obsidian does not await onunload. Request the final stale snapshot on a
-    // best-effort basis after any pending progress persistence completes.
+    // Obsidian does not await onunload. Flush state, pending audio deletion and
+    // the final backup on a best-effort basis.
     void flushBackups().catch((e: unknown) => {
-      console.error("[RSS Dashboard] Backup on unload failed:", e);
+      console.error("[RSS Dashboard] Unload cleanup failed:", e);
     });
   }
 

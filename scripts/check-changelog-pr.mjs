@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { parseFragment } from "./changelog-fragments.mjs";
 
@@ -39,10 +40,31 @@ export function validatePullRequest({
   return { fragments, issues, none };
 }
 
-if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
-  const paths = (process.env.CHANGELOG_CHANGED_FILES ?? "")
+/**
+ * The changed paths the gate reads. CI passes them through
+ * `CHANGELOG_CHANGED_FILES`; locally `--base <ref>` derives them with git so
+ * the same rule runs before pushing without shell plumbing.
+ */
+function changedPathsFromArgs(argv) {
+  const baseFlag = argv.indexOf("--base");
+  if (baseFlag === -1) {
+    return (process.env.CHANGELOG_CHANGED_FILES ?? "")
+      .split(/\r?\n/)
+      .filter(Boolean);
+  }
+  const base = argv[baseFlag + 1];
+  if (!base) {
+    throw new Error("--base needs a git ref, for example origin/dev.");
+  }
+  return execFileSync("git", ["diff", "--name-only", `${base}...HEAD`], {
+    encoding: "utf8",
+  })
     .split(/\r?\n/)
     .filter(Boolean);
+}
+
+if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
+  const paths = changedPathsFromArgs(process.argv.slice(2));
   const changedFiles = paths.map((path) => {
     try {
       return { path, source: readFileSync(path, "utf8") };

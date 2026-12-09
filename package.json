@@ -22,6 +22,7 @@
     "check:docs-audit": "node scripts/check-docs-audit.mjs",
     "check:release-ready": "node scripts/check-release-ready.mjs",
     "check:changelog-fragments": "node scripts/changelog-fragments.mjs --validate",
+    "check:changelog-pr": "node scripts/check-changelog-pr.mjs --base origin/dev",
     "changelog:compile": "node scripts/changelog-fragments.mjs --compile",
     "check:settings-layout": "node scripts/check-settings-layout.mjs",
     "check:stub-drift": "node scripts/check-stub-drift.mjs",

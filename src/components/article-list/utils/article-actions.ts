@@ -1,6 +1,8 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import { withBindingHint } from "../../../hotkeys/keymap";
 import { createIconButton } from "../../../utils/icon-button";
+import { addPodcastAudioMenuItem } from "../../../views/podcast-download-menu";
+import type { PodcastDownloadService } from "../../../services/podcast-download-service";
 import {
   resolveSaveVersion,
   SAVED_ARTICLE_TOOLTIP,
@@ -27,6 +29,11 @@ export type CreateActionButtonArgs = {
    * name the version that save writes (#1184).
    */
   savedTemplate?: SavedTemplate;
+  /**
+   * Present when the dashboard can manage local podcast audio. A podcast row
+   * then carries the audio control beside its save control (#1911).
+   */
+  podcastDownloadService?: PodcastDownloadService;
   settings: {
     articleSaving?: Partial<ArticleSavingSettings>;
     display?: Partial<DisplaySettings>;
@@ -84,7 +91,12 @@ export function createReadToggle(
 export function createSaveButton(
   arg: Pick<
     CreateActionButtonArgs,
-    "article" | "actionToolbar" | "savedTemplate" | "settings" | "callbacks"
+    | "article"
+    | "actionToolbar"
+    | "savedTemplate"
+    | "settings"
+    | "callbacks"
+    | "podcastDownloadService"
   >,
 ): HTMLButtonElement {
   const saveButton = createIconButton({
@@ -169,16 +181,22 @@ export function createSaveButton(
     }
   };
 
+  const openSavedNote = () => {
+    if (arg.callbacks.onOpenSavedArticle) {
+      void arg.callbacks.onOpenSavedArticle(arg.article);
+    } else {
+      new Notice("Article already saved. Look in your notes.");
+    }
+  };
+
   const toggleSave = async (e: UIEvent) => {
     e.stopPropagation();
     e.preventDefault();
 
-    if (arg.article.saved) {
-      if (arg.callbacks.onOpenSavedArticle) {
-        await arg.callbacks.onOpenSavedArticle(arg.article);
-      } else {
-        new Notice("Article already saved. Look in your notes.");
-      }
+    // A saved podcast still opens the menu: the audio action lives there, so
+    // jumping straight to the note would strand the download/delete entry.
+    if (arg.article.saved && arg.article.mediaType !== "podcast") {
+      openSavedNote();
     } else if (arg.callbacks.onArticleCustomSave) {
       if (saveButton.classList.contains("saving")) {
         return;
@@ -186,6 +204,17 @@ export function createSaveButton(
       showSaveOptionsMenu(e, saveButton, {
         onDefaultSave: () => void defaultSave(),
         onCustomSave: () => void customSave(),
+        isSaved: Boolean(arg.article.saved),
+        openSavedNote,
+        extraItems: (menu) => {
+          if (arg.article.mediaType !== "podcast") return;
+          if (!arg.podcastDownloadService) return;
+          addPodcastAudioMenuItem(
+            menu,
+            arg.podcastDownloadService,
+            arg.article,
+          );
+        },
       });
     } else {
       await defaultSave();

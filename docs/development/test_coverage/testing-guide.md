@@ -204,10 +204,12 @@ The Reader toolbar (`role="toolbar"`, name `Reader actions`, region
 `inline-reader-toolbar`) are one Tab stop each (`attachRovingToolbar` in
 `src/utils/roving-toolbar.ts`): Left and Right Arrow, Home, and End move
 between the buttons, and Tab leaves the toolbar. Actions: `save`, `read`,
-`star`, `tags`, `format`, `open` (the inline toolbar has no `tags` or
-`format`). The accessible names of `read`, `star`, and `save` change with the
-article's state, because the view writes its tooltips to `aria-label`; look
-those up by `data-rss-action`.
+`star`, `tags`, `format`, `open`. A podcast episode's download action is not a
+toolbar control: it is an entry in the `save` button's menu (`podcast-download-menu.ts`),
+which reads `Download podcast audio` until the episode is stored locally and
+`Delete podcast download` after. The accessible names of `read`, `star`, and
+`save` change with the article's state, because the view writes its tooltips to
+`aria-label`; look those up by `data-rss-action`.
 
 ## 11. Refresh live region and the ready flag
 

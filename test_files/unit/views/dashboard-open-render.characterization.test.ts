@@ -332,6 +332,7 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onToggleArticleSelection",
   "onToggleSidebar",
   "onToggleViewStyle",
+  "podcastDownloadService",
   "showSelectArticles",
 ];
 

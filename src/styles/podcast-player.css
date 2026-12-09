@@ -117,6 +117,100 @@
   opacity: 0.7;
 }
 
+.rss-reader-podcast-container .podcast-download-status {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.rss-reader-podcast-container .podcast-download-status.is-downloaded {
+  display: inline-flex;
+  color: var(--interactive-accent);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.rss-reader-podcast-container .podcast-download-status.is-transfer,
+.rss-reader-podcast-container .podcast-download-status.is-pending {
+  display: inline-flex;
+  color: var(--text-normal);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+/* The caveat is reachable by keyboard only while it applies, so the status
+   text is focusable in the downloaded and queued states. */
+.rss-reader-podcast-container .podcast-download-status-text:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+/* The same labeled pill the playlist row uses for Cancel and Undo. */
+.rss-reader-podcast-container .podcast-download-status-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-normal);
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.rss-reader-podcast-container .podcast-download-status-action > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.rss-reader-podcast-container .podcast-download-status-action:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rss-reader-podcast-container .podcast-download-status-action:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-reader-podcast-container
+  .podcast-download-status-action[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.rss-reader-podcast-container .podcast-download-status-icon[hidden] {
+  display: none;
+}
+
+.rss-reader-podcast-container .podcast-download-status-icon {
+  display: inline-flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-reader-podcast-container .podcast-download-status-icon svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+
 /* 1.1.5 Tags Section */
 .podcast-tag-strip {
   display: flex;
@@ -344,11 +438,8 @@
   gap: 6px;
   contain: layout style;
   cursor: pointer;
-  border: 1px solid var(--background-modifier-border);
   border-radius: 8px;
-  background: var(--interactive-normal);
   transition: all 0.2s ease;
-  opacity: 1;
 }
 
 .rss-sleep-timer-icon > svg {
@@ -360,12 +451,8 @@
   will-change: transform;
 }
 
-.rss-sleep-timer-btn:hover {
-  background: var(--background-modifier-hover);
-  opacity: 1;
-}
-
-.rss-sleep-timer-btn.is-active {
+.rss-reader-podcast-container[data-podcast-theme]
+  .rss-sleep-timer-btn.is-active {
   color: var(--rss-sleep-timer-color);
 }
 
@@ -383,14 +470,6 @@
 
 .rss-sleep-timer-btn.has-countdown .rss-sleep-timer-inline-value {
   display: inline;
-}
-
-/* A native button (#1478): the player-wide button.clickable-icon reset drops the
-   border, so this one restores its own and drops the UA shadow and font. */
-.rss-reader-podcast-container button.rss-sleep-timer-btn {
-  border: 1px solid var(--background-modifier-border);
-  box-shadow: none;
-  font-family: inherit;
 }
 
 .rss-reader-podcast-container .hidden {
@@ -666,7 +745,7 @@
   overflow: hidden;
 }
 
-.podcast-episode-details > summary {
+.rss-reader-podcast-container .podcast-episode-details > summary {
   cursor: pointer;
   list-style: none;
   display: flex;
@@ -676,7 +755,7 @@
   padding: 10px 12px;
   font-weight: 700;
   color: var(--text-normal);
-  background: var(--background-secondary);
+  background: var(--background-primary);
   border-bottom: 1px solid transparent;
   user-select: none;
   transition:
@@ -698,7 +777,7 @@
   text-align: center;
 }
 
-.podcast-episode-details > summary:hover {
+.rss-reader-podcast-container .podcast-episode-details > summary:hover {
   background: var(--background-modifier-hover);
 }
 
@@ -838,6 +917,7 @@
   gap: 8px;
   max-height: 300px;
   overflow-y: auto;
+  overflow-x: auto;
   padding-inline-end: 8px;
 }
 
@@ -847,15 +927,164 @@
   gap: 16px;
   padding: 12px; /* specificity: rss-container scope beats Obsidian list-row padding */
   height: auto; /* specificity: rss-container scope beats Obsidian fixed-height list rows */
-  min-height: 86px; /* specificity: rss-container scope ensures touch-friendly row height */
-  border-radius: 14px;
   cursor: pointer;
   transition: all 0.2s ease;
-  border: 1px solid transparent;
-  width: 100%;
   background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  width: auto;
   color: inherit;
   text-align: start;
+}
+
+.rss-reader-podcast-container .episode-list-row-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-width: 240px;
+  min-height: 86px;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 14px;
+  background: var(--background-primary);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+@media (max-width: 400px) {
+  .rss-reader-podcast-container .episode-list-row-container {
+    min-width: 0;
+  }
+
+  .rss-reader-podcast-container .episode-list-row-container .episode-list-row {
+    flex: 1 1 100%;
+  }
+
+  .rss-reader-podcast-container
+    .episode-list-row-container
+    :is(.episode-list-audio-action, .episode-list-audio-transfer) {
+    margin-inline-start: min(76px, 15%);
+  }
+
+  .rss-reader-podcast-container
+    .episode-list-audio-transfer
+    .episode-list-audio-action {
+    margin-inline-start: 0;
+  }
+}
+
+.rss-reader-podcast-container .episode-list-row-container .episode-list-row {
+  align-self: flex-start;
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  white-space: normal;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action {
+  align-self: center;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  box-sizing: border-box;
+  /* Reserve room for the longer label, 14px icon, gap, padding and border. */
+  inline-size: max(84px, 5em + 32px);
+  max-inline-size: 100%;
+  min-height: 33px;
+  padding: 6px;
+  font-size: var(--font-ui-small);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 10px;
+  background: var(--interactive-normal);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action.is-delete {
+  border-color: var(--text-error);
+  color: var(--text-error);
+}
+
+.rss-reader-podcast-container .episode-list-audio-action:hover {
+  background: var(--interactive-hover);
+}
+
+.rss-reader-podcast-container .episode-list-audio-action:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.rss-reader-podcast-container .episode-list-audio-action[aria-disabled="true"] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.rss-reader-podcast-container .episode-list-audio-transfer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.rss-reader-podcast-container .episode-list-audio-progress {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .rss-reader-podcast-container .episode-list-audio-action {
+    min-height: 44px;
+  }
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-list-section[data-podcast-theme]
+  .episode-list-row-container.active {
+  border: 1px solid var(--interactive-accent);
+  background: var(--background-secondary);
+  box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.rss-reader-podcast-container .episode-list-row-container:hover {
+  background: var(--background-modifier-hover);
+  box-shadow: inset 0 0 0 1px var(--color-base-50);
+}
+
+.rss-reader-podcast-container .episode-list-row:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -3px;
+}
+
+.rss-reader-podcast-container.rss-podcast-download-caveat {
+  position: fixed;
+  z-index: var(--layer-tooltip, 1000);
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+  pointer-events: none;
 }
 
 /* The hover treatment stays inside the row: `.episode-list` is a scroll
@@ -866,11 +1095,6 @@
    background, and the accent-bordered `.active` row stays distinct from it.
    The outline is a neutral palette step one above Obsidian's own hover
    border, so it still reads against the themes' hardcoded row colours. */
-.rss-reader-podcast-container .episode-list-row:hover {
-  background: var(--background-modifier-hover);
-  box-shadow: inset 0 0 0 1px var(--color-base-50);
-}
-
 .episode-list-cover {
   width: 60px;
   height: 60px;
@@ -880,7 +1104,7 @@
 }
 
 .episode-list-row-info {
-  flex: 1;
+  flex: none;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -901,6 +1125,7 @@
 
 .episode-list-row-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -1042,9 +1267,6 @@
   .rss-sleep-timer-btn {
     order: 3;
     flex: 0 0 auto;
-    background: var(--interactive-normal);
-    border: 1px solid var(--background-modifier-border);
-    opacity: 1;
   }
 
   .rss-reader-podcast-container .rss-volume-slider {
@@ -1129,25 +1351,21 @@
 
 /* .active { theme specific styles apply via podcast-themes.css } */
 
-.rss-reader-podcast-container .episode-list-row.has-progress,
-.rss-reader-podcast-container .episode-list-row.active,
-.rss-reader-podcast-container .episode-list-row.has-progress.active {
-  position: relative;
+.rss-reader-podcast-container .episode-list-row-container.has-progress {
   overflow: hidden;
-  display: flex; /* specificity: rss-container scope beats Obsidian list-row layout defaults */
-  align-items: center; /* ensure inherited from base row when Obsidian overrides flex layout */
-  gap: 16px;
-  padding: 12px; /* specificity: rss-container scope beats Obsidian list-row padding */
-  height: auto; /* specificity: rss-container scope beats Obsidian fixed-height list rows */
-  min-height: 86px; /* specificity: rss-container scope ensures touch-friendly row height */
 }
 
-.rss-reader-podcast-container .episode-list-row.has-progress::after {
+.rss-reader-podcast-container .episode-list-row-container.has-progress::after {
   content: "";
   position: absolute;
   bottom: 0;
-  left: 0;
+  inset-inline-start: 0;
   height: 3px;
   width: var(--progress-width, 0%);
   background: var(--rss-podcast-progress-color, #1db954);
+}
+
+.rss-reader-podcast-container .episode-list-row-container.active {
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
 }

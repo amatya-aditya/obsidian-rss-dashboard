@@ -7,8 +7,10 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
+import * as obsidian from "obsidian";
 import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
+import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import {
   installMediaElementPolyfills,
   installObsidianDomPolyfills,
@@ -152,6 +154,514 @@ describe("PodcastPlayer", () => {
 
       expect(container.querySelector(".podcast-cover-placeholder")).toBeNull();
       expect(container.querySelector(".podcast-cover")).not.toBeNull();
+    });
+  });
+
+  it("plays an existing local episode and lets its row queue or undo deletion", async () => {
+    const container = document.body.createDiv();
+    const app = App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Feed");
+    const episode = baseEpisode();
+    const existingFile = await app.vault.create(
+      service.getExpectedPath(episode),
+      "audio",
+    );
+    const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+    app.vault.getResourcePath = vi.fn(() => localResource);
+    const nextEpisode = { ...episode, title: "Ep 2", guid: "guid-ep2" };
+    const player = new PodcastPlayer(
+      container,
+      app,
+      "obsidian",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { downloadService: service },
+    );
+
+    player.loadEpisode(episode, [episode, nextEpisode]);
+
+    expect(container.querySelector("audio")?.getAttribute("src")).toBe(
+      localResource,
+    );
+    const row = container.querySelector(
+      '.episode-list-row[data-episode-guid="guid-ep1"]',
+    )?.parentElement;
+    expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
+    expect(
+      container.querySelector(".podcast-download-status")?.textContent,
+    ).toBe("Downloaded on this device");
+    expect(
+      container.querySelector(
+        ".podcast-download-status-icon svg.svg-icon.lucide-check",
+      ),
+    ).not.toBeNull();
+    expect(
+      container
+        .querySelector(".podcast-download-status")
+        ?.classList.contains("is-downloaded"),
+    ).toBe(true);
+    row
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(service.isDeletionPending(episode)).toBe(true);
+
+    const queuedRow = container.querySelector(
+      '.episode-list-row[data-episode-guid="guid-ep1"]',
+    )?.parentElement;
+    expect(queuedRow?.querySelector(".episode-list-audio-status")).toBeNull();
+    queuedRow
+      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
+      ?.click();
+    expect(service.isDeletionPending(episode)).toBe(false);
+    expect(app.vault.getAbstractFileByPath(existingFile.path)).toBe(
+      existingFile,
+    );
+    player.destroy();
+  });
+
+  describe("download status line", () => {
+    function buildPlayer(
+      container: HTMLElement,
+      app: App,
+      service: PodcastDownloadService,
+    ): PodcastPlayer {
+      return new PodcastPlayer(
+        container,
+        app,
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { downloadService: service },
+      );
+    }
+
+    function statusLine(container: HTMLElement): HTMLElement {
+      return container.querySelector<HTMLElement>(".podcast-download-status")!;
+    }
+
+    function statusText(container: HTMLElement): string {
+      return (
+        container.querySelector<HTMLElement>(".podcast-download-status-text")
+          ?.textContent ?? ""
+      );
+    }
+
+    it("shows the real percentage and a Cancel action while transferring", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const episode = baseEpisode();
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
+      const player = buildPlayer(container, app, service);
+
+      // Two episodes: the playlist row is the announcer in that case.
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("Downloading 42%");
+      expect(status.classList.contains("is-transfer")).toBe(true);
+      // The playlist row is this episode's announcer; the player line is not.
+      expect(status.getAttribute("aria-live")).toBe("off");
+      const action = status.querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(action.textContent).toBe("Cancel");
+      action.click();
+      expect(cancel).toHaveBeenCalledWith(episode);
+      player.destroy();
+    });
+
+    it("stays indeterminate when the server reports no total size", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 700,
+        totalBytes: null,
+      });
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      expect(statusText(container)).toBe("Downloading…");
+      player.destroy();
+    });
+
+    it("disables Cancel once the transfer can no longer be stopped", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const episode = baseEpisode();
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 100,
+        totalBytes: 100,
+        canceling: true,
+      });
+      const cancel = vi.spyOn(service, "cancelDownload").mockReturnValue(true);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [episode]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("Canceling…");
+      const action = status.querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(action.getAttribute("aria-disabled")).toBe("true");
+      action.click();
+      expect(cancel).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
+    it("follows a queued deletion from the row and undoes it from the status line", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      const player = buildPlayer(container, app, service);
+
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      // The playlist only lists a feed with more than one episode.
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      expect(statusText(container)).toBe("Downloaded on this device");
+
+      container
+        .querySelector<HTMLButtonElement>(".episode-list-audio-action")!
+        .click();
+      expect(service.isDeletionPending(episode)).toBe(true);
+      expect(statusText(container)).toBe("Deletion pending");
+      expect(statusLine(container).classList.contains("is-pending")).toBe(true);
+
+      const undo = statusLine(container).querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      expect(undo.textContent).toBe("Undo");
+      undo.click();
+
+      expect(service.isDeletionPending(episode)).toBe(false);
+      expect(statusText(container)).toBe("Downloaded on this device");
+      player.destroy();
+    });
+
+    it("announces the status itself when the feed has no playlist row", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      // A one-episode feed draws no list, so nothing else would announce it.
+      expect(statusLine(container).getAttribute("aria-live")).toBe("polite");
+      player.destroy();
+    });
+
+    it("moves focus to the status text when the action it was on disappears", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      await service.queueDeleteEpisode(episode);
+      const undo = statusLine(container).querySelector<HTMLButtonElement>(
+        ".podcast-download-status-action",
+      )!;
+      undo.focus();
+      undo.click();
+
+      expect(service.isDeletionPending(episode)).toBe(false);
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      expect(container.ownerDocument.activeElement).toBe(text);
+      player.destroy();
+    });
+
+    it("explains on the status line that local audio may not sync", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      await app.vault.create(service.getExpectedPath(episode), "audio");
+      app.vault.getResourcePath = vi.fn(() => "app://local/episode.mp3");
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      const caveat = document.querySelector('[role="tooltip"]');
+      expect(caveat).toBeNull();
+
+      text.dispatchEvent(new FocusEvent("focus"));
+
+      const tooltip = document.querySelector('[role="tooltip"]');
+      expect(tooltip?.textContent).toBe(
+        "Downloaded audio is stored on this device and may not sync to other devices.",
+      );
+      expect(text.getAttribute("aria-describedby")).toBe(
+        tooltip?.getAttribute("id"),
+      );
+
+      text.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      player.destroy();
+    });
+
+    it("keeps the caveat away while the episode is only downloading", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      vi.spyOn(service, "getDownloadProgress").mockReturnValue({
+        bytesWritten: 42,
+        totalBytes: 100,
+      });
+      const player = buildPlayer(container, app, service);
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      const text = container.querySelector<HTMLElement>(
+        ".podcast-download-status-text",
+      )!;
+      text.dispatchEvent(new FocusEvent("focus"));
+
+      // Nothing local exists yet, so there is nothing to caveat.
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      expect(text.getAttribute("tabindex")).toBeNull();
+      player.destroy();
+    });
+
+    it("stays out of the way for an episode with no local audio", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      const status = statusLine(container);
+      expect(statusText(container)).toBe("");
+      expect(status.classList.contains("is-transfer")).toBe(false);
+      expect(
+        status.querySelector(".podcast-download-status-action"),
+      ).toBeNull();
+      player.destroy();
+    });
+  });
+
+  describe("audio source", () => {
+    function buildPlayer(
+      container: HTMLElement,
+      app: App,
+      service: PodcastDownloadService,
+    ): PodcastPlayer {
+      return new PodcastPlayer(
+        container,
+        app,
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { downloadService: service },
+      );
+    }
+
+    /** Accepts one whole-body response and lets the transfer finish. */
+    function stubDownload(app: App): void {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("CORS")));
+      vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
+        status: 200,
+        headers: { "content-type": "audio/mpeg" },
+        arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
+        json: null,
+        text: "",
+      } as unknown as obsidian.RequestUrlResponse);
+
+      const adapter = app.vault.adapter;
+      const partials = new Map<string, Uint8Array>();
+      const originalExists = adapter.exists.bind(adapter);
+      adapter.exists = vi.fn(
+        async (path: string) => partials.has(path) || originalExists(path),
+      );
+      adapter.writeBinary = vi.fn(async (path, data) => {
+        partials.set(path, new Uint8Array(data));
+      });
+      adapter.appendBinary = vi.fn(async (path, data) => {
+        const current = partials.get(path) ?? new Uint8Array();
+        const next = new Uint8Array(current.length + data.byteLength);
+        next.set(current);
+        next.set(new Uint8Array(data), current.length);
+        partials.set(path, next);
+      });
+      adapter.rename = vi.fn(async (from, to) => {
+        const bytes = partials.get(from);
+        if (!bytes) throw new Error("Partial file was not written");
+        partials.delete(from);
+        await app.vault.createBinary(to, bytes.slice().buffer);
+      });
+      adapter.remove = vi.fn(async (path) => {
+        partials.delete(path);
+      });
+      app.vault.createBinary = vi.fn(async (path) =>
+        app.vault.create(path, ""),
+      );
+    }
+
+    it("plays the episode's own local file instead of streaming it", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      const resourcePath = vi.fn((_file: { path: string }) => localResource);
+      app.vault.getResourcePath = resourcePath;
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+
+      // The element must be handed this episode's stored file, not just "some"
+      // local path: the remote URL would be a stream.
+      expect(resourcePath).toHaveBeenCalled();
+      expect(resourcePath.mock.calls[0][0]).toMatchObject({
+        path: localFile.path,
+      });
+      expect(container.querySelector("audio")?.getAttribute("src")).toBe(
+        localResource,
+      );
+      player.destroy();
+    });
+
+    it("streams the publisher URL when nothing is stored locally", () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const resourcePath = vi.fn(() => "app://local/never.jpg");
+      app.vault.getResourcePath = resourcePath;
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(baseEpisode(), [baseEpisode()]);
+
+      expect(resourcePath).not.toHaveBeenCalled();
+      expect(container.querySelector("audio")?.getAttribute("src")).toBe(
+        "https://example.com/ep1.mp3",
+      );
+      player.destroy();
+    });
+
+    it("switches a playing stream to the local copy once the download finishes", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      const localResource = "app://local/Audio/Feed/Ep%201.mp3";
+      const resourcePath = vi.fn((_file: { path: string }) => localResource);
+      app.vault.getResourcePath = resourcePath;
+      stubDownload(app);
+      const player = buildPlayer(container, app, service);
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+      audio.currentTime = 42;
+
+      await service.downloadEpisode(episode);
+
+      // Mid-episode download: the player must stop streaming the remote URL
+      // and hand the element the file it just wrote, without losing the spot.
+      expect(audio.getAttribute("src")).toBe(localResource);
+      expect(audio.currentTime).toBe(42);
+      player.destroy();
+    });
+
+    it("keeps streaming when a notification leaves the file unchanged", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const resourcePath = vi.fn(() => "app://local/unused.mp3");
+      app.vault.getResourcePath = resourcePath;
+      const player = buildPlayer(container, app, service);
+      const episode = baseEpisode();
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      const source = audio.getAttribute("src");
+      audio.currentTime = 12;
+
+      // A deletion queued for a different episode must not disturb this one.
+      await service.flushPendingDeletions();
+
+      expect(audio.getAttribute("src")).toBe(source);
+      expect(audio.currentTime).toBe(12);
+      player.destroy();
     });
   });
 

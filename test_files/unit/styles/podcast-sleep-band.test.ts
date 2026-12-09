@@ -61,7 +61,11 @@ describe("Podcast sleep timer band", () => {
       ),
     ).toContain("var(--interactive-accent)");
     expect(
-      values(PLAYER_STYLES, ".rss-sleep-timer-btn.is-active", "color"),
+      values(
+        PLAYER_STYLES,
+        ".rss-reader-podcast-container[data-podcast-theme] .rss-sleep-timer-btn.is-active",
+        "color",
+      ),
     ).toContain("var(--rss-sleep-timer-color)");
 
     const backgrounds = [

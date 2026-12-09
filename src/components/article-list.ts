@@ -80,6 +80,7 @@ import type {
   BaseViewContext,
   ViewDeps,
 } from "./article-list/views/view-types";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
 import {
@@ -121,6 +122,11 @@ interface ArticleListCallbacks {
     hooks: CustomSaveHooks,
   ) => Promise<void> | void;
   onOpenSavedArticle?: (article: FeedItem) => Promise<void> | void;
+  /**
+   * Present when the dashboard can manage local podcast audio, so a podcast
+   * row can render and act on its download state (#1911).
+   */
+  podcastDownloadService?: PodcastDownloadService;
   onOpenInReaderView?: (article: FeedItem) => void;
   onRenderArticleTitle?: (titleElement: HTMLElement) => void;
   onOpenInBrowser?: (article: FeedItem) => void;
@@ -1962,6 +1968,7 @@ export class ArticleList {
       savedTemplate: this.getArticleSavedTemplate(article),
       settings: this.settings,
       callbacks: this.callbacks,
+      podcastDownloadService: this.callbacks.podcastDownloadService,
       deps: {
         showTagsDropdown: (anchor, art) =>
           this.showTagsDropdownPortal(anchor, art),

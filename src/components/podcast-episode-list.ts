@@ -1,10 +1,17 @@
+import { setIcon } from "obsidian";
 import type { FeedItem } from "../types/types";
+import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import {
   applyTagAppearance,
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../utils/tag-colors";
+import {
+  attachLocalDownloadCaveat,
+  describePodcastAudioAction,
+  describePodcastAudioTransfer,
+} from "./podcast-audio-state";
 
 const EPISODE_BATCH_SIZE = 20;
 
@@ -18,6 +25,16 @@ export interface PodcastEpisodeListOptions {
   visibleCount?: number;
   progressData?: ReadonlyMap<string, { position: number; duration: number }>;
   tagAppearanceSettings?: TagAppearanceSettings;
+  getAudioDownloadState?: (
+    episode: FeedItem,
+  ) => "not-downloaded" | "available" | "deletion-pending";
+  getAudioDownloadProgress?: (
+    episode: FeedItem,
+  ) => PodcastDownloadProgress | null;
+  onDownloadRequested?: (episode: FeedItem) => void;
+  onCancelDownloadRequested?: (episode: FeedItem) => void;
+  onDeleteRequested?: (episode: FeedItem) => void;
+  onUndoDeleteRequested?: (episode: FeedItem) => void;
   onEpisodeSelected: (episode: FeedItem) => void;
   onSortRequested: (order: "recent" | "oldest") => void;
   onAutoplayChanged?: (enabled: boolean) => void;
@@ -28,6 +45,7 @@ export interface PodcastEpisodeListOptions {
 export class PodcastEpisodeList {
   private visibleCount: number;
   private section: HTMLElement | null = null;
+  private readonly rowContainers = new Map<string, HTMLElement>();
 
   constructor(
     private readonly container: HTMLElement,
@@ -40,6 +58,7 @@ export class PodcastEpisodeList {
   }
 
   render(): void {
+    this.rowContainers.clear();
     if (this.options.episodes.length <= 1) {
       this.container.createDiv({
         cls: "episode-list-empty",
@@ -132,7 +151,11 @@ export class PodcastEpisodeList {
 
   private renderRow(list: HTMLElement, episode: FeedItem): void {
     const isActive = episode.guid === this.options.activeEpisodeGuid;
-    const row = list.createEl("button", {
+    const rowContainer = list.createDiv({ cls: "episode-list-row-container" });
+    this.rowContainers.set(episode.guid, rowContainer);
+    rowContainer.classList.toggle("active", isActive);
+    rowContainer.setAttribute("data-episode-guid", episode.guid);
+    const row = rowContainer.createEl("button", {
       cls: "episode-list-row",
       attr: { type: "button", "data-episode-guid": episode.guid },
     });
@@ -142,6 +165,7 @@ export class PodcastEpisodeList {
 
     const progress = this.options.progressData?.get(episode.guid);
     if (progress && progress.position > 0 && progress.duration > 0) {
+      rowContainer.addClass("has-progress");
       row.addClass("has-progress");
       row.style.setProperty(
         "--progress-width",
@@ -181,6 +205,180 @@ export class PodcastEpisodeList {
       meta.createSpan({ cls: "episode-list-row-duration", text: duration });
     }
     this.renderTags(meta, episode.tags);
+    this.renderAudioDownloadState(row, rowContainer, episode);
+    this.keepRowTallEnoughForItsContent(rowContainer, row);
+  }
+
+  refreshAudioDownloadState(episode: FeedItem): void {
+    const rowContainer = this.rowContainers.get(episode.guid);
+    const row = rowContainer?.querySelector<HTMLElement>(".episode-list-row");
+    if (!rowContainer || !row) return;
+    this.renderAudioDownloadState(row, rowContainer, episode);
+  }
+
+  private keepRowTallEnoughForItsContent(
+    rowContainer: HTMLElement,
+    row: HTMLElement,
+  ): void {
+    const ownerWindow = row.ownerDocument.defaultView;
+    if (!ownerWindow?.ResizeObserver) return;
+
+    const updateHeight = () => {
+      if (!rowContainer.isConnected) return;
+      const containerStyle = ownerWindow.getComputedStyle(rowContainer);
+      const verticalSpacing = [
+        containerStyle.paddingTop,
+        containerStyle.paddingBottom,
+        containerStyle.borderTopWidth,
+        containerStyle.borderBottomWidth,
+      ].reduce((total, value) => total + Number.parseFloat(value || "0"), 0);
+      const contentHeight = Math.max(
+        row.getBoundingClientRect().height,
+        row.scrollHeight,
+      );
+      rowContainer.style.minHeight = `${Math.max(86, contentHeight + verticalSpacing)}px`;
+    };
+    const resizeObserver = new ownerWindow.ResizeObserver(updateHeight);
+    const lifecycleObserver = new ownerWindow.MutationObserver(() => {
+      if (rowContainer.isConnected) return;
+      resizeObserver.disconnect();
+      lifecycleObserver.disconnect();
+    });
+    resizeObserver.observe(row);
+    lifecycleObserver.observe(row.ownerDocument.body, {
+      childList: true,
+      subtree: true,
+    });
+    updateHeight();
+  }
+
+  private renderAudioDownloadState(
+    row: HTMLElement,
+    rowContainer: HTMLElement,
+    episode: FeedItem,
+  ): void {
+    const progress = this.options.getAudioDownloadProgress?.(episode);
+    const progressGroup = rowContainer.querySelector<HTMLElement>(
+      ".episode-list-audio-transfer",
+    );
+    const actionButton = rowContainer.querySelector<HTMLButtonElement>(
+      ":scope > .episode-list-audio-action",
+    );
+    if (progress) {
+      const transfer =
+        progressGroup ?? this.createDownloadProgress(rowContainer, episode);
+      this.updateDownloadProgress(transfer, episode, progress);
+      if (actionButton === row.ownerDocument.activeElement) {
+        transfer.querySelector<HTMLButtonElement>("button")?.focus();
+      }
+      actionButton?.remove();
+      return;
+    }
+
+    const restoreFocus = progressGroup?.contains(
+      row.ownerDocument.activeElement,
+    );
+    progressGroup?.remove();
+    actionButton?.remove();
+    const state =
+      this.options.getAudioDownloadState?.(episode) ?? "not-downloaded";
+
+    if (state !== "not-downloaded") {
+      attachLocalDownloadCaveat(row);
+    }
+
+    const hasAudio = Boolean(episode.audioUrl || episode.enclosure?.url);
+    if (!hasAudio && state === "not-downloaded") return;
+    const action = this.getAudioAction(state);
+    if (!action.callback) return;
+    const button = this.renderAudioAction(rowContainer, episode, action);
+    if (restoreFocus) button.focus();
+  }
+
+  private createDownloadProgress(
+    rowContainer: HTMLElement,
+    episode: FeedItem,
+  ): HTMLElement {
+    const group = rowContainer.createDiv({
+      cls: "episode-list-audio-transfer",
+    });
+    group.createDiv({
+      cls: "episode-list-audio-progress",
+      attr: { role: "status" },
+    });
+    if (this.options.onCancelDownloadRequested) {
+      this.renderAudioAction(group, episode, {
+        label: "Cancel",
+        icon: "x",
+        isDelete: false,
+        callback: this.options.onCancelDownloadRequested,
+      });
+    }
+    return group;
+  }
+
+  private updateDownloadProgress(
+    group: HTMLElement,
+    episode: FeedItem,
+    progress: PodcastDownloadProgress,
+  ): void {
+    const { label, disabled } = describePodcastAudioTransfer(progress);
+    const status = group.querySelector<HTMLElement>(
+      ".episode-list-audio-progress",
+    );
+    if (status && status.textContent !== label) {
+      status.setText(label);
+      status.setAttribute("aria-label", `${label} for ${episode.title}`);
+    }
+    group
+      .querySelector("button")
+      ?.setAttribute("aria-disabled", String(disabled));
+  }
+
+  private getAudioAction(
+    state: "not-downloaded" | "available" | "deletion-pending",
+  ): {
+    label: string;
+    icon: string;
+    isDelete: boolean;
+    callback?: (episode: FeedItem) => void;
+  } {
+    const { label, icon, destructive } = describePodcastAudioAction(state);
+    const callback =
+      state === "available"
+        ? this.options.onDeleteRequested
+        : state === "deletion-pending"
+          ? this.options.onUndoDeleteRequested
+          : this.options.onDownloadRequested;
+    return { label, icon, isDelete: destructive, callback };
+  }
+
+  private renderAudioAction(
+    rowContainer: HTMLElement,
+    episode: FeedItem,
+    action: {
+      label: string;
+      icon: string;
+      isDelete: boolean;
+      callback?: (episode: FeedItem) => void;
+    },
+  ): HTMLButtonElement {
+    const button = rowContainer.createEl("button", {
+      cls: `episode-list-audio-action${action.isDelete ? " is-delete" : ""}`,
+      attr: {
+        type: "button",
+        "aria-label": `${action.label} audio for ${episode.title}`,
+      },
+    });
+    setIcon(button, action.icon);
+    button.createSpan({ text: action.label });
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (button.getAttribute("aria-disabled") !== "true") {
+        action.callback?.(episode);
+      }
+    });
+    return button;
   }
 
   private renderTags(

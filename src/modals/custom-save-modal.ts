@@ -39,6 +39,7 @@ export interface CustomSaveRequest {
 }
 
 export interface CustomSaveModalContext {
+  mode?: "copy";
   getSettings: () => RssDashboardSettings;
   /** Used only for the filename preview. */
   getArticleSaver: () => ArticleSaver;
@@ -233,6 +234,7 @@ function confirmFeedTemplateAssignment(
   context: CustomSaveModalContext,
   setAssignToFeedId: (id: string) => void,
 ): void {
+  if (context.mode === "copy") return;
   const feed = context
     .getSettings()
     .feeds.find((entry) => entry.url === item.feedUrl);
@@ -576,8 +578,13 @@ function createActionButtons(
     cls: "rss-dashboard-primary-button rss-dashboard-custom-save-confirm-button",
     attr: { type: "button" },
   });
-  addActionButtonContent(saveButton, "save", "Save");
-  buttonContainer.appendChild(templateControls.saveAsButton);
+  const isCopy = context.mode === "copy";
+  addActionButtonContent(saveButton, "save", isCopy ? "Save copy" : "Save");
+  if (isCopy) {
+    templateControls.saveAsButton.remove();
+  } else {
+    buttonContainer.appendChild(templateControls.saveAsButton);
+  }
   saveButton.addEventListener("click", () => {
     if (saveButton.disabled) return;
     saveButton.disabled = true;
@@ -609,6 +616,10 @@ function createActionButtons(
         return;
       }
       if (file) {
+        if (isCopy) {
+          modal.close();
+          return;
+        }
         const settings = context.getSettings();
         const feed = settings.feeds.find((entry) => entry.url === item.feedUrl);
         const pending = pendingTemplate;
@@ -652,7 +663,10 @@ export class CustomSaveModal extends AccessibleModal {
 
   constructor(app: App, item: FeedItem, context: CustomSaveModalContext) {
     super(app);
-    this.item = item;
+    this.item =
+      context.mode === "copy"
+        ? { ...item, saved: false, savedFilePath: undefined }
+        : item;
     this.context = context;
   }
 
@@ -660,7 +674,11 @@ export class CustomSaveModal extends AccessibleModal {
     const { contentEl } = this;
     contentEl.empty();
     this.modalEl.addClass("rss-dashboard-custom-save-modal");
-    new Setting(contentEl).setName("Save article").setHeading();
+    new Setting(contentEl)
+      .setName(
+        this.context.mode === "copy" ? "Save article copy" : "Save article",
+      )
+      .setHeading();
     const folderInput = createFolderControls(this.app, contentEl, this.context);
     const templateControls = createTemplateControls(
       this.app,

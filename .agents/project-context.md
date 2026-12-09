@@ -75,8 +75,10 @@ gates): read the CDP section of `docs/development/fixture-vault.md` and
 `docs/development/freshrss-android-validation-runbook.md` first, and drive the
 app with `scripts/obsidian-cdp.mjs` rather than a new helper.
 
-For user-visible work, record the granular issue-linked entry in
-`CHANGELOG.md` when the behavior is complete. Consolidate those entries for a
-wider audience in `docs/releases/<version>.md` only when cutting the release.
+For user-visible work, record the granular issue-linked entry in a
+`changelog/<issue>-<slug>.md` fragment when the behavior is complete;
+`CHANGELOG.md` is generated from those fragments and must not be edited on a
+feature or fix branch. Consolidate the entries for a wider audience in
+`docs/releases/<version>.md` only when cutting the release.
 After implementation and required validation succeed, reconcile the issue body
 with what shipped; there is no plan file to close.

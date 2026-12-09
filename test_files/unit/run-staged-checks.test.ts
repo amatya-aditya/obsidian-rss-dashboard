@@ -35,6 +35,22 @@ describe("planStagedChecks", () => {
     });
   });
 
+  it("runs stylesheet contract tests when a plugin stylesheet changes", () => {
+    expect(planStagedChecks(["src/styles/podcast-player.css"]).tests).toEqual({
+      mode: "styles",
+      files: [],
+    });
+  });
+
+  it("keeps related tests when a stylesheet and code change together", () => {
+    expect(
+      planStagedChecks([
+        "src/styles/podcast-player.css",
+        "src/views/podcast-player.ts",
+      ]).tests,
+    ).toEqual({ mode: "styles", files: ["src/views/podcast-player.ts"] });
+  });
+
   it("follows bundled What's New notes and repository scripts to their tests", () => {
     const plan = planStagedChecks([
       "src/whats-new/2.7.0.md",

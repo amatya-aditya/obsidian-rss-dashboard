@@ -10,7 +10,9 @@ import { App, Notice, Setting } from "obsidian";
 import { PodcastTheme } from "../../types/types";
 import type { MediaSettings } from "../../types/types";
 import { ConfirmActionModal } from "../modals/settings-modals";
+import { PodcastFolderPickerModal } from "../modals/podcast-folder-picker-modal";
 import { settingsUiCompatibility } from "../settings-ui-compat";
+import { VaultFolderSuggest } from "../../components/folder-suggest";
 
 interface MediaTabSettings {
   media: MediaSettings;
@@ -63,6 +65,113 @@ function renderPodcastSeekBarSettings(
         .onChange(async (value) => {
           plugin.settings.media.showPodcastSleepTimerBand = value;
           await plugin.applyPodcastSleepTimerBand(value);
+          await plugin.saveSettings();
+        }),
+    );
+}
+
+function renderPodcastAudioFolderSetting(
+  containerEl: HTMLElement,
+  plugin: MediaSettingsPlugin,
+): void {
+  let audioFolderInput: HTMLInputElement | null = null;
+  new Setting(containerEl)
+    .setName("Podcast audio folder")
+    .setDesc(
+      "New downloads use this folder. Existing audio files are not moved. Downloaded audio stays on this device and may not sync to your other devices.",
+    )
+    .addText((text) => {
+      text
+        .setValue(
+          plugin.settings.media.podcastAudioFolder ??
+            "RSS Dashboard/Saved podcasts",
+        )
+        .onChange(async (value) => {
+          plugin.settings.media.podcastAudioFolder = value;
+          await plugin.saveSettings();
+        });
+      audioFolderInput = text.inputEl;
+      new VaultFolderSuggest(plugin.app, text.inputEl);
+    })
+    .addButton((button) =>
+      button.setButtonText("Choose folder").onClick(() => {
+        new PodcastFolderPickerModal(plugin.app, (folder) => {
+          plugin.settings.media.podcastAudioFolder = folder.path;
+          if (audioFolderInput) audioFolderInput.value = folder.path;
+          void plugin.saveSettings();
+        }).open();
+      }),
+    );
+}
+
+function renderPodcastPlayerSettings(
+  containerEl: HTMLElement,
+  plugin: MediaSettingsPlugin,
+): void {
+  const podcast = createSettingsGroup(containerEl);
+  new Setting(podcast).setName("Podcast player").setHeading();
+
+  renderPodcastAudioFolderSetting(podcast, plugin);
+
+  new Setting(podcast)
+    .setName("Default play speed")
+    .setDesc("Default playback speed for podcast episodes")
+    .addDropdown((dropdown) =>
+      dropdown
+        .addOption("0.75", "0.75x")
+        .addOption("1", "1x")
+        .addOption("1.25", "1.25x")
+        .addOption("1.5", "1.5x")
+        .addOption("1.75", "1.75x")
+        .addOption("2", "2x")
+        .addOption("2.5", "2.5x")
+        .addOption("3", "3x")
+        .setValue(String(plugin.settings.media.defaultPlaySpeed ?? 1))
+        .onChange(async (value) => {
+          plugin.settings.media.defaultPlaySpeed = parseFloat(value);
+          await plugin.saveSettings();
+        }),
+    );
+
+  renderPodcastSeekBarSettings(podcast, plugin);
+
+  new Setting(podcast)
+    .setName("Player theme")
+    .setDesc("Choose a visual theme for the podcast player")
+    .addDropdown((dropdown) =>
+      dropdown
+        .addOption("obsidian", "Default")
+        .addOption("minimal", "Minimal")
+        .addOption("gradient", "Gradient")
+        .addOption("spotify", "Spotify")
+        .addOption("nord", "Nord")
+        .addOption("dracula", "Dracula")
+        .addOption("solarized", "Solarized dark")
+        .addOption("catppuccin", "Catppuccin mocha")
+        .addOption("gruvbox", "Gruvbox")
+        .addOption("tokyonight", "Tokyo night")
+        .setValue(plugin.settings.media.podcastTheme)
+        .onChange(async (value) => {
+          const theme = value as PodcastTheme;
+          plugin.settings.media.podcastTheme = theme;
+          await plugin.saveSettings();
+          const readerView = await plugin.getActiveReaderView?.();
+          if (readerView) {
+            readerView.updatePodcastTheme(theme);
+          }
+        }),
+    );
+
+  new Setting(podcast)
+    .setName("Apple podcast links")
+    .setDesc(
+      "Apple podcast links show in a podcast's open menu. Off by default.",
+    )
+    .addToggle((toggle) =>
+      toggle
+        .setValue(plugin.settings.media.enableApplePodcastsOpen ?? false)
+        .onChange(async (value) => {
+          plugin.settings.media.enableApplePodcastsOpen = value;
           await plugin.saveSettings();
         }),
     );
@@ -136,75 +245,21 @@ export function renderMediaSettingsTab(
         }),
     );
 
-  // ── Podcast player ────────────────────────────────────────────────────────
-  const podcast = createSettingsGroup(containerEl);
-  new Setting(podcast).setName("Podcast player").setHeading();
-
-  new Setting(podcast)
-    .setName("Default play speed")
-    .setDesc("Default playback speed for podcast episodes")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("0.75", "0.75x")
-        .addOption("1", "1x")
-        .addOption("1.25", "1.25x")
-        .addOption("1.5", "1.5x")
-        .addOption("1.75", "1.75x")
-        .addOption("2", "2x")
-        .addOption("2.5", "2.5x")
-        .addOption("3", "3x")
-        .setValue(String(plugin.settings.media.defaultPlaySpeed ?? 1))
-        .onChange(async (value) => {
-          plugin.settings.media.defaultPlaySpeed = parseFloat(value);
-          await plugin.saveSettings();
-        }),
-    );
-
-  renderPodcastSeekBarSettings(podcast, plugin);
-
-  new Setting(podcast)
-    .setName("Player theme")
-    .setDesc("Choose a visual theme for the podcast player")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("obsidian", "Default")
-        .addOption("minimal", "Minimal")
-        .addOption("gradient", "Gradient")
-        .addOption("spotify", "Spotify")
-        .addOption("nord", "Nord")
-        .addOption("dracula", "Dracula")
-        .addOption("solarized", "Solarized dark")
-        .addOption("catppuccin", "Catppuccin mocha")
-        .addOption("gruvbox", "Gruvbox")
-        .addOption("tokyonight", "Tokyo night")
-        .setValue(plugin.settings.media.podcastTheme)
-        .onChange(async (value) => {
-          const theme = value as PodcastTheme;
-          plugin.settings.media.podcastTheme = theme;
-          await plugin.saveSettings();
-          const readerView = await plugin.getActiveReaderView?.();
-          if (readerView) {
-            readerView.updatePodcastTheme(theme);
-          }
-        }),
-    );
-
-  new Setting(podcast)
-    .setName("Apple podcast links")
-    .setDesc(
-      "Apple podcast links show in a podcast's open menu. Off by default.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.media.enableApplePodcastsOpen ?? false)
-        .onChange(async (value) => {
-          plugin.settings.media.enableApplePodcastsOpen = value;
-          await plugin.saveSettings();
-        }),
-    );
+  renderPodcastPlayerSettings(containerEl, plugin);
 
   const services = createSettingsGroup(containerEl);
   new Setting(services).setName("Third-party services").setHeading();
+
+  const podcastNotes = new Setting(services).setName(
+    "Timestamped podcast notes",
+  );
+  podcastNotes.descEl.appendText("Existing option for timestamped notes: ");
+  podcastNotes.descEl.createEl("a", {
+    text: "PodNotes",
+    href: "https://podnotes.obsidian.guide/",
+    attr: { target: "_blank", rel: "noopener noreferrer" },
+  });
+  podcastNotes.descEl.appendText(".");
 
   const youtubeTosSetting = new Setting(services).setName(
     "YouTube terms of service",

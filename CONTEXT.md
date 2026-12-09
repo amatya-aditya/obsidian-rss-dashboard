@@ -41,6 +41,14 @@ _Avoid_: Current article, selected row
 The publisher-provided URL for an article's audio media. In templates, `{{audioUrl}}` expands to this URL when available and is empty when unavailable; it identifies the source address, not a downloaded local copy.
 _Avoid_: Downloaded audio, local audio file
 
+**Downloaded audio**:
+The episode's audio bytes stored in the configured podcast folder of this vault, played through the host's resource URL for that file.
+_Avoid_: Local audio file, cached audio, offline copy
+
+**Playback source**:
+Which of the two addresses the podcast player's audio element currently holds: the [[Audio URL]], shown as Stream, or its [[Downloaded audio]], shown as Local. It is observed from the element, not inferred from whether a file exists.
+_Avoid_: Download status, offline mode
+
 **Episode list**:
 A bounded, ordered set of episode rows from one feed. It is read-only and does not imply a saved or customizable playlist.
 _Avoid_: Playlist, queue

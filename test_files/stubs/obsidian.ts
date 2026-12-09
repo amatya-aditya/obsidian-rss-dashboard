@@ -2017,6 +2017,7 @@ class ItemViewStub extends ComponentStub {
 // Menu extends Component in the API typings.
 class MenuStub extends ComponentStub {
   static lastItems: MenuItemStub[] = [];
+  private onHideCallback?: () => void;
 
   constructor() {
     super();
@@ -2034,7 +2035,11 @@ class MenuStub extends ComponentStub {
   }
   showAtPosition(): void {}
   showAtMouseEvent(_event: MouseEvent): void {}
+  onHide(callback: () => void): void {
+    this.onHideCallback = callback;
+  }
   hide(): this {
+    this.onHideCallback?.();
     return this;
   }
   close(): void {}
