@@ -433,10 +433,17 @@ export class ArticleHeaderMenu {
       label: "Clear search",
     });
 
-    searchArea.createDiv({
+    const searchHelp = searchArea.createDiv({
       cls: "rss-dashboard-article-search-help",
       attr: { id: `rss-dashboard-article-search-help-${instanceId}` },
       text: "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+    });
+    searchHelp.hidden = true;
+    searchInput.addEventListener("focus", () => {
+      searchHelp.hidden = false;
+    });
+    searchInput.addEventListener("blur", () => {
+      searchHelp.hidden = true;
     });
     searchArea.createDiv({
       cls: "rss-dashboard-article-search-feedback",
