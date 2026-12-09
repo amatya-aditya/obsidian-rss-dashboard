@@ -5,7 +5,7 @@ status: active
 title: UI design spec — surfaces, controls, and visual rules
 parent: architecture
 owner: maintainers
-last_reviewed: 2026-11-19
+last_reviewed: 2026-12-09
 obsidian_reference: "1.13.7 desktop"
 min_app_version: "1.8.7"
 related:
@@ -19,6 +19,7 @@ related:
 
 ## Update History
 
+- 2026-12-09: A free-text field that shares its row with a button (the Media **Podcast audio folder** and its **Choose folder**) takes the row's spare control width and wraps the button beneath it once the two cannot share a line, so the field shows its whole default folder path at the widths the settings layout supports (#1937)
 - 2026-11-19: Calibrate the reviewed settings rows to a 400px settings-pane breakpoint (about a 665px settings window, matching where core stacks its own rows), so the two-column layout holds at tablet widths on mouse and touch alike and stacked rows come from pane width instead of the touch query; size the control column by the text it holds and let the name/help column flex, so no dropdown or button clips its value; keep core's row background on touch instead of an invisible group card, and open **Template variables** by default (#1819)
 - 2026-11-16: Set the default settings-row layout to stack at tablet widths, require full-width free-text fields and trailing-edge clear buttons, and document compact numeric/color-value exceptions (#1813)
 - 2026-11-16: Clarify Android SVG sizing and paint-layer coverage for plugin-owned icon controls, including custom native-button resets, and require device evidence for the reported form factor
@@ -301,7 +302,12 @@ percentage `min-width` on the dropdown - both resolve against the very column
 that is shrinking and clip the value.
 
 - Keep number, hex and duration fields compact, and free-text fields full
-  width; the content-sized rule applies to dropdowns and buttons.
+  width; the content-sized rule applies to dropdowns and buttons. A free-text
+  field that shares its control with a button grows into whatever width the
+  button leaves and keeps a basis wider than the paths its row ships with; once
+  the two cannot share a line the button wraps beneath it and the field holds
+  the control's whole width. A text input scrolls its tail away instead of
+  ellipsizing, so its width is the only thing that shows the value.
 
 - Group related settings by purpose and keep each row on core's own
   `setting-item` background on every device, so the grouping matches the rest of

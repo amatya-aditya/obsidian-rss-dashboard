@@ -77,6 +77,10 @@ function renderPodcastAudioFolderSetting(
   let audioFolderInput: HTMLInputElement | null = null;
   new Setting(containerEl)
     .setName("Podcast audio folder")
+    // A folder path is a free-text field, so the row gives it the pane's whole
+    // control width and the button wraps beneath it instead of sharing a line
+    // that leaves the field its ~166px content width (#1937).
+    .setClass("rss-dashboard-settings-full-width")
     .setDesc(
       "New downloads use this folder. Existing audio files are not moved. Downloaded audio stays on this device and may not sync to your other devices.",
     )
