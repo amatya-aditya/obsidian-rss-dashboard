@@ -7,6 +7,8 @@ import { isGitCheckout, skipWithoutGit } from "./git-repository.mjs";
 const ROOT_DIR = join(import.meta.dirname, "..");
 const DEFAULT_BASE = "origin/dev";
 const DEFAULT_REMOTE = "origin";
+const USAGE =
+  "usage: node scripts/check-branch-fresh.mjs [--base <remote>/<branch>] [--no-fetch]";
 
 // Enough commits to see what moved the base without flooding the terminal.
 const MAX_LISTED_COMMITS = 10;
@@ -36,12 +38,17 @@ export function describeFreshness({ base, behind, ahead, subjects = [] }) {
     lines.push(`  ... and ${subjects.length - listed.length} more.`);
   }
 
-  lines.push(`Move onto the latest base: git fetch && git rebase ${base}`);
+  lines.push(
+    `Move onto the latest base if this branch tracks it: git fetch && git rebase ${base}`,
+  );
   return { ok: false, message: lines.join("\n") };
 }
 
 /**
- * `--base <ref>` picks the comparison ref; `--no-fetch` uses local refs.
+ * `--base <ref>` picks the comparison ref; `--no-fetch` uses local refs. The ref
+ * must carry a remote prefix, because a bare branch name compares the local
+ * branch — which a fetch can never update — and would report an all-clear from a
+ * stale ref, the failure this command exists to catch.
  *
  * @param {string[]} argv
  * @returns {{ base: string, fetch: boolean }}
@@ -51,11 +58,27 @@ export function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === "--base") {
-      options.base = argv[(index += 1)] ?? DEFAULT_BASE;
-    } else if (arg === "--no-fetch") {
+    if (arg === "--no-fetch") {
       options.fetch = false;
+      continue;
     }
+    if (arg === "--base") {
+      const value = argv[(index += 1)];
+      if (value === undefined || value.startsWith("--")) {
+        throw new Error(`--base needs a ref, for example origin/dev
+${USAGE}`);
+      }
+      if (!value.includes("/")) {
+        throw new Error(
+          `--base needs a remote ref, for example origin/${value} — a bare branch name compares the local branch, which no fetch can update
+${USAGE}`,
+        );
+      }
+      options.base = value;
+      continue;
+    }
+    throw new Error(`unknown argument: ${arg}
+${USAGE}`);
   }
 
   return options;
@@ -89,16 +112,22 @@ function runGit(args) {
  * single-branch clone or a rewritten `remote.<name>.fetch` still refreshes the
  * ref being compared instead of only FETCH_HEAD.
  */
-function fetchBase(base) {
+export function fetchArgs(base) {
   const { remote, branch } = splitBaseRef(base);
+  return [
+    "fetch",
+    // `--no-prune` because `fetch.prune=true` (a common global setting) makes a
+    // refspec fetch delete the very remote-tracking ref this command compares.
+    "--no-prune",
+    "--quiet",
+    remote,
+    `${branch}:refs/remotes/${remote}/${branch}`,
+  ];
+}
 
+function fetchBase(base) {
   try {
-    runGit([
-      "fetch",
-      "--quiet",
-      remote,
-      `${branch}:refs/remotes/${remote}/${branch}`,
-    ]);
+    runGit(fetchArgs(base));
     return { ok: true };
   } catch (error) {
     const detail = `${error?.stderr ?? ""}${error?.message ?? ""}`.trim();
@@ -130,28 +159,41 @@ function main() {
     return;
   }
 
-  const options = parseArgs(process.argv.slice(2));
+  let options;
+  try {
+    options = parseArgs(process.argv.slice(2));
+  } catch (error) {
+    console.error(`check:branch-fresh: ${error.message}`);
+    process.exitCode = 1;
+    return;
+  }
+
   const fetched = options.fetch ? fetchBase(options.base) : { ok: true };
+  const baseKnown = hasCommit(options.base);
+
+  if (!baseKnown && !options.fetch) {
+    console.error(
+      `check:branch-fresh: ${options.base} is not a local git ref. Run git fetch origin or pass --base <remote>/<branch>.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (!baseKnown) {
+    // A fetch that reports success but leaves the ref missing has not answered
+    // the question, so say so instead of blaming a ref the user did not touch.
+    console.warn(
+      `check:branch-fresh: ${options.base} is not available even after fetching${
+        fetched.ok ? "" : ` (${fetched.reason})`
+      }, so this run cannot say whether the base moved.`,
+    );
+    return;
+  }
 
   if (!fetched.ok) {
     console.warn(
       `check:branch-fresh: could not fetch ${options.base} (${fetched.reason}). Using the local ref as the best available answer, so a base that moved may still be reported as current.`,
     );
-  }
-
-  if (!hasCommit(options.base)) {
-    if (!fetched.ok) {
-      console.warn(
-        `check:branch-fresh: ${options.base} is not available locally either, so this run cannot say whether the base moved.`,
-      );
-      return;
-    }
-
-    console.error(
-      `check:branch-fresh: ${options.base} is not a local git ref, so freshness cannot be checked. Run git fetch origin or pass --base <ref>.`,
-    );
-    process.exitCode = 1;
-    return;
   }
 
   const { ok, message } = describeFreshness({
@@ -163,18 +205,19 @@ function main() {
 
   if (ok) {
     console.log(message);
-  } else {
-    console.error(message);
+    return;
+  }
 
-    // Without a successful fetch the local ref may itself be stale, so the
-    // report stands but the run does not fail on an answer it cannot vouch for.
-    if (fetched.ok) {
-      process.exitCode = 1;
-    } else {
-      console.warn(
-        "check:branch-fresh: the fetch failed, so this report may be out of date; exiting 0 instead of failing the run.",
-      );
-    }
+  console.error(message);
+
+  // Without a successful fetch the local ref may itself be stale, so the report
+  // stands but the run does not fail on an answer it cannot vouch for.
+  if (fetched.ok) {
+    process.exitCode = 1;
+  } else {
+    console.warn(
+      "check:branch-fresh: the fetch failed, so this report may be out of date; exiting 0 instead of failing the run.",
+    );
   }
 }
 

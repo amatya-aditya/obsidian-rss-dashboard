@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   describeFreshness,
+  fetchArgs,
   parseArgs,
 } from "../../scripts/check-branch-fresh.mjs";
 
@@ -87,5 +88,30 @@ describe("parseArgs", () => {
       base: "upstream/dev",
       fetch: false,
     });
+  });
+
+  it("rejects a missing value, a bare branch name, and an unknown flag", () => {
+    expect(() => parseArgs(["--base"])).toThrow(/needs a ref/);
+    expect(() => parseArgs(["--base", "--no-fetch"])).toThrow(/needs a ref/);
+    // A bare name would compare the local branch, which no fetch can update.
+    expect(() => parseArgs(["--base", "dev"])).toThrow(/remote ref/);
+    expect(() => parseArgs(["--no-fetchh"])).toThrow(/unknown argument/);
+  });
+});
+
+describe("check-branch-fresh fetch arguments", () => {
+  it("fetches the base without pruning the remote-tracking refs", () => {
+    // `fetch.prune=true` is common, and a pruning refspec fetch deletes
+    // refs/remotes/origin/dev — the ref this command reads.
+    expect(fetchArgs("origin/dev")).toEqual([
+      "fetch",
+      "--no-prune",
+      "--quiet",
+      "origin",
+      "dev:refs/remotes/origin/dev",
+    ]);
+    expect(fetchArgs("origin/release/2.8.1")).toContain(
+      "release/2.8.1:refs/remotes/origin/release/2.8.1",
+    );
   });
 });

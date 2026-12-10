@@ -777,7 +777,7 @@ export function parseShotArgs(tokens) {
  * nothing matches, which the CLI turns into a failure naming the selector.
  * Exported for unit tests.
  */
-export async function focusTarget(element, selector) {
+export function focusTarget(element, selector) {
   if (!element) {
     return { matched: false, selector };
   }
@@ -790,25 +790,24 @@ export async function focusTarget(element, selector) {
     }
   }
 
-  const target = { block: "center", inline: "nearest" };
-  element.scrollIntoView(target);
-  // Two frames, because opening a details ancestor relays the page out below
-  // the first scroll.
-  await new Promise((resolve) =>
-    window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)),
-  );
-  element.scrollIntoView(target);
+  // Reading layout forces the reflow a just-opened details needs, so the scroll
+  // below lands on the settled position. The script stays synchronous because a
+  // promise result arrives as `{}` through the harness's REPL-mode evaluate.
+  void element.getBoundingClientRect();
+  element.scrollIntoView({ block: "center", inline: "nearest" });
   return { matched: true, selector, opened };
 }
 
 /**
  * The page script `--focus` evaluates. The element work lives in
  * `focusTarget`, which is stringified into the page and unit-tested directly,
- * so the DOM behaviour is exercised in jsdom rather than through eval here.
+ * so the DOM behaviour is exercised in jsdom rather than through eval here. The
+ * script's value is JSON text: an object returned from a promise does not
+ * survive `replMode`, and a capture must not read that as "matched nothing".
  */
 export function focusScript(selector) {
   const selection = JSON.stringify(String(selector ?? ""));
-  return `(${focusTarget.toString()})(document.querySelector(${selection}), ${selection})`;
+  return `JSON.stringify((${focusTarget.toString()})(document.querySelector(${selection}), ${selection}))`;
 }
 
 /**
@@ -821,8 +820,16 @@ export function focusScript(selector) {
  * @returns {CdpError | undefined}
  */
 export function focusResultError(selector, value) {
-  if (value && value.matched === true) return undefined;
-  if (value && value.matched === false) {
+  let result = value;
+  if (typeof value === "string") {
+    try {
+      result = JSON.parse(value);
+    } catch {
+      result = undefined;
+    }
+  }
+  if (result && result.matched === true) return undefined;
+  if (result && result.matched === false) {
     return new CdpError(`shot: --focus selector matched nothing: ${selector}`);
   }
   return new CdpError(

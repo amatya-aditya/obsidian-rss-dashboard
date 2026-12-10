@@ -132,7 +132,7 @@ you find a media behaviour the player relies on and the polyfill does not have.
 ## 8. Running Tests
 
 - **Run all tests**: `npm run test:unit`
-- **Fast local gate** (format, lint, production types, test types — no bundle, no audits): `npm run check:fast`
+- **Fast local gate** (format, lint, production types, test types only — it runs no part of `check:compliance` and builds no bundle, so it is a per-iteration loop): `npm run check:fast`
 - **Is my base current?**: `npm run check:branch-fresh` (fetches `origin/dev`; fails when it moved)
 - **Watch mode**: `npx vitest`
 - **Coverage report**: `npm run test:unit -- --coverage`

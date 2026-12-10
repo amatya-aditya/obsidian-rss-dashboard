@@ -536,8 +536,10 @@ it has no `app`:
 ### Capturing the podcast player
 
 A podcast check turns on the player, so a capture of the episode list instead of
-it proves nothing — and the list is easy to lose, because the episode rows live
-inside a collapsed `<details>` while the player sits above them.
+it proves nothing. The player sits at the top of the Reader, above a collapsed
+**Episode details** disclosure (notes and metadata, no rows) and a separate
+episode-list section, so scrolling one pane to browse episodes is enough to drop
+the transport row out of frame.
 
 Drive it in this order: `npm run fixture:serve`, filter the dashboard to **The
 Changelog (fixture)**, click the episode card, then act through the player and
@@ -552,22 +554,30 @@ node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" \
 ```
 
 In a `repl` script the same flag goes on the step: `@shot player.png --focus
-.rss-reader-podcast-container`. Every capture of a player state must show the
-transport row and the element the check is about; a shot that does not is a
-missing capture, not evidence.
+.rss-reader-podcast-container`. It opens a collapsed `<details>` only when the
+target is inside it, so it frames **Episode details** for a notes check and
+scrolls the list for a row check; the selector resolves with `querySelector`, so
+the first match wins. Every capture of a player state must show the transport row
+and the element the check is about; a shot that does not is a missing capture, not
+evidence.
 
 Selectors the podcast checks use, from the player down:
 
-| What                                          | Selector                                                                                      |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| The audio element (its `src` is the source)   | `.rss-reader-podcast-container audio`                                                         |
-| Play/pause, rewind 30, forward 30             | `.rss-play-pause`, `.rss-rewind`, `.rss-forward`                                              |
-| Time label, length, scrubber, filled bar      | `.rss-current-time`, `.rss-duration`, `.podcast-progress-bar`, `.podcast-progress-bar-filled` |
-| Chapter line, sleep band                      | `.podcast-chapter-label`, `.podcast-sleep-band`                                               |
-| Download status line, its Cancel/Undo action  | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`   |
-| Episode list (inside a collapsed `<details>`) | `details.podcast-episode-details`, `.episode-list-row`, `.episode-list-audio-action`          |
-| Download via the Reader toolbar               | `[data-rss-action="save"]` then `.menu-item-title` (the first is `Download podcast audio`)    |
-| Speed, sleep timer                            | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                  |
+| What                                                                  | Selector                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The player, the title, the audio element (its `src` is the source)    | `.rss-reader-podcast-container`, `.podcast-title-display`, `.rss-reader-podcast-container audio`                                                                                                              |
+| Play/pause, rewind 30, forward 30                                     | `.rss-play-pause`, `.rss-rewind`, `.rss-forward`                                                                                                                                                              |
+| Time label, length, scrubber, filled bar                              | `.rss-current-time`, `.rss-duration`, `.podcast-progress-bar`, `.podcast-progress-bar-filled`                                                                                                                 |
+| Chapter line, sleep band                                              | `.podcast-chapter-label`, `.podcast-sleep-band`                                                                                                                                                               |
+| Download status line, its Cancel/Undo action                          | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`                                                                                                                   |
+| Speed, sleep timer                                                    | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                                                                                                                                  |
+| Episode details disclosure (notes and metadata, collapsed by default) | `details.podcast-episode-details`, `details.podcast-episode-details > summary`                                                                                                                                |
+| Episode list and one episode's row (sibling section below the player) | `.podcast-episode-list-section`, `.episode-list`, `.episode-list-row-container` (`.active`, `:nth-child(n)`), `.episode-list-row`, `.episode-list-audio-action`                                               |
+| Filtering the dashboard to the podcast feed                           | `.rss-dashboard-sidebar .rss-dashboard-feed.podcast-feed`                                                                                                                                                     |
+| Download via the Reader toolbar                                       | `[data-rss-action="save"]` then `.menu-item-title` (the first is `Download podcast audio`; the dashboard's inline reader has its own `save` action, so scope the click to the Reader leaf when both are open) |
+
+The episode list renders 20 rows at a time and offers **Load more episodes**, so
+an episode outside the first 20 is not in the DOM until the list is widened.
 
 ### Drive the Settings window under the guard
 

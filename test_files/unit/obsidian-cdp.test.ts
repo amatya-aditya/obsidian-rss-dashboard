@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -1097,23 +1098,25 @@ describe("obsidian-cdp parseShotArgs", () => {
 describe("obsidian-cdp focus target", () => {
   type FocusResult = { matched?: boolean; selector?: string; opened?: number };
 
-  it("opens a collapsed details ancestor and scrolls it into view twice", async () => {
+  it("opens a collapsed details ancestor and scrolls the settled layout into view", () => {
     const details = { tagName: "DETAILS", open: false, parentElement: null };
     const element = {
       tagName: "DIV",
       parentElement: details,
+      getBoundingClientRect: vi.fn(),
       scrollIntoView: vi.fn(),
     };
 
-    const value = (await focusTarget(element, ".episode-row")) as FocusResult;
+    const value = focusTarget(element, ".episode-row") as FocusResult;
 
     expect(details.open).toBe(true);
+    // The layout read is what makes the scroll land after the details reopened.
+    expect(element.getBoundingClientRect).toHaveBeenCalled();
     expect(element.scrollIntoView).toHaveBeenCalledWith({
       block: "center",
       inline: "nearest",
     });
-    // Once before the frames settle, once after the reopened details relaid out.
-    expect(element.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(element.scrollIntoView).toHaveBeenCalledTimes(1);
     expect(value).toEqual({
       matched: true,
       selector: ".episode-row",
@@ -1121,15 +1124,16 @@ describe("obsidian-cdp focus target", () => {
     });
   });
 
-  it("leaves an already open details ancestor alone", async () => {
+  it("leaves an already open details ancestor alone", () => {
     const details = { tagName: "DETAILS", open: true, parentElement: null };
     const element = {
       tagName: "DIV",
       parentElement: details,
+      getBoundingClientRect: vi.fn(),
       scrollIntoView: vi.fn(),
     };
 
-    const value = (await focusTarget(element, ".episode-row")) as FocusResult;
+    const value = focusTarget(element, ".episode-row") as FocusResult;
 
     expect(details.open).toBe(true);
     expect(value).toMatchObject({ matched: true, opened: 0 });
@@ -1141,6 +1145,18 @@ describe("obsidian-cdp focus target", () => {
     expect(focusResultError(".missing", value)).toBeInstanceOf(CdpError);
     expect(focusResultError(".missing", value)?.message).toBe(
       "shot: --focus selector matched nothing: .missing",
+    );
+  });
+
+  it("reads the JSON text the page script returns", () => {
+    expect(
+      focusResultError(".x", JSON.stringify({ matched: true, opened: 0 })),
+    ).toBeUndefined();
+    expect(
+      focusResultError(".x", JSON.stringify({ matched: false }))?.message,
+    ).toBe("shot: --focus selector matched nothing: .x");
+    expect(focusResultError(".x", "not json")?.message).toMatch(
+      /unexpected result/,
     );
   });
 
@@ -1157,6 +1173,44 @@ describe("obsidian-cdp focus target", () => {
     expect(script).toContain('document.querySelector(".episode-row")');
     expect(script).toContain("scrollIntoView");
     expect(script).toContain("DETAILS");
+  });
+
+  it("runs the emitted page script in a bare context, so a module-scope leak fails here", () => {
+    // The page script embeds focusTarget by source. Running it in a fresh
+    // context is what catches a helper or constant it can no longer reach.
+    const scrollIntoView = vi.fn();
+    const details = { tagName: "DETAILS", open: false, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      getBoundingClientRect: () => ({ top: 0, bottom: 1 }),
+      scrollIntoView,
+    };
+    const value = runInNewContext(focusScript(".episode-list-row"), {
+      document: {
+        querySelector: (selector: string) =>
+          selector === ".episode-list-row" ? element : null,
+      },
+    });
+
+    expect(JSON.parse(value as string)).toEqual({
+      matched: true,
+      selector: ".episode-list-row",
+      opened: 1,
+    });
+    expect(details.open).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports an unmatched selector from the emitted script rather than capturing", () => {
+    const value = runInNewContext(focusScript(".missing"), {
+      document: { querySelector: () => null },
+    });
+
+    expect(JSON.parse(value as string)).toEqual({
+      matched: false,
+      selector: ".missing",
+    });
   });
 });
 
