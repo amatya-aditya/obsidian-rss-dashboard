@@ -340,6 +340,14 @@ export interface MediaSettings {
   defaultPodcastFolder: string;
   /** Folder for episode audio saved locally on this device. */
   podcastAudioFolder?: string;
+  /**
+   * Delete podcast audio automatically once it has been on this device for the
+   * retention window (#1915). Off by default; off is the only way to disable
+   * the rule, and a file marked Keep on this device is always exempt.
+   */
+  podcastDownloadAutoDelete?: boolean;
+  /** How many days a download this device recorded is kept, 1 to 365. */
+  podcastDownloadRetentionDays?: number;
   defaultPodcastTags: string[];
   defaultRssFolder: string;
   defaultRssTag: string;
@@ -911,6 +919,8 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     defaultYouTubeTags: ["Video"],
     defaultPodcastFolder: "Podcasts",
     podcastAudioFolder: "RSS Dashboard/Saved podcasts",
+    podcastDownloadAutoDelete: false,
+    podcastDownloadRetentionDays: 30,
     defaultPodcastTags: ["podcast"],
     defaultRssFolder: "RSS",
     defaultRssTag: "RSS",

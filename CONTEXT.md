@@ -58,12 +58,24 @@ A folder inside the [[Podcast audio folder]] named after the feed's title at the
 _Avoid_: Podcast folder, show folder, feed name
 
 **Downloaded podcasts list**:
-The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. Five rows show per show with one control to reveal the rest; each row shows the day and title with a Delete and an Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows what is on disk rather than what the plugin remembers downloading: no relink, no rescan, and it can only be deleted from, never edited.
+The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. Five rows show per show with one control to reveal the rest; each row shows the day and title, its [[Retention countdown]] when the rule can age it, a Keep action that becomes Kept, and a Delete that becomes Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows what is on disk rather than what the plugin remembers downloading: no relink, no rescan, and it can only be deleted from, never edited.
 _Avoid_: Download manager, offline library, downloaded table, playlist
 
 **Download time**:
-When this device finished writing a file's audio into the [[Podcast audio folder]], recorded per file for a later retention rule. It is not a record of what the [[Downloaded podcasts list]] shows: a file without one is still listed, and only a file with one may ever be aged automatically.
+When this device finished writing a file's audio into the [[Podcast audio folder]], recorded per file for the [[Podcast download retention]] rule. It is not a record of what the [[Downloaded podcasts list]] shows: a file without one is still listed, and only a file with one may ever be aged automatically.
 _Avoid_: Download date, cached at, file date, modified time
+
+**Podcast download retention**:
+The opt-in rule, set in Podcast downloads, that queues a downloaded episode for the trash once this device has held it for the configured number of days — 1 to 365, default 30, with the rule off by default and off the only way to disable it. It reads only the [[Download time]] and respects a [[Kept download]], so audio this device did not download is never aged. It queues through the same pending-delete set manual deletion uses, so a file it expires can still be undone until Obsidian closes.
+_Avoid_: Auto-delete (unqualified), cleanup policy, podcast expiry setting, TTL
+
+**Retention countdown**:
+The muted suffix a [[Downloaded podcasts list]] row shows beside its title while [[Podcast download retention]] is on: `3 days left` counted in whole days, `today` inside the final 24 hours, and `expired` once past due. A row with no [[Download time]] and a [[Kept download]] show none.
+_Avoid_: Expiry date, time remaining, age
+
+**Kept download**:
+A downloaded episode the listener marked Keep in the [[Downloaded podcasts list]], recorded on this device beside its [[Download time]]. It exempts the file from [[Podcast download retention]] only: the episode stays listed and counted, and Delete or Delete selected still removes it.
+_Avoid_: Favourite, protected, locked, pinned, excluded
 
 **Episode list**:
 A bounded, ordered set of episode rows from one feed. It is read-only and does not imply a saved or customizable playlist.

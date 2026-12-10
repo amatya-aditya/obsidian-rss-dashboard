@@ -11,11 +11,22 @@
  * Every render derives the rows from the folder, reuses the episode controls'
  * Delete/Undo lifecycle so both surfaces agree about a file, and shows the
  * device-local download time only as extra information.
+ *
+ * #1915 adds the one thing that turns a download time into a decision: an
+ * eligible row carries its expiry countdown beside the title, and a text Keep
+ * action sits next to Delete so the listener can exempt a file from automatic
+ * deletion (#1912's list stays the only place both are set).
  */
 import { Setting, TFolder, setIcon, type App } from "obsidian";
 import type { Feed, MediaSettings } from "../../types/types";
 import type { PodcastDownloadService } from "../../services/podcast-download-service";
 import type { PodcastDownloadRecordStore } from "../../services/podcast-download-records";
+import type { PodcastDownloadRetention } from "../../services/podcast-download-retention";
+import {
+  PODCAST_RETENTION_MAX_DAYS,
+  PODCAST_RETENTION_MIN_DAYS,
+  parsePodcastRetentionDays,
+} from "../../utils/podcast-retention-days";
 import {
   PODCAST_DOWNLOAD_INITIAL_ROWS,
   buildPodcastDownloadInventory,
@@ -47,12 +58,20 @@ const EMPTY_FOLDER_TEXT = "No podcast audio in this folder yet.";
 const MISSING_FOLDER_TEXT =
   "This folder does not exist yet. A download will create it.";
 
+/** The hooks a row's controls carry, in the order focus falls back through. */
+const ROW_FOCUS_HOOKS = [
+  "data-downloads-path",
+  "data-downloads-keep",
+  "data-downloads-select",
+];
+
 export interface DownloadedPodcastsPlugin {
   app: App;
   settings: { feeds?: Feed[]; media: MediaSettings };
   saveSettings?(): Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
   podcastDownloadRecords?: PodcastDownloadRecordStore;
+  podcastDownloadRetention?: PodcastDownloadRetention;
 }
 
 export interface DownloadedPodcastsSection {
@@ -91,6 +110,12 @@ class DownloadedPodcastsView {
   private readonly sizes = new Map<string, number>();
   private readonly groups = new Map<string, string[]>();
   private pendingFocusPath: string | null = null;
+  /**
+   * Which hook the pending row focus belongs to. A row now carries two
+   * controls, so a path alone would hand focus back to Delete after a Keep
+   * toggle — and a second Enter would then delete the file.
+   */
+  private pendingFocusHook: string | null = null;
   private pendingFocusDirectory: string | null = null;
   /** Unique ids so a group can be named without an `aria-label` tooltip. */
   private groupSeq = 0;
@@ -108,13 +133,17 @@ class DownloadedPodcastsView {
     const focusPath =
       this.pendingFocusPath ??
       active?.getAttribute("data-downloads-path") ??
+      active?.getAttribute("data-downloads-keep") ??
       active?.getAttribute("data-downloads-select") ??
       null;
+    const focusHook =
+      this.pendingFocusHook ?? this.hookHolding(active, focusPath);
     const focusDirectory =
       this.pendingFocusDirectory ??
       active?.getAttribute("data-downloads-directory") ??
       null;
     this.pendingFocusPath = null;
+    this.pendingFocusHook = null;
     this.pendingFocusDirectory = null;
     this.body.empty();
     this.sizes.clear();
@@ -134,7 +163,7 @@ class DownloadedPodcastsView {
       this.renderSelectionBar();
     }
 
-    this.restoreFocus(focusPath, focusDirectory);
+    this.restoreFocus(focusPath, focusHook, focusDirectory);
   }
 
   private folder(): string {
@@ -289,15 +318,25 @@ class DownloadedPodcastsView {
       (checked) => this.toggleRowSelection(row.path, checked),
       row.path,
     );
-    element.createDiv({ cls: "rss-dashboard-downloads-name" }).createSpan({
+    const name = element.createDiv({ cls: "rss-dashboard-downloads-name" });
+    name.createSpan({
       cls: "rss-dashboard-downloads-name-text",
       text: rowTitle(row),
     });
+    const countdown = this.plugin.podcastDownloadRetention?.expiryLabel(row);
+    if (countdown) {
+      // Beside the ellipsizing title, never inside it: the title truncates and
+      // the countdown keeps its whole width (#1915).
+      name.createSpan({
+        cls: "rss-dashboard-downloads-countdown",
+        text: countdown,
+      });
+    }
     element.createDiv({
       cls: "rss-dashboard-downloads-size",
       text: formatSize(row.size),
     });
-    this.renderAction(element, row, pending);
+    this.renderActions(element, row, pending);
   }
 
   private createCheckbox(
@@ -322,6 +361,42 @@ class DownloadedPodcastsView {
     checkbox.addEventListener("change", () => onChange(checkbox.checked));
   }
 
+  private renderActions(
+    host: HTMLElement,
+    row: PodcastDownloadRow,
+    pending: boolean,
+  ): void {
+    const cell = host.createDiv({ cls: "rss-dashboard-downloads-actions" });
+    this.renderKeep(cell, row);
+    this.renderAction(cell, row, pending);
+  }
+
+  /**
+   * Keep exempts a file from automatic deletion only (#1915). It is a text
+   * action beside Delete rather than an icon, and it flips back so a mark made
+   * by mistake never strands the file.
+   */
+  private renderKeep(host: HTMLElement, row: PodcastDownloadRow): void {
+    const retention = this.plugin.podcastDownloadRetention;
+    if (!retention) return;
+    const kept = retention.isKept(row.path);
+    const button = host.createEl("button", {
+      cls: `rss-dashboard-downloads-action rss-dashboard-downloads-keep${kept ? " is-muted" : ""}`,
+      text: kept ? "Kept" : "Keep",
+      attr: {
+        type: "button",
+        "aria-label": kept ? `Stop keeping ${row.title}` : `Keep ${row.title}`,
+        "data-downloads-keep": row.path,
+      },
+    });
+    button.addEventListener("click", () => {
+      this.pendingFocusPath = row.path;
+      this.pendingFocusHook = "data-downloads-keep";
+      retention.setKept(row.path, !kept);
+      this.render();
+    });
+  }
+
   private renderAction(
     host: HTMLElement,
     row: PodcastDownloadRow,
@@ -343,6 +418,7 @@ class DownloadedPodcastsView {
     });
     button.addEventListener("click", () => {
       this.pendingFocusPath = row.path;
+      this.pendingFocusHook = "data-downloads-path";
       const changed = pending
         ? this.service.undoDeletePath(row.path)
         : this.service.queueDeletePath(row.path);
@@ -477,12 +553,17 @@ class DownloadedPodcastsView {
   /**
    * A re-render replaces every node, including whichever one had focus, so each
    * control carries its identity: a row action or checkbox by file path, a
-   * group's checkbox or collapse control by its directory.
+   * group's checkbox or collapse control by its directory. A row carries two
+   * controls, so the hook that held focus is remembered with the path.
    */
-  private restoreFocus(path: string | null, directory: string | null): void {
+  private restoreFocus(
+    path: string | null,
+    hook: string | null,
+    directory: string | null,
+  ): void {
     if (path) {
       const target = this.findByAttribute(
-        ["data-downloads-path", "data-downloads-select"],
+        hook ? [hook] : ROW_FOCUS_HOOKS,
         path,
       );
       if (target) {
@@ -494,6 +575,18 @@ class DownloadedPodcastsView {
     this.findByAttribute(["data-downloads-directory"], directory)?.focus({
       preventScroll: true,
     });
+  }
+
+  /** The row hook on `element` that holds `value`, so focus returns to it. */
+  private hookHolding(
+    element: Element | null,
+    value: string | null,
+  ): string | null {
+    if (!element || value === null) return null;
+    return (
+      ROW_FOCUS_HOOKS.find((hook) => element.getAttribute(hook) === value) ??
+      null
+    );
   }
 
   private findByAttribute(
@@ -527,6 +620,7 @@ export function renderPodcastDownloadsSettings(
   const folderSection = createSettingsGroup(containerEl);
   new Setting(folderSection).setName("Podcast downloads").setHeading();
   renderFolderSetting(folderSection, plugin, () => refreshList());
+  renderRetentionSettings(folderSection, plugin, () => refreshList());
 
   const service = plugin.podcastDownloadService;
   if (!service) return INERT_SECTION;
@@ -615,4 +709,69 @@ function renderFolderSetting(
         }).open();
       }),
     );
+}
+
+/**
+ * The retention rule's two settings, beneath the folder they apply to (#1915).
+ *
+ * The toggle is the only way to disable the rule — there is no "0 days" — and
+ * the days field is revealed while it is on, which is what keeps a 324px pane
+ * short. The field commits on blur or Enter, not per keystroke: an emptied or
+ * unreadable entry restores the stored window instead of writing one.
+ */
+function renderRetentionSettings(
+  containerEl: HTMLElement,
+  plugin: DownloadedPodcastsPlugin,
+  refreshList: () => void,
+): void {
+  const retention = plugin.podcastDownloadRetention;
+  if (!retention) return;
+
+  let daysSetting: Setting | null = null;
+  const commit = (): void => {
+    // Turning the rule on has to expire what is already old without a restart,
+    // and a new window re-letters every countdown in the list below.
+    retention.sweep();
+    refreshList();
+  };
+
+  new Setting(containerEl)
+    .setName("Automatically delete downloads")
+    .setDesc(
+      "Delete podcast audio automatically once it has been on this device longer than the days below. Only audio this device recorded a download for is aged, and an episode you keep is never deleted automatically.",
+    )
+    .addToggle((toggle) =>
+      toggle.setValue(retention.enabled).onChange(async (value) => {
+        plugin.settings.media.podcastDownloadAutoDelete = value;
+        await plugin.saveSettings?.();
+        if (daysSetting) daysSetting.settingEl.hidden = !value;
+        commit();
+      }),
+    );
+
+  daysSetting = new Setting(containerEl)
+    .setName("Days to keep downloads")
+    .setDesc(
+      "Audio older than this many days moves to the trash when Obsidian closes. Between 1 and 365 days.",
+    )
+    .addText((text) => {
+      text.setValue(String(retention.days));
+      text.inputEl.type = "number";
+      text.inputEl.min = String(PODCAST_RETENTION_MIN_DAYS);
+      text.inputEl.max = String(PODCAST_RETENTION_MAX_DAYS);
+      text.onChange(async (value) => {
+        const days = parsePodcastRetentionDays(value);
+        if (days === null) return;
+        plugin.settings.media.podcastDownloadRetentionDays = days;
+        await plugin.saveSettings?.();
+      });
+      text.inputEl.addEventListener("change", () => {
+        const days = parsePodcastRetentionDays(text.inputEl.value);
+        // A blank or unreadable entry restores the window that is stored.
+        text.setValue(String(days ?? retention.days));
+        if (days !== null) commit();
+      });
+    });
+  daysSetting.settingEl.addClass("rss-dashboard-downloads-days");
+  daysSetting.settingEl.hidden = !retention.enabled;
 }
