@@ -1226,7 +1226,12 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
-      void this.finishCarriedOverPodcastDeletions();
+      void this.finishCarriedOverPodcastDeletions().catch((error: unknown) => {
+        console.error(
+          "[RSS Dashboard] Could not finish carried-over podcast deletions:",
+          error,
+        );
+      });
     });
   }
 
@@ -1234,11 +1239,15 @@ export default class RssDashboardPlugin extends Plugin {
    * Finishes the queue a previous session left, then expires what grew old
    * while Obsidian was closed (#1915). The order is the point: the trash
    * forgets a file's download time, so a path flushed here is no longer a
-   * retention candidate and only what genuinely remains gets aged.
+   * retention candidate and only what genuinely remains gets aged. A trash that
+   * fails still leaves the rule to run, because the two are independent.
    */
   private async finishCarriedOverPodcastDeletions(): Promise<void> {
-    await this.podcastDownloadService.flushPendingDeletions();
-    this.podcastDownloadRetention.sweep();
+    try {
+      await this.podcastDownloadService.flushPendingDeletions();
+    } finally {
+      this.podcastDownloadRetention.sweep();
+    }
   }
 
   private registerProtocolHandler(): void {

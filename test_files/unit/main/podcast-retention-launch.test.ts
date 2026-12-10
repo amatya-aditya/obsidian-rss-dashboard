@@ -137,6 +137,35 @@ describe("podcast download retention at launch", () => {
     await vi.waitFor(() => expect(order).toEqual(["flush", "sweep"]));
   });
 
+  it("still ages what is old when the carried-over trash fails", async () => {
+    const { app, plugin } = await launched({
+      podcastDownloadAutoDelete: true,
+      podcastDownloadRetentionDays: 7,
+    });
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    plugin.podcastDownloadRecords.record(
+      path,
+      Date.now() - 30 * PODCAST_RETENTION_DAY_MS,
+    );
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    vi.spyOn(
+      plugin.podcastDownloadService,
+      "flushPendingDeletions",
+    ).mockRejectedValue(new Error("trash unavailable"));
+
+    reachLayoutReady(app, plugin);
+
+    await vi.waitFor(() =>
+      expect(plugin.podcastDownloadService.isPathDeletionPending(path)).toBe(
+        true,
+      ),
+    );
+    expect(consoleError).toHaveBeenCalled();
+  });
+
   it("leaves every download alone while the rule is off", async () => {
     const { app, plugin } = await launched({
       podcastDownloadAutoDelete: false,
