@@ -246,8 +246,8 @@ describe("Save a copy from the dashboard card menu (#1948)", () => {
     // The copy exists, and the note the article is associated with kept the
     // text the user wrote in it.
     const copy = app.vault.getAbstractFileByPath(COPY_PATH);
-    expect(copy).toBeInstanceOf(TFile);
-    expect(await app.vault.read(copy as TFile)).toContain("Episode");
+    if (!(copy instanceof TFile)) throw new Error("Expected the new copy");
+    expect(await app.vault.read(copy)).toContain("Episode");
     expect(await app.vault.read(original)).toBe("my notes");
 
     // The association still names the original note, and nothing persisted it
