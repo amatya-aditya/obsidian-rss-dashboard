@@ -8,6 +8,7 @@
 //   node scripts/obsidian-cdp.mjs eval ./probe.js
 //   echo '1 + 1' | node scripts/obsidian-cdp.mjs eval -
 //   node scripts/obsidian-cdp.mjs shot ./dashboard.png
+//   node scripts/obsidian-cdp.mjs shot ./episode.png --focus ".episode-row"
 //   node scripts/obsidian-cdp.mjs repl ./steps.txt
 //   node scripts/obsidian-cdp.mjs open-settings rss-dashboard
 //   node scripts/obsidian-cdp.mjs --settings shot ./settings.png
@@ -151,7 +152,10 @@ Usage: node scripts/obsidian-cdp.mjs [options] <command> [argument]
 Commands:
   targets            List debuggable page targets on the probed ports.
   eval <file|->      Evaluate JavaScript in the target and print the result.
-  shot <out.png>     Capture a PNG screenshot of the target.
+  shot <out.png> [--focus <selector>]
+                     Capture a PNG screenshot of the target. --focus names the
+                     element the capture must show: it is revealed first (see
+                     the --focus option below).
   repl [file|->]     Run a batch of steps over one connection (alias: batch).
   open-settings <id> Open Settings on the tab with this id (for example
                      rss-dashboard) and wait for the Settings window. Needs
@@ -185,7 +189,9 @@ Commands:
 
 Batch steps (one per line in a repl script):
   @eval <expr>       Evaluate an expression, or a multi-line body below it.
-  @shot <out.png>    Capture a screenshot.
+  @shot <out.png> [--focus <selector>]
+                     Capture a screenshot. --focus reveals the named element
+                     before the capture, as the shot command does.
   @wait <ms>         Pause.
   @target <text>     Switch to the page whose title contains <text>.
   @settings          Switch to the Settings window.
@@ -229,6 +235,12 @@ Options:
                      for Obsidian Android's WebView.
   --wait <ms>        Poll for a ready vault target for up to <ms> before failing
                      (default: 0, fail fast).
+  --focus <selector>
+                     With shot, guarantee the capture shows this element: open
+                     any collapsed <details> ancestor, scroll it to the center
+                     of the viewport, and wait for layout before capturing. A
+                     selector that matches nothing fails the shot. In a repl
+                     script, put --focus on the @shot step instead.
   --json             Print machine-readable output where supported.
   -h, --help         Show this help.
 
@@ -349,6 +361,15 @@ function assertSettingsFlag(options) {
   }
 }
 
+/** `--focus` names the element a shot must reveal, so only shot takes it. */
+function assertFocusFlag(options) {
+  if (options.focus !== undefined && options.command !== "shot") {
+    throw new CdpError(
+      "--focus applies to the shot command only; in a repl script put --focus on the @shot step.",
+    );
+  }
+}
+
 /** `--keep-settings` and `--keep-left` only mean anything to prepare-vault. */
 function assertKeepFlags(options) {
   if (
@@ -376,6 +397,7 @@ export function parseArgs(argv, env = process.env) {
     profile: env[ENV_PROFILE] || undefined,
     urlPrefix: env[ENV_URL_PREFIX] || undefined,
     settings: false,
+    focus: undefined,
     keepSettings: false,
     keepLeft: false,
     waitMs: 0,
@@ -400,6 +422,9 @@ export function parseArgs(argv, env = process.env) {
       options.json = true;
     } else if (arg === "--settings") {
       options.settings = true;
+    } else if (arg === "--focus" || arg.startsWith("--focus=")) {
+      options.focus = nonEmptyValue(optionValue(argv, i, "--focus"), "--focus");
+      if (!arg.includes("=")) i += 1;
     } else if (arg === "--keep-settings") {
       options.keepSettings = true;
     } else if (arg === "--keep-left") {
@@ -466,6 +491,7 @@ export function parseArgs(argv, env = process.env) {
   options.command = command === "batch" ? "repl" : command;
   assertArity(options.command, args);
   assertSettingsFlag(options);
+  assertFocusFlag(options);
   assertKeepFlags(options);
   options.args = args;
   return options;
@@ -708,11 +734,118 @@ export function summarizeAxQuery(nodes) {
 }
 
 /**
+ * Reads a shot's arguments: an output path and an optional `--focus <selector>`
+ * (also `--focus=<selector>`). The selector runs to the end of the line, so it
+ * may contain spaces. Exported for unit tests.
+ *
+ * @param {string} tokens
+ * @returns {{ path: string, focus?: string }}
+ */
+export function parseShotArgs(tokens) {
+  const text = String(tokens ?? "").trim();
+  if (text === "") {
+    throw new CdpError(
+      "shot needs an output path, for example shot dashboard.png.",
+    );
+  }
+  const marker = /(?:^|\s)--focus(?==|\s|$)/.exec(text);
+  if (!marker) {
+    return { path: text };
+  }
+  const path = text.slice(0, marker.index).trim();
+  if (path === "") {
+    throw new CdpError(
+      "shot needs an output path, for example shot dashboard.png.",
+    );
+  }
+  const focus = text
+    .slice(marker.index)
+    .replace(/^\s*--focus/, "")
+    .replace(/^\s*=?\s*/, "")
+    .trim();
+  if (focus === "") {
+    throw new CdpError("Option --focus needs a selector value.");
+  }
+  return { path, focus };
+}
+
+/**
+ * What a shot does before capturing when `--focus <selector>` names its
+ * subject: find the element, open a collapsed `<details>` ancestor (or the
+ * element itself when it is one), read layout so the reopened panel has relaid
+ * out, then scroll it to the centre of the viewport. It stays **synchronous**:
+ * a promise result arrives as `{}` through the harness's REPL-mode evaluate, so
+ * an `await` here would silently break the flag. Returns
+ * `{ matched: false, selector }` when nothing matches, which the CLI turns into
+ * a failure naming the selector. Exported for unit tests.
+ */
+export function focusTarget(element, selector) {
+  if (!element) {
+    return { matched: false, selector };
+  }
+
+  let opened = 0;
+  for (let node = element; node; node = node.parentElement ?? null) {
+    if (String(node.tagName ?? "").toUpperCase() === "DETAILS" && !node.open) {
+      node.open = true;
+      opened += 1;
+    }
+  }
+
+  // Reading layout forces the reflow a just-opened details needs, so the scroll
+  // below lands on the settled position. The script stays synchronous because a
+  // promise result arrives as `{}` through the harness's REPL-mode evaluate.
+  void element.getBoundingClientRect();
+  element.scrollIntoView({ block: "center", inline: "nearest" });
+  return { matched: true, selector, opened };
+}
+
+/**
+ * The page script `--focus` evaluates. The element work lives in
+ * `focusTarget`, which is stringified into the page and unit-tested directly,
+ * so the DOM behaviour is exercised in jsdom rather than through eval here. The
+ * script's value is JSON text: an object returned from a promise does not
+ * survive `replMode`, and a capture must not read that as "matched nothing".
+ */
+export function focusScript(selector) {
+  const selection = JSON.stringify(String(selector ?? ""));
+  return `JSON.stringify((${focusTarget.toString()})(document.querySelector(${selection}), ${selection}))`;
+}
+
+/**
+ * Turns the focus script's result into the error the CLI fails with: a shot
+ * whose `--focus` selector matched nothing must not silently capture some other
+ * part of the page. Exported for unit tests.
+ *
+ * @param {string} selector
+ * @param {unknown} value
+ * @returns {CdpError | undefined}
+ */
+export function focusResultError(selector, value) {
+  let result = value;
+  if (typeof value === "string") {
+    try {
+      result = JSON.parse(value);
+    } catch {
+      result = undefined;
+    }
+  }
+  if (result && result.matched === true) return undefined;
+  if (result && result.matched === false) {
+    return new CdpError(`shot: --focus selector matched nothing: ${selector}`);
+  }
+  return new CdpError(
+    `shot: --focus could not be applied to ${selector} (unexpected result).`,
+  );
+}
+
+/**
  * Reads a batch script into steps. Each step starts on a line beginning with
  * `@`: `@eval` (with an inline expression or a multi-line body up to the next
- * `@` line), `@shot <path>`, `@wait <ms>`, `@target <title>`, `@settings`,
- * `@vault`, `@key <key> [count]`, `@click [button] <selector>`,
- * `@ax <selector>`, `@axquery <role> <selector>`, or `@viewport [window] <size>`.
+ * `@` line), `@shot <path> [--focus <selector>]`, `@wait <ms>`,
+ * `@target <title>`, `@settings`, `@vault`, `@key <key> [count]`,
+ * `@click [button] <selector>`, `@ax <selector>`,
+ * `@axquery <role> <selector>`, or `@viewport [window] <size>`.
  * Blank lines between steps are ignored. Exported for unit tests.
  */
 export function parseBatch(text) {
@@ -763,7 +896,17 @@ export function parseBatch(text) {
       if (inline.trim() === "") {
         throw new CdpError(`Line ${stepLine}: @shot needs an output path.`);
       }
-      steps.push({ kind: "shot", path: inline.trim() });
+      let shot;
+      try {
+        shot = parseShotArgs(inline);
+      } catch (error) {
+        throw new CdpError(`Line ${stepLine}: ${errorMessage(error)}`);
+      }
+      steps.push({
+        kind: "shot",
+        path: shot.path,
+        ...(shot.focus ? { focus: shot.focus } : {}),
+      });
     } else if (name === "wait") {
       const ms = Number(inline.trim());
       if (inline.trim() === "" || !Number.isFinite(ms) || ms < 0) {
@@ -2072,6 +2215,14 @@ async function openTarget(host, ports, title, options = {}) {
   throw new CdpError(outcome.reason);
 }
 
+/** Reveals a shot's `--focus` subject, failing when its selector matches nothing. */
+async function focusOn(connection, selector) {
+  if (selector === undefined) return;
+  const value = (await evaluate(connection, focusScript(selector))).value;
+  const failure = focusResultError(selector, value);
+  if (failure) throw failure;
+}
+
 /** Runs every step over one connection, reconnecting on `@target`, `@settings` and `@vault`. */
 async function runBatch(options, initialConnection, steps) {
   let connection = initialConnection;
@@ -2114,8 +2265,11 @@ async function runBatch(options, initialConnection, steps) {
       } else if (step.kind === "wait") {
         await delay(step.ms);
       } else if (step.kind === "shot") {
+        await focusOn(connection, step.focus);
         await screenshot(connection, step.path);
-        console.log(`shot -> ${step.path}`);
+        console.log(
+          `shot -> ${step.path}${step.focus ? ` (focus ${step.focus})` : ""}`,
+        );
       } else if (step.kind === "key") {
         for (let i = 0; i < step.count; i += 1) {
           await pressKey(connection, step.key);
@@ -2546,8 +2700,11 @@ async function main() {
       return;
     }
     if (options.command === "shot") {
+      await focusOn(connection, options.focus);
       await screenshot(connection, options.args[0]);
-      console.log(`Wrote ${options.args[0]}`);
+      console.log(
+        `Wrote ${options.args[0]}${options.focus ? ` (focus ${options.focus})` : ""}`,
+      );
       return;
     }
     await runBatch(options, connection, steps);

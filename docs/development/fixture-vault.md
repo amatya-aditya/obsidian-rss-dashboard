@@ -161,7 +161,12 @@ The server is dependency-free. It serves the `.html` pages and the `.gif` and
 feed at `/user-agent-feed.xml`, on `127.0.0.1:8787` — the address the seeded
 link, the counter images, and the seeded feed all use. Every request it answers
 prints the identity headers that request carried, so you can confirm what the
-fetch actually sent. If that port is already taken, free it, or change
+fetch actually sent. It also appends every line it prints to
+`fixture-server.log` at the repository root (gitignored), announced at startup,
+so a finished session keeps its requests after the process is gone; `--log
+<path>` writes elsewhere and `--no-log` keeps the terminal only. Read that file
+when a check needs the requests themselves — the terminal is not a record. If
+that port is already taken, free it, or change
 `FIXTURE_SERVER_PORT` in `scripts/generate-fixture-vault.mjs`, regenerate the
 template, and reset the vault. With the server stopped the article still opens;
 the preview stays blank because the fetch fails, as it would for any unreachable
@@ -527,6 +532,53 @@ it has no `app`:
 @target Settings
 @eval window.close()
 ```
+
+### Capturing the podcast player
+
+A podcast check turns on the player, so a capture of the episode list instead of
+it proves nothing. The player sits at the top of the Reader, above a collapsed
+**Episode details** disclosure (notes and metadata, no rows) and a separate
+episode-list section, so scrolling one pane to browse episodes is enough to drop
+the transport row out of frame.
+
+Drive it in this order: `npm run fixture:serve`, filter the dashboard to **The
+Changelog (fixture)**, click the episode card, then act through the player and
+the Reader toolbar. `shot --focus <selector>` puts the element under test in
+frame before capturing, opens any collapsed `<details>` above it, and **fails**
+when the selector matches nothing:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" \
+  --expect-vault "$PWD\.fixture-vault" \
+  shot player.png --focus .rss-reader-podcast-container
+```
+
+In a `repl` script the same flag goes on the step: `@shot player.png --focus
+.rss-reader-podcast-container`. It opens a collapsed `<details>` that is the
+target or contains it — the disclosure itself, or anything inside it — and
+otherwise just frames the match; the selector resolves with `querySelector`, so
+the first match wins. A capture of transport, chapter or download state must show
+the transport row and the element the check is about; a notes check frames
+**Episode details** instead, with no transport row, which is why the rule is per
+capture and not one shape for every podcast shot.
+
+Selectors the podcast checks use, from the player down:
+
+| What                                                                  | Selector                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The player, the title, the audio element (its `src` is the source)    | `.rss-reader-podcast-container`, `.podcast-title-display`, `.rss-reader-podcast-container audio`                                                                                                              |
+| Play/pause, rewind 30, forward 30                                     | `.rss-play-pause`, `.rss-rewind`, `.rss-forward`                                                                                                                                                              |
+| Time label, length, scrubber, filled bar                              | `.rss-current-time`, `.rss-duration`, `.podcast-progress-bar`, `.podcast-progress-bar-filled`                                                                                                                 |
+| Chapter line, sleep band                                              | `.podcast-chapter-label`, `.podcast-sleep-band`                                                                                                                                                               |
+| Download status line, its Cancel/Undo action                          | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`                                                                                                                   |
+| Speed, sleep timer                                                    | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                                                                                                                                  |
+| Episode details disclosure (notes and metadata, collapsed by default) | `details.podcast-episode-details`, `details.podcast-episode-details > summary`                                                                                                                                |
+| Episode list and one episode's row (sibling section below the player) | `.podcast-episode-list-section`, `.episode-list`, `.episode-list-row-container` (`.active`, `:nth-child(n)`), `.episode-list-row`, `.episode-list-audio-action`                                               |
+| Filtering the dashboard to the podcast feed                           | `.rss-dashboard-sidebar .rss-dashboard-feed.podcast-feed`                                                                                                                                                     |
+| Download via the Reader toolbar                                       | `[data-rss-action="save"]` then `.menu-item-title` (the first is `Download podcast audio`; the dashboard's inline reader has its own `save` action, so scope the click to the Reader leaf when both are open) |
+
+The episode list renders 20 rows at a time and offers **Load more episodes**, so
+an episode outside the first 20 is not in the DOM until the list is widened.
 
 ### Drive the Settings window under the guard
 

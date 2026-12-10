@@ -39,6 +39,34 @@ commits are there:
 
     git log --oneline origin/dev..HEAD
 
+Before review, retrospection, or hand-off — not only before writing code — check
+that the base has not moved underneath the work:
+
+    npm run check:branch-fresh
+
+It fetches `origin/dev` and fails, naming the commits you are missing, when your
+base is behind it. On a `release/x.y.z` branch pass the base it actually targets
+(`npm run check:branch-fresh -- --base origin/release/x.y.z`), and follow
+`docs/agents/release-branch.md` rather than rebasing onto `dev`. A stale base silently invalidates findings drawn from it: a
+file you read, a check you ran, and a conclusion you recorded all describe the
+base you had, not the one the pull request will meet.
+
+### Scratch scripts run in a shared checkout
+
+A script written for one experiment runs in a checkout that is someone's work in
+progress, and an agent session's shell has no confirmation prompt between it and
+a shared branch. So a scratch script starts with `set -euo pipefail`, takes its
+target directories as absolute arguments instead of `cd`-ing into them, and
+writes them under the operating system's temporary directory. A failed `cd` in a
+script without `set -e` continues to the next line — that is how a `git push -f
+origin dev` once ran here, from a `cd ..` that landed in the worktree.
+
+Reviews read a fixed revision: on a checkout another agent is using, review a
+detached snapshot (`git worktree add --detach <tmp>/review-<sha> <sha>`) rather
+than the live tree. The pre-push hook additionally refuses a non-fast-forward
+push to `dev`, `master` or a `release/*` branch unless `ALLOW_PROTECTED_PUSH=1`
+is set; that guard is the control, a brief asking for read-only is not.
+
 ### Worktree dependencies
 
 A new worktree has no `node_modules`, and the build, tests, lint and git hooks
@@ -127,7 +155,12 @@ Before handing off a code change, run the relevant checks and report their resul
 
 `npm run build` creates only the production bundle. Obsidian's community
 scanner invokes the package build command in a clean source archive, so keep
-that command independent of Git and repository validation. For the combined
+that command independent of Git and repository validation. For a fast loop while
+iterating, `npm run check:fast` runs formatting, lint, the production type check
+and the test types — and nothing else: it runs no part of `check:compliance`
+(architecture, CSS scope, platform, doc links, changelog fragments, the audits)
+and builds no bundle, so it is a per-iteration loop, never the hand-off gate. Run
+`npm run build:validated` once before hand-off. For the combined
 local gate, run `npm run build:validated`: it runs `check:compliance`
 (including architecture, CSS scope, platform, dependency audit, and
 `format:check`), repository-wide lint, production TypeScript checking, test
