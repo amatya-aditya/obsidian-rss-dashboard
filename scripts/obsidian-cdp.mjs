@@ -770,12 +770,14 @@ export function parseShotArgs(tokens) {
 }
 
 /**
- * The expression a shot runs before capturing when `--focus <selector>` names
- * its subject: find the element, open any collapsed `<details>` ancestor, wait
- * two animation frames for layout and lazy work to settle, then scroll it to
- * the center of the viewport. Returns `{ matched: false, selector }` when
- * nothing matches, which the CLI turns into a failure naming the selector.
- * Exported for unit tests.
+ * What a shot does before capturing when `--focus <selector>` names its
+ * subject: find the element, open a collapsed `<details>` ancestor (or the
+ * element itself when it is one), read layout so the reopened panel has relaid
+ * out, then scroll it to the centre of the viewport. It stays **synchronous**:
+ * a promise result arrives as `{}` through the harness's REPL-mode evaluate, so
+ * an `await` here would silently break the flag. Returns
+ * `{ matched: false, selector }` when nothing matches, which the CLI turns into
+ * a failure naming the selector. Exported for unit tests.
  */
 export function focusTarget(element, selector) {
   if (!element) {

@@ -554,12 +554,13 @@ node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" \
 ```
 
 In a `repl` script the same flag goes on the step: `@shot player.png --focus
-.rss-reader-podcast-container`. It opens a collapsed `<details>` only when the
-target is inside it, so it frames **Episode details** for a notes check and
-scrolls the list for a row check; the selector resolves with `querySelector`, so
-the first match wins. Every capture of a player state must show the transport row
-and the element the check is about; a shot that does not is a missing capture, not
-evidence.
+.rss-reader-podcast-container`. It opens a collapsed `<details>` that is the
+target or contains it — the disclosure itself, or anything inside it — and
+otherwise just frames the match; the selector resolves with `querySelector`, so
+the first match wins. A capture of transport, chapter or download state must show
+the transport row and the element the check is about; a notes check frames
+**Episode details** instead, with no transport row, which is why the rule is per
+capture and not one shape for every podcast shot.
 
 Selectors the podcast checks use, from the player down:
 
