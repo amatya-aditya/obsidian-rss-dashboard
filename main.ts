@@ -140,6 +140,7 @@ import { SavedArticleAssociationService } from "./src/services/saved-article-ass
 import { PodcastDownloadService } from "./src/services/podcast-download-service";
 import { PodcastDeletionQueue } from "./src/services/podcast-deletion-queue";
 import { PodcastDownloadRecordStore } from "./src/services/podcast-download-records";
+import { PodcastDownloadRetention } from "./src/services/podcast-download-retention";
 
 export interface FiltersUpdatedEventPayload {
   source: string;
@@ -258,6 +259,7 @@ export default class RssDashboardPlugin extends Plugin {
   public readonly podcastDownloadRecords: PodcastDownloadRecordStore;
   public readonly podcastDeletionQueue: PodcastDeletionQueue;
   public readonly podcastDownloadService: PodcastDownloadService;
+  public readonly podcastDownloadRetention: PodcastDownloadRetention;
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
@@ -272,6 +274,16 @@ export default class RssDashboardPlugin extends Plugin {
       this.podcastDownloadRecords,
       this.podcastDeletionQueue,
     );
+    this.podcastDownloadRetention = new PodcastDownloadRetention({
+      app,
+      getFolder: () =>
+        this.settings?.media?.podcastAudioFolder ??
+        DEFAULT_SETTINGS.media.podcastAudioFolder ??
+        "RSS Dashboard/Saved podcasts",
+      getMedia: () => this.settings?.media,
+      records: this.podcastDownloadRecords,
+      downloads: this.podcastDownloadService,
+    });
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
       shouldWriteSnapshot: () => {
@@ -1214,10 +1226,19 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
-      // A queue carried over from a previous session means Obsidian closed
-      // before the trash finished; finish it now, before any table is read.
-      void this.podcastDownloadService.flushPendingDeletions();
+      void this.finishCarriedOverPodcastDeletions();
     });
+  }
+
+  /**
+   * Finishes the queue a previous session left, then expires what grew old
+   * while Obsidian was closed (#1915). The order is the point: the trash
+   * forgets a file's download time, so a path flushed here is no longer a
+   * retention candidate and only what genuinely remains gets aged.
+   */
+  private async finishCarriedOverPodcastDeletions(): Promise<void> {
+    await this.podcastDownloadService.flushPendingDeletions();
+    this.podcastDownloadRetention.sweep();
   }
 
   private registerProtocolHandler(): void {

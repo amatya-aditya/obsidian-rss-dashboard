@@ -10,6 +10,11 @@ import { renderMediaSettingsTab } from "../../../src/settings/tabs/media-setting
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import { PodcastDownloadRecordStore } from "../../../src/services/podcast-download-records";
 import {
+  PODCAST_RETENTION_DAY_MS,
+  PodcastDownloadRetention,
+  PodcastKeptDownloadsStore,
+} from "../../../src/services/podcast-download-retention";
+import {
   PODCAST_DOWNLOAD_INITIAL_ROWS,
   buildPodcastDownloadInventory,
 } from "../../../src/services/podcast-download-inventory";
@@ -55,6 +60,7 @@ function createPlugin(
   settings: RssDashboardSettings,
   service: PodcastDownloadService,
   records: PodcastDownloadRecordStore,
+  retention: PodcastDownloadRetention,
 ) {
   return {
     app,
@@ -66,31 +72,52 @@ function createPlugin(
     applyPodcastSleepTimerBand: vi.fn(async () => {}),
     podcastDownloadService: service,
     podcastDownloadRecords: records,
+    podcastDownloadRetention: retention,
   };
 }
 
 async function renderTab(
   app: App,
   feeds: Feed[] = [podcastFeed()],
+  clock: () => number = () => Date.now(),
+  media: Partial<RssDashboardSettings["media"]> = {},
 ): Promise<{
   container: HTMLElement;
+  settings: RssDashboardSettings;
   service: PodcastDownloadService;
   records: PodcastDownloadRecordStore;
+  retention: PodcastDownloadRetention;
   cleanup: (() => void) | null;
 }> {
   const container = document.body.createDiv();
   const settings = settingsWithFeeds(feeds);
+  Object.assign(settings.media, media);
   const records = new PodcastDownloadRecordStore(app);
   const service = new PodcastDownloadService(
     app,
     () => settings.media.podcastAudioFolder ?? folder,
     records,
   );
+  const retention = new PodcastDownloadRetention({
+    app,
+    getFolder: () => settings.media.podcastAudioFolder ?? folder,
+    getMedia: () => settings.media,
+    records,
+    downloads: service,
+    now: clock,
+  });
   const cleanup = renderMediaSettingsTab(
     container,
-    createPlugin(app, settings, service, records) as never,
+    createPlugin(app, settings, service, records, retention) as never,
   );
-  return { container, service, records, cleanup };
+  return {
+    container,
+    settings,
+    service,
+    records,
+    retention,
+    cleanup,
+  };
 }
 
 async function addAudio(
@@ -608,5 +635,344 @@ describe("downloaded podcasts inventory on the rendered list", () => {
 
     expect(inventory.fileCount).toBe(2);
     expect(episodeRows(container)).toHaveLength(2);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Automatic deletion of old downloads (#1915)
+// ─────────────────────────────────────────────────────────────────────────────
+
+const retentionNow = Date.parse("2026-06-01T00:00:00.000Z");
+const retentionDay = PODCAST_RETENTION_DAY_MS;
+
+function settingRow(container: HTMLElement, name: string): HTMLElement | null {
+  return (
+    Array.from(container.querySelectorAll<HTMLElement>(".setting-item")).find(
+      (row) => row.querySelector(".setting-item-name")?.textContent === name,
+    ) ?? null
+  );
+}
+
+function retentionToggle(container: HTMLElement): HTMLInputElement | null {
+  return (
+    settingRow(
+      container,
+      "Automatically delete downloads",
+    )?.querySelector<HTMLInputElement>("input[type='checkbox']") ?? null
+  );
+}
+
+function daysField(container: HTMLElement): HTMLInputElement | null {
+  return (
+    settingRow(
+      container,
+      "Days to keep downloads",
+    )?.querySelector<HTMLInputElement>("input") ?? null
+  );
+}
+
+function countdownFor(container: HTMLElement, path: string): string | null {
+  return (
+    container.querySelector<HTMLElement>(
+      `[data-downloads-row="${path}"] .rss-dashboard-downloads-countdown`,
+    )?.textContent ?? null
+  );
+}
+
+function keepFor(
+  container: HTMLElement,
+  path: string,
+): HTMLButtonElement | null {
+  return (
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>("[data-downloads-keep]"),
+    ).find((button) => button.getAttribute("data-downloads-keep") === path) ??
+    null
+  );
+}
+
+/** Flips a settings checkbox the way the host does: checked, then `change`. */
+function switchToggle(toggle: HTMLInputElement, on: boolean): void {
+  toggle.checked = on;
+  toggle.dispatchEvent(new Event("change"));
+}
+
+/** Types a value and commits the field the way blur or Enter does. */
+function commitDays(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
+  input.dispatchEvent(new Event("change"));
+}
+
+/** Writes this device's download time the way a completed download does. */
+function recordDownload(app: App, path: string, at: number): void {
+  const records = new PodcastDownloadRecordStore(app);
+  records.record(path, at);
+}
+
+describe("podcast download retention settings", () => {
+  it("offers automatic deletion off by default, with the days field hidden", async () => {
+    const app = App.createMock();
+    const { container, settings } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+
+    const toggle = retentionToggle(container);
+    expect(toggle).not.toBeNull();
+    expect(toggle?.closest("label")?.classList.contains("is-enabled")).toBe(
+      false,
+    );
+    expect(settings.media.podcastDownloadAutoDelete).toBe(false);
+    // Off is the only way to disable the rule, so the window is still stored.
+    expect(settings.media.podcastDownloadRetentionDays).toBe(30);
+    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(true);
+    expect(
+      settingRow(container, "Automatically delete downloads")?.textContent,
+    ).toContain("never deleted automatically");
+  });
+
+  it("reveals the days field once the rule is on, keeping the stored window", async () => {
+    const app = App.createMock();
+    const { container, settings } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    expect(settings.media.podcastDownloadAutoDelete).toBe(true);
+    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(false);
+    expect(daysField(container)?.value).toBe("30");
+
+    switchToggle(retentionToggle(container)!, false);
+    await settle();
+
+    expect(settings.media.podcastDownloadAutoDelete).toBe(false);
+    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(true);
+  });
+
+  it("clamps the window to 1-365 days and restores a blank or unreadable entry", async () => {
+    const app = App.createMock();
+    const { container, settings } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    commitDays(daysField(container)!, "0");
+    await settle();
+    expect(settings.media.podcastDownloadRetentionDays).toBe(1);
+
+    commitDays(daysField(container)!, "1000");
+    await settle();
+    expect(settings.media.podcastDownloadRetentionDays).toBe(365);
+    expect(daysField(container)?.value).toBe("365");
+
+    commitDays(daysField(container)!, "45");
+    await settle();
+    expect(settings.media.podcastDownloadRetentionDays).toBe(45);
+
+    commitDays(daysField(container)!, "");
+    await settle();
+    expect(settings.media.podcastDownloadRetentionDays).toBe(45);
+    expect(daysField(container)?.value).toBe("45");
+
+    commitDays(daysField(container)!, "soon");
+    await settle();
+    expect(settings.media.podcastDownloadRetentionDays).toBe(45);
+    expect(daysField(container)?.value).toBe("45");
+  });
+
+  it("expires what is already old when the rule is turned on", async () => {
+    const app = App.createMock();
+    const old = expectedPodcastAudioPath(folder, episode);
+    const fresh = `${folder}/Example Show/fresh episode.mp3`;
+    await addAudio(app, old);
+    await addAudio(app, fresh);
+    recordDownload(app, old, retentionNow - 40 * retentionDay);
+    recordDownload(app, fresh, retentionNow - 2 * retentionDay);
+    const { container, service } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    expect(service.isPathDeletionPending(old)).toBe(true);
+    expect(service.isPathDeletionPending(fresh)).toBe(false);
+    // The automatic queue keeps the same neutral Undo a manual delete has.
+    expect(actionFor(container, old)?.textContent).toBe("Undo");
+  });
+});
+
+describe("downloaded podcasts list under a retention rule", () => {
+  it("shows the remaining time beside the title of a recorded episode", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 27 * retentionDay);
+
+    const { container } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: true },
+    );
+
+    expect(countdownFor(container, path)).toBe("3 days left");
+    // The title keeps its own cell, so the countdown never displaces it.
+    expect(
+      container.querySelector(
+        `[data-downloads-row="${path}"] .rss-dashboard-downloads-name-text`,
+      )?.textContent,
+    ).toContain("A useful episode");
+  });
+
+  it("says nothing about a row this device did not download", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+
+    const { container } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: true },
+    );
+
+    expect(countdownFor(container, path)).toBeNull();
+  });
+
+  it("shows no countdown at all while the rule is off", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 27 * retentionDay);
+
+    const { container } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+
+    expect(countdownFor(container, path)).toBeNull();
+  });
+
+  it("marks an episode kept from its row and quiets its countdown", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 27 * retentionDay);
+    const { container } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: true },
+    );
+
+    expect(keepFor(container, path)?.textContent).toBe("Keep");
+    expect(keepFor(container, path)?.getAttribute("aria-label")).toBe(
+      "Keep A useful episode",
+    );
+    expect(countdownFor(container, path)).toBe("3 days left");
+
+    keepFor(container, path)?.click();
+
+    expect(keepFor(container, path)?.textContent).toBe("Kept");
+    expect(keepFor(container, path)?.getAttribute("class")).toContain(
+      "is-muted",
+    );
+    expect(keepFor(container, path)?.getAttribute("aria-label")).toBe(
+      "Stop keeping A useful episode",
+    );
+    expect(countdownFor(container, path)).toBeNull();
+    // The mark is this device's, so it is stored beside the download times.
+    expect(new PodcastKeptDownloadsStore(app).isKept(path)).toBe(true);
+
+    keepFor(container, path)?.click();
+
+    expect(keepFor(container, path)?.textContent).toBe("Keep");
+    expect(countdownFor(container, path)).toBe("3 days left");
+  });
+
+  it("never queues a kept episode, but still lists, counts and deletes it", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 400 * retentionDay);
+    const { container, service } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+    keepFor(container, path)?.click();
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    expect(service.pendingDeletePaths()).toEqual([]);
+    expect(episodeRows(container)).toHaveLength(1);
+
+    // Keep exempts from automatic deletion only: the manual paths still work.
+    checkboxFor(container, path)!.click();
+    expect(selectionText(container)).toBe("1 selected · 8 B");
+    container
+      .querySelector<HTMLButtonElement>("[data-downloads-delete-selected]")
+      ?.click();
+    clickModalButton("Delete selected");
+    await settle();
+
+    expect(service.isPathDeletionPending(path)).toBe(true);
+  });
+
+  it("returns focus to the Keep control after it flips, never to Delete", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 27 * retentionDay);
+    const { container } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: true },
+    );
+
+    keepFor(container, path)?.focus();
+    keepFor(container, path)?.click();
+
+    // A second Enter must flip the mark back, not reach Delete beside it.
+    expect(document.activeElement).toBe(keepFor(container, path));
+    expect(keepFor(container, path)?.textContent).toBe("Kept");
+  });
+
+  it("trashes an automatically queued file when the session closes, and forgets its age", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 40 * retentionDay);
+    const { container, service } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+    );
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+    expect(service.isPathDeletionPending(path)).toBe(true);
+
+    await service.flushPendingDeletions();
+
+    expect(app.vault.getAbstractFileByPath(path)).toBeNull();
+    expect(
+      new PodcastDownloadRecordStore(app).getDownloadedAt(path),
+    ).toBeNull();
   });
 });

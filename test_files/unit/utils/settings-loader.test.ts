@@ -130,6 +130,36 @@ describe("settings-loader", () => {
       ).toBe(true);
     });
 
+    it("defaults podcast retention off at 30 days and repairs a stored window", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      const fresh = loadAndNormalizeSettings({ media: {} }).media;
+      expect(fresh.podcastDownloadAutoDelete).toBe(false);
+      expect(fresh.podcastDownloadRetentionDays).toBe(30);
+      expect(
+        loadAndNormalizeSettings({
+          media: { podcastDownloadAutoDelete: "on" as unknown as boolean },
+        }).media.podcastDownloadAutoDelete,
+      ).toBe(false);
+      // 0 is not a window: off is the only way to disable the rule.
+      expect(
+        loadAndNormalizeSettings({
+          media: { podcastDownloadRetentionDays: 0 },
+        }).media.podcastDownloadRetentionDays,
+      ).toBe(1);
+      expect(
+        loadAndNormalizeSettings({
+          media: { podcastDownloadRetentionDays: 10_000 },
+        }).media.podcastDownloadRetentionDays,
+      ).toBe(365);
+      expect(
+        loadAndNormalizeSettings({
+          media: { podcastDownloadRetentionDays: 45 },
+        }).media.podcastDownloadRetentionDays,
+      ).toBe(45);
+    });
+
     it("defaults invalid image cache limits while retaining a valid unlimited preference", async () => {
       const { loadAndNormalizeSettings } =
         await import("../../../src/utils/settings-loader");

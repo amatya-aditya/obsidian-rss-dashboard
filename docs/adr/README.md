@@ -95,6 +95,7 @@ See the [ADR Policy](POLICY.md) for the complete lifecycle, authoring, and maint
 | [0047](0047-safe-regex-search-across-existing-search-surfaces.md)              | Safe Regex Search Across Existing Search Surfaces                        | accepted | Use explicit slash-delimited JavaScript regex across the existing article and sidebar search targets, with validation and a worker time limit.                                   |
 | [0048](0048-derive-downloaded-podcasts-from-the-folder.md)                     | Derive the Downloaded Podcasts Table from the Folder                     | accepted | List the audio files found in the podcast audio folder rather than a stored manifest, recovering episode titles where the vault still knows the episode.                         |
 | [0049](0049-keep-podcast-playback-position-across-a-source-switch.md)          | Keep Podcast Playback Position Across a Source Switch                    | accepted | Switch a playing podcast between the publisher URL and its stored copy automatically, keeping position and falling back when the copy cannot play.                               |
+| [0050](0050-age-podcast-downloads-from-device-local-facts.md)                  | Age Downloaded Podcasts from Device-Local Facts                          | accepted | Age podcast audio by the download time and the Keep mark this device holds, with the opt-in policy in settings and the swing through one pending-delete queue.                   |
 
 ## Creating a new ADR
 

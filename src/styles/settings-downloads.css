@@ -121,11 +121,19 @@
   outline-offset: 2px;
 }
 
+/* The countdown suffix is a child of the name cell, so the cell must not clip
+ * it: the title span carries the truncation, not the row. */
 .rss-dashboard-downloads-name {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+/* Hidden until the rule is turned on. A settings row is `display: flex` from
+ * the host theme, so the `hidden` attribute alone would not hide it. */
+.rss-dashboard-downloads-days[hidden] {
+  display: none;
 }
 
 .rss-dashboard-downloads-name-text {
@@ -137,6 +145,16 @@
 
 .rss-dashboard-downloads-meta,
 .rss-dashboard-downloads-size {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+/* The countdown rides beside the ellipsizing title (#1915): the title shrinks
+ * and truncates, this suffix keeps its whole width so the remaining time is
+ * never the part that gets cut. */
+.rss-dashboard-downloads-countdown {
+  flex: none;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   white-space: nowrap;
@@ -178,6 +196,19 @@ button.rss-dashboard-downloads-action {
   box-shadow: none;
   color: var(--text-normal);
   font-size: var(--font-ui-small);
+}
+
+/* Keep sits beside Delete in one action cell, so the row keeps its four
+ * columns and both actions stay on the 324px pane's last line (#1915). */
+.rss-dashboard-downloads-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  justify-self: end;
+}
+
+button.rss-dashboard-downloads-keep.is-muted {
+  color: var(--text-muted);
 }
 
 button.rss-dashboard-downloads-action:hover {

@@ -20,6 +20,7 @@ import {
 import { migrateKeywordRulesSettings } from "./keyword-rules-migration";
 import { migrateSaveVersionSetting } from "./save-version";
 import { normalizeTagChipRadius, repairTagChipRadius } from "./tag-chip-radius";
+import { clampPodcastRetentionDays } from "./podcast-retention-days";
 import { canonicalizeItemIdentityUrl } from "./url-utils";
 import { normalizeRefreshIntervalMinutes } from "./validation";
 import {
@@ -206,6 +207,13 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     settings.media.showPodcastSleepTimerBand =
       DEFAULT_SETTINGS.media.showPodcastSleepTimerBand;
   }
+  if (typeof settings.media.podcastDownloadAutoDelete !== "boolean") {
+    settings.media.podcastDownloadAutoDelete =
+      DEFAULT_SETTINGS.media.podcastDownloadAutoDelete;
+  }
+  settings.media.podcastDownloadRetentionDays = clampPodcastRetentionDays(
+    settings.media.podcastDownloadRetentionDays,
+  );
   settings.availableTags = Array.isArray(settings.availableTags)
     ? settings.availableTags
     : [...DEFAULT_SETTINGS.availableTags];
