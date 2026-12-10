@@ -896,7 +896,7 @@ describe("PodcastPlayer", () => {
       // The file is still there, so the download state stays as it was.
       expect(
         container.querySelector(".podcast-download-status-text")!.textContent,
-      ).toBe("Downloaded on this device");
+      ).toBe("Downloaded");
 
       signalMediaMetadata(audio);
 

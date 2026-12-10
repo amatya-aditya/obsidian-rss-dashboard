@@ -29,6 +29,7 @@ import { describePodcastAudioAction } from "../../components/podcast-audio-state
 import { createSettingsGroup } from "../settings-layout";
 import { formatBytes } from "../../utils/format-bytes";
 import { PodcastFolderPickerModal } from "../modals/podcast-folder-picker-modal";
+import { ConfirmActionModal } from "../modals/settings-modals";
 import { VaultFolderSuggest } from "../../components/folder-suggest";
 
 /** The persistent local-storage statement the issue requires under the heading. */
@@ -379,7 +380,9 @@ class DownloadedPodcastsView {
       text: "Delete selected",
       attr: { type: "button", "data-downloads-delete-selected": "" },
     });
-    clear.addEventListener("click", () => this.deleteSelected());
+    clear.addEventListener("click", () => {
+      void this.deleteSelected();
+    });
     this.refreshSelectionState();
   }
 
@@ -447,11 +450,27 @@ class DownloadedPodcastsView {
     bar.hidden = this.selected.size === 0;
   }
 
-  private deleteSelected(): void {
+  /**
+   * Asks before a selection goes to the trash. The confirmation names how many
+   * files and how much space are at stake, and cancelling leaves both the queue
+   * and the selection exactly as they were.
+   */
+  private async deleteSelected(): Promise<void> {
     const paths = [...this.selected];
     if (paths.length === 0) return;
+    let totalSize = 0;
+    for (const path of paths) totalSize += this.sizes.get(path) ?? 0;
+
+    const confirm = new ConfirmActionModal(this.plugin.app, {
+      title: "Delete selected podcast audio?",
+      message: `${paths.length} selected ${plural(paths.length, "episode", "episodes")} (${formatSize(totalSize)}) will move to the configured trash when Obsidian closes. Each one can be undone until then.`,
+      confirmLabel: "Delete selected",
+    });
+    confirm.open();
+    if (!(await confirm.waitForClose())) return;
+
     this.selected.clear();
-    for (const path of paths) this.service.queueDeletePath(path);
+    this.service.queueDeletePaths(paths);
     this.render();
   }
 
@@ -565,6 +584,10 @@ function renderFolderSetting(
   let input: HTMLInputElement | null = null;
   new Setting(containerEl)
     .setName("Podcast audio folder")
+    // A folder path is a free-text field, so the row takes the pane's whole
+    // control width and the button wraps beneath it instead of sharing a line
+    // that leaves the field its ~166px content width (#1937).
+    .setClass("rss-dashboard-settings-full-width")
     .setDesc(DOWNLOADED_PODCASTS_HELPER)
     .addText((text) => {
       text

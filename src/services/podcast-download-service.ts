@@ -174,8 +174,8 @@ export class PodcastDownloadService {
    * folder change, or the listener's own copy still has to be deletable.
    */
   queueDeletePath(path: string): boolean {
-    const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
-    if (!(file instanceof TFile)) return false;
+    const file = this.pendingFile(path);
+    if (!file) return false;
     if (this.pendingDeletes.has(file.path)) return true;
 
     this.pendingDeletes.add(file.path);
@@ -185,6 +185,36 @@ export class PodcastDownloadService {
     );
     this.notifyChanged();
     return true;
+  }
+
+  /**
+   * Queues a selection at once: one write and one notification, so clearing a
+   * whole show does not rebuild every listening surface once per file. Files
+   * that are gone or already queued are skipped, and the count is what was
+   * actually queued.
+   */
+  queueDeletePaths(paths: readonly string[]): number {
+    let queued = 0;
+    for (const path of paths) {
+      const file = this.pendingFile(path);
+      if (!file || this.pendingDeletes.has(file.path)) continue;
+      this.pendingDeletes.add(file.path);
+      queued += 1;
+    }
+    if (queued === 0) return 0;
+
+    this.persistPendingDeletes();
+    new Notice(
+      `${queued} podcast audio ${queued === 1 ? "file" : "files"} will move to the configured trash when Obsidian closes. Use undo to cancel.`,
+    );
+    this.notifyChanged();
+    return queued;
+  }
+
+  /** The file a path names, or null when it is not a file in this vault. */
+  private pendingFile(path: string): TFile | null {
+    const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
+    return file instanceof TFile ? file : null;
   }
 
   undoDeleteEpisode(item: FeedItem): boolean {

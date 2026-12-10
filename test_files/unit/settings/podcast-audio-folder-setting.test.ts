@@ -128,5 +128,4 @@ describe("podcast audio folder setting", () => {
     expect(children[0]?.getAttribute("type")).toBe("text");
     expect(children[1]?.tagName).toBe("BUTTON");
   });
-
 });

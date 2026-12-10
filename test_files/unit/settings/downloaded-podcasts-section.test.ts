@@ -169,6 +169,18 @@ function selectionText(container: HTMLElement): string | null {
   );
 }
 
+function clickModalButton(label: string): void {
+  const button = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".modal-container button"),
+  ).find((candidate) => candidate.textContent === label);
+  button?.click();
+}
+
+/** Lets the confirmation promise chain resolve before the next assertion. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
+}
+
 beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
@@ -414,6 +426,8 @@ describe("downloaded podcasts list", () => {
     container
       .querySelector<HTMLButtonElement>("[data-downloads-delete-selected]")
       ?.click();
+    clickModalButton("Delete selected");
+    await settle();
 
     expect(service.isPathDeletionPending(first)).toBe(true);
     expect(service.isPathDeletionPending(second)).toBe(true);
@@ -424,6 +438,36 @@ describe("downloaded podcasts list", () => {
       container.querySelector<HTMLElement>(".rss-dashboard-downloads-selection")
         ?.hidden,
     ).toBe(true);
+  });
+
+  it("asks before deleting a selection, naming the count and the size", async () => {
+    const app = App.createMock();
+    const first = expectedPodcastAudioPath(folder, episode);
+    const second = `${folder}/Example Show/b.mp3`;
+    await addAudio(app, first);
+    await addAudio(app, second);
+    const { container, service } = await renderTab(app);
+
+    checkboxFor(container, first)!.click();
+    checkboxFor(container, second)!.click();
+    container
+      .querySelector<HTMLButtonElement>("[data-downloads-delete-selected]")
+      ?.click();
+
+    const dialog = document.querySelector(
+      ".rss-dashboard-confirm-preview, .modal-container",
+    );
+    const text = document.body.textContent ?? "";
+    expect(dialog).not.toBeNull();
+    expect(text).toContain("2 selected episodes (16 B)");
+    expect(text).toContain("Delete selected podcast audio?");
+
+    clickModalButton("Cancel");
+    await settle();
+
+    expect(service.pendingDeletePaths()).toEqual([]);
+    expect(selectionText(container)).toBe("2 selected · 16 B");
+    expect(app.vault.getAbstractFileByPath(first)).not.toBeNull();
   });
 
   it("selects a whole feed from its group checkbox", async () => {

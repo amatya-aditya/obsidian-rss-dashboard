@@ -715,3 +715,40 @@ describe("PodcastDownloadService - pending deletions that outlive the session", 
     expect(store.paths).toEqual([]);
   });
 });
+
+describe("PodcastDownloadService - bulk queueing", () => {
+  it("queues a selection with one notification and reports the count", async () => {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const first = await app.vault.create("Audio/Example Show/a.mp3", "a");
+    const second = await app.vault.create("Audio/Example Show/b.mp3", "b");
+    const listener = vi.fn();
+    service.subscribe(listener);
+    listener.mockClear();
+
+    const queued = service.queueDeletePaths([
+      first.path,
+      second.path,
+      second.path,
+      "Audio/Example Show/missing.mp3",
+    ]);
+
+    expect(queued).toBe(2);
+    expect(service.pendingDeletePaths()).toEqual([first.path, second.path]);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips files that are already queued", async () => {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const file = await app.vault.create("Audio/Example Show/a.mp3", "a");
+    service.queueDeletePath(file.path);
+
+    expect(service.queueDeletePaths([file.path])).toBe(0);
+    expect(service.pendingDeletePaths()).toEqual([file.path]);
+  });
+});
