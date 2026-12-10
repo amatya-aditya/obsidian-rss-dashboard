@@ -158,9 +158,19 @@ describe("renderRulesSettingsTab() localization", () => {
     return containerEl.textContent ?? "";
   }
 
+  // The strings this tab passes to t(). Typed against the English catalog, so a
+  // key that is not in en.ts fails to compile.
+  const RULES_TAB_STRINGS = [
+    "Keyword rules",
+    "Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules.",
+    "Each rule can search four fields: title (the article title), preview (the preview text the feed supplied, shown on cards and in the feed view, even when summaries are hidden), content (the article body, or the feed description when there is none), and URL (the article link). Partial matches the keyword anywhere in a field. Exact matches it only as a whole word.",
+    "The bypass keyword rules option in the dashboard filter menu turns off all keyword rules at once, including per-feed rules, so it also passes every article.",
+    "Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited.",
+  ] as const satisfies readonly (keyof typeof en)[];
+
   it("shows every English string byte for byte under English", async () => {
     const text = await renderText();
-    for (const english of Object.keys(en)) {
+    for (const english of RULES_TAB_STRINGS) {
       expect(text).toContain(english);
     }
   });
@@ -168,7 +178,9 @@ describe("renderRulesSettingsTab() localization", () => {
   it("shows the Russian text under Russian and none of the English", async () => {
     __setObsidianLanguage("ru");
     const text = await renderText();
-    for (const [english, russian] of Object.entries(ru)) {
+    for (const english of RULES_TAB_STRINGS) {
+      const russian = ru[english];
+      expect(russian).toBeDefined();
       expect(text).toContain(russian);
       expect(text).not.toContain(english);
     }
