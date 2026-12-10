@@ -51,6 +51,22 @@ base is behind it. On a `release/x.y.z` branch pass the base it actually targets
 file you read, a check you ran, and a conclusion you recorded all describe the
 base you had, not the one the pull request will meet.
 
+### Scratch scripts run in a shared checkout
+
+A script written for one experiment runs in a checkout that is someone's work in
+progress, and an agent session's shell has no confirmation prompt between it and
+a shared branch. So a scratch script starts with `set -euo pipefail`, takes its
+target directories as absolute arguments instead of `cd`-ing into them, and
+writes them under the operating system's temporary directory. A failed `cd` in a
+script without `set -e` continues to the next line — that is how a `git push -f
+origin dev` once ran here, from a `cd ..` that landed in the worktree.
+
+Reviews read a fixed revision: on a checkout another agent is using, review a
+detached snapshot (`git worktree add --detach <tmp>/review-<sha> <sha>`) rather
+than the live tree. The pre-push hook additionally refuses a non-fast-forward
+push to `dev`, `master` or a `release/*` branch unless `ALLOW_PROTECTED_PUSH=1`
+is set; that guard is the control, a brief asking for read-only is not.
+
 ### Worktree dependencies
 
 A new worktree has no `node_modules`, and the build, tests, lint and git hooks

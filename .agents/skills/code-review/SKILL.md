@@ -7,6 +7,8 @@ description: Review a code change or pull request URL against original acceptanc
 
 Start by establishing the base: `npm run check:branch-fresh` (it fetches and fails when `origin/dev` moved; on a `release/x.y.z` branch pass `-- --base origin/release/x.y.z`), because findings drawn from a stale tree describe a file that is not the one under review.
 
+Review a fixed revision. On a checkout that another agent may be editing, read a detached snapshot (`git worktree add --detach <tmp>/review-<sha> <sha>`) instead of the live tree, and run no git command that writes there.
+
 Read the fixed review range, original spec/decisions, applicable repository standards, and [artifact contracts](references/shared/contracts.md). If the range or source cannot be established, identify that limitation and withhold affected verdicts.
 
 For a pull request URL, retrieve its metadata and diff through an available tracker integration, establish the base/head, and inspect the linked issue or spec. Review the PR without posting a review or changing it unless asked.

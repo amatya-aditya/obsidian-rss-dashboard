@@ -1,10 +1,52 @@
 #!/bin/sh
+#
+# Protects the shared branches from a push that removes commits.
+#
+# A force-push (or a push of an older tip) to `dev`, `master` or a release
+# branch deletes commits every other session and every merged pull request
+# depends on. That happened once: a scratch script's `cd` fell through and ran
+# `git push -f origin dev` from a working checkout, dropping four commits. The
+# branch ruleset refused the rewrite and the token bypassed the refusal.
+#
+# This gate is local, offline and fast: it reads the ref updates git hands the
+# hook on stdin and refuses a non-fast-forward to a shared branch. Fast-forwards
+# and feature-branch pushes pass untouched; a deliberate rewrite sets
+# ALLOW_PROTECTED_PUSH=1 and says why in the command.
+#
+# Wired by `npm run hooks:setup` (core.hooksPath=.githooks). Tests:
+# test_files/unit/pre-push-hook.test.ts.
 
 if [ "$SKIP_GIT_HOOKS" = "1" ]; then
   echo "[pre-push] SKIP_GIT_HOOKS=1 set, skipping."
-else
-  echo "[pre-push] Full build and test checks run in GitHub Actions on pull requests and dev/master pushes."
-  echo "[pre-push] Skipping local full checks to keep pushes fast."
+  exit 0
 fi
+
+zeros="0000000000000000000000000000000000000000"
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # A missing remote_sha means a new branch; nothing can be lost.
+  [ "$remote_sha" = "$zeros" ] && continue
+
+  case "$remote_ref" in
+    refs/heads/dev | refs/heads/master | refs/heads/release/*) ;;
+    *) continue ;;
+  esac
+
+  [ "$ALLOW_PROTECTED_PUSH" = "1" ] && continue
+
+  # A delete pushes the zero object as the new tip, which is never an ancestor.
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    branch="${remote_ref#refs/heads/}"
+    if [ "$local_sha" = "$zeros" ]; then
+      echo "[pre-push] Refusing to delete ${branch}: it is a shared branch." >&2
+    else
+      dropped=$(git rev-list --count "$local_sha..$remote_sha" 2>/dev/null || echo "?")
+      echo "[pre-push] Refusing a non-fast-forward push to ${branch}:" >&2
+      echo "[pre-push] it would drop ${dropped} commit(s) from a shared branch." >&2
+    fi
+    echo "[pre-push] Fast-forward instead, or set ALLOW_PROTECTED_PUSH=1 for a deliberate rewrite." >&2
+    exit 1
+  fi
+done
 
 exit 0
