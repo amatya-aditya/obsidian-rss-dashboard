@@ -86,7 +86,11 @@
 }
 
 .rss-dashboard-downloads-row--episode {
-  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  /* The action labels change length with the row's state: `Delete` becomes
+   * `Undo`, `Keep` becomes `Kept`. A content-sized action track resized every
+   * time, so the size and title columns beside it shifted with it (#1915
+   * drive). The track is fixed and the two actions share it. */
+  grid-template-columns: 20px minmax(0, 1fr) auto 8rem;
   font-weight: var(--font-normal);
 }
 
@@ -204,7 +208,18 @@ button.rss-dashboard-downloads-action {
   display: flex;
   align-items: center;
   gap: 2px;
-  justify-self: end;
+  /* Fill the fixed track: a content-sized cell would shrink and take the
+   * controls beside it with it. */
+  justify-self: stretch;
+}
+
+/* Half the track each, centred, so which label is showing never changes the
+ * width of this cell or the position of anything left of it. */
+.rss-dashboard-downloads-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
 }
 
 button.rss-dashboard-downloads-keep.is-muted {

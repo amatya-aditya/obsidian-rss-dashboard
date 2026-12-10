@@ -40,6 +40,33 @@ describe("downloads area layout", () => {
     expect(section["margin-bottom"]).toMatch(/^var\(--size-/);
   });
 
+  // The drive on #1915 found the row re-laying-out whenever a label changed
+  // length: `Delete`/`Undo` and `Keep`/`Kept` are different widths, and an
+  // `auto` action track resized the size and title columns beside it. jsdom
+  // cannot measure that, so the shape that prevents it is pinned here.
+  it("gives the row's action column a fixed track instead of a content-sized one", () => {
+    const row = declarationsFor(".rss-dashboard-downloads-row--episode");
+
+    // checkbox, flexible name, content-sized bytes, fixed action track. The
+    // last track is a length, never `auto`, so no label can resize it.
+    expect(row["grid-template-columns"].trim()).toMatch(
+      /^20px minmax\(0, 1fr\) auto \d+(\.\d+)?rem$/,
+    );
+  });
+
+  it("shares the fixed action track so a label change cannot move its neighbours", () => {
+    const actions = declarationsFor(".rss-dashboard-downloads-actions");
+    const buttons = declarationsFor(".rss-dashboard-downloads-actions button");
+
+    // Filling the track is what keeps each button at half of it; a
+    // content-sized cell would give way again.
+    expect(actions["justify-self"]).toBe("stretch");
+    expect(buttons["flex"]).toBe("1 1 0");
+    expect(buttons["text-align"]).toBe("center");
+    expect(buttons["min-width"]).toBe("0");
+    expect(buttons["white-space"]).toBe("nowrap");
+  });
+
   it("keeps the remarks flush inside the note instead of styling them as paragraphs", () => {
     expect(declarationsFor(".rss-dashboard-downloads-callout")["margin"]).toBe(
       "0",
