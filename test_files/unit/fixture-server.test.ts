@@ -1,7 +1,8 @@
 import { Buffer } from "node:buffer";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { request, type IncomingHttpHeaders, type Server } from "node:http";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { Readability } from "@mozilla/readability";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -33,13 +34,17 @@ import {
   URL_PATTERN_PIXEL_FILE,
 } from "../../scripts/generate-fixture-vault.mjs";
 import {
+  createRequestLog,
+  DEFAULT_LOG_PATH,
   describeRequestIdentity,
   HEAVY_ARTICLE_PATH,
   heavyArticleHtml,
   heavyArticleSizeKb,
   isFixtureFeedPath,
   isHeavyArticlePath,
+  parseServerArgs,
   resolveFixtureFile,
+  SERVER_USAGE,
   startFixtureServer,
 } from "../../scripts/fixture-server.mjs";
 import {
@@ -141,14 +146,23 @@ function getBytes(
   });
 }
 
-async function listeningPort(): Promise<number> {
-  const server = await startFixtureServer({ port: 0 });
-  servers.push(server);
+function portOf(server: Server): number {
   const address = server.address();
   if (!address || typeof address !== "object") {
     throw new Error("Fixture server did not report a listening address.");
   }
   return address.port;
+}
+
+async function listeningPort(
+  options: {
+    audioBytesPerSecond?: number;
+    log?: (line: string) => void;
+  } = {},
+): Promise<number> {
+  const server = await startFixtureServer({ port: 0, ...options });
+  servers.push(server);
+  return portOf(server);
 }
 
 describe("Empty-description fixture scenario (#975)", () => {
@@ -584,16 +598,9 @@ describe("Podcast audio fixture scenario (#1929)", () => {
   }
 
   async function audioPort(audioBytesPerSecond?: number): Promise<number> {
-    const server = await startFixtureServer({
-      port: 0,
-      ...(audioBytesPerSecond === undefined ? {} : { audioBytesPerSecond }),
-    });
-    servers.push(server);
-    const address = server.address();
-    if (!address || typeof address !== "object") {
-      throw new Error("Fixture server did not report a listening address.");
-    }
-    return address.port;
+    return listeningPort(
+      audioBytesPerSecond === undefined ? {} : { audioBytesPerSecond },
+    );
   }
 
   function seededPodcastItems(): FeedItem[] {
@@ -669,5 +676,120 @@ describe("Podcast audio fixture scenario (#1929)", () => {
     expect(response.status).toBe(206);
     expect(response.body.byteLength).toBe(51200);
     expect(response.chunks).toBeGreaterThan(1);
+  });
+});
+
+// The fixture server keeps its own log (#1942). A manual test drive used to
+// leave nothing behind once the process stopped: its stdout had to be
+// transcribed by hand, which is not evidence anyone can check. `main()` now
+// appends every printed line to a log file, and these tests pin the flags that
+// choose it and the tee that writes it.
+describe("Fixture server request log (#1942)", () => {
+  it("defaults to the repository-root log and parses the log flags", () => {
+    // The default path sits next to the package manifest, so the log a drive
+    // leaves is the one beside the build it ran.
+    expect(isAbsolute(DEFAULT_LOG_PATH)).toBe(true);
+    expect(basename(DEFAULT_LOG_PATH)).toBe("fixture-server.log");
+    expect(
+      readFileSync(join(dirname(DEFAULT_LOG_PATH), "package.json"), "utf8"),
+    ).toContain('"name": "rss-dashboard"');
+
+    expect(parseServerArgs([])).toStrictEqual({
+      port: undefined,
+      host: undefined,
+      logPath: DEFAULT_LOG_PATH,
+    });
+    expect(parseServerArgs(["--log", "fixture-server.log"]).logPath).toBe(
+      DEFAULT_LOG_PATH,
+    );
+    expect(parseServerArgs(["--log", "drive/run 1.log"]).logPath).toBe(
+      resolve("drive/run 1.log"),
+    );
+    expect(parseServerArgs(["--no-log"]).logPath).toBeNull();
+    // The last flag wins, so either order is a deliberate choice.
+    expect(
+      parseServerArgs(["--log", "drive.log", "--no-log"]).logPath,
+    ).toBeNull();
+    expect(parseServerArgs(["--no-log", "--log", "drive.log"]).logPath).toBe(
+      resolve("drive.log"),
+    );
+  });
+
+  it("reads the address flags the server already takes", () => {
+    expect(
+      parseServerArgs(["--port", "0", "--host", "127.0.0.1"]),
+    ).toMatchObject({ port: 0, host: "127.0.0.1" });
+    expect(() => parseServerArgs(["--port", "eighty"])).toThrow("--port");
+    expect(() => parseServerArgs(["--log"])).toThrow(SERVER_USAGE);
+    expect(() => parseServerArgs(["--nonsense"])).toThrow(SERVER_USAGE);
+  });
+
+  it("prints every line and appends it to the log file", () => {
+    const folder = mkdtempSync(join(tmpdir(), "fixture-server-log-"));
+    const logPath = join(folder, "fixture-server.log");
+    const printed: string[] = [];
+
+    try {
+      // --no-log: the line still reaches the terminal, nothing is written.
+      createRequestLog(null, (line: string) => printed.push(line))(
+        "GET /no-log.html -> 200",
+      );
+      expect(printed).toEqual(["GET /no-log.html -> 200"]);
+      expect(readdirSync(folder)).toEqual([]);
+
+      const log = createRequestLog(logPath, (line: string) =>
+        printed.push(line),
+      );
+      log(`GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`);
+      log("  user-agent: obsidian/1.14.4");
+
+      expect(printed).toEqual([
+        "GET /no-log.html -> 200",
+        `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`,
+        "  user-agent: obsidian/1.14.4",
+      ]);
+      expect(readFileSync(logPath, "utf8")).toBe(
+        `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})\n` +
+          "  user-agent: obsidian/1.14.4\n",
+      );
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("writes the line for a served page to the injected sink", async () => {
+    const lines: string[] = [];
+    const port = await listeningPort({
+      log: (line: string) => lines.push(line),
+    });
+
+    const page = await get(port, `/${EMPTY_DESCRIPTION_PAGE}`);
+
+    expect(page.status).toBe(200);
+    const output = lines.join("\n");
+    // The request line names the path and the status, and the identity block
+    // follows it: with an injected sink nothing may fall back to console.log
+    // and drop out of the log.
+    expect(output).toContain(
+      `GET /${EMPTY_DESCRIPTION_PAGE} -> 200 (${EMPTY_DESCRIPTION_PAGE})`,
+    );
+    expect(output).toContain("sec-ch-ua-platform: ");
+  });
+
+  it("writes the podcast audio line, with its Range header, to the sink", async () => {
+    const lines: string[] = [];
+    const port = await listeningPort({
+      audioBytesPerSecond: 0,
+      log: (line: string) => lines.push(line),
+    });
+
+    const response = await get(port, PODCAST_AUDIO_PATH, {
+      range: "bytes=0-99",
+    });
+
+    expect(response.status).toBe(206);
+    const output = lines.join("\n");
+    expect(output).toContain(`GET ${PODCAST_AUDIO_PATH} -> 206`);
+    expect(output).toContain("range=bytes=0-99");
   });
 });

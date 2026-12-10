@@ -7,15 +7,22 @@
 // docs/development/fixture-vault.md.
 //
 //   npm run fixture:serve
+//   node scripts/fixture-server.mjs [--port <port>] [--host <host>]
+//                                    [--log <path> | --no-log]
 //
 // Dependency-free: it uses Node's built-in http module. It serves the .html
 // pages and .gif/.png images directly inside the pages folder, plus the one
 // feed address the seed data points at, on the host and port that data uses.
+//
+// Every line it prints is also appended to `fixture-server.log` in the
+// repository root, so a manual test drive keeps a log that outlives the
+// process instead of only a terminal transcript. `--log <path>` writes
+// elsewhere, `--no-log` prints only.
 
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { Buffer } from "node:buffer";
-import { extname, join } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -56,6 +63,95 @@ const IDENTITY_HEADERS = [
   "sec-ch-ua-mobile",
   "sec-ch-ua-platform",
 ];
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/**
+ * Where the server appends its own log when no `--log` is given: next to the
+ * package manifest, so a test drive leaves the log beside the build it ran.
+ */
+export const DEFAULT_LOG_PATH = join(REPO_ROOT, "fixture-server.log");
+
+/** The CLI usage, printed when a flag is malformed and in the module comment. */
+export const SERVER_USAGE =
+  "usage: node scripts/fixture-server.mjs [--port <port>] [--host <host>] " +
+  "[--log <path> | --no-log]";
+
+/**
+ * Reads the command-line flags into the options `startFixtureServer` takes plus
+ * the log destination. `logPath` is the repository-root log by default and null
+ * after `--no-log`; a relative `--log` path is resolved against the working
+ * directory, as a command-line path is. Kept pure and exported, so the flags are
+ * tested without starting a server.
+ */
+export function parseServerArgs(argv = []) {
+  const options = {
+    port: undefined,
+    host: undefined,
+    logPath: DEFAULT_LOG_PATH,
+  };
+
+  const valueAfter = (index, flag) => {
+    const value = argv[index];
+    if (value === undefined || value.startsWith("--")) {
+      throw new Error(`${flag} needs a value\n${SERVER_USAGE}`);
+    }
+    return value;
+  };
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === "--no-log") {
+      options.logPath = null;
+    } else if (arg === "--log") {
+      options.logPath = resolve(valueAfter((index += 1), "--log"));
+    } else if (arg === "--port") {
+      const port = Number(valueAfter((index += 1), "--port"));
+      if (!Number.isInteger(port) || port < 0) {
+        throw new Error(`--port needs a port number\n${SERVER_USAGE}`);
+      }
+      options.port = port;
+    } else if (arg === "--host") {
+      options.host = valueAfter((index += 1), "--host");
+    } else {
+      throw new Error(`unknown argument: ${arg}\n${SERVER_USAGE}`);
+    }
+  }
+
+  return options;
+}
+
+/**
+ * The default sink: the terminal. It looks `console.log` up per line rather than
+ * capturing it, so a test that replaces `console.log` after the server started
+ * still receives the lines the server prints.
+ */
+function consoleLog(line) {
+  console.log(line);
+}
+
+/**
+ * The sink `main()` hands the server: every line still reaches the terminal, and
+ * also the log file when there is one. Appending synchronously per line means a
+ * stopped process has already written what it printed — the reason the log
+ * exists. A write that fails is reported, not thrown: logging must never take
+ * the server down mid-test.
+ */
+export function createRequestLog(logPath, print = consoleLog) {
+  return (line) => {
+    print(line);
+    if (!logPath) return;
+    try {
+      appendFileSync(logPath, `${line}\n`);
+    } catch (error) {
+      print(
+        `Could not append to ${logPath}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  };
+}
 
 /**
  * Maps a request path to a committed fixture file, or null when it names no
@@ -214,7 +310,7 @@ export function parseByteRange(rangeHeader, totalBytes) {
 }
 
 /** Serves the tone, honoring a byte range and trickling it at `bytesPerSecond`. */
-function sendPodcastAudio(request, response, bytesPerSecond) {
+function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
   const rangeHeader = request.headers.range ?? "(whole body)";
   const stamp = new Date().toISOString();
   const body = podcastAudioWav();
@@ -225,7 +321,7 @@ function sendPodcastAudio(request, response, bytesPerSecond) {
       "content-length": "0",
     });
     response.end();
-    console.log(
+    log(
       `GET ${request.url ?? ""} -> 416 (fixture podcast audio, range=${rangeHeader}) at ${stamp}`,
     );
     return;
@@ -245,7 +341,7 @@ function sendPodcastAudio(request, response, bytesPerSecond) {
   response.writeHead(range ? 206 : 200, headers);
   // The range makes the request self-describing: a media element asks for a
   // bounded window, while the downloader asks for chunks of at most 4 MiB.
-  console.log(
+  log(
     `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${slice.byteLength} bytes, range=${rangeHeader}) at ${stamp}`,
   );
 
@@ -336,9 +432,14 @@ export function fixtureFeedXml(origin) {
 </rss>`;
 }
 
-/** A server that answers each request from the fixture pages folder. */
+/**
+ * A server that answers each request from the fixture pages folder. `log` is
+ * where the line for each request goes: `console.log` unless a caller passes its
+ * own sink (a test, or the file-teeing log `main()` builds).
+ */
 export function createFixtureServer({
   audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
+  log = consoleLog,
 } = {}) {
   return createServer((request, response) => {
     const requestPath = request.url ?? "/";
@@ -353,8 +454,8 @@ export function createFixtureServer({
         "content-length": String(Buffer.byteLength(body)),
       });
       response.end(body);
-      console.log(`GET ${requestPath} -> 200 (fixture feed)`);
-      console.log(describeRequestIdentity(request.headers));
+      log(`GET ${requestPath} -> 200 (fixture feed)`);
+      log(describeRequestIdentity(request.headers));
       return;
     }
 
@@ -365,12 +466,12 @@ export function createFixtureServer({
         "content-length": String(Buffer.byteLength(body)),
       });
       response.end(body);
-      console.log(`GET ${requestPath} -> 200 (heavy article page)`);
+      log(`GET ${requestPath} -> 200 (heavy article page)`);
       return;
     }
 
     if (request.method === "GET" && isPodcastAudioPath(requestPath)) {
-      sendPodcastAudio(request, response, audioBytesPerSecond);
+      sendPodcastAudio(request, response, audioBytesPerSecond, log);
       return;
     }
 
@@ -389,8 +490,8 @@ export function createFixtureServer({
       "content-length": String(body.byteLength),
     });
     response.end(body);
-    console.log(`GET ${requestPath} -> 200 (${file.name})`);
-    console.log(describeRequestIdentity(request.headers));
+    log(`GET ${requestPath} -> 200 (${file.name})`);
+    log(describeRequestIdentity(request.headers));
   });
 }
 
@@ -399,8 +500,9 @@ export function startFixtureServer({
   port = FIXTURE_SERVER_PORT,
   host = FIXTURE_SERVER_HOST,
   audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
+  log = consoleLog,
 } = {}) {
-  const server = createFixtureServer({ audioBytesPerSecond });
+  const server = createFixtureServer({ audioBytesPerSecond, log });
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);
@@ -413,17 +515,26 @@ export function startFixtureServer({
 
 async function main() {
   try {
-    const server = await startFixtureServer();
+    const {
+      port: requestedPort,
+      host,
+      logPath,
+    } = parseServerArgs(process.argv.slice(2));
+    const log = createRequestLog(logPath);
+    const server = await startFixtureServer({ port: requestedPort, host, log });
     const address = server.address();
     const port =
       address && typeof address === "object"
         ? address.port
         : FIXTURE_SERVER_PORT;
-    console.log(
+    log(
       `Serving fixture pages from ${FIXTURE_PAGES_DIR}\n` +
         `  http://${FIXTURE_SERVER_HOST}:${port}/${EMPTY_DESCRIPTION_PAGE}\n` +
         `  http://${FIXTURE_SERVER_HOST}:${port}${FIXTURE_FEED_PATH}\n` +
         "Each request prints the identity headers it carried.\n" +
+        (logPath
+          ? `Logging to ${logPath}\n`
+          : "Not writing a log file (--no-log).\n") +
         "Press Ctrl+C to stop.",
     );
   } catch (error) {

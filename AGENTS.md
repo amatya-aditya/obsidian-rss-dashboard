@@ -39,6 +39,16 @@ commits are there:
 
     git log --oneline origin/dev..HEAD
 
+Before review, retrospection, or hand-off — not only before writing code — check
+that the base has not moved underneath the work:
+
+    npm run check:branch-fresh
+
+It fetches `origin/dev` and fails, naming the commits you are missing, when your
+base is behind it. A stale base silently invalidates findings drawn from it: a
+file you read, a check you ran, and a conclusion you recorded all describe the
+base you had, not the one the pull request will meet.
+
 ### Worktree dependencies
 
 A new worktree has no `node_modules`, and the build, tests, lint and git hooks
@@ -127,7 +137,10 @@ Before handing off a code change, run the relevant checks and report their resul
 
 `npm run build` creates only the production bundle. Obsidian's community
 scanner invokes the package build command in a clean source archive, so keep
-that command independent of Git and repository validation. For the combined
+that command independent of Git and repository validation. For a fast loop while
+iterating on tests or documentation, `npm run check:fast` runs formatting, lint,
+the production type check and the test types without the bundle or the audits;
+use it per iteration and `npm run build:validated` once before hand-off. For the combined
 local gate, run `npm run build:validated`: it runs `check:compliance`
 (including architecture, CSS scope, platform, dependency audit, and
 `format:check`), repository-wide lint, production TypeScript checking, test

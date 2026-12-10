@@ -161,7 +161,12 @@ The server is dependency-free. It serves the `.html` pages and the `.gif` and
 feed at `/user-agent-feed.xml`, on `127.0.0.1:8787` — the address the seeded
 link, the counter images, and the seeded feed all use. Every request it answers
 prints the identity headers that request carried, so you can confirm what the
-fetch actually sent. If that port is already taken, free it, or change
+fetch actually sent. It also appends every line it prints to
+`fixture-server.log` at the repository root (gitignored), announced at startup,
+so a finished session keeps its requests after the process is gone; `--log
+<path>` writes elsewhere and `--no-log` keeps the terminal only. Read that file
+when a check needs the requests themselves — the terminal is not a record. If
+that port is already taken, free it, or change
 `FIXTURE_SERVER_PORT` in `scripts/generate-fixture-vault.mjs`, regenerate the
 template, and reset the vault. With the server stopped the article still opens;
 the preview stays blank because the fetch fails, as it would for any unreachable
@@ -527,6 +532,42 @@ it has no `app`:
 @target Settings
 @eval window.close()
 ```
+
+### Capturing the podcast player
+
+A podcast check turns on the player, so a capture of the episode list instead of
+it proves nothing — and the list is easy to lose, because the episode rows live
+inside a collapsed `<details>` while the player sits above them.
+
+Drive it in this order: `npm run fixture:serve`, filter the dashboard to **The
+Changelog (fixture)**, click the episode card, then act through the player and
+the Reader toolbar. `shot --focus <selector>` puts the element under test in
+frame before capturing, opens any collapsed `<details>` above it, and **fails**
+when the selector matches nothing:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile "$env:TEMP\rss-dashboard-cdp-profile" \
+  --expect-vault "$PWD\.fixture-vault" \
+  shot player.png --focus .rss-reader-podcast-container
+```
+
+In a `repl` script the same flag goes on the step: `@shot player.png --focus
+.rss-reader-podcast-container`. Every capture of a player state must show the
+transport row and the element the check is about; a shot that does not is a
+missing capture, not evidence.
+
+Selectors the podcast checks use, from the player down:
+
+| What                                          | Selector                                                                                      |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| The audio element (its `src` is the source)   | `.rss-reader-podcast-container audio`                                                         |
+| Play/pause, rewind 30, forward 30             | `.rss-play-pause`, `.rss-rewind`, `.rss-forward`                                              |
+| Time label, length, scrubber, filled bar      | `.rss-current-time`, `.rss-duration`, `.podcast-progress-bar`, `.podcast-progress-bar-filled` |
+| Chapter line, sleep band                      | `.podcast-chapter-label`, `.podcast-sleep-band`                                               |
+| Download status line, its Cancel/Undo action  | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`   |
+| Episode list (inside a collapsed `<details>`) | `details.podcast-episode-details`, `.episode-list-row`, `.episode-list-audio-action`          |
+| Download via the Reader toolbar               | `[data-rss-action="save"]` then `.menu-item-title` (the first is `Download podcast audio`)    |
+| Speed, sleep timer                            | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                  |
 
 ### Drive the Settings window under the guard
 

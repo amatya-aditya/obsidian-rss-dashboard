@@ -28,6 +28,9 @@ import {
   convergeWindowSize,
   touchQuerySummary,
   describeViewport,
+  focusResultError,
+  focusScript,
+  focusTarget,
   isObsidianVaultTarget,
   normalizeVaultPath,
   parseArgs,
@@ -36,6 +39,7 @@ import {
   parseDevToolsActivePort,
   parseKeySpec,
   parseSettingsTitle,
+  parseShotArgs,
   pollUntilReady,
   renderValue,
   runningVersionFromProbe,
@@ -306,6 +310,39 @@ describe("obsidian-cdp parseArgs", () => {
     expect(() => parseArgs(["--settings", "plugin-build"], noEnv)).toThrow(
       CdpError,
     );
+  });
+
+  it("reads the shot command's optional --focus selector", () => {
+    expect(parseArgs(["shot", "out.png"], noEnv).focus).toBeUndefined();
+    expect(
+      parseArgs(["shot", "out.png", "--focus", ".episode-row"], noEnv),
+    ).toMatchObject({
+      command: "shot",
+      args: ["out.png"],
+      focus: ".episode-row",
+    });
+    expect(
+      parseArgs(["shot", "out.png", "--focus=.episode-row"], noEnv).focus,
+    ).toBe(".episode-row");
+    expect(
+      parseArgs(["--focus", ".episode-row", "shot", "out.png"], noEnv).focus,
+    ).toBe(".episode-row");
+  });
+
+  it("rejects --focus without a selector, or outside shot", () => {
+    expect(() => parseArgs(["shot", "out.png", "--focus"], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["shot", "out.png", "--focus="], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["--focus", "", "shot", "out.png"], noEnv)).toThrow(
+      /--focus needs a value/,
+    );
+    expect(() => parseArgs(["targets", "--focus", ".x"], noEnv)).toThrow(
+      /shot command only/,
+    );
+    expect(() => parseArgs(["repl", "--focus", ".x"], noEnv)).toThrow(/@shot/);
   });
 
   it("recognises help", () => {
@@ -1023,6 +1060,106 @@ describe("obsidian-cdp renderValue", () => {
   });
 });
 
+describe("obsidian-cdp parseShotArgs", () => {
+  it("reads a path on its own", () => {
+    expect(parseShotArgs("out.png")).toEqual({ path: "out.png" });
+    expect(parseShotArgs("  shots/dashboard.png  ")).toEqual({
+      path: "shots/dashboard.png",
+    });
+  });
+
+  it("reads --focus in both forms, keeping spaces in the selector", () => {
+    expect(parseShotArgs("out.png --focus .episode-row")).toEqual({
+      path: "out.png",
+      focus: ".episode-row",
+    });
+    expect(parseShotArgs("out.png --focus=.episode-row")).toEqual({
+      path: "out.png",
+      focus: ".episode-row",
+    });
+    expect(
+      parseShotArgs("out.png --focus details.episodes .episode-row"),
+    ).toEqual({ path: "out.png", focus: "details.episodes .episode-row" });
+  });
+
+  it("rejects a missing path, a missing selector, and a selector-only line", () => {
+    expect(() => parseShotArgs("")).toThrow(/output path/);
+    expect(() => parseShotArgs("--focus .x")).toThrow(/output path/);
+    expect(() => parseShotArgs("out.png --focus")).toThrow(
+      /needs a selector value/,
+    );
+    expect(() => parseShotArgs("out.png --focus=")).toThrow(
+      /needs a selector value/,
+    );
+  });
+});
+
+describe("obsidian-cdp focus target", () => {
+  type FocusResult = { matched?: boolean; selector?: string; opened?: number };
+
+  it("opens a collapsed details ancestor and scrolls it into view twice", async () => {
+    const details = { tagName: "DETAILS", open: false, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      scrollIntoView: vi.fn(),
+    };
+
+    const value = (await focusTarget(element, ".episode-row")) as FocusResult;
+
+    expect(details.open).toBe(true);
+    expect(element.scrollIntoView).toHaveBeenCalledWith({
+      block: "center",
+      inline: "nearest",
+    });
+    // Once before the frames settle, once after the reopened details relaid out.
+    expect(element.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(value).toEqual({
+      matched: true,
+      selector: ".episode-row",
+      opened: 1,
+    });
+  });
+
+  it("leaves an already open details ancestor alone", async () => {
+    const details = { tagName: "DETAILS", open: true, parentElement: null };
+    const element = {
+      tagName: "DIV",
+      parentElement: details,
+      scrollIntoView: vi.fn(),
+    };
+
+    const value = (await focusTarget(element, ".episode-row")) as FocusResult;
+
+    expect(details.open).toBe(true);
+    expect(value).toMatchObject({ matched: true, opened: 0 });
+  });
+
+  it("reports a selector that matched nothing as a failure naming it", () => {
+    const value = { matched: false, selector: ".missing" };
+
+    expect(focusResultError(".missing", value)).toBeInstanceOf(CdpError);
+    expect(focusResultError(".missing", value)?.message).toBe(
+      "shot: --focus selector matched nothing: .missing",
+    );
+  });
+
+  it("accepts only a matched result", () => {
+    expect(focusResultError(".x", { matched: true })).toBeUndefined();
+    expect(focusResultError(".x", undefined)?.message).toMatch(
+      /could not be applied to \.x/,
+    );
+  });
+
+  it("builds a page script that queries the selector and calls the target", () => {
+    const script = focusScript(".episode-row");
+
+    expect(script).toContain('document.querySelector(".episode-row")');
+    expect(script).toContain("scrollIntoView");
+    expect(script).toContain("DETAILS");
+  });
+});
+
 describe("obsidian-cdp parseBatch", () => {
   it("reads a single-line eval", () => {
     expect(parseBatch("@eval 1 + 1")).toEqual([
@@ -1087,6 +1224,21 @@ describe("obsidian-cdp parseBatch", () => {
 
   it("rejects an argument on the vault step", () => {
     expect(() => parseBatch("@vault my-vault")).toThrow(CdpError);
+  });
+
+  it("reads a shot with a --focus selector", () => {
+    expect(parseBatch("@shot out.png --focus .episode-row")).toEqual([
+      { kind: "shot", path: "out.png", focus: ".episode-row" },
+    ]);
+    expect(parseBatch("@shot out.png")).toEqual([
+      { kind: "shot", path: "out.png" },
+    ]);
+  });
+
+  it("rejects a shot whose --focus has no selector", () => {
+    expect(() => parseBatch("@shot out.png --focus")).toThrow(
+      /needs a selector value/,
+    );
   });
 
   it("rejects stray, unknown, or incomplete steps", () => {
