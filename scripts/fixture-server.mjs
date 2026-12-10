@@ -14,6 +14,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { Buffer } from "node:buffer";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +24,10 @@ import {
   FIXTURE_PAGES_DIR,
   FIXTURE_SERVER_HOST,
   FIXTURE_SERVER_PORT,
+  PODCAST_AUDIO_PATH,
+  PODCAST_AUDIO_SAMPLE_RATE,
+  PODCAST_AUDIO_SECONDS,
+  podcastAudioByteLength,
 } from "./generate-fixture-vault.mjs";
 
 // The committed files the server answers for, by extension, with the content
@@ -131,6 +136,142 @@ export function heavyArticleHtml(origin, kb = HEAVY_ARTICLE_DEFAULT_KB) {
   return `${html}</body></html>`;
 }
 
+/**
+ * Whether a request path names the podcast tone. A query is ignored.
+ */
+export function isPodcastAudioPath(requestPath) {
+  const [pathname = ""] = String(requestPath).split(/[?#]/);
+  return pathname === PODCAST_AUDIO_PATH;
+}
+
+/**
+ * How fast the tone is trickled by default. A podcast episode has to stay in
+ * flight long enough for a tester to start the download, play the episode, and
+ * have the transfer land mid-episode (#1929).
+ */
+export const DEFAULT_AUDIO_BYTES_PER_SECOND = 128 * 1024;
+
+let podcastAudioCache = null;
+
+/**
+ * The seeded podcast's audio: a soft tone, synthesized rather than committed, so
+ * the repository carries no binary and the length can follow the seed. It is
+ * cached, because a ten-minute PCM tone is several megabytes of samples.
+ */
+export function podcastAudioWav(seconds = PODCAST_AUDIO_SECONDS) {
+  if (seconds === PODCAST_AUDIO_SECONDS && podcastAudioCache) {
+    return podcastAudioCache;
+  }
+
+  const sampleCount = Math.floor(seconds * PODCAST_AUDIO_SAMPLE_RATE);
+  const dataSize = sampleCount * 2;
+  const buffer = Buffer.alloc(podcastAudioByteLength(seconds));
+  buffer.write("RIFF", 0, "ascii");
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write("WAVE", 8, "ascii");
+  buffer.write("fmt ", 12, "ascii");
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE, 24);
+  buffer.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write("data", 36, "ascii");
+  buffer.writeUInt32LE(dataSize, 40);
+  for (let index = 0; index < sampleCount; index += 1) {
+    const sample = Math.sin(
+      (2 * Math.PI * 220 * index) / PODCAST_AUDIO_SAMPLE_RATE,
+    );
+    buffer.writeInt16LE(Math.round(sample * 3000), 44 + index * 2);
+  }
+
+  if (seconds === PODCAST_AUDIO_SECONDS) podcastAudioCache = buffer;
+  return buffer;
+}
+
+/**
+ * The byte slice a `Range` header asks for, or null when the request wants the
+ * whole body. A media element asks for ranges to seek, so answering them is what
+ * makes the seeded episode scrubbable.
+ */
+export function parseByteRange(rangeHeader, totalBytes) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader ?? "").trim());
+  if (!match) return null;
+  const [, rawStart = "", rawEnd = ""] = match;
+  if (!rawStart && !rawEnd) return null;
+
+  const start = rawStart
+    ? Number(rawStart)
+    : Math.max(0, totalBytes - Number(rawEnd));
+  const end = rawEnd
+    ? Math.min(Number(rawEnd), totalBytes - 1)
+    : totalBytes - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (start >= totalBytes) return { start, end, unsatisfiable: true };
+  if (start > end) return null;
+  return { start, end, unsatisfiable: false };
+}
+
+/** Serves the tone, honoring a byte range and trickling it at `bytesPerSecond`. */
+function sendPodcastAudio(request, response, bytesPerSecond) {
+  const rangeHeader = request.headers.range ?? "(whole body)";
+  const stamp = new Date().toISOString();
+  const body = podcastAudioWav();
+  const range = parseByteRange(request.headers.range, body.byteLength);
+  if (range?.unsatisfiable) {
+    response.writeHead(416, {
+      "content-range": `bytes */${body.byteLength}`,
+      "content-length": "0",
+    });
+    response.end();
+    console.log(
+      `GET ${request.url ?? ""} -> 416 (fixture podcast audio, range=${rangeHeader}) at ${stamp}`,
+    );
+    return;
+  }
+
+  const start = range?.start ?? 0;
+  const end = range?.end ?? body.byteLength - 1;
+  const slice = body.subarray(start, end + 1);
+  const headers = {
+    "content-type": "audio/wav",
+    "content-length": String(slice.byteLength),
+    "accept-ranges": "bytes",
+  };
+  if (range) {
+    headers["content-range"] = `bytes ${start}-${end}/${body.byteLength}`;
+  }
+  response.writeHead(range ? 206 : 200, headers);
+  // The range makes the request self-describing: a media element asks for a
+  // bounded window, while the downloader asks for chunks of at most 4 MiB.
+  console.log(
+    `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${slice.byteLength} bytes, range=${rangeHeader}) at ${stamp}`,
+  );
+
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
+    response.end(slice);
+    return;
+  }
+
+  // Roughly ten writes a second, so a transfer that should take a minute does,
+  // and a client that stops early (a seek, a canceled download) stops it.
+  const chunkBytes = Math.max(1024, Math.floor(bytesPerSecond / 10));
+  let offset = 0;
+  const writeNext = () => {
+    if (response.writableEnded || response.destroyed) return;
+    const chunk = slice.subarray(offset, offset + chunkBytes);
+    offset += chunk.byteLength;
+    response.write(chunk);
+    if (offset >= slice.byteLength) {
+      response.end();
+      return;
+    }
+    setTimeout(writeNext, 100);
+  };
+  writeNext();
+}
+
 /** The servable files directly inside the pages folder, read per request. */
 function listFixtureFiles() {
   try {
@@ -196,7 +337,9 @@ export function fixtureFeedXml(origin) {
 }
 
 /** A server that answers each request from the fixture pages folder. */
-export function createFixtureServer() {
+export function createFixtureServer({
+  audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
+} = {}) {
   return createServer((request, response) => {
     const requestPath = request.url ?? "/";
     const host =
@@ -226,6 +369,11 @@ export function createFixtureServer() {
       return;
     }
 
+    if (request.method === "GET" && isPodcastAudioPath(requestPath)) {
+      sendPodcastAudio(request, response, audioBytesPerSecond);
+      return;
+    }
+
     const file =
       request.method === "GET" ? resolveFixtureFile(requestPath) : null;
 
@@ -250,8 +398,9 @@ export function createFixtureServer() {
 export function startFixtureServer({
   port = FIXTURE_SERVER_PORT,
   host = FIXTURE_SERVER_HOST,
+  audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
 } = {}) {
-  const server = createFixtureServer();
+  const server = createFixtureServer({ audioBytesPerSecond });
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);

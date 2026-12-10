@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
 import { readFileSync } from "node:fs";
-import { request, type Server } from "node:http";
+import { request, type IncomingHttpHeaders, type Server } from "node:http";
 import { join } from "node:path";
 import { Readability } from "@mozilla/readability";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,9 @@ import {
   OG_IMAGE_NO_FEED_IMAGE_LINK,
   OG_IMAGE_NO_FEED_IMAGE_PAGE,
   OG_IMAGE_URL,
+  PODCAST_AUDIO_PATH,
+  podcastAudioByteLength,
+  podcastAudioUrl,
   TEMPLATE_DIR,
   URL_PATTERN_PIXEL_FILE,
 } from "../../scripts/generate-fixture-vault.mjs";
@@ -543,5 +546,128 @@ describe("Heavy article page for the cover-fetch freeze (#1702)", () => {
     expect(page.status).toBe(200);
     expect(page.contentType).toContain("text/html");
     expect(page.body.byteLength).toBeGreaterThanOrEqual(50 * 1024);
+  });
+});
+
+// The podcast download scenario (#1929): the seeded podcast's audio comes from
+// the fixture server instead of a public host, so a transfer can stay in flight
+// while the episode plays and land mid-episode in the fixture vault.
+describe("Podcast audio fixture scenario (#1929)", () => {
+  const audioPath = `${PODCAST_AUDIO_PATH}?episode=5`;
+
+  function getAudio(
+    port: number,
+    path: string,
+    headers: Record<string, string> = {},
+  ): Promise<{
+    status: number;
+    headers: IncomingHttpHeaders;
+    body: Buffer;
+    chunks: number;
+  }> {
+    return new Promise((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
+        const received: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => received.push(chunk));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode ?? 0,
+            headers: res.headers,
+            body: Buffer.concat(received),
+            chunks: received.length,
+          }),
+        );
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  async function audioPort(audioBytesPerSecond?: number): Promise<number> {
+    const server = await startFixtureServer({
+      port: 0,
+      ...(audioBytesPerSecond === undefined ? {} : { audioBytesPerSecond }),
+    });
+    servers.push(server);
+    const address = server.address();
+    if (!address || typeof address !== "object") {
+      throw new Error("Fixture server did not report a listening address.");
+    }
+    return address.port;
+  }
+
+  function seededPodcastItems(): FeedItem[] {
+    const shard = JSON.parse(
+      readFileSync(
+        join(TEMPLATE_DIR, "rss-dashboard-data", "feeds", "fx-podcast.json"),
+        "utf8",
+      ),
+    ) as { items: FeedItem[] };
+    return shard.items;
+  }
+
+  it("points the seeded episodes at the fixture server's tone", () => {
+    const items = seededPodcastItems();
+    const audioUrl = items[0]?.audioUrl;
+
+    expect(audioUrl).toBe(podcastAudioUrl(5));
+    expect(items[0]?.enclosure).toMatchObject({
+      url: audioUrl,
+      type: "audio/wav",
+      length: String(podcastAudioByteLength()),
+    });
+    // Every seeded episode streams the same tone, newest first.
+    expect(items.map((item) => item.audioUrl)).toEqual(
+      [5, 4, 3, 2, 1].map((episode) => podcastAudioUrl(episode)),
+    );
+  });
+
+  it("serves the tone as audio a media element can open", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath);
+
+    expect(response.status).toBe(200);
+    expect(response.headers["content-type"]).toBe("audio/wav");
+    expect(response.headers["accept-ranges"]).toBe("bytes");
+    expect(response.body.byteLength).toBe(podcastAudioByteLength());
+    expect(response.body.subarray(0, 4).toString("ascii")).toBe("RIFF");
+  });
+
+  it("answers a byte range so the episode can be scrubbed", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath, {
+      range: "bytes=100-199",
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.headers["content-range"]).toBe(
+      `bytes 100-199/${podcastAudioByteLength()}`,
+    );
+    expect(response.body.byteLength).toBe(100);
+  });
+
+  it("refuses a range that starts past the end", async () => {
+    const port = await audioPort(0);
+
+    const response = await getAudio(port, audioPath, {
+      range: `bytes=${podcastAudioByteLength()}-`,
+    });
+
+    expect(response.status).toBe(416);
+  });
+
+  it("trickles the transfer so it can still be running after playback starts", async () => {
+    // 100 KiB/s over 50 KiB is about half a second in several writes.
+    const port = await audioPort(100 * 1024);
+
+    const response = await getAudio(port, audioPath, {
+      range: "bytes=0-51199",
+    });
+
+    expect(response.status).toBe(206);
+    expect(response.body.byteLength).toBe(51200);
+    expect(response.chunks).toBeGreaterThan(1);
   });
 });

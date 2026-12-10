@@ -167,6 +167,23 @@ template, and reset the vault. With the server stopped the article still opens;
 the preview stays blank because the fetch fails, as it would for any unreachable
 page, and the seeded User-Agent feed shows a fetch error.
 
+### Podcast audio and the fixture server
+
+The seeded podcast **The Changelog (fixture)** points every episode at
+`http://127.0.0.1:8787/podcast-audio.wav`. The server synthesizes ten minutes of
+a soft tone rather than committing an audio file, answers `Range` requests so a
+media element can seek in it, and trickles it at about 128 KiB/s. A whole
+download therefore takes around a minute, which is what makes the podcast
+playback scenario testable: start the download of the episode that is playing
+and the transfer lands mid-episode (#1929).
+
+The episode durations in the seed match the tone (ten minutes each), so the
+scrubber and the saved progress refer to the audio you actually hear. Episode 5
+also carries chapter timestamps in its notes, so the chapter line exists to watch
+while a switch happens. With the server stopped the episodes cannot play: the
+player logs the failed source in the developer console and says nothing on
+screen, which is deliberate ([ADR 0049](../adr/0049-keep-podcast-playback-position-across-a-source-switch.md)).
+
 ### Checking the outbound User-Agent
 
 The seeded **User-Agent echo (fixture)** feed points at the server's feed
@@ -180,8 +197,11 @@ GET /user-agent-feed.xml -> 200 (fixture feed)
   sec-ch-ua-platform: (not sent)
 ```
 
-Recorded on the installer's 1.14.4 build. The version in that string follows the
-app archive that loaded, so re-record it after priming a newer profile.
+Recorded on the installer's 1.14.4 build. Do not read the version in that string
+as the app that is running: on 2026-12-09 a profile primed to 1.15.1 (confirmed by
+`fixture:doctor` and the renderer) still sent `obsidian/1.14.4` here, so the user
+agent can lag the archive that loaded. Trust the doctor and the renderer's version
+read, and re-record this block when either of those moves.
 
 A header the request omitted reads `(not sent)` rather than sitting blank,
 because telling those apart is the point: most tooling shows an absent header and
@@ -803,7 +823,7 @@ progress. The automated test in
 | Imported starred article                       | JSON Feed: "Starred article imported from starred.json" (cached preview banner)                                                                                                                                                                                                                         |
 | Video with playback progress                   | Google for Developers: "Placeholder video two, half watched"                                                                                                                                                                                                                                            |
 | YouTube embed in an article                    | GitHub Blog: "Article with an inline YouTube video" (#1173): the Reader and the dashboard inline reader show a click-to-play placeholder; playing loads the video and the **Watch on YouTube** link stays beneath it                                                                                    |
-| Podcast with playback progress                 | The Changelog: "Fixture episode 4", about 40% played                                                                                                                                                                                                                                                    |
+| Podcast with playback progress                 | The Changelog: "Fixture episode 4", about 40% played; every seeded episode streams from the fixture server (see [Podcast audio and the fixture server](#podcast-audio-and-the-fixture-server))                                                                                                          |
 | Tags                                           | Important, Read later, Video, Podcast, Research, Reference, RSS (all used, in different colors) and Unused (defined, never applied)                                                                                                                                                                     |
 | Page image over the feed cover                 | GitHub Blog: "Article whose page declares a hero image" (#812): the page's `og:image` is the fetched version's hero, while the card and the RSS version keep the feed cover. Open it with `npm run fixture:serve` running.                                                                              |
 | Page image with no feed image                  | GitHub Blog: "Article with no feed image but a page image" (#812): the card stays imageless; opening the article makes the page's `og:image` the fetched version's hero, above the body image. Serve it with `npm run fixture:serve`.                                                                   |
@@ -816,11 +836,13 @@ seeding it would present a known limitation as expected behaviour (#1182).
 
 Every feed URL is a real public feed, so a manual refresh works and adds that
 feed's current articles next to the seeded ones. Everything above displays
-offline from the seeded data, except the counter and pixel images, which come
-from the local fixture server (`npm run fixture:serve`). Preview images come
-from Lorem Picsum and the resized CDN image from
-Cloudinary's public demo account; both need a network connection, as do the audio and video: the podcast audio and YouTube
-video IDs are placeholders that do not play.
+offline from the seeded data, except the counter and pixel images, the podcast
+audio, and the five article pages that link to it, which come from the local
+fixture server (`npm run fixture:serve`). Preview images come from Lorem Picsum
+and the resized CDN image from Cloudinary's public demo account; both need a
+network connection. So do the YouTube videos: those video IDs are placeholders
+that do not play. The podcast audio plays only while the fixture server is
+running.
 
 Retention is off for every seeded feed (**Auto delete** and **Max items** are
 0), because the seeded articles are older than the default 30-day window. To
@@ -828,9 +850,9 @@ test retention, set either limit on a feed, such as the 120-article feed, and
 refresh it.
 
 Article text is generated placeholder text. Links point at `example.com`,
-which is reserved for documentation, except the "Article with no feed
-description" link, which points at the fixture server. Nothing in the vault is
-personal data or a credential.
+which is reserved for documentation, except the five scenarios above whose
+article links point at the fixture server, and the podcast episodes, whose
+audio comes from it. Nothing in the vault is personal data or a credential.
 
 ## Import fixtures
 
