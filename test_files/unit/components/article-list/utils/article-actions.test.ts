@@ -317,9 +317,13 @@ describe("article-actions utils", () => {
 
       menuItem("Save to custom folder...").trigger();
 
-      expect(onArticleCustomSave).toHaveBeenCalledWith(article, {
-        onSavingChange: expect.any(Function),
-      });
+      expect(onArticleCustomSave).toHaveBeenCalledWith(
+        article,
+        {
+          onSavingChange: expect.any(Function),
+        },
+        "save",
+      );
       expect(onArticleSave).not.toHaveBeenCalled();
       expect(button.classList.contains("saving")).toBe(false);
       expect(button.classList.contains("saved")).toBe(false);

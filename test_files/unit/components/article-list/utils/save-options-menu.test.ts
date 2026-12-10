@@ -21,8 +21,10 @@ describe("showSaveOptionsMenu", () => {
   });
 
   it("puts a surface-specific entry before the two save choices", () => {
+    const onCustomSave = vi.fn();
     showSaveOptionsMenu(new MouseEvent("click"), anchor, {
       ...handlers,
+      onCustomSave,
       extraItems: (menu) => {
         menu.addItem((item) =>
           item.setTitle("Undo delete").setIcon("rotate-ccw"),
@@ -37,12 +39,17 @@ describe("showSaveOptionsMenu", () => {
       "Save with default settings",
       "Save to custom folder...",
     ]);
+
+    Menu.lastItems[2]?.trigger?.();
+    expect(onCustomSave).toHaveBeenCalledWith("save");
   });
 
   it("offers the saved note and a copy when the article is already saved", () => {
     const openSavedNote = vi.fn();
+    const onCustomSave = vi.fn();
     showSaveOptionsMenu(new MouseEvent("click"), anchor, {
       ...handlers,
+      onCustomSave,
       isSaved: true,
       openSavedNote,
       extraItems: (menu) => {
@@ -59,6 +66,11 @@ describe("showSaveOptionsMenu", () => {
     ]);
     Menu.lastItems[1]?.trigger?.();
     expect(openSavedNote).toHaveBeenCalledOnce();
+
+    // The copy entry says copy, so it must ask for a copy: a surface that
+    // forwards the intent cannot quietly save over the note (#1948).
+    Menu.lastItems[2]?.trigger?.();
+    expect(onCustomSave).toHaveBeenCalledWith("copy");
   });
 
   it("opens at the mouse position for a click in the main window", () => {

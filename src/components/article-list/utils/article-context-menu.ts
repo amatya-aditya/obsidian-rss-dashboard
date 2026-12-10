@@ -1,6 +1,10 @@
 import { Menu, MenuItem, Notice } from "obsidian";
 import type { FeedItem, SaveVersion } from "../../../types/types";
-import { addSaveOptionItems, type CustomSaveHooks } from "./save-options-menu";
+import {
+  addSaveOptionItems,
+  type CustomSaveHooks,
+  type SaveIntent,
+} from "./save-options-menu";
 import type { CoverImageAction } from "./cover-image-action";
 
 export interface ArticleContext {
@@ -16,6 +20,7 @@ export interface ArticleContext {
     onArticleCustomSave?: (
       article: FeedItem,
       hooks: CustomSaveHooks,
+      intent: SaveIntent,
     ) => Promise<void> | void;
     onArticleClick?: (article: FeedItem) => void;
     /**
@@ -177,11 +182,13 @@ export function showArticleContextMenu(
           void ctx.callbacks.onArticleSave(article);
         }
       },
-      onCustomSave: () => {
+      onCustomSave: (intent) => {
         if (ctx.callbacks.onArticleCustomSave) {
-          void ctx.callbacks.onArticleCustomSave(article, {
-            onSavingChange: () => {},
-          });
+          void ctx.callbacks.onArticleCustomSave(
+            article,
+            { onSavingChange: () => {} },
+            intent,
+          );
         }
       },
     });

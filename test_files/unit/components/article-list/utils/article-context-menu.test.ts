@@ -243,9 +243,13 @@ describe("article-context-menu utils", () => {
     Menu.lastItems
       .find((item) => item.title === "Save to custom folder...")
       ?.trigger();
-    expect(onArticleCustomSave).toHaveBeenCalledWith(article, {
-      onSavingChange: expect.any(Function),
-    });
+    expect(onArticleCustomSave).toHaveBeenCalledWith(
+      article,
+      {
+        onSavingChange: expect.any(Function),
+      },
+      "save",
+    );
   });
 
   it("offers no save items once the article is saved", () => {
