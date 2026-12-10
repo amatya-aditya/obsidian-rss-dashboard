@@ -8,6 +8,7 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import { formatBuildLabel, getBuildInfo } from "../../utils/build-info";
+import { t } from "../../i18n";
 import { WhatsNewModal } from "../../modals/whats-new-modal";
 import { getReleaseNoteForVersion } from "../../release-notes";
 
@@ -23,6 +24,37 @@ function createLinkButton(
   });
   link.target = "_blank";
   link.rel = "noopener noreferrer";
+}
+
+interface TemplateLink {
+  text: string;
+  href: string;
+}
+
+// Writes a translated sentence that has links inside it. The sentence is one
+// string with {name} slots, so a language can put the links wherever its word
+// order needs them. Text between slots goes in spans, each slot becomes a link.
+function appendTemplateWithLinks(
+  parent: HTMLElement,
+  template: string,
+  links: Readonly<Record<string, TemplateLink>>,
+): void {
+  for (const part of template.split(/(\{\w+\})/)) {
+    if (part === "") continue;
+    const slot = /^\{(\w+)\}$/.exec(part)?.[1];
+    const link = slot === undefined ? undefined : links[slot];
+    if (!link) {
+      parent.createSpan({ text: part });
+      continue;
+    }
+    const anchor = parent.createEl("a", {
+      text: link.text,
+      href: link.href,
+      cls: "rss-dashboard-about-link",
+    });
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+  }
 }
 
 export function renderAboutTab(
@@ -55,10 +87,10 @@ export function renderAboutTab(
     attr: { type: "button" },
   });
   setIcon(copyBuildButton, "copy");
-  setTooltip(copyBuildButton, "Copy build details");
+  setTooltip(copyBuildButton, t("Copy build details"));
   copyBuildButton.onclick = () => {
     void navigator.clipboard.writeText(buildLabel).then(() => {
-      new Notice("Build details copied");
+      new Notice(t("Build details copied"));
     });
   };
 
@@ -68,7 +100,9 @@ export function renderAboutTab(
       cls: "rss-dashboard-about-btn-row rss-dashboard-about-whats-new-row",
     });
     const whatsNewButton = whatsNewRow.createEl("button", {
-      text: `What's new in v${plugin.manifest.version}?`,
+      text: t("What's new in v{version}?", {
+        version: plugin.manifest.version,
+      }),
       cls: "rss-dashboard-about-btn",
     });
     whatsNewButton.onclick = () => {
@@ -85,44 +119,38 @@ export function renderAboutTab(
   });
 
   descriptionContainer.createEl("p", {
-    text: "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
+    text: t(
+      "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
+    ),
   });
 
   const featuresList = descriptionContainer.createEl("ul", {
     cls: "rss-dashboard-about-features-list",
   });
-  featuresList.createEl("li", { text: "Data is stored locally." });
+  featuresList.createEl("li", { text: t("Data is stored locally.") });
   featuresList.createEl("li", {
-    text: "Content can be saved directly to your vault.",
+    text: t("Content can be saved directly to your vault."),
   });
   featuresList.createEl("li", {
-    text: "No ads, no tracking, no paywalls. The CORS proxy fallback and favicon requests can send feed URLs to third-party services; the security policy lists them.",
+    text: t(
+      "No ads, no tracking, no paywalls. The CORS proxy fallback and favicon requests can send feed URLs to third-party services; the security policy lists them.",
+    ),
   });
 
   const attributionParagraph = descriptionContainer.createEl("p");
-  attributionParagraph.createSpan({
-    text: "RSS Dashboard was originally created by ",
-  });
-  const originalCreatorLink = attributionParagraph.createEl("a", {
-    text: "Amatya-aditya",
-    href: "https://github.com/amatya-aditya/",
-    cls: "rss-dashboard-about-link",
-  });
-  originalCreatorLink.target = "_blank";
-  originalCreatorLink.rel = "noopener noreferrer";
-  attributionParagraph.createSpan({
-    text: ", with active development and support since version 2.2.0 from ",
-  });
-  const maintainerLink = attributionParagraph.createEl("a", {
-    text: "Marcd35",
-    href: "https://github.com/marcd35",
-    cls: "rss-dashboard-about-link",
-  });
-  maintainerLink.target = "_blank";
-  maintainerLink.rel = "noopener noreferrer";
-  attributionParagraph.createSpan({
-    text: ", alongside many contributions from the community.",
-  });
+  appendTemplateWithLinks(
+    attributionParagraph,
+    t(
+      "RSS Dashboard was originally created by {creator}, with active development and support since version 2.2.0 from {maintainer}, alongside many contributions from the community.",
+    ),
+    {
+      creator: {
+        text: "Amatya-aditya",
+        href: "https://github.com/amatya-aditya/",
+      },
+      maintainer: { text: "Marcd35", href: "https://github.com/marcd35" },
+    },
+  );
 
   const actionsRow = aboutContainer.createDiv({
     cls: "rss-dashboard-about-btn-row",
@@ -134,19 +162,19 @@ export function renderAboutTab(
   );
   createLinkButton(
     actionsRow,
-    "Report issue",
+    t("Report issue"),
     "https://github.com/amatya-aditya/obsidian-rss-dashboard/issues",
   );
   createLinkButton(actionsRow, "Discord", "https://discord.gg/9bu7V9BBbs");
   createLinkButton(
     actionsRow,
-    "Security policy",
+    t("Security policy"),
     "https://github.com/amatya-aditya/obsidian-rss-dashboard/blob/master/docs/SECURITY.md",
   );
 
   aboutContainer.createDiv({
     cls: "rss-dashboard-about-section-title",
-    text: "Support development",
+    text: t("Support development"),
   });
   const supportRow = aboutContainer.createDiv({
     cls: "rss-dashboard-about-btn-row",
@@ -160,7 +188,7 @@ export function renderAboutTab(
 
   aboutContainer.createDiv({
     cls: "rss-dashboard-about-section-title",
-    text: "Other plugins by the author",
+    text: t("Other plugins by the author"),
   });
   const otherPluginsRow = aboutContainer.createDiv({
     cls: "rss-dashboard-about-btn-row",
