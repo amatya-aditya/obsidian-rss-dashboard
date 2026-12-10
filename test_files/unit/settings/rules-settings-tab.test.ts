@@ -1,4 +1,15 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
+import { __resetObsidianLanguage, __setObsidianLanguage } from "obsidian";
+import { en } from "../../../src/i18n/locales/en";
+import { ru } from "../../../src/i18n/locales/ru";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type RssDashboardPlugin from "../../../main";
 
@@ -119,5 +130,47 @@ describe("renderRulesSettingsTab()", () => {
     const text = containerEl.textContent ?? "";
     expect(text).toContain("bypass keyword rules");
     expect(text).toContain("so it also passes every article");
+  });
+});
+
+describe("renderRulesSettingsTab() localization", () => {
+  beforeEach(() => {
+    installObsidianDomPolyfills();
+    document.body.empty();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    __resetObsidianLanguage();
+  });
+
+  async function renderText(): Promise<string> {
+    const { renderRulesSettingsTab } =
+      await import("../../../src/settings/tabs/rules-settings-tab");
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const plugin = {
+      settings: {},
+      saveSettings: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    } as unknown as RssDashboardPlugin;
+    renderRulesSettingsTab(containerEl, plugin, vi.fn());
+    return containerEl.textContent ?? "";
+  }
+
+  it("shows every English string byte for byte under English", async () => {
+    const text = await renderText();
+    for (const english of Object.keys(en)) {
+      expect(text).toContain(english);
+    }
+  });
+
+  it("shows the Russian text under Russian and none of the English", async () => {
+    __setObsidianLanguage("ru");
+    const text = await renderText();
+    for (const [english, russian] of Object.entries(ru)) {
+      expect(text).toContain(russian);
+      expect(text).not.toContain(english);
+    }
   });
 });

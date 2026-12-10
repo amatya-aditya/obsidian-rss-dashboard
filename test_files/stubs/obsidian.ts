@@ -465,6 +465,26 @@ export function __resetObsidianVersion(): void {
   apiVersion = OBSIDIAN_REFERENCE_VERSION;
 }
 
+// `getLanguage()` is documented in obsidian.d.ts (since 1.8.7) as the ISO code
+// of the configured app language, defaulting to "en". The stub follows that
+// documentation; it has not been console-probed yet (see the contract test).
+const DEFAULT_LANGUAGE = "en";
+let currentLanguage = DEFAULT_LANGUAGE;
+
+export function getLanguage(): string {
+  return currentLanguage;
+}
+
+/** Test hook (not an Obsidian API): pretend the app language is this code. */
+export function __setObsidianLanguage(code: string): void {
+  currentLanguage = code;
+}
+
+/** Test hook (not an Obsidian API): restore the default app language. */
+export function __resetObsidianLanguage(): void {
+  currentLanguage = DEFAULT_LANGUAGE;
+}
+
 /**
  * Compares two dot-separated numeric versions. Missing segments count as 0, so
  * "1.14" equals "1.14.0". Only the dotted forms the probes covered are
