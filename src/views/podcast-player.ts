@@ -22,6 +22,7 @@ import {
   describePodcastAudioAction,
   describePodcastAudioTransfer,
   isSamePodcastEpisode,
+  LOCAL_DOWNLOAD_CAVEAT,
   resolvePodcastAudioViewState,
   type PodcastAudioViewState,
 } from "../components/podcast-audio-state";
@@ -73,7 +74,7 @@ function downloadStatusLabel(
 ): string {
   switch (state) {
     case "available":
-      return "Downloaded on this device";
+      return "Downloaded";
     case "deletion-pending":
       return "Deletion pending";
     case "downloading":
@@ -139,6 +140,7 @@ export class PodcastPlayer {
   private downloadStatusEl: HTMLElement | null = null;
   private downloadStatusIconEl: HTMLElement | null = null;
   private downloadStatusTextEl: HTMLElement | null = null;
+  private downloadStatusCaveatEl: HTMLElement | null = null;
   private downloadStatusActionEl: HTMLButtonElement | null = null;
   /** The URL last handed to the audio element, to avoid re-loading it. */
   private appliedAudioSource: string | null = null;
@@ -739,9 +741,20 @@ export class PodcastPlayer {
     this.downloadStatusTextEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-text",
     });
+    // "Downloaded" alone would not tell a screen reader that the audio is
+    // local, so the sentence also sits in the status region as hidden content.
+    // The visible caveat stays the hover/focus tooltip attached below.
+    this.downloadStatusCaveatEl = this.downloadStatusEl.createSpan({
+      cls: "rss-dashboard-visually-hidden",
+      text: LOCAL_DOWNLOAD_CAVEAT,
+    });
+    this.downloadStatusCaveatEl.hidden = true;
     attachLocalDownloadCaveat(this.downloadStatusTextEl, {
       hover: true,
       when: () => this.downloadStatusCarriesCaveat(),
+      // The accessible name below carries the caveat, so the tooltip does not
+      // also describe the control and read the sentence twice.
+      describeByFocus: false,
     });
     // A re-render builds fresh nodes, so the cached state must not skip them.
     this.renderedDownloadState = null;
@@ -1186,6 +1199,11 @@ export class PodcastPlayer {
 
     const label = downloadStatusLabel(state, progress);
     if (textEl.textContent !== label) textEl.setText(label);
+    // The hidden caveat belongs to the states that describe local audio, and a
+    // re-render of the status (not just its text) has to follow the state.
+    if (this.downloadStatusCaveatEl) {
+      this.downloadStatusCaveatEl.hidden = !this.downloadStatusCarriesCaveat();
+    }
   }
 
   private renderDownloadStatusState(
@@ -1880,6 +1898,7 @@ export class PodcastPlayer {
     this.downloadStatusEl = null;
     this.downloadStatusIconEl = null;
     this.downloadStatusTextEl = null;
+    this.downloadStatusCaveatEl = null;
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
     this.appliedAudioSource = null;

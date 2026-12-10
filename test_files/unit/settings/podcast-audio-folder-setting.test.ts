@@ -73,7 +73,9 @@ describe("podcast audio folder setting", () => {
       "input[type='text']",
     ) as HTMLInputElement;
     expect(pathInput.value).toBe("RSS Dashboard/Saved podcasts");
-    expect(setting.textContent).toContain("Existing audio files are not moved");
+    expect(setting.textContent).toContain(
+      "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.",
+    );
     const chooser = Array.from(setting.querySelectorAll("button")).find(
       (button) => button.textContent === "Choose folder",
     );
@@ -81,6 +83,14 @@ describe("podcast audio folder setting", () => {
 
     const folder = await app.vault.createFolder("Recordings");
     chooser?.click();
+    // The search box takes focus once the modal has opened, so a reader with a
+    // large vault starts by typing rather than scanning.
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    const search = document.querySelector<HTMLInputElement>(
+      ".rss-podcast-folder-picker input[type='search']",
+    );
+    expect(search).not.toBeNull();
+    expect(document.activeElement).toBe(search);
     const folderChoice = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
         ".rss-podcast-folder-choice",
@@ -117,28 +127,5 @@ describe("podcast audio folder setting", () => {
     expect(children[0]?.tagName).toBe("INPUT");
     expect(children[0]?.getAttribute("type")).toBe("text");
     expect(children[1]?.tagName).toBe("BUTTON");
-  });
-
-  it("links to PodNotes as the timestamped podcast notes option", () => {
-    const container = document.body.createDiv();
-    const plugin = {
-      app: App.createMock(),
-      settings: cloneSettings(),
-      saveSettings: vi.fn(async () => {}),
-      clearPlaybackProgress: vi.fn(async () => 0),
-      applyVideoFocusMode: vi.fn(async () => {}),
-      applyPodcastChapterMarkers: vi.fn(async () => {}),
-      applyPodcastSleepTimerBand: vi.fn(async () => {}),
-    };
-
-    renderMediaSettingsTab(container, plugin as never);
-
-    const link = Array.from(
-      container.querySelectorAll<HTMLAnchorElement>("a"),
-    ).find((candidate) => candidate.textContent === "PodNotes");
-    expect(link?.href).toBe("https://podnotes.obsidian.guide/");
-    expect(link?.parentElement?.textContent).toContain(
-      "Existing option for timestamped notes",
-    );
   });
 });

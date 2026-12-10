@@ -210,6 +210,11 @@ export interface PodcastAudioCaveatOptions {
   hover?: boolean;
   /** False suppresses the caveat for the state currently on screen. */
   when?: () => boolean;
+  /**
+   * False leaves `aria-describedby` alone, for a control whose own accessible
+   * name already carries the caveat and would otherwise read it twice.
+   */
+  describeByFocus?: boolean;
 }
 
 const CAVEAT_ANCHOR_ATTRIBUTE = "data-rss-podcast-download-caveat";
@@ -275,7 +280,9 @@ export function attachLocalDownloadCaveat(
       });
     }
     position();
-    if (isFocused) anchor.setAttribute("aria-describedby", id);
+    if (isFocused && options.describeByFocus !== false) {
+      anchor.setAttribute("aria-describedby", id);
+    }
   };
 
   anchor.addEventListener("focus", () => {

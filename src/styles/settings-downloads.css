@@ -1,0 +1,257 @@
+/*
+ * Podcast downloads in Media settings (#1912).
+ *
+ * The list is built like the starred-import preview: one flat grid row per
+ * file, a bold group row carrying the count and its own collapse control, a
+ * checkbox on every row for the bulk action, and hairline separators instead
+ * of a boxy table. It has to survive a 324px settings pane and a phone.
+ *
+ * Buttons are written as `button.<class>` on purpose: Obsidian paints every
+ * `<button>` without the clickable-icon class through `button:not(.clickable-icon)`,
+ * so a bare class rule would lose its transparent fill and shadow reset.
+ */
+
+/* One surface for the two remarks above the list: the vault statement and the
+ * folder's status. Bare paragraphs under the heading read as loose text. */
+.rss-dashboard-downloads-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  margin: var(--size-4-1) 0 var(--size-4-2);
+  padding: var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-downloads-callout {
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+.rss-dashboard-downloads-caveat {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
+.rss-dashboard-downloads-summary {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  margin: 0;
+}
+
+/* One section gap below the downloads block, so the next heading is as far away
+ * as every other section in the tab. */
+.rss-dashboard-downloads-section {
+  margin-bottom: var(--size-4-4);
+}
+
+.rss-dashboard-downloads-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+}
+
+.rss-dashboard-downloads-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.rss-dashboard-downloads-group + .rss-dashboard-downloads-group {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-downloads-row {
+  display: grid;
+  align-items: center;
+  gap: var(--size-2-2);
+  padding: 4px var(--size-4-2);
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 0.9rem;
+}
+
+.rss-dashboard-downloads-group .rss-dashboard-downloads-row:last-child {
+  border-bottom: none;
+}
+
+.rss-dashboard-downloads-row--group {
+  grid-template-columns: 20px minmax(0, 1fr) auto 24px;
+  background: var(--background-secondary);
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-downloads-row--episode {
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  font-weight: var(--font-normal);
+}
+
+.rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name {
+  padding-left: 14px;
+}
+
+.rss-dashboard-downloads-row--reveal {
+  grid-template-columns: minmax(0, 1fr);
+  padding-left: 38px;
+}
+
+.rss-dashboard-downloads-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rss-dashboard-downloads-row.is-selected {
+  background: var(--background-modifier-hover);
+}
+
+.rss-dashboard-downloads-row.is-pending .rss-dashboard-downloads-name-text {
+  color: var(--text-muted);
+}
+
+.rss-dashboard-downloads-checkbox {
+  justify-self: center;
+  margin: 0;
+}
+
+.rss-dashboard-downloads-checkbox:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.rss-dashboard-downloads-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rss-dashboard-downloads-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-meta,
+.rss-dashboard-downloads-size {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+}
+
+.rss-dashboard-downloads-size {
+  justify-self: end;
+}
+
+button.rss-dashboard-downloads-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+button.rss-dashboard-downloads-toggle:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.rss-dashboard-downloads-action {
+  justify-self: end;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px var(--size-4-2);
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+button.rss-dashboard-downloads-action:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+button.rss-dashboard-downloads-action.is-destructive {
+  color: var(--text-error);
+}
+
+button.rss-dashboard-downloads-reveal {
+  justify-self: start;
+  min-height: 26px;
+  margin: 0;
+  padding: 2px 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+button.rss-dashboard-downloads-reveal:hover {
+  color: var(--text-normal);
+}
+
+.rss-dashboard-downloads-selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-2);
+  padding: 6px var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-downloads-selection[hidden] {
+  display: none;
+}
+
+.rss-dashboard-downloads-selection-text {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+button.rss-dashboard-downloads-selection-delete {
+  min-height: 28px;
+  margin: 0;
+  padding: 2px var(--size-4-2);
+  border: none;
+  border-radius: var(--radius-s);
+  background: var(--interactive-accent);
+  box-shadow: none;
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-small);
+}
+
+@media (pointer: coarse) {
+  button.rss-dashboard-downloads-action,
+  button.rss-dashboard-downloads-reveal,
+  button.rss-dashboard-downloads-selection-delete {
+    min-height: 36px;
+  }
+
+  button.rss-dashboard-downloads-toggle {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rss-dashboard-downloads-checkbox {
+    width: 18px;
+    height: 18px;
+  }
+}

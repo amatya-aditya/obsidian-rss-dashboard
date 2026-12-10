@@ -8,14 +8,16 @@
 import { createSettingsGroup } from "../settings-layout";
 import { App, Notice, Setting } from "obsidian";
 import { PodcastTheme } from "../../types/types";
-import type { MediaSettings } from "../../types/types";
+import type { Feed, MediaSettings } from "../../types/types";
 import { ConfirmActionModal } from "../modals/settings-modals";
-import { PodcastFolderPickerModal } from "../modals/podcast-folder-picker-modal";
 import { settingsUiCompatibility } from "../settings-ui-compat";
-import { VaultFolderSuggest } from "../../components/folder-suggest";
+import type { PodcastDownloadService } from "../../services/podcast-download-service";
+import type { PodcastDownloadRecordStore } from "../../services/podcast-download-records";
+import { renderPodcastDownloadsSettings } from "./downloaded-podcasts-section";
 
 interface MediaTabSettings {
   media: MediaSettings;
+  feeds?: Feed[];
 }
 
 interface MediaSettingsPlugin {
@@ -29,6 +31,8 @@ interface MediaSettingsPlugin {
   applyVideoFocusMode(hide: boolean): Promise<void>;
   applyPodcastChapterMarkers(enabled: boolean): Promise<void>;
   applyPodcastSleepTimerBand(enabled: boolean): Promise<void>;
+  podcastDownloadService?: PodcastDownloadService;
+  podcastDownloadRecords?: PodcastDownloadRecordStore;
 }
 
 /**
@@ -70,52 +74,12 @@ function renderPodcastSeekBarSettings(
     );
 }
 
-function renderPodcastAudioFolderSetting(
-  containerEl: HTMLElement,
-  plugin: MediaSettingsPlugin,
-): void {
-  let audioFolderInput: HTMLInputElement | null = null;
-  new Setting(containerEl)
-    .setName("Podcast audio folder")
-    // A folder path is a free-text field, so the row gives it the pane's whole
-    // control width and the button wraps beneath it instead of sharing a line
-    // that leaves the field its ~166px content width (#1937).
-    .setClass("rss-dashboard-settings-full-width")
-    .setDesc(
-      "New downloads use this folder. Existing audio files are not moved. Downloaded audio stays on this device and may not sync to your other devices.",
-    )
-    .addText((text) => {
-      text
-        .setValue(
-          plugin.settings.media.podcastAudioFolder ??
-            "RSS Dashboard/Saved podcasts",
-        )
-        .onChange(async (value) => {
-          plugin.settings.media.podcastAudioFolder = value;
-          await plugin.saveSettings();
-        });
-      audioFolderInput = text.inputEl;
-      new VaultFolderSuggest(plugin.app, text.inputEl);
-    })
-    .addButton((button) =>
-      button.setButtonText("Choose folder").onClick(() => {
-        new PodcastFolderPickerModal(plugin.app, (folder) => {
-          plugin.settings.media.podcastAudioFolder = folder.path;
-          if (audioFolderInput) audioFolderInput.value = folder.path;
-          void plugin.saveSettings();
-        }).open();
-      }),
-    );
-}
-
 function renderPodcastPlayerSettings(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
 ): void {
   const podcast = createSettingsGroup(containerEl);
   new Setting(podcast).setName("Podcast player").setHeading();
-
-  renderPodcastAudioFolderSetting(podcast, plugin);
 
   new Setting(podcast)
     .setName("Default play speed")
@@ -184,7 +148,7 @@ function renderPodcastPlayerSettings(
 export function renderMediaSettingsTab(
   containerEl: HTMLElement,
   plugin: MediaSettingsPlugin,
-): void {
+): (() => void) | null {
   const progress = createSettingsGroup(containerEl);
   new Setting(progress).setName("Playback progress").setHeading();
 
@@ -251,19 +215,10 @@ export function renderMediaSettingsTab(
 
   renderPodcastPlayerSettings(containerEl, plugin);
 
+  const downloads = renderPodcastDownloadsSettings(containerEl, plugin);
+
   const services = createSettingsGroup(containerEl);
   new Setting(services).setName("Third-party services").setHeading();
-
-  const podcastNotes = new Setting(services).setName(
-    "Timestamped podcast notes",
-  );
-  podcastNotes.descEl.appendText("Existing option for timestamped notes: ");
-  podcastNotes.descEl.createEl("a", {
-    text: "PodNotes",
-    href: "https://podnotes.obsidian.guide/",
-    attr: { target: "_blank", rel: "noopener noreferrer" },
-  });
-  podcastNotes.descEl.appendText(".");
 
   const youtubeTosSetting = new Setting(services).setName(
     "YouTube terms of service",
@@ -282,4 +237,6 @@ export function renderMediaSettingsTab(
   youtubeTosSetting.descEl.createSpan({
     text: ". Playing a video in the reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID.",
   });
+
+  return () => downloads.cleanup();
 }

@@ -1,0 +1,612 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
+import {
+  DEFAULT_SETTINGS,
+  type Feed,
+  type FeedItem,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+import { renderMediaSettingsTab } from "../../../src/settings/tabs/media-settings-tab";
+import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
+import { PodcastDownloadRecordStore } from "../../../src/services/podcast-download-records";
+import {
+  PODCAST_DOWNLOAD_INITIAL_ROWS,
+  buildPodcastDownloadInventory,
+} from "../../../src/services/podcast-download-inventory";
+import { expectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
+import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+
+const folder = "RSS Dashboard/Saved podcasts";
+
+const episode: FeedItem = {
+  title: "A useful episode",
+  link: "https://example.com/episode",
+  description: "",
+  pubDate: "2026-04-03T12:00:00.000Z",
+  guid: "episode-42",
+  feedTitle: "Example Show",
+  feedUrl: "https://example.com/feed.xml",
+  coverImage: "",
+  mediaType: "podcast",
+  audioUrl: "https://cdn.example.com/audio/episode-42.mp3",
+};
+
+function settingsWithFeeds(feeds: Feed[] = []): RssDashboardSettings {
+  const settings = JSON.parse(
+    JSON.stringify(DEFAULT_SETTINGS),
+  ) as RssDashboardSettings;
+  settings.feeds = feeds;
+  return settings;
+}
+
+function podcastFeed(items: FeedItem[] = [episode]): Feed {
+  return {
+    title: "Example Show",
+    url: "https://example.com/feed.xml",
+    folder: "Podcasts",
+    items,
+    lastUpdated: 0,
+    mediaType: "podcast",
+  };
+}
+
+function createPlugin(
+  app: App,
+  settings: RssDashboardSettings,
+  service: PodcastDownloadService,
+  records: PodcastDownloadRecordStore,
+) {
+  return {
+    app,
+    settings,
+    saveSettings: vi.fn(async () => {}),
+    clearPlaybackProgress: vi.fn(async () => 0),
+    applyVideoFocusMode: vi.fn(async () => {}),
+    applyPodcastChapterMarkers: vi.fn(async () => {}),
+    applyPodcastSleepTimerBand: vi.fn(async () => {}),
+    podcastDownloadService: service,
+    podcastDownloadRecords: records,
+  };
+}
+
+async function renderTab(
+  app: App,
+  feeds: Feed[] = [podcastFeed()],
+): Promise<{
+  container: HTMLElement;
+  service: PodcastDownloadService;
+  records: PodcastDownloadRecordStore;
+  cleanup: (() => void) | null;
+}> {
+  const container = document.body.createDiv();
+  const settings = settingsWithFeeds(feeds);
+  const records = new PodcastDownloadRecordStore(app);
+  const service = new PodcastDownloadService(
+    app,
+    () => settings.media.podcastAudioFolder ?? folder,
+    records,
+  );
+  const cleanup = renderMediaSettingsTab(
+    container,
+    createPlugin(app, settings, service, records) as never,
+  );
+  return { container, service, records, cleanup };
+}
+
+async function addAudio(
+  app: App,
+  path: string,
+  content = "12345678",
+): Promise<void> {
+  const segments = path.split("/");
+  segments.pop();
+  let current = "";
+  for (const segment of segments) {
+    current = current ? `${current}/${segment}` : segment;
+    if (!app.vault.getAbstractFileByPath(current)) {
+      await app.vault.createFolder(current);
+    }
+  }
+  const file = await app.vault.create(path, content);
+  file.stat.size = content.length;
+}
+
+function heading(container: HTMLElement, name: string): HTMLElement | null {
+  return (
+    Array.from(
+      container.querySelectorAll<HTMLElement>(
+        ".setting-item.setting-item-heading",
+      ),
+    ).find(
+      (candidate) =>
+        candidate.querySelector(".setting-item-name")?.textContent === name,
+    ) ?? null
+  );
+}
+
+function episodeRows(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      ".rss-dashboard-downloads-row--episode",
+    ),
+  );
+}
+
+function actionFor(
+  container: HTMLElement,
+  path: string,
+): HTMLButtonElement | null {
+  return (
+    Array.from(
+      container.querySelectorAll<HTMLButtonElement>("[data-downloads-path]"),
+    ).find((button) => button.getAttribute("data-downloads-path") === path) ??
+    null
+  );
+}
+
+function checkboxFor(
+  container: HTMLElement,
+  path: string,
+): HTMLInputElement | null {
+  return (
+    Array.from(
+      container.querySelectorAll<HTMLInputElement>("[data-downloads-select]"),
+    ).find((box) => box.getAttribute("data-downloads-select") === path) ?? null
+  );
+}
+
+function summary(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>(
+    ".rss-dashboard-downloads-summary",
+  );
+}
+
+function selectionText(container: HTMLElement): string | null {
+  return (
+    container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-selection-text",
+    )?.textContent ?? null
+  );
+}
+
+function clickModalButton(label: string): void {
+  const button = Array.from(
+    document.querySelectorAll<HTMLButtonElement>(".modal-container button"),
+  ).find((candidate) => candidate.textContent === label);
+  button?.click();
+}
+
+/** Lets the confirmation promise chain resolve before the next assertion. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, 0));
+}
+
+beforeEach(() => {
+  installObsidianDomPolyfills();
+  document.body.empty();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("podcast downloads section", () => {
+  it("puts the folder in its own section with the helper sentence", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    const folderHeading = heading(container, "Podcast downloads");
+    expect(folderHeading).not.toBeNull();
+    const field = Array.from(
+      container.querySelectorAll<HTMLElement>(".setting-item"),
+    ).find(
+      (row) =>
+        row.querySelector(".setting-item-name")?.textContent ===
+        "Podcast audio folder",
+    );
+    expect(
+      field?.querySelector("input[type='text']")?.getAttribute("value"),
+    ).toBeNull();
+    expect(field?.textContent).toContain(
+      "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.",
+    );
+    expect(
+      container.querySelectorAll(".rss-dashboard-downloads-callout"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps the local-audio callout directly beneath the list heading", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    const listHeading = heading(container, "Downloaded podcasts");
+    expect(listHeading).not.toBeNull();
+    const note = listHeading?.nextElementSibling;
+    expect(note?.className).toContain("rss-dashboard-downloads-note");
+    expect(
+      note?.querySelector(".rss-dashboard-downloads-callout")?.textContent,
+    ).toBe(
+      "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
+    );
+  });
+
+  it("puts both remarks above the list in one note, with the list outside it", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    const { container } = await renderTab(app);
+
+    const note = container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-note",
+    );
+    expect(note?.textContent).toContain(
+      "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
+    );
+    expect(note?.textContent).toContain(
+      "Available on this device · 1 episode · 8 B",
+    );
+    expect(note?.querySelector(".rss-dashboard-downloads-list")).toBeNull();
+    expect(
+      container.querySelector(".rss-dashboard-downloads-list"),
+    ).not.toBeNull();
+  });
+
+  it("explains the sync caveat and links Obsidian's plans, without a byte limit", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    const caveat = container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-note .rss-dashboard-downloads-caveat",
+    );
+    expect(caveat?.textContent).toBe(
+      "Obsidian Sync limits how large a single file can be, so a long episode may stay on this device. See Sync plans.",
+    );
+    const link = caveat?.querySelector("a");
+    expect(link?.getAttribute("href")).toBe(
+      "https://obsidian.md/help/sync/plans",
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    // The limits belong to Obsidian's plans page, not to a number in the UI.
+    expect(caveat?.textContent).not.toMatch(/\d+ ?(?:MB|GB)/);
+  });
+});
+
+describe("downloaded podcasts list", () => {
+  it("names each group by its visible label, never by an aria-label", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    const { container } = await renderTab(app);
+
+    const group = container.querySelector<HTMLElement>(
+      "[data-downloads-group]",
+    );
+    expect(group?.getAttribute("role")).toBe("group");
+    // Obsidian draws a tooltip from an aria-label, so a group must not carry
+    // one; it names itself from the visible label instead.
+    expect(group?.hasAttribute("aria-label")).toBe(false);
+    const labelId = group?.getAttribute("aria-labelledby");
+    expect(labelId).toBeTruthy();
+    expect(container.querySelector(`#${labelId}`)?.textContent).toBe(
+      "Example Show",
+    );
+  });
+
+  it("summarises the folder in the mockup's words", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    await addAudio(app, `${folder}/Example Show/b.mp3`);
+    const { container } = await renderTab(app);
+
+    expect(summary(container)?.textContent).toBe(
+      "Available on this device · 2 episodes · 16 B",
+    );
+  });
+
+  it("leads each row with the day it was published, then its title", async () => {
+    const app = App.createMock();
+    await addAudio(
+      app,
+      `${folder}/Example Show/Old episode - 2025-01-02-abcdef123456.mp3`,
+    );
+    const { container } = await renderTab(app);
+
+    expect(
+      episodeRows(container)[0].querySelector(
+        ".rss-dashboard-downloads-name-text",
+      )?.textContent,
+    ).toBe("Jan 2 — Old episode");
+  });
+
+  it("shows five rows per feed and reveals the rest on request", async () => {
+    const app = App.createMock();
+    for (let index = 0; index < PODCAST_DOWNLOAD_INITIAL_ROWS + 3; index += 1) {
+      await addAudio(
+        app,
+        `${folder}/Example Show/episode-${String(index).padStart(3, "0")}.mp3`,
+      );
+    }
+    const { container } = await renderTab(app);
+
+    expect(episodeRows(container)).toHaveLength(PODCAST_DOWNLOAD_INITIAL_ROWS);
+    const reveal = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-downloads-reveal",
+    );
+    expect(reveal?.textContent).toBe(
+      `Show all ${PODCAST_DOWNLOAD_INITIAL_ROWS + 3} episodes`,
+    );
+
+    reveal?.click();
+
+    expect(episodeRows(container)).toHaveLength(
+      PODCAST_DOWNLOAD_INITIAL_ROWS + 3,
+    );
+    expect(
+      container.querySelector(".rss-dashboard-downloads-reveal"),
+    ).toBeNull();
+  });
+
+  it("collapses a feed with its chevron and expands it again", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    await addAudio(app, `${folder}/Other Show/b.mp3`);
+    const { container } = await renderTab(app);
+    expect(episodeRows(container)).toHaveLength(2);
+
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '[data-downloads-directory="Example Show"]',
+    );
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+
+    toggle?.click();
+
+    expect(
+      container
+        .querySelector('[data-downloads-directory="Example Show"]')
+        ?.getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(episodeRows(container)).toHaveLength(1);
+
+    container
+      .querySelector<HTMLButtonElement>(
+        '[data-downloads-directory="Example Show"]',
+      )
+      ?.click();
+    expect(episodeRows(container)).toHaveLength(2);
+  });
+
+  it("deletes one file with an undo while it stays on disk", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    const { container, service } = await renderTab(app);
+
+    const deleteButton = actionFor(container, path);
+    expect(deleteButton?.textContent).toBe("Delete");
+    expect(deleteButton?.getAttribute("class")).toContain("is-destructive");
+    expect(deleteButton?.getAttribute("aria-label")).toBe(
+      "Delete A useful episode audio",
+    );
+
+    deleteButton?.click();
+
+    expect(service.isPathDeletionPending(path)).toBe(true);
+    expect(app.vault.getAbstractFileByPath(path)).not.toBeNull();
+    expect(actionFor(container, path)?.textContent).toBe("Undo");
+    expect(actionFor(container, path)?.getAttribute("class")).not.toContain(
+      "is-destructive",
+    );
+
+    actionFor(container, path)?.click();
+
+    expect(service.isPathDeletionPending(path)).toBe(false);
+    expect(actionFor(container, path)?.textContent).toBe("Delete");
+  });
+
+  it("selects rows and deletes every selected file at once", async () => {
+    const app = App.createMock();
+    const first = expectedPodcastAudioPath(folder, episode);
+    const second = `${folder}/Example Show/Old episode - 2025-01-02-abcdef123456.mp3`;
+    await addAudio(app, first);
+    await addAudio(app, second);
+    const { container, service } = await renderTab(app);
+
+    expect(
+      container.querySelector<HTMLElement>(".rss-dashboard-downloads-selection")
+        ?.hidden,
+    ).toBe(true);
+
+    checkboxFor(container, first)!.click();
+    checkboxFor(container, second)!.click();
+
+    expect(selectionText(container)).toBe("2 selected · 16 B");
+    expect(
+      container.querySelector<HTMLElement>(".rss-dashboard-downloads-selection")
+        ?.hidden,
+    ).toBe(false);
+
+    container
+      .querySelector<HTMLButtonElement>("[data-downloads-delete-selected]")
+      ?.click();
+    clickModalButton("Delete selected");
+    await settle();
+
+    expect(service.isPathDeletionPending(first)).toBe(true);
+    expect(service.isPathDeletionPending(second)).toBe(true);
+    expect(actionFor(container, first)?.textContent).toBe("Undo");
+    expect(actionFor(container, second)?.textContent).toBe("Undo");
+    expect(selectionText(container)).toBe("0 selected · 0 B");
+    expect(
+      container.querySelector<HTMLElement>(".rss-dashboard-downloads-selection")
+        ?.hidden,
+    ).toBe(true);
+  });
+
+  it("asks before deleting a selection, naming the count and the size", async () => {
+    const app = App.createMock();
+    const first = expectedPodcastAudioPath(folder, episode);
+    const second = `${folder}/Example Show/b.mp3`;
+    await addAudio(app, first);
+    await addAudio(app, second);
+    const { container, service } = await renderTab(app);
+
+    checkboxFor(container, first)!.click();
+    checkboxFor(container, second)!.click();
+    container
+      .querySelector<HTMLButtonElement>("[data-downloads-delete-selected]")
+      ?.click();
+
+    const dialog = document.querySelector(
+      ".rss-dashboard-confirm-preview, .modal-container",
+    );
+    const text = document.body.textContent ?? "";
+    expect(dialog).not.toBeNull();
+    expect(text).toContain("2 selected episodes (16 B)");
+    expect(text).toContain("Delete selected podcast audio?");
+
+    clickModalButton("Cancel");
+    await settle();
+
+    expect(service.pendingDeletePaths()).toEqual([]);
+    expect(selectionText(container)).toBe("2 selected · 16 B");
+    expect(app.vault.getAbstractFileByPath(first)).not.toBeNull();
+  });
+
+  it("selects a whole feed from its group checkbox", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    await addAudio(app, `${folder}/Example Show/b.mp3`);
+    const { container } = await renderTab(app);
+
+    const groupCheckbox = () =>
+      container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-downloads-row--group .rss-dashboard-downloads-checkbox",
+      );
+    groupCheckbox()!.click();
+
+    expect(selectionText(container)).toBe("2 selected · 16 B");
+    expect(
+      checkboxFor(container, `${folder}/Example Show/a.mp3`)?.checked,
+    ).toBe(true);
+
+    groupCheckbox()!.click();
+    expect(selectionText(container)).toBe("0 selected · 0 B");
+  });
+
+  it("forgets a tick whose file disappeared before the bulk action", async () => {
+    const app = App.createMock();
+    const path = `${folder}/Example Show/a.mp3`;
+    await addAudio(app, path);
+    await addAudio(app, `${folder}/Example Show/b.mp3`);
+    const { container } = await renderTab(app);
+
+    checkboxFor(container, path)!.click();
+    expect(selectionText(container)).toBe("1 selected · 8 B");
+
+    // The file leaves outside the plugin; the next render drops its tick so the
+    // bulk action can never hand a missing path to the trash.
+    await app.vault.delete(app.vault.getAbstractFileByPath(path)!);
+    const toggle = () =>
+      container.querySelector<HTMLButtonElement>(
+        '[data-downloads-directory="Example Show"]',
+      );
+    toggle()!.click();
+    expect(selectionText(container)).toBe("0 selected · 0 B");
+    toggle()!.click();
+    expect(episodeRows(container)).toHaveLength(1);
+  });
+
+  it("shows a deletion queued from the episode controls", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    const { container, service } = await renderTab(app);
+
+    await service.queueDeleteEpisode(episode);
+
+    expect(actionFor(container, path)?.textContent).toBe("Undo");
+  });
+
+  it("stops following the service once the tab is closed", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    const { container, service, cleanup } = await renderTab(app);
+
+    cleanup?.();
+    await service.queueDeleteEpisode(episode);
+
+    expect(actionFor(container, path)?.textContent).toBe("Delete");
+  });
+
+  it("says when the folder holds no audio yet", async () => {
+    const app = App.createMock();
+    await app.vault.createFolder(folder);
+    const { container } = await renderTab(app);
+
+    expect(container.querySelector(".rss-dashboard-downloads-list")).toBeNull();
+    expect(summary(container)?.textContent).toBe(
+      "No podcast audio in this folder yet.",
+    );
+  });
+
+  it("says when the folder does not exist yet", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    expect(summary(container)?.textContent).toBe(
+      "This folder does not exist yet. A download will create it.",
+    );
+    expect(
+      container.querySelector(".rss-dashboard-downloads-note")?.textContent,
+    ).toContain("This folder does not exist yet. A download will create it.");
+  });
+
+  it("re-lists when the podcast audio folder field is committed", async () => {
+    const app = App.createMock();
+    await addAudio(app, "Elsewhere/Show/episode.mp3");
+    const { container } = await renderTab(app);
+    expect(summary(container)?.textContent).toBe(
+      "This folder does not exist yet. A download will create it.",
+    );
+
+    const input = Array.from(
+      container.querySelectorAll<HTMLInputElement>("input[type='text']"),
+    ).find((candidate) => candidate.value === folder);
+    expect(input).toBeDefined();
+    if (!input) return;
+    input.value = "Elsewhere";
+    input.dispatchEvent(new Event("input"));
+
+    // Typing commits the setting per keystroke, but the listing must not read
+    // the newly typed folder until the field is committed.
+    expect(summary(container)?.textContent).toBe(
+      "This folder does not exist yet. A download will create it.",
+    );
+
+    input.dispatchEvent(new Event("change"));
+
+    expect(summary(container)?.textContent).toBe(
+      "Available on this device · 1 episode · 8 B",
+    );
+  });
+});
+
+describe("downloaded podcasts inventory on the rendered list", () => {
+  it("renders every file the inventory found", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/One/a.mp3`);
+    await addAudio(app, `${folder}/Two/b.mp3`);
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: app.vault.getFiles().map((file) => ({
+        path: file.path,
+        size: file.stat?.size ?? 0,
+      })),
+      episodes: [],
+    });
+
+    const { container } = await renderTab(app);
+
+    expect(inventory.fileCount).toBe(2);
+    expect(episodeRows(container)).toHaveLength(2);
+  });
+});
