@@ -958,6 +958,22 @@
   flex: 1 1 auto;
 }
 
+/* A free-text field sharing its control with a button: a text input scrolls its
+ * tail away instead of ellipsizing, so the field must never be the cramped half
+ * of the pair. While it shares a line with the button the 15rem basis keeps it
+ * wider than the folder paths the row ships with; once the two cannot fit, the
+ * button (already flex: 0 0 auto) wraps beneath and the field takes the
+ * control's full width. */
+.rss-dashboard-settings-reviewed
+  .rss-dashboard-settings-full-width
+  .setting-item-control
+  > input[type="text"] {
+  flex: 1 1 15rem;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .rss-dashboard-settings-reviewed
   .rss-dashboard-settings-slider
   input[type="range"] {

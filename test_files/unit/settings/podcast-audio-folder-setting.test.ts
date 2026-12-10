@@ -93,6 +93,32 @@ describe("podcast audio folder setting", () => {
     expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
   });
 
+  it("puts the path field alone in the control, before the button (#1937)", () => {
+    const container = document.body.createDiv();
+    const plugin = {
+      app: App.createMock(),
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      applyVideoFocusMode: vi.fn(async () => {}),
+      applyPodcastChapterMarkers: vi.fn(async () => {}),
+      applyPodcastSleepTimerBand: vi.fn(async () => {}),
+    };
+    renderMediaSettingsTab(container, plugin as never);
+
+    const setting = getSetting(container, "Podcast audio folder");
+    const control = setting.querySelector(":scope > .setting-item-control");
+    const children = [...(control?.children ?? [])];
+
+    // The stylesheet gives a full-width row's text field the control's width and
+    // wraps what follows it, so the field must be a direct child and come before
+    // the button.
+    expect(setting.classList).toContain("rss-dashboard-settings-full-width");
+    expect(children[0]?.tagName).toBe("INPUT");
+    expect(children[0]?.getAttribute("type")).toBe("text");
+    expect(children[1]?.tagName).toBe("BUTTON");
+  });
+
   it("links to PodNotes as the timestamped podcast notes option", () => {
     const container = document.body.createDiv();
     const plugin = {
