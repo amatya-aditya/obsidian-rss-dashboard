@@ -57,6 +57,14 @@ function createItem(overrides: Partial<FeedItem> = {}): FeedItem {
   };
 }
 
+function formatLongDate(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
+
 beforeEach(() => {
   vi.spyOn(console, "debug").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -451,11 +459,7 @@ lang: "{{language}}"
 
   it("substitutes {{firstSeen}} and {{firstSeenISO}} in body and frontmatter templates", async () => {
     const firstSeenDate = new Date(Date.parse("2024-05-01T01:00:00Z"));
-    const expectedLongDate = firstSeenDate.toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
+    const expectedLongDate = formatLongDate(firstSeenDate);
     const expectedIsoDate = [
       firstSeenDate.getFullYear(),
       String(firstSeenDate.getMonth() + 1).padStart(2, "0"),
@@ -504,7 +508,9 @@ firstSeenISO: "{{firstSeenISO}}"
 
     await saver.saveArticle(item, undefined, undefined, "BODY");
 
-    expect(createSpy.mock.calls[0][1]).toContain("April 21, 2024 | 2024-04-21");
+    expect(createSpy.mock.calls[0][1]).toContain(
+      `${formatLongDate(new Date("2024-04-21T12:00:00Z"))} | 2024-04-21`,
+    );
   });
 
   it("resolves a pubDate that fails Date.parse cleanly instead of silently using the save time (#303)", async () => {
@@ -531,7 +537,9 @@ isoDate: "{{isoDate}}"
     await saver.saveArticle(item, undefined, undefined, "BODY");
 
     const written = createSpy.mock.calls[0][1];
-    expect(written).toContain('date: "May 6, 1983"');
+    expect(written).toContain(
+      `date: "${formatLongDate(new Date("1983-05-06T15:00:00Z"))}"`,
+    );
     expect(written).toContain('dateShort: "1983-05-06"');
     expect(written).toContain('isoDate: "1983-05-06T15:00:00.000Z"');
     expect(written).toContain("iso=1983-05-06T15:00:00.000Z");
@@ -557,7 +565,9 @@ isoDate: "{{isoDate}}"
     await saver.saveArticle(item, undefined, undefined, "BODY");
 
     const written = createSpy.mock.calls[0][1];
-    expect(written).toContain('date: "May 1, 2024"');
+    expect(written).toContain(
+      `date: "${formatLongDate(new Date("2024-05-01T12:00:00Z"))}"`,
+    );
     expect(written).toContain('isoDate: "2024-05-01T12:00:00.000Z"');
   });
 
@@ -1206,7 +1216,7 @@ describe("ArticleSaver date variables", () => {
 
       if (!(file instanceof TFile)) throw new Error("expected TFile");
       expect(await app.vault.read(file)).toBe(
-        "June 15, 2026|June 15, 2026|2026-06-15T12:00:00.000Z",
+        `${formatLongDate(new Date("2026-06-15T12:00:00Z"))}|${formatLongDate(new Date("2026-06-15T12:00:00Z"))}|2026-06-15T12:00:00.000Z`,
       );
     } finally {
       vi.useRealTimers();

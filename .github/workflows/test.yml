@@ -115,10 +115,30 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
 
-      - name: Run tests with coverage
+      - name: Generate English and Russian locales
+        run: sudo locale-gen en_US.UTF-8 ru_RU.UTF-8
+
+      - name: Run tests in English locale with coverage
         env:
           TZ: America/Los_Angeles
-        run: npm run test:unit -- --coverage
+          LANG: en_US.UTF-8
+          LC_ALL: en_US.UTF-8
+        run: |
+          locale="$(node -p 'new Intl.DateTimeFormat().resolvedOptions().locale')"
+          echo "Node default locale: $locale"
+          test "$locale" = "en-US"
+          npm run test:unit -- --coverage
+
+      - name: Run tests in Russian locale
+        env:
+          TZ: America/Los_Angeles
+          LANG: ru_RU.UTF-8
+          LC_ALL: ru_RU.UTF-8
+        run: |
+          locale="$(node -p 'new Intl.DateTimeFormat().resolvedOptions().locale')"
+          echo "Node default locale: $locale"
+          test "$locale" = "ru-RU"
+          npm run test:unit
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
