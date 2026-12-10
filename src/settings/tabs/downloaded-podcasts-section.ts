@@ -95,6 +95,8 @@ class DownloadedPodcastsView {
     private readonly plugin: DownloadedPodcastsPlugin,
     private readonly body: HTMLElement,
     private readonly service: PodcastDownloadService,
+    /** Where the folder's status line lives, inside the note above the list. */
+    private readonly statusSlot: HTMLElement,
   ) {}
 
   render(): void {
@@ -179,7 +181,11 @@ class DownloadedPodcastsView {
     } else {
       text = MISSING_FOLDER_TEXT;
     }
-    this.body.createDiv({ cls: "rss-dashboard-downloads-summary", text });
+    this.statusSlot.empty();
+    this.statusSlot.createDiv({
+      cls: "rss-dashboard-downloads-summary",
+      text,
+    });
   }
 
   private renderGroup(list: HTMLElement, group: PodcastDownloadGroup): void {
@@ -504,16 +510,25 @@ export function renderPodcastDownloadsSettings(
   if (!service) return INERT_SECTION;
 
   const listSection = createSettingsGroup(containerEl);
+  listSection.addClass("rss-dashboard-downloads-section");
   new Setting(listSection).setName("Downloaded podcasts").setHeading();
-  listSection.createDiv({
+
+  // The note is one surface: the vault statement and the folder's status read
+  // as a single remark above the list, not as two loose paragraphs.
+  const note = listSection.createDiv({ cls: "rss-dashboard-downloads-note" });
+  note.createDiv({
     cls: "rss-dashboard-downloads-callout",
     text: DOWNLOADED_PODCASTS_CALLOUT,
+  });
+  const statusSlot = note.createDiv({
+    cls: "rss-dashboard-downloads-status",
   });
 
   const view = new DownloadedPodcastsView(
     plugin,
     listSection.createDiv({ cls: "rss-dashboard-downloads" }),
     service,
+    statusSlot,
   );
   refreshList = () => view.render();
   const unsubscribe = service.subscribe(() => view.render());

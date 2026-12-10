@@ -220,17 +220,6 @@ export function renderMediaSettingsTab(
   const services = createSettingsGroup(containerEl);
   new Setting(services).setName("Third-party services").setHeading();
 
-  const podcastNotes = new Setting(services).setName(
-    "Timestamped podcast notes",
-  );
-  podcastNotes.descEl.appendText("Existing option for timestamped notes: ");
-  podcastNotes.descEl.createEl("a", {
-    text: "PodNotes",
-    href: "https://podnotes.obsidian.guide/",
-    attr: { target: "_blank", rel: "noopener noreferrer" },
-  });
-  podcastNotes.descEl.appendText(".");
-
   const youtubeTosSetting = new Setting(services).setName(
     "YouTube terms of service",
   );

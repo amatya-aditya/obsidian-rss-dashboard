@@ -209,12 +209,33 @@ describe("podcast downloads section", () => {
 
     const listHeading = heading(container, "Downloaded podcasts");
     expect(listHeading).not.toBeNull();
-    expect(listHeading?.nextElementSibling?.className).toContain(
-      "rss-dashboard-downloads-callout",
-    );
-    expect(listHeading?.nextElementSibling?.textContent).toBe(
+    const note = listHeading?.nextElementSibling;
+    expect(note?.className).toContain("rss-dashboard-downloads-note");
+    expect(
+      note?.querySelector(".rss-dashboard-downloads-callout")?.textContent,
+    ).toBe(
       "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
     );
+  });
+
+  it("puts both remarks above the list in one note, with the list outside it", async () => {
+    const app = App.createMock();
+    await addAudio(app, `${folder}/Example Show/a.mp3`);
+    const { container } = await renderTab(app);
+
+    const note = container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-note",
+    );
+    expect(note?.textContent).toContain(
+      "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
+    );
+    expect(note?.textContent).toContain(
+      "Available on this device · 1 episode · 8 B",
+    );
+    expect(note?.querySelector(".rss-dashboard-downloads-list")).toBeNull();
+    expect(
+      container.querySelector(".rss-dashboard-downloads-list"),
+    ).not.toBeNull();
   });
 });
 
@@ -471,6 +492,9 @@ describe("downloaded podcasts list", () => {
     expect(summary(container)?.textContent).toBe(
       "This folder does not exist yet. A download will create it.",
     );
+    expect(
+      container.querySelector(".rss-dashboard-downloads-note")?.textContent,
+    ).toContain("This folder does not exist yet. A download will create it.");
   });
 
   it("re-lists when the podcast audio folder field is committed", async () => {

@@ -121,26 +121,4 @@ describe("podcast audio folder setting", () => {
     expect(children[1]?.tagName).toBe("BUTTON");
   });
 
-  it("links to PodNotes as the timestamped podcast notes option", () => {
-    const container = document.body.createDiv();
-    const plugin = {
-      app: App.createMock(),
-      settings: cloneSettings(),
-      saveSettings: vi.fn(async () => {}),
-      clearPlaybackProgress: vi.fn(async () => 0),
-      applyVideoFocusMode: vi.fn(async () => {}),
-      applyPodcastChapterMarkers: vi.fn(async () => {}),
-      applyPodcastSleepTimerBand: vi.fn(async () => {}),
-    };
-
-    renderMediaSettingsTab(container, plugin as never);
-
-    const link = Array.from(
-      container.querySelectorAll<HTMLAnchorElement>("a"),
-    ).find((candidate) => candidate.textContent === "PodNotes");
-    expect(link?.href).toBe("https://podnotes.obsidian.guide/");
-    expect(link?.parentElement?.textContent).toContain(
-      "Existing option for timestamped notes",
-    );
-  });
 });
