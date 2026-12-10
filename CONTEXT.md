@@ -325,6 +325,10 @@ A one-save replacement for the selected saved template's filename pattern. It ch
 A vault note associated with a feed article through the article's save action.
 _Avoid_: Saved article (when referring to the note rather than the feed article), article backup
 
+**Long-form date**:
+The human-readable date with a month name used by saved-note templates for the article date, first-seen timestamp, or save date. It follows the runtime's default locale independently of Obsidian's configured interface language.
+_Avoid_: Date format (which also includes numeric, ISO, and custom-format values)
+
 **Saved-note association**:
 The recorded relationship between a feed article and its current saved note. An observed rename or move preserves that relationship; opening a saved note does not establish a different association by matching its filename.
 _Avoid_: Filename match, recovered article
