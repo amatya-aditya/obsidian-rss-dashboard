@@ -83,6 +83,14 @@ describe("podcast audio folder setting", () => {
 
     const folder = await app.vault.createFolder("Recordings");
     chooser?.click();
+    // The search box takes focus once the modal has opened, so a reader with a
+    // large vault starts by typing rather than scanning.
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    const search = document.querySelector<HTMLInputElement>(
+      ".rss-podcast-folder-picker input[type='search']",
+    );
+    expect(search).not.toBeNull();
+    expect(document.activeElement).toBe(search);
     const folderChoice = Array.from(
       document.querySelectorAll<HTMLButtonElement>(
         ".rss-podcast-folder-choice",

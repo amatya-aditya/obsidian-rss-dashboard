@@ -237,6 +237,25 @@ describe("podcast downloads section", () => {
       container.querySelector(".rss-dashboard-downloads-list"),
     ).not.toBeNull();
   });
+
+  it("explains the sync caveat and links Obsidian's plans, without a byte limit", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    const caveat = container.querySelector<HTMLElement>(
+      ".rss-dashboard-downloads-note .rss-dashboard-downloads-caveat",
+    );
+    expect(caveat?.textContent).toBe(
+      "Obsidian Sync limits how large a single file can be, so a long episode may stay on this device. See Sync plans.",
+    );
+    const link = caveat?.querySelector("a");
+    expect(link?.getAttribute("href")).toBe(
+      "https://obsidian.md/help/sync/plans",
+    );
+    expect(link?.getAttribute("target")).toBe("_blank");
+    // The limits belong to Obsidian's plans page, not to a number in the UI.
+    expect(caveat?.textContent).not.toMatch(/\d+ ?(?:MB|GB)/);
+  });
 });
 
 describe("downloaded podcasts list", () => {

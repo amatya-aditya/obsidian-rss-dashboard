@@ -35,6 +35,9 @@ import { VaultFolderSuggest } from "../../components/folder-suggest";
 export const DOWNLOADED_PODCASTS_CALLOUT =
   "Downloaded podcast audio is stored in this vault and may not sync to your other devices.";
 
+/** Explains why a downloaded file may not reach the reader's other devices. */
+export const OBSIDIAN_SYNC_PLANS_URL = "https://obsidian.md/help/sync/plans";
+
 /** Says what the folder setting means for the list below it. */
 export const DOWNLOADED_PODCASTS_HELPER =
   "Changing this folder does not move existing downloads. Only audio files inside this folder appear in the table below.";
@@ -520,6 +523,18 @@ export function renderPodcastDownloadsSettings(
     cls: "rss-dashboard-downloads-callout",
     text: DOWNLOADED_PODCASTS_CALLOUT,
   });
+  // Why the sync caveat is true, without a plan name or a byte limit in the UI:
+  // Obsidian's plans change, so the numbers stay Obsidian's to state.
+  const caveat = note.createDiv({ cls: "rss-dashboard-downloads-caveat" });
+  caveat.appendText(
+    "Obsidian Sync limits how large a single file can be, so a long episode may stay on this device. See ",
+  );
+  caveat.createEl("a", {
+    text: "Sync plans",
+    href: OBSIDIAN_SYNC_PLANS_URL,
+    attr: { target: "_blank", rel: "noopener noreferrer" },
+  });
+  caveat.appendText(".");
   const statusSlot = note.createDiv({
     cls: "rss-dashboard-downloads-status",
   });

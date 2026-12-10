@@ -30,6 +30,13 @@
   margin: 0;
 }
 
+.rss-dashboard-downloads-caveat {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: 0;
+}
+
 .rss-dashboard-downloads-summary {
   color: var(--text-muted);
   font-size: var(--font-ui-small);

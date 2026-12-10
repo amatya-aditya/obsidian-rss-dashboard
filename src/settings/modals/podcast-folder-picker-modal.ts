@@ -52,6 +52,9 @@ export class PodcastFolderPickerModal extends AccessibleModal {
     };
     search.addEventListener("input", updateChoices);
     updateChoices();
+    // The host focuses the modal itself. Land the caret in the search field so
+    // a reader with a large vault starts by typing instead of scanning.
+    window.setTimeout(() => search.focus(), 0);
   }
 
   private collectFolders(parent: TFolder): TFolder[] {
