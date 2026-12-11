@@ -150,7 +150,7 @@ async function openCustomSaveDialog(
   internals(view).currentDisplayTitle = displayTitle;
 
   const saveButton = view.containerEl.querySelector<HTMLElement>(
-    '[aria-label="Save article"]',
+    '[aria-label="Save content"]',
   );
   if (!saveButton) throw new Error("Reader save button was not rendered");
   saveButton.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -701,7 +701,7 @@ describe("ReaderView custom save dialog behavior", () => {
 
     try {
       const saveButton = harness.view.containerEl.querySelector<HTMLElement>(
-        '[aria-label="Save article"]',
+        '[aria-label="Save content"]',
       );
       if (!saveButton) throw new Error("Reader save button was not rendered");
       saveButton.click();
