@@ -7,6 +7,7 @@ import {
   renderEpisodeDetails,
   selectEpisodeNotesHtml,
 } from "./podcast-episode-details";
+import { PodcastSourceSwitch } from "./podcast-source-switch";
 import { createIconButton } from "../utils/icon-button";
 import { createLiveRegion, type LiveRegion } from "../utils/live-region";
 import { windowInstanceOf } from "../utils/platform-utils";
@@ -38,13 +39,6 @@ import {
 const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 /**
- * How long a switched-in source gets to report its metadata before the player
- * stops waiting for it. A local file opens in milliseconds; the window is only
- * there so an unreadable copy cannot strand playback.
- */
-const SOURCE_SWITCH_TIMEOUT_MS = 5000;
-
-/**
  * What the player says when an audio source it was handed will not play. One
  * sentence for the failure itself: whichever path reached it, the listener has
  * the same thing left to try.
@@ -56,27 +50,6 @@ const PLAYBACK_FAILURE_MESSAGE = "Could not play this episode's audio.";
  * waiting or retrying changes nothing. Worded apart so the two are not confused.
  */
 const MISSING_AUDIO_MESSAGE = "Audio URL not found. Cannot play this podcast.";
-
-/** A source the player handed the element that will not play, and why it tried. */
-interface AudioSourceFailure {
-  /** The URL that failed, or null when the element held none. */
-  source: string | null;
-  /** Where playback had reached, restored once a working source is ready. */
-  position: number;
-  /** The length the player shows while the new source reports its own. */
-  duration: number | null;
-  /** Whether the listener was playing, so playback resumes only for them. */
-  resume: boolean;
-  /** Whether this attempt is already a fallback, so it cannot fall back again. */
-  isFallback: boolean;
-}
-
-/** A source the player has handed the element but not yet played from. */
-interface PendingSourceSwitch extends AudioSourceFailure {
-  /** The URL now on the element. */
-  source: string;
-  timeoutId: number;
-}
 
 /**
  * The status line's text for a state. The transfer wording is the playlist
@@ -156,15 +129,21 @@ export class PodcastPlayer {
   private downloadStatusTextEl: HTMLElement | null = null;
   private downloadStatusCaveatEl: HTMLElement | null = null;
   private downloadStatusActionEl: HTMLButtonElement | null = null;
-  /** The URL last handed to the audio element, to avoid re-loading it. */
-  private appliedAudioSource: string | null = null;
-  /**
-   * Where playback had reached, in the player rather than the element: a
-   * failing source empties the element exactly when the position is needed.
-   */
-  private lastKnownPosition = 0;
-  /** The source switch waiting for the new source to report its metadata. */
-  private pendingSourceSwitch: PendingSourceSwitch | null = null;
+  // The source-switch state machine (#1940). Its deps read the player's fields
+  // lazily, so they are safe to declare before the constructor assigns them.
+  private readonly sourceSwitch = new PodcastSourceSwitch({
+    getItem: () => this.currentItem,
+    getAudio: () => this.audioElement,
+    getStoredFile: (item) =>
+      this.downloadService?.findDownloadedEpisode(item) ?? null,
+    getResourcePath: (file) => this.app.vault.getResourcePath(file),
+    playbackSpeed: () => this.defaultPlaySpeed,
+    isPlaying: () => this.isAudioPlaying,
+    onResumeRejected: (error) =>
+      this.reportPlaybackStartFailure("Failed to resume audio:", error),
+    onFailure: (source) => this.reportPlaybackFailure(source),
+    repaint: () => this.updateProgressDisplay(),
+  });
   private renderedDownloadState: PodcastAudioViewState | null = null;
   /** The card the player draws into, and where its failure message sits. */
   private playbackErrorHostEl: HTMLElement | null = null;
@@ -243,12 +222,12 @@ export class PodcastPlayer {
           this.playlistComponent?.refreshAudioDownloadState(item);
           if (isSamePodcastEpisode(item, this.currentItem)) {
             this.renderDownloadStatus();
-            this.syncAudioSourceToCurrentItem();
+            this.sourceSwitch.sync();
           }
         } else {
           this.replacePlaylistSection();
           this.renderDownloadStatus();
-          this.syncAudioSourceToCurrentItem();
+          this.sourceSwitch.sync();
         }
       },
     );
@@ -298,7 +277,7 @@ export class PodcastPlayer {
 
     this.currentItem = item;
     this.hasAudioForCurrentItem = !!resolvedAudioUrl;
-    this.lastKnownPosition = 0;
+    this.sourceSwitch.reset(item);
     // A new episode starts without the previous one's failure on screen; an
     // episode with no audio says so from the start, without announcing it.
     this.playbackError = this.hasAudioForCurrentItem
@@ -333,186 +312,6 @@ export class PodcastPlayer {
   }
 
   /**
-   * Re-points the audio element when the source for the loaded episode changed
-   * underneath it — a download that completed mid-episode, or a stored file
-   * that went away. The position and play state are kept in the player rather
-   * than read back from the element, because `load()` empties the one it
-   * replaces. They come back when the new source reports its metadata, so a
-   * listener stops streaming the moment the local copy exists instead of
-   * having to reselect the episode.
-   */
-  private syncAudioSourceToCurrentItem(): void {
-    const item = this.currentItem;
-    const audio = this.audioElement;
-    if (!item || !audio) return;
-
-    const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
-    const source = downloadedFile
-      ? this.app.vault.getResourcePath(downloadedFile)
-      : item.audioUrl;
-    if (!source || source === this.appliedAudioSource) return;
-
-    this.pointAudioElementAt(source, {
-      position: this.displayedPosition(),
-      duration: this.displayedDuration(),
-      resume: this.isAudioPlaying,
-      isFallback: false,
-    });
-  }
-
-  /**
-   * Hands the element a new source and keeps the listener's place until that
-   * source can play it. `load()` forgets the position on a real element, and a
-   * seek before the new source has metadata does not hold, so the switch waits
-   * for `loadedmetadata` (or a timeout) before restoring anything.
-   */
-  private pointAudioElementAt(
-    source: string,
-    options: {
-      position: number;
-      duration: number | null;
-      resume: boolean;
-      isFallback: boolean;
-    },
-  ): void {
-    const audio = this.audioElement;
-    if (!audio) return;
-
-    this.finishSourceSwitch();
-    this.appliedAudioSource = source;
-    audio.src = source;
-    audio.load();
-    audio.playbackRate = this.defaultPlaySpeed;
-    audio.defaultPlaybackRate = this.defaultPlaySpeed;
-
-    const timeoutId = window.setTimeout(() => {
-      this.handleSourceReadyTimeout(source);
-    }, SOURCE_SWITCH_TIMEOUT_MS);
-    this.pendingSourceSwitch = { source, ...options, timeoutId };
-    // Paint the position the listener left, not the emptied element's start.
-    this.updateProgressDisplay();
-  }
-
-  /** Applies the kept position now that the switched-in source can honour it. */
-  private completeSourceSwitch(): void {
-    const pending = this.pendingSourceSwitch;
-    const audio = this.audioElement;
-    if (!pending || !audio) return;
-
-    this.finishSourceSwitch();
-    if (pending.position > 0) audio.currentTime = pending.position;
-    this.lastKnownPosition = audio.currentTime;
-    this.updateProgressDisplay();
-    if (pending.resume) {
-      // Resuming now is what makes the switch inaudible: the element already
-      // holds the right source at the right spot.
-      void audio.play().catch((error) => {
-        this.reportPlaybackStartFailure("Failed to resume audio:", error);
-      });
-    }
-  }
-
-  private handleSourceReadyTimeout(source: string): void {
-    const pending = this.pendingSourceSwitch;
-    if (pending?.source !== source) return;
-
-    if (!this.canFallBackFrom(pending)) {
-      // Nothing else to try. Keep the switch rather than dropping it, so a
-      // source that opens late still restores the place and the play state —
-      // the guard stops waiting, it does not break the promise.
-      window.clearTimeout(pending.timeoutId);
-      pending.timeoutId = 0;
-      console.error(
-        `[RSS Dashboard] The podcast audio source has not opened yet: ${source}`,
-      );
-      // Deliberately silent: this source may still open, and a slow host is not
-      // a failure until an attempt to play it is refused. That refusal reports.
-      return;
-    }
-
-    this.handleAudioSourceFailure(
-      pending,
-      "The podcast audio source did not open",
-    );
-  }
-
-  /**
-   * A source the element cannot open. A switch that never became playable falls
-   * back before it disturbs anything; a stored copy that turns unreadable while
-   * it plays falls back from the last position the listener heard.
-   */
-  private handleAudioSourceError(): void {
-    const pending = this.pendingSourceSwitch;
-    if (pending) {
-      this.handleAudioSourceFailure(
-        pending,
-        "Could not play the podcast audio source",
-      );
-      return;
-    }
-
-    // An episode with no audio URL points the element at nothing on purpose;
-    // the player already says so, and an empty source is not a source failure.
-    if (!this.appliedAudioSource) return;
-
-    const failedSource = this.appliedAudioSource;
-    this.handleAudioSourceFailure(
-      {
-        source: failedSource,
-        // A failed source has already emptied the element, so the place comes
-        // from what the player last heard, not from the element's 0.
-        position: Math.max(this.lastKnownPosition, this.displayedPosition()),
-        duration: this.displayedDuration(),
-        resume: this.isAudioPlaying,
-        isFallback:
-          !!failedSource && failedSource === this.currentItem?.audioUrl,
-      },
-      "Could not play the podcast audio source",
-    );
-  }
-
-  /** Whether there is another source left to try after this one failed. */
-  private canFallBackFrom(failure: AudioSourceFailure): boolean {
-    const publisherUrl = this.currentItem?.audioUrl;
-    return (
-      !failure.isFallback && !!publisherUrl && publisherUrl !== failure.source
-    );
-  }
-
-  /**
-   * Sends playback back to the publisher URL when a stored copy cannot play,
-   * keeping the place and the play state. A fallback that fails too is the end
-   * of the road: the element stays where it is rather than looping.
-   */
-  private handleAudioSourceFailure(
-    failure: AudioSourceFailure,
-    reason: string,
-  ): void {
-    this.finishSourceSwitch();
-    console.error(
-      `[RSS Dashboard] ${reason}: ${failure.source ?? "no source"}`,
-    );
-
-    const publisherUrl = this.currentItem?.audioUrl;
-    if (!this.canFallBackFrom(failure) || !publisherUrl) {
-      this.lastKnownPosition = Math.max(
-        this.lastKnownPosition,
-        failure.position,
-      );
-      this.updateProgressDisplay();
-      this.reportPlaybackFailure(failure.source);
-      return;
-    }
-
-    this.pointAudioElementAt(publisherUrl, {
-      position: failure.position,
-      duration: failure.duration,
-      resume: failure.resume,
-      isFallback: true,
-    });
-  }
-
-  /**
    * Says that playback stopped, in the player and once through its status
    * region. Only a source with nothing left to try reports this: a fallback
    * that works, and the ordinary switch, stay silent (ADR 0049).
@@ -537,7 +336,7 @@ export class PodcastPlayer {
   private reportPlaybackStartFailure(reason: string, error: unknown): void {
     this.updatePlayButtonIcon(false);
     console.error(reason, error);
-    this.reportPlaybackFailure(this.appliedAudioSource);
+    this.reportPlaybackFailure(this.sourceSwitch.appliedSource());
   }
 
   /** Takes the message back once a source plays again, or the episode changes. */
@@ -567,38 +366,6 @@ export class PodcastPlayer {
     this.playbackErrorEl.setText(this.playbackError);
   }
 
-  /** Stops waiting for a switched-in source, whatever the outcome. */
-  private finishSourceSwitch(): void {
-    if (!this.pendingSourceSwitch) return;
-    if (this.pendingSourceSwitch.timeoutId !== 0) {
-      window.clearTimeout(this.pendingSourceSwitch.timeoutId);
-    }
-    this.pendingSourceSwitch = null;
-  }
-
-  /** The position on screen: held across a switch while the element is empty. */
-  private displayedPosition(): number {
-    if (this.pendingSourceSwitch) return this.pendingSourceSwitch.position;
-    if (this.elementReportsPosition())
-      return this.audioElement?.currentTime ?? 0;
-    // A source that failed emptied the element; show where the listener was.
-    return this.lastKnownPosition;
-  }
-
-  /** Whether the element still knows where it is: an emptied one does not. */
-  private elementReportsPosition(): boolean {
-    if (!this.audioElement) return false;
-    return (
-      this.getFiniteDuration() !== null || this.audioElement.currentTime > 0
-    );
-  }
-
-  /** The length on screen: held across a switch like the position. */
-  private displayedDuration(): number | null {
-    if (this.pendingSourceSwitch) return this.pendingSourceSwitch.duration;
-    return this.getFiniteDuration();
-  }
-
   private syncAudioElementToItem(item: FeedItem, autoplay: boolean): void {
     if (this.audioElement) {
       const downloadedFile = this.downloadService?.findDownloadedEpisode(item);
@@ -606,7 +373,7 @@ export class PodcastPlayer {
         ? this.app.vault.getResourcePath(downloadedFile)
         : item.audioUrl;
       if (audioSource) {
-        this.appliedAudioSource = audioSource;
+        this.sourceSwitch.applySource(audioSource);
         this.audioElement.src = audioSource;
         this.audioElement.load();
         this.audioElement.playbackRate = this.defaultPlaySpeed;
@@ -627,7 +394,7 @@ export class PodcastPlayer {
           });
         }
       } else {
-        this.appliedAudioSource = null;
+        this.sourceSwitch.applySource(null);
         this.audioElement.pause();
         this.audioElement.src = "";
         this.audioElement.load();
@@ -679,7 +446,7 @@ export class PodcastPlayer {
   private render(): void {
     const item = this.currentItem;
     if (!item) return;
-    this.finishSourceSwitch();
+    this.sourceSwitch.clearPending();
     this.endSeekDrag?.();
     this.markerLayer?.destroy();
     this.markerLayer = null;
@@ -750,13 +517,13 @@ export class PodcastPlayer {
     }
     this.isAudioPlaying = false;
     this.audioElement.addEventListener("error", () =>
-      this.handleAudioSourceError(),
+      this.sourceSwitch.onError(),
     );
     this.audioElement.onplay = () => {
       this.isAudioPlaying = true;
       // A switch applies the play state the listener has now, not the one it
       // had when it started waiting for a slow source.
-      if (this.pendingSourceSwitch) this.pendingSourceSwitch.resume = true;
+      this.sourceSwitch.setResumeIntent(true);
       this.updatePlayButtonIcon(true);
       this.startProgressTracking();
       this.updateSleepBand(true);
@@ -764,7 +531,7 @@ export class PodcastPlayer {
     };
     this.audioElement.onpause = () => {
       this.isAudioPlaying = false;
-      if (this.pendingSourceSwitch) this.pendingSourceSwitch.resume = false;
+      this.sourceSwitch.setResumeIntent(false);
       this.updatePlayButtonIcon(false);
       this.stopProgressTracking();
       this.saveProgress(true);
@@ -776,7 +543,7 @@ export class PodcastPlayer {
     };
     this.audioElement.onratechange = () => this.updateSleepBand(true);
     this.audioElement.onloadedmetadata = () => {
-      this.completeSourceSwitch();
+      this.sourceSwitch.onMetadata();
       this.updateProgressDisplay();
       this.syncChapterMarkers();
       this.updateSleepBand(true);
@@ -887,7 +654,7 @@ export class PodcastPlayer {
 
     const seekBack = () => {
       if (!this.audioElement) return;
-      this.seekTo(Math.max(0, this.displayedPosition() - 30));
+      this.seekTo(Math.max(0, this.sourceSwitch.position() - 30));
     };
     const rewindBtn = createIconButton({
       parent: transportSection,
@@ -916,8 +683,8 @@ export class PodcastPlayer {
       if (!this.audioElement) return;
       this.seekTo(
         Math.min(
-          this.displayedDuration() ?? Infinity,
-          this.displayedPosition() + 30,
+          this.sourceSwitch.duration() ?? Infinity,
+          this.sourceSwitch.position() + 30,
         ),
       );
     };
@@ -1125,15 +892,7 @@ export class PodcastPlayer {
   /** Seek without changing play or pause state, redrawing the sleep band now. */
   private seekTo(seconds: number): void {
     if (!this.audioElement) return;
-    const pending = this.pendingSourceSwitch;
-    if (pending) {
-      // The element has no source to seek yet, so the switch applies the seek
-      // when the new source opens. Dropping it would lose the listener's jump.
-      pending.position = seconds;
-    } else {
-      this.audioElement.currentTime = seconds;
-    }
-    this.updateProgressDisplay();
+    this.sourceSwitch.seek(seconds);
     this.updateSleepBand(true);
   }
 
@@ -1156,21 +915,21 @@ export class PodcastPlayer {
           0,
           Math.min(1, (clientX - rect.left) / rect.width),
         );
-        const duration = this.displayedDuration();
+        const duration = this.sourceSwitch.duration();
         return duration === null ? 0 : percent * duration;
       };
 
       progressBar.addEventListener("click", (e) => {
-        if (!this.audioElement || this.displayedDuration() === null) return;
+        if (!this.audioElement || this.sourceSwitch.duration() === null) return;
         this.seekTo(getSeekTime(e));
       });
 
       progressBar.addEventListener("mousedown", (_e) => {
-        if (this.displayedDuration() === null) return;
+        if (this.sourceSwitch.duration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: MouseEvent) => {
           if (!isDragging || !this.audioElement) return;
-          if (this.displayedDuration() === null) return;
+          if (this.sourceSwitch.duration() === null) return;
           this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
@@ -1186,11 +945,11 @@ export class PodcastPlayer {
       });
 
       progressBar.addEventListener("touchstart", (_e) => {
-        if (this.displayedDuration() === null) return;
+        if (this.sourceSwitch.duration() === null) return;
         isDragging = true;
         const moveHandler = (moveEvent: TouchEvent) => {
           if (!isDragging || !this.audioElement) return;
-          if (this.displayedDuration() === null) return;
+          if (this.sourceSwitch.duration() === null) return;
           this.seekTo(getSeekTime(moveEvent));
         };
         const upHandler = () => {
@@ -1661,7 +1420,7 @@ export class PodcastPlayer {
       return;
     }
 
-    const duration = this.displayedDuration();
+    const duration = this.sourceSwitch.duration();
     if (!this.isSleepTimerActive() || duration === null) {
       band.hidden = true;
       return;
@@ -1669,7 +1428,7 @@ export class PodcastPlayer {
     if (!force && !this.isAudioPlaying && !band.hidden) return;
 
     const currentTime = Math.min(
-      Math.max(this.displayedPosition(), 0),
+      Math.max(this.sourceSwitch.position(), 0),
       duration,
     );
     let projectedEnd = duration;
@@ -1712,7 +1471,7 @@ export class PodcastPlayer {
    */
   private pausePlayback(): void {
     if (!this.audioElement) return;
-    if (this.pendingSourceSwitch) this.pendingSourceSwitch.resume = false;
+    this.sourceSwitch.setResumeIntent(false);
     this.isAudioPlaying = false;
     this.updatePlayButtonIcon(false);
     this.stopProgressTracking();
@@ -1850,7 +1609,7 @@ export class PodcastPlayer {
    * (AC-008, AC-009). The label is also the progress area's accessible name.
    */
   private updateChapterState(): void {
-    const seconds = this.displayedPosition();
+    const seconds = this.sourceSwitch.position();
     this.markerLayer?.setActiveTime(seconds);
     const label = this.chapterLabelEl;
     if (!label || !this.markerLayer) return;
@@ -1887,12 +1646,8 @@ export class PodcastPlayer {
 
   private updateProgressDisplay(): void {
     if (!this.audioElement) return;
-    // Nothing is worth remembering while a switch is in flight, or from an
-    // element that has already been emptied: it would record the start.
-    if (!this.pendingSourceSwitch && this.elementReportsPosition()) {
-      this.lastKnownPosition = this.audioElement.currentTime;
-    }
-    const position = this.displayedPosition();
+    this.sourceSwitch.recordElementPosition();
+    const position = this.sourceSwitch.position();
     const currentTime = this.formatTime(position);
     if (this.currentTimeEl) {
       this.currentTimeEl.textContent = currentTime;
@@ -1900,7 +1655,7 @@ export class PodcastPlayer {
     // Live streams and media of unknown length report Infinity (or NaN before
     // metadata loads). Show the neutral initial state instead of formatting or
     // assigning a non-finite value, which throws on <progress>.max.
-    const mediaDuration = this.displayedDuration();
+    const mediaDuration = this.sourceSwitch.duration();
     const hasDuration = mediaDuration !== null;
     const percent = hasDuration ? (position / mediaDuration) * 100 : 0;
 
@@ -1984,7 +1739,7 @@ export class PodcastPlayer {
 
   destroy(): void {
     this.sleepTimerMenu?.hide();
-    this.finishSourceSwitch();
+    this.sourceSwitch.dispose();
     this.unsubscribePodcastDownloads?.();
     this.unsubscribePodcastDownloads = undefined;
     this.playlistComponent = null;
@@ -1994,7 +1749,6 @@ export class PodcastPlayer {
     this.downloadStatusCaveatEl = null;
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
-    this.appliedAudioSource = null;
     this.playbackErrorHostEl = null;
     this.playbackErrorEl = null;
     this.playbackStatusRegion = null;
