@@ -1308,7 +1308,10 @@ export class ReaderView extends ItemView {
     this.saveButton = createIconButton({
       parent: actions,
       cls: "rss-reader-action-button rss-reader-save-toggle",
-      label: "Save article",
+      // One control serves articles and podcast episodes, so its own name is
+      // about saving content; a displayed item's tooltip then names what its
+      // save will write, or what an episode's menu offers (#1758).
+      label: "Save content",
       icon: "save",
       action: "save",
       region,
