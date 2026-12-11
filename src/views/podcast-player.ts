@@ -167,7 +167,7 @@ export class PodcastPlayer {
   private pendingSourceSwitch: PendingSourceSwitch | null = null;
   private renderedDownloadState: PodcastAudioViewState | null = null;
   /** The card the player draws into, and where its failure message sits. */
-  private podcastContainerEl: HTMLElement | null = null;
+  private playbackErrorHostEl: HTMLElement | null = null;
   /**
    * What the player is saying about playback failing, or null. The element is
    * rebuilt on every render, so the sentence is kept here and redrawn.
@@ -554,7 +554,7 @@ export class PodcastPlayer {
    * working player carries no empty error surface and no stretch of blank space.
    */
   private renderPlaybackError(): void {
-    const host = this.podcastContainerEl;
+    const host = this.playbackErrorHostEl;
     if (!host) return;
     if (this.playbackError === null) {
       this.playbackErrorEl?.remove();
@@ -695,7 +695,6 @@ export class PodcastPlayer {
       cls: "rss-reader-podcast-container",
     });
     podcastContainer.setAttribute("data-podcast-theme", this.theme);
-    this.podcastContainerEl = podcastContainer;
     this.playbackErrorEl = null;
 
     this.renderAudioElement(podcastContainer, item);
@@ -713,6 +712,11 @@ export class PodcastPlayer {
     this.renderInfoSection(mainControlsRow, item);
     this.renderTransportSection(mainControlsRow);
     this.renderToolsSection(mainControlsRow);
+    // Between the controls and the progress bar, so a listener who just pressed
+    // play reads it without hunting down the card.
+    this.playbackErrorHostEl = this.playerEl.createDiv({
+      cls: "podcast-playback-error-host",
+    });
     this.renderProgressArea();
 
     this.updateProgressDisplay();
@@ -1992,7 +1996,7 @@ export class PodcastPlayer {
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
     this.appliedAudioSource = null;
-    this.podcastContainerEl = null;
+    this.playbackErrorHostEl = null;
     this.playbackErrorEl = null;
     this.playbackStatusRegion = null;
     this.playbackError = null;

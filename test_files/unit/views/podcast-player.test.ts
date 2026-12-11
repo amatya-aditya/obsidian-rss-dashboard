@@ -2367,7 +2367,29 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
+    it("places the message above the progress bar, not below the episode details", () => {
+      // Sighted from a real drive: appended to the card it landed under the
+      // Episode details disclosure, a long look away from the button that failed.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+
+      audio.dispatchEvent(new Event("error"));
+
+      const message = container.querySelector(".podcast-player-error");
+      const progressArea = container.querySelector(".podcast-progress-area");
+      expect(message).not.toBeNull();
+      expect(progressArea).not.toBeNull();
+      // The message comes before the progress bar in document order, so the
+      // listener reads it next to the controls rather than under the details.
+      expect(
+        message!.compareDocumentPosition(progressArea!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      player.destroy();
+    });
+
     it("says nothing while a source is still opening", () => {
+      // A slow host is not a failure: only a refused attempt to play reports.
       // A slow host is not a failure: only a refused attempt to play reports.
       const { container, player } = loadPlayer();
 

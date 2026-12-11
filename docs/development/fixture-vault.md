@@ -186,8 +186,10 @@ The episode durations in the seed match the tone (ten minutes each), so the
 scrubber and the saved progress refer to the audio you actually hear. Episode 5
 also carries chapter timestamps in its notes, so the chapter line exists to watch
 while a switch happens. With the server stopped the episodes cannot play: the
-player logs the failed source in the developer console and says nothing on
-screen, which is deliberate ([ADR 0049](../adr/0049-keep-podcast-playback-position-across-a-source-switch.md)).
+player logs the failed source in the developer console, and — because nothing is
+left to fall back to — says `Could not play this episode's audio.` under the
+transport controls and announces it once (#1949). A source that is merely slow,
+or a switch that works, still says nothing ([ADR 0049](../adr/0049-keep-podcast-playback-position-across-a-source-switch.md)).
 
 ### Checking the outbound User-Agent
 
