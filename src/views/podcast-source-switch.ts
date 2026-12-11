@@ -204,9 +204,6 @@ export class PodcastSourceSwitch {
       // the guard stops waiting, it does not break the promise.
       window.clearTimeout(pending.timeoutId);
       pending.timeoutId = 0;
-      console.error(
-        `[RSS Dashboard] The podcast audio source has not opened yet: ${source}`,
-      );
       // Deliberately silent: this source may still open, and a slow host is not
       // a failure until an attempt to play it is refused. That refusal reports.
       return;

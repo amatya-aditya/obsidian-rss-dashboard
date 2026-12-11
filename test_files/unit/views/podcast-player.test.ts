@@ -1094,7 +1094,9 @@ describe("PodcastPlayer", () => {
         "audio",
       );
       const player = buildPlayer(container, app, service);
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
 
       player.loadEpisode(episode, [
         episode,
@@ -1111,12 +1113,14 @@ describe("PodcastPlayer", () => {
       // The publisher is slower than the guard. Giving up on the switch would
       // leave the listener at the start of the episode with nothing playing.
       vi.advanceTimersByTime(6000);
+      expect(consoleError).not.toHaveBeenCalled();
       expect(container.querySelector(".rss-current-time")!.textContent).toBe(
         "7:30",
       );
 
       signalMediaMetadata(audio);
 
+      expect(consoleError).not.toHaveBeenCalled();
       expect(audio.currentTime).toBe(450);
       player.destroy();
       vi.useRealTimers();
@@ -2417,10 +2421,17 @@ describe("PodcastPlayer", () => {
     }
 
     it("says the audio could not be played when the publisher source fails", () => {
-      vi.spyOn(console, "error").mockImplementation(() => {});
+      const consoleError = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
       const { container, player, audio } = loadPlayer();
 
       audio.dispatchEvent(new Event("error"));
+
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining("Could not play the podcast audio source"),
+      );
 
       expect(errorText(container)).toBe("Could not play this episode's audio.");
       expect(announcer(container).textContent).toBe(
