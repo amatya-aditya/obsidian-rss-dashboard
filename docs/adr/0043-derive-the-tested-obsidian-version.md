@@ -8,9 +8,11 @@
 
 accepted
 
-Decided in
+Originally decided in
 [#1787](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1787),
-which carries the implementation.
+which carries the implementation. The launch refresh and non-blocking target
+version discrepancy follow-up was decided in
+[#1947](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1947).
 
 ## Date
 
@@ -71,9 +73,28 @@ Intent is the archive's own root `package.json`; what loaded is the
 (`app.version` when a build exposes it, else the window title). The plugin's
 `minAppVersion` is a fourth, independent floor.
 
-**Older than expected fails; newer only warns.** Running an older build than
-intended is exactly the failure above and must stop a drive. A newer build means
-a local archive moved ahead, which is not a false claim.
+**A target-version discrepancy is reported; the plugin support floor blocks.**
+An older or newer build than the locally expected target is evidence to include
+in the report, but it does not prevent the drive from proceeding. The loaded
+app's version is checked separately against the plugin's `minAppVersion`, which
+remains a hard failure floor.
+
+**Launch refreshes from Obsidian's updater cache without downloading.** The
+explicit `doctor --launch` path copies the newest valid updater-managed archive
+already on the machine into its disposable profile, then launches and reports
+what loaded. If no such archive exists, it keeps the profile archive or uses the
+installer and clearly records that fallback and any version discrepancy. Plain
+`doctor` remains passive. Explicit `prime --fetch` remains available, but the
+launch path never fetches an archive.
+
+## Follow-up decision (2026-12-10)
+
+The first implementation treated an older-than-expected app build as a hard
+failure, which stopped work even when the app met the plugin's support floor.
+Issue #1947 changes that behavior: `doctor --launch` refreshes from the local
+updater cache and reports the loaded version and any fallback, while version
+discrepancies warn and the `minAppVersion` floor remains blocking. This keeps
+the report honest while allowing checks to continue on a supported app build.
 
 **A stated canvas is part of a test, not an accident of launch.** `viewport`
 sets a named size and prints `innerWidth×innerHeight @ devicePixelRatio`, the
@@ -88,8 +109,8 @@ only inside the connection that captures.
 
 - Evidence names the build and the canvas it was captured on, so a reader can
   tell what was exercised without re-running anything.
-- The #732 failure becomes a non-zero exit before the first checklist item, with
-  both versions named and the remedy stated.
+- The #732 failure becomes visible before the first checklist item, with both
+  versions named, while supported older versions can still be used for checks.
 - No version literal exists to go stale in a script, a skill or a doc.
 - The harness reuses `check-stub-drift.mjs`'s release resolution and
   `@electron/asar`, so the canary and the drive cannot disagree about what a
@@ -158,6 +179,11 @@ toggle. Documented beside the IPC route, with a follow-up spike.
   Obsidian config directory plus the installer's `resources/obsidian.asar`,
   refuses below `minAppVersion`, and hard-fails reuse when Obsidian updated
   mid-session. Same two sources, no pinned literal.
+- [`obsidian-tasks-table`](https://github.com/kamil-rudnicki/obsidian-tasks-table/blob/master/e2e/obsidian.mjs)
+  copies an updater-managed `obsidian-*.asar` into its disposable profile
+  before launch. This supports automatic cache reuse as a practical harness
+  pattern; RSS Dashboard adds explicit fallback reporting and keeps its own
+  `minAppVersion` floor.
 - [ADR 0014](0014-obsidian-test-stub-fidelity.md) already treats a recorded
   release as a reference observation rather than a pin.
 
@@ -171,12 +197,14 @@ toggle. Documented beside the IPC route, with a follow-up spike.
   which only attaches to a running app.
 - `npm run fixture:doctor` is the passive default: files, the log, and the
   fixture build hashes, with no window touched.
-- `--allow-version-mismatch` downgrades a version failure to a warning and says
-  so in the output, so a hard rule cannot strand whoever hits it.
+- `doctor --launch` prepares the disposable profile from the updater cache,
+  starts Obsidian and records the launch outcome. Older-than-target versions
+  warn and continue; only a version below `minAppVersion` fails.
 
 ## Related
 
 - [GitHub Issue #1787](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1787) - the plan of record
+- [GitHub Issue #1947](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1947) - follow-up decision to refresh on launch and report version discrepancies without blocking supported builds
 - [ADR 0014](0014-obsidian-test-stub-fidelity.md) - the recorded reference release and its drift check
 - [ADR 0023](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md) - the support floor the `minAppVersion` check reads
 - [Fixture vault](../development/fixture-vault.md) - the route this decision documents

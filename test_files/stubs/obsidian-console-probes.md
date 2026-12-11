@@ -65,26 +65,35 @@ committed.
 **Setup — a disposable profile and a throwaway vault, never the fixture or a
 real vault:**
 
-1. Close Obsidian, then start it with a debug port on a disposable profile, as
-   in [Driving the vault over CDP](../../docs/development/fixture-vault.md#driving-the-vault-over-cdp):
+1. Close Obsidian, then create a worktree-specific disposable profile and
+   launch through the fixture preflight, as in
+   [Driving the vault over CDP](../../docs/development/fixture-vault.md#driving-the-vault-over-cdp):
 
    ```powershell
-   $profile = "$env:LOCALAPPDATA\Temp\opencode\<worktree>-cdp-profile"
-   & "C:\Program Files\Obsidian\Obsidian.exe" `
-     --remote-debugging-port=0 `
-     --user-data-dir=$profile
+   $worktree = Split-Path -Leaf (git rev-parse --show-toplevel)
+   $profile = Join-Path $env:TEMP "rss-dashboard-$worktree-cdp-profile"
+   $vault = (Resolve-Path "<absolute scratch vault path>").Path
+   npm run fixture:doctor -- --profile $profile --launch
    ```
 
-   Prime the profile first, or the probes record the installer's build rather
-   than the app version the records were observed on:
+   The report records a profile/installer fallback or older loaded version and
+   lets the probes proceed, subject to the plugin's `minAppVersion` floor.
+
+2. Open the scratch vault through the profile-pinned CDP connection. Set
+   the path in the child process environment first:
 
    ```powershell
-   node scripts/obsidian-profile.mjs prime --profile $profile
-   npm run fixture:doctor -- --profile $profile
+   $env:RSS_PROBE_VAULT = $vault
+   @'
+   const opened = window.electron.ipcRenderer.sendSync("vault-open", process.env.RSS_PROBE_VAULT, false);
+   if (opened !== true) throw new Error(`vault-open failed: ${String(opened)}`);
+   opened;
+   '@ | node scripts/obsidian-cdp.mjs --profile $profile eval -
    ```
 
-2. Open a scratch vault in that instance (**Open another vault** → **Open
-   folder as vault**) and trust it.
+   Trust the scratch vault if Obsidian prompts. Pass both
+   `--profile $profile --expect-vault $vault` to every later CDP command,
+   including `npm run stub:probes -- --profile $profile --expect-vault $vault`.
 
 ### Mobile (Android) setup over adb
 

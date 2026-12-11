@@ -223,22 +223,21 @@ verification, drive the same running app over the Chrome DevTools Protocol with
 `scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 24 or 26; see
 [Development Setup](../../CONTRIBUTING.md#development-setup)).
 
-Start Obsidian with a debug port, in its own disposable profile. The one
-documented exception is a Real Sync pass, which attaches to the maintainer's real,
-signed-in profile under the limits in the
+For fixture testing, `doctor --launch` below must be the first app launch for
+the disposable profile. It adds the debug port and prepares the profile with
+the newest valid updater archive before starting Obsidian. Do not launch
+`Obsidian.exe` directly first, or the profile may already be running the older
+installer build. The documented exception is a Real Sync pass, which attaches
+to the maintainer's real, signed-in profile under the limits in the
 [Real Sync runbook](./real-sync-runbook.md) and
-[ADR 0035](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md). Close the app
-first — an instance that is already running without the flag cannot be attached
-to. Several sessions can share a machine, and each opens its own app, so give
-every session its own port and profile — otherwise a session can attach to
-another session's window:
+[ADR 0035](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md).
+
+Set a worktree-specific temporary profile path before running the commands
+below:
 
 ```powershell
-$profile = "$env:LOCALAPPDATA\Temp\opencode\<worktree>-cdp-profile"
-# All-users install (the path on this machine):
-& "C:\Program Files\Obsidian\Obsidian.exe" `
-  --remote-debugging-port=0 `
-  --user-data-dir=$profile
+$worktree = Split-Path -Leaf (git rev-parse --show-toplevel)
+$profile = Join-Path $env:TEMP "rss-dashboard-$worktree-obsidian-profile"
 ```
 
 `--remote-debugging-port=0` lets Chromium choose a free port and write it into
@@ -248,12 +247,12 @@ profile named after the worktree rather than a shared or ad-hoc name: the
 harness trusts a `--profile`'s own recorded port, and a reused profile is a
 reused window.
 
-Then open the fixture vault in that instance (**Open another vault** → **Open
-folder as vault** → `.fixture-vault/`) and trust it. Pin a port with `--port` or
-`CDP_PORT` only when you need a fixed one; a fresh profile's port is otherwise
-whatever Chromium chose.
+The launch writes the randomly selected debug port to
+`$profile\DevToolsActivePort`; every harness call that passes `--profile <dir>`
+reads that port. Pin a port with `--port` or `CDP_PORT` only when you need a
+fixed one.
 
-### Prime the profile, or you are testing the installer's build
+### Launch on the newest app Obsidian has downloaded
 
 **The installer's version is not the running version.** `Obsidian.exe` on this
 machine reports `ProductVersion` 1.14.4 forever, while the app it launches runs
@@ -263,25 +262,30 @@ directory_ at the next launch. A disposable `--user-data-dir` has no such
 archive, so it boots `resources\obsidian.asar` — the installer's build — and
 every checklist item then describes the wrong app.
 
-Prime the profile before the first launch, then assert what it will load:
+Use `doctor --launch` for fixture testing. It copies the newest valid updater
+archive already present in Obsidian's app-data folder into the disposable
+profile, launches Obsidian, and reports the version it loaded:
 
 ```powershell
-node scripts/obsidian-profile.mjs prime --profile $profile
-npm run fixture:doctor -- --profile $profile
+npm run fixture:doctor -- --profile $profile --vault (Resolve-Path .fixture-vault).Path --launch
 ```
 
-`prime` copies the newest archive this machine already has, offline; `--refresh`
-replaces an older one the profile still holds, and `--fetch` downloads one when
-the machine has none (it is opt-in because this path does not verify Obsidian's
-signature). `doctor` compares the archive the profile will load, the
-`Loaded ... app` line in `$profile\obsidian.log`, and the installer's build. It
-fails when the run would be **older** than intended and only warns when it is
-newer, because a stale local archive is not a false claim. Pass
-`--allow-version-mismatch` for an unblocking emergency; the output says so.
+The launch path never downloads an app archive. If Obsidian has not downloaded
+one yet, it continues with the profile's existing archive or the installer's
+build and records that fallback and the loaded version in its report. A version
+older than the locally expected version is reported as a warning so the checks
+can proceed; the report names both versions. The plugin's `minAppVersion` is
+still a hard floor and fails when the loaded app is below it.
+
+`prime` remains available for explicit setup. It copies the newest archive this
+machine already has, offline; `--refresh` replaces an older one the profile
+holds, and `--fetch` downloads one only when explicitly requested (that path
+does not verify Obsidian's signature). Plain `doctor` is passive and does not
+launch or modify the profile.
 
 `doctor` also compares the repo's `main.js`/`styles.css` with the copies in the
-fixture vault, and reads the plugin's `minAppVersion` floor. It touches no
-window unless asked, so it finishes with no Obsidian running.
+fixture vault, and reads the plugin's `minAppVersion` floor. The `--launch` form
+leaves Obsidian running; omit it for a passive report.
 
 A fresh `--user-data-dir` opens Obsidian's **vault picker**
 (`app://obsidian.md/starter.html`), which has no vault loaded and whose **Open
@@ -297,9 +301,26 @@ window.electron.ipcRenderer.sendSync(
 ); // true on success, else an error string
 ```
 
+Run the doctor launch first, then send that IPC through the profile-pinned CDP
+helper without `--expect-vault` (no vault is open yet). Check that it prints
+`true`; stop if it prints an error or a different value. For example, in
+PowerShell:
+
+```powershell
+@'
+const opened = window.electron.ipcRenderer.sendSync("vault-open", "<absolute fixture path>", false);
+if (opened !== true) throw new Error(`vault-open failed: ${String(opened)}`);
+opened;
+'@ | node scripts/obsidian-cdp.mjs --profile $profile eval -
+```
+
+After that succeeds, pass `--expect-vault <absolute fixture path>` to every
+subsequent CDP command. This checks that the session is attached to the intended
+fixture before it can enable plugins or drive the UI.
+
 **Restricted mode.** A fresh profile starts with community plugins off, so the
 plugin stays disabled after `vault-open` until
-`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin`
+`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin`
 turns them on, clicks a `Trust author` prompt if one is showing, and waits for
 `rss-dashboard`. It leaves the Settings window open for `prepare-vault` below.
 

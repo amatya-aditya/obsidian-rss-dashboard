@@ -14,6 +14,7 @@ import {
   newestLocalAsar,
   readAsarFile,
   readAsarVersion,
+  scanLocalAsars,
   selectNewestStableRelease,
   versionFromTag,
 } from "../../scripts/obsidian-release.mjs";
@@ -80,11 +81,11 @@ describe("compareVersions and isOlder", () => {
 });
 
 describe("listLocalAsars", () => {
-  it("returns the newest first and ignores anything that is not a versioned archive", () => {
+  it("returns readable matching archives newest first", async () => {
     const directory = makeTemporaryDirectory();
-    writeFileSync(join(directory, "obsidian-1.15.0.asar"), "");
-    writeFileSync(join(directory, "obsidian-1.9.0.asar"), "");
-    writeFileSync(join(directory, "obsidian-1.16.0.asar"), "");
+    await buildAsar(directory, "1.15.0");
+    await buildAsar(directory, "1.9.0");
+    await buildAsar(directory, "1.16.0");
     writeFileSync(join(directory, "obsidian-1.13.7.asar.backup"), "");
     writeFileSync(join(directory, "Preferences"), "{}");
 
@@ -94,6 +95,29 @@ describe("listLocalAsars", () => {
       "1.9.0",
     ]);
     expect(newestLocalAsar(directory)?.version).toBe("1.16.0");
+  });
+
+  it("rejects unreadable and filename-mismatched archives", async () => {
+    const directory = makeTemporaryDirectory();
+    await buildAsar(directory, "1.15.0");
+    writeFileSync(join(directory, "obsidian-1.16.0.asar"), "truncated");
+    await buildAsar(directory, "1.14.4", "obsidian-1.17.0.asar");
+
+    const result = scanLocalAsars(directory);
+    expect(result.archives.map((entry) => entry.version)).toEqual(["1.15.0"]);
+    expect(result.rejected).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          version: "1.16.0",
+          reason: expect.stringMatching(/unreadable/i),
+        }),
+        expect.objectContaining({
+          version: "1.17.0",
+          declaredVersion: "1.14.4",
+          reason: expect.stringMatching(/filename says 1.17.0/i),
+        }),
+      ]),
+    );
   });
 
   it("treats a missing directory as empty rather than an error", () => {

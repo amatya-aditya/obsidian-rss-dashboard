@@ -120,19 +120,48 @@ export function selectNewestStableRelease(releases) {
  * @returns {{ version: string, path: string }[]}
  */
 export function listLocalAsars(directory) {
+  return scanLocalAsars(directory).archives;
+}
+
+/**
+ * Valid app archives and versioned files rejected from a local cache.
+ * A filename is only a hint: require a readable root package.json whose
+ * version agrees with that filename before selecting or copying the archive.
+ *
+ * @param {string} directory
+ * @returns {{ archives: { version: string, path: string }[], rejected: { version: string, path: string, declaredVersion?: string, reason: string }[] }}
+ */
+export function scanLocalAsars(directory) {
   if (!directory || !existsSync(directory)) {
-    return [];
+    return { archives: [], rejected: [] };
   }
-  const found = [];
+  const archives = [];
+  const rejected = [];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const version = asarVersionFromName(entry.name);
     if (!version) continue;
-    found.push({ version, path: join(directory, entry.name) });
+    const path = join(directory, entry.name);
+    const declaredVersion = readAsarVersion(path);
+    if (declaredVersion !== version) {
+      rejected.push({
+        version,
+        path,
+        declaredVersion,
+        reason: declaredVersion
+          ? `filename says ${version}, archive declares ${declaredVersion}`
+          : "archive is unreadable or has no valid package.json version",
+      });
+      continue;
+    }
+    archives.push({ version, path });
   }
-  return found.sort((left, right) =>
-    compareVersions(right.version, left.version),
-  );
+  const newestFirst = (left, right) =>
+    compareVersions(right.version, left.version);
+  return {
+    archives: archives.sort(newestFirst),
+    rejected: rejected.sort(newestFirst),
+  };
 }
 
 /** The newest valid app archive in `directory`, or undefined. */

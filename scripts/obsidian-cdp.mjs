@@ -1201,13 +1201,13 @@ export function buildPrepareScript({
 }
 
 /**
- * The expression enable-plugin runs in the vault window: dismiss a trust prompt
- * if one is showing, turn community plugins on, and enable the plugin. It
- * returns `{ enabled, error? }` synchronously because `evaluate` does not await
- * a promise in repl mode; the async enable sequence is fired in order and
- * caught, and the command polls the boolean until it turns true. It deliberately
- * leaves the Settings window that enabling opens for prepare-vault to close,
- * which is the documented order. Exported for unit tests.
+ * The expression enable-plugin runs in the vault window. When Obsidian's trust
+ * prompt is showing, its button enables the vault's plugins itself; do not also
+ * run the programmatic enable sequence or the plugin can load twice. Otherwise
+ * enable the plugin directly. It returns synchronously because evaluate does
+ * not await a promise in repl mode; the command polls until the plugin appears.
+ * It deliberately leaves the Settings window for prepare-vault to close.
+ * Exported for unit tests.
  */
 export function buildEnablePluginScript() {
   return `(() => {
@@ -1222,7 +1222,10 @@ export function buildEnablePluginScript() {
     const trust = [...document.querySelectorAll("button")].find((button) =>
       /Trust author/.test(button.textContent ?? ""),
     );
-    if (trust) trust.click();
+    if (trust) {
+      trust.click();
+      return { enabled: enabled(), trustClicked: true };
+    }
     Promise.resolve(app.plugins.setEnable(true))
       .then(() => app.plugins.loadManifests())
       .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
