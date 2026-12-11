@@ -199,7 +199,7 @@ describe("PodcastPlayer", () => {
     expect(row?.querySelector(".episode-list-audio-status")).toBeNull();
     expect(
       container.querySelector(".podcast-download-status-text")?.textContent,
-    ).toBe("Downloaded");
+    ).toBe("Downloaded on this device");
     expect(
       container.querySelector(
         ".podcast-download-status-icon svg.svg-icon.lucide-check",
@@ -353,7 +353,7 @@ describe("PodcastPlayer", () => {
         episode,
         { ...episode, title: "Ep 2", guid: "guid-ep2" },
       ]);
-      expect(statusText(container)).toBe("Downloaded");
+      expect(statusText(container)).toBe("Downloaded on this device");
 
       container
         .querySelector<HTMLButtonElement>(".episode-list-audio-action")!
@@ -369,7 +369,7 @@ describe("PodcastPlayer", () => {
       undo.click();
 
       expect(service.isDeletionPending(episode)).toBe(false);
-      expect(statusText(container)).toBe("Downloaded");
+      expect(statusText(container)).toBe("Downloaded on this device");
       player.destroy();
     });
 
@@ -438,11 +438,10 @@ describe("PodcastPlayer", () => {
       const text = container.querySelector<HTMLElement>(
         ".podcast-download-status-text",
       )!;
-      // The visible word stays short; the caveat is content a screen reader
-      // reads with the status, without an author-supplied name on a generic
-      // span (which ARIA does not allow to be named) and without Obsidian
-      // drawing a second tooltip from an `aria-label`.
-      expect(text.textContent).toBe("Downloaded");
+      // The status names the device; the caveat remains content a screen reader
+      // reads with it, without an author-supplied name on a generic span (which
+      // ARIA does not allow to be named) or a second tooltip from `aria-label`.
+      expect(text.textContent).toBe("Downloaded on this device");
       expect(text.getAttribute("aria-label")).toBeNull();
       const hiddenCaveat = container.querySelector<HTMLElement>(
         ".rss-dashboard-visually-hidden",
@@ -896,7 +895,7 @@ describe("PodcastPlayer", () => {
       // The file is still there, so the download state stays as it was.
       expect(
         container.querySelector(".podcast-download-status-text")!.textContent,
-      ).toBe("Downloaded");
+      ).toBe("Downloaded on this device");
 
       signalMediaMetadata(audio);
 
