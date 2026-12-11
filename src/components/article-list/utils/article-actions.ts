@@ -8,7 +8,11 @@ import {
   SAVED_ARTICLE_TOOLTIP,
   saveVersionTooltip,
 } from "../../../utils/save-version";
-import { showSaveOptionsMenu, type CustomSaveHooks } from "./save-options-menu";
+import {
+  showSaveOptionsMenu,
+  type CustomSaveHooks,
+  type SaveIntent,
+} from "./save-options-menu";
 import type {
   ArticleSavingSettings,
   DisplaySettings,
@@ -48,6 +52,7 @@ export type CreateActionButtonArgs = {
     onArticleCustomSave?: (
       article: FeedItem,
       hooks: CustomSaveHooks,
+      intent: SaveIntent,
     ) => Promise<void> | void;
     onOpenSavedArticle?: (article: FeedItem) => Promise<void> | void;
     onOpenInReaderView?: (article: FeedItem) => void;
@@ -164,16 +169,19 @@ export function createSaveButton(
     }
   };
 
-  const customSave = async () => {
+  const customSave = async (intent: SaveIntent) => {
     if (!arg.callbacks.onArticleCustomSave) return;
     if (saveButton.classList.contains("saving")) {
       return;
     }
     try {
       // The dialog marks the article saved itself; cancelling changes nothing.
-      await arg.callbacks.onArticleCustomSave(arg.article, {
-        onSavingChange: setSaving,
-      });
+      // A copy is not a save of this article, so the intent travels with it.
+      await arg.callbacks.onArticleCustomSave(
+        arg.article,
+        { onSavingChange: setSaving },
+        intent,
+      );
     } catch (error) {
       console.error("Failed to save article via save dialog:", error);
       new Notice("Failed to save article.");
@@ -203,7 +211,7 @@ export function createSaveButton(
       }
       showSaveOptionsMenu(e, saveButton, {
         onDefaultSave: () => void defaultSave(),
-        onCustomSave: () => void customSave(),
+        onCustomSave: (intent) => void customSave(intent),
         isSaved: Boolean(arg.article.saved),
         openSavedNote,
         extraItems: (menu) => {

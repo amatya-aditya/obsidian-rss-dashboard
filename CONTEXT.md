@@ -307,6 +307,10 @@ _Avoid_: Save full content (the retired toggle), full content
 A one-time save where the user chooses the folder, template, and filename pattern in the save dialog. It may also change the feed's template assignment. Offered on every Save button beside [[Default save]]; the keyboard save action is always a Default save.
 _Avoid_: Advanced save, save as
 
+**Save a copy**:
+A Custom save of an already-saved article that writes a new note beside the associated one instead of rewriting it: the article keeps its association with the original note, and the copy records no saved state, no association change and no feed-template assignment. Its confirm button reads "Save copy", and only an article that is already saved is offered it. A first save is a [[Custom save]], never a copy. The save surface carries that intent — the dialog never infers it from the article, and the saver never decides it — because a plain save of a saved article deliberately updates the associated note ([ADR 0018](docs/adr/0018-generate-safe-article-filenames-from-template-patterns.md)). See [#1948](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1948).
+_Avoid_: Save as, duplicate, copy save
+
 **Save version**:
 Which version of an article a save writes, and so what the saved note holds. The [[Default save version]] setting decides it, optionally overridden by the [[Saved template]] applied to the article. A note records the version it holds through the `{{contentSource}}` row, which names the version written rather than the version requested: a Fetched content save that fell back to the feed item's own text records [[RSS content]]. The row is written only when the template that saved the note holds `{{contentSource}}`, so a [[Default article template]] saved before the row existed records it once the user adds the variable or resets the template. See [ADR 0029](docs/adr/0029-record-the-version-a-save-wrote-in-the-note.md).
 _Avoid_: Full content (the retired toggle), summary mode

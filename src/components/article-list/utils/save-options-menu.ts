@@ -5,6 +5,9 @@ export const SAVE_CUSTOM_TITLE = "Save to custom folder...";
 export const SAVE_COPY_TITLE = "Save a copy with a custom template…";
 export const OPEN_SAVED_NOTE_TITLE = "Open saved note";
 
+/** Which save entry the surface showed: a first save, or a copy beside the saved note. */
+export type SaveIntent = "save" | "copy";
+
 /** Lets a Custom save dialog drive the Save button's spinner while it saves. */
 export interface CustomSaveHooks {
   onSavingChange: (saving: boolean) => void;
@@ -12,7 +15,12 @@ export interface CustomSaveHooks {
 
 export interface SaveOptionHandlers {
   onDefaultSave: () => void;
-  onCustomSave: () => void;
+  /**
+   * `intent` is which entry was clicked, so a surface cannot offer a copy and
+   * then perform a save: the label and the intent come from `isSaved` together
+   * (#1948).
+   */
+  onCustomSave: (intent: SaveIntent) => void;
   /**
    * Extra entries for a surface whose save menu also carries the podcast audio
    * action (#1911). Runs before the note choices.
@@ -49,11 +57,12 @@ export function addSaveOptionItems(
         .onClick(() => handlers.onDefaultSave());
     });
   }
+  const intent: SaveIntent = handlers.isSaved ? "copy" : "save";
   menu.addItem((item: MenuItem) => {
     item
       .setTitle(handlers.isSaved ? SAVE_COPY_TITLE : SAVE_CUSTOM_TITLE)
       .setIcon(handlers.isSaved ? "copy" : "folder")
-      .onClick(() => handlers.onCustomSave());
+      .onClick(() => handlers.onCustomSave(intent));
   });
 }
 

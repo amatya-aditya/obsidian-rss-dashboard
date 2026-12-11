@@ -52,6 +52,7 @@ import { CustomSaveModal } from "../modals/custom-save-modal";
 import {
   showSaveOptionsMenu,
   type CustomSaveHooks,
+  type SaveIntent,
 } from "../components/article-list/utils/save-options-menu";
 import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import { resolveSavedTemplateForArticle } from "../utils/saved-template-utils";
@@ -1582,8 +1583,8 @@ export class RssDashboardView extends ItemView {
       onArticleSave: (article) => {
         void this.handleArticleSave(article);
       },
-      onArticleCustomSave: (article, hooks) => {
-        this.handleArticleCustomSave(article, hooks);
+      onArticleCustomSave: (article, hooks, intent) => {
+        this.handleArticleCustomSave(article, hooks, intent);
       },
       onOpenSavedArticle: (article) => {
         void this.handleOpenSavedArticle(article);
@@ -4032,14 +4033,20 @@ export class RssDashboardView extends ItemView {
     }
   }
 
-  /** Custom save: the dialog collects the folder, template, and filename pattern. */
+  /**
+   * Custom save: the dialog collects the folder, template, and filename pattern.
+   * `intent` is the entry the surface showed: a copy must not rewrite the note
+   * the article is already associated with (#1948).
+   */
   private handleArticleCustomSave(
     article: FeedItem,
     hooks?: CustomSaveHooks,
+    intent?: SaveIntent,
   ): void {
     if (this.articlesWithSaveDialog.has(article.guid)) return;
     this.articlesWithSaveDialog.add(article.guid);
     new CustomSaveModal(this.app, article, {
+      mode: intent === "copy" ? "copy" : undefined,
       getSettings: () => this.settings,
       getArticleSaver: () => this.saver,
       displayTitle: undefined,
@@ -5947,7 +5954,8 @@ export class RssDashboardView extends ItemView {
         }
         showSaveOptionsMenu(event, saveButton, {
           onDefaultSave: () => void this.handleArticleSave(article),
-          onCustomSave: () => this.handleArticleCustomSave(article),
+          onCustomSave: (intent) =>
+            this.handleArticleCustomSave(article, undefined, intent),
           extraItems: (menu) => {
             const podcastDownloads = this.plugin.podcastDownloadService;
             if (article.mediaType !== "podcast" || !podcastDownloads) return;

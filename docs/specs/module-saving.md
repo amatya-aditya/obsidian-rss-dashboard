@@ -45,5 +45,14 @@ modals.
   note that might exist on another device
   ([ADR 0019](../../docs/adr/0019-saved-note-association-authority.md)).
 - A save of a YouTube item produces a playable embed, not only a thumbnail.
+- **A copy never touches the associated note.** "Save a copy with a custom
+  template…" creates a new note and leaves the article's recorded
+  `savedFilePath` alone, so the association still names the original note, and
+  a copy persists no association change and no feed-template assignment. The
+  intent comes from the surface that showed the entry — the dialog never infers
+  a copy from article state, and the saver never decides one — because a plain
+  save of a saved article deliberately updates its note
+  ([ADR 0018](../../docs/adr/0018-generate-safe-article-filenames-from-template-patterns.md)).
+  See [#1948](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1948).
 - A background rewrite of an existing saved note goes through `vault.process`,
   not `vault.modify` — the point of audit finding V2, which is closed.

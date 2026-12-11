@@ -55,7 +55,10 @@ import {
 import { renderPagination as renderPaginationUtil } from "./article-list/utils/pagination";
 import { renderFeedIcon as renderFeedIconUtil } from "./article-list/utils/feed-icon";
 import { createActionButtons as createArticleActionButtonsUtil } from "./article-list/utils/article-actions";
-import type { CustomSaveHooks } from "./article-list/utils/save-options-menu";
+import type {
+  CustomSaveHooks,
+  SaveIntent,
+} from "./article-list/utils/save-options-menu";
 import { showArticleContextMenu as showArticleContextMenuUtil } from "./article-list/utils/article-context-menu";
 import {
   COVER_IMAGE_BUSY_CLASS,
@@ -125,6 +128,7 @@ interface ArticleListCallbacks {
   onArticleCustomSave?: (
     article: FeedItem,
     hooks: CustomSaveHooks,
+    intent: SaveIntent,
   ) => Promise<void> | void;
   onOpenSavedArticle?: (article: FeedItem) => Promise<void> | void;
   /**
