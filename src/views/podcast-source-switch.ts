@@ -84,9 +84,26 @@ export class PodcastSourceSwitch {
     this.lastKnownPosition = 0;
   }
 
+  /**
+   * Clears a switch in flight without touching the kept position. The player
+   * calls this when it re-renders, where the original `render()` only called
+   * `finishSourceSwitch()` and must not lose the listener's place.
+   */
+  clearPending(): void {
+    this.finishSourceSwitch();
+  }
+
   /** Records the source the player itself just handed the element. */
   applySource(source: string | null): void {
     this.appliedAudioSource = source;
+  }
+
+  /**
+   * The source the element holds. The player reads it to name the source its
+   * own failed play reports, since only the switch knows which one it is.
+   */
+  appliedSource(): string | null {
+    return this.appliedAudioSource;
   }
 
   /**
