@@ -139,8 +139,10 @@ export class PodcastPlayer {
     getResourcePath: (file) => this.app.vault.getResourcePath(file),
     playbackSpeed: () => this.defaultPlaySpeed,
     isPlaying: () => this.isAudioPlaying,
-    onResumeRejected: (error) =>
-      this.reportPlaybackStartFailure("Failed to resume audio:", error),
+    onResumeRejected: (error) => {
+      this.isAudioPlaying = false;
+      this.reportPlaybackStartFailure("Failed to resume audio:", error);
+    },
     onFailure: (source) => this.reportPlaybackFailure(source),
     repaint: () => this.updateProgressDisplay(),
   });

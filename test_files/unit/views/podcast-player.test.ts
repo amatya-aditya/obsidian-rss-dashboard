@@ -829,6 +829,101 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
+    it("lets the listener retry when a source-switch resume is refused", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, title: "Ep 2", guid: "guid-ep2" },
+      ]);
+      const audio = container.querySelector("audio")!;
+      audio.dispatchEvent(new Event("play"));
+      app.vault.externalDelete(localFile.path);
+      expect(audio.getAttribute("src")).toBe("https://example.com/ep1.mp3");
+
+      const play = vi.spyOn(audio, "play");
+      play.mockRejectedValueOnce(new Error("publisher unavailable"));
+      signalMediaMetadata(audio);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(
+        container.querySelector(".podcast-player-error")?.textContent,
+      ).toBe("Could not play this episode's audio.");
+
+      container.querySelector<HTMLButtonElement>(".rss-play-pause")!.click();
+
+      expect(play).toHaveBeenCalledTimes(2);
+      player.destroy();
+    });
+
+    it("ignores a refused resume after a new episode starts playing", async () => {
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      await app.vault.createFolder("Audio");
+      await app.vault.createFolder("Audio/Feed");
+      const episode = baseEpisode();
+      app.vault.getResourcePath = vi.fn(
+        () => "app://local/Audio/Feed/Ep%201.mp3",
+      );
+      const localFile = await app.vault.create(
+        service.getExpectedPath(episode),
+        "audio",
+      );
+      const player = buildPlayer(container, app, service);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      player.loadEpisode(episode, [episode]);
+      const oldAudio = container.querySelector("audio")!;
+      oldAudio.dispatchEvent(new Event("play"));
+      app.vault.externalDelete(localFile.path);
+
+      let rejectResume: (error: Error) => void = () => {};
+      const pendingResume = new Promise<void>((_resolve, reject) => {
+        rejectResume = (error) => reject(error);
+      });
+      vi.spyOn(oldAudio, "play").mockReturnValue(pendingResume);
+      signalMediaMetadata(oldAudio);
+
+      const nextEpisode = {
+        ...baseEpisode(),
+        title: "Ep 2",
+        guid: "guid-ep2",
+        audioUrl: "https://example.com/ep2.mp3",
+      };
+      player.loadEpisode(nextEpisode, [nextEpisode], { autoplay: true });
+      const currentAudio = container.querySelector("audio")!;
+      const currentPlay = vi.spyOn(currentAudio, "play");
+      const currentPause = vi.spyOn(currentAudio, "pause");
+      expect(currentAudio.paused).toBe(false);
+
+      rejectResume(new Error("old publisher unavailable"));
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(container.querySelector(".podcast-player-error")).toBeNull();
+      container.querySelector<HTMLButtonElement>(".rss-play-pause")!.click();
+
+      expect(currentPause).toHaveBeenCalledTimes(1);
+      expect(currentPlay).not.toHaveBeenCalled();
+      player.destroy();
+    });
+
     it("leaves the loaded episode alone when another episode's copy disappears", async () => {
       const container = document.body.createDiv();
       const app = App.createMock();

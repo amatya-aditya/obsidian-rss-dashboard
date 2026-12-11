@@ -172,6 +172,7 @@ export class PodcastSourceSwitch {
     const pending = this.pendingSourceSwitch;
     const audio = this.deps.getAudio();
     if (!pending || !audio) return;
+    const item = this.deps.getItem();
 
     this.finishSourceSwitch();
     if (pending.position > 0) audio.currentTime = pending.position;
@@ -181,10 +182,13 @@ export class PodcastSourceSwitch {
       // Resuming now is what makes the switch inaudible: the element already
       // holds the right source at the right spot.
       void audio.play().catch((error) => {
-        // A refused resume leaves the player's play state true until the
-        // listener presses play again, even though nothing is playing: a known
-        // cosmetic gap, not a defect this switch can undo.
-        // BUG: pinned, see #1963
+        if (
+          this.deps.getAudio() !== audio ||
+          this.deps.getItem() !== item ||
+          this.appliedAudioSource !== pending.source
+        ) {
+          return;
+        }
         this.deps.onResumeRejected(error);
       });
     }
@@ -200,9 +204,6 @@ export class PodcastSourceSwitch {
       // the guard stops waiting, it does not break the promise.
       window.clearTimeout(pending.timeoutId);
       pending.timeoutId = 0;
-      // A source that is merely slow still logs once here before it opens: a
-      // known cosmetic gap, visible in the console and nowhere else.
-      // BUG: pinned, see #1964
       console.error(
         `[RSS Dashboard] The podcast audio source has not opened yet: ${source}`,
       );
