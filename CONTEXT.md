@@ -50,7 +50,7 @@ The vault folder, set in Media settings, that downloaded episodes are written in
 _Avoid_: Download folder, podcast folder (unqualified), Saved podcasts (the last segment of the default path)
 
 **Playback source**:
-Which of the two addresses the podcast player's audio element currently holds: the [[Audio URL]], shown as Stream, or its [[Downloaded audio]], shown as Local. It is observed from the element, not inferred from whether a file exists.
+Which of the two audio addresses the podcast player's audio element currently holds: its [[Audio URL]] (`Stream`) or its [[Downloaded audio]] (`Local`). It is read from the element, not inferred from whether a file exists.
 _Avoid_: Download status, offline mode
 
 **Feed directory**:
