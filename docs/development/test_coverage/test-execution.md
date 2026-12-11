@@ -70,16 +70,29 @@ Before UI implementation or the first Obsidian checklist item, identify the
 approved disposable vault and its isolated profile. Verify the profile can
 start and the target belongs to that vault.
 
-**Prime the profile, then check it.** A disposable
-`--user-data-dir` has no app archive, so Obsidian boots the installer's build,
-which is older than what the maintainer runs and never says so (#732 spent a
-whole drive on 1.14.4 while the app updates to 1.15.0). Prime, launch, then prove
-what loaded:
+**Launch through the fixture preflight.** `doctor --launch` refreshes the
+disposable profile from the newest updater-managed archive already downloaded
+by Obsidian, starts the app, and reports the version loaded. If no updater
+archive exists, it proceeds with the profile archive or installer build and
+records the fallback/version discrepancy. Older-than-target builds warn and
+continue; the plugin's `minAppVersion` remains a hard floor:
 
 ```sh
-node scripts/obsidian-profile.mjs prime --profile <dir>
-npm run fixture:doctor -- --profile <dir>
-node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin
+npm run fixture:doctor -- --profile <dir> --vault <vault> --launch
+```
+
+A fresh profile opens at the vault picker. Open the approved disposable fixture
+over the profile-pinned CDP connection and stop unless IPC returns `true`:
+
+```sh
+printf '%s\n' 'const opened = window.electron.ipcRenderer.sendSync("vault-open", "<absolute fixture path>", false); if (opened !== true) throw new Error(`vault-open failed: ${String(opened)}`); opened;' | node scripts/obsidian-cdp.mjs --profile <dir> eval -
+```
+
+After that succeeds, include `--expect-vault <absolute fixture path>` on every
+CDP command:
+
+```sh
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin
 node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> eval "Boolean(app.plugins.plugins['rss-dashboard'])"
 ```
 

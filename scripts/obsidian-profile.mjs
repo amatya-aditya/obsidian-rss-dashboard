@@ -16,6 +16,7 @@
 //   npm run fixture:doctor -- --json
 //   node scripts/obsidian-profile.mjs prime --profile <dir>
 //   node scripts/obsidian-profile.mjs doctor --profile <dir> --verify
+//   node scripts/obsidian-profile.mjs doctor --profile <dir> --launch
 //
 // The profile is primed by copying an archive Obsidian itself downloaded, so a
 // run starts on the build the maintainer actually runs, offline. Downloading is
@@ -23,8 +24,8 @@
 // updater checks the signature.
 //
 // Attaching to the running app lives in obsidian-cdp.mjs; this script only reads
-// the profile, the log, and the fixture's build files, and never touches a
-// window unless asked to launch one.
+// the profile, the log, and the fixture's build files. `doctor` is passive unless
+// `--launch` explicitly asks it to refresh the profile and start Obsidian.
 
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -47,6 +48,7 @@ import {
   listLocalAsars,
   newestLocalAsar,
   readAsarVersion,
+  scanLocalAsars,
   VERSION_PATTERN,
 } from "./obsidian-release.mjs";
 
@@ -75,8 +77,8 @@ Commands:
   version            Print the versions involved: the profile's archive, the
                      newest archive on this machine, and the installer's.
   doctor             Compare what the profile will load, what the log says
-                     loaded, and the fixture build. Exits non-zero when the run
-                     would test an older build than intended.
+                     loaded, and the fixture build. Older supported versions
+                     warn and continue; the plugin's minAppVersion still fails.
 
 Options:
   --profile <dir>        Disposable --user-data-dir. Required by prime; doctor
@@ -91,9 +93,6 @@ Options:
   --vault <dir>          Fixture vault. Default: <repo>/${FIXTURE_VAULT}.
   --expect-version <v>   Assert this version instead of the derived one. Use it
                          for a release-gate run, never as a standing default.
-  --allow-version-mismatch
-                         Downgrade a version failure to a warning, and say so in
-                         the output. For an unblocking emergency, not routine.
   --refresh              With prime, replace an archive the profile already
                          holds when a newer one is available.
   --fetch                With prime, download the newest public archive when
@@ -103,8 +102,10 @@ Options:
   --verify               With doctor, attach over CDP and read the running
                          version and plugin identity as well. Read-only; needs
                          the app running.
-  --launch               With doctor, start the installed app on the primed
-                         profile with a debug port and then verify it.
+  --launch               With doctor, copy the newest updater-managed archive
+                         when available, start Obsidian, and report what loaded.
+                         Without a cached archive, keep the profile/installer
+                         build and report the version source.
   --json                 Print machine-readable output.
   -h, --help             Show this help.`;
 
@@ -118,7 +119,6 @@ export function parseArgs(argv, env = process.env) {
     repo: ROOT_DIR,
     vault: undefined,
     expectVersion: undefined,
-    allowMismatch: false,
     refresh: false,
     fetch: false,
     verify: false,
@@ -158,8 +158,6 @@ export function parseArgs(argv, env = process.env) {
       options.verify = true;
     } else if (flag === "--launch") {
       options.launch = true;
-    } else if (flag === "--allow-version-mismatch") {
-      options.allowMismatch = true;
     } else if (flag === "--profile") {
       options.profile = value(index, "--profile", inline);
       if (inline === undefined) index += 1;
@@ -246,6 +244,41 @@ export function parseLoadedAppLog(text, readVersion = readAsarVersion) {
   return { path: last, version: readVersion(last) };
 }
 
+/** Number of app-package load records already present in an Obsidian log. */
+export function countLoadedAppLines(text) {
+  const expression = new RegExp(LOADED_APP_LINE.source, "gm");
+  return [...String(text ?? "").matchAll(expression)].length;
+}
+
+/**
+ * Waits for this launch to append an app-package load record. If Obsidian
+ * routes the request to an already-running process or fails to start, return
+ * the last recorded identity and make that limitation visible to the caller.
+ *
+ * @param {string} profile
+ * @param {number} previousLoadCount
+ * @param {{ timeoutMs?: number, intervalMs?: number, now?: () => number, delay?: (milliseconds: number) => Promise<void> }} [options]
+ * @returns {Promise<{ observed: boolean, loaded?: { path: string, version?: string } }>}
+ */
+export async function waitForProfileLoad(
+  profile,
+  previousLoadCount,
+  { timeoutMs = 60_000, intervalMs = 250, now = () => Date.now(), delay } = {},
+) {
+  const wait =
+    delay ??
+    ((ms) => new Promise((resolveDelay) => setTimeout(resolveDelay, ms)));
+  const deadline = now() + timeoutMs;
+
+  while (true) {
+    const logText = readFileSyncSafe(join(profile, LOG_NAME)) ?? "";
+    const loaded = parseLoadedAppLog(logText);
+    const observed = countLoadedAppLines(logText) > previousLoadCount;
+    if (observed || now() >= deadline) return { observed, loaded };
+    await wait(intervalMs);
+  }
+}
+
 /**
  * The version a drive should expect, and where that expectation came from.
  * Order: an explicit --expect-version, the profile's archive, the newest archive
@@ -276,19 +309,14 @@ export function selectExpectedVersion({
 }
 
 /**
- * Judges the identity of a run. Older-than-expected fails: that is #732, an
- * hour of evidence for the wrong build. Newer-than-expected only warns, because
- * it means the local archive moved ahead, not that the claim is wrong.
+ * Compares the app that loaded with the requested/derived target. A version
+ * mismatch is evidence to report, not a reason to prevent checks, as long as the
+ * app still meets the plugin's separate minAppVersion floor.
  *
- * @param {{ expected?: { version?: string, source?: string }, loaded?: { version?: string, path?: string }, installerVersion?: string, allowMismatch?: boolean }} [input]
+ * @param {{ expected?: { version?: string, source?: string }, loaded?: { version?: string, path?: string }, installerVersion?: string }} [input]
  * @returns {{ status: "ok" | "warn" | "fail", severity: string, message: string }}
  */
-export function assessVersion({
-  expected,
-  loaded,
-  installerVersion,
-  allowMismatch = false,
-} = {}) {
+export function assessVersion({ expected, loaded, installerVersion } = {}) {
   const expectedVersion = expected?.version;
   const loadedVersion = loaded?.version;
 
@@ -326,20 +354,15 @@ export function assessVersion({
     return { status: "warn", severity: "newer", message: detail };
   }
 
-  const remedy =
-    expected?.source === "profile"
-      ? " The profile holds that archive but did not load it: relaunch Obsidian so it picks it up, and check the load line."
-      : ` Prime the profile (node scripts/obsidian-profile.mjs prime --profile <dir>), then relaunch.`;
-
-  const message = `${detail}${installerVersion && loadedVersion === installerVersion ? ` That is the installer's build; the exe's ProductVersion (${installerVersion}) is never the running version.` : ""}${remedy}`;
-
-  return allowMismatch
-    ? {
-        status: "warn",
-        severity: "older-bypassed",
-        message: `${message} Allowed by --allow-version-mismatch.`,
-      }
-    : { status: "fail", severity: "older", message };
+  const installerDetail =
+    installerVersion && loadedVersion === installerVersion
+      ? ` That is the installer's build; the exe's ProductVersion (${installerVersion}) is not the running app version.`
+      : "";
+  return {
+    status: "warn",
+    severity: "older",
+    message: `${detail}${installerDetail} Continuing with ${loadedVersion}; record it with the fixture evidence.`,
+  };
 }
 
 /**
@@ -480,6 +503,88 @@ export async function primeProfile({
   }
   log(`Primed ${profile} with Obsidian ${verified} (${target}).`);
   return { version: verified, path: target, copied: true };
+}
+
+function rejectedArchiveNote(...directories) {
+  const rejected = directories.flatMap(
+    (directory) => scanLocalAsars(directory).rejected,
+  );
+  if (rejected.length === 0) return "";
+  return ` Skipped invalid local archive(s): ${rejected
+    .map(({ path, reason }) => `${path} (${reason})`)
+    .join("; ")}.`;
+}
+
+/**
+ * Prepares an isolated app profile for `doctor --launch`. Only a valid archive
+ * already downloaded by Obsidian is copied. If none is available, preserve an
+ * existing profile archive or let Obsidian start from its installer build.
+ *
+ * @param {{profile?: string, appData?: string, installer?: string, log?: (message: string) => void}} [input]
+ * @returns {Promise<{version?: string, path?: string, copied: boolean, source: string, status: string, updaterVersion?: string, message: string}>}
+ */
+export async function prepareProfileForLaunch({
+  profile,
+  appData,
+  installer = DEFAULT_INSTALLER,
+  log = () => {},
+} = {}) {
+  if (!profile) {
+    throw new ObsidianReleaseError("--launch needs --profile.");
+  }
+
+  const updaterScan = scanLocalAsars(appData);
+  const updaterArchive = updaterScan.archives[0];
+  const updaterRejectedNote = rejectedArchiveNote(appData);
+  if (updaterArchive) {
+    const result = await primeProfile({ profile, appData, log: () => {} });
+    const source = result.copied ? "updater-cache" : "profile";
+    const message =
+      (result.copied
+        ? `Refreshed the profile from Obsidian's updater archive ${result.version}.`
+        : `Kept the profile's Obsidian ${result.version} archive; it is not older than the updater archive ${updaterArchive.version}.`) +
+      updaterRejectedNote;
+    log(message);
+    return {
+      ...result,
+      source,
+      status: result.copied ? "refreshed" : "current",
+      updaterVersion: updaterArchive.version,
+      message,
+    };
+  }
+
+  const profileScan = scanLocalAsars(profile);
+  const profileArchive = profileScan.archives[0];
+  const rejectedNote = rejectedArchiveNote(appData, profile);
+  if (profileArchive) {
+    const message = `No valid updater-managed archive was found; continuing with the profile's Obsidian ${profileArchive.version} archive.${rejectedNote}`;
+    log(message);
+    return {
+      ...profileArchive,
+      copied: false,
+      source: "profile",
+      status: "fallback",
+      updaterVersion: undefined,
+      message,
+    };
+  }
+
+  const path = installerAsarPath(installer);
+  const version = readAsarVersion(path);
+  const message = version
+    ? `No valid updater-managed archive was found; continuing with the installer's Obsidian ${version} build.${rejectedNote}`
+    : `No valid updater-managed archive or readable installer build was found; continuing to launch Obsidian and recording its version if available.${rejectedNote}`;
+  log(message);
+  return {
+    version,
+    path,
+    copied: false,
+    source: "installer",
+    status: "fallback",
+    updaterVersion: undefined,
+    message,
+  };
 }
 
 /** sha256 of a file, or undefined when it is absent. */
@@ -830,6 +935,8 @@ export async function buildDoctorReport(
   let pluginBuild;
   if (options.verify && profile) {
     running = verifyRunningVersion({ options, env });
+  }
+  if (options.verify && profile) {
     viewport = verifyViewport({ options, env });
     pluginBuild = (probes.pluginBuild ?? verifyPluginBuild)({ options, env });
   }
@@ -853,12 +960,14 @@ export async function buildDoctorReport(
         message: "Not checked (pass --verify).",
       };
 
+  const versionToAssess = running?.version
+    ? { version: running.version, path: running.source ?? "renderer" }
+    : loaded;
   const verdict = options.profile
     ? assessVersion({
         expected,
-        loaded,
+        loaded: versionToAssess,
         installerVersion,
-        allowMismatch: options.allowMismatch,
       })
     : {
         status: "warn",
@@ -867,19 +976,17 @@ export async function buildDoctorReport(
           "No --profile given, so this machine's archives were checked but no run's identity was. Pass --profile <dir> to check a drive.",
       };
 
+  const actualVersion = running?.version ?? loaded?.version;
   const floorVerdict =
-    pluginFloor?.minAppVersion && (expected.version ?? loaded?.version)
-      ? compareVersions(
-          expected.version ?? loaded.version,
-          pluginFloor.minAppVersion,
-        ) < 0
+    pluginFloor?.minAppVersion && actualVersion
+      ? compareVersions(actualVersion, pluginFloor.minAppVersion) < 0
         ? {
             status: "fail",
-            message: `The expected build ${expected.version ?? loaded.version} is below the plugin's minAppVersion ${pluginFloor.minAppVersion}.`,
+            message: `The loaded build ${actualVersion} is below the plugin's minAppVersion ${pluginFloor.minAppVersion}.`,
           }
         : {
             status: "ok",
-            message: `At or above minAppVersion ${pluginFloor.minAppVersion}.`,
+            message: `Loaded build ${actualVersion} is at or above minAppVersion ${pluginFloor.minAppVersion}.`,
           }
       : { status: "warn", message: "minAppVersion not compared." };
 
@@ -889,6 +996,7 @@ export async function buildDoctorReport(
     installer: options.installer,
     installerAsar,
     installerVersion,
+    profilePreparation: probes.profilePreparation,
     profileAsar,
     newestLocal: describeAsar(newestLocal),
     loaded,
@@ -907,6 +1015,14 @@ export async function buildDoctorReport(
 
 function renderReport(report) {
   const lines = ["Obsidian harness identity", formatIdentityTable(report), ""];
+  if (report.profilePreparation) {
+    lines.push(`  profile: ${report.profilePreparation.message}`);
+  }
+  if (report.profilePreparation?.loadObserved === false) {
+    lines.push(
+      "  warn: no new app-load line was observed; the loaded version may be from an earlier launch.",
+    );
+  }
   lines.push(
     `  ${report.verdict.status === "ok" ? "ok" : report.verdict.status}: ${report.verdict.message}`,
   );
@@ -943,7 +1059,13 @@ function renderReport(report) {
   return lines.join("\n");
 }
 
-async function runCommand(options, env = process.env) {
+export async function runCommand(
+  options,
+  env = process.env,
+  dependencies = {},
+) {
+  const log = dependencies.log ?? console.log;
+  const narrative = options.json ? () => {} : log;
   if (options.command === "version") {
     const profileAsar = options.profile
       ? newestLocalAsar(options.profile)
@@ -966,7 +1088,7 @@ async function runCommand(options, env = process.env) {
       installerVersion,
       expected,
     };
-    console.log(
+    log(
       options.json
         ? JSON.stringify(report, null, 2)
         : renderVersionTable(report),
@@ -975,25 +1097,55 @@ async function runCommand(options, env = process.env) {
   }
 
   if (options.command === "prime") {
-    const result = await primeProfile({
+    const result = await (dependencies.primeProfile ?? primeProfile)({
       profile: options.profile,
       appData: options.appData,
       refresh: options.refresh,
       fetch: options.fetch,
-      log: options.json ? () => {} : console.log,
+      log: narrative,
     });
-    if (options.json) console.log(JSON.stringify(result, null, 2));
+    if (options.json) log(JSON.stringify(result, null, 2));
     return 0;
   }
 
+  let profilePreparation;
   if (options.launch) {
-    launchObsidian(options);
+    if (!options.profile) {
+      throw new ObsidianReleaseError("--launch needs --profile.");
+    }
+    const previousLoadCount = countLoadedAppLines(
+      readFileSyncSafe(join(options.profile, LOG_NAME)),
+    );
+    profilePreparation = await (
+      dependencies.prepareProfileForLaunch ?? prepareProfileForLaunch
+    )({
+      profile: options.profile,
+      appData: options.appData,
+      installer: options.installer,
+      log: narrative,
+    });
+    await (dependencies.launchObsidian ?? launchObsidian)({
+      ...options,
+      log: narrative,
+    });
+    const observation = await (
+      dependencies.waitForProfileLoad ?? waitForProfileLoad
+    )(options.profile, previousLoadCount);
+    profilePreparation.loadObserved = observation.observed;
+    profilePreparation.loadedAfterLaunch = observation.loaded;
+    if (observation.loaded?.version) {
+      profilePreparation.message += observation.observed
+        ? ` Obsidian loaded ${observation.loaded.version}.`
+        : ` Last recorded app load is ${observation.loaded.version}.`;
+    }
   }
 
-  const report = await buildDoctorReport(options, env);
-  console.log(
-    options.json ? JSON.stringify(report, null, 2) : renderReport(report),
+  const report = await (dependencies.buildDoctorReport ?? buildDoctorReport)(
+    options,
+    env,
+    { profilePreparation },
   );
+  log(options.json ? JSON.stringify(report, null, 2) : renderReport(report));
   return report.verdict.status === "fail" ||
     report.floorVerdict.status === "fail" ||
     report.viewportVerdict?.status === "fail" ||

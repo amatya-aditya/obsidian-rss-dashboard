@@ -18,13 +18,17 @@ import {
   buildDoctorReport,
   compareFixtureBuild,
   compareRunningBuild,
+  countLoadedAppLines,
   installerAsarPath,
   parseArgs,
   parseLoadedAppLog,
   pathFlavour,
+  prepareProfileForLaunch,
   primeProfile,
   readPluginFloor,
+  runCommand,
   selectExpectedVersion,
+  waitForProfileLoad,
 } from "../../scripts/obsidian-profile.mjs";
 
 const temporaryDirectories: string[] = [];
@@ -70,7 +74,6 @@ describe("parseArgs", () => {
       refresh: false,
       fetch: false,
       verify: false,
-      allowMismatch: false,
     });
     expect(String(options.vault).endsWith(".fixture-vault")).toBe(true);
   });
@@ -85,7 +88,6 @@ describe("parseArgs", () => {
       "--vault=C:\\repo\\.fixture-vault",
       "--expect-version",
       "1.15.0",
-      "--allow-version-mismatch",
       "--refresh",
       "--json",
       "doctor",
@@ -98,7 +100,6 @@ describe("parseArgs", () => {
       repo: "C:\\repo",
       vault: "C:\\repo\\.fixture-vault",
       expectVersion: "1.15.0",
-      allowMismatch: true,
       refresh: true,
       json: true,
     });
@@ -108,6 +109,9 @@ describe("parseArgs", () => {
     expect(() => parseArgs(["prime"], {})).toThrow(/needs --profile/);
     expect(() => parseArgs(["--expect-version", "1.15", "doctor"], {})).toThrow(
       /version like 1\.15\.0/,
+    );
+    expect(() => parseArgs(["--allow-version-mismatch", "doctor"], {})).toThrow(
+      /Unknown option/,
     );
     expect(() => parseArgs(["--nope"], {})).toThrow(/Unknown option/);
     expect(() => parseArgs(["frobnicate"], {})).toThrow(/Unknown command/);
@@ -163,6 +167,33 @@ describe("parseLoadedAppLog", () => {
     expect(
       parseLoadedAppLog("Checking for update using Github"),
     ).toBeUndefined();
+  });
+});
+
+describe("waitForProfileLoad", () => {
+  it("allows a slow first launch time to append its load line", async () => {
+    const profile = makeTemporaryDirectory();
+    const logPath = join(profile, "obsidian.log");
+    const loadLine =
+      "2026-11-11 18:10:02 Loaded updated app C:\\profile\\obsidian-1.15.0.asar";
+    let elapsed = 0;
+
+    const result = await waitForProfileLoad(profile, 0, {
+      now: () => elapsed,
+      delay: async (milliseconds) => {
+        elapsed += milliseconds;
+        if (elapsed >= 35_000) {
+          writeFileSync(
+            logPath,
+            `${loadLine}\n2026-11-11 18:10:03 Checking for update using Github`,
+          );
+        }
+      },
+    });
+
+    expect(result.observed).toBe(true);
+    expect(result.loaded?.path).toBe("C:\\profile\\obsidian-1.15.0.asar");
+    expect(countLoadedAppLines(readFileSync(logPath, "utf8"))).toBe(1);
   });
 });
 
@@ -222,19 +253,19 @@ describe("assessVersion", () => {
     expect(verdict.status).toBe("ok");
   });
 
-  it("fails when the run loaded the installer build instead, and names both", () => {
+  it("warns when the run loaded an older build, and names both", () => {
     const verdict = assessVersion({
       expected,
       loaded: { version: "1.14.4", path: "resources/obsidian.asar" },
       installerVersion: "1.14.4",
     });
 
-    expect(verdict.status).toBe("fail");
+    expect(verdict.status).toBe("warn");
     expect(verdict.severity).toBe("older");
     expect(verdict.message).toContain("1.14.4");
     expect(verdict.message).toContain("1.15.0");
     expect(verdict.message).toContain("installer");
-    expect(verdict.message).toContain("relaunch");
+    expect(verdict.message).not.toContain("relaunch");
   });
 
   it("warns, and does not fail, when the run is newer than expected", () => {
@@ -246,19 +277,6 @@ describe("assessVersion", () => {
 
     expect(verdict.status).toBe("warn");
     expect(verdict.severity).toBe("newer");
-  });
-
-  it("downgrades an older build to a warning when the bypass is passed", () => {
-    const verdict = assessVersion({
-      expected,
-      loaded: { version: "1.14.4", path: "x" },
-      installerVersion: "1.14.4",
-      allowMismatch: true,
-    });
-
-    expect(verdict.status).toBe("warn");
-    expect(verdict.severity).toBe("older-bypassed");
-    expect(verdict.message).toContain("--allow-version-mismatch");
   });
 
   it("warns rather than fails when there is no log line or no archive", () => {
@@ -566,7 +584,7 @@ describe("buildDoctorReport", () => {
     expect(report.verdict.severity).toBe("no-profile");
   });
 
-  it("fails a run whose log shows the installer build loaded", async () => {
+  it("warns when the log shows the installer build loaded", async () => {
     const { repo, appData, installer } = await seedMachine("1.15.0");
     const profile = join(repo, "profile");
     mkdirSync(profile, { recursive: true });
@@ -586,7 +604,7 @@ describe("buildDoctorReport", () => {
 
     expect(report.expected.source).toBe("profile");
     expect(report.loaded?.version).toBe("1.14.4");
-    expect(report.verdict.status).toBe("fail");
+    expect(report.verdict.status).toBe("warn");
   });
 
   it("passes when the profile holds and loads the newest archive", async () => {
@@ -609,6 +627,36 @@ describe("buildDoctorReport", () => {
 
     expect(report.verdict.status).toBe("ok");
     expect(report.floorVerdict.status).toBe("ok");
+  });
+
+  it("fails the support-floor check against the version that actually loaded", async () => {
+    const { repo, appData, installer } = await seedMachine("1.15.0");
+    const profile = join(repo, "profile");
+    mkdirSync(profile, { recursive: true });
+    await buildAsar(profile, "1.15.0");
+    writeFileSync(
+      join(profile, "obsidian.log"),
+      `2026-11-11 18:06:12 Loaded main app package ${installerAsarPath(installer)}\n`,
+    );
+    await buildAsar(
+      join(installer, ".."),
+      "1.7.0",
+      join("resources", "obsidian.asar"),
+    );
+
+    const report = await buildDoctorReport({
+      repo,
+      appData,
+      installer,
+      profile,
+      expectVersion: "1.15.0",
+      vault: join(repo, ".fixture-vault"),
+    });
+
+    expect(report.verdict.status).toBe("warn");
+    expect(report.floorVerdict.status).toBe("fail");
+    expect(report.floorVerdict.message).toContain("1.7.0");
+    expect(report.floorVerdict.message).toContain("1.8.7");
   });
   it("fills the identity row under --verify", async () => {
     const { repo, appData, installer } = await seedMachine("1.15.0");
@@ -755,5 +803,178 @@ describe("primeProfile with a refresh and nothing new to copy", () => {
     });
 
     expect(result).toMatchObject({ version: "1.15.0", copied: false });
+  });
+});
+
+describe("prepareProfileForLaunch", () => {
+  it("copies a cached updater archive into an older profile before launch", async () => {
+    const directory = makeTemporaryDirectory();
+    const appData = join(directory, "roaming");
+    const profile = join(directory, "profile");
+    const installer = join(directory, "install", "Obsidian.exe");
+    mkdirSync(appData, { recursive: true });
+    mkdirSync(profile, { recursive: true });
+    await buildAsar(appData, "1.15.0");
+    writeFileSync(join(appData, "obsidian-1.16.0.asar"), "truncated");
+    await buildAsar(appData, "1.14.4", "obsidian-1.17.0.asar");
+    await buildAsar(profile, "1.14.4");
+
+    const result = await prepareProfileForLaunch({
+      profile,
+      appData,
+      installer,
+      log: () => {},
+    });
+
+    expect(result).toMatchObject({
+      copied: true,
+      source: "updater-cache",
+      status: "refreshed",
+      version: "1.15.0",
+    });
+    expect(result.message).toMatch(/obsidian-1\.16\.0\.asar.*unreadable/i);
+    expect(result.message).toMatch(
+      /obsidian-1\.17\.0\.asar.*declares 1\.14\.4/i,
+    );
+  });
+
+  it("reports rejected updater archives when falling back to a valid profile archive", async () => {
+    const directory = makeTemporaryDirectory();
+    const appData = join(directory, "roaming");
+    const profile = join(directory, "profile");
+    mkdirSync(appData, { recursive: true });
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(join(appData, "obsidian-1.16.0.asar"), "truncated");
+    await buildAsar(profile, "1.14.4");
+
+    const result = await prepareProfileForLaunch({
+      profile,
+      appData,
+      log: () => {},
+    });
+
+    expect(result).toMatchObject({ source: "profile", status: "fallback" });
+    expect(result.message).toMatch(/no valid updater-managed archive/i);
+    expect(result.message).toMatch(/obsidian-1\.16\.0\.asar.*unreadable/i);
+  });
+
+  it("continues with the profile archive and reports when no updater archive exists", async () => {
+    const directory = makeTemporaryDirectory();
+    const profile = join(directory, "profile");
+    const installer = join(directory, "install", "Obsidian.exe");
+    mkdirSync(profile, { recursive: true });
+    await buildAsar(profile, "1.14.4");
+    mkdirSync(join(directory, "install", "resources"), { recursive: true });
+    await buildAsar(
+      join(directory, "install"),
+      "1.14.4",
+      join("resources", "obsidian.asar"),
+    );
+
+    const result = await prepareProfileForLaunch({
+      profile,
+      appData: join(directory, "roaming"),
+      installer,
+      log: () => {},
+    });
+
+    expect(result).toMatchObject({
+      copied: false,
+      source: "profile",
+      status: "fallback",
+      version: "1.14.4",
+    });
+    expect(result.message).toMatch(/no valid updater-managed archive/i);
+  });
+
+  it("continues with the installer when neither profile nor updater has an archive", async () => {
+    const directory = makeTemporaryDirectory();
+    const profile = join(directory, "profile");
+    const installerDir = join(directory, "install");
+    const installer = join(installerDir, "Obsidian.exe");
+    mkdirSync(join(installerDir, "resources"), { recursive: true });
+    writeFileSync(installer, "");
+    await buildAsar(installerDir, "1.14.4", join("resources", "obsidian.asar"));
+
+    const result = await prepareProfileForLaunch({
+      profile,
+      appData: join(directory, "roaming"),
+      installer,
+      log: () => {},
+    });
+
+    expect(result).toMatchObject({
+      copied: false,
+      source: "installer",
+      status: "fallback",
+      version: "1.14.4",
+    });
+    expect(result.message).toMatch(/no valid updater-managed archive/i);
+  });
+});
+
+describe("runCommand", () => {
+  it("prepares the profile, launches, then reports an older supported build as a warning", async () => {
+    const order: string[] = [];
+    const exitCode = await runCommand(
+      { command: "doctor", launch: true, profile: "profile", json: true },
+      {},
+      {
+        prepareProfileForLaunch: async () => {
+          order.push("prepare");
+          return { source: "updater-cache", status: "refreshed" };
+        },
+        launchObsidian: () => order.push("launch"),
+        waitForProfileLoad: async () => {
+          order.push("load");
+          return { observed: true };
+        },
+        buildDoctorReport: async (
+          _options: Record<string, unknown>,
+          _env: NodeJS.ProcessEnv,
+          probes: { profilePreparation?: { source?: string } },
+        ) => {
+          order.push("report");
+          expect(probes.profilePreparation?.source).toBe("updater-cache");
+          return {
+            verdict: { status: "warn", message: "older app" },
+            floorVerdict: { status: "ok", message: "supported" },
+          };
+        },
+        log: () => order.push("print"),
+      },
+    );
+
+    expect(order).toEqual(["prepare", "launch", "load", "report", "print"]);
+    expect(exitCode).toBe(0);
+  });
+
+  it("leaves plain doctor passive", async () => {
+    const order: string[] = [];
+    await runCommand(
+      { command: "doctor", launch: false, json: true },
+      {},
+      {
+        prepareProfileForLaunch: async () => {
+          order.push("prepare");
+          return {};
+        },
+        launchObsidian: () => order.push("launch"),
+        waitForProfileLoad: async () => {
+          order.push("load");
+          return { observed: false };
+        },
+        buildDoctorReport: async () => {
+          order.push("report");
+          return {
+            verdict: { status: "ok", message: "expected app" },
+            floorVerdict: { status: "ok", message: "supported" },
+          };
+        },
+        log: () => order.push("print"),
+      },
+    );
+
+    expect(order).toEqual(["report", "print"]);
   });
 });

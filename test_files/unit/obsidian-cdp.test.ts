@@ -919,9 +919,35 @@ describe("obsidian-cdp enable-plugin", () => {
     ).not.toThrow();
   });
 
-  it("clicks the trust prompt, turns community plugins on, and enables ours", () => {
+  it("does not start a second plugin load after trusting the vault", () => {
+    const trust = {
+      textContent: "Trust author and enable plugins",
+      click: vi.fn(),
+    };
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const document = { querySelectorAll: () => [trust] };
+
+    const result = runInNewContext(buildEnablePluginScript(), {
+      app,
+      document,
+    });
+
+    expect(trust.click).toHaveBeenCalledOnce();
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(app.plugins.loadManifests).not.toHaveBeenCalled();
+    expect(app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+    expect(result.trustClicked).toBe(true);
+  });
+
+  it("turns community plugins on and enables ours when no trust prompt is open", () => {
     const script = buildEnablePluginScript();
-    expect(script).toContain("Trust author");
     expect(script).toContain("app.plugins.setEnable(true)");
     expect(script).toContain("app.plugins.loadManifests()");
     expect(script).toContain('enablePluginAndSave("rss-dashboard")');
