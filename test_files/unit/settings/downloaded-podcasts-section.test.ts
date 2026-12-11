@@ -242,7 +242,7 @@ describe("podcast downloads section", () => {
     ).toHaveLength(1);
   });
 
-  it("keeps the local-audio callout directly beneath the list heading", async () => {
+  it("puts the definition of Keep inside the note, as its second of three remarks", async () => {
     const app = App.createMock();
     const { container } = await renderTab(app);
 
@@ -250,14 +250,66 @@ describe("podcast downloads section", () => {
     expect(listHeading).not.toBeNull();
     const note = listHeading?.nextElementSibling;
     expect(note?.className).toContain("rss-dashboard-downloads-note");
-    expect(
-      note?.querySelector(".rss-dashboard-downloads-callout")?.textContent,
-    ).toBe(
+    // One list, three remarks: a listener meets Keep where the other statements
+    // about the list are, not on a line of its own above them (#1961).
+    const remarks = Array.from(
+      note?.querySelectorAll(
+        ":scope > ul.rss-dashboard-downloads-remarks > li",
+      ) ?? [],
+    );
+    expect(remarks).toHaveLength(3);
+    expect(remarks.map((remark) => remark.className)).toEqual([
+      "rss-dashboard-downloads-callout",
+      "rss-dashboard-downloads-keep-help",
+      "rss-dashboard-downloads-caveat",
+    ]);
+    expect(remarks[0].textContent).toBe(
       "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
+    );
+    const definition = remarks[1];
+    expect(definition?.textContent).toBe(
+      "Keep exempts an episode from automatic deletion; Delete still removes it.",
+    );
+    // Both are UI terms the line names, so both are set as such.
+    expect(
+      Array.from(definition?.querySelectorAll("strong") ?? []).map(
+        (term) => term.textContent,
+      ),
+    ).toEqual(["Keep", "Delete"]);
+    // The tally is a fact about the list, not a rule about it, so it is not a
+    // fourth remark: it sits under the note, names the list's contents, and a
+    // change to it is announced.
+    expect(note?.querySelector(".rss-dashboard-downloads-summary")).toBeNull();
+    const status = note?.nextElementSibling as HTMLElement | null;
+    expect(status?.className).toBe("rss-dashboard-downloads-status");
+    expect(status?.getAttribute("role")).toBe("status");
+    expect(
+      status?.querySelector(".rss-dashboard-downloads-summary"),
+    ).not.toBeNull();
+    expect(status?.nextElementSibling?.className).toBe(
+      "rss-dashboard-downloads",
     );
   });
 
-  it("puts both remarks above the list in one note, with the list outside it", async () => {
+  it("renders the definition of Keep once, whatever the rule says (#1961)", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    // The rule is off by default, and Keep stays on every row anyway: a mark
+    // made earlier outlives the toggle (ADR 0050), so the line explains it here.
+    expect(
+      container.querySelectorAll(".rss-dashboard-downloads-keep-help"),
+    ).toHaveLength(1);
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    expect(
+      container.querySelectorAll(".rss-dashboard-downloads-keep-help"),
+    ).toHaveLength(1);
+  });
+
+  it("keeps the remarks in one note and the tally out of it, above the list", async () => {
     const app = App.createMock();
     await addAudio(app, `${folder}/Example Show/a.mp3`);
     const { container } = await renderTab(app);
@@ -268,7 +320,8 @@ describe("podcast downloads section", () => {
     expect(note?.textContent).toContain(
       "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
     );
-    expect(note?.textContent).toContain(
+    expect(note?.textContent).not.toContain("Available on this device");
+    expect(summary(container)?.textContent).toBe(
       "Available on this device · 1 episode · 8 B",
     );
     expect(note?.querySelector(".rss-dashboard-downloads-list")).toBeNull();
@@ -584,7 +637,7 @@ describe("downloaded podcasts list", () => {
     );
     expect(
       container.querySelector(".rss-dashboard-downloads-note")?.textContent,
-    ).toContain("This folder does not exist yet. A download will create it.");
+    ).not.toContain("This folder does not exist yet.");
   });
 
   it("re-lists when the podcast audio folder field is committed", async () => {

@@ -11,8 +11,9 @@
  * so a bare class rule would lose its transparent fill and shadow reset.
  */
 
-/* One surface for the two remarks above the list: the vault statement and the
- * folder's status. Bare paragraphs under the heading read as loose text. */
+/* One surface for the note's remarks: the vault statement, what Keep exempts
+ * from, and the sync caveat. Bare paragraphs under the heading read as loose
+ * text, so the note lists them and carries the marker itself. */
 .rss-dashboard-downloads-note {
   display: flex;
   flex-direction: column;
@@ -21,6 +22,15 @@
   padding: var(--size-4-2);
   border-radius: var(--radius-m);
   background: var(--background-secondary);
+}
+
+.rss-dashboard-downloads-remarks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2-2);
+  margin: 0;
+  padding-left: var(--size-4-4);
+  list-style: disc outside;
 }
 
 .rss-dashboard-downloads-callout {
@@ -37,9 +47,25 @@
   margin: 0;
 }
 
+/* The list's own tally, between the note and the rows: a fact about what is on
+ * disk rather than a rule about the list (#1961). */
+.rss-dashboard-downloads-status {
+  margin: 0 0 var(--size-4-1);
+}
+
 .rss-dashboard-downloads-summary {
   color: var(--text-muted);
   font-size: var(--font-ui-small);
+  margin: 0;
+}
+
+/* Says what a row's Keep action exempts from, as the note's second remark
+ * (#1961). Muted like the caveat beside it, because it explains a consequence
+ * rather than naming a control the listener must find. */
+.rss-dashboard-downloads-keep-help {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
   margin: 0;
 }
 

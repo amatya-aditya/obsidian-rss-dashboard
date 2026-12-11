@@ -629,16 +629,32 @@ export function renderPodcastDownloadsSettings(
   listSection.addClass("rss-dashboard-downloads-section");
   new Setting(listSection).setName("Downloaded podcasts").setHeading();
 
-  // The note is one surface: the vault statement and the folder's status read
-  // as a single remark above the list, not as two loose paragraphs.
+  // The note is one surface and one list: the vault statement, what Keep
+  // exempts from, and why the sync caveat is true read as the remarks the list
+  // below them carries. Keep lives here rather than in a line of its own under
+  // the heading because a kept row's countdown goes quiet and nothing else on
+  // screen would say why (#1961); it is offered on every row, including while
+  // automatic deletion is off, because a mark outlives the toggle (ADR 0050).
   const note = listSection.createDiv({ cls: "rss-dashboard-downloads-note" });
-  note.createDiv({
+  const remarks = note.createEl("ul", {
+    cls: "rss-dashboard-downloads-remarks",
+  });
+  remarks.createEl("li", {
     cls: "rss-dashboard-downloads-callout",
     text: DOWNLOADED_PODCASTS_CALLOUT,
   });
+  const keepRemark = remarks.createEl("li", {
+    cls: "rss-dashboard-downloads-keep-help",
+  });
+  keepRemark.createEl("strong", { text: "Keep" });
+  keepRemark.appendText(" exempts an episode from automatic deletion; ");
+  keepRemark.createEl("strong", { text: "Delete" });
+  keepRemark.appendText(" still removes it.");
   // Why the sync caveat is true, without a plan name or a byte limit in the UI:
   // Obsidian's plans change, so the numbers stay Obsidian's to state.
-  const caveat = note.createDiv({ cls: "rss-dashboard-downloads-caveat" });
+  const caveat = remarks.createEl("li", {
+    cls: "rss-dashboard-downloads-caveat",
+  });
   caveat.appendText(
     "Obsidian Sync limits how large a single file can be, so a long episode may stay on this device. See ",
   );
@@ -648,8 +664,13 @@ export function renderPodcastDownloadsSettings(
     attr: { target: "_blank", rel: "noopener noreferrer" },
   });
   caveat.appendText(".");
-  const statusSlot = note.createDiv({
+  // The tally names what is on disk, which is a fact about the list rather than
+  // a rule about it, so it is the list's own line under the note instead of a
+  // fourth remark (#1961). It is a status region because it changes on a
+  // download, a delete or a folder commit, and nothing else would announce that.
+  const statusSlot = listSection.createDiv({
     cls: "rss-dashboard-downloads-status",
+    attr: { role: "status" },
   });
 
   const view = new DownloadedPodcastsView(
