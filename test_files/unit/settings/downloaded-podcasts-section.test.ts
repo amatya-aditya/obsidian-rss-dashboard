@@ -188,13 +188,6 @@ function summary(container: HTMLElement): HTMLElement | null {
   );
 }
 
-/** The sentence defining what a row's Keep action does. */
-function keepHelp(container: HTMLElement): HTMLElement | null {
-  return container.querySelector<HTMLElement>(
-    ".rss-dashboard-downloads-keep-help",
-  );
-}
-
 function selectionText(container: HTMLElement): string | null {
   return (
     container.querySelector<HTMLElement>(
@@ -249,14 +242,31 @@ describe("podcast downloads section", () => {
     ).toHaveLength(1);
   });
 
-  it("puts the definition of Keep between the list heading and the note", async () => {
+  it("puts the definition of Keep inside the note, as its second of three remarks", async () => {
     const app = App.createMock();
     const { container } = await renderTab(app);
 
     const listHeading = heading(container, "Downloaded podcasts");
     expect(listHeading).not.toBeNull();
-    const definition = keepHelp(container);
-    expect(listHeading?.nextElementSibling).toBe(definition);
+    const note = listHeading?.nextElementSibling;
+    expect(note?.className).toContain("rss-dashboard-downloads-note");
+    // One list, three remarks: a listener meets Keep where the other statements
+    // about the list are, not on a line of its own above them (#1961).
+    const remarks = Array.from(
+      note?.querySelectorAll(
+        ":scope > ul.rss-dashboard-downloads-remarks > li",
+      ) ?? [],
+    );
+    expect(remarks).toHaveLength(3);
+    expect(remarks.map((remark) => remark.className)).toEqual([
+      "rss-dashboard-downloads-callout",
+      "rss-dashboard-downloads-keep-help",
+      "rss-dashboard-downloads-caveat",
+    ]);
+    expect(remarks[0].textContent).toBe(
+      "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
+    );
+    const definition = remarks[1];
     expect(definition?.textContent).toBe(
       "Keep exempts an episode from automatic deletion; Delete still removes it.",
     );
@@ -266,13 +276,10 @@ describe("podcast downloads section", () => {
         (term) => term.textContent,
       ),
     ).toEqual(["Keep", "Delete"]);
-    const note = definition?.nextElementSibling;
-    expect(note?.className).toContain("rss-dashboard-downloads-note");
+    // The status line stays outside the list, under the remarks.
     expect(
-      note?.querySelector(".rss-dashboard-downloads-callout")?.textContent,
-    ).toBe(
-      "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
-    );
+      note?.querySelector(":scope > .rss-dashboard-downloads-status"),
+    ).not.toBeNull();
   });
 
   it("renders the definition of Keep once, whatever the rule says (#1961)", async () => {
