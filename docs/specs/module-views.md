@@ -45,6 +45,14 @@ settings reload is visible without a rebuild.
   when no article list is rendered.
 - All DOM access uses `activeDocument` / `activeWindow` so popout windows keep
   working.
+- **A player that cannot play says so.** `PodcastPlayer` has one failure block
+  (`podcast-player-error`) and one polite status region: a failure with no source
+  left to try writes one sentence into both, and the sentence is taken back when
+  a source reports metadata, starts playing, or the episode changes. A fallback
+  that works, an ordinary source switch, and a source that is merely slow write
+  nothing — the message only ever means playback stopped. The missing-audio cause
+  (a feed with no audio URL) uses the same block but is not announced, because it
+  is a permanent state the listener met on load rather than a change.
 
 ## Known gaps
 

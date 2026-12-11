@@ -1428,6 +1428,9 @@ describe("PodcastPlayer", () => {
       signalMediaMetadata(audio);
 
       expect(audio.currentTime).toBe(320);
+      // The publisher took over, which ADR 0049 keeps silent: only a dead end
+      // speaks.
+      expect(container.querySelector(".podcast-player-error")).toBeNull();
       player.destroy();
     });
 
@@ -2263,6 +2266,169 @@ describe("PodcastPlayer", () => {
 
       player.destroy();
       vi.useRealTimers();
+    });
+  });
+
+  describe("playback failure message", () => {
+    function loadPlayer(episode: FeedItem = baseEpisode()): {
+      container: HTMLDivElement;
+      player: PodcastPlayer;
+      audio: HTMLAudioElement;
+    } {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      player.loadEpisode(episode);
+      return { container, player, audio: container.querySelector("audio")! };
+    }
+
+    function errorText(container: HTMLElement): string {
+      return (
+        container.querySelector<HTMLElement>(".podcast-player-error")
+          ?.textContent ?? ""
+      );
+    }
+
+    function announcer(container: HTMLElement): HTMLElement {
+      return container.querySelector<HTMLElement>(
+        ".podcast-playback-announcer",
+      )!;
+    }
+
+    /** Records every message the live region announces, in order. */
+    function watchAnnouncements(container: HTMLElement): {
+      announced: string[];
+      stop: () => void;
+    } {
+      const announced: string[] = [];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          for (const node of Array.from(record.addedNodes)) {
+            const text = node.textContent ?? "";
+            if (text !== "") announced.push(text);
+          }
+        }
+      });
+      observer.observe(announcer(container), {
+        childList: true,
+        subtree: true,
+      });
+      return { announced, stop: () => observer.disconnect() };
+    }
+
+    /** Lets a queued rejection and the observer's own delivery both settle. */
+    async function flushAnnouncements(): Promise<void> {
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+
+    it("says the audio could not be played when the publisher source fails", () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+
+      audio.dispatchEvent(new Event("error"));
+
+      expect(errorText(container)).toBe("Could not play this episode's audio.");
+      expect(announcer(container).textContent).toBe(
+        "Could not play this episode's audio.",
+      );
+      player.destroy();
+    });
+
+    it("announces a repeated failure of the same source once", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+      const watch = watchAnnouncements(container);
+
+      audio.dispatchEvent(new Event("error"));
+      audio.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+      watch.stop();
+
+      expect(watch.announced).toEqual(["Could not play this episode's audio."]);
+      player.destroy();
+    });
+
+    it("clears the failure on the next episode and speaks up for that one", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+      audio.dispatchEvent(new Event("error"));
+      expect(errorText(container)).toBe("Could not play this episode's audio.");
+
+      player.loadEpisode({ ...baseEpisode(), title: "Ep 2", guid: "guid-ep2" });
+      expect(errorText(container)).toBe("");
+
+      const watch = watchAnnouncements(container);
+      container.querySelector("audio")!.dispatchEvent(new Event("error"));
+      await Promise.resolve();
+      watch.stop();
+
+      expect(watch.announced).toEqual(["Could not play this episode's audio."]);
+      player.destroy();
+    });
+
+    it("places the message above the progress bar, not below the episode details", () => {
+      // Sighted from a real drive: appended to the card it landed under the
+      // Episode details disclosure, a long look away from the button that failed.
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+
+      audio.dispatchEvent(new Event("error"));
+
+      const message = container.querySelector(".podcast-player-error");
+      const progressArea = container.querySelector(".podcast-progress-area");
+      expect(message).not.toBeNull();
+      expect(progressArea).not.toBeNull();
+      // The message comes before the progress bar in document order, so the
+      // listener reads it next to the controls rather than under the details.
+      expect(
+        message!.compareDocumentPosition(progressArea!) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      player.destroy();
+    });
+
+    it("says nothing while a source is still opening", () => {
+      // A slow host is not a failure: only a refused attempt to play reports.
+      // A slow host is not a failure: only a refused attempt to play reports.
+      const { container, player } = loadPlayer();
+
+      expect(errorText(container)).toBe("");
+      expect(announcer(container).textContent).toBe("");
+      player.destroy();
+    });
+
+    it("says the audio could not be played when a play is refused", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { container, player, audio } = loadPlayer();
+      vi.spyOn(audio, "play").mockRejectedValue(new Error("not allowed"));
+      const watch = watchAnnouncements(container);
+
+      container.querySelector<HTMLElement>(".rss-play-pause")!.click();
+      await flushAnnouncements();
+      watch.stop();
+
+      expect(errorText(container)).toBe("Could not play this episode's audio.");
+      expect(watch.announced).toEqual(["Could not play this episode's audio."]);
+      player.destroy();
+    });
+
+    it("keeps the feed's missing-audio cause apart and announces nothing", () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+
+      player.loadEpisode({
+        ...baseEpisode(),
+        audioUrl: undefined,
+        description: "<p>desc</p>",
+      });
+
+      expect(errorText(container)).toBe(
+        "Audio URL not found. Cannot play this podcast.",
+      );
+      expect(announcer(container).textContent).toBe("");
+      player.destroy();
     });
   });
 

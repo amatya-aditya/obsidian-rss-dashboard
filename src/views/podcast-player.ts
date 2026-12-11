@@ -8,6 +8,7 @@ import {
   selectEpisodeNotesHtml,
 } from "./podcast-episode-details";
 import { createIconButton } from "../utils/icon-button";
+import { createLiveRegion, type LiveRegion } from "../utils/live-region";
 import { windowInstanceOf } from "../utils/platform-utils";
 import { itemAuthorText } from "../utils/item-author";
 import {
@@ -42,6 +43,19 @@ const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
  * there so an unreadable copy cannot strand playback.
  */
 const SOURCE_SWITCH_TIMEOUT_MS = 5000;
+
+/**
+ * What the player says when an audio source it was handed will not play. One
+ * sentence for the failure itself: whichever path reached it, the listener has
+ * the same thing left to try.
+ */
+const PLAYBACK_FAILURE_MESSAGE = "Could not play this episode's audio.";
+
+/**
+ * A cause rather than a failure: the feed carries no audio for this episode, so
+ * waiting or retrying changes nothing. Worded apart so the two are not confused.
+ */
+const MISSING_AUDIO_MESSAGE = "Audio URL not found. Cannot play this podcast.";
 
 /** A source the player handed the element that will not play, and why it tried. */
 interface AudioSourceFailure {
@@ -152,6 +166,17 @@ export class PodcastPlayer {
   /** The source switch waiting for the new source to report its metadata. */
   private pendingSourceSwitch: PendingSourceSwitch | null = null;
   private renderedDownloadState: PodcastAudioViewState | null = null;
+  /** The card the player draws into, and where its failure message sits. */
+  private playbackErrorHostEl: HTMLElement | null = null;
+  /**
+   * What the player is saying about playback failing, or null. The element is
+   * rebuilt on every render, so the sentence is kept here and redrawn.
+   */
+  private playbackError: string | null = null;
+  /** The source whose failure is already being reported, so it speaks once. */
+  private playbackErrorSource: string | null = null;
+  private playbackErrorEl: HTMLElement | null = null;
+  private playbackStatusRegion: LiveRegion | null = null;
 
   private playerEl: HTMLElement | null = null;
   private playButton: HTMLElement | null = null;
@@ -274,6 +299,12 @@ export class PodcastPlayer {
     this.currentItem = item;
     this.hasAudioForCurrentItem = !!resolvedAudioUrl;
     this.lastKnownPosition = 0;
+    // A new episode starts without the previous one's failure on screen; an
+    // episode with no audio says so from the start, without announcing it.
+    this.playbackError = this.hasAudioForCurrentItem
+      ? null
+      : MISSING_AUDIO_MESSAGE;
+    this.playbackErrorSource = null;
     this.currentNotesHtml = selectEpisodeNotesHtml(item);
     this.chapters = [];
     this.currentPlaylistIndex = this.playlist.findIndex(
@@ -376,8 +407,7 @@ export class PodcastPlayer {
       // Resuming now is what makes the switch inaudible: the element already
       // holds the right source at the right spot.
       void audio.play().catch((error) => {
-        this.updatePlayButtonIcon(false);
-        console.error("Failed to resume audio:", error);
+        this.reportPlaybackStartFailure("Failed to resume audio:", error);
       });
     }
   }
@@ -395,6 +425,8 @@ export class PodcastPlayer {
       console.error(
         `[RSS Dashboard] The podcast audio source has not opened yet: ${source}`,
       );
+      // Deliberately silent: this source may still open, and a slow host is not
+      // a failure until an attempt to play it is refused. That refusal reports.
       return;
     }
 
@@ -468,6 +500,7 @@ export class PodcastPlayer {
         failure.position,
       );
       this.updateProgressDisplay();
+      this.reportPlaybackFailure(failure.source);
       return;
     }
 
@@ -477,6 +510,61 @@ export class PodcastPlayer {
       resume: failure.resume,
       isFallback: true,
     });
+  }
+
+  /**
+   * Says that playback stopped, in the player and once through its status
+   * region. Only a source with nothing left to try reports this: a fallback
+   * that works, and the ordinary switch, stay silent (ADR 0049).
+   */
+  private reportPlaybackFailure(source: string | null): void {
+    if (
+      this.playbackError === PLAYBACK_FAILURE_MESSAGE &&
+      this.playbackErrorSource === source
+    ) {
+      return;
+    }
+    this.playbackErrorSource = source;
+    this.playbackError = PLAYBACK_FAILURE_MESSAGE;
+    this.renderPlaybackError();
+    this.playbackStatusRegion?.announce(PLAYBACK_FAILURE_MESSAGE);
+  }
+
+  /**
+   * A press that could not start playback. The button goes back to paused and
+   * the player says why, so a failed play is not a control that does nothing.
+   */
+  private reportPlaybackStartFailure(reason: string, error: unknown): void {
+    this.updatePlayButtonIcon(false);
+    console.error(reason, error);
+    this.reportPlaybackFailure(this.appliedAudioSource);
+  }
+
+  /** Takes the message back once a source plays again, or the episode changes. */
+  private clearPlaybackFailure(): void {
+    if (this.playbackError === null) return;
+    this.playbackError = null;
+    this.playbackErrorSource = null;
+    this.renderPlaybackError();
+  }
+
+  /**
+   * Keeps the player's one failure block in step with {@link playbackError}.
+   * The node is created on demand and removed when nothing is wrong, so a
+   * working player carries no empty error surface and no stretch of blank space.
+   */
+  private renderPlaybackError(): void {
+    const host = this.playbackErrorHostEl;
+    if (!host) return;
+    if (this.playbackError === null) {
+      this.playbackErrorEl?.remove();
+      this.playbackErrorEl = null;
+      return;
+    }
+    if (!this.playbackErrorEl) {
+      this.playbackErrorEl = host.createDiv({ cls: "podcast-player-error" });
+    }
+    this.playbackErrorEl.setText(this.playbackError);
   }
 
   /** Stops waiting for a switched-in source, whatever the outcome. */
@@ -535,8 +623,7 @@ export class PodcastPlayer {
         if (autoplay) {
           this.updatePlayButtonIcon(true);
           void this.audioElement.play().catch((error) => {
-            this.updatePlayButtonIcon(false);
-            console.error("Failed to play audio:", error);
+            this.reportPlaybackStartFailure("Failed to play audio:", error);
           });
         }
       } else {
@@ -608,6 +695,7 @@ export class PodcastPlayer {
       cls: "rss-reader-podcast-container",
     });
     podcastContainer.setAttribute("data-podcast-theme", this.theme);
+    this.playbackErrorEl = null;
 
     this.renderAudioElement(podcastContainer, item);
 
@@ -622,16 +710,31 @@ export class PodcastPlayer {
     });
 
     this.renderInfoSection(mainControlsRow, item);
-    this.renderTransportSection(mainControlsRow, podcastContainer);
+    this.renderTransportSection(mainControlsRow);
     this.renderToolsSection(mainControlsRow);
+    // Between the controls and the progress bar, so a listener who just pressed
+    // play reads it without hunting down the card.
+    this.playbackErrorHostEl = this.playerEl.createDiv({
+      cls: "podcast-playback-error-host",
+    });
     this.renderProgressArea();
 
     this.updateProgressDisplay();
+
+    this.renderPlaybackError();
 
     this.renderEpisodeDetailsUnderProgress();
 
     this.playlistWindowStart = undefined;
     this.renderPlaylistSection();
+
+    // Created last so the region sits after every element a render builds, and
+    // empty: a region is announced when something is written into it, not when
+    // it appears. Only a failure that happens from here speaks.
+    this.playbackStatusRegion = createLiveRegion(
+      podcastContainer,
+      "podcast-playback-announcer rss-dashboard-visually-hidden",
+    );
   }
 
   private renderAudioElement(
@@ -657,6 +760,7 @@ export class PodcastPlayer {
       this.updatePlayButtonIcon(true);
       this.startProgressTracking();
       this.updateSleepBand(true);
+      this.clearPlaybackFailure();
     };
     this.audioElement.onpause = () => {
       this.isAudioPlaying = false;
@@ -676,6 +780,9 @@ export class PodcastPlayer {
       this.updateProgressDisplay();
       this.syncChapterMarkers();
       this.updateSleepBand(true);
+      // A source that reports metadata can be played, so whatever went wrong
+      // before this is no longer what the player is looking at.
+      this.clearPlaybackFailure();
     };
     this.audioElement.onended = () => {
       this.isAudioPlaying = false;
@@ -764,10 +871,7 @@ export class PodcastPlayer {
     this.renderTagStrip(infoSection, item.tags);
   }
 
-  private renderTransportSection(
-    mainControlsRow: HTMLElement,
-    podcastContainer: HTMLElement,
-  ): void {
+  private renderTransportSection(mainControlsRow: HTMLElement): void {
     // Center: transport controls
     const transportSection = mainControlsRow.createDiv({
       cls: "podcast-transport-section",
@@ -807,14 +911,6 @@ export class PodcastPlayer {
     });
     if (!this.hasAudioForCurrentItem) {
       this.playButton.addClass("is-disabled");
-    }
-
-    if (!this.hasAudioForCurrentItem) {
-      const errorText = "Audio URL not found. Cannot play this podcast.";
-      podcastContainer.createDiv({
-        cls: "podcast-player-error",
-        text: errorText,
-      });
     }
 
     const seekForward = () => {
@@ -1391,8 +1487,7 @@ export class PodcastPlayer {
         this.audioElement.currentTime = 0;
         this.updatePlayButtonIcon(true);
         void this.audioElement.play().catch((error) => {
-          this.updatePlayButtonIcon(false);
-          console.error("Failed to play audio:", error);
+          this.reportPlaybackStartFailure("Failed to play audio:", error);
         });
       }
     } else {
@@ -1606,8 +1701,7 @@ export class PodcastPlayer {
     }
 
     void this.audioElement.play().catch((error) => {
-      this.updatePlayButtonIcon(false);
-      console.error("Failed to play audio:", error);
+      this.reportPlaybackStartFailure("Failed to play audio:", error);
     });
   }
 
@@ -1902,6 +1996,11 @@ export class PodcastPlayer {
     this.downloadStatusActionEl = null;
     this.renderedDownloadState = null;
     this.appliedAudioSource = null;
+    this.playbackErrorHostEl = null;
+    this.playbackErrorEl = null;
+    this.playbackStatusRegion = null;
+    this.playbackError = null;
+    this.playbackErrorSource = null;
     this.endSeekDrag?.();
     this.stopProgressTracking();
     this.clearSleepTimer();
