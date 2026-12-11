@@ -188,6 +188,13 @@ function summary(container: HTMLElement): HTMLElement | null {
   );
 }
 
+/** The sentence defining what a row's Keep action does. */
+function keepHelp(container: HTMLElement): HTMLElement | null {
+  return container.querySelector<HTMLElement>(
+    ".rss-dashboard-downloads-keep-help",
+  );
+}
+
 function selectionText(container: HTMLElement): string | null {
   return (
     container.querySelector<HTMLElement>(
@@ -242,19 +249,48 @@ describe("podcast downloads section", () => {
     ).toHaveLength(1);
   });
 
-  it("keeps the local-audio callout directly beneath the list heading", async () => {
+  it("puts the definition of Keep between the list heading and the note", async () => {
     const app = App.createMock();
     const { container } = await renderTab(app);
 
     const listHeading = heading(container, "Downloaded podcasts");
     expect(listHeading).not.toBeNull();
-    const note = listHeading?.nextElementSibling;
+    const definition = keepHelp(container);
+    expect(listHeading?.nextElementSibling).toBe(definition);
+    expect(definition?.textContent).toBe(
+      "Keep exempts an episode from automatic deletion; Delete still removes it.",
+    );
+    // Both are UI terms the line names, so both are set as such.
+    expect(
+      Array.from(definition?.querySelectorAll("strong") ?? []).map(
+        (term) => term.textContent,
+      ),
+    ).toEqual(["Keep", "Delete"]);
+    const note = definition?.nextElementSibling;
     expect(note?.className).toContain("rss-dashboard-downloads-note");
     expect(
       note?.querySelector(".rss-dashboard-downloads-callout")?.textContent,
     ).toBe(
       "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
     );
+  });
+
+  it("renders the definition of Keep once, whatever the rule says (#1961)", async () => {
+    const app = App.createMock();
+    const { container } = await renderTab(app);
+
+    // The rule is off by default, and Keep stays on every row anyway: a mark
+    // made earlier outlives the toggle (ADR 0050), so the line explains it here.
+    expect(
+      container.querySelectorAll(".rss-dashboard-downloads-keep-help"),
+    ).toHaveLength(1);
+
+    switchToggle(retentionToggle(container)!, true);
+    await settle();
+
+    expect(
+      container.querySelectorAll(".rss-dashboard-downloads-keep-help"),
+    ).toHaveLength(1);
   });
 
   it("puts both remarks above the list in one note, with the list outside it", async () => {

@@ -629,6 +629,19 @@ export function renderPodcastDownloadsSettings(
   listSection.addClass("rss-dashboard-downloads-section");
   new Setting(listSection).setName("Downloaded podcasts").setHeading();
 
+  // Keep is offered on every row, including while automatic deletion is off,
+  // because a mark made earlier outlives the toggle (ADR 0050). What it exempts
+  // from is therefore stated here as well, not only in the rule's own
+  // description above; a kept row's countdown is quiet, so nothing else on
+  // screen would say why (#1961).
+  const keepHelp = listSection.createDiv({
+    cls: "rss-dashboard-downloads-keep-help",
+  });
+  keepHelp.createEl("strong", { text: "Keep" });
+  keepHelp.appendText(" exempts an episode from automatic deletion; ");
+  keepHelp.createEl("strong", { text: "Delete" });
+  keepHelp.appendText(" still removes it.");
+
   // The note is one surface: the vault statement and the folder's status read
   // as a single remark above the list, not as two loose paragraphs.
   const note = listSection.createDiv({ cls: "rss-dashboard-downloads-note" });

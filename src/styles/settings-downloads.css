@@ -43,6 +43,16 @@
   margin: 0;
 }
 
+/* Says what a row's Keep action exempts from, above the note and directly under
+ * the list heading (#1961). Muted like the note's caveat, because it explains a
+ * consequence rather than naming a control the listener must find. */
+.rss-dashboard-downloads-keep-help {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: var(--line-height-tight);
+  margin: var(--size-4-1) 0 0;
+}
+
 /* One section gap below the downloads block, so the next heading is as far away
  * as every other section in the tab. */
 .rss-dashboard-downloads-section {
