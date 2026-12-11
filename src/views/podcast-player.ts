@@ -88,7 +88,7 @@ function downloadStatusLabel(
 ): string {
   switch (state) {
     case "available":
-      return "Downloaded";
+      return "Downloaded on this device";
     case "deletion-pending":
       return "Deletion pending";
     case "downloading":
@@ -848,8 +848,7 @@ export class PodcastPlayer {
     this.downloadStatusTextEl = this.downloadStatusEl.createSpan({
       cls: "podcast-download-status-text",
     });
-    // "Downloaded" alone would not tell a screen reader that the audio is
-    // local, so the sentence also sits in the status region as hidden content.
+    // Keep the local-only sync caveat in the status region for screen readers.
     // The visible caveat stays the hover/focus tooltip attached below.
     this.downloadStatusCaveatEl = this.downloadStatusEl.createSpan({
       cls: "rss-dashboard-visually-hidden",
