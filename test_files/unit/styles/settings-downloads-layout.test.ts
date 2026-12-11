@@ -76,6 +76,14 @@ describe("downloads area layout", () => {
     );
   });
 
+  // The tally is the list's own line, between the note and the rows, so it
+  // carries the gap on its underside rather than inside the note (#1961).
+  it("gives the list's tally its own line under the note", () => {
+    const status = declarationsFor(".rss-dashboard-downloads-status");
+
+    expect(status["margin"]).toMatch(/^0 0 var\(--size-/);
+  });
+
   // The note's statements read as a list of remarks, so the marker comes from
   // the list itself rather than from a glyph typed into the text (#1961).
   it("marks the note's remarks as a list, indented by a token", () => {

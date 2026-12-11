@@ -47,6 +47,12 @@
   margin: 0;
 }
 
+/* The list's own tally, between the note and the rows: a fact about what is on
+ * disk rather than a rule about the list (#1961). */
+.rss-dashboard-downloads-status {
+  margin: 0 0 var(--size-4-1);
+}
+
 .rss-dashboard-downloads-summary {
   color: var(--text-muted);
   font-size: var(--font-ui-small);

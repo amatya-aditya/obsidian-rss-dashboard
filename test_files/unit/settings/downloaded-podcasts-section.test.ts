@@ -276,10 +276,19 @@ describe("podcast downloads section", () => {
         (term) => term.textContent,
       ),
     ).toEqual(["Keep", "Delete"]);
-    // The status line stays outside the list, under the remarks.
+    // The tally is a fact about the list, not a rule about it, so it is not a
+    // fourth remark: it sits under the note, names the list's contents, and a
+    // change to it is announced.
+    expect(note?.querySelector(".rss-dashboard-downloads-summary")).toBeNull();
+    const status = note?.nextElementSibling as HTMLElement | null;
+    expect(status?.className).toBe("rss-dashboard-downloads-status");
+    expect(status?.getAttribute("role")).toBe("status");
     expect(
-      note?.querySelector(":scope > .rss-dashboard-downloads-status"),
+      status?.querySelector(".rss-dashboard-downloads-summary"),
     ).not.toBeNull();
+    expect(status?.nextElementSibling?.className).toBe(
+      "rss-dashboard-downloads",
+    );
   });
 
   it("renders the definition of Keep once, whatever the rule says (#1961)", async () => {
@@ -300,7 +309,7 @@ describe("podcast downloads section", () => {
     ).toHaveLength(1);
   });
 
-  it("puts both remarks above the list in one note, with the list outside it", async () => {
+  it("keeps the remarks in one note and the tally out of it, above the list", async () => {
     const app = App.createMock();
     await addAudio(app, `${folder}/Example Show/a.mp3`);
     const { container } = await renderTab(app);
@@ -311,7 +320,8 @@ describe("podcast downloads section", () => {
     expect(note?.textContent).toContain(
       "Downloaded podcast audio is stored in this vault and may not sync to your other devices.",
     );
-    expect(note?.textContent).toContain(
+    expect(note?.textContent).not.toContain("Available on this device");
+    expect(summary(container)?.textContent).toBe(
       "Available on this device · 1 episode · 8 B",
     );
     expect(note?.querySelector(".rss-dashboard-downloads-list")).toBeNull();
@@ -627,7 +637,7 @@ describe("downloaded podcasts list", () => {
     );
     expect(
       container.querySelector(".rss-dashboard-downloads-note")?.textContent,
-    ).toContain("This folder does not exist yet. A download will create it.");
+    ).not.toContain("This folder does not exist yet.");
   });
 
   it("re-lists when the podcast audio folder field is committed", async () => {

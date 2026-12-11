@@ -664,8 +664,13 @@ export function renderPodcastDownloadsSettings(
     attr: { target: "_blank", rel: "noopener noreferrer" },
   });
   caveat.appendText(".");
-  const statusSlot = note.createDiv({
+  // The tally names what is on disk, which is a fact about the list rather than
+  // a rule about it, so it is the list's own line under the note instead of a
+  // fourth remark (#1961). It is a status region because it changes on a
+  // download, a delete or a folder commit, and nothing else would announce that.
+  const statusSlot = listSection.createDiv({
     cls: "rss-dashboard-downloads-status",
+    attr: { role: "status" },
   });
 
   const view = new DownloadedPodcastsView(
