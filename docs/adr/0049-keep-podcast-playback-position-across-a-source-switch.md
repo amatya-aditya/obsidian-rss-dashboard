@@ -39,12 +39,14 @@ corrupt or unreadable stored file is indistinguishable from a good one: the
 player hands its resource path to the element, `play()` rejects, and nothing
 recovers or explains.
 
-A listener has no control over any of this and no display of it: the visible
-source indicator is a separate ticket, and the ticket that carries this
-hardening ([#1929](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1929))
-already rejects a notice as noise beside the download status line. What is left
-to decide is what the player owes a listener who is mid-episode when the bytes
-land or vanish.
+The listener does not choose the source. The approved design in
+[#1930](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1930)
+adds a passive playback-source indicator that reflects the audio element's
+current address. The download status reports whether a copy is available; it
+does not identify the active source. The hardening ticket
+([#1929](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1929))
+rejects a notice beside that status line. What remains to decide is what the
+player owes a listener who is mid-episode when the bytes land or vanish.
 
 ## User stories
 
@@ -60,13 +62,15 @@ land or vanish.
 
 ## Decision
 
-**A source switch preserves what the listener is doing and says nothing about
-itself.**
+**A source switch preserves what the listener is doing and does not announce its
+transition.** When enabled, the passive playback-source indicator identifies
+the current address; it does not announce each change.
 
-The switch is automatic and silent. There is no "play local copy" control,
-because the position is preserved either way, and no notice or new announcing
-region, because the download status line and the playlist row already narrate
-the lifecycle. The playlist row stays the single announcing region.
+The switch is automatic. There is no "play local copy" control, because the
+position is preserved either way, and no toast or new live-region announcement.
+The playback-source indicator reports the current source without announcing a
+transition. The download status line reports copy availability, and the
+playlist row stays the single announcing region for the download lifecycle.
 
 **On a switch, the position is captured before the old source is detached and
 re-applied when the new source reports metadata.** The player records the
@@ -99,8 +103,9 @@ switch must not add a write, advance the saved position, or need one.
 
 ### Benefits
 
-- A download completing under a listener is inaudible in position, in play
-  state, in the scrubber, and in what a screen reader hears.
+- A download completing under a listener preserves position and play state
+  without a toast or new live-region announcement. When focused, the passive
+  indicator exposes the current source.
 - Losing the stored copy no longer means losing the episode: playback continues
   from the publisher at the right second, on the same device the file vanished
   from.
@@ -112,8 +117,9 @@ switch must not add a write, advance the saved position, or need one.
 
 ### Trade-offs
 
-- The switch is invisible, so a listener cannot tell whether they are hearing
-  the stream or the stored copy until the source display ships.
+- The automatic switch does not draw attention to the transition. When enabled,
+  the passive indicator lets a listener identify the current source without an
+  announcement.
 - Returning to the publisher after a removal needs a network and a publisher
   that still serves the file. Offline, a removed copy leaves playback stopped,
   which is the honest outcome rather than a recoverable one.
@@ -125,27 +131,29 @@ switch must not add a write, advance the saved position, or need one.
 
 ### Existing users and data
 
-- No stored data, setting or file layout changes. The derived path, the download
-  folder and the download-state vocabulary stay as #1911 shipped them.
+- The source-switch hardening writes no new data or file layout. The playback-
+  source visibility setting described in #1930 changes indicator visibility
+  only; it does not affect playback or downloads. The derived path, download
+  folder and download-state vocabulary stay as #1911 shipped them.
 - Playback-progress records keep their shape and their write triggers; the
   switch neither adds nor suppresses a normal progress write.
-- The `Stream`/`Local` wording already in `CONTEXT.md` describes this switch; the
-  display it belongs to remains a separate ticket.
+- The `Stream`/`Local` terms in `CONTEXT.md` name the current source. #1930
+  specifies the passive indicator that displays it.
 
 ## Considered options
 
 ### Option A — An explicit "play local copy" control (rejected)
 
 Offer the switch as a choice. Rejected during the #1911 design session and again
-here: the position is preserved either way, so the control asks the listener to
-decide something they cannot hear, and it competes with the download status line
-for the same space.
+here: the position is preserved either way, so a manual control adds a choice
+without improving playback. The passive source indicator reports the current
+address but does not make a manual switch necessary.
 
 ### Option B — Announce the switch (rejected)
 
 A notice or a live-region message the moment the source changes. Rejected as
-noise beside the existing status line, and as the one thing guaranteed to
-interrupt an otherwise inaudible switch.
+noise beside the existing status line. The passive source indicator already
+identifies the current address without interrupting the listener.
 
 ### Option C — Trust the immediate seek (rejected)
 
@@ -164,8 +172,9 @@ restart this decision exists to prevent.
 ### Option E — Give an unplayable copy its own state (rejected)
 
 Report "cannot play this copy" in the download status and Save menus. Honest, but
-it is the source/status UI the ticket places out of scope, and it would make a
-transient decode failure look like a stored-data problem.
+it would make a transient decode failure look like a stored-data problem. The
+playback-source indicator reports only which address is active; it does not add
+a separate download or error state.
 
 ### Option F — Follow a renamed file (rejected)
 
@@ -176,9 +185,11 @@ file to an episode.
 
 ### Option G — Capture, seek on metadata, track the position, watch the vault (chosen)
 
-The decision above: silent switch, position captured and re-applied on metadata,
-last-heard position kept in memory, the derived path as the identity of the
-stored copy, and a fallback to the publisher whenever that copy cannot play.
+The decision above: automatic switch without a toast or live announcement,
+position captured and re-applied on metadata, last-heard position kept in
+memory, the derived path as the identity of the stored copy, and a fallback to
+the publisher whenever that copy cannot play. The passive indicator, when
+enabled, reflects the current source without announcing the transition.
 
 ## Implementation notes
 
@@ -204,6 +215,7 @@ stored copy, and a fallback to the publisher whenever that copy cannot play.
 
 ## Related
 
+- [GitHub Issue #1930 — Show a podcast's playback source](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1930)
 - [GitHub Issue #1929 — Play the local copy when a podcast download finishes](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1929)
 - [GitHub Issue #1911 — Download a podcast episode into the vault](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1911)
 - [GitHub Issue #1758 — Support podcast downloads](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1758)
