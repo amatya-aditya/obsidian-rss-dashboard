@@ -59,8 +59,36 @@ describe("ArticleRegexSearchWorkerRunner", () => {
     expect(worker.terminateSpy).toHaveBeenCalledOnce();
   });
 
-  it("reports a syntax error without returning partial results", async () => {
-    const promise = runner.search([{ key: "a", title: "title" }], "[", "");
+  it("reports a malformed pattern's syntax error without starting a worker", async () => {
+    const factory = vi.fn(() => worker);
+    runner = new ArticleRegexSearchWorkerRunner(window, 250, factory);
+
+    const search = runner.search(
+      [
+        { key: "a", title: "lantern festival" },
+        { key: "b", title: "unrelated" },
+      ],
+      "lantern[",
+      "i",
+    );
+    // Race the search with the deadline: a syntax error that only arrives when
+    // the worker answers would settle as a timeout instead (#1931).
+    const outcome = await Promise.race([
+      search.then((result) => ({ result })),
+      vi.advanceTimersByTimeAsync(250).then(() => ({ deadlinePassed: true })),
+    ]);
+
+    expect(outcome).toEqual({
+      result: {
+        kind: "invalid",
+        message: expect.stringContaining("Unterminated character class"),
+      },
+    });
+    expect(factory).not.toHaveBeenCalled();
+  });
+
+  it("reports an error a worker reports without returning partial results", async () => {
+    const promise = runner.search([{ key: "a", title: "title" }], "title", "");
     worker.onmessage?.({
       data: { error: "Invalid regular expression" },
     } as MessageEvent);
@@ -74,9 +102,27 @@ describe("ArticleRegexSearchWorkerRunner", () => {
 
   it("terminates a worker when the 250 ms deadline expires", async () => {
     const promise = runner.search([], "slow", "");
-    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(249);
+    await expect(
+      Promise.race([promise, Promise.resolve("still waiting")]),
+    ).resolves.toBe("still waiting");
+
+    await vi.advanceTimersByTimeAsync(1);
 
     await expect(promise).resolves.toEqual({ kind: "timeout" });
+    expect(worker.terminateSpy).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a valid pattern's matches when the worker answers before the deadline", async () => {
+    const promise = runner.search(
+      [{ key: "a", title: "Lantern" }],
+      "lantern",
+      "i",
+    );
+    await vi.advanceTimersByTimeAsync(200);
+    worker.onmessage?.({ data: { matchedIndexes: [0] } } as MessageEvent);
+
+    await expect(promise).resolves.toEqual({ kind: "matches", keys: ["a"] });
     expect(worker.terminateSpy).toHaveBeenCalledOnce();
   });
 
