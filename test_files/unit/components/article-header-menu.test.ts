@@ -69,27 +69,17 @@ describe("ArticleHeaderMenu Component", () => {
     ).not.toBeNull();
   });
 
-  it("reveals the synchronized search scope selector while the search area has focus", () => {
+  it("offers the search scope selector without focusing the field", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks, "all");
     menu.render(container);
 
-    const searchArea = container.querySelector<HTMLElement>(
-      ".rss-dashboard-article-search-area",
-    );
-    const searchInput = container.querySelector<HTMLInputElement>(
-      ".rss-dashboard-article-search-input",
-    );
     const scope = container.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-scope",
     );
-    expect(searchArea?.classList.contains("has-search-focus")).toBe(false);
     expect(
       scope?.querySelector(".rss-dashboard-themed-select-value")?.textContent,
     ).toBe("All articles");
     expect(scope?.getAttribute("aria-valuetext")).toBe("All articles");
-
-    searchInput?.focus();
-    expect(searchArea?.classList.contains("has-search-focus")).toBe(true);
 
     if (!scope) throw new Error("Search scope selector did not render");
     scope.click();
@@ -107,36 +97,73 @@ describe("ArticleHeaderMenu Component", () => {
     ).toBe("Search in:");
   });
 
-  it("shows regex help only while the article search input is focused", () => {
+  // A click released on a control must not land on its neighbour because the
+  // search area grew or shrank between press and release (#1931). jsdom has no
+  // layout, so this pins the cause: nothing in the area leaves the layout when
+  // the field gains or loses focus, or when the query is cleared.
+  it("keeps every search control in the layout across focus and query changes", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
 
+    const searchArea = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
     const searchInput = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
     const searchButton = container.querySelector<HTMLButtonElement>(
       ".rss-dashboard-article-search-submit-button",
     );
+    if (!searchArea) throw new Error("Search area did not render");
+    if (!searchInput) throw new Error("Article search input did not render");
+    if (!searchButton) throw new Error("Search button did not render");
+
+    const areaLayout = () =>
+      Array.from(searchArea.children).map((child) => ({
+        cls: child.className,
+        hidden: (child as HTMLElement).hidden,
+        display: getComputedStyle(child).display,
+      }));
+
+    const unfocused = areaLayout();
+    expect(unfocused.some((child) => child.display === "none")).toBe(false);
+
+    searchInput.focus();
+    expect(areaLayout()).toEqual(unfocused);
+
+    searchInput.value = "bulk";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(areaLayout()).toEqual(unfocused);
+
+    searchButton.focus();
+    expect(areaLayout()).toEqual(unfocused);
+
+    searchInput.focus();
+    searchInput.value = "";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    searchInput.blur();
+    expect(areaLayout()).toEqual(unfocused);
+  });
+
+  it("keeps the regex help and the scope control available while the field is blurred", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
     const help = container.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-help",
     );
+    const scopeRow = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope-row",
+    );
 
-    expect(help?.hidden).toBe(true);
-    if (!searchInput) throw new Error("Article search input did not render");
-    if (!searchButton) throw new Error("Search button did not render");
-    searchInput.value = "OpenAI";
-    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-
-    searchInput.focus();
     expect(help?.hidden).toBe(false);
-
-    searchButton.focus();
-    expect(document.activeElement).toBe(searchButton);
-    expect(help?.hidden).toBe(true);
-
-    searchInput.focus();
-    searchInput.blur();
-    expect(help?.hidden).toBe(true);
+    expect(help?.textContent).toContain("JavaScript regex examples");
+    expect(scopeRow?.hidden).toBe(false);
+    expect(
+      scopeRow?.querySelector(
+        '[role="combobox"] .rss-dashboard-themed-select-value',
+      )?.textContent,
+    ).toBe("This page");
   });
 
   it("submits non-empty search only by button or Enter", () => {
@@ -207,28 +234,33 @@ describe("ArticleHeaderMenu Component", () => {
     expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
   });
 
-  it("keeps search scope controls expanded until the query is cleared", () => {
+  it("keeps the search scope control reachable after the query is cleared", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
     const input = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     )!;
-    const searchArea = container.querySelector<HTMLElement>(
-      ".rss-dashboard-article-search-area",
-    );
 
     input.focus();
     input.value = "workout";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.blur();
 
-    expect(searchArea?.classList.contains("has-search-query")).toBe(true);
-
     input.value = "";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.blur();
 
-    expect(searchArea?.classList.contains("has-search-query")).toBe(false);
+    const scope = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope",
+    );
+    if (!scope) throw new Error("Search scope selector did not render");
+    scope.click();
+    expect(callbacks.onSearchScopeChange).not.toHaveBeenCalled();
+    expect(
+      document.querySelector(
+        '.rss-dashboard-themed-menu-portal [role="option"][data-value="all"]',
+      ),
+    ).not.toBeNull();
   });
 
   it("keeps Search disabled for whitespace and clears the draft through the input clear control", () => {
