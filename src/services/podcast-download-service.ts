@@ -11,6 +11,7 @@ import { ensureVaultFolder, trashVaultFile } from "../utils/vault-files";
 import {
   DEFAULT_PODCAST_AUDIO_FOLDER,
   expectedPodcastAudioPath,
+  legacyExpectedPodcastAudioPath,
   normalizedPodcastAudioFolder,
 } from "./podcast-download-paths";
 import {
@@ -106,9 +107,15 @@ export class PodcastDownloadService {
   }
 
   findDownloadedEpisode(item: FeedItem): TFile | null {
-    const path = this.getExpectedPath(item);
-    const file = this.app.vault.getAbstractFileByPath(path);
-    return file instanceof TFile ? file : null;
+    const folder = this.normalizedFolder();
+    const currentPath = expectedPodcastAudioPath(folder, item);
+    const currentFile = this.app.vault.getAbstractFileByPath(currentPath);
+    if (currentFile instanceof TFile) return currentFile;
+
+    const legacyPath = legacyExpectedPodcastAudioPath(folder, item);
+    if (legacyPath === currentPath) return null;
+    const legacyFile = this.app.vault.getAbstractFileByPath(legacyPath);
+    return legacyFile instanceof TFile ? legacyFile : null;
   }
 
   getAudioFileState(item: FeedItem): PodcastAudioFileState {

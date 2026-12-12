@@ -867,6 +867,50 @@ describe("podcast download retention settings", () => {
 });
 
 describe("downloaded podcasts list under a retention rule", () => {
+  it("shows a new download whose endpoint suffix is resolved from its MIME type", async () => {
+    const app = App.createMock();
+    const item: FeedItem = {
+      ...episode,
+      audioUrl: "https://cdn.example.com/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    };
+    const path = expectedPodcastAudioPath(folder, item);
+    await addAudio(app, path);
+    recordDownload(app, path, retentionNow - 27 * retentionDay);
+
+    const { container } = await renderTab(
+      app,
+      [podcastFeed([item])],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: true },
+    );
+
+    expect(path).toMatch(/\.mp3$/);
+    expect(actionFor(container, path)?.textContent).toBe("Delete");
+    expect(countdownFor(container, path)).toBe("3 days left");
+  });
+
+  it("shows a recorded legacy path and omits an unrelated endpoint file", async () => {
+    const app = App.createMock();
+    const legacyPath = `${folder}/Renamed Show/old episode.php`;
+    const unrelatedPath = `${folder}/Renamed Show/notes.php`;
+    await addAudio(app, legacyPath);
+    await addAudio(app, unrelatedPath);
+    recordDownload(app, legacyPath, retentionNow - 27 * retentionDay);
+
+    const { container } = await renderTab(app, [], () => retentionNow, {
+      podcastDownloadAutoDelete: true,
+    });
+
+    expect(actionFor(container, legacyPath)?.textContent).toBe("Delete");
+    expect(countdownFor(container, legacyPath)).toBe("3 days left");
+    expect(actionFor(container, unrelatedPath)).toBeNull();
+  });
+
   it("shows the remaining time beside the title of a recorded episode", async () => {
     const app = App.createMock();
     const path = expectedPodcastAudioPath(folder, episode);

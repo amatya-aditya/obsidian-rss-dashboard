@@ -11,6 +11,7 @@ import * as obsidian from "obsidian";
 import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
+import { legacyExpectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
 import {
   installMediaElementPolyfills,
   installObsidianDomPolyfills,
@@ -164,9 +165,17 @@ describe("PodcastPlayer", () => {
     const service = new PodcastDownloadService(app, () => "Audio");
     await app.vault.createFolder("Audio");
     await app.vault.createFolder("Audio/Feed");
-    const episode = baseEpisode();
+    const episode: FeedItem = {
+      ...baseEpisode(),
+      audioUrl: "https://example.com/ep1.php",
+      enclosure: {
+        url: "https://example.com/ep1.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    };
     const existingFile = await app.vault.create(
-      service.getExpectedPath(episode),
+      legacyExpectedPodcastAudioPath("Audio", episode),
       "audio",
     );
     const localResource = "app://local/Audio/Feed/Ep%201.mp3";

@@ -15,6 +15,36 @@ import type { FeedItem } from "../types/types";
 
 export const DEFAULT_PODCAST_AUDIO_FOLDER = "RSS Dashboard/Saved podcasts";
 
+/** Extensions the downloader can write and the manager recognises as audio. */
+export const PODCAST_AUDIO_EXTENSIONS = [
+  "mp3",
+  "m4a",
+  "m4b",
+  "aac",
+  "ogg",
+  "oga",
+  "opus",
+  "flac",
+  "wav",
+  "weba",
+  "audio",
+] as const;
+
+const PODCAST_AUDIO_EXTENSION_SET: ReadonlySet<string> = new Set(
+  PODCAST_AUDIO_EXTENSIONS,
+);
+
+const EXTENSION_BY_AUDIO_MIME_TYPE: Readonly<Record<string, string>> = {
+  "audio/aac": "aac",
+  "audio/flac": "flac",
+  "audio/mp4": "m4a",
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "audio/opus": "opus",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+};
+
 /** Keeps a folder-name character legal on every platform that runs Obsidian. */
 export function safePathSegment(value: string, fallback: string): string {
   const safe = Array.from(value, (character) =>
@@ -51,28 +81,32 @@ function publicationDate(item: FeedItem): string | null {
   return date.toISOString().slice(0, 10);
 }
 
-function audioExtension(item: FeedItem): string {
+function endpointExtension(item: FeedItem): string | null {
   const audioUrl = item.audioUrl || item.enclosure?.url || "";
   try {
     const pathname = new URL(audioUrl).pathname;
     const extension = pathname.match(/\.([a-z0-9]{2,5})$/i)?.[1];
-    if (extension) return extension.toLowerCase();
+    return extension?.toLowerCase() ?? null;
   } catch {
-    // Fall back to the enclosure's MIME type below.
+    return null;
   }
+}
 
-  const mimeType = item.enclosure?.type?.toLowerCase();
-  const extensionByMimeType: Record<string, string> = {
-    "audio/aac": "aac",
-    "audio/flac": "flac",
-    "audio/mp4": "m4a",
-    "audio/mpeg": "mp3",
-    "audio/ogg": "ogg",
-    "audio/opus": "opus",
-    "audio/wav": "wav",
-    "audio/x-wav": "wav",
-  };
-  return extensionByMimeType[mimeType ?? ""] ?? "audio";
+function mimeAudioExtension(item: FeedItem): string {
+  const mimeType = item.enclosure?.type?.split(";", 1)[0]?.trim().toLowerCase();
+  return EXTENSION_BY_AUDIO_MIME_TYPE[mimeType ?? ""] ?? "audio";
+}
+
+function audioExtension(item: FeedItem): string {
+  const extension = endpointExtension(item);
+  if (extension && PODCAST_AUDIO_EXTENSION_SET.has(extension)) {
+    return extension;
+  }
+  return mimeAudioExtension(item);
+}
+
+function legacyAudioExtension(item: FeedItem): string {
+  return endpointExtension(item) ?? mimeAudioExtension(item);
 }
 
 /** The configured folder, normalised to a vault path with no stray slashes. */
@@ -91,12 +125,28 @@ export function expectedPodcastAudioPath(
   folder: string,
   item: FeedItem,
 ): string {
+  return pathWithExtension(folder, item, audioExtension(item));
+}
+
+/** The path generated before non-audio endpoint suffixes used the MIME type. */
+export function legacyExpectedPodcastAudioPath(
+  folder: string,
+  item: FeedItem,
+): string {
+  return pathWithExtension(folder, item, legacyAudioExtension(item));
+}
+
+function pathWithExtension(
+  folder: string,
+  item: FeedItem,
+  extension: string,
+): string {
   const podcastFolder = safePathSegment(item.feedTitle, "Podcast");
   const title = safePathSegment(item.title, "Episode");
   const date = publicationDate(item);
   const uniqueSuffix = stableEpisodeSuffix(item.guid || item.link);
   const dateSuffix = date ? ` - ${date}` : "";
   return normalizePath(
-    `${folder}/${podcastFolder}/${title}${dateSuffix}-${uniqueSuffix}.${audioExtension(item)}`,
+    `${folder}/${podcastFolder}/${title}${dateSuffix}-${uniqueSuffix}.${extension}`,
   );
 }

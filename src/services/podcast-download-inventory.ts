@@ -1,40 +1,21 @@
 /**
  * What the Downloaded podcasts list shows.
  *
- * The listing is derived from the audio files inside the configured podcast
- * folder, never from a record of what the plugin downloaded (ADR 0048), so a
- * file that arrived by sync, was dropped in by hand, or was left behind by an
- * earlier folder or feed name still appears and can still be deleted. The only
- * stored thing this model reads is the device-local download time, which is
- * carried on a row when this device recorded one and never decides whether the
- * row is shown.
+ * The listing is derived from files in the configured podcast folder. Known
+ * audio extensions remain folder-derived; a non-audio endpoint suffix is
+ * included only for an exact path derived from a known episode or an exact
+ * device-local download record. This preserves legacy downloads without
+ * exposing unrelated files with the same suffix.
  */
 import { normalizePath } from "obsidian";
 import type { FeedItem } from "../types/types";
 import {
   expectedPodcastAudioPath,
+  legacyExpectedPodcastAudioPath,
   normalizedPodcastAudioFolder,
+  PODCAST_AUDIO_EXTENSIONS,
 } from "./podcast-download-paths";
-
-/**
- * Extensions the downloader itself can write — including its `audio` fallback
- * for an enclosure with no usable URL extension or MIME type — plus the
- * containers podcast hosts serve most often. Nothing is sniffed: a vault file's
- * type is not reliably available, and the table must be able to explain itself.
- */
-export const PODCAST_AUDIO_EXTENSIONS = [
-  "mp3",
-  "m4a",
-  "m4b",
-  "aac",
-  "ogg",
-  "oga",
-  "opus",
-  "flac",
-  "wav",
-  "weba",
-  "audio",
-] as const;
+export { PODCAST_AUDIO_EXTENSIONS } from "./podcast-download-paths";
 
 /**
  * How many rows a group renders before offering to reveal the rest. Kept small
@@ -132,7 +113,7 @@ function fileExtension(path: string): string {
   return dot === -1 ? "" : fileName.slice(dot + 1).toLowerCase();
 }
 
-/** Whether a vault path is an audio file the table lists. */
+/** Whether a vault path has a recognized audio extension. */
 export function isPodcastAudioPath(path: string): boolean {
   return AUDIO_EXTENSION_SET.has(fileExtension(path));
 }
@@ -202,6 +183,7 @@ function episodeIndex(
   for (const episode of episodes) {
     if (!episode.audioUrl && !episode.enclosure?.url) continue;
     byPath.set(expectedPodcastAudioPath(folder, episode), episode);
+    byPath.set(legacyExpectedPodcastAudioPath(folder, episode), episode);
   }
   return byPath;
 }
@@ -219,12 +201,15 @@ export function buildPodcastDownloadInventory(
   for (const file of input.files) {
     const path = normalizePath(file.path);
     if (!path.startsWith(prefix)) continue;
-    if (!isPodcastAudioPath(path)) continue;
+    const episode = episodesByPath.get(path) ?? null;
+    const downloadedAt = input.downloadedAt?.(path) ?? null;
+    if (!isPodcastAudioPath(path) && !episode && downloadedAt === null) {
+      continue;
+    }
 
     const relative = path.slice(prefix.length);
     const separator = relative.indexOf("/");
     const directory = separator === -1 ? "" : relative.slice(0, separator);
-    const episode = episodesByPath.get(path) ?? null;
 
     const rows = groupsByDirectory.get(directory) ?? [];
     rows.push({
@@ -232,7 +217,7 @@ export function buildPodcastDownloadInventory(
       title: episode?.title?.trim() || podcastDownloadTitle(path),
       size: file.size,
       episode,
-      downloadedAt: input.downloadedAt?.(path) ?? null,
+      downloadedAt,
       date: downloadDate(path) ?? episodeDate(episode),
     });
     groupsByDirectory.set(directory, rows);

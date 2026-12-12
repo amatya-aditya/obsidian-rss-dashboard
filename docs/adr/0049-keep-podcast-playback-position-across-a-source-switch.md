@@ -2,7 +2,7 @@
 
 ## Status
 
-accepted
+superseded for podcast download path selection and legacy lookup by [ADR 0051](0051-mime-aware-podcast-download-paths.md). Playback source-switch behavior remains in force.
 
 ## Date
 
