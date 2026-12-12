@@ -102,6 +102,7 @@ import { computePagination } from "../utils/pagination-utils";
 import {
   articleSearchKey,
   articleTitleMatchesSearch,
+  formatArticleSearchResult,
   isArticleSearchActive,
   parseArticleSearchQuery,
   type ArticleSearchScope,
@@ -111,7 +112,7 @@ import { computeHighlightMatchCounts } from "../utils/highlight-match-counts";
 import { removeFolderByPath } from "../utils/folder-tree";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
-import { createLiveRegion } from "../utils/live-region";
+import { createLiveRegion, type LiveRegion } from "../utils/live-region";
 import { markMainLandmark, markNamedLandmark } from "../utils/landmarks";
 import { SIDEBAR_ROW_SELECTOR } from "../utils/sidebar-row-interactions";
 import { clearViewReady, markViewReady } from "../utils/view-ready";
@@ -211,6 +212,14 @@ export class RssDashboardView extends ItemView {
   private appliedArticleSearchScope: ArticleSearchScope = "page";
   private articleRegexSearchMatchKeys: Set<string> | null = null;
   private articleSearchFeedback: string | null = null;
+  /**
+   * The one region that announces the article search's result state. It lives
+   * in this view's root, outside the re-rendered content, so a render changes
+   * its text instead of replacing the node (#1931).
+   */
+  private articleSearchStatus: LiveRegion | null = null;
+  /** The last text written to {@link articleSearchStatus}. */
+  private lastArticleSearchAnnouncement = "";
   private articleRegexSearchWorker: ArticleRegexSearchWorkerRunner | null =
     null;
   private articleSearchSubmissionId = 0;
@@ -1313,6 +1322,51 @@ export class RssDashboardView extends ItemView {
     );
   }
 
+  /**
+   * One polite live region for the article search's result state, beside the
+   * view's root and outside the re-rendered content, so every render writes
+   * new text into the same node instead of replacing a status node that
+   * carried its text from birth, which assistive technology does not announce
+   * (#1931).
+   */
+  private ensureArticleSearchAnnouncer(): void {
+    if (this.articleSearchStatus) return;
+    const region = createLiveRegion(
+      this.containerEl,
+      "rss-dashboard-article-search-announcer",
+    );
+    // role=status takes its accessible name from aria-label only, so name the
+    // region rather than leaving every "status" it reports anonymous (#1931).
+    region.el.setAttribute("aria-label", "Article search results");
+    this.articleSearchStatus = region;
+    this.lastArticleSearchAnnouncement = "";
+  }
+
+  /**
+   * Announces the search result state, and only when it changed: a polite
+   * region says nothing about unchanged text, and renders that keep the same
+   * search would otherwise rewrite it for nothing.
+   */
+  private announceArticleSearchResults(matchCount: number | undefined): void {
+    const region = this.articleSearchStatus;
+    if (!region) return;
+    const message =
+      matchCount === undefined
+        ? ""
+        : formatArticleSearchResult(
+            this.appliedArticleSearchQuery,
+            this.appliedArticleSearchScope,
+            matchCount,
+          );
+    if (message === this.lastArticleSearchAnnouncement) return;
+    this.lastArticleSearchAnnouncement = message;
+    if (message.length === 0) {
+      region.el.empty();
+      return;
+    }
+    region.announce(message);
+  }
+
   render(): void {
     if (this.isRenderInProgress) {
       this.hasPendingRender = true;
@@ -1366,6 +1420,7 @@ export class RssDashboardView extends ItemView {
       if (!container) {
         return;
       }
+      this.ensureArticleSearchAnnouncer();
       let dashboardContainer = container.querySelector(
         ".rss-dashboard-layout",
       ) as HTMLElement;
@@ -1435,10 +1490,12 @@ export class RssDashboardView extends ItemView {
     if (pagination.currentPage !== this.getCurrentPage()) {
       this.setCurrentPageState(pagination.currentPage);
     }
-    this.renderFilterSubheader(
-      contentContainer,
-      this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),
+    const searchMatchCount = this.getArticleSearchMatchCount(
+      allFilteredArticles,
+      articlesForPage,
     );
+    this.renderFilterSubheader(contentContainer, searchMatchCount);
+    this.announceArticleSearchResults(searchMatchCount);
     if (this.articleSelectionMode) {
       this.renderArticleSelectionBar(contentContainer);
     } else if (this.pendingTagRemovalUndo) {
@@ -1519,11 +1576,15 @@ export class RssDashboardView extends ItemView {
     };
   }
 
-  private openArticleSearchExplanation(
-    query: string,
-    scope: ArticleSearchScope,
-    opener: HTMLButtonElement,
-  ): void {
+  /**
+   * Explains the search whose results the list is showing: the submitted query
+   * and scope, not the menu's un-submitted draft. Reading the draft described
+   * results that were not on screen, so the modal's count disagreed with the
+   * list (#1931).
+   */
+  private openArticleSearchExplanation(opener: HTMLButtonElement): void {
+    const query = this.appliedArticleSearchQuery;
+    const scope = this.appliedArticleSearchScope;
     const eligible = this.buildFilteredArticles(undefined, false);
     const targets =
       scope === "all"
@@ -1564,8 +1625,8 @@ export class RssDashboardView extends ItemView {
       onSearchSubmit: () => {
         void this.submitArticleSearch();
       },
-      onExplainSearch: (query, scope, opener) =>
-        this.openArticleSearchExplanation(query, scope, opener),
+      onExplainSearch: (_query, _scope, opener) =>
+        this.openArticleSearchExplanation(opener),
       onSearchScopeChange: (scope) => this.updateArticleSearchScope(scope),
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);
@@ -2332,15 +2393,20 @@ export class RssDashboardView extends ItemView {
     subheaderContent: HTMLElement,
     matchCount: number,
   ): void {
-    const scopeLabel =
-      this.appliedArticleSearchScope === "all" ? "All articles" : "This page";
+    // The visible row carries no live semantics: it is recreated with the view
+    // content, so a fresh status node here would never be announced. The
+    // stable region created by ensureArticleSearchAnnouncer() announces the
+    // same sentence (#1931).
     const searchRow = subheaderContent.createDiv({
       cls: "rss-dashboard-filter-stats-row rss-dashboard-article-search-stats-row",
-      attr: { role: "status", "aria-live": "polite" },
     });
     searchRow.createSpan({
       cls: "rss-dashboard-filter-stats-text",
-      text: `Search “${this.appliedArticleSearchQuery.trim()}” in ${scopeLabel}: ${matchCount} ${matchCount === 1 ? "match" : "matches"}`,
+      text: formatArticleSearchResult(
+        this.appliedArticleSearchQuery,
+        this.appliedArticleSearchScope,
+        matchCount,
+      ),
     });
   }
 

@@ -3,9 +3,19 @@ import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
 import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
 import { addInputClearButton } from "../utils/input-clear-button";
-import type { ArticleSearchScope } from "../utils/article-search";
+import {
+  articleSearchScopeLabel,
+  type ArticleSearchScope,
+} from "../utils/article-search";
 
 let menuInstanceId = 0;
+
+/** The dropdown's `margin-top`, so the measured top matches where it renders. */
+const MENU_TRIGGER_GAP_PX = 8;
+/** Space kept clear below the menu: the window edge plus the status bar. */
+const MENU_BOTTOM_GAP_PX = 16;
+/** A scrollable menu never shrinks below this, even on a short viewport. */
+const MENU_MIN_HEIGHT_PX = 160;
 
 const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
   ["Auto", "0"],
@@ -158,6 +168,13 @@ export class ArticleHeaderMenu {
 
       this.closeMenu();
     });
+    const menuView = targetDocument.defaultView;
+    if (menuView) {
+      this.addDocumentListener(menuView, "resize", () => {
+        if (!dropdownMenu.classList.contains("is-menu-open")) return;
+        this.fitMenuToViewport();
+      });
+    }
   }
 
   public destroy(): void {
@@ -174,9 +191,6 @@ export class ArticleHeaderMenu {
     if (this.searchInput) {
       this.searchInput.value = query;
     }
-    this.rootEl
-      ?.querySelector<HTMLElement>(".rss-dashboard-article-search-area")
-      ?.classList.toggle("has-search-query", query.length > 0);
   }
 
   public setSearchScope(scope: ArticleSearchScope): void {
@@ -185,7 +199,7 @@ export class ArticleHeaderMenu {
       ".rss-dashboard-article-search-scope",
     );
     if (!trigger) return;
-    const label = scope === "all" ? "All articles" : "This page";
+    const label = articleSearchScopeLabel(scope);
     const value = trigger.querySelector<HTMLElement>(
       ".rss-dashboard-themed-select-value",
     );
@@ -270,6 +284,36 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.add("is-menu-open");
     this.hamburgerBtn?.classList.add("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "true");
+    this.fitMenuToViewport();
+  }
+
+  /**
+   * Caps the open menu at the height the viewport has left below its trigger,
+   * so the menu scrolls inside itself on a phone instead of running under the
+   * status bar (#1931). The trigger is measured rather than the menu because
+   * the menu is still translating while it fades in. A viewport that reports no
+   * height (jsdom) or no status bar leaves the stylesheet's fallback in place.
+   */
+  private fitMenuToViewport(): void {
+    const menu = this.dropdownMenu;
+    const trigger = this.hamburgerBtn;
+    if (!menu || !trigger) return;
+    const menuDocument = menu.ownerDocument;
+    const view = menuDocument.defaultView;
+    if (!view || view.innerHeight <= 0) return;
+    const menuTop =
+      trigger.getBoundingClientRect().bottom + MENU_TRIGGER_GAP_PX;
+    const statusBarHeight =
+      menuDocument
+        .querySelector<HTMLElement>(".status-bar")
+        ?.getBoundingClientRect().height ?? 0;
+    const available = Math.round(
+      view.innerHeight - menuTop - statusBarHeight - MENU_BOTTOM_GAP_PX,
+    );
+    menu.style.setProperty(
+      "--rss-dashboard-dropdown-max-height",
+      `${Math.max(MENU_MIN_HEIGHT_PX, available)}px`,
+    );
   }
 
   private clampCardColumnsPerRow(value: number): number {
@@ -384,20 +428,12 @@ export class ArticleHeaderMenu {
     controls: HTMLElement,
     instanceId: number,
   ): void {
+    // The search area keeps every control in the layout at all times. Showing
+    // the helper and the scope row only while the field had focus moved the
+    // controls below them between press and release, so a click aimed at one
+    // landed on whatever slid into its place (#1931).
     const searchArea = controls.createDiv({
       cls: "rss-dashboard-article-search-area",
-    });
-    searchArea.classList.toggle(
-      "has-search-query",
-      this.searchQuery.length > 0,
-    );
-    searchArea.addEventListener("focusin", () => {
-      searchArea.addClass("has-search-focus");
-    });
-    searchArea.addEventListener("focusout", (event) => {
-      const nextTarget = event.relatedTarget;
-      if (nextTarget && searchArea.contains(nextTarget as Node)) return;
-      searchArea.removeClass("has-search-focus");
     });
 
     const searchContainer = searchArea.createDiv({
@@ -427,7 +463,6 @@ export class ArticleHeaderMenu {
     searchInput.addEventListener("input", (e) => {
       const val = (e.target as HTMLInputElement).value;
       this.searchQuery = val;
-      searchArea.classList.toggle("has-search-query", val.length > 0);
       searchArea.querySelector<HTMLButtonElement>(
         ".rss-dashboard-article-search-submit-button",
       )!.disabled = val.trim().length === 0;
@@ -438,17 +473,10 @@ export class ArticleHeaderMenu {
       label: "Clear search",
     });
 
-    const searchHelp = searchArea.createDiv({
+    searchArea.createDiv({
       cls: "rss-dashboard-article-search-help",
       attr: { id: `rss-dashboard-article-search-help-${instanceId}` },
       text: "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
-    });
-    searchHelp.hidden = true;
-    searchInput.addEventListener("focus", () => {
-      searchHelp.hidden = false;
-    });
-    searchInput.addEventListener("blur", () => {
-      searchHelp.hidden = true;
     });
     searchArea.createDiv({
       cls: "rss-dashboard-article-search-feedback",
