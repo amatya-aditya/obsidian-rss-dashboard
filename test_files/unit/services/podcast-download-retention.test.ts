@@ -347,7 +347,10 @@ describe("podcast download retention", () => {
     const retention = retentionFor(app, {
       media: mediaSettings({ podcastDownloadAutoDelete: true }),
       downloads,
-      records: { getDownloadedAt: () => now - 400 * day },
+      records: {
+        getDownloadedAt: (path) =>
+          path.endsWith(".mp3") ? now - 400 * day : null,
+      },
     });
 
     expect(retention.sweep()).toBe(0);

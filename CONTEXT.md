@@ -42,7 +42,7 @@ The publisher-provided URL for an article's audio media. In templates, `{{audioU
 _Avoid_: Downloaded audio, local audio file
 
 **Downloaded audio**:
-The episode's audio bytes stored in the [[Podcast audio folder]] of this vault, played through the host's resource URL for that file. It is identified by the path the plugin derives for the episode, so the audio is gone when that path is: a delete, a rename or move out of the folder, or a sync that removes it.
+The episode's audio bytes stored in the [[Podcast audio folder]] of this vault, played through the host's resource URL for that file. New files use a recognized audio suffix from the URL or the enclosure's MIME type; playback also checks the exact path used by older downloads. The audio is gone when its current or legacy path is deleted, moved out of the folder, renamed, or removed by sync. See [ADR 0051](docs/adr/0051-mime-aware-podcast-download-paths.md).
 _Avoid_: Local audio file, cached audio, offline copy
 
 **Podcast audio folder**:
@@ -58,7 +58,7 @@ A folder inside the [[Podcast audio folder]] named after the feed's title at the
 _Avoid_: Podcast folder, show folder, feed name
 
 **Downloaded podcasts list**:
-The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. Five rows show per show with one control to reveal the rest; each row shows the day and title, its [[Retention countdown]] when the rule can age it, a Keep action that becomes Kept, and a Delete that becomes Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows what is on disk rather than what the plugin remembers downloading: no relink, no rescan, and it can only be deleted from, never edited.
+The Media settings list of the audio files found on this device beneath the [[Podcast audio folder]], grouped by [[Feed directory]], under its own _Downloaded podcasts_ heading. It includes a legacy non-audio-suffix path when a known episode derives that exact old path or the device has a download-time record for the existing file. Five rows show per show with one control to reveal the rest; each row shows the day and title, its [[Retention countdown]] when the rule can age it, a Keep action that becomes Kept, and a Delete that becomes Undo, and a checkbox on the row and on the show feeds one bulk delete. It shows the files on disk: no relink, no rescan, and it can only be deleted from, never edited. See [ADR 0051](docs/adr/0051-mime-aware-podcast-download-paths.md).
 _Avoid_: Download manager, offline library, downloaded table, playlist
 
 **Download time**:

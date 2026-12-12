@@ -10,6 +10,11 @@ import {
   type PodcastInventoryFile,
 } from "../../../src/services/podcast-download-inventory";
 import { expectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
+import { legacyExpectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
+import {
+  PODCAST_RETENTION_DAY_MS,
+  selectExpiredPodcastDownloads,
+} from "../../../src/services/podcast-download-retention";
 
 const folder = "RSS Dashboard/Saved podcasts";
 
@@ -37,6 +42,137 @@ const knownEpisode = episode();
 const knownPath = expectedPodcastAudioPath(folder, knownEpisode);
 
 describe("podcast download inventory - files", () => {
+  it("keeps a recognized audio URL suffix ahead of the enclosure MIME type", () => {
+    const path = expectedPodcastAudioPath(
+      folder,
+      episode({
+        audioUrl: "https://cdn.example.com/episode.m4a",
+        enclosure: {
+          url: "https://cdn.example.com/episode.m4a",
+          type: "audio/mpeg",
+          length: "1024",
+        },
+      }),
+    );
+
+    expect(path).toMatch(/\.m4a$/);
+  });
+
+  it("lists the resolved audio path when the enclosure URL is a non-audio endpoint", () => {
+    const item = episode({
+      audioUrl: "https://cdn.example.com/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    });
+    const path = expectedPodcastAudioPath(folder, item);
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(path)],
+      episodes: [item],
+      downloadedAt: () => 1_767_000_000_000,
+    });
+
+    expect(path).toMatch(/\.mp3$/);
+    expect(inventory.groups.flatMap((group) => group.rows)).toMatchObject([
+      {
+        path,
+        title: item.title,
+        episode: item,
+        downloadedAt: 1_767_000_000_000,
+      },
+    ]);
+  });
+
+  it("uses the audio fallback when neither endpoint nor MIME type is supported", () => {
+    const path = expectedPodcastAudioPath(
+      folder,
+      episode({
+        audioUrl: "https://cdn.example.com/episode.php",
+        enclosure: {
+          url: "https://cdn.example.com/episode.php",
+          type: "application/octet-stream",
+          length: "1024",
+        },
+      }),
+    );
+
+    expect(path).toMatch(/\.audio$/);
+  });
+
+  it("lists an existing legacy path when its episode is still known", () => {
+    const item = episode({
+      audioUrl: "https://cdn.example.com/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    });
+    const path = legacyExpectedPodcastAudioPath(folder, item);
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(path)],
+      episodes: [item],
+    });
+
+    expect(path).toMatch(/\.php$/);
+    expect(inventory.groups.flatMap((group) => group.rows)).toMatchObject([
+      { path, title: item.title, episode: item, downloadedAt: null },
+    ]);
+  });
+
+  it("lists recorded legacy paths but ignores unrelated endpoint files", () => {
+    const recordedPath = `${folder}/Renamed Show/Old episode.php`;
+    const unrelatedPath = `${folder}/Show/scraper-cache.php`;
+    const downloadedAt = 1_767_000_000_000;
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(recordedPath), file(unrelatedPath)],
+      episodes: [],
+      downloadedAt: (path) => (path === recordedPath ? downloadedAt : null),
+    });
+
+    expect(inventory.groups.flatMap((group) => group.rows)).toMatchObject([
+      { path: recordedPath, downloadedAt },
+    ]);
+  });
+
+  it("makes the actual resolved path retention-eligible at the exact age limit", () => {
+    const item = episode({
+      audioUrl: "https://cdn.example.com/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    });
+    const path = expectedPodcastAudioPath(folder, item);
+    const downloadedAt = 1_767_000_000_000;
+    const inventory = buildPodcastDownloadInventory({
+      folder,
+      files: [file(path)],
+      episodes: [item],
+      downloadedAt: (candidate) => (candidate === path ? downloadedAt : null),
+    });
+    const rows = inventory.groups.flatMap((group) => group.rows);
+    const sweepInput = {
+      enabled: true,
+      days: 30,
+      now: downloadedAt + 30 * PODCAST_RETENTION_DAY_MS,
+      rows,
+      isKept: () => false,
+      isPending: () => false,
+    };
+
+    expect(selectExpiredPodcastDownloads(sweepInput)).toEqual([path]);
+    expect(
+      selectExpiredPodcastDownloads({ ...sweepInput, now: sweepInput.now - 1 }),
+    ).toEqual([]);
+  });
+
   it("lists only audio files inside the configured folder", () => {
     expect(
       buildPodcastDownloadInventory({

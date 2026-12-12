@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import type { FeedItem } from "../../../src/types/types";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
+import { legacyExpectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
 
 const episode: FeedItem = {
   title: "A useful episode",
@@ -364,6 +365,30 @@ describe("PodcastDownloadService", () => {
 
     expect(found).toBe(existing);
     expect(result).toBe(existing);
+    expect(request).not.toHaveBeenCalled();
+    expect(await app.vault.read(existing)).toBe("existing");
+  });
+
+  it("finds and reuses an existing download at its legacy endpoint path", async () => {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const legacyEpisode: FeedItem = {
+      ...episode,
+      audioUrl: "https://cdn.example.com/audio/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/audio/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    };
+    const legacyPath = legacyExpectedPodcastAudioPath("Audio", legacyEpisode);
+    const existing = await app.vault.create(legacyPath, "existing");
+    const request = vi.spyOn(obsidian, "requestUrl");
+
+    expect(service.findDownloadedEpisode(legacyEpisode)).toBe(existing);
+    expect(await service.downloadEpisode(legacyEpisode)).toBe(existing);
     expect(request).not.toHaveBeenCalled();
     expect(await app.vault.read(existing)).toBe("existing");
   });

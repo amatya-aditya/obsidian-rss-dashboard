@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, Menu, Scope } from "obsidian";
 import { ReaderView } from "../../../src/views/reader-view";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
+import { legacyExpectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
 import {
   DEFAULT_SETTINGS,
   type FeedItem,
@@ -124,6 +125,30 @@ describe("Reader podcast audio download action", () => {
     openMenu();
     expect(option("Download podcast audio")).toBeDefined();
     expect(option("Undo delete")).toBeUndefined();
+  });
+
+  it("offers deletion for an existing download at its legacy endpoint path", async () => {
+    const item: FeedItem = {
+      ...createPodcastItem(),
+      audioUrl: "https://cdn.example.com/episode.php",
+      enclosure: {
+        url: "https://cdn.example.com/episode.php",
+        type: "audio/mpeg",
+        length: "1024",
+      },
+    };
+    const app = App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/Example Show");
+    const path = legacyExpectedPodcastAudioPath("Audio", item);
+    await app.vault.create(path, "audio");
+    const { openMenu } = await openReader(item, service);
+
+    openMenu();
+
+    expect(option("Download podcast audio")).toBeUndefined();
+    expect(option("Delete podcast download")).toBeDefined();
   });
 
   it("offers Cancel while downloading and disables it while stopping or saving", async () => {
