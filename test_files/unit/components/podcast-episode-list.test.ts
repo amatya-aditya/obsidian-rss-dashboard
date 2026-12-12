@@ -134,6 +134,31 @@ describe("PodcastEpisodeList", () => {
     );
   });
 
+  // The row clamps its title to two lines, so a long title is the one part of a
+  // row that can be clipped. The title element keeps the whole text as its
+  // accessible name and hover tooltip, which the phone-width rows need most
+  // (#1758).
+  it("carries the whole episode title on the title element the row clamps", () => {
+    const longTitle =
+      "A long episode title that a two-line clamp cannot fit on a phone";
+    const container = document.body.createDiv();
+    new PodcastEpisodeList(container, {
+      episodes: [{ ...episode(1), title: longTitle }, episode(2)],
+      activeEpisodeGuid: "episode-1",
+      theme: "obsidian",
+      sortOrder: "recent",
+      onEpisodeSelected: vi.fn(),
+      onSortRequested: vi.fn(),
+    }).render();
+
+    const title = container.querySelector(".episode-list-row-title");
+    expect(title?.textContent).toBe(longTitle);
+    expect(title?.getAttribute("aria-label")).toBe(longTitle);
+    // Obsidian draws its tooltip from aria-label; a title attribute would add a
+    // second, browser-drawn popup beside it.
+    expect(title?.hasAttribute("title")).toBe(false);
+  });
+
   it("restores the active episode's batch without selecting it", () => {
     const container = document.body.createDiv();
     const onEpisodeSelected = vi.fn();

@@ -190,6 +190,48 @@
   white-space: nowrap;
 }
 
+/* Phone-width rows (#1758). On a 344px row the four desktop tracks left the
+ * title 44px beside the countdown, so every row read "Aug ...". The pane is
+ * what shrinks here, so this is container-scoped like the reviewed settings
+ * rows; a wide window keeps the four-track row exactly as it is. The name cell
+ * spans the first line beside the checkbox, its countdown drops to a line of
+ * its own instead of sharing - and stealing - the title's line, and the bytes
+ * and actions move to a second line under them. Every selector carries the
+ * list as well, so it outranks the four-track rule above without
+ * `!important` and leaves the row's desktop track pin alone. */
+@container rss-dashboard-settings (max-width: 480px) {
+  .rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name {
+    grid-column: 2 / -1;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-size {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+  }
+}
+
 .rss-dashboard-downloads-size {
   justify-self: end;
 }

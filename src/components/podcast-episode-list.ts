@@ -1,4 +1,4 @@
-import { setIcon } from "obsidian";
+import { setIcon, setTooltip } from "obsidian";
 import type { FeedItem } from "../types/types";
 import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
@@ -188,7 +188,13 @@ export class PodcastEpisodeList {
     }
 
     const info = row.createDiv({ cls: "episode-list-row-info" });
-    info.createDiv({ cls: "episode-list-row-title", text: episode.title });
+    // The title is clamped to two lines, so the whole text rides on the title
+    // element as its accessible name and hover tooltip (#1758).
+    const title = info.createDiv({
+      cls: "episode-list-row-title",
+      text: episode.title,
+    });
+    if (episode.title) setTooltip(title, episode.title);
     const meta = info.createDiv({ cls: "episode-list-row-meta" });
     const displayDate = resolveDisplayDate(
       episode,

@@ -26,6 +26,31 @@ function declarationsFor(selector: string): Record<string, string> {
 }
 
 describe("downloads area layout", () => {
+  // The narrow-pane rules live in a container query, so they only take effect
+  // when the settings pane itself is narrow; a wide window keeps the desktop
+  // row. They are collected separately because `declarationsFor` reads the
+  // desktop rule of the same name.
+  const narrowDeclarations = (selector: string): Record<string, string> => {
+    const css = readFileSync(
+      path.join(stylesDir, "settings-downloads.css"),
+      "utf-8",
+    );
+    const found: Record<string, string> = {};
+    postcss.parse(css).walkAtRules("container", (atRule) => {
+      if (
+        !/rss-dashboard-settings\s*\(max-width:\s*480px\)/.test(atRule.params)
+      )
+        return;
+      atRule.walkRules((rule) => {
+        if (rule.selector.replace(/\s+/g, " ").trim() !== selector) return;
+        rule.walkDecls((declaration) => {
+          found[declaration.prop] = declaration.value;
+        });
+      });
+    });
+    return found;
+  };
+
   it("puts the remarks above the list on one secondary surface", () => {
     const note = declarationsFor(".rss-dashboard-downloads-note");
 
@@ -51,6 +76,57 @@ describe("downloads area layout", () => {
     // last track is a length, never `auto`, so no label can resize it.
     expect(row["grid-template-columns"].trim()).toMatch(
       /^20px minmax\(0, 1fr\) auto \d+(\.\d+)?rem$/,
+    );
+  });
+
+  // The phone-width row (#1758): at a 344px row the four desktop tracks left
+  // the title 44px beside the countdown, so every row read "Aug ...". jsdom
+  // cannot measure that, so the shape that prevents it is pinned here.
+  it("gives the narrow row a title line of its own and moves the countdown off it", () => {
+    const row = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode",
+    );
+    // checkbox, then the name cell spanning the rest of the line; the bytes and
+    // the actions drop to a second line below it.
+    expect(row["grid-template-columns"].trim()).toBe(
+      "20px minmax(0, 1fr) auto",
+    );
+
+    const name = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name",
+    );
+    expect(name["grid-column"]).toBe("2 / -1");
+    expect(name["grid-row"]).toBe("1");
+    // Stacking is what gives the title the whole cell width; the countdown sits
+    // on the line below instead of taking the title's own space.
+    expect(name["flex-direction"]).toBe("column");
+    expect(name["align-items"]).toBe("stretch");
+
+    const actions = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-actions",
+    );
+    expect(actions["grid-row"]).toBe("2");
+    expect(actions["grid-column"]).toBe("3");
+  });
+
+  it("keeps the narrow row's rules above the desktop row without `!important`", () => {
+    // Every narrow selector also names the list, so it outranks the four-track
+    // row rule and the wide-window row keeps measuring exactly as it does now.
+    const classes = (selector: string) =>
+      (selector.match(/\.[A-Za-z0-9_-]+/g) ?? []).length;
+    expect(
+      classes(
+        ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode",
+      ),
+    ).toBeGreaterThan(classes(".rss-dashboard-downloads-row--episode"));
+    expect(
+      classes(
+        ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name",
+      ),
+    ).toBeGreaterThan(
+      classes(
+        ".rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name",
+      ),
     );
   });
 

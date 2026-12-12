@@ -956,25 +956,52 @@
     border-color 0.2s ease;
 }
 
-@media (max-width: 400px) {
-  .rss-reader-podcast-container .episode-list-row-container {
+/* Phone-width episode rows (#1758). The row and its audio action share one
+   wrapping flex line, and the row's own `flex: 1 1 0` below carries the same
+   specificity as a plain `.episode-list-row` override but comes later, so at
+   390px the row only got the width the action left over: the title grid track
+   collapsed to 13px and the row overflowed its box. Naming the section gives
+   these rules the fourth class they need to win on specificity alone - no
+   `!important` and no reliance on source order. Stacking the container puts
+   the action under the row instead of beside it, and the row's single-column
+   grid drops the title onto its own line below the cover, where it gets the
+   container's whole width. */
+@media (max-width: 480px) {
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .episode-list-row-container {
     min-width: 0;
-  }
-
-  .rss-reader-podcast-container .episode-list-row-container .episode-list-row {
-    flex: 1 1 100%;
+    /* The list caps its own height, so its rows shrink to fit. The row's
+       `min-height` keeper measures the row alone, and the action is a sibling
+       of it, so a squeezed container painted its action outside its own card.
+       Without shrinking, each card keeps the height its stacked content needs
+       and the list scrolls instead. */
+    flex: none;
+    flex-direction: column;
+    /* The container's own `flex-wrap: wrap` turns a column layout into extra
+       columns once its height is fixed by the row-height keeper, which put the
+       action back beside the row and out of the container's box. */
+    flex-wrap: nowrap;
+    align-items: stretch;
   }
 
   .rss-reader-podcast-container
+    .podcast-episode-list-section
     .episode-list-row-container
-    :is(.episode-list-audio-action, .episode-list-audio-transfer) {
-    margin-inline-start: min(76px, 15%);
+    > .episode-list-row {
+    flex: 0 0 auto;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
 
   .rss-reader-podcast-container
-    .episode-list-audio-transfer
-    .episode-list-audio-action {
+    .podcast-episode-list-section
+    .episode-list-row-container
+    > :is(.episode-list-audio-action, .episode-list-audio-transfer) {
     margin-inline-start: 0;
+    align-self: flex-end;
+    max-inline-size: 100%;
   }
 }
 
