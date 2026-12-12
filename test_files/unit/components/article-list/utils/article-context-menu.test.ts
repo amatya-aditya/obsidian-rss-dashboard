@@ -146,7 +146,7 @@ describe("article-context-menu utils", () => {
     expect(true).toBe(true);
   });
 
-  it("configures the split-view item", () => {
+  it("configures the open-article item", () => {
     const onArticleClick = vi.fn();
     const ctx = buildContext({ callbacks: { onArticleClick } });
 
@@ -156,7 +156,13 @@ describe("article-context-menu utils", () => {
       ctx,
     );
 
+    const openArticleItem = Menu.lastItems.find(
+      (item) => item.title === "Open article",
+    );
+    expect(openArticleItem).toBeDefined();
     expect(onArticleClick).not.toHaveBeenCalled();
+    openArticleItem?.trigger();
+    expect(onArticleClick).toHaveBeenCalledWith(article);
   });
 
   it("includes save item when article is not saved", () => {
@@ -198,7 +204,7 @@ describe("article-context-menu utils", () => {
     const titles = Menu.lastItems.map((item) => item.title);
     expect(titles).not.toContain("Open in browser");
     expect(titles).not.toContain("Copy article URL");
-    expect(titles).toContain("Open in split view");
+    expect(titles).toContain("Open article");
   });
 
   it("includes 'Open in browser' and 'Copy article URL' for an article with a link", () => {

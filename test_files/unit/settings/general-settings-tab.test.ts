@@ -369,20 +369,68 @@ describe("renderGeneralSettingsTab() reader view location", () => {
 
     renderGeneralSettingsTab(containerEl, plugin);
 
-    for (const name of [
+    const readerOptions = Array.from(
+      getSettingByName(containerEl, "Reader view location").querySelectorAll(
+        "option",
+      ),
+    ).map((option) => option.value);
+    const savedArticleOptions = Array.from(
+      getSettingByName(
+        containerEl,
+        "Saved article open location",
+      ).querySelectorAll("option"),
+    ).map((option) => option.value);
+
+    expect(readerOptions).toEqual([
+      "main",
+      "main-tab",
+      "right-sidebar",
+      "left-sidebar",
+      "inline",
+    ]);
+    expect(savedArticleOptions).toEqual([
+      "main",
+      "right-sidebar",
+      "left-sidebar",
+      "inline",
+    ]);
+  });
+
+  it("labels the Reader main location without changing saved article copy", () => {
+    const containerEl = createDiv();
+    document.body.appendChild(containerEl);
+    const plugin = {
+      app: { workspace: { revealLeaf: vi.fn(async () => {}) } },
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      proxyCheckStore: new ProxyCheckStore(),
+      importPortableDataBundleFromFile: vi.fn(async () => {}),
+      exportPortableDataBundle: vi.fn(async () => {}),
+      applyFeedLimitsToAllFeeds: vi.fn(async () => {}),
+      refreshFeeds: vi.fn(async () => {}),
+      settingTab: null,
+    } as unknown as GeneralSettingsPlugin;
+
+    renderGeneralSettingsTab(containerEl, plugin);
+
+    const readerMainOption = getSettingByName(
+      containerEl,
       "Reader view location",
+    ).querySelector<HTMLOptionElement>('option[value="main"]');
+    const savedArticleMainOption = getSettingByName(
+      containerEl,
       "Saved article open location",
-    ]) {
-      const options = Array.from(
-        getSettingByName(containerEl, name).querySelectorAll("option"),
-      ).map((option) => option.value);
-      expect(options).toEqual([
-        "main",
-        "right-sidebar",
-        "left-sidebar",
-        "inline",
-      ]);
-    }
+    ).querySelector<HTMLOptionElement>('option[value="main"]');
+
+    const readerTabOption = getSettingByName(
+      containerEl,
+      "Reader view location",
+    ).querySelector<HTMLOptionElement>('option[value="main-tab"]');
+
+    expect(readerMainOption?.textContent).toBe("Main view (split)");
+    expect(readerTabOption?.textContent).toBe("Main view (tab)");
+    expect(savedArticleMainOption?.textContent).toBe("Main view (split)");
   });
 
   it("offers only main and inline reader locations on mobile", () => {

@@ -318,6 +318,18 @@ describe("settings-loader", () => {
       expect(result.savedArticleOpenLocation).toBe("left-sidebar");
     });
 
+    it("keeps saved articles in the split main view when Reader tabs are selected", async () => {
+      const { loadAndNormalizeSettings } =
+        await import("../../../src/utils/settings-loader");
+
+      const result = loadAndNormalizeSettings({
+        readerViewLocation: "main-tab",
+      });
+
+      expect(result.readerViewLocation).toBe("main-tab");
+      expect(result.savedArticleOpenLocation).toBe("main");
+    });
+
     it("migrates external-browser readerViewLocation to main", async () => {
       const { loadAndNormalizeSettings } =
         await import("../../../src/utils/settings-loader");
