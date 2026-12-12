@@ -28,6 +28,7 @@ import {
   SavedTemplate,
   Folder,
   ViewLocation,
+  ReaderViewLocation,
   ArticleContentFirst,
   ReaderFormatSettings,
   Tag,
@@ -293,7 +294,7 @@ export class RssDashboardView extends ItemView {
   /** The article most recently opened from this dashboard, for swipe-left. */
   private lastOpenedArticle: {
     article: FeedItem;
-    location: ViewLocation;
+    location: ReaderViewLocation;
     leaf: WorkspaceLeaf | null;
   } | null = null;
   private lastOpenedReaderLeaf: WorkspaceLeaf | null = null;
@@ -3929,7 +3930,11 @@ export class RssDashboardView extends ItemView {
 
   private async openArticleInNewTab(article: FeedItem): Promise<WorkspaceLeaf> {
     const { workspace } = this.app;
-    const leaf = workspace.getLeaf(Platform.isMobile ? "tab" : "split");
+    const leaf = workspace.getLeaf(
+      Platform.isMobile || this.getReaderViewLocation() === "main-tab"
+        ? "tab"
+        : "split",
+    );
     if (leaf) {
       await leaf.setViewState({
         type: RSS_READER_VIEW_TYPE,
@@ -5577,18 +5582,21 @@ export class RssDashboardView extends ItemView {
     }
   }
 
-  private getReaderViewLocation(): ViewLocation {
+  private getReaderViewLocation(): ReaderViewLocation {
     const location = this.settings.readerViewLocation;
     if (
       Platform.isMobile &&
-      (location === "left-sidebar" || location === "right-sidebar")
+      (location === "left-sidebar" ||
+        location === "right-sidebar" ||
+        location === "main-tab")
     ) {
       return "main";
     }
     if (
       location === "left-sidebar" ||
       location === "right-sidebar" ||
-      location === "inline"
+      location === "inline" ||
+      location === "main-tab"
     ) {
       return location;
     }
@@ -5630,6 +5638,10 @@ export class RssDashboardView extends ItemView {
         return readerIn(workspace.rightSplit) ?? workspace.getRightLeaf(false);
       case "inline":
         return null;
+      case "main-tab":
+        return workspace.rootSplit
+          ? (readerIn(workspace.rootSplit) ?? null)
+          : null;
       default:
         return readerLeaves[0] ?? null;
     }

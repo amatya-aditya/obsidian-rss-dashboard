@@ -210,15 +210,18 @@ The article content extracted from the linked page, offered as another reading v
 _Avoid_: Full content, full article (when naming the reading version), complete version
 
 **Reader view location**:
-The setting that chooses where clicked articles and media open: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same four in-app locations without the external browser destination.
+The setting that chooses where clicked articles and media open: [[Reader view (main split)]], [[Reader view (main tab)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same in-app locations except the main tab and external browser destination.
 _Avoid_: Reader view (unqualified when a location matters), article location
 
-**Reader view (main)**:
-A dedicated Reader view opened in Obsidian's main view area. This corresponds to the "Main view (split)" option in Reader view location settings.
+**Reader view (main split)**:
+A dedicated Reader view opened in a split in Obsidian's main view area. This is the default "Main view (split)" option in Reader view location settings.
 _Avoid_: Main Reader (when the setting label matters)
 
+**Reader view (main tab)**:
+A dedicated Reader view opened as a tab in Obsidian's main view area. This corresponds to the "Main view (tab)" option in Reader view location settings.
+
 **Last closed Main Reader article**:
-The most recently closed article from a [[Reader view (main)]], remembered for the current plugin session so a dashboard swipe-left can reopen it in a new Reader tab. Closing another Main Reader replaces it; the close route does not matter.
+The most recently closed article from a [[Reader view (main split)]], remembered for the current plugin session so a dashboard swipe-left can reopen it in a new Reader tab. Closing another Main Reader replaces it; the close route does not matter.
 _Avoid_: Last Reader (ambiguous about location and whether the view or article is remembered)
 
 **Reader view (right sidebar)**:
@@ -238,7 +241,7 @@ The current location within the article body shown by a [[Reader view]], distinc
 _Avoid_: Scroll position (when referring to the article rather than the dashboard list)
 
 **Saved article open location**:
-The setting that chooses where a saved article opens: [[Reader view (main)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
+The setting that chooses where a saved article opens: [[Reader view (main split)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
 _Avoid_: Reader view location (when referring to this separate setting)
 
 **External browser destination**:

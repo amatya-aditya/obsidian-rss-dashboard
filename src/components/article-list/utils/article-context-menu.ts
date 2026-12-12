@@ -95,8 +95,8 @@ export function showArticleContextMenu(
 
   menu.addItem((item: MenuItem) => {
     item
-      .setTitle("Open in split view")
-      .setIcon("panel-left")
+      .setTitle("Open article")
+      .setIcon("book-open")
       .onClick(() => {
         if (ctx.callbacks.onArticleClick) {
           ctx.callbacks.onArticleClick(article);

@@ -314,6 +314,7 @@ export interface Folder {
 }
 
 export type ViewLocation = "main" | "right-sidebar" | "left-sidebar" | "inline";
+export type ReaderViewLocation = ViewLocation | "main-tab";
 
 export type PodcastTheme =
   | "obsidian"
@@ -707,7 +708,7 @@ export interface RssDashboardSettings {
     };
   };
   viewLocation: ViewLocation;
-  readerViewLocation: ViewLocation;
+  readerViewLocation: ReaderViewLocation;
   savedArticleOpenLocation: ViewLocation;
   useWebViewer: boolean;
 

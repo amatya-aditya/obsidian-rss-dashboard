@@ -131,7 +131,8 @@ function normalizeScalarFields(settings: RssDashboardSettings): void {
  * Default `readerViewLocation`, migrate the removed `external-browser` choice
  * to `main`, and preserve the saved-article location's inherit-vs-override
  * split: an absent `savedArticleOpenLocation` inherits the reader location,
- * while an explicit value is kept as-is (still converting external-browser).
+ * except `main-tab` maps to the saved-article main split; an explicit value is
+ * kept as-is (still converting external-browser).
  * @param {RssDashboardSettings} settings Settings being normalized
  * @param {DeepPartial<RssDashboardSettings> | null} [rawData] Raw persisted data
  */
@@ -153,8 +154,11 @@ function normalizeReaderLocations(
   const savedArticleLocationProvided =
     rawData?.savedArticleOpenLocation !== undefined;
   if (!savedArticleLocationProvided) {
-    // Inherit from readerViewLocation, but also convert external-browser to main
-    settings.savedArticleOpenLocation = settings.readerViewLocation;
+    // Saved articles retain the split Main location when Reader tabs are chosen.
+    settings.savedArticleOpenLocation =
+      settings.readerViewLocation === "main-tab"
+        ? "main"
+        : settings.readerViewLocation;
   }
 
   // Migrate: convert external-browser to main for saved articles (external browser no longer supported)

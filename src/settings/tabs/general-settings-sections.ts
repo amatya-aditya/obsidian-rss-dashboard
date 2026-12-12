@@ -99,9 +99,13 @@ function renderViewSettings(
     .setName("Reader view location")
     .setDesc("Choose where to open articles/media when clicked")
     .addDropdown((dropdown) => {
-      dropdown.addOption("main", "Main view (split)");
+      dropdown.addOption(
+        "main",
+        Platform.isMobile ? "Main view" : "Main view (split)",
+      );
       if (!Platform.isMobile) {
         dropdown
+          .addOption("main-tab", "Main view (tab)")
           .addOption("right-sidebar", "Right sidebar")
           .addOption("left-sidebar", "Left sidebar");
       }
@@ -109,14 +113,15 @@ function renderViewSettings(
         .addOption("inline", "Inline (inside dashboard)")
         .setValue(
           Platform.isMobile &&
-            (plugin.settings.readerViewLocation === "left-sidebar" ||
+            (plugin.settings.readerViewLocation === "main-tab" ||
+              plugin.settings.readerViewLocation === "left-sidebar" ||
               plugin.settings.readerViewLocation === "right-sidebar")
             ? "main"
             : plugin.settings.readerViewLocation || "main",
         )
         .onChange(async (value: string) => {
           plugin.settings.readerViewLocation =
-            value as import("../../types/types").ViewLocation;
+            value as import("../../types/types").ReaderViewLocation;
           await plugin.saveSettings();
         });
     });
