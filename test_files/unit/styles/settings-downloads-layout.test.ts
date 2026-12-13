@@ -79,34 +79,65 @@ describe("downloads area layout", () => {
     );
   });
 
-  // The phone-width row (#1758): at a 344px row the four desktop tracks left
-  // the title 44px beside the countdown, so every row read "Aug ...". jsdom
-  // cannot measure that, so the shape that prevents it is pinned here.
-  it("gives the narrow row a title line of its own and moves the countdown off it", () => {
+  // The phone-width layout (#1974) gives the title its own wrapping row, keeps
+  // size and retention together, and moves both actions below them. jsdom cannot
+  // measure the rendered result, so the grid tracks and placements are pinned.
+  it("arranges the narrow episode row into title, metadata, and action lines", () => {
     const row = narrowDeclarations(
       ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode",
     );
-    // checkbox, then the name cell spanning the rest of the line; the bytes and
-    // the actions drop to a second line below it.
     expect(row["grid-template-columns"].trim()).toBe(
-      "20px minmax(0, 1fr) auto",
+      "20px max-content max-content minmax(0, 1fr)",
     );
+    expect(row["grid-template-rows"]).toBe("auto auto auto");
 
     const name = narrowDeclarations(
       ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name",
     );
     expect(name["grid-column"]).toBe("2 / -1");
-    expect(name["grid-row"]).toBe("1");
-    // Stacking is what gives the title the whole cell width; the countdown sits
-    // on the line below instead of taking the title's own space.
-    expect(name["flex-direction"]).toBe("column");
-    expect(name["align-items"]).toBe("stretch");
+    expect(name["grid-row"]).toBe("1 / span 2");
+    expect(name["display"]).toBe("grid");
+    expect(name["grid-template-columns"]).toBe("subgrid");
+    expect(name["grid-template-rows"]).toBe("subgrid");
+
+    const title = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-name-text",
+    );
+    expect(title["grid-row"]).toBe("1");
+    expect(title["white-space"]).toBe("normal");
+
+    const countdown = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-countdown",
+    );
+    expect(countdown["grid-row"]).toBe("2");
+    expect(countdown["grid-column"]).toBe("2");
+
+    const size = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-size",
+    );
+    expect(size["grid-row"]).toBe("2");
+    expect(size["grid-column"]).toBe("2");
 
     const actions = narrowDeclarations(
       ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-actions",
     );
-    expect(actions["grid-row"]).toBe("2");
-    expect(actions["grid-column"]).toBe("3");
+    expect(actions["grid-row"]).toBe("3");
+    expect(actions["grid-column"]).toBe("2 / -1");
+    expect(actions["justify-self"]).toBe("end");
+    expect(actions["width"]).toBe("8rem");
+
+    const actionButtons = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode .rss-dashboard-downloads-actions button",
+    );
+    expect(actionButtons["min-height"]).toBe("36px");
+  });
+
+  it("keeps the narrow podcast group header on a contrasting theme surface", () => {
+    const group = narrowDeclarations(
+      ".rss-dashboard-downloads-list .rss-dashboard-downloads-row--group:not(:hover)",
+    );
+
+    expect(group["background"]).toBe("var(--background-secondary-alt)");
   });
 
   it("keeps the narrow row's rules above the desktop row without `!important`", () => {

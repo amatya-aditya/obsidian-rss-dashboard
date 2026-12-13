@@ -190,29 +190,72 @@
   white-space: nowrap;
 }
 
-/* Phone-width rows (#1758). On a 344px row the four desktop tracks left the
- * title 44px beside the countdown, so every row read "Aug ...". The pane is
- * what shrinks here, so this is container-scoped like the reviewed settings
- * rows; a wide window keeps the four-track row exactly as it is. The name cell
- * spans the first line beside the checkbox, its countdown drops to a line of
- * its own instead of sharing - and stealing - the title's line, and the bytes
- * and actions move to a second line under them. Every selector carries the
- * list as well, so it outranks the four-track rule above without
- * `!important` and leaves the row's desktop track pin alone. */
+/* Phone-width rows (#1974). Keep the checkbox beside a naturally wrapping
+ * title, pair size and retention in muted text beneath it, and put both actions
+ * on their own right-aligned line. The title cell uses subgrid so its nested
+ * countdown shares the metadata row with the sibling size cell. The container
+ * query leaves the four-track desktop layout untouched. */
 @container rss-dashboard-settings (max-width: 480px) {
+  /* Obsidian's mobile palette maps secondary onto the page background. Use
+   * its alternate secondary surface to keep the podcast group header distinct. */
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--group:not(:hover) {
+    background: var(--background-secondary-alt);
+  }
+
   .rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode {
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-columns: 20px max-content max-content minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
     align-items: start;
+    gap: var(--size-2-1) var(--size-2-2);
+    padding-block: var(--size-2-2);
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-checkbox {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 2px;
   }
 
   .rss-dashboard-downloads-list
     .rss-dashboard-downloads-row--episode
     .rss-dashboard-downloads-name {
     grid-column: 2 / -1;
-    grid-row: 1;
-    flex-direction: column;
-    align-items: stretch;
+    grid-row: 1 / span 2;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+    align-items: start;
     gap: 0;
+    padding-left: 0;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name-text {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown::before {
+    content: "·";
+    margin-right: var(--size-2-2);
   }
 
   .rss-dashboard-downloads-list
@@ -226,9 +269,17 @@
   .rss-dashboard-downloads-list
     .rss-dashboard-downloads-row--episode
     .rss-dashboard-downloads-actions {
-    grid-column: 3;
-    grid-row: 2;
+    grid-column: 2 / -1;
+    grid-row: 3;
     justify-self: end;
+    width: 8rem;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions
+    button {
+    min-height: 36px;
   }
 }
 
