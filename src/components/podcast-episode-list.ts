@@ -188,8 +188,8 @@ export class PodcastEpisodeList {
     }
 
     const info = row.createDiv({ cls: "episode-list-row-info" });
-    // The title is clamped to two lines, so the whole text rides on the title
-    // element as its accessible name and hover tooltip (#1758).
+    // Keep the full title as the accessible name and hover tooltip while CSS
+    // clamps its visual lines to the available row width.
     const title = info.createDiv({
       cls: "episode-list-row-title",
       text: episode.title,

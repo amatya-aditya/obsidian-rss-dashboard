@@ -14,19 +14,19 @@ const podcastThemeStyles = path.resolve(
   "../../../src/styles/podcast-themes.css",
 );
 const listSelector = ".rss-reader-podcast-container .episode-list";
-// The phone-width rules name the section as well, which is what lets them beat
-// the row's own three-class base rules without `!important`.
-const phoneRowScope =
+// The narrow-container rules name the section as well, which lets them beat
+// the row's base rules without `!important`.
+const narrowRowScope =
   ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-container";
 
-/** Declarations of every rule inside the phone-width media block, by selector. */
-function phoneWidthDeclarations(
+/** Declarations of every rule inside the narrow-container query, by selector. */
+function narrowContainerDeclarations(
   root: postcss.Root,
 ): Map<string, Map<string, string>> {
   const bySelector = new Map<string, Map<string, string>>();
-  root.walkAtRules("media", (media) => {
-    if (!/max-width:\s*480px/.test(media.params)) return;
-    media.walkRules((rule) => {
+  root.walkAtRules("container", (container) => {
+    if (!/max-width:\s*480px/.test(container.params)) return;
+    container.walkRules((rule) => {
       const selector = rule.selector.replace(/\s+/g, " ").trim();
       const declarations =
         bySelector.get(selector) ?? new Map<string, string>();
@@ -45,33 +45,81 @@ function classLevelSpecificity(selector: string): number {
 }
 
 describe("podcast episode row responsive layout", () => {
-  it("wraps the action under episode details on narrow panes without forcing overflow", () => {
+  it("keeps artwork beside episode details and moves audio actions below on narrow panes", () => {
     const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const phone = phoneWidthDeclarations(root);
+    const narrow = narrowContainerDeclarations(root);
 
-    const container = phone.get(phoneRowScope);
+    const section = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (
+        rule.selector.replace(/\s+/g, " ").trim() !==
+        ".rss-reader-podcast-container .podcast-episode-list-section"
+      )
+        return;
+      rule.walkDecls((decl) => {
+        section.set(decl.prop, decl.value);
+      });
+    });
+    expect(section.get("container-type")).toBe("inline-size");
+
+    const container = narrow.get(narrowRowScope);
     expect(container?.get("flex-direction")).toBe("column");
-    // `wrap` on a height-capped column box turned the action into a second
-    // column outside the card.
     expect(container?.get("flex-wrap")).toBe("nowrap");
-    // The list caps its own height, so a shrinking card painted its own action
-    // outside its border.
     expect(container?.get("flex")).toBe("none");
     expect(container?.get("min-width")).toBe("0");
+    expect(container?.get("padding")).toBe("8px");
 
-    const row = phone.get(`${phoneRowScope} > .episode-list-row`);
-    // One track below the cover: the title gets the container's whole width
-    // instead of the sliver the audio action left it.
-    expect(row?.get("grid-template-columns")).toBe("minmax(0, 1fr)");
+    const row = narrow.get(`${narrowRowScope} > .episode-list-row`);
+    expect(row?.get("grid-template-columns")).toBe("48px minmax(0, 1fr)");
     expect(row?.get("flex")).toBe("0 0 auto");
     expect(row?.get("width")).toBe("100%");
 
-    const action = phone.get(
-      `${phoneRowScope} > :is(.episode-list-audio-action, .episode-list-audio-transfer)`,
+    const cover = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section :is(.episode-list-cover, .episode-list-cover-placeholder)",
     );
+    expect(cover?.get("width")).toBe("48px");
+    expect(cover?.get("height")).toBe("48px");
+
+    const title = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-title",
+    );
+    expect(title?.get("-webkit-line-clamp")).toBe("3");
+
+    const action = narrow.get(`${narrowRowScope} > .episode-list-audio-action`);
     expect(action?.get("align-self")).toBe("flex-end");
-    expect(action?.get("margin-inline-start")).toBe("0");
-    expect(action?.get("max-inline-size")).toBe("100%");
+    expect(action?.get("inline-size")).toBe("96px");
+    expect(action?.get("min-height")).toBe("44px");
+    expect(action?.has("border-top")).toBe(false);
+
+    const touchTarget = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action",
+    );
+    expect(touchTarget?.get("height")).toBe("44px");
+    expect(touchTarget?.get("min-height")).toBe("44px");
+
+    const actionSurface = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action::before",
+    );
+    expect(actionSurface?.get("inset")).toBe("6px 0");
+    expect(actionSurface?.get("border-radius")).toBe("6px");
+
+    const transfer = narrow.get(
+      `${narrowRowScope} > .episode-list-audio-transfer`,
+    );
+    expect(transfer?.get("inline-size")).toBe("100%");
+    expect(transfer?.get("flex-direction")).toBe("column");
+    expect(transfer?.get("align-items")).toBe("stretch");
+    const progress = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-progress",
+    );
+    expect(progress?.get("inline-size")).toBe("100%");
+    expect(progress?.get("overflow-wrap")).toBe("break-word");
+    const cancelAction = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-action",
+    );
+    expect(cancelAction?.get("align-self")).toBe("flex-end");
+    expect(cancelAction?.get("inline-size")).toBe("96px");
+    expect(cancelAction?.get("min-height")).toBe("44px");
 
     let listHasForcedWidth = false;
     root.walkRules((rule) => {
@@ -84,12 +132,7 @@ describe("podcast episode row responsive layout", () => {
     expect(listHasForcedWidth).toBe(false);
   });
 
-  // The 400px override this replaces carried the same three classes as the base
-  // row rule and sat above it in the file, so the base `flex: 1 1 0` still won:
-  // at 390px the row kept only the width the audio action left and its title
-  // track collapsed to 13px (#1758). Order decides between equal selectors, so
-  // the phone rules have to be strictly more specific.
-  it("scopes the phone row so it outranks the row's own flex basis", () => {
+  it("scopes the narrow row so it outranks the row's own flex basis", () => {
     const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
     const baseSelector =
       ".rss-reader-podcast-container .episode-list-row-container .episode-list-row";
@@ -102,10 +145,10 @@ describe("podcast episode row responsive layout", () => {
     });
     expect(base.get("flex")).toBe("1 1 0");
 
-    const phoneSelector = `${phoneRowScope} > .episode-list-row`;
-    const phone = phoneWidthDeclarations(root);
-    expect(phone.get(phoneSelector)?.get("flex")).toBe("0 0 auto");
-    expect(classLevelSpecificity(phoneSelector)).toBeGreaterThan(
+    const narrowSelector = `${narrowRowScope} > .episode-list-row`;
+    const narrow = narrowContainerDeclarations(root);
+    expect(narrow.get(narrowSelector)?.get("flex")).toBe("0 0 auto");
+    expect(classLevelSpecificity(narrowSelector)).toBeGreaterThan(
       classLevelSpecificity(baseSelector),
     );
   });
