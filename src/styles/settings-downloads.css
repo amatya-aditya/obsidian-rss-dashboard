@@ -190,6 +190,99 @@
   white-space: nowrap;
 }
 
+/* Phone-width rows (#1974). Keep the checkbox beside a naturally wrapping
+ * title, pair size and retention in muted text beneath it, and put both actions
+ * on their own right-aligned line. The title cell uses subgrid so its nested
+ * countdown shares the metadata row with the sibling size cell. The container
+ * query leaves the four-track desktop layout untouched. */
+@container rss-dashboard-settings (max-width: 480px) {
+  /* Obsidian's mobile palette maps secondary onto the page background. Use
+   * its alternate secondary surface to keep the podcast group header distinct. */
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--group:not(:hover) {
+    background: var(--background-secondary-alt);
+  }
+
+  .rss-dashboard-downloads-list .rss-dashboard-downloads-row--episode {
+    grid-template-columns: 20px max-content max-content minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: start;
+    gap: var(--size-2-1) var(--size-2-2);
+    padding-block: var(--size-2-2);
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-checkbox {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: start;
+    margin-top: 2px;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name {
+    grid-column: 2 / -1;
+    grid-row: 1 / span 2;
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-template-rows: subgrid;
+    align-items: start;
+    gap: 0;
+    padding-left: 0;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-name-text {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-countdown::before {
+    content: "·";
+    margin-right: var(--size-2-2);
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-size {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    justify-self: end;
+    width: 8rem;
+  }
+
+  .rss-dashboard-downloads-list
+    .rss-dashboard-downloads-row--episode
+    .rss-dashboard-downloads-actions
+    button {
+    min-height: 36px;
+  }
+}
+
 .rss-dashboard-downloads-size {
   justify-self: end;
 }

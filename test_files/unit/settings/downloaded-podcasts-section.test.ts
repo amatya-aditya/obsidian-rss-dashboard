@@ -396,6 +396,29 @@ describe("downloaded podcasts list", () => {
     ).toBe("Jan 2 — Old episode");
   });
 
+  // The title ellipsizes, so a row whose title does not fit the cell keeps the
+  // whole text as its accessible name - which is also the hover tooltip Obsidian
+  // draws (#1758). It hangs on the title span, not on the cell, so the
+  // countdown beside it stays its own text.
+  it("keeps the whole title on the row's name element as its accessible name", async () => {
+    const app = App.createMock();
+    await addAudio(
+      app,
+      `${folder}/Example Show/Old episode - 2025-01-02-abcdef123456.mp3`,
+    );
+    const { container } = await renderTab(app);
+
+    const title = episodeRows(container)[0].querySelector(
+      ".rss-dashboard-downloads-name-text",
+    );
+    expect(title?.textContent).toBe("Jan 2 — Old episode");
+    expect(title?.getAttribute("aria-label")).toBe("Jan 2 — Old episode");
+    // Obsidian draws its tooltip from aria-label; a title attribute would add a
+    // second, browser-drawn popup beside it.
+    expect(title?.hasAttribute("title")).toBe(false);
+    expect(episodeRows(container)[0].hasAttribute("title")).toBe(false);
+  });
+
   it("shows five rows per feed and reveals the rest on request", async () => {
     const app = App.createMock();
     for (let index = 0; index < PODCAST_DOWNLOAD_INITIAL_ROWS + 3; index += 1) {

@@ -109,3 +109,25 @@ export function articleTitleMatchesSearch(
 export function isArticleSearchActive(query: string): boolean {
   return parseSearchQuery(query).nonSpaceLength > 0;
 }
+
+/** The reader-facing name of a search scope. */
+export function articleSearchScopeLabel(scope: ArticleSearchScope): string {
+  return scope === "all" ? "All articles" : "This page";
+}
+
+/**
+ * One sentence for the search's result state. The visible filter row and the
+ * live region that announces it both read it, so what a screen reader hears is
+ * the text the same state shows (#1931).
+ */
+export function formatArticleSearchResult(
+  query: string,
+  scope: ArticleSearchScope,
+  matchCount: number,
+): string {
+  const count =
+    matchCount === 0
+      ? "no matches"
+      : `${matchCount} ${matchCount === 1 ? "match" : "matches"}`;
+  return `Search “${query.trim()}” in ${articleSearchScopeLabel(scope)}: ${count}`;
+}

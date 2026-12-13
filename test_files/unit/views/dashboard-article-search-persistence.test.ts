@@ -32,6 +32,24 @@ let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
 let renderMenuInList = false;
 
+// Explain search is opened from the menu, so the modal is captured instead of
+// rendered: what it is asked to explain is the behaviour under test (#1931).
+const explanationRequests = vi.hoisted(() => ({
+  requests: [] as Array<{ query: string; scope?: string }>,
+}));
+
+vi.mock("../../../src/modals/search-explanation-modal", () => ({
+  SearchExplanationModal: class SearchExplanationModalMock {
+    constructor(_app: unknown, request: { query: string; scope?: string }) {
+      explanationRequests.requests.push({
+        query: request.query,
+        scope: request.scope,
+      });
+    }
+    open(): void {}
+  },
+}));
+
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
   ensureUtf8Meta: (html: string) => html,
@@ -42,6 +60,7 @@ vi.mock("../../../src/components/article-list", () => ({
   ArticleList: class ArticleListMock {
     private searchQuery = "";
     private searchScope: "page" | "all" = "page";
+    private searchFeedback: string | null = null;
     private headerMenu: ArticleHeaderMenu | null = null;
 
     constructor(...args: any[]) {
@@ -56,6 +75,7 @@ vi.mock("../../../src/components/article-list", () => ({
         this.searchQuery,
         latestListArguments[6] as ArticleHeaderMenuCallbacks,
         this.searchScope,
+        this.searchFeedback,
       );
       this.headerMenu.render(latestListArguments[0] as HTMLElement);
     });
@@ -65,6 +85,12 @@ vi.mock("../../../src/components/article-list", () => ({
     setSearchQuery = vi.fn((query: string) => {
       this.searchQuery = query;
       this.headerMenu?.setSearchQuery(query);
+    });
+    setSearchFeedback = vi.fn((message: string | null) => {
+      // The view hands the feedback to a freshly built list before rendering
+      // it, so the mock keeps it and gives it to the menu it builds on render.
+      this.searchFeedback = message;
+      this.headerMenu?.setSearchFeedback(message);
     });
     setSearchScope = vi.fn((scope: "page" | "all") => {
       this.searchScope = scope;
@@ -210,6 +236,37 @@ function latestListArticles(): FeedItem[] {
   return latestListArguments[4] as FeedItem[];
 }
 
+function openMenu(view: RssDashboardView): void {
+  view.containerEl
+    .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+    ?.click();
+}
+
+function typeInMenuSearch(view: RssDashboardView, query: string): void {
+  const input = view.containerEl.querySelector<HTMLInputElement>(
+    ".rss-dashboard-article-search-input",
+  );
+  if (!input) throw new Error("Article search input did not render");
+  input.value = query;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function submitFromMenu(view: RssDashboardView): void {
+  const button = view.containerEl.querySelector<HTMLButtonElement>(
+    ".rss-dashboard-article-search-submit-button",
+  );
+  if (!button) throw new Error("Search button did not render");
+  button.click();
+}
+
+function explainFromMenu(view: RssDashboardView): void {
+  const button = view.containerEl.querySelector<HTMLButtonElement>(
+    ".rss-dashboard-article-search-explain-button",
+  );
+  if (!button) throw new Error("Explain search button did not render");
+  button.click();
+}
+
 describe("Dashboard article search across re-renders (#1465)", () => {
   beforeEach(() => {
     installObsidianDomPolyfills();
@@ -219,6 +276,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     latestListArguments = [];
     latestEmptyStateContext = null;
     renderMenuInList = false;
+    explanationRequests.requests = [];
   });
 
   afterEach(() => {
@@ -432,7 +490,6 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     const searchArea = view.containerEl.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-area",
     );
-    expect(searchArea?.classList.contains("has-search-query")).toBe(true);
     expect(
       searchArea?.querySelector(".rss-dashboard-article-search-scope-row"),
     ).not.toBeNull();
@@ -457,12 +514,6 @@ describe("Dashboard article search across re-renders (#1465)", () => {
         .querySelector(".rss-dashboard-dropdown-menu")
         ?.classList.contains("is-menu-open"),
     ).toBe(true);
-    expect(
-      view.containerEl
-        .querySelector(".rss-dashboard-article-search-area")
-        ?.classList.contains("has-search-query"),
-    ).toBe(true);
-
     const currentInput = view.containerEl.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     )!;
@@ -470,14 +521,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     currentInput.dispatchEvent(new Event("input", { bubbles: true }));
 
     expect(
-      view.containerEl
-        .querySelector(".rss-dashboard-article-search-area")
-        ?.classList.contains("has-search-query"),
-    ).toBe(false);
-    expect(
-      view.containerEl
-        .querySelector(".rss-dashboard-article-search-area")
-        ?.classList.contains("has-search-focus"),
+      view.containerEl.querySelector<HTMLElement>(
+        ".rss-dashboard-article-search-scope-row",
+      )?.hidden,
     ).toBe(false);
   });
 
@@ -505,7 +551,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
         ?.textContent,
-    ).toContain("Search “Nothing” in All articles: 0 matches");
+    ).toContain("Search “Nothing” in All articles: no matches");
   });
 
   it("searches all filtered articles before pagination when All articles is selected", () => {
@@ -627,7 +673,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
         ?.textContent,
-    ).toContain("0 matches");
+    ).toContain("no matches");
     expect(latestEmptyStateContext).toMatchObject({ searchQuery: "Nothing" });
   });
 
@@ -678,5 +724,238 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(latestListArguments[7]).toBe(1);
     expect(latestListArguments[8]).toBe(3);
     expect(latestListArguments[10]).toBe(25);
+  });
+  it("explains the search whose results are on screen, not the edited draft", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+
+    // A draft query and draft scope that were never submitted: the list still
+    // shows the submitted search, so that is what Explain search must describe.
+    typeInMenuSearch(view, "Item 24");
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    explainFromMenu(view);
+
+    expect(explanationRequests.requests).toEqual([
+      { query: "Item 1", scope: "page" },
+    ]);
+  });
+
+  it("announces the search result state in one region that survives every render", () => {
+    const { view } = createView();
+    view.render();
+
+    const region = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-announcer",
+    );
+    if (!region) throw new Error("Search announcer did not render");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.getAttribute("aria-live")).toBe("polite");
+    expect(region.getAttribute("aria-label")).toBe("Article search results");
+    expect(region.textContent).toBe("");
+
+    typeSearch("Item 0");
+    submitSearch();
+
+    expect(region.textContent).toBe("Search “Item 0” in This page: 1 match");
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-announcer"),
+    ).toBe(region);
+
+    typeSearch("Nothing");
+    submitSearch();
+
+    expect(region.textContent).toBe(
+      "Search “Nothing” in This page: no matches",
+    );
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-announcer"),
+    ).toBe(region);
+
+    typeSearch("");
+    submitSearch();
+
+    expect(region.textContent).toBe("");
+  });
+
+  it("announces the result count once per new search", async () => {
+    const { view } = createView();
+    view.render();
+    const announcer = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-announcer",
+    );
+    if (!announcer) throw new Error("Search announcer did not render");
+
+    // A screen reader follows this region the way a MutationObserver does: one
+    // announcement per change of the result state.
+    const announcements: string[] = [];
+    const observer = new MutationObserver(() => {
+      announcements.push(announcer.textContent ?? "");
+    });
+    observer.observe(announcer, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    typeSearch("Item 0");
+    submitSearch();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+    typeSearch("");
+    submitSearch();
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    observer.disconnect();
+
+    expect(announcements).toContain("Search “Item 0” in This page: 1 match");
+    expect(announcements).toContain("");
+  });
+});
+
+// The view builds the real worker from the window, so replacing it at the
+// browser boundary keeps the syntax check, the 250 ms deadline, and the message
+// mapping under test instead of stubbing the search runner (#1931). A worker
+// that never answers stands in for a round trip slower than the deadline, which
+// a loaded machine measured at 289-321 ms.
+describe("Dashboard article search regex feedback (#1931)", () => {
+  const originalCreateObjectURL = window.URL.createObjectURL;
+  const originalRevokeObjectURL = window.URL.revokeObjectURL;
+
+  class ControlledWorker {
+    static instances: ControlledWorker[] = [];
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror: ((event: ErrorEvent) => void) | null = null;
+    postMessage = vi.fn();
+    terminate = vi.fn();
+    constructor() {
+      ControlledWorker.instances.push(this);
+    }
+  }
+
+  const searchInput = (view: RssDashboardView): HTMLInputElement => {
+    const input = view.containerEl.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    );
+    if (!input) throw new Error("The article search input did not render.");
+    return input;
+  };
+
+  const searchFeedback = (view: RssDashboardView): string =>
+    view.containerEl.querySelector(".rss-dashboard-article-search-feedback")
+      ?.textContent ?? "";
+
+  /** Types a query into the search menu and submits it with Enter. */
+  const typeAndSubmit = (view: RssDashboardView, query: string): void => {
+    const input = searchInput(view);
+    input.focus();
+    input.value = query;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+  };
+
+  const listTitles = (): string[] =>
+    latestListArticles().map((article) => article.title);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    ControlledWorker.instances = [];
+    window.URL.createObjectURL = vi.fn(() => "blob:rss-dashboard-worker");
+    window.URL.revokeObjectURL = vi.fn();
+    (window as unknown as { Worker: unknown }).Worker = ControlledWorker;
+    renderMenuInList = true;
+  });
+
+  afterEach(() => {
+    delete (window as unknown as { Worker?: unknown }).Worker;
+    window.URL.createObjectURL = originalCreateObjectURL;
+    window.URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    renderMenuInList = false;
+  });
+
+  it("reports a malformed pattern's syntax error however long its worker would take to start", async () => {
+    const { view } = createView();
+    view.render();
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeAndSubmit(view, "Item");
+    await vi.advanceTimersByTimeAsync(1);
+    const previousTitles = listTitles();
+    expect(previousTitles).toHaveLength(10);
+
+    // Each attempt is followed by the whole deadline, so a search that still
+    // went through a worker would report the timeout instead.
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      typeAndSubmit(view, "/lantern[/i");
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(searchFeedback(view), `attempt ${attempt}`).toContain(
+        "Invalid JavaScript regular expression",
+      );
+      expect(searchFeedback(view), `attempt ${attempt}`).toContain(
+        "Unterminated character class",
+      );
+      expect(searchFeedback(view), `attempt ${attempt}`).not.toContain(
+        "timed out",
+      );
+      expect(searchInput(view).getAttribute("aria-invalid")).toBe("true");
+      expect(listTitles(), `attempt ${attempt}`).toEqual(previousTitles);
+    }
+  });
+
+  it("still reports the deadline for a valid search its worker does not answer in time", async () => {
+    const { view } = createView();
+    view.render();
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeAndSubmit(view, "Item");
+    await vi.advanceTimersByTimeAsync(1);
+    const previousTitles = listTitles();
+    expect(previousTitles).toHaveLength(10);
+
+    typeAndSubmit(view, "/lantern/i");
+    await vi.advanceTimersByTimeAsync(249);
+    expect(searchFeedback(view)).not.toContain("timed out");
+
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(searchFeedback(view)).toContain(
+      "Regular expression search timed out after 250 ms.",
+    );
+    expect(searchInput(view).getAttribute("aria-invalid")).toBe("true");
+    expect(listTitles()).toEqual(previousTitles);
+  });
+
+  it("applies a valid regex when its worker answers before the deadline", async () => {
+    const { view } = createView();
+    view.render();
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    latestCallbacks?.onSearchScopeChange?.("all");
+
+    typeAndSubmit(view, "/^Item 1$/");
+    const worker = ControlledWorker.instances.at(-1);
+    expect(worker).toBeDefined();
+    await vi.advanceTimersByTimeAsync(200);
+    worker?.onmessage?.({ data: { matchedIndexes: [1] } } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(listTitles()).toEqual(["Item 1"]);
+    expect(searchInput(view).hasAttribute("aria-invalid")).toBe(false);
+    expect(searchFeedback(view)).toBe("");
+    expect(worker?.terminate).toHaveBeenCalledOnce();
   });
 });

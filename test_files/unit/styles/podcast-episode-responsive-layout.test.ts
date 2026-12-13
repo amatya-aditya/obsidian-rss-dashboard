@@ -13,45 +13,114 @@ const podcastThemeStyles = path.resolve(
   testDir,
   "../../../src/styles/podcast-themes.css",
 );
-const rowSelector = ".rss-reader-podcast-container .episode-list-row-container";
 const listSelector = ".rss-reader-podcast-container .episode-list";
+// The narrow-container rules name the section as well, which lets them beat
+// the row's base rules without `!important`.
+const narrowRowScope =
+  ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-container";
+
+/** Declarations of every rule inside the narrow-container query, by selector. */
+function narrowContainerDeclarations(
+  root: postcss.Root,
+): Map<string, Map<string, string>> {
+  const bySelector = new Map<string, Map<string, string>>();
+  root.walkAtRules("container", (container) => {
+    if (!/max-width:\s*480px/.test(container.params)) return;
+    container.walkRules((rule) => {
+      const selector = rule.selector.replace(/\s+/g, " ").trim();
+      const declarations =
+        bySelector.get(selector) ?? new Map<string, string>();
+      rule.walkDecls((decl) => {
+        declarations.set(decl.prop, decl.value);
+      });
+      bySelector.set(selector, declarations);
+    });
+  });
+  return bySelector;
+}
+
+/** Class-level specificity, the part that decides between these selectors. */
+function classLevelSpecificity(selector: string): number {
+  return (selector.match(/\.[A-Za-z0-9_-]+|\[[^\]]+\]/g) ?? []).length;
+}
 
 describe("podcast episode row responsive layout", () => {
-  it("wraps the action under episode details on narrow panes without forcing overflow", () => {
+  it("keeps artwork beside episode details and moves audio actions below on narrow panes", () => {
     const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const responsiveDecls = new Map<string, string>();
+    const narrow = narrowContainerDeclarations(root);
 
-    root.walkAtRules("media", (media) => {
-      if (!/max-width:\s*400px/.test(media.params)) return;
-      media.walkRules((rule) => {
-        if (
-          rule.selector.replace(/\s+/g, " ").trim() !==
-          `${rowSelector} .episode-list-row`
-        ) {
-          return;
-        }
-        rule.walkDecls((decl) => {
-          responsiveDecls.set(decl.prop, decl.value);
-        });
-      });
-      media.walkRules((rule) => {
-        const selector = rule.selector.replace(/\s+/g, " ").trim();
-        if (
-          selector !==
-          ".rss-reader-podcast-container .episode-list-row-container :is(.episode-list-audio-action, .episode-list-audio-transfer)"
-        ) {
-          return;
-        }
-        rule.walkDecls((decl) => {
-          responsiveDecls.set(`action-${decl.prop}`, decl.value);
-        });
+    const section = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (
+        rule.selector.replace(/\s+/g, " ").trim() !==
+        ".rss-reader-podcast-container .podcast-episode-list-section"
+      )
+        return;
+      rule.walkDecls((decl) => {
+        section.set(decl.prop, decl.value);
       });
     });
+    expect(section.get("container-type")).toBe("inline-size");
 
-    expect(responsiveDecls.get("flex")).toBe("1 1 100%");
-    expect(responsiveDecls.get("action-margin-inline-start")).toBe(
-      "min(76px, 15%)",
+    const container = narrow.get(narrowRowScope);
+    expect(container?.get("flex-direction")).toBe("column");
+    expect(container?.get("flex-wrap")).toBe("nowrap");
+    expect(container?.get("flex")).toBe("none");
+    expect(container?.get("min-width")).toBe("0");
+    expect(container?.get("padding")).toBe("8px");
+
+    const row = narrow.get(`${narrowRowScope} > .episode-list-row`);
+    expect(row?.get("grid-template-columns")).toBe("48px minmax(0, 1fr)");
+    expect(row?.get("flex")).toBe("0 0 auto");
+    expect(row?.get("width")).toBe("100%");
+
+    const cover = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section :is(.episode-list-cover, .episode-list-cover-placeholder)",
     );
+    expect(cover?.get("width")).toBe("48px");
+    expect(cover?.get("height")).toBe("48px");
+
+    const title = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-title",
+    );
+    expect(title?.get("-webkit-line-clamp")).toBe("3");
+
+    const action = narrow.get(`${narrowRowScope} > .episode-list-audio-action`);
+    expect(action?.get("align-self")).toBe("flex-end");
+    expect(action?.get("inline-size")).toBe("96px");
+    expect(action?.get("min-height")).toBe("44px");
+    expect(action?.has("border-top")).toBe(false);
+
+    const touchTarget = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action",
+    );
+    expect(touchTarget?.get("height")).toBe("44px");
+    expect(touchTarget?.get("min-height")).toBe("44px");
+
+    const actionSurface = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action::before",
+    );
+    expect(actionSurface?.get("inset")).toBe("6px 0");
+    expect(actionSurface?.get("border-radius")).toBe("6px");
+
+    const transfer = narrow.get(
+      `${narrowRowScope} > .episode-list-audio-transfer`,
+    );
+    expect(transfer?.get("inline-size")).toBe("100%");
+    expect(transfer?.get("flex-direction")).toBe("column");
+    expect(transfer?.get("align-items")).toBe("stretch");
+    const progress = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-progress",
+    );
+    expect(progress?.get("inline-size")).toBe("100%");
+    expect(progress?.get("overflow-wrap")).toBe("break-word");
+    const cancelAction = narrow.get(
+      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-action",
+    );
+    expect(cancelAction?.get("align-self")).toBe("flex-end");
+    expect(cancelAction?.get("inline-size")).toBe("96px");
+    expect(cancelAction?.get("min-height")).toBe("44px");
+
     let listHasForcedWidth = false;
     root.walkRules((rule) => {
       if (rule.selector.replace(/\s+/g, " ").trim() !== listSelector) return;
@@ -61,6 +130,27 @@ describe("podcast episode row responsive layout", () => {
         ) ?? false;
     });
     expect(listHasForcedWidth).toBe(false);
+  });
+
+  it("scopes the narrow row so it outranks the row's own flex basis", () => {
+    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
+    const baseSelector =
+      ".rss-reader-podcast-container .episode-list-row-container .episode-list-row";
+    const base = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (rule.selector.replace(/\s+/g, " ").trim() !== baseSelector) return;
+      rule.walkDecls((decl) => {
+        base.set(decl.prop, decl.value);
+      });
+    });
+    expect(base.get("flex")).toBe("1 1 0");
+
+    const narrowSelector = `${narrowRowScope} > .episode-list-row`;
+    const narrow = narrowContainerDeclarations(root);
+    expect(narrow.get(narrowSelector)?.get("flex")).toBe("0 0 auto");
+    expect(classLevelSpecificity(narrowSelector)).toBeGreaterThan(
+      classLevelSpecificity(baseSelector),
+    );
   });
 
   it("gives the selected row a full accent outline and secondary surface", () => {

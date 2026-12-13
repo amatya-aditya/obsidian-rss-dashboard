@@ -28,6 +28,13 @@
   transform: translateY(-10px);
   transition: all 0.2s ease;
   margin-top: 8px;
+  /* The open menu scrolls inside itself instead of growing past the bottom of
+     a phone viewport, where the sticky header could never scroll it into view.
+     ArticleHeaderMenu measures the space left below the trigger and sets the
+     variable; the value here covers the window before it has measured (#1931). */
+  max-height: var(--rss-dashboard-dropdown-max-height, 70vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .rss-dashboard-dropdown-menu.is-menu-open {
@@ -212,8 +219,11 @@
   margin-top: 0.35em;
 }
 
+/* The scope row is always laid out. Hiding it until the field had focus moved
+   the controls below it under the pointer, so a click released on one landed
+   on its neighbour (#1931). */
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-scope-row {
-  display: none;
+  display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
@@ -258,18 +268,6 @@
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-explain-button {
   padding: 4px 10px;
-}
-
-.rss-dashboard-dropdown-controls
-  .rss-dashboard-article-search-area.has-search-focus
-  .rss-dashboard-article-search-scope-row {
-  display: flex;
-}
-
-.rss-dashboard-dropdown-controls
-  .rss-dashboard-article-search-area.has-search-query
-  .rss-dashboard-article-search-scope-row {
-  display: flex;
 }
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-icon {

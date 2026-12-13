@@ -17,7 +17,7 @@
  * action sits next to Delete so the listener can exempt a file from automatic
  * deletion (#1912's list stays the only place both are set).
  */
-import { Setting, TFolder, setIcon, type App } from "obsidian";
+import { Setting, TFolder, setIcon, setTooltip, type App } from "obsidian";
 import type { Feed, MediaSettings } from "../../types/types";
 import type { PodcastDownloadService } from "../../services/podcast-download-service";
 import type { PodcastDownloadRecordStore } from "../../services/podcast-download-records";
@@ -318,11 +318,16 @@ class DownloadedPodcastsView {
       (checked) => this.toggleRowSelection(row.path, checked),
       row.path,
     );
+    const title = rowTitle(row);
     const name = element.createDiv({ cls: "rss-dashboard-downloads-name" });
-    name.createSpan({
+    // The title ellipsizes, so the whole text rides on it as its accessible
+    // name and hover tooltip (#1758). It sits on the title span rather than on
+    // the cell so the countdown beside it stays announced on its own.
+    const nameText = name.createSpan({
       cls: "rss-dashboard-downloads-name-text",
-      text: rowTitle(row),
+      text: title,
     });
+    if (title) setTooltip(nameText, title);
     const countdown = this.plugin.podcastDownloadRetention?.expiryLabel(row);
     if (countdown) {
       // Beside the ellipsizing title, never inside it: the title truncates and
