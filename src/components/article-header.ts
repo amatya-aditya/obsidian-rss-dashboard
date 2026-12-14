@@ -6,7 +6,10 @@ import {
   FilterChangeEvent,
   takePendingFilterMenuOpener,
 } from "./article-filter-menu";
-import { ArticleHeaderMenu } from "./article-header-menu";
+import {
+  ArticleHeaderMenu,
+  type ArticleMenuSearchControl,
+} from "./article-header-menu";
 import { COVER_IMAGE_FETCH_ICON } from "./article-list/utils/cover-image-action";
 import type { FetchAllCoversState } from "./article-list/utils/cover-image-bulk";
 import { renderHeaderFeedIcon } from "./article-list/utils/feed-icon";
@@ -31,6 +34,7 @@ interface ArticleHeaderMenuController {
   setSearchDraft(query: string, scope: ArticleSearchScope): void;
   setSearchFeedback(message: string | null): void;
   focusSearch(): Promise<boolean>;
+  focusSearchControl(control: ArticleMenuSearchControl): Promise<boolean>;
 }
 
 export interface ArticleHeaderCallbacks {
@@ -353,6 +357,18 @@ export class ArticleHeader {
    */
   public focusSearch(): Promise<boolean> {
     return this.headerMenu?.focusSearch() ?? Promise.resolve(false);
+  }
+
+  /**
+   * Focuses one of the search controls once the rebuilt menu can accept focus,
+   * and reveals the options on the way (#1977).
+   */
+  public focusMenuSearchControl(
+    control: ArticleMenuSearchControl,
+  ): Promise<boolean> {
+    return (
+      this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false)
+    );
   }
 
   /**

@@ -101,6 +101,12 @@ vi.mock("../../../src/components/article-list", () => ({
       this.searchScope = scope;
       this.headerMenu?.setSearchDraft(query, scope);
     });
+    // The real list forwards this to the menu, which retries the focus while a
+    // rebuilt menu appears (#1977).
+    focusMenuSearchControl = vi.fn(
+      (control: "search" | "scope" | "submit") =>
+        this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false),
+    );
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -611,6 +617,29 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(menuFeedback(view)).toContain(
       "Invalid JavaScript regular expression",
     );
+  });
+
+  // jsdom applies no stylesheet, so it cannot reproduce the browser's refusal to
+  // focus a control in a menu that is still appearing; the retry itself is pinned
+  // by the component's "focusSearchControl while the rebuilt menu refuses focus"
+  // tests. This pins the route: the view asks the menu for the control instead of
+  // focusing it directly, so a rejected submit leaves the retry controls laid out
+  // and the caret in the field (#1977).
+  it("keeps the retry controls laid out after a rejected pattern", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    menuSearchInput(view).focus();
+    typeInMenuSearch(view, "//");
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(true);
+    const searchArea = view.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    );
+    expect(searchArea?.classList.contains("has-search-options")).toBe(true);
+    expect(searchArea?.contains(document.activeElement)).toBe(true);
   });
 
   // A refresh runs on a timer and on the app coming back to the foreground, so

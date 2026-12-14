@@ -449,6 +449,78 @@ describe("ArticleHeaderMenu Component", () => {
     });
   });
 
+  describe("focusSearchControl while the rebuilt menu refuses focus", () => {
+    let frames: FrameRequestCallback[];
+
+    beforeEach(() => {
+      frames = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+        frames.push(cb);
+        return frames.length;
+      });
+    });
+
+    // A non-empty draft leaves the Search button enabled: a disabled control
+    // cannot take focus, and this test is about focus.
+    function renderMenu() {
+      const menu = new ArticleHeaderMenu(settings, "lantern", callbacks);
+      menu.render(container);
+      const area = container.querySelector<HTMLElement>(
+        ".rss-dashboard-article-search-area",
+      )!;
+      const input = container.querySelector<HTMLInputElement>(
+        ".rss-dashboard-article-search-input",
+      )!;
+      const submit = container.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-article-search-submit-button",
+      )!;
+      return { menu, area, input, submit };
+    }
+
+    // The menu a search-state render rebuilds is still fading in, so the field
+    // refuses focus and the reveal latch never fires; the retry is what keeps
+    // the options laid out where the user left them (#1977).
+    it("reveals the options and focuses the control once the menu accepts focus", async () => {
+      const { menu, area, input, submit } = renderMenu();
+      // The rebuilt menu is still hidden: everything refuses focus until it has
+      // faded in, which is the state a rejected submit renders into.
+      let menuHidden = true;
+      const realInputFocus = input.focus.bind(input);
+      const realSubmitFocus = submit.focus.bind(submit);
+      vi.spyOn(input, "focus").mockImplementation(() => {
+        if (menuHidden) return;
+        realInputFocus();
+      });
+      vi.spyOn(submit, "focus").mockImplementation(() => {
+        if (menuHidden) return;
+        realSubmitFocus();
+      });
+
+      const result = menu.focusSearchControl("submit");
+      expect(area.classList.contains("has-search-options")).toBe(false);
+      expect(frames, "a refused attempt schedules a retry").toHaveLength(1);
+
+      menuHidden = false;
+      frames.shift()?.(0);
+
+      await expect(result).resolves.toBe(true);
+      expect(document.activeElement).toBe(submit);
+      expect(area.classList.contains("has-search-options")).toBe(true);
+      expect(frames).toHaveLength(0);
+    });
+
+    it("resolves false after a bounded number of frames", async () => {
+      const { menu, input, submit } = renderMenu();
+      vi.spyOn(input, "focus").mockImplementation(() => {});
+      vi.spyOn(submit, "focus").mockImplementation(() => {});
+
+      const result = menu.focusSearchControl("submit");
+      for (let i = 0; i < 50 && frames.length > 0; i++) frames.shift()?.(0);
+
+      await expect(result).resolves.toBe(false);
+    });
+  });
+
   it("focusSearch keeps an already open menu open", async () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);

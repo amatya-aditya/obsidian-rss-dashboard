@@ -1933,34 +1933,23 @@ export class RssDashboardView extends ItemView {
   }): void {
     if (focus.control === null) return;
     this.reopenArticleSearchMenu();
-    const selectors = {
-      search: ".rss-dashboard-article-search-input",
-      scope: ".rss-dashboard-article-search-scope",
-      submit: ".rss-dashboard-article-search-submit-button",
-    };
-    // The scope row and the search buttons stay collapsed until the field takes
-    // focus, and a collapsed control refuses focus, so reach the field first
-    // (#1977).
-    if (focus.control !== "search") {
-      this.containerEl
-        .querySelector<HTMLInputElement>(".rss-dashboard-article-search-input")
-        ?.focus();
-    }
-    const nextControl = this.containerEl.querySelector<HTMLElement>(
-      selectors[focus.control],
-    );
-    nextControl?.focus();
-    if (
-      focus.control === "search" &&
-      nextControl?.tagName === "INPUT" &&
-      focus.selectionStart !== null &&
-      focus.selectionEnd !== null
-    ) {
-      (nextControl as HTMLInputElement).setSelectionRange(
-        focus.selectionStart,
-        focus.selectionEnd,
-      );
-    }
+    // The menu a render just rebuilt is still appearing, and a control that is
+    // not laid out yet refuses focus — which also means the reveal latch never
+    // fires, so the options collapsed under the retry the person was about to
+    // make. The menu owns that wait, and the field's focus is what reveals the
+    // row the other controls sit in (#1977).
+    const { selectionStart, selectionEnd } = focus;
+    void this.articleList
+      ?.focusMenuSearchControl(focus.control)
+      .then((focused) => {
+        if (!focused || focus.control !== "search") return;
+        if (selectionStart === null || selectionEnd === null) return;
+        this.containerEl
+          .querySelector<HTMLInputElement>(
+            ".rss-dashboard-article-search-input",
+          )
+          ?.setSelectionRange(selectionStart, selectionEnd);
+      });
   }
 
   private articleSelectionKey(article: FeedItem): string {

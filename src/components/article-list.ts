@@ -10,6 +10,7 @@ import {
   Tag,
 } from "../types/types";
 import { ArticleHeader } from "./article-header";
+import type { ArticleMenuSearchControl } from "./article-header-menu";
 import { ArticleEmptyState } from "./article-empty-state";
 import { withBindingHint } from "../hotkeys/keymap";
 import { isNarrowViewport, setCssProps } from "../utils/platform-utils";
@@ -353,6 +354,18 @@ export class ArticleList {
   /** Focuses the article search; resolves false when none could be focused. */
   public focusSearch(): Promise<boolean> {
     return this.header?.focusSearch() ?? Promise.resolve(false);
+  }
+
+  /**
+   * Focuses one of the article menu's search controls once a rebuilt menu can
+   * accept focus; resolves false when none could be focused (#1977).
+   */
+  public focusMenuSearchControl(
+    control: ArticleMenuSearchControl,
+  ): Promise<boolean> {
+    return (
+      this.header?.focusMenuSearchControl(control) ?? Promise.resolve(false)
+    );
   }
 
   /**

@@ -48,6 +48,16 @@ export interface ArticleHeaderMenuCallbacks {
   showSelectArticles?: boolean;
 }
 
+/** The search controls a re-render can hand focus back to. */
+export type ArticleMenuSearchControl = "search" | "scope" | "submit";
+
+/** Where each search control lives inside the menu. */
+const SEARCH_CONTROL_SELECTORS: Record<ArticleMenuSearchControl, string> = {
+  search: ".rss-dashboard-article-search-input",
+  scope: ".rss-dashboard-article-search-scope",
+  submit: ".rss-dashboard-article-search-submit-button",
+};
+
 /** The controls Tab moves through inside the menu, in DOM order. */
 const MENU_FOCUSABLE_CONTROLS = 'button, input, [tabindex="0"]';
 /**
@@ -243,6 +253,55 @@ export class ArticleHeaderMenu {
       this.toggleMenu();
     }
     return new Promise((resolve) => this.focusWhenVisible(input, 10, resolve));
+  }
+
+  /**
+   * Focuses one of the search controls, retrying while the menu finishes
+   * appearing, and resolves whether focus landed.
+   *
+   * Focusing the field is what reveals the options row the other two controls
+   * sit in, so it goes first for them. A menu a render just rebuilt starts
+   * hidden and refuses focus, which is how a rejected submit used to collapse
+   * the very row the person was about to retry from (#1977).
+   */
+  public focusSearchControl(
+    control: ArticleMenuSearchControl,
+    framesLeft = 10,
+  ): Promise<boolean> {
+    const menu = this.dropdownMenu;
+    if (!menu) return Promise.resolve(false);
+    if (!menu.classList.contains("is-menu-open")) this.toggleMenu();
+    return new Promise((resolve) =>
+      this.focusControlWhenVisible(control, framesLeft, resolve),
+    );
+  }
+
+  private focusControlWhenVisible(
+    control: ArticleMenuSearchControl,
+    framesLeft: number,
+    done: (focused: boolean) => void,
+  ): void {
+    const target = this.dropdownMenu?.querySelector<HTMLElement>(
+      SEARCH_CONTROL_SELECTORS[control],
+    );
+    if (!target || !target.isConnected) {
+      done(false);
+      return;
+    }
+    if (control !== "search") this.searchInput?.focus();
+    target.focus();
+    if (target.ownerDocument.activeElement === target) {
+      done(true);
+      return;
+    }
+    const view = target.ownerDocument.defaultView;
+    if (framesLeft <= 0 || !view) {
+      done(false);
+      return;
+    }
+    view.requestAnimationFrame(() =>
+      this.focusControlWhenVisible(control, framesLeft - 1, done),
+    );
   }
 
   /**
