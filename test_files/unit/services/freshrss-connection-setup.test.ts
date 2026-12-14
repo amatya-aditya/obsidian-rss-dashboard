@@ -47,7 +47,7 @@ function createSetup(
     secretStorage: { getSecret: vi.fn(() => credentials) },
     vault: {
       adapter,
-      getAbstractFileByPath: vi.fn(() => new TFolder("metadata")),
+      getAbstractFileByPath: vi.fn(() => new TFolder()),
       createFolder: vi.fn(async () => undefined),
     },
     ...appOverrides,
@@ -65,9 +65,9 @@ describe("FreshRSS connection setup integration", () => {
   afterEach(() => setRequestUrlHandler(null));
 
   it("tests the connection and activates only the version-2 vault sidecar scope", async () => {
-    const requests: { url: string; method: string }[] = [];
+    const requests: string[] = [];
     setRequestUrlHandler(async (request) => {
-      requests.push(request);
+      requests.push(request.url);
       if (request.url.endsWith("ClientLogin"))
         return { status: 200, text: "Auth=session" };
       if (request.url.endsWith("user-info?output=json"))
