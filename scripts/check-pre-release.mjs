@@ -298,6 +298,22 @@ export function findMissingNoteIssue(manifestVersion, noteFileNames) {
   };
 }
 
+/**
+ * A `-dev` development marker (for example `3.0.0-dev`) is never a publishable
+ * release version: it stays out of `versions.json`, and no release may be tagged
+ * with it (ADR 0052).
+ */
+export function findDevelopmentMarkerIssue(manifestVersion) {
+  if (!String(manifestVersion).includes("-dev")) {
+    return null;
+  }
+
+  return {
+    filePath: "manifest.json",
+    reason: `version ${manifestVersion} is a development marker and cannot be published`,
+  };
+}
+
 function readFileOrEmpty(filePath) {
   try {
     return readFileSync(filePath, "utf8");
@@ -444,6 +460,10 @@ function main() {
           releaseNoteFiles.map((note) => note.fileName),
         )
       : null;
+  const developmentMarkerIssue =
+    releaseMode && manifestVersion
+      ? findDevelopmentMarkerIssue(manifestVersion)
+      : null;
 
   let failed = false;
 
@@ -530,6 +550,17 @@ function main() {
         "with no curated What's New note.",
     );
     console.error(`- ${missingNoteIssue.filePath}: ${missingNoteIssue.reason}`);
+  }
+
+  if (developmentMarkerIssue) {
+    failed = true;
+    console.error(
+      "Pre-release check failed: the running version is a development marker " +
+        "and cannot be published.",
+    );
+    console.error(
+      `- ${developmentMarkerIssue.filePath}: ${developmentMarkerIssue.reason}`,
+    );
   }
 
   if (failed) {

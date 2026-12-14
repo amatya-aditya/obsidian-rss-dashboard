@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findCatalogParityIssues,
   isReleaseMode,
+  findDevelopmentMarkerIssue,
   findHostileFilenames,
   findMissingNoteIssue,
   findPlanningDocumentIssues,
@@ -269,6 +270,22 @@ describe("findMissingNoteIssue", () => {
 
   it("does not require a note for a patch release", () => {
     expect(findMissingNoteIssue("2.7.1", [])).toBeNull();
+  });
+});
+
+describe("findDevelopmentMarkerIssue", () => {
+  it("rejects a -dev development marker as a publishable version", () => {
+    expect(findDevelopmentMarkerIssue("3.0.0-dev")).toEqual(
+      expect.objectContaining({
+        filePath: "manifest.json",
+        reason: expect.stringContaining("3.0.0-dev"),
+      }),
+    );
+  });
+
+  it("accepts publishable stable and pre-release versions", () => {
+    expect(findDevelopmentMarkerIssue("3.0.0")).toBeNull();
+    expect(findDevelopmentMarkerIssue("3.0.0-beta.1")).toBeNull();
   });
 });
 
