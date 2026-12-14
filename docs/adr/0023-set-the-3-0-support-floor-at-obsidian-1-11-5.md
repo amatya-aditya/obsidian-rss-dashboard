@@ -6,11 +6,10 @@
 
 ## Status
 
-proposed
+superseded by [ADR 0052](0052-set-the-3-0-obsidian-floor-at-1-13-4.md).
 
-The maintainer confirmed the floor decision in
+The maintainer confirmed the earlier floor decision in
 [#1075](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1075).
-This record remains proposed until its pull request and this text are reviewed.
 
 ## Date
 

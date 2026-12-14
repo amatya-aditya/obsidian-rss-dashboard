@@ -685,7 +685,7 @@ _Avoid_: Proxy score, proxy ping
 ## Version support
 
 **Declared floor**:
-The oldest Obsidian app version the plugin declares support for, stated in `manifest.json` `minAppVersion` and mirrored by the matching `versions.json` entry and by `MINIMUM_SUPPORTED_APP_VERSION` in `scripts/check-release-compatibility.mjs`. Obsidian serves a user the newest plugin release whose declared floor their app version satisfies, so raising it is what stops an older app receiving updates. It is also the number `obsidianmd/no-unsupported-api` measures API calls against. See [ADR 0023](docs/adr/0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md).
+The oldest Obsidian app version supported by a given RSS Dashboard build. A release is eligible for installation only when the user's app meets its declared floor. See [ADR 0052](docs/adr/0052-set-the-3-0-obsidian-floor-at-1-13-4.md).
 _Avoid_: Minimum version, minver, supported version
 
 **Feature floor**:
