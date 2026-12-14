@@ -1791,9 +1791,14 @@ export class RssDashboardView extends ItemView {
       this.articleRegexSearchMatchKeys = null;
     }
 
+    if (
+      submittedScope === "all" ||
+      submittedScope !== this.appliedArticleSearchScope
+    ) {
+      this.setCurrentPageState(1);
+    }
     this.appliedArticleSearchQuery = submittedQuery;
     this.appliedArticleSearchScope = submittedScope;
-    this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
     this.renderAfterSearchControlChange();
   }
