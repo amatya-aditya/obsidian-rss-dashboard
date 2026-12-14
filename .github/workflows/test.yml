@@ -54,12 +54,13 @@ jobs:
           compression-level: 0
 
       # Obsidian's community directory reads manifest.json from the default
-      # branch, so dev and master must never carry a Beta version (#529).
-      - name: Keep dev and master on a stable manifest version
-        if: >-
-          (github.event_name == 'push' && (github.ref_name == 'dev' || github.ref_name == 'master')) ||
-          (github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'master'))
-        run: node scripts/check-release-compatibility.mjs --stable-branch
+      # branch, so master must never carry a pre-release (#529). dev may carry
+      # the exact 3.0.0-dev marker; release branches carry publishable versions
+      # only (ADR 0052).
+      - name: Enforce the manifest branch policy
+        env:
+          TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+        run: node scripts/check-release-compatibility.mjs --branch "$TARGET_BRANCH"
 
       - name: Keep characterization tests read-only on refactor PRs
         if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'refactor/')

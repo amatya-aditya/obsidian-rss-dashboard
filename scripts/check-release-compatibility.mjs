@@ -1,6 +1,21 @@
 import { readFileSync } from "node:fs";
 
-export const MINIMUM_SUPPORTED_APP_VERSION = "1.8.7";
+/**
+ * The development manifest version carried on `dev` while 3.0 is in
+ * development. It is the only pre-release allowed on `dev` and it never
+ * appears in `versions.json` (ADR 0052).
+ */
+export const DEV_VERSION_MARKER = "3.0.0-dev";
+
+/**
+ * Obsidian support floors by RSS Dashboard release band. Bands are listed from
+ * newest to oldest; the first band a release belongs to decides its floor.
+ * 2.9 retains Obsidian 1.8.7 while 3.0 requires 1.13.4 (ADR 0052).
+ */
+const SUPPORT_FLOOR_BANDS = [
+  { fromVersion: "3.0.0", minimumAppVersion: "1.13.4" },
+  { fromVersion: "0.0.0", minimumAppVersion: "1.8.7" },
+];
 
 function compareVersions(left, right) {
   const leftParts = left.split(".").map(Number);
@@ -39,27 +54,63 @@ function comparePluginVersions(left, right) {
   });
 }
 
+/**
+ * The oldest Obsidian version a given RSS Dashboard release may declare.
+ * Prerelease suffixes belong to the band of their core version, so
+ * `3.0.0-dev` and `3.0.0-beta.1` share 3.0's floor.
+ */
+export function minimumAppVersionFor(pluginVersion) {
+  const coreVersion = String(pluginVersion).split("-")[0] ?? "";
+  const band = SUPPORT_FLOOR_BANDS.find(
+    ({ fromVersion }) => compareVersions(coreVersion, fromVersion) >= 0,
+  );
+  return band.minimumAppVersion;
+}
+
 export function findReleaseCompatibilityViolations(manifest, versions) {
   const violations = [];
+  const isDevelopmentMarker = manifest.version === DEV_VERSION_MARKER;
 
-  if (
-    compareVersions(manifest.minAppVersion, MINIMUM_SUPPORTED_APP_VERSION) < 0
-  ) {
+  const manifestFloor = minimumAppVersionFor(manifest.version);
+  if (compareVersions(manifest.minAppVersion, manifestFloor) < 0) {
     violations.push({
       rule: "manifest-support-floor",
       version: manifest.version,
-      message: `manifest.json must require Obsidian ${MINIMUM_SUPPORTED_APP_VERSION} or later.`,
+      message: `manifest.json must require Obsidian ${manifestFloor} or later.`,
     });
   }
 
   for (const [version, minAppVersion] of Object.entries(versions)) {
-    if (compareVersions(minAppVersion, MINIMUM_SUPPORTED_APP_VERSION) < 0) {
+    const floor = minimumAppVersionFor(version);
+    if (compareVersions(minAppVersion, floor) < 0) {
       violations.push({
         rule: "minimum-support-floor",
         version,
-        message: `versions.json entry ${version} must require Obsidian ${MINIMUM_SUPPORTED_APP_VERSION} or later.`,
+        message: `versions.json entry ${version} must require Obsidian ${floor} or later.`,
       });
     }
+  }
+
+  const chronologicalEntries = Object.entries(versions).sort(
+    ([leftVersion], [rightVersion]) =>
+      comparePluginVersions(leftVersion, rightVersion),
+  );
+  for (let index = 1; index < chronologicalEntries.length; index += 1) {
+    const [previousVersion, previousFloor] = chronologicalEntries[index - 1];
+    const [version, minAppVersion] = chronologicalEntries[index];
+    if (compareVersions(minAppVersion, previousFloor) < 0) {
+      violations.push({
+        rule: "support-floor-regression",
+        version,
+        message: `versions.json entry ${version} requires Obsidian ${minAppVersion}, below ${previousVersion}'s ${previousFloor}.`,
+      });
+    }
+  }
+
+  if (isDevelopmentMarker) {
+    // The marker stays out of versions.json, so it has no mapping to match
+    // and is not a numbered release (ADR 0052).
+    return violations;
   }
 
   if (versions[manifest.version] !== manifest.minAppVersion) {
@@ -87,27 +138,70 @@ export function findReleaseCompatibilityViolations(manifest, versions) {
 
 /**
  * Obsidian's community directory reads manifest.json and the source from the
- * default branch (master), so dev and master must advertise a shipped stable
- * version. A pre-release
- * version there delists the plugin (#529). Beta bumps belong on release/x.x.x.
+ * default branch (master), so master must advertise a shipped stable version
+ * and a pre-release there delists the plugin (#529). `dev` may also carry the
+ * exact 3.0 development marker while 3.0 is in development (ADR 0052), and a
+ * release branch carries publishable versions only — never the marker.
  */
-export function findStableBranchViolations(manifest) {
-  if (!manifest.version.includes("-")) {
-    return [];
+export function findBranchPolicyViolations(manifest, branch) {
+  if (branch === "master" && manifest.version.includes("-")) {
+    return [
+      {
+        rule: "stable-branch-version",
+        version: manifest.version,
+        message:
+          "manifest.json on master must carry a stable published release, not a pre-release.",
+      },
+    ];
   }
 
-  return [
-    {
-      rule: "stable-branch-version",
-      version: manifest.version,
-      message:
-        "manifest.json on dev and master must carry the last stable release, not a pre-release. Bump Beta versions on the release branch only.",
-    },
-  ];
+  if (
+    branch === "dev" &&
+    manifest.version !== DEV_VERSION_MARKER &&
+    manifest.version.includes("-")
+  ) {
+    return [
+      {
+        rule: "dev-branch-version",
+        version: manifest.version,
+        message: `manifest.json on dev must carry the last stable release or the ${DEV_VERSION_MARKER} development marker, not another pre-release.`,
+      },
+    ];
+  }
+
+  if (
+    typeof branch === "string" &&
+    branch.startsWith("release/") &&
+    manifest.version.includes("-dev")
+  ) {
+    return [
+      {
+        rule: "dev-marker-on-release-branch",
+        version: manifest.version,
+        message: `manifest.json on ${branch} must carry a publishable version, not the ${DEV_VERSION_MARKER} development marker.`,
+      },
+    ];
+  }
+
+  return [];
 }
 
 function readJson(fileName) {
   return JSON.parse(readFileSync(fileName, "utf8"));
+}
+
+function readBranchArgument(args) {
+  const index = args.indexOf("--branch");
+  if (index === -1) {
+    return null;
+  }
+
+  const branch = args[index + 1];
+  if (!branch || branch.startsWith("--")) {
+    throw new Error("--branch requires a branch name.");
+  }
+
+  return branch;
 }
 
 if (process.argv[1]?.endsWith("check-release-compatibility.mjs")) {
@@ -116,8 +210,9 @@ if (process.argv[1]?.endsWith("check-release-compatibility.mjs")) {
     manifest,
     readJson("versions.json"),
   );
-  if (process.argv.includes("--stable-branch")) {
-    violations.push(...findStableBranchViolations(manifest));
+  const branch = readBranchArgument(process.argv.slice(2));
+  if (branch !== null) {
+    violations.push(...findBranchPolicyViolations(manifest, branch));
   }
 
   if (violations.length > 0) {
