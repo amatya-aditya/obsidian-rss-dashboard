@@ -128,6 +128,23 @@ describe("sanitizeFilename", () => {
 });
 
 describe("ArticleSaver.saveArticle", () => {
+  it("writes nothing when the vault is read-only", async () => {
+    const app = App.createMock();
+    const saver = new ArticleSaver(
+      app,
+      createSettings(),
+      undefined,
+      undefined,
+      undefined,
+      () => true,
+    );
+
+    const file = await saver.saveArticle(createItem({ title: "Read-only" }));
+
+    expect(file).toBeNull();
+    expect(app.vault.getAbstractFileByPath("Read-only.md")).toBeNull();
+  });
+
   it("saves a long CJK title with a filename under the UTF-8 byte limit", async () => {
     const app = App.createMock();
     const saver = new ArticleSaver(app, createSettings());

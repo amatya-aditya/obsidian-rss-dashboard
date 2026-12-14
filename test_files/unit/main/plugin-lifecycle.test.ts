@@ -2403,7 +2403,7 @@ describe("storage transition orchestration", () => {
     plugin = await createPluginInstance(app);
     plugin.settings = {
       ...DEFAULT_SETTINGS,
-      storageMode: "vault-shards",
+      storageMode: "vault-shards-v2",
       feeds: [sampleFeed],
     };
     vi.clearAllMocks();

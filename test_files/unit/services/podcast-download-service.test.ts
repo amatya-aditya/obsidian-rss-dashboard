@@ -69,6 +69,27 @@ function mockTransferWrites(
 }
 
 describe("PodcastDownloadService", () => {
+  it("pauses downloads, deletions, and the carried-over queue while read-only", async () => {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(
+      app,
+      () => "Audio",
+      undefined,
+      undefined,
+      () => true,
+    );
+    const request = vi.spyOn(obsidian, "requestUrl");
+
+    await expect(service.downloadEpisode(episode)).resolves.toBeNull();
+    await expect(service.queueDeleteEpisode(episode)).resolves.toBe(false);
+    expect(service.queueDeletePath("Audio/one.mp3")).toBe(false);
+    expect(service.queueDeletePaths(["Audio/one.mp3", "Audio/two.mp3"])).toBe(
+      0,
+    );
+    await expect(service.flushPendingDeletions()).resolves.toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("aborts an active browser request without falling back to Obsidian", async () => {
     const app = obsidian.App.createMock();
     const written = mockBinaryWrites(app);

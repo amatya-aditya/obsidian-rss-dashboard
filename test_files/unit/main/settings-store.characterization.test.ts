@@ -2122,5 +2122,92 @@ describe("settings store (issue #563)", () => {
       expect(bundle).toBeDefined();
       expect(bundle.storageMode).toBe("legacy-json");
     });
+
+    it("completes an explicit v2-only writer without changing the live mode to pass the gate", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+      await plugin.loadSettings();
+
+      // The narrow v2-only write path the frozen importer uses: a captured v2
+      // snapshot written through the repository's own persist, never the
+      // gated SettingsStore.saveSettings.
+      const repository = seams().feedStorageRepository;
+      const v2Snapshot = {
+        ...clone(plugin.settings),
+        storageMode: "vault-shards-v2",
+        metadataStorageMode: "plugin-default",
+      } as RssDashboardSettings;
+      const rawSaveData = vi.fn(() => Promise.resolve());
+
+      await repository.persistSettings(v2Snapshot, rawSaveData, {
+        forceAllShards: true,
+        forceMetadata: true,
+      });
+
+      // The writer completed, and the live vault is still deprecated, so the
+      // generic gate is still active.
+      expect(rawSaveData).toHaveBeenCalled();
+      expect(plugin.settings.storageMode).toBe("legacy-json");
+      expect(plugin.isReadOnlyStorage).toBe(true);
+      saveData.mockClear();
+      await plugin.saveSettings();
+      expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it("no-ops the deprecated-target storage facades on a read-only vault", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "vault-shards",
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+      await plugin.loadSettings();
+      const write = vi.spyOn(adapter(), "write");
+      const persist = vi.spyOn(
+        seams().feedStorageRepository,
+        "persistSettings",
+      );
+
+      await plugin.migrateToVaultStorage();
+      await plugin.revertToLegacyJsonStorageWithOptions({
+        deleteShardFolder: true,
+      });
+      await plugin.repairVaultShards();
+
+      expect(persist).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      expect(plugin.settings.storageMode).toBe("vault-shards");
+    });
+
+    it("takes no recovery baseline or unload snapshot on a read-only vault", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          autoBackup: {
+            backupDataJson: true,
+            backupOpml: true,
+            backupUserdata: true,
+          },
+        }),
+      );
+      await plugin.loadSettings();
+      // Build the services the way onload would, so the backup seam exists;
+      // the read-only load still took no baseline.
+      seams().initializeSettingsBackedServices();
+      const backups = vi.fn(() => Promise.resolve());
+      seams().backupService.performAutoBackups = backups;
+
+      await (
+        plugin as unknown as {
+          autoBackupCoordinator: { flushOnUnload(): Promise<void> };
+        }
+      ).autoBackupCoordinator.flushOnUnload();
+
+      expect(backups).not.toHaveBeenCalled();
+    });
   });
 });
