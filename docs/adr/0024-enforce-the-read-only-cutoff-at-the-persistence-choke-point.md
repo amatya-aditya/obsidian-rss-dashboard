@@ -133,3 +133,4 @@ importer's import allowlist.
 - [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md)
 - [Plan: Slice the ADR 0006 read-only cutoff into an implementable spec](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1078) — the plan of record
 - [Glossary: Storage](../../CONTEXT.md#storage)
+- [ADR 0053 — Preserve the source through the Shard storage v2 cutover](0053-preserve-source-through-v2-cutover.md)
