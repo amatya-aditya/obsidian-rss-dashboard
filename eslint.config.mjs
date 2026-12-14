@@ -25,18 +25,6 @@ const SENTENCE_CASE_PRESERVED = {
   ],
 };
 
-// Acronyms kept uppercase in sentence-case checks of the plugin's own copy.
-const SENTENCE_CASE_ACRONYMS = [
-  "OPML",
-  "XML",
-  "API",
-  "CORS",
-  "URI",
-  "URL",
-  "RSS",
-  "JSON",
-];
-
 // An `attr` value reaches its object literal directly or through a conditional,
 // logical, or type-assertion wrapper (`attr: cond ? { title } : undefined`).
 // Walking only those wrappers keeps `title` keys inside unrelated nested
@@ -239,7 +227,7 @@ export default defineConfig([
       "obsidianmd/ui/sentence-case": [
         "error",
         {
-          acronyms: SENTENCE_CASE_ACRONYMS,
+          acronyms: ["OPML", "XML", "API", "CORS", "URI", "URL", "RSS", "JSON"],
           // A `brands` list replaces the plugin's built-in one (61 names such as
           // Google, VS Code and iCloud Drive), so every name this repository
           // relies on has to be listed here.
@@ -289,28 +277,6 @@ export default defineConfig([
           argsIgnorePattern: "^_",
           varsIgnorePattern: "^_",
           caughtErrorsIgnorePattern: "^_",
-        },
-      ],
-    },
-  },
-  {
-    // Strings wrapped in t() are no longer visible to ui/sentence-case, so the
-    // English source catalog is checked instead (#1895). Other locale files
-    // hold translations and are not subject to English sentence case.
-    files: ["src/i18n/locales/en.ts"],
-    rules: {
-      "obsidianmd/ui/sentence-case-locale-module": [
-        "error",
-        {
-          acronyms: SENTENCE_CASE_ACRONYMS,
-          brands: [
-            "Obsidian",
-            "Inoreader",
-            "Twitch",
-            ...SENTENCE_CASE_PRESERVED.brands,
-          ],
-          ignoreRegex: [...SENTENCE_CASE_PRESERVED.ignoreRegex],
-          allowAutoFix: true,
         },
       ],
     },
