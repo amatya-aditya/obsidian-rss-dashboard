@@ -101,6 +101,12 @@ vi.mock("../../../src/components/article-list", () => ({
       this.searchScope = scope;
       this.headerMenu?.setSearchDraft(query, scope);
     });
+    // The real list forwards this to the menu, which retries the focus while a
+    // rebuilt menu appears (#1977).
+    focusMenuSearchControl = vi.fn(
+      (control: "search" | "scope" | "submit") =>
+        this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false),
+    );
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -210,6 +216,9 @@ function createView() {
   const view = new RssDashboardView(leaf, plugin as never);
   const internals = view as unknown as ViewInternals;
   internals.setupSidebarResize = vi.fn();
+  // A view in the app is attached to its window's document, so focus assertions
+  // here mean what they mean in Obsidian: jsdom only focuses a connected node.
+  document.body.appendChild(view.containerEl);
 
   return { view, internals, feed, settings };
 }
@@ -265,6 +274,35 @@ function explainFromMenu(view: RssDashboardView): void {
   );
   if (!button) throw new Error("Explain search button did not render");
   button.click();
+}
+
+function menuIsOpen(view: RssDashboardView): boolean {
+  return Boolean(
+    view.containerEl.querySelector(".rss-dashboard-dropdown-menu.is-menu-open"),
+  );
+}
+
+function menuSearchInput(view: RssDashboardView): HTMLInputElement {
+  const input = view.containerEl.querySelector<HTMLInputElement>(
+    ".rss-dashboard-article-search-input",
+  );
+  if (!input) throw new Error("Article search input did not render");
+  return input;
+}
+
+function menuHamburger(view: RssDashboardView): HTMLElement {
+  const button = view.containerEl.querySelector<HTMLElement>(
+    ".rss-dashboard-hamburger-button",
+  );
+  if (!button) throw new Error("Menu button did not render");
+  return button;
+}
+
+function menuFeedback(view: RssDashboardView): string {
+  return (
+    view.containerEl.querySelector(".rss-dashboard-article-search-feedback")
+      ?.textContent ?? ""
+  );
 }
 
 describe("Dashboard article search across re-renders (#1465)", () => {
@@ -467,64 +505,159 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     ).toBeNull();
   });
 
-  it("keeps the search controls and hamburger open until the query is cleared", () => {
+  it("keeps the menu open while a search is typed but not yet submitted", () => {
     renderMenuInList = true;
     const { view } = createView();
     view.render();
+    openMenu(view);
 
-    view.containerEl
-      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")!
-      .click();
-    const input = view.containerEl.querySelector<HTMLInputElement>(
-      ".rss-dashboard-article-search-input",
-    )!;
+    typeInMenuSearch(view, "workout");
+
+    expect(menuIsOpen(view)).toBe(true);
+  });
+
+  // Pressing a control that dismisses the menu must not leave focus on `body`:
+  // the menu's own button is where Escape already returns it (#1977).
+  it("closes the menu and returns focus to its button when the search is accepted", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(false);
+    expect(document.activeElement).toBe(menuHamburger(view));
+    expect(lastRestoredQuery()).toBe("Item 1");
+  });
+
+  it("closes the menu when Enter submits an accepted search", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    const input = menuSearchInput(view);
     input.focus();
-    input.value = "workout";
+    input.value = "Item 2";
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    view.containerEl
-      .querySelector<HTMLButtonElement>(
-        ".rss-dashboard-article-search-submit-button",
-      )!
-      .click();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
 
+    expect(menuIsOpen(view)).toBe(false);
+  });
+
+  // Nothing to apply: the gesture still dismisses the menu and leaves focus on
+  // its button, so a second Search is not a dead press (#1977, DEC-007).
+  it("closes the menu when Search re-submits the query already applied", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+    openMenu(view);
+
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(false);
+    expect(document.activeElement).toBe(menuHamburger(view));
+  });
+
+  it("closes the menu when Enter submits an empty draft", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    const input = menuSearchInput(view);
+    input.focus();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+
+    expect(menuIsOpen(view)).toBe(false);
+  });
+
+  // The invalid-pattern message exists only inside the menu, so closing the
+  // menu on it would hide the explanation of what went wrong (#1977).
+  it("keeps the menu open with the error when the submitted pattern is rejected", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    typeInMenuSearch(view, "//");
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(true);
+    expect(menuFeedback(view)).toContain("Enter a pattern between the slashes");
+  });
+
+  it("keeps the menu open when the regex engine rejects the pattern", async () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    (view as unknown as ViewInternals).articleRegexSearchWorker = {
+      cancel: vi.fn(),
+      search: vi.fn(async () => ({
+        kind: "invalid",
+        message: "Unterminated character class",
+      })),
+    } as unknown as ArticleRegexSearchWorkerRunner;
+    openMenu(view);
+
+    typeInMenuSearch(view, "/lantern[/i");
+    submitFromMenu(view);
+    await Promise.resolve();
+
+    expect(menuIsOpen(view)).toBe(true);
+    expect(menuFeedback(view)).toContain(
+      "Invalid JavaScript regular expression",
+    );
+  });
+
+  // jsdom applies no stylesheet, so it cannot reproduce the browser's refusal to
+  // focus a control in a menu that is still appearing; the retry itself is pinned
+  // by the component's "focusSearchControl while the rebuilt menu refuses focus"
+  // tests. This pins the route: the view asks the menu for the control instead of
+  // focusing it directly, so a rejected submit leaves the retry controls laid out
+  // and the caret in the field (#1977).
+  it("keeps the retry controls laid out after a rejected pattern", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    menuSearchInput(view).focus();
+    typeInMenuSearch(view, "//");
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(true);
     const searchArea = view.containerEl.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-area",
     );
-    expect(
-      searchArea?.querySelector(".rss-dashboard-article-search-scope-row"),
-    ).not.toBeNull();
-    expect(
-      view.containerEl
-        .querySelector(".rss-dashboard-dropdown-menu")
-        ?.classList.contains("is-menu-open"),
-    ).toBe(true);
+    expect(searchArea?.classList.contains("has-search-options")).toBe(true);
+    expect(searchArea?.contains(document.activeElement)).toBe(true);
+  });
 
-    const scope = view.containerEl.querySelector<HTMLElement>(
-      ".rss-dashboard-article-search-scope",
-    )!;
-    scope.click();
-    document
-      .querySelector<HTMLElement>(
-        '.rss-dashboard-themed-menu-portal [role="option"][data-value="all"]',
-      )!
-      .click();
+  // A refresh runs on a timer and on the app coming back to the foreground, so
+  // it re-renders with no gesture at all; the menu it rebuilds must stay open
+  // and keep the draft, without pulling focus (and a phone keyboard) back into
+  // the field (#1977).
+  it("keeps an open menu and its draft when a refresh re-renders the view", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    typeInMenuSearch(view, "Item 2");
 
-    expect(
-      view.containerEl
-        .querySelector(".rss-dashboard-dropdown-menu")
-        ?.classList.contains("is-menu-open"),
-    ).toBe(true);
-    const currentInput = view.containerEl.querySelector<HTMLInputElement>(
-      ".rss-dashboard-article-search-input",
-    )!;
-    currentInput.value = "";
-    currentInput.dispatchEvent(new Event("input", { bubbles: true }));
+    view.refresh();
 
-    expect(
-      view.containerEl.querySelector<HTMLElement>(
-        ".rss-dashboard-article-search-scope-row",
-      )?.hidden,
-    ).toBe(false);
+    expect(menuIsOpen(view)).toBe(true);
+    expect(menuSearchInput(view).value).toBe("Item 2");
+    expect(document.activeElement).not.toBe(menuSearchInput(view));
   });
 
   it("keeps submitted results and summary while a new non-empty query is edited", () => {
@@ -943,6 +1076,11 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     await vi.advanceTimersByTimeAsync(1);
     const previousTitles = listTitles();
     expect(previousTitles).toHaveLength(10);
+    // The accepted search above closed the menu, so reopen it: this test is
+    // about what a deadline does to a menu that is open when it lands.
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
 
     typeAndSubmit(view, "/lantern/i");
     await vi.advanceTimersByTimeAsync(249);
@@ -955,6 +1093,9 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     );
     expect(searchInput(view).getAttribute("aria-invalid")).toBe("true");
     expect(listTitles()).toEqual(previousTitles);
+    // A deadline is a rejection, so the menu stays open where the message is
+    // (#1977); closing on it would hide the only explanation of the failure.
+    expect(menuIsOpen(view)).toBe(true);
   });
 
   it("applies a valid regex when its worker answers before the deadline", async () => {

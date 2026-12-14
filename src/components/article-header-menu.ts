@@ -44,10 +44,28 @@ export interface ArticleHeaderMenuCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
-  onShowShortcuts: () => void;
   onSelectArticles?: () => void;
   showSelectArticles?: boolean;
 }
+
+/** The search controls a re-render can hand focus back to. */
+export type ArticleMenuSearchControl = "search" | "scope" | "submit";
+
+/** Where each search control lives inside the menu. */
+const SEARCH_CONTROL_SELECTORS: Record<ArticleMenuSearchControl, string> = {
+  search: ".rss-dashboard-article-search-input",
+  scope: ".rss-dashboard-article-search-scope",
+  submit: ".rss-dashboard-article-search-submit-button",
+};
+
+/** The controls Tab moves through inside the menu, in DOM order. */
+const MENU_FOCUSABLE_CONTROLS = 'button, input, [tabindex="0"]';
+/**
+ * State class on the search area while its collapsed rows are laid out. The
+ * stylesheet keys the reveal on it, and the Tab-close rule has to know which
+ * controls it takes out of the Tab order.
+ */
+const SEARCH_OPTIONS_REVEALED_CLASS = "has-search-options";
 
 export class ArticleHeaderMenu {
   private settings: RssDashboardSettings;
@@ -55,6 +73,7 @@ export class ArticleHeaderMenu {
   private searchScope: ArticleSearchScope;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
+  private searchOptionsArea: HTMLElement | null = null;
   private searchFeedback: string | null = null;
   private hamburgerBtn: HTMLElement | null = null;
   private dropdownMenu: HTMLElement | null = null;
@@ -133,12 +152,10 @@ export class ArticleHeaderMenu {
     });
     dropdownMenu.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key !== "Tab" || e.shiftKey) return;
-      const lastMenuButton = dropdownMenu.querySelector(
-        ".rss-dashboard-shortcuts-button",
-      );
-      if (lastMenuButton === targetDocument.activeElement) {
-        targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
+      if (this.getLastFocusableControl() !== targetDocument.activeElement) {
+        return;
       }
+      targetDocument.defaultView?.setTimeout(() => this.closeMenu(), 0);
     });
 
     const targetDocument = parent.ownerDocument;
@@ -239,6 +256,55 @@ export class ArticleHeaderMenu {
   }
 
   /**
+   * Focuses one of the search controls, retrying while the menu finishes
+   * appearing, and resolves whether focus landed.
+   *
+   * Focusing the field is what reveals the options row the other two controls
+   * sit in, so it goes first for them. A menu a render just rebuilt starts
+   * hidden and refuses focus, which is how a rejected submit used to collapse
+   * the very row the person was about to retry from (#1977).
+   */
+  public focusSearchControl(
+    control: ArticleMenuSearchControl,
+    framesLeft = 10,
+  ): Promise<boolean> {
+    const menu = this.dropdownMenu;
+    if (!menu) return Promise.resolve(false);
+    if (!menu.classList.contains("is-menu-open")) this.toggleMenu();
+    return new Promise((resolve) =>
+      this.focusControlWhenVisible(control, framesLeft, resolve),
+    );
+  }
+
+  private focusControlWhenVisible(
+    control: ArticleMenuSearchControl,
+    framesLeft: number,
+    done: (focused: boolean) => void,
+  ): void {
+    const target = this.dropdownMenu?.querySelector<HTMLElement>(
+      SEARCH_CONTROL_SELECTORS[control],
+    );
+    if (!target || !target.isConnected) {
+      done(false);
+      return;
+    }
+    if (control !== "search") this.searchInput?.focus();
+    target.focus();
+    if (target.ownerDocument.activeElement === target) {
+      done(true);
+      return;
+    }
+    const view = target.ownerDocument.defaultView;
+    if (framesLeft <= 0 || !view) {
+      done(false);
+      return;
+    }
+    view.requestAnimationFrame(() =>
+      this.focusControlWhenVisible(control, framesLeft - 1, done),
+    );
+  }
+
+  /**
    * The dropdown fades in (`visibility` only flips once its transition has
    * started), and a hidden input refuses focus. Retry on animation frames until
    * the focus lands, giving up after `framesLeft` frames.
@@ -273,6 +339,31 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.remove("is-menu-open");
     this.hamburgerBtn?.classList.remove("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "false");
+    this.searchOptionsArea?.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
+  }
+
+  /**
+   * The menu's last Tab stop, which Tab leaves the menu from. It is the last
+   * control Tab can reach in DOM order rather than a named row, so adding or
+   * removing a row cannot leave the close-on-Tab rule pointing at a control
+   * that no longer exists (#1977).
+   *
+   * A control inside the collapsed search options is not a Tab stop even though
+   * it still matches the selector, so it is skipped instead of becoming a "last"
+   * control that can never hold focus.
+   */
+  private getLastFocusableControl(): HTMLElement | null {
+    const menu = this.dropdownMenu;
+    if (!menu) return null;
+    const collapsedOptions = menu.querySelector(
+      `.rss-dashboard-article-search-area:not(.${SEARCH_OPTIONS_REVEALED_CLASS})`,
+    );
+    const controls = Array.from(
+      menu.querySelectorAll<HTMLElement>(MENU_FOCUSABLE_CONTROLS),
+    )
+      .filter((control) => !control.matches(":disabled"))
+      .filter((control) => !collapsedOptions?.contains(control));
+    return controls.at(-1) ?? null;
   }
 
   private toggleMenu(): void {
@@ -421,19 +512,24 @@ export class ArticleHeaderMenu {
     unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
 
     this.createSelectArticlesRow(controls);
-    this.createShortcutsRow(controls);
   }
 
   private createArticleSearchControls(
     controls: HTMLElement,
     instanceId: number,
   ): void {
-    // The search area keeps every control in the layout at all times. Showing
-    // the helper and the scope row only while the field had focus moved the
-    // controls below them between press and release, so a click aimed at one
-    // landed on whatever slid into its place (#1931).
     const searchArea = controls.createDiv({
       cls: "rss-dashboard-article-search-area",
+    });
+    this.searchOptionsArea = searchArea;
+
+    // The options are collapsed until the field is reached, and a focus-out
+    // never collapses them again: taking a control out of the layout while a
+    // press is in progress is what moved the click onto its neighbour (#1931,
+    // #1977). The class is latched by the first focus and cleared only when the
+    // menu closes, so it costs one layout change per open menu.
+    searchArea.addEventListener("focusin", () => {
+      searchArea.addClass(SEARCH_OPTIONS_REVEALED_CLASS);
     });
 
     const searchContainer = searchArea.createDiv({
@@ -560,28 +656,6 @@ export class ArticleHeaderMenu {
       this.closeMenu();
       this.callbacks.onSelectArticles?.();
     });
-  }
-
-  private createShortcutsRow(controls: HTMLElement): void {
-    const shortcutsRow = controls.createDiv({
-      cls: "rss-dashboard-menu-shortcuts-row",
-    });
-    const shortcutsBtn = shortcutsRow.createEl("button", {
-      cls: "rss-dashboard-shortcuts-button",
-      attr: { type: "button" },
-    });
-    shortcutsBtn.createSpan({
-      cls: "rss-dashboard-shortcuts-label",
-      text: "Keyboard shortcuts",
-    });
-    shortcutsBtn.createEl("kbd", {
-      cls: "rss-dashboard-shortcuts-key",
-      text: "?",
-    });
-    shortcutsBtn.onclick = () => {
-      this.closeMenu();
-      this.callbacks.onShowShortcuts();
-    };
   }
 
   private createDropdownCardLayoutControls(parent: HTMLElement): void {
