@@ -2793,6 +2793,14 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   /**
+   * Whether the vault's feed storage is read-only at the 3.0 cutoff (ADR
+   * 0024): Legacy JSON or Shard storage v1. Distinct from `settingsLoadFailed`.
+   */
+  public get isReadOnlyStorage(): boolean {
+    return this.settingsStore.isReadOnlyStorage;
+  }
+
+  /**
    * Queues a UI-facing article-state change (read, starred, tags, saved,
    * playback) for one coalesced write. Views know a feed by URL; the facade
    * maps the descriptor to the journal's device-local identity. The change is

@@ -38,6 +38,7 @@ import {
 import { SettingsAncestorStore } from "./settings-ancestor";
 import { isShardBackedMode, normalizeFolderPath } from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
+import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -287,12 +288,23 @@ export class SettingsStore {
   }
 
   /**
+   * Whether the vault's feed storage is on a deprecated mode (Legacy JSON or
+   * Shard storage v1) and is therefore read-only at the 3.0 cutoff (ADR 0024).
+   * This is the cutoff's own signal, distinct from `settingsLoadFailed`, which
+   * means the load failed: a deprecated vault loads and displays normally, but
+   * every generic write is suppressed.
+   */
+  public get isReadOnlyStorage(): boolean {
+    return isDeprecatedStorageMode(this.settings.storageMode);
+  }
+
+  /**
    * The one gate every write path checks. The 3.0 read-only cutoff joins
-   * `settingsLoadFailed` here when that predicate lands (ADR 0024), so every
-   * path that consults this method inherits it.
+   * `settingsLoadFailed` here (ADR 0024), so every path that consults this
+   * method inherits it.
    */
   private isPersistenceSuppressed(): boolean {
-    return this.settingsLoadFailed;
+    return this.settingsLoadFailed || this.isReadOnlyStorage;
   }
 
   private clearArticleStateFlushTimer(): void {
@@ -917,7 +929,7 @@ export class SettingsStore {
   private async keepEditsAfterDelivery(
     before: SettingsBeforeReload,
   ): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.isPersistenceSuppressed()) return;
     const file = this.lastLoadedFile;
     if (file === null || Object.keys(file).length === 0) return;
     if (before.fileComparable === null) return;
@@ -1099,7 +1111,7 @@ export class SettingsStore {
     data: unknown,
     guardUnseenChanges = true,
   ): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.isPersistenceSuppressed()) return;
     let toWrite = data;
     if (guardUnseenChanges && isRecord(data)) {
       toWrite = await this.mergeUnseenSettingsChanges(
@@ -1581,7 +1593,7 @@ export class SettingsStore {
    * 4. Persist updated settings
    */
   async migrateMetadataToVaultLocation(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.isPersistenceSuppressed()) return;
     if (this.settings.metadataStorageMode === "vault-location") {
       new Notice("Already using vault location for metadata storage");
       return;
@@ -1636,7 +1648,7 @@ export class SettingsStore {
    * 4. Optionally clean up vault-location data.json
    */
   async revertMetadataToPluginDefault(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.isPersistenceSuppressed()) return;
     if (this.settings.metadataStorageMode === "plugin-default") {
       new Notice("Already using plugin default for metadata storage");
       return;
