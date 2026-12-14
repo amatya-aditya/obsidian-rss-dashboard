@@ -92,7 +92,7 @@ describe("settings load: feeds that share a feedId (#1764)", () => {
     vi.restoreAllMocks();
   });
 
-  it("keeps the copy refreshed most recently and saves the healed list once", async () => {
+  it("keeps the copy refreshed most recently but saves nothing on a read-only vault", async () => {
     await loadWith([
       feed("stale", "dup", 100),
       feed("other", "solo", 50),
@@ -103,10 +103,7 @@ describe("settings load: feeds that share a feedId (#1764)", () => {
       "fresh",
       "other",
     ]);
-    expect(saveData).toHaveBeenCalledTimes(1);
-
-    const saved = saveData.mock.calls[0]?.[0] as RssDashboardSettings;
-    expect(saved.feeds.filter((f) => f.feedId === "dup")).toHaveLength(1);
+    expect(saveData).not.toHaveBeenCalled();
   });
 
   it("keeps the first listed copy on a tie or when neither has a timestamp", async () => {
@@ -167,11 +164,10 @@ describe("settings load: feeds that share a feedId (#1764)", () => {
     expect(saved.feeds.filter((f) => f.feedId === "dup")).toHaveLength(1);
   });
 
-  it("finds no duplicate on the next load of the saved settings", async () => {
+  it("re-heals the duplicate on a later read-only load because nothing was saved", async () => {
     await loadWith([feed("stale", "dup", 1), feed("fresh", "dup", 2)]);
-    const saved = clone(saveData.mock.calls[0]?.[0] as RssDashboardSettings);
 
-    await loadWith(saved.feeds);
+    await loadWith([feed("stale", "dup", 1), feed("fresh", "dup", 2)]);
 
     expect(plugin.settings.feeds).toHaveLength(1);
     expect(saveData).not.toHaveBeenCalled();

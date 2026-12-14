@@ -560,7 +560,7 @@ describe("coalesced article-state persistence (#1384)", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps a full save for Shard storage v1, where state lives in shard content", async () => {
+  it("keeps Shard storage v1 read-only, so article state changes stay in memory and write nothing", async () => {
     const { plugin, saveData } = await startPlugin({
       storageMode: "vault-shards",
     });
@@ -570,11 +570,10 @@ describe("coalesced article-state persistence (#1384)", () => {
     void plugin.queueArticleStateSave();
     await plugin.flushPendingWrites();
 
-    expect(write).toHaveBeenCalledWith(
-      SHARD_PATH,
-      expect.stringContaining('"read": true'),
-    );
-    // Only the shard changed; the metadata snapshot is unchanged.
+    // The in-memory change still happens, but the deprecated mode is
+    // read-only, so neither the shard nor the metadata snapshot is written.
+    expect(plugin.settings.feeds[0].items[0].read).toBe(true);
+    expect(write).not.toHaveBeenCalled();
     expect(saveData).not.toHaveBeenCalled();
   });
 });

@@ -405,11 +405,12 @@ describe("loadSettings()", () => {
     expect(plugin.saveData).not.toHaveBeenCalled();
 
     const recoveredSettings = structuredClone(DEFAULT_SETTINGS);
-    recoveredSettings.storageMode = "legacy-json";
+    recoveredSettings.storageMode = "vault-shards-v2";
     resolveLoad?.(recoveredSettings);
     await retry;
     (plugin.saveData as ReturnType<typeof vi.fn>).mockClear();
 
+    plugin.settings.refreshInterval += 1;
     await plugin.saveSettings();
     expect(plugin.saveData).toHaveBeenCalledTimes(1);
   });
@@ -2651,8 +2652,8 @@ describe("applyFeedLimitsToAllFeeds()", () => {
   });
 });
 
-// ─── Storage revert routing (regression) ──────────────────────────────────────
-describe("revertToLegacyJsonStorageWithOptions()", () => {
+// ─── Storage migration routing (regression) ──────────────────────────────────
+describe("storage mode change metadata routing", () => {
   let plugin: RssDashboardPlugin;
 
   beforeEach(async () => {
@@ -2664,19 +2665,20 @@ describe("revertToLegacyJsonStorageWithOptions()", () => {
   it("writes metadata through the configured location, not straight to plugin data", async () => {
     plugin.settings = {
       ...DEFAULT_SETTINGS,
-      storageMode: "vault-shards-v2",
+      storageMode: "legacy-json",
       metadataStorageMode: "vault-location",
       metadataStorageFolder: ".rss-dashboard-data",
       feeds: [sampleFeed],
     } as RssDashboardSettings;
 
-    await plugin.revertToLegacyJsonStorageWithOptions();
+    await plugin.migrateToVaultShardsV2();
 
-    expect(plugin.settings.storageMode).toBe("legacy-json");
+    expect(plugin.settings.storageMode).toBe("vault-shards-v2");
 
-    // Reverting must not dump full settings into the plugin-default data.json:
-    // that file is the bootstrap pointer, and overwriting it with settings that
-    // still say "vault-location" makes the next load read a stale vault copy.
+    // A storage-mode change must not dump full settings into the
+    // plugin-default data.json: that file is the bootstrap pointer, and
+    // overwriting it with settings that still say "vault-location" makes the
+    // next load read a stale vault copy.
     const saveDataCalls = (plugin.saveData as ReturnType<typeof vi.fn>).mock
       .calls;
     expect(saveDataCalls.length).toBeGreaterThan(0);

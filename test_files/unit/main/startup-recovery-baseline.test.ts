@@ -64,8 +64,8 @@ describe("startup recovery baseline", () => {
   let saveData: Mock<(data: unknown) => Promise<void>>;
 
   /** Builds a plugin whose `data.json` is `data`, with saves recorded. */
-  function createPlugin(data: unknown): void {
-    plugin = new RssDashboardPlugin(App.createMock(), manifest);
+  function createPlugin(data: unknown, app: App = App.createMock()): void {
+    plugin = new RssDashboardPlugin(app, manifest);
     plugin.loadData = vi.fn(() => Promise.resolve(clone(data)));
     saveData = vi.fn(() => Promise.resolve());
     plugin.saveData = saveData;
@@ -92,26 +92,35 @@ describe("startup recovery baseline", () => {
   async function storedSettings(
     overrides: Partial<RssDashboardSettings> = {},
   ): Promise<RssDashboardSettings> {
-    createPlugin({
-      ...clone(DEFAULT_SETTINGS),
-      lastShownVersion: "2.7.0",
-      storageMode: "legacy-json",
-      startupRefreshDelaySeconds: 3600,
-      feeds: [
-        {
-          title: "shards",
-          url: "https://example.com/shards.xml",
-          folder: "Uncategorized",
-          items: [],
-          lastUpdated: 0,
-        },
-      ],
-      ...overrides,
-    });
+    const app = App.createMock();
+    await app.vault.adapter.mkdir(".rss-dashboard-data");
+    await app.vault.adapter.write(
+      ".rss-dashboard-data/user-state.json",
+      JSON.stringify({ version: 1, states: {} }),
+    );
+    createPlugin(
+      {
+        ...clone(DEFAULT_SETTINGS),
+        lastShownVersion: "2.7.0",
+        storageMode: "vault-shards-v2",
+        startupRefreshDelaySeconds: 3600,
+        feeds: [
+          {
+            title: "shards",
+            url: "https://example.com/shards.xml",
+            folder: "Uncategorized",
+            feedId: "shards",
+            items: [],
+            lastUpdated: 0,
+          },
+        ],
+        ...overrides,
+      },
+      app,
+    );
     await plugin.loadSettings();
-    await plugin.saveSettings();
+    await plugin.saveSettings({ forceMetadata: true });
     const stored = clone(saveData.mock.calls[0]?.[0] as RssDashboardSettings);
-    stored.storageMode = "vault-shards-v2";
     snapshots.count = 0;
     return stored;
   }

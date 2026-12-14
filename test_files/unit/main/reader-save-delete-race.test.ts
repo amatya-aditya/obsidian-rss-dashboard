@@ -33,6 +33,26 @@ function createDeferredCompletion() {
   return { pending, release };
 }
 
+const METADATA_FOLDER = ".rss-dashboard-data";
+const USER_STATE_PATH = `${METADATA_FOLDER}/user-state.json`;
+
+interface VaultAdapterStub {
+  read(path: string): Promise<string>;
+}
+
+interface UserStateSnapshot {
+  states: Record<string, { saved?: boolean; savedFilePath?: string }>;
+}
+
+function adapter(app: App): VaultAdapterStub {
+  return app.vault.adapter as unknown as VaultAdapterStub;
+}
+
+async function readUserState(app: App): Promise<UserStateSnapshot> {
+  const content = await adapter(app).read(USER_STATE_PATH);
+  return JSON.parse(content) as UserStateSnapshot;
+}
+
 interface SaveCallbacks {
   onArticleSaved(item: FeedItem): Promise<void>;
   handleSavedArticlePathDeleted(file: { path: string }): Promise<void>;
@@ -86,7 +106,7 @@ describe("Reader save/delete continuations", () => {
       };
       const settings = {
         ...structuredClone(DEFAULT_SETTINGS),
-        storageMode: "legacy-json",
+        storageMode: "vault-shards-v2",
         availableTags: [],
         lastShownVersion: "2.7.0",
         autoBackup: {
@@ -278,9 +298,11 @@ describe("Reader save/delete continuations", () => {
       expect(
         backingItem.tags?.some((tag) => tag.name.toLowerCase() === "saved"),
       ).toBe(false);
-      const persisted = saveData.mock.lastCall?.[0];
-      expect(persisted.feeds[0].items[0]).toMatchObject({ saved: false });
-      expect(persisted.feeds[0].items[0].savedFilePath).toBeUndefined();
+      const persistedState = (await readUserState(app)).states[
+        `${currentPlugin.settings.feeds[0].feedId}:${backingItem.guid}`
+      ];
+      expect(persistedState).toMatchObject({ saved: false });
+      expect(persistedState.savedFilePath).toBeUndefined();
     },
   );
 
@@ -312,7 +334,7 @@ describe("Reader save/delete continuations", () => {
       };
       const settings = {
         ...structuredClone(DEFAULT_SETTINGS),
-        storageMode: "legacy-json",
+        storageMode: "vault-shards-v2",
         availableTags: [],
         lastShownVersion: "2.7.0",
         autoBackup: {
@@ -380,8 +402,10 @@ describe("Reader save/delete continuations", () => {
         saved: true,
         savedFilePath: "Saved/Fallback article.md",
       });
-      const persisted = saveData.mock.lastCall?.[0];
-      expect(persisted.feeds[0].items[0]).toMatchObject({
+      const persistedState = (await readUserState(app)).states[
+        `${currentPlugin.settings.feeds[0].feedId}:${backingItem.guid}`
+      ];
+      expect(persistedState).toMatchObject({
         saved: true,
         savedFilePath: "Saved/Fallback article.md",
       });

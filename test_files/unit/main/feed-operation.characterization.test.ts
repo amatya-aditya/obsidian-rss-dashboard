@@ -159,7 +159,7 @@ function parsedFeed(url: string): Feed {
 
 function createSettings(feeds: Feed[]): RssDashboardSettings {
   const settings = structuredClone(DEFAULT_SETTINGS);
-  settings.storageMode = "legacy-json";
+  settings.storageMode = "vault-shards-v2";
   settings.feeds = feeds;
   return settings;
 }

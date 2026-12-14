@@ -42,7 +42,7 @@ function createPlugin(feeds: Feed[] = [createRefreshFeed()]) {
     ...structuredClone(DEFAULT_SETTINGS),
     feeds,
     refreshInterval: 0,
-    storageMode: "legacy-json",
+    storageMode: "vault-shards-v2",
     metadataStorageMode: "plugin-default",
     // Exercise real settings persistence without initializing backup services.
     autoBackup: {

@@ -42,12 +42,35 @@ describe("startup settings load backup", () => {
 
   it("backs up the settings that loading normalizes and saves on a fresh plugin", async () => {
     // A fresh plugin, as Obsidian constructs it: no services initialized yet.
-    const plugin = new RssDashboardPlugin(App.createMock(), createManifest());
-    // A negative refresh interval is normalized on load, which forces a save.
-    // Legacy JSON storage persists without waiting on a synced user-state file.
+    const app = App.createMock();
+    await app.vault.adapter.mkdir(".rss-dashboard-data");
+    await app.vault.adapter.write(
+      ".rss-dashboard-data/user-state.json",
+      JSON.stringify({ version: 1, states: {} }),
+    );
+    const plugin = new RssDashboardPlugin(app, createManifest());
+    // Two feeds sharing a feedId are collapsed on load, which forces a save
+    // in Shard storage v2 (the writable mode at the 3.0 cutoff).
     plugin.loadData = vi.fn().mockResolvedValue({
-      storageMode: "legacy-json",
-      refreshInterval: -5,
+      storageMode: "vault-shards-v2",
+      feeds: [
+        {
+          title: "first",
+          url: "https://example.com/first.xml",
+          folder: "",
+          items: [],
+          lastUpdated: 0,
+          feedId: "shared-id",
+        },
+        {
+          title: "second",
+          url: "https://example.com/second.xml",
+          folder: "",
+          items: [],
+          lastUpdated: 0,
+          feedId: "shared-id",
+        },
+      ],
     });
     plugin.saveData = vi.fn().mockResolvedValue(undefined);
 
