@@ -51,7 +51,6 @@ export interface ArticleHeaderCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
-  onShowShortcuts: () => void;
   onSelectArticles?: () => void;
   showSelectArticles?: boolean;
   /** Starts the fetch-all-covers run, or cancels the one in progress (#1702). */
@@ -266,7 +265,6 @@ export class ArticleHeader {
         onRefreshFeeds: () => this.callbacks.onRefreshFeeds(),
         onMarkAllAsRead: () => this.callbacks.onMarkAllAsRead(),
         onMarkAllAsUnread: () => this.callbacks.onMarkAllAsUnread(),
-        onShowShortcuts: () => this.callbacks.onShowShortcuts(),
         onSelectArticles: () => this.callbacks.onSelectArticles?.(),
         showSelectArticles: this.callbacks.showSelectArticles,
       },

@@ -154,7 +154,6 @@ interface ArticleListCallbacks {
   onMarkPageAsRead?: () => void;
   onMarkAllAsRead?: () => void;
   onMarkAllAsUnread?: () => void;
-  onShowShortcuts?: () => void;
   onSelectArticles?: () => void;
   showSelectArticles?: boolean;
   isArticleSelectionMode?: () => boolean;
@@ -344,9 +343,6 @@ export class ArticleList {
               void this.callbacks.onPersistSettings();
             this.render();
           }
-        },
-        onShowShortcuts: () => {
-          this.callbacks.onShowShortcuts?.();
         },
         onSelectArticles: () => this.callbacks.onSelectArticles?.(),
         showSelectArticles: this.callbacks.showSelectArticles,

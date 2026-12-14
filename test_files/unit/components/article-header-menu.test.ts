@@ -47,7 +47,6 @@ describe("ArticleHeaderMenu Component", () => {
       onRefreshFeeds: vi.fn(),
       onMarkAllAsRead: vi.fn(),
       onMarkAllAsUnread: vi.fn(),
-      onShowShortcuts: vi.fn(),
     } satisfies ArticleHeaderMenuCallbacks;
   });
 
@@ -97,11 +96,12 @@ describe("ArticleHeaderMenu Component", () => {
     ).toBe("Search in:");
   });
 
-  // A click released on a control must not land on its neighbour because the
-  // search area grew or shrank between press and release (#1931). jsdom has no
-  // layout, so this pins the cause: nothing in the area leaves the layout when
-  // the field gains or loses focus, or when the query is cleared.
-  it("keeps every search control in the layout across focus and query changes", () => {
+  // The menu must not show the search options before the field is reached, and
+  // it must not take them away again while a press is in progress either
+  // (#1931, #1977). The rows are collapsed by stylesheet until the search area
+  // carries the reveal class, which the first focus adds and only closing the
+  // menu clears: no blur ever collapses them.
+  it("shows the search options once the field takes focus and keeps them there", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
 
@@ -111,59 +111,65 @@ describe("ArticleHeaderMenu Component", () => {
     const searchInput = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
-    const searchButton = container.querySelector<HTMLButtonElement>(
-      ".rss-dashboard-article-search-submit-button",
-    );
-    if (!searchArea) throw new Error("Search area did not render");
-    if (!searchInput) throw new Error("Article search input did not render");
-    if (!searchButton) throw new Error("Search button did not render");
-
-    const areaLayout = () =>
-      Array.from(searchArea.children).map((child) => ({
-        cls: child.className,
-        hidden: (child as HTMLElement).hidden,
-        display: getComputedStyle(child).display,
-      }));
-
-    const unfocused = areaLayout();
-    expect(unfocused.some((child) => child.display === "none")).toBe(false);
-
-    searchInput.focus();
-    expect(areaLayout()).toEqual(unfocused);
-
-    searchInput.value = "bulk";
-    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(areaLayout()).toEqual(unfocused);
-
-    searchButton.focus();
-    expect(areaLayout()).toEqual(unfocused);
-
-    searchInput.focus();
-    searchInput.value = "";
-    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-    searchInput.blur();
-    expect(areaLayout()).toEqual(unfocused);
-  });
-
-  it("keeps the regex help and the scope control available while the field is blurred", () => {
-    const menu = new ArticleHeaderMenu(settings, "", callbacks);
-    menu.render(container);
-
-    const help = container.querySelector<HTMLElement>(
-      ".rss-dashboard-article-search-help",
-    );
     const scopeRow = container.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-scope-row",
     );
+    const markAllButton = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-mark-all-button",
+    );
+    if (!searchArea) throw new Error("Search area did not render");
+    if (!searchInput) throw new Error("Article search input did not render");
+    if (!markAllButton) throw new Error("Mark all buttons did not render");
 
-    expect(help?.hidden).toBe(false);
-    expect(help?.textContent).toContain("JavaScript regex examples");
-    expect(scopeRow?.hidden).toBe(false);
+    const revealed = () => searchArea.classList.contains("has-search-options");
+
+    expect(revealed()).toBe(false);
+
+    searchInput.focus();
+    expect(revealed()).toBe(true);
     expect(
       scopeRow?.querySelector(
         '[role="combobox"] .rss-dashboard-themed-select-value',
       )?.textContent,
     ).toBe("This page");
+
+    // A control outside the search area takes focus: this is the blur that used
+    // to collapse the row under the user's finger between press and release.
+    markAllButton.focus();
+    expect(revealed()).toBe(true);
+
+    searchInput.focus();
+    searchInput.value = "bulk";
+    searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(revealed()).toBe(true);
+
+    searchInput.blur();
+    expect(revealed()).toBe(true);
+  });
+
+  it("collapses the search options again when the menu is closed", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    const hamburger = container.querySelector<HTMLElement>(
+      ".rss-dashboard-hamburger-button",
+    )!;
+    const searchArea = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-area",
+    )!;
+    const searchInput = container.querySelector<HTMLInputElement>(
+      ".rss-dashboard-article-search-input",
+    )!;
+
+    hamburger.click();
+    searchInput.focus();
+    expect(searchArea.classList.contains("has-search-options")).toBe(true);
+
+    hamburger.click();
+    expect(searchArea.classList.contains("has-search-options")).toBe(false);
+
+    hamburger.click();
+    expect(searchArea.classList.contains("has-search-options")).toBe(false);
   });
 
   it("submits non-empty search only by button or Enter", () => {
@@ -587,7 +593,7 @@ describe("ArticleHeaderMenu Component", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("allows Tab through the menu and closes it after focus leaves", async () => {
+  it("allows Tab through the menu and closes it after focus leaves the last row", async () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
     const button = container.querySelector(
@@ -608,18 +614,47 @@ describe("ArticleHeaderMenu Component", () => {
     expect(firstTab.defaultPrevented).toBe(false);
     expect(button.getAttribute("aria-expanded")).toBe("true");
 
-    const lastButton = container.querySelector(
-      ".rss-dashboard-shortcuts-button",
-    ) as HTMLElement;
-    lastButton.focus();
+    // Without Select articles, the Mark all row is the menu's last row, so its
+    // last button is the control Tab leaves from.
+    const lastButton = container.querySelectorAll<HTMLElement>(
+      ".rss-dashboard-mark-all-buttons-row button",
+    );
+    const lastControl = lastButton[lastButton.length - 1];
+    lastControl.focus();
     const leavingTab = new KeyboardEvent("keydown", {
       key: "Tab",
       bubbles: true,
       cancelable: true,
     });
-    lastButton.dispatchEvent(leavingTab);
+    lastControl.dispatchEvent(leavingTab);
     expect(leavingTab.defaultPrevented).toBe(false);
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("closes the menu after Tab from Select articles once that row is offered", async () => {
+    callbacks.showSelectArticles = true;
+    callbacks.onSelectArticles = vi.fn();
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const button = container.querySelector<HTMLElement>(
+      ".rss-dashboard-hamburger-button",
+    )!;
+    button.click();
+
+    const lastControl = container.querySelector<HTMLElement>(
+      ".rss-dashboard-select-articles-button",
+    )!;
+    lastControl.focus();
+    lastControl.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
@@ -882,31 +917,26 @@ describe("ArticleHeaderMenu Component", () => {
     expect(callbacks.onMarkAllAsUnread).toHaveBeenCalledTimes(1);
   });
 
-  it("offers a keyboard shortcuts item at the bottom that opens the reference and closes the menu", () => {
+  // The reference lives in Settings → General → Keyboard shortcuts and in the
+  // always-available palette command, so the menu does not repeat it (#1977).
+  it("offers no Keyboard shortcuts row in the menu", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
-    const button = container.querySelector<HTMLElement>(
-      ".rss-dashboard-hamburger-button",
-    )!;
-    button.click();
+    container
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")!
+      .click();
 
-    const shortcuts = container.querySelector<HTMLElement>(
-      ".rss-dashboard-shortcuts-button",
-    );
-    expect(shortcuts).not.toBeNull();
-    expect(shortcuts?.tagName).toBe("BUTTON");
-    expect(shortcuts?.textContent).toContain("Keyboard shortcuts");
-    expect(shortcuts?.querySelector("kbd")?.textContent).toBe("?");
-    // It is the last control in the dropdown, so Tab from it can leave the menu.
-    const focusable = container.querySelectorAll(
-      ".rss-dashboard-dropdown-menu button",
-    );
-    expect(focusable[focusable.length - 1]).toBe(shortcuts);
-
-    shortcuts?.click();
-
-    expect(callbacks.onShowShortcuts).toHaveBeenCalledTimes(1);
-    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(
+      container.querySelector(".rss-dashboard-shortcuts-button"),
+    ).toBeNull();
+    expect(
+      container.querySelector(".rss-dashboard-menu-shortcuts-row"),
+    ).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll("button")).some((button) =>
+        button.textContent?.includes("Keyboard shortcuts"),
+      ),
+    ).toBe(false);
   });
 
   it("emits live and commit events for card spacing changes", () => {
