@@ -225,6 +225,8 @@ export class ArticleSaver {
   private getUseFirstSeenDateFallback: () => boolean;
   /** The feeds, for an item's feed-level language (#246). */
   private getFeeds: () => readonly Feed[];
+  /** Whether the vault is read-only at the 3.0 cutoff (ADR 0024). */
+  private readonly isReadOnlyStorage: () => boolean;
 
   constructor(
     app: App,
@@ -232,6 +234,7 @@ export class ArticleSaver {
     corsProxyUrl?: string,
     getUseFirstSeenDateFallback: () => boolean = () => false,
     getFeeds: () => readonly Feed[] = () => [],
+    isReadOnlyStorage: () => boolean = () => false,
   ) {
     this.app = app;
     this.settingsProvider =
@@ -239,6 +242,7 @@ export class ArticleSaver {
     this.corsProxyUrl = corsProxyUrl;
     this.getUseFirstSeenDateFallback = getUseFirstSeenDateFallback;
     this.getFeeds = getFeeds;
+    this.isReadOnlyStorage = isReadOnlyStorage;
   }
 
   private get settings(): ArticleSavingSettings {
@@ -955,6 +959,10 @@ guid: "{{guid}}"
     appendedMarkdown?: string,
   ): Promise<TFile | null> {
     try {
+      // A read-only vault (ADR 0024) writes no article note: the follow-up
+      // saved-state journal is gated, so writing the file would leave a note
+      // with no durable saved record.
+      if (this.isReadOnlyStorage()) return null;
       const folder = await this.resolveSaveFolder(customFolder, savedTemplate);
       const template = this.resolveSaveTemplate(customTemplate, savedTemplate);
       const contentToWrite = this.buildArticleFileContent(
