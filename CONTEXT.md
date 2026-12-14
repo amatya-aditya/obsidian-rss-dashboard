@@ -593,7 +593,7 @@ The release that turns the [[deprecated storage mode]]s read-only: 3.0. It is ke
 _Avoid_: Cutoff date, sunset, deprecation release
 
 **Read-only vault**:
-A vault whose feed storage is a [[deprecated storage mode]] on a release carrying the [[storage cutoff]]. It displays its articles, marks read state in memory for the session, exports a [[portable data bundle]], and can migrate to Shard storage v2. It writes nothing else; preference changes made while read-only are lost on quit, exactly like read marks. The state is enforced at the persistence choke point and is distinct from a failed settings load. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).
+A vault whose feed storage is a [[deprecated storage mode]] on a release carrying the [[storage cutoff]]. It can browse stored articles, mark read state for the session, export a [[portable data bundle]], and migrate to Shard storage v2. Export and migration carry session read marks and the last saved preferences. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md) and [ADR 0053](docs/adr/0053-preserve-source-through-v2-cutover.md).
 _Avoid_: Read-only mode (that names a [[deprecated storage mode]], not a vault), frozen vault, locked vault
 
 **Orphan shard**:
@@ -657,7 +657,7 @@ Moving feed content from its current feed storage mode into shard files for the 
 _Avoid_: Migrate, storage change
 
 **Frozen importer**:
-The one-way path that reads a Legacy JSON or Shard storage v1 vault and writes Shard storage v2. It is exempt from the [[read-only vault]] invariant, is tested once against committed samples of both deprecated shapes, and is then not changed, so migration stays possible after the [[storage cutoff]] without keeping the deprecated write paths. The exemption is enforced by an import allowlist rather than convention. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).
+The one-way migration from Legacy JSON or Shard storage v1 to Shard storage v2 that preserves the original data. Its behavior is pinned by released 2.x samples, with changes limited to fixes for verified migration defects. See [ADR 0053](docs/adr/0053-preserve-source-through-v2-cutover.md).
 _Avoid_: Converter, upgrader, migration tool
 
 **Storage repair**:

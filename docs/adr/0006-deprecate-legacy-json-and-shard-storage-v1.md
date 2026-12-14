@@ -28,6 +28,8 @@ Both deprecated modes become read-only when 3.0 ships. A vault still on either m
 
 At 3.0 the v1 and legacy write paths, storage repair, revert-to-legacy, and their entries in the storage-mode selector are removed. What remains is a frozen one-way importer that reads a legacy or v1 vault and writes v2. It is tested once and then does not change, so migration stays possible indefinitely while live code converges on a single mode. _(Corrected 2026-10-14: storage repair is removed only for the deprecated modes. Repair of Shard storage v2 survives, because the repair tool is not mode-specific machinery and the cutoff gives no reason to remove it. See [ADR 0024](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).)_
 
+_(Clarified 2026-12-14: [ADR 0053](0053-preserve-source-through-v2-cutover.md) permits a narrowly reviewed importer fix for a verified migration defect. The fix adds a regression case and preserves the original tests and 2.x samples. Routine refactors remain outside this exception.)_
+
 Warnings begin in 2.7.0 and are staged. Dismissing the prompt defers it to the next minor rather than silencing it, and after a third dismissal the permanent dismissal option is withdrawn — the prompt stays visible until the user acts, though it can still be deferred. The existing permanent-dismissal flag is replaced by a version-aware deferral, and that replacement must ship in 2.7.0: it is what re-reaches users who permanently dismissed the optional v2 upsell under the old flag and would otherwise meet the cutoff as unexplained breakage.
 
 Warning copy names 3.0 as the trigger and no date — "when 3.0 ships, this will stop working."
