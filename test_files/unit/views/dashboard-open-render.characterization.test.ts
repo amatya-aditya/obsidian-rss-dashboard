@@ -328,7 +328,6 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onSearchScopeChange",
   "onSearchSubmit",
   "onSelectArticles",
-  "onShowShortcuts",
   "onSortChange",
   "onTagsMutated",
   "onToggleArticleSelection",
