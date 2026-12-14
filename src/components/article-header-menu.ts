@@ -50,6 +50,12 @@ export interface ArticleHeaderMenuCallbacks {
 
 /** The controls Tab moves through inside the menu, in DOM order. */
 const MENU_FOCUSABLE_CONTROLS = 'button, input, [tabindex="0"]';
+/**
+ * State class on the search area while its collapsed rows are laid out. The
+ * stylesheet keys the reveal on it, and the Tab-close rule has to know which
+ * controls it takes out of the Tab order.
+ */
+const SEARCH_OPTIONS_REVEALED_CLASS = "has-search-options";
 
 export class ArticleHeaderMenu {
   private settings: RssDashboardSettings;
@@ -274,21 +280,30 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.remove("is-menu-open");
     this.hamburgerBtn?.classList.remove("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "false");
-    this.searchOptionsArea?.removeClass("has-search-options");
+    this.searchOptionsArea?.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
   }
 
   /**
    * The menu's last Tab stop, which Tab leaves the menu from. It is the last
-   * focusable control in DOM order rather than a named row, so adding or
+   * control Tab can reach in DOM order rather than a named row, so adding or
    * removing a row cannot leave the close-on-Tab rule pointing at a control
    * that no longer exists (#1977).
+   *
+   * A control inside the collapsed search options is not a Tab stop even though
+   * it still matches the selector, so it is skipped instead of becoming a "last"
+   * control that can never hold focus.
    */
   private getLastFocusableControl(): HTMLElement | null {
     const menu = this.dropdownMenu;
     if (!menu) return null;
+    const collapsedOptions = menu.querySelector(
+      `.rss-dashboard-article-search-area:not(.${SEARCH_OPTIONS_REVEALED_CLASS})`,
+    );
     const controls = Array.from(
       menu.querySelectorAll<HTMLElement>(MENU_FOCUSABLE_CONTROLS),
-    ).filter((control) => !control.matches(":disabled"));
+    )
+      .filter((control) => !control.matches(":disabled"))
+      .filter((control) => !collapsedOptions?.contains(control));
     return controls.at(-1) ?? null;
   }
 
@@ -455,7 +470,7 @@ export class ArticleHeaderMenu {
     // #1977). The class is latched by the first focus and cleared only when the
     // menu closes, so it costs one layout change per open menu.
     searchArea.addEventListener("focusin", () => {
-      searchArea.addClass("has-search-options");
+      searchArea.addClass(SEARCH_OPTIONS_REVEALED_CLASS);
     });
 
     const searchContainer = searchArea.createDiv({

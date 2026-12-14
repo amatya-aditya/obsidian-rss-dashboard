@@ -668,6 +668,14 @@ it again (#1977).
 - **One home per reference.** The keyboard-shortcuts reference is reached from
   Settings → General → **Keyboard shortcuts** and the always-available
   `show-keyboard-shortcuts` command; a menu row duplicating it was removed.
+- **What the latch costs.** Collapsing the rows takes the controls inside them
+  out of the Tab order and the accessibility tree until the field is focused, so
+  a user browsing elements rather than tabbing cannot reach **Search in:**,
+  **Search**, or **Explain search** before they reach the field. That is the
+  accepted trade-off for the height this rule buys back (#1977); the regex help
+  line is still announced as the field's `aria-describedby` text while hidden,
+  because the accessible description computation includes referenced hidden
+  nodes. Say so when a surface's reveal hides a control rather than decoration.
 
 ### Styling Guidelines
 

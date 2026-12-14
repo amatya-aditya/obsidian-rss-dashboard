@@ -543,6 +543,38 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(menuIsOpen(view)).toBe(false);
   });
 
+  // Nothing to apply: the gesture still dismisses the menu and leaves focus on
+  // its button, so a second Search is not a dead press (#1977, DEC-007).
+  it("closes the menu when Search re-submits the query already applied", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+    openMenu(view);
+
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(false);
+    expect(document.activeElement).toBe(menuHamburger(view));
+  });
+
+  it("closes the menu when Enter submits an empty draft", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+
+    const input = menuSearchInput(view);
+    input.focus();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+    );
+
+    expect(menuIsOpen(view)).toBe(false);
+  });
+
   // The invalid-pattern message exists only inside the menu, so closing the
   // menu on it would hide the explanation of what went wrong (#1977).
   it("keeps the menu open with the error when the submitted pattern is rejected", () => {
@@ -1015,6 +1047,11 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     await vi.advanceTimersByTimeAsync(1);
     const previousTitles = listTitles();
     expect(previousTitles).toHaveLength(10);
+    // The accepted search above closed the menu, so reopen it: this test is
+    // about what a deadline does to a menu that is open when it lands.
+    view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
 
     typeAndSubmit(view, "/lantern/i");
     await vi.advanceTimersByTimeAsync(249);
@@ -1027,6 +1064,9 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     );
     expect(searchInput(view).getAttribute("aria-invalid")).toBe("true");
     expect(listTitles()).toEqual(previousTitles);
+    // A deadline is a rejection, so the menu stays open where the message is
+    // (#1977); closing on it would hide the only explanation of the failure.
+    expect(menuIsOpen(view)).toBe(true);
   });
 
   it("applies a valid regex when its worker answers before the deadline", async () => {
