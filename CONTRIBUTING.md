@@ -395,13 +395,13 @@ Run `npm run check:release-ready -- 2.3.0-beta.1` first. For a Beta it skips cha
 
 Before tagging, bump the version with `npm version` to keep `package.json`, `package-lock.json`, `manifest.json`, and `versions.json` in sync:
 
-Run Beta bumps on the release branch only. Obsidian's community directory reads `manifest.json` and the source from the default branch (`master`), and a pre-release version there removes the plugin from the directory (#529). `dev` and `master` stay on the last shipped stable version, and CI enforces this with `node scripts/check-release-compatibility.mjs --stable-branch`.
+Run Beta bumps on the release branch only. Obsidian's community directory reads `manifest.json` and the source from the default branch (`master`), and a pre-release version there removes the plugin from the directory (#529). `master` stays on the last shipped stable version, `dev` stays on it or on the 3.0 development marker below, and CI enforces this with `node scripts/check-release-compatibility.mjs --branch <branch>`.
 
 **3.0 development manifest exception**
 
-After the maintainer confirms the 2.9 freeze tag and branch handoff, the 3.0 development baseline will allow `3.0.0-dev` at Obsidian 1.13.4 on `dev` and PRs targeting it. The marker is excluded from `versions.json`, `master`, and release publishing.
+During 3.0 development, `dev` and PRs targeting it carry `3.0.0-dev` at Obsidian 1.13.4. The marker is excluded from `versions.json`, `master`, and release publishing: the compatibility check rejects it on `master` and on release branches, `version-bump` never records it in `versions.json`, and `check:pre-release --release` refuses to publish it.
 
-Merging the development baseline unblocks 3.0-only implementation. The compatibility issue stays open through release validation and closes after a public community-directory install on an older host confirms the compatible 2.x fallback. [Decision and checkpoints in #403](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/403#issuecomment-7710705327) · [ADR 0052](docs/adr/0052-set-the-3-0-obsidian-floor-at-1-13-4.md)
+The development baseline unblocks 3.0-only implementation. The compatibility issue stays open through release validation and closes after a public community-directory install on an older host confirms the compatible 2.x fallback. [Decision and checkpoints in #403](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/403#issuecomment-7710705327) · [ADR 0052](docs/adr/0052-set-the-3-0-obsidian-floor-at-1-13-4.md)
 
 **For first Beta:**
 

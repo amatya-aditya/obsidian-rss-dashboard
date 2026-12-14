@@ -38,6 +38,13 @@ describe("getReleaseNoteForVersion", () => {
   });
 
   it("returns null when the release line has no note", () => {
-    expect(getReleaseNoteForVersion("3.0.0")).toBeNull();
+    expect(getReleaseNoteForVersion("9.9.0")).toBeNull();
+  });
+
+  it("resolves the 3.0 development marker to the 3.0 note", () => {
+    const note = getReleaseNoteForVersion("3.0.0-dev");
+
+    expect(note).toBe(getReleaseNote("3.0"));
+    expect(note).toContain("1.13.4");
   });
 });

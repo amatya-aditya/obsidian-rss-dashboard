@@ -34,7 +34,7 @@ deferred to preserve the current minimum Obsidian version.
 | Avoid `:has` because broad selector invalidation can cause performance issues                                                    |    12 | `src/styles/card-view.css:653`; `src/styles/reader-lightbox.css:257`; `src/styles/settings.css:454`, `455`, `499`, `500`, `920`, `927`, `1161`, `1168`, `1185`, `1192` | Replaced with explicit state classes in [#1922](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/1922); pending merge and community rescan. |
 | Unnecessary type assertion                                                                                                       |     4 | `src/services/import-export-service.ts:478`; `src/services/settings-store.ts:946–948`; `src/utils/article-update.ts:51`; `test_files/stubs/obsidian.ts:1390`           | Removed in #1922; pending merge and community rescan.                                                                                                   |
 | Replace `lint-staged` with an alternative package                                                                                |     1 | `package.json:68`                                                                                                                                                      | Replaced with `git-format-staged` in #1922. Windows and Ubuntu/WSL smoke checks passed; pending merge.                                                  |
-| `PluginSettingTab` does not implement `getSettingDefinitions()`; settings will not appear in Settings search on Obsidian 1.13.0+ |     1 | `src/settings/settings-tab.ts:48`                                                                                                                                      | Deferred to preserve `manifest.json` `minAppVersion` 1.8.7; revisit after a separate support-floor decision.                                            |
+| `PluginSettingTab` does not implement `getSettingDefinitions()`; settings will not appear in Settings search on Obsidian 1.13.0+ |     1 | `src/settings/settings-tab.ts:48`                                                                                                                                      | Deferred to the 3.0 Settings migration (#1982); the 3.0 support floor is now 1.13.4 (#403).                                                             |
 | Use `window.setTimeout()` instead of `setTimeout()` for popout compatibility                                                     |     1 | `test_files/unit/sync-simulator.ts:106`                                                                                                                                | Changed to `window.setTimeout` in #1922; pending merge and community rescan.                                                                            |
 | Use `.instanceOf(Element)` instead of native `instanceof Element` for cross-window checks                                        |     1 | `test_files/unit/test-toggle-helpers.ts:19`                                                                                                                            | Replaced the native check with a cross-window-safe `closest` method lookup in #1922; pending merge.                                                     |
 | Unexpected browser feature `text-decoration` is only partially supported by Obsidian 1.7.4                                       |     1 | `src/styles/settings.css:131`                                                                                                                                          | Replaced the dotted text decoration with a dotted border in #1922; pending merge and community rescan.                                                  |
@@ -83,10 +83,10 @@ follows the 2.8.0 release.
 `src/settings/settings-tab.ts` implements the imperative `display()` settings
 tab. The scanner suggests the declarative `getSettingDefinitions()` API added
 in Obsidian 1.13.0 so the plugin's settings appear in Obsidian's settings
-search. `manifest.json` still targets `minAppVersion` 1.8.7, so the imperative
-tab is the supported baseline and the declarative API is intentionally deferred
-to a future release that raises the minimum version. Implementing it is out of
-scope for 2.8.0.
+search. The 3.0 support floor is Obsidian 1.13.4 (#403), but the imperative
+tab remains the supported renderer until the native Settings search migration
+(#1982). Implementing it is out of scope for 2.9, which retains the 1.8.7
+floor.
 
 ## Post-2.6.0 remediation status (historical)
 

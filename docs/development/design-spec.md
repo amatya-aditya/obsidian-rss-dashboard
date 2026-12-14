@@ -5,9 +5,9 @@ status: active
 title: UI design spec — surfaces, controls, and visual rules
 parent: architecture
 owner: maintainers
-last_reviewed: 2026-12-12
+last_reviewed: 2026-12-14
 obsidian_reference: "1.13.7 desktop"
-min_app_version: "1.8.7"
+min_app_version: "1.13.4"
 related:
   - docs/adr/0014-obsidian-test-stub-fidelity.md
   - docs/development/compliance-patterns.md
@@ -19,6 +19,7 @@ related:
 
 ## Update History
 
+- 2026-12-14: Raise the recorded minimum app version to Obsidian 1.13.4 for the 3.0 line; 2.9 and earlier retain 1.8.7 (#403)
 - 2026-12-12: Record **Revealing Controls Without Moving Hit Targets**: the article menu's search options appear when the field is focused and stay until the menu closes, an accepted search closes the menu onto its own button, a background refresh no longer closes it, and the keyboard-shortcuts reference lives in Settings and the palette command only (#1977)
 - 2026-12-09: A free-text field that shares its row with a button (the Media **Podcast audio folder** and its **Choose folder**) takes the row's spare control width and wraps the button beneath it once the two cannot share a line, so the field shows its whole default folder path at the widths the settings layout supports (#1937)
 - 2026-11-19: Calibrate the reviewed settings rows to a 400px settings-pane breakpoint (about a 665px settings window, matching where core stacks its own rows), so the two-column layout holds at tablet widths on mouse and touch alike and stacked rows come from pane width instead of the touch query; size the control column by the text it holds and let the name/help column flex, so no dropdown or button clips its value; keep core's row background on touch instead of an invisible group card, and open **Template variables** by default (#1819)
@@ -884,12 +885,13 @@ a specificity escalation that requires the same declaration.
 
 Plugin styles and code sometimes touch Obsidian's own elements. Obsidian's DOM
 changes between versions, and the plugin supports everything from
-`minAppVersion` (1.8.7) to the current release, so target both shapes.
+`minAppVersion` (1.13.4 on the 3.0 line; 2.9 and earlier supported 1.8.7) to
+the current release, so target both shapes.
 
 - **Modal close button.** In Obsidian 1.13.7 and 1.14.4 it's
   `.modal-header-button.mod-raised.clickable-icon`, a direct child of
-  `modalEl`, and the title sits in `.modal-header`. Obsidian 1.8.7, the minimum
-  supported version, still renders `.modal-close-button` (observed on 1.8.7,
+  `modalEl`, and the title sits in `.modal-header`. Obsidian 1.8.7, the floor
+  for 2.9 and earlier, still renders `.modal-close-button` (observed on 1.8.7,
   2026-10-13). When a modal replaces the native close button, use
   `removeNativeModalCloseButton` in `src/utils/modal-close-button.ts`, which
   handles both. CSS that styles or hides the native button must list both

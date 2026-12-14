@@ -71,4 +71,14 @@ describe("version-bump", () => {
     expect(result.manifest.version).toBe("2.8.0");
     expect(result.versions).toEqual({ "2.7.0": "1.8.7", "2.8.0": "1.12.0" });
   });
+
+  it("keeps a -dev development marker out of versions.json", () => {
+    const result = createVersionBumpFixture("3.0.0-dev", "1.13.4", {
+      "2.9.0": "1.8.7",
+    });
+
+    expect(result.manifest.version).toBe("3.0.0-dev");
+    expect(result.manifest.minAppVersion).toBe("1.13.4");
+    expect(result.versions).toEqual({ "2.9.0": "1.8.7" });
+  });
 });

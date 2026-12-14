@@ -1,6 +1,7 @@
 import noteFor27 from "./notes/2.7.md";
 import noteFor28 from "./notes/2.8.md";
 import noteFor29 from "./notes/2.9.md";
+import noteFor30 from "./notes/3.0.md";
 
 export interface ReleaseNoteCatalog {
   releaseLine: Readonly<Record<string, string>>;
@@ -16,6 +17,7 @@ const RELEASE_LINE_NOTES: Readonly<Record<string, string>> = {
   "2.7": noteFor27,
   "2.8": noteFor28,
   "2.9": noteFor29,
+  "3.0": noteFor30,
 };
 
 const EXACT_VERSION_NOTES: Readonly<Record<string, string>> = {};

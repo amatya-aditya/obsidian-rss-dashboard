@@ -333,10 +333,14 @@ export default defineConfig([
   {
     files: ["src/settings/settings-tab.ts"],
     rules: {
-      // Obsidian 1.8.7 through 1.12.x need this imperative renderer and its
-      // refresh bridge. Keep deprecation checking enabled outside this file.
+      // This imperative renderer and its display() refresh bridge stay until
+      // the native Settings search migration (#1982). The rule assumes a
+      // declarative tab, where update() refreshes the definitions; this class
+      // overrides display() and rebuilds the settings DOM, so update() would
+      // not refresh it. Keep deprecation checking enabled outside this file.
       "@typescript-eslint/no-deprecated": "off",
       "obsidianmd/settings-tab/prefer-setting-definitions": "off",
+      "obsidianmd/settings-tab/prefer-update-over-display": "off",
     },
   },
 ]);
