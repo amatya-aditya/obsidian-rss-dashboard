@@ -5,7 +5,7 @@ status: active
 title: UI design spec — surfaces, controls, and visual rules
 parent: architecture
 owner: maintainers
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-12
 obsidian_reference: "1.13.7 desktop"
 min_app_version: "1.8.7"
 related:
@@ -19,6 +19,7 @@ related:
 
 ## Update History
 
+- 2026-12-12: Record **Revealing Controls Without Moving Hit Targets**: the article menu's search options appear when the field is focused and stay until the menu closes, an accepted search closes the menu onto its own button, a background refresh no longer closes it, and the keyboard-shortcuts reference lives in Settings and the palette command only (#1977)
 - 2026-12-09: A free-text field that shares its row with a button (the Media **Podcast audio folder** and its **Choose folder**) takes the row's spare control width and wraps the button beneath it once the two cannot share a line, so the field shows its whole default folder path at the widths the settings layout supports (#1937)
 - 2026-11-19: Calibrate the reviewed settings rows to a 400px settings-pane breakpoint (about a 665px settings window, matching where core stacks its own rows), so the two-column layout holds at tablet widths on mouse and touch alike and stacked rows come from pane width instead of the touch query; size the control column by the text it holds and let the name/help column flex, so no dropdown or button clips its value; keep core's row background on touch instead of an invisible group card, and open **Template variables** by default (#1819)
 - 2026-11-16: Set the default settings-row layout to stack at tablet widths, require full-width free-text fields and trailing-edge clear buttons, and document compact numeric/color-value exceptions (#1813)
@@ -637,6 +638,44 @@ Native icon buttons use their built-in Enter and Space activation. Do not add
 `role`, `tabindex`, or a `keydown` handler to reproduce button behavior.
 Legacy `div[role="button"]` controls keep their keyboard handler until they
 are migrated.
+
+### Revealing Controls Without Moving Hit Targets
+
+A control that appears on focus is a hit-testing hazard: browsers resolve a click
+from where the press started and where the release ended, so a control that
+enters or leaves the layout in between sends the click to whatever now occupies
+that spot. The dashboard article menu's regex help line and **Search in:** row
+broke a click this way (#1931), and hiding them again without a rule would break
+it again (#1977).
+
+- **Reveal once, then keep it.** The revealed controls sit under a state class on
+  the area that owns them (`has-search-options` on
+  `.rss-dashboard-article-search-area`), added by the first `focusin` and cleared
+  only when the surface closes. Never collapse on a `focusout`: that is the
+  gesture that fires between a press and its release.
+- **Reserving the space is the alternative, not the default.** Keeping the rows
+  laid out but invisible removes the hazard too, at the cost of a menu that stays
+  as tall as its expanded state. Prefer the latch when the height matters, as on a
+  phone; the collapse state is pinned in
+  `test_files/unit/styles/article-search-menu.test.ts`.
+- **A dismissed surface lands focus on its trigger.** A search the view accepts
+  closes the menu and puts focus back on the menu button; a query it rejects
+  leaves the menu open with its message, which is the only place that message
+  exists.
+- **A background re-render does not close an open surface.** A menu rebuilt by a
+  render (a feed refresh, for example) is reopened afterwards without moving
+  focus, so a phone keyboard is never raised by a render nobody asked for.
+- **One home per reference.** The keyboard-shortcuts reference is reached from
+  Settings → General → **Keyboard shortcuts** and the always-available
+  `show-keyboard-shortcuts` command; a menu row duplicating it was removed.
+- **What the latch costs.** Collapsing the rows takes the controls inside them
+  out of the Tab order and the accessibility tree until the field is focused, so
+  a user browsing elements rather than tabbing cannot reach **Search in:**,
+  **Search**, or **Explain search** before they reach the field. That is the
+  accepted trade-off for the height this rule buys back (#1977); the regex help
+  line is still announced as the field's `aria-describedby` text while hidden,
+  because the accessible description computation includes referenced hidden
+  nodes. Say so when a surface's reveal hides a control rather than decoration.
 
 ### Styling Guidelines
 

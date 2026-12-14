@@ -1699,9 +1699,6 @@ export class RssDashboardView extends ItemView {
       onMarkAllAsUnread: () => {
         this.actionMarkAllAsUnread();
       },
-      onShowShortcuts: () => {
-        this.actionOpenShortcutHelp();
-      },
       onSelectArticles: () => this.enterArticleSelectionMode(),
       showSelectArticles:
         !this.articleSelectionMode &&
@@ -1743,11 +1740,17 @@ export class RssDashboardView extends ItemView {
     this.articleRegexSearchWorker?.cancel();
     const submittedQuery = this.articleSearchQuery;
     const submittedScope = this.articleSearchScope;
-    if (!isArticleSearchActive(submittedQuery)) return;
+    // An empty draft has nothing to reject, so the submit gesture dismisses the
+    // menu like an accepted one (#1977).
+    if (!isArticleSearchActive(submittedQuery)) {
+      this.collapseArticleSearchMenu();
+      return;
+    }
     if (
       submittedQuery === this.appliedArticleSearchQuery &&
       submittedScope === this.appliedArticleSearchScope
     ) {
+      this.collapseArticleSearchMenu();
       return;
     }
 
@@ -1800,7 +1803,7 @@ export class RssDashboardView extends ItemView {
     this.appliedArticleSearchQuery = submittedQuery;
     this.appliedArticleSearchScope = submittedScope;
     if (this.articleSelectionMode) this.clearArticleSelection();
-    this.renderAfterSearchControlChange();
+    this.renderAfterSearchControlChange({ closeMenu: true });
   }
 
   private getArticleRegexSearchWorker(): ArticleRegexSearchWorkerRunner {
@@ -1842,24 +1845,63 @@ export class RssDashboardView extends ItemView {
     );
   }
 
-  private renderAfterSearchControlChange(): void {
+  private renderAfterSearchControlChange(options?: {
+    closeMenu?: boolean;
+  }): void {
     const ownerDocument = this.containerEl.ownerDocument;
     const focused = ownerDocument.activeElement as HTMLElement | null;
     const focusSnapshot = this.getArticleSearchFocusSnapshot(focused);
-    const menuWasOpen = !!this.containerEl.querySelector(
-      ".rss-dashboard-dropdown-menu.is-menu-open",
-    );
+    const menuWasOpen = this.isArticleSearchMenuOpen();
 
     this.render();
 
+    // The render rebuilds the menu closed. An accepted search therefore only
+    // has to hand focus back to the control that reopens it; every other search
+    // state change returns the person to the control they were using, with a
+    // rejected pattern keeping the menu open so its message stays visible
+    // (#1977).
+    if (options?.closeMenu) {
+      if (menuWasOpen) this.focusArticleSearchMenuButton();
+      return;
+    }
     if (!menuWasOpen) return;
     if (focusSnapshot.control === null) {
-      this.containerEl
-        .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
-        ?.click();
+      this.reopenArticleSearchMenu();
       return;
     }
     this.restoreArticleSearchFocus(focusSnapshot);
+  }
+
+  private isArticleSearchMenuOpen(): boolean {
+    return Boolean(
+      this.containerEl.querySelector(
+        ".rss-dashboard-dropdown-menu.is-menu-open",
+      ),
+    );
+  }
+
+  /** The control that opens the article menu, and reopens the one a render rebuilt. */
+  private articleSearchMenuButton(): HTMLElement | null {
+    return this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-hamburger-button",
+    );
+  }
+
+  /** Closes an open article menu and leaves focus on the control that reopens it. */
+  private collapseArticleSearchMenu(): void {
+    if (!this.isArticleSearchMenuOpen()) return;
+    const button = this.articleSearchMenuButton();
+    button?.click();
+    button?.focus();
+  }
+
+  private focusArticleSearchMenuButton(): void {
+    this.articleSearchMenuButton()?.focus();
+  }
+
+  /** Opens the menu a render rebuilt, without moving focus into it. */
+  private reopenArticleSearchMenu(): void {
+    this.articleSearchMenuButton()?.click();
   }
 
   private getArticleSearchFocusSnapshot(focused: HTMLElement | null) {
@@ -1890,29 +1932,24 @@ export class RssDashboardView extends ItemView {
     selectionEnd: number | null;
   }): void {
     if (focus.control === null) return;
-    this.containerEl
-      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
-      ?.click();
-    const selectors = {
-      search: ".rss-dashboard-article-search-input",
-      scope: ".rss-dashboard-article-search-scope",
-      submit: ".rss-dashboard-article-search-submit-button",
-    };
-    const nextControl = this.containerEl.querySelector<HTMLElement>(
-      selectors[focus.control],
-    );
-    nextControl?.focus();
-    if (
-      focus.control === "search" &&
-      nextControl?.tagName === "INPUT" &&
-      focus.selectionStart !== null &&
-      focus.selectionEnd !== null
-    ) {
-      (nextControl as HTMLInputElement).setSelectionRange(
-        focus.selectionStart,
-        focus.selectionEnd,
-      );
-    }
+    this.reopenArticleSearchMenu();
+    // The menu a render just rebuilt is still appearing, and a control that is
+    // not laid out yet refuses focus — which also means the reveal latch never
+    // fires, so the options collapsed under the retry the person was about to
+    // make. The menu owns that wait, and the field's focus is what reveals the
+    // row the other controls sit in (#1977).
+    const { selectionStart, selectionEnd } = focus;
+    void this.articleList
+      ?.focusMenuSearchControl(focus.control)
+      .then((focused) => {
+        if (!focused || focus.control !== "search") return;
+        if (selectionStart === null || selectionEnd === null) return;
+        this.containerEl
+          .querySelector<HTMLInputElement>(
+            ".rss-dashboard-article-search-input",
+          )
+          ?.setSelectionRange(selectionStart, selectionEnd);
+      });
   }
 
   private articleSelectionKey(article: FeedItem): string {
@@ -5108,6 +5145,12 @@ export class RssDashboardView extends ItemView {
 
   refresh(): void {
     this.settings = this.plugin.settings;
+    // A refresh runs on a timer and when the app comes back to the foreground,
+    // so it can re-render under an open menu with nobody having touched it. The
+    // menu a render rebuilds is closed, so reopen it afterwards; focus is left
+    // alone, because pulling it back into the search field would raise a phone's
+    // keyboard with no gesture to explain it (#1977).
+    const menuWasOpen = this.isArticleSearchMenuOpen();
     // render() replaces the article list's scroll container, so remember where
     // the reader was before it goes. A selection keeps its own position, and a
     // second refresh before the frame must reuse the value the first captured,
@@ -5121,6 +5164,7 @@ export class RssDashboardView extends ItemView {
     }
     const articleScrollTop = this.pendingArticlesScrollTop;
     this.render();
+    if (menuWasOpen) this.reopenArticleSearchMenu();
     if (articleScrollTop === null) return;
 
     window.requestAnimationFrame(() => {
