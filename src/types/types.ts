@@ -777,6 +777,24 @@ export interface RssDashboardSettings {
    * Schema version for metadata storage to support future migrations.
    */
   metadataStorageSchemaVersion: number;
+  /** FreshRSS endpoint and user-managed SecretStorage reference only. */
+  freshRss?: FreshRssSettings;
+}
+
+export type FreshRssConnectionStatus =
+  | "storage-migration-required"
+  | "credentials-unconfigured"
+  | "secret-unavailable"
+  | "secret-read-error"
+  | "test-required"
+  | "credentials-rejected"
+  | "server-unavailable"
+  | "connected";
+
+export interface FreshRssSettings {
+  endpoint: string;
+  credentialReference: string;
+  status: FreshRssConnectionStatus;
 }
 
 export type PersistedRssDashboardSettings = Omit<
