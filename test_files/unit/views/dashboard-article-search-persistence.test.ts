@@ -575,6 +575,25 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     ).toContain("All articles: 1 match");
   });
 
+  it("keeps page three and its pagination when submitting a This page search", () => {
+    renderMenuInList = true;
+    const { view, feed, internals } = createView();
+    feed.items[22].title = "Copper index atlas";
+    view.render();
+    internals.handlePageChange(3);
+    openMenu(view);
+    typeInMenuSearch(view, "Copper index atlas");
+    submitFromMenu(view);
+
+    expect(latestListArguments[7]).toBe(3);
+    expect(latestListArguments[8]).toBe(3);
+    expect(latestListArguments[10]).toBe(25);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent,
+    ).toBe("Search “Copper index atlas” in This page: 1 match");
+  });
+
   it("applies the submitted query and scope when a regex worker finishes", async () => {
     const { view } = createView();
     view.render();
@@ -957,5 +976,35 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     expect(searchInput(view).hasAttribute("aria-invalid")).toBe(false);
     expect(searchFeedback(view)).toBe("");
     expect(worker?.terminate).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the page-three regex result and pagination after an invalid submission", async () => {
+    const { view, internals } = createView();
+    view.render();
+    internals.handlePageChange(3);
+    openMenu(view);
+
+    typeAndSubmit(view, "/^Item 22$/");
+    const worker = ControlledWorker.instances.at(-1);
+    expect(worker).toBeDefined();
+    worker?.onmessage?.({ data: { matchedIndexes: [22] } } as MessageEvent);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const resultText = "Search “/^Item 22$/” in This page: 1 match";
+    const resultSummary = () =>
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
+        ?.textContent;
+    expect(resultSummary()).toBe(resultText);
+    expect(latestListArguments[7]).toBe(3);
+    expect(latestListArguments[10]).toBe(25);
+
+    typeAndSubmit(view, "/Item[/");
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(searchFeedback(view)).toContain(
+      "Invalid JavaScript regular expression",
+    );
+    expect(resultSummary()).toBe(resultText);
+    expect(latestListArguments[7]).toBe(3);
   });
 });
