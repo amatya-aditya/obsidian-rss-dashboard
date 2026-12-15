@@ -1,12 +1,33 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   canonicalizeFreshRssEndpoint,
+  identifyFreshRssUser,
   FreshRssConnectionService,
   parseCredentialBundle,
   type FreshRssHttpClient,
 } from "../../../src/services/freshrss-connection-service";
 
 describe("FreshRSS connection credentials", () => {
+  it("checks the authenticated account identity before syncing data", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ userId: "remote-user" }),
+    });
+
+    await expect(
+      identifyFreshRssUser(
+        { request },
+        "https://reader.example.test/greader.php",
+        "session-token",
+      ),
+    ).resolves.toEqual({ outcome: "identified", remoteUserId: "remote-user" });
+    expect(request).toHaveBeenCalledWith({
+      url: "https://reader.example.test/greader.php/reader/api/0/user-info?output=json",
+      method: "GET",
+      headers: { Authorization: "GoogleLogin auth=session-token" },
+    });
+  });
+
   it("parses only a complete credential bundle", () => {
     expect(
       parseCredentialBundle(

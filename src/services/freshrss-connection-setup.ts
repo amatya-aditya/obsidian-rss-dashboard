@@ -1,4 +1,4 @@
-import { normalizePath, requestUrl, type App } from "obsidian";
+import { normalizePath, type App } from "obsidian";
 import type {
   FreshRssConnectionStatus,
   FreshRssSettings,
@@ -11,13 +11,20 @@ import {
 import { testFreshRssConnection } from "./freshrss-connection-manager";
 import {
   canonicalizeFreshRssEndpoint,
+  parseCredentialBundle,
   FreshRssConnectionService,
 } from "./freshrss-connection-service";
 import { FreshRssConnectionScopeRepository } from "./freshrss-connection-scope-repository";
+import {
+  FreshRssSyncCoordinator,
+  type FreshRssSyncOutcome,
+  type FreshRssSyncOwner,
+} from "./freshrss-sync-coordinator";
+import { createFreshRssHttpClient } from "./freshrss-request-url-client";
 
 export class FreshRssConnectionSetup {
   private generation = 0;
-  private activationTail: Promise<void> = Promise.resolve();
+  private scopeOperationTail: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly app: App,
@@ -94,12 +101,9 @@ export class FreshRssConnectionSetup {
     return testFreshRssConnection({
       settings,
       secretStorage: this.app.secretStorage,
-      connectionService: new FreshRssConnectionService({
-        request: async (request) => {
-          const response = await requestUrl({ ...request, throw: false });
-          return { status: response.status, text: response.text };
-        },
-      }),
+      connectionService: new FreshRssConnectionService(
+        createFreshRssHttpClient(),
+      ),
       getScopeRepository: () =>
         this.createQueuedScopeRepository(sidecarPath, metadataPath, generation),
       ensureSidecarFolder: () =>
@@ -109,11 +113,78 @@ export class FreshRssConnectionSetup {
     });
   }
 
+  public async syncNow(owner: FreshRssSyncOwner): Promise<FreshRssSyncOutcome> {
+    owner.throwIfInactive();
+    const pluginSettings = this.getSettings();
+    const settings = pluginSettings.freshRss;
+    const metadataPath = getMetadataPath(pluginSettings);
+    const isStorageReady =
+      pluginSettings.storageMode === "vault-shards-v2" &&
+      pluginSettings.metadataStorageMode === "vault-location" &&
+      pluginSettings.metadataStorageSchemaVersion >= 2 &&
+      Boolean(metadataPath);
+    if (!isStorageReady || !metadataPath) {
+      return { outcome: "storage-migration-required" };
+    }
+    if (!settings?.endpoint || settings.status !== "connected") {
+      return { outcome: "connection-required" };
+    }
+    if (!settings.credentialReference) {
+      return { outcome: "credentials-unavailable" };
+    }
+
+    let credentialBundle: string | null;
+    try {
+      credentialBundle = this.app.secretStorage.getSecret(
+        settings.credentialReference,
+      );
+    } catch {
+      return { outcome: "secret-read-error" };
+    }
+    if (!credentialBundle) return { outcome: "credentials-unavailable" };
+    const credentials = parseCredentialBundle(credentialBundle);
+    if (!credentials) return { outcome: "credentials-rejected" };
+
+    const sidecarPath = normalizePath(`${metadataPath}/freshrss-state.json`);
+    const sidecarRepository = this.createQueuedScopeRepository(
+      sidecarPath,
+      metadataPath,
+      this.generation,
+    );
+    let scope;
+    try {
+      scope = await sidecarRepository.readActiveScope();
+    } catch {
+      return { outcome: "server-unavailable" };
+    }
+    owner.throwIfInactive();
+    if (!scope) return { outcome: "connection-required" };
+    if (scope.endpoint !== settings.endpoint) {
+      return { outcome: "scope-mismatch" };
+    }
+
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: createFreshRssHttpClient(),
+      getSettings: this.getSettings,
+      saveSettings: this.saveSettings,
+      sidecarRepository,
+    });
+    return coordinator.run({
+      endpoint: settings.endpoint,
+      credentials,
+      scope,
+      owner,
+    });
+  }
+
   private createQueuedScopeRepository(
     sidecarPath: string,
     metadataPath: string,
     generation: number,
-  ): Pick<FreshRssConnectionScopeRepository, "activate"> {
+  ): Pick<
+    FreshRssConnectionScopeRepository,
+    "activate" | "readActiveScope" | "read" | "write"
+  > {
     const repository = new FreshRssConnectionScopeRepository(
       this.app.vault.adapter,
       {
@@ -125,16 +196,25 @@ export class FreshRssConnectionSetup {
       },
     );
     return {
-      activate: (scope, isCurrent) => {
-        const activation = this.activationTail.then(() =>
+      activate: (scope, isCurrent) =>
+        this.serializeScopeOperation(() =>
           repository.activate(scope, isCurrent),
-        );
-        this.activationTail = activation.then(
-          () => undefined,
-          () => undefined,
-        );
-        return activation;
-      },
+        ),
+      readActiveScope: () =>
+        this.serializeScopeOperation(() => repository.readActiveScope()),
+      read: (scope) =>
+        this.serializeScopeOperation(() => repository.read(scope)),
+      write: (sidecar) =>
+        this.serializeScopeOperation(() => repository.write(sidecar)),
     };
+  }
+
+  private serializeScopeOperation<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.scopeOperationTail.then(operation);
+    this.scopeOperationTail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 }

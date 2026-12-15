@@ -122,6 +122,13 @@ export class FeedOperationTracker {
     new Notice("Refresh stopped.");
   }
 
+  /** Keeps the shared operation lock but prevents cancellation during commit. */
+  public disableCancellation(): void {
+    if (this.disposed || !this.globalRefreshAbortController) return;
+    this.globalRefreshAbortController = null;
+    void this.renderStatus();
+  }
+
   public updateProgress(completed: number, total: number): void {
     if (this.disposed) return;
     this.globalRefreshCompleted = completed;

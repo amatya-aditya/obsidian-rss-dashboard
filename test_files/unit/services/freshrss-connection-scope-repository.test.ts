@@ -108,4 +108,100 @@ describe("FreshRSS connection scope repository", () => {
     expect(files.get("quarantine.json")).toBe(malformed);
     expect(getContents()).toBe(malformed);
   });
+
+  it("reads and updates sync bindings while preserving unrelated sidecar state", async () => {
+    const existing = JSON.stringify({
+      version: 2,
+      scope,
+      pendingFacetMutations: [{ keep: "pending" }],
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+      extensionState: { keep: true },
+    });
+    const { store, getContents } = createStore(existing);
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+    const active = await repository.read(scope);
+
+    expect(active).toMatchObject({ scope, extensionState: { keep: true } });
+    await repository.write({
+      ...active!,
+      feedBindings: [{ feedId: "local-feed", remoteSubscriptionId: "feed/6" }],
+      articleBindings: [
+        {
+          feedId: "local-feed",
+          guid: "article/42",
+          remoteArticleId: "article/42",
+        },
+      ],
+      checkpoints: [{ remoteSubscriptionId: "feed/6", completedAtMs: 123 }],
+    });
+
+    expect(JSON.parse(getContents() ?? "{}")).toMatchObject({
+      scope,
+      pendingFacetMutations: [{ keep: "pending" }],
+      feedBindings: [{ feedId: "local-feed", remoteSubscriptionId: "feed/6" }],
+      articleBindings: [
+        {
+          feedId: "local-feed",
+          guid: "article/42",
+          remoteArticleId: "article/42",
+        },
+      ],
+      checkpoints: [{ remoteSubscriptionId: "feed/6", completedAtMs: 123 }],
+      extensionState: { keep: true },
+    });
+  });
+
+  it("refuses to read a sidecar for another account scope", async () => {
+    const existing = JSON.stringify({
+      version: 2,
+      scope,
+      pendingFacetMutations: [],
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+    });
+    const { store } = createStore(existing);
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+
+    await expect(
+      repository.read({ ...scope, remoteUserId: "other-user" }),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses to write when the sidecar has moved to another account scope", async () => {
+    const existing = JSON.stringify({
+      version: 2,
+      scope,
+      pendingFacetMutations: [],
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+    });
+    const { store, getContents } = createStore(existing);
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+    const nextScope = { ...scope, remoteUserId: "another-user" };
+
+    await expect(
+      repository.write({
+        version: 2,
+        scope: nextScope,
+        pendingFacetMutations: [],
+        feedBindings: [],
+        articleBindings: [],
+        checkpoints: [],
+      }),
+    ).rejects.toThrow("FreshRSS sync sidecar is missing or has changed scope.");
+    expect(getContents()).toBe(existing);
+  });
 });

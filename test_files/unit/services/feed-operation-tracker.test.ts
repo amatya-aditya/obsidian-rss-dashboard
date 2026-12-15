@@ -147,3 +147,31 @@ describe("FeedOperationTracker soft timeout", () => {
     expect(removeListener).toHaveBeenCalledWith("abort", expect.any(Function));
   });
 });
+
+describe("FeedOperationTracker commit lock", () => {
+  it("keeps the shared lock while disabling cancellation during persistence", async () => {
+    const renderStatus = vi
+      .fn<() => Promise<void>>()
+      .mockResolvedValue(undefined);
+    const tracker = new FeedOperationTracker(App.createMock(), {
+      activeRefreshState: new Map<string, FeedRefreshState>(),
+      renderStatus,
+      renderSidebar: vi.fn().mockResolvedValue(undefined),
+      renderSidebarStatus: vi.fn().mockResolvedValue(undefined),
+      onCancelled: () => {},
+    });
+    const signal = tracker.begin(1);
+
+    expect(signal).not.toBeNull();
+    expect(tracker.isCancellable).toBe(true);
+    tracker.disableCancellation();
+    tracker.cancel();
+
+    expect(tracker.isRunning).toBe(true);
+    expect(tracker.isCancellable).toBe(false);
+    expect(signal?.aborted).toBe(false);
+    await tracker.end();
+    expect(tracker.isRunning).toBe(false);
+    tracker.dispose();
+  });
+});
