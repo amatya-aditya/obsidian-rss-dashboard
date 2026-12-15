@@ -2083,8 +2083,8 @@ async function readVaultPath(connection) {
 /**
  * One attempt to attach. Returns `{ ok: true, ... }` on success, or
  * `{ ok: false, sawTargets, reason }` when nothing usable is up yet. A pinned
- * profile is trusted: a target that is not the expected vault throws loudly
- * instead of falling back to another port.
+ * profile never falls back to another port; an expected-vault mismatch throws,
+ * while a missing path can be retried when the caller asked to wait.
  */
 async function tryAttachOnce({
   host,
@@ -2092,6 +2092,7 @@ async function tryAttachOnce({
   title,
   expectVault,
   pinnedPort,
+  waitMs,
   settings,
   urlPrefix,
 }) {
@@ -2129,7 +2130,10 @@ async function tryAttachOnce({
   if (!ownership.ok) {
     connection.close();
     const refusal = describeOwnershipRefusal(ownership, chosen.port, target);
-    if (pinnedPort) {
+    const targetIsStillLoading =
+      waitMs > 0 &&
+      (ownership.code === "no-vault" || ownership.code === "not-a-vault");
+    if (pinnedPort && !targetIsStillLoading) {
       throw new CdpError(refusal);
     }
     return { ok: false, sawTargets: true, reason: refusal };
@@ -2184,6 +2188,7 @@ async function openTarget(host, ports, title, options = {}) {
     title,
     expectVault,
     pinnedPort,
+    waitMs,
     settings,
     urlPrefix,
   };
