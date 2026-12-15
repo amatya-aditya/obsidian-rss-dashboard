@@ -15,6 +15,8 @@ import {
   normalizedPodcastAudioFolder,
 } from "./podcast-download-paths";
 import {
+  PodcastDownloadCleanupError,
+  PodcastDownloadTransferError,
   downloadPodcastAudio,
   type PodcastDownloadProgress,
 } from "./podcast-download-transfer";
@@ -149,6 +151,12 @@ export class PodcastDownloadService {
     const key = episodeKey(item);
     const inProgress = this.downloadsInProgress.get(key);
     if (inProgress) return inProgress.result;
+    if (this.downloadsInProgress.size > 0) {
+      new Notice(
+        "Another podcast download is already in progress. Wait for it to finish before downloading another episode.",
+      );
+      return null;
+    }
 
     const targetPath = this.getExpectedPath(item);
     const job: PodcastDownloadJob = {
@@ -314,8 +322,16 @@ export class PodcastDownloadService {
       });
       const file = await this.waitForIndexedFile(targetPath);
       if (!(file instanceof TFile)) {
-        throw new Error(
+        try {
+          if (await this.app.vault.adapter.exists(targetPath)) {
+            await this.app.vault.adapter.remove(targetPath);
+          }
+        } catch (error) {
+          throw new PodcastDownloadCleanupError(targetPath, error);
+        }
+        throw new PodcastDownloadTransferError(
           "The downloaded podcast file is not available in the vault.",
+          "The saved file could not be opened by Obsidian. Try downloading it again.",
         );
       }
       this.records?.record(file.path);
@@ -324,6 +340,16 @@ export class PodcastDownloadService {
       );
       return file;
     } catch (error) {
+      if (error instanceof PodcastDownloadCleanupError) {
+        console.error(
+          `[RSS Dashboard] Could not clean up podcast download: ${error.filePath}`,
+          error,
+        );
+        new Notice(
+          `Could not remove the podcast download at “${error.filePath}”. Remove that file from your vault before retrying.`,
+        );
+        return null;
+      }
       if (signal.aborted) return null;
       // A second caller or sync may have created the file after our first
       // existence check. createBinary refuses to overwrite; reuse that file.
@@ -336,9 +362,11 @@ export class PodcastDownloadService {
         `[RSS Dashboard] Could not download podcast audio: ${audioUrl}`,
         error,
       );
-      new Notice(
-        `Could not download “${item.title}”. Check the audio URL and try again.`,
-      );
+      const nextStep =
+        error instanceof PodcastDownloadTransferError
+          ? error.noticeMessage
+          : "Check your connection or audio URL, then try again.";
+      new Notice(`Could not download “${item.title}”. ${nextStep}`);
       return null;
     }
   }

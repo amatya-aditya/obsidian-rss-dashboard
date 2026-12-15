@@ -68,7 +68,226 @@ function mockTransferWrites(
   });
 }
 
+function countTransferWrites(app: obsidian.App): () => number {
+  const adapter = app.vault.adapter;
+  const originalExists = adapter.exists.bind(adapter);
+  let partialPath: string | null = null;
+  let byteCount = 0;
+  adapter.exists = vi.fn(
+    async (path) => path === partialPath || originalExists(path),
+  );
+  adapter.writeBinary = vi.fn(async (path, data) => {
+    partialPath = path;
+    byteCount += data.byteLength;
+  });
+  adapter.appendBinary = vi.fn(async (_path, data) => {
+    byteCount += data.byteLength;
+  });
+  adapter.rename = vi.fn(async (from, to) => {
+    if (from !== partialPath) throw new Error("Partial file was not written");
+    partialPath = null;
+    await app.vault.create(to, "");
+  });
+  adapter.remove = vi.fn(async (path) => {
+    if (path === partialPath) partialPath = null;
+  });
+  return () => byteCount;
+}
+
+function streamingResponse(
+  chunks: Uint8Array[],
+  headers: Record<string, string> = {},
+): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      chunks.forEach((chunk) => controller.enqueue(chunk));
+      controller.close();
+    },
+  });
+  return {
+    status: 200,
+    ok: true,
+    headers: new Headers(headers),
+    body,
+  } as Response;
+}
+
 describe("PodcastDownloadService", () => {
+  it("writes a streamed response incrementally without assembling the episode", async () => {
+    const app = obsidian.App.createMock();
+    const writtenBytes = mockBinaryWrites(app);
+    mockTransferWrites(app, writtenBytes);
+    const firstChunk = new Uint8Array([0, 1, 127]);
+    const lastChunk = new Uint8Array([128, 254, 255]);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([firstChunk, lastChunk], { "content-length": "6" }),
+    );
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    const file = await service.downloadEpisode(episode);
+
+    expect(file?.path).toBe(service.getExpectedPath(episode));
+    expect(app.vault.adapter.writeBinary).toHaveBeenCalledTimes(1);
+    expect(app.vault.adapter.appendBinary).toHaveBeenCalledTimes(1);
+    expect(new Uint8Array(writtenBytes.get(file?.path ?? "") ?? [])).toEqual(
+      new Uint8Array([0, 1, 127, 128, 254, 255]),
+    );
+  });
+
+  it("streams episodes larger than the old 2 GiB limit without buffering them", async () => {
+    const app = obsidian.App.createMock();
+    const bytesPerChunk = new Uint8Array(4 * 1024 * 1024);
+    const chunks = Array.from({ length: 513 }, () => bytesPerChunk);
+    const totalBytes = bytesPerChunk.byteLength * chunks.length;
+    const countWrittenBytes = countTransferWrites(app);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse(chunks, { "content-length": String(totalBytes) }),
+    );
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    const file = await service.downloadEpisode(episode);
+
+    expect(file?.path).toBe(service.getExpectedPath(episode));
+    expect(countWrittenBytes()).toBe(totalBytes);
+    expect(app.vault.adapter.writeBinary).toHaveBeenCalledTimes(1);
+    expect(app.vault.adapter.appendBinary).toHaveBeenCalledTimes(512);
+  });
+
+  it("refuses a second episode while another podcast transfer is active", async () => {
+    const app = obsidian.App.createMock();
+    const service = new PodcastDownloadService(app, () => "Audio");
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
+    let started!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let fetchCalls = 0;
+    vi.mocked(window.fetch).mockImplementation((_input, init) => {
+      fetchCalls += 1;
+      if (fetchCalls > 1) {
+        return Promise.resolve(
+          streamingResponse([new Uint8Array([1])], { "content-length": "1" }),
+        );
+      }
+      started();
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    });
+    const firstDownload = service.downloadEpisode(episode);
+    await ready;
+    const secondEpisode = {
+      ...episode,
+      guid: "episode-43",
+      link: "https://example.com/episode-43",
+      audioUrl: "https://cdn.example.com/audio/episode-43.mp3",
+    };
+
+    await expect(service.downloadEpisode(secondEpisode)).resolves.toBeNull();
+
+    expect(vi.mocked(window.fetch)).toHaveBeenCalledTimes(1);
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      "Another podcast download is already in progress. Wait for it to finish before downloading another episode.",
+    );
+    expect(service.cancelDownload(episode)).toBe(true);
+    await expect(firstDownload).resolves.toBeNull();
+  });
+
+  it("rejects an incomplete declared response, removes its partial, and explains the retry", async () => {
+    const app = obsidian.App.createMock();
+    const writtenBytes = mockBinaryWrites(app);
+    mockTransferWrites(app, writtenBytes);
+    const requestUrl = vi.spyOn(obsidian, "requestUrl");
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1, 2, 3])], {
+        "content-length": "4",
+      }),
+    );
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    await expect(service.downloadEpisode(episode)).resolves.toBeNull();
+
+    expect(requestUrl).not.toHaveBeenCalled();
+    expect(writtenBytes.has(service.getExpectedPath(episode))).toBe(false);
+    expect(app.vault.adapter.remove).toHaveBeenCalledTimes(1);
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining("incomplete audio file"),
+    );
+  });
+
+  it("rejects a CORS response whose declared length differs from streamed bytes", async () => {
+    const app = obsidian.App.createMock();
+    const writtenBytes = mockBinaryWrites(app);
+    mockTransferWrites(app, writtenBytes);
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const response = streamingResponse([new Uint8Array([1, 2, 3])], {
+      "content-length": "4",
+    });
+    Object.defineProperty(response, "type", { value: "cors" });
+    vi.mocked(window.fetch).mockResolvedValueOnce(response);
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    await expect(service.downloadEpisode(episode)).resolves.toBeNull();
+
+    expect(writtenBytes.has(service.getExpectedPath(episode))).toBe(false);
+    expect(app.vault.adapter.remove).toHaveBeenCalledTimes(1);
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining("incomplete audio file"),
+    );
+  });
+
+  it("reports the exact partial path when cleanup of a failed transfer also fails", async () => {
+    const app = obsidian.App.createMock();
+    const writtenBytes = mockBinaryWrites(app);
+    mockTransferWrites(app, writtenBytes);
+    const remove = vi.mocked(app.vault.adapter.remove);
+    remove.mockRejectedValueOnce(new Error("vault is read-only"));
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1, 2, 3])], {
+        "content-length": "4",
+      }),
+    );
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    await expect(service.downloadEpisode(episode)).resolves.toBeNull();
+
+    const partialPath = String(remove.mock.calls[0]?.[0]);
+    expect(partialPath).toContain(".podcast-partial");
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining(partialPath),
+    );
+    expect(writtenBytes.has(service.getExpectedPath(episode))).toBe(false);
+  });
+
+  it("reports when a source cannot provide streaming and never uses the buffered request", async () => {
+    const app = obsidian.App.createMock();
+    const requestUrl = vi.spyOn(obsidian, "requestUrl");
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const service = new PodcastDownloadService(app, () => "Audio");
+
+    await expect(service.downloadEpisode(episode)).resolves.toBeNull();
+
+    expect(requestUrl).not.toHaveBeenCalled();
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining("streamed download"),
+    );
+    expect(notices).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      expect.stringContaining("try another source"),
+    );
+  });
+
   it("pauses downloads, deletions, and the carried-over queue while read-only", async () => {
     const app = obsidian.App.createMock();
     const service = new PodcastDownloadService(
@@ -78,7 +297,7 @@ describe("PodcastDownloadService", () => {
       undefined,
       () => true,
     );
-    const request = vi.spyOn(obsidian, "requestUrl");
+    const request = vi.mocked(window.fetch);
 
     await expect(service.downloadEpisode(episode)).resolves.toBeNull();
     await expect(service.queueDeleteEpisode(episode)).resolves.toBe(false);
@@ -123,11 +342,11 @@ describe("PodcastDownloadService", () => {
   it("keeps a save already in progress and waits for Obsidian to see the file", async () => {
     const app = obsidian.App.createMock();
     mockTransferWrites(app, mockBinaryWrites(app));
-    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: {},
-      arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
-    } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1, 2, 3, 4])], {
+        "content-length": "4",
+      }),
+    );
     const service = new PodcastDownloadService(app, () => "Audio");
     const rename = vi.mocked(app.vault.adapter.rename).getMockImplementation()!;
     vi.mocked(app.vault.adapter.rename).mockImplementation((source, target) => {
@@ -144,64 +363,78 @@ describe("PodcastDownloadService", () => {
     expect(service.findDownloadedEpisode(episode)).toBe(file);
   });
 
-  it("cleans up a canceled partial after the current request settles and allows a fresh retry", async () => {
+  it("cleans up a canceled partial and allows a fresh retry", async () => {
     const app = obsidian.App.createMock();
     const written = mockBinaryWrites(app);
     mockTransferWrites(app, written);
-    const response = (start: number, total: number) =>
-      ({
-        status: 206,
-        headers: { "content-range": `bytes ${start}-${start + 3}/${total}` },
-        arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
-      }) as unknown as obsidian.RequestUrlResponse;
-    let startSecond!: () => void;
-    const secondStarted = new Promise<void>((resolve) => {
-      startSecond = resolve;
+    let startReadingAgain!: () => void;
+    const secondRead = new Promise<void>((resolve) => {
+      startReadingAgain = resolve;
     });
-    let finishSecond!: (value: obsidian.RequestUrlResponse) => void;
-    const pending = new Promise<obsidian.RequestUrlResponse>((resolve) => {
-      finishSecond = resolve;
-    });
+    let fetchCalls = 0;
     const request = vi
-      .spyOn(obsidian, "requestUrl")
-      .mockResolvedValueOnce(response(0, 8))
-      .mockImplementationOnce(() => {
-        startSecond();
-        return pending as obsidian.RequestUrlResponsePromise;
-      })
-      .mockResolvedValueOnce(response(0, 4));
+      .mocked(window.fetch)
+      .mockImplementation((_input, init) => {
+        fetchCalls += 1;
+        if (fetchCalls > 1) {
+          return Promise.resolve(
+            streamingResponse([new Uint8Array([1, 2, 3, 4])], {
+              "content-length": "4",
+            }),
+          );
+        }
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2, 3, 4]));
+            init?.signal?.addEventListener(
+              "abort",
+              () => controller.error(new DOMException("Aborted", "AbortError")),
+              { once: true },
+            );
+          },
+          pull() {
+            startReadingAgain();
+            return new Promise<void>(() => {});
+          },
+        });
+        return Promise.resolve({
+          status: 200,
+          ok: true,
+          headers: new Headers({ "content-length": "8" }),
+          body,
+        } as Response);
+      });
     const service = new PodcastDownloadService(app, () => "Audio");
 
     const download = service.downloadEpisode(episode);
-    await secondStarted;
+    await secondRead;
+    await vi.waitFor(() => {
+      expect(app.vault.adapter.writeBinary).toHaveBeenCalledTimes(1);
+    });
     expect(service.cancelDownload(episode)).toBe(true);
     expect(service.getDownloadProgress(episode)?.canceling).toBe(true);
     const duplicate = service.downloadEpisode(episode);
-    finishSecond(response(4, 8));
     expect(await download).toBeNull();
     expect(await duplicate).toBeNull();
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(1);
     expect(written.size).toBe(0);
     expect(app.vault.adapter.remove).toHaveBeenCalledTimes(1);
     expect(service.getDownloadProgress(episode)).toBeNull();
     expect(await service.downloadEpisode(episode)).not.toBeNull();
-    expect(request).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        headers: { Range: "bytes=0-4194303" },
-      }),
-    );
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("saves the RSS audio bytes unchanged under the configured feed folder", async () => {
     const app = obsidian.App.createMock();
     const bytes = new Uint8Array([0, 1, 127, 128, 254, 255]).buffer;
-    const request = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: { "content-type": "audio/mpeg" },
-      arrayBuffer: bytes,
-      json: null,
-      text: "",
-    } as unknown as obsidian.RequestUrlResponse);
+    const request = vi
+      .mocked(window.fetch)
+      .mockResolvedValueOnce(
+        streamingResponse(
+          [new Uint8Array(bytes).slice(0, 3), new Uint8Array(bytes).slice(3)],
+          { "content-type": "audio/mpeg", "content-length": "6" },
+        ),
+      );
     const writtenBytes = mockBinaryWrites(app);
     mockTransferWrites(app, writtenBytes);
     const service = new PodcastDownloadService(
@@ -211,11 +444,10 @@ describe("PodcastDownloadService", () => {
 
     const file = await service.downloadEpisode(episode);
 
-    expect(request).toHaveBeenCalledWith({
-      url: episode.audioUrl,
-      method: "GET",
-      headers: { Range: "bytes=0-4194303" },
-    });
+    expect(request).toHaveBeenCalledWith(
+      episode.audioUrl,
+      expect.objectContaining({ method: "GET", credentials: "omit" }),
+    );
     expect(file?.path).toMatch(
       /^RSS Dashboard\/Saved podcasts\/Example Show\/A useful episode - 2026-04-03-[a-z0-9]+\.mp3$/,
     );
@@ -224,21 +456,16 @@ describe("PodcastDownloadService", () => {
     );
   });
 
-  it("reports byte progress against a known Range total and stores each chunk unchanged", async () => {
+  it("reports byte progress against a known response length and stores each chunk unchanged", async () => {
     const app = obsidian.App.createMock();
     const writtenBytes = mockBinaryWrites(app);
     mockTransferWrites(app, writtenBytes);
-    vi.spyOn(obsidian, "requestUrl")
-      .mockResolvedValueOnce({
-        status: 206,
-        headers: { "content-range": "bytes 0-3/8" },
-        arrayBuffer: new Uint8Array([0, 1, 127, 128]).buffer,
-      } as unknown as obsidian.RequestUrlResponse)
-      .mockResolvedValueOnce({
-        status: 206,
-        headers: { "content-range": "bytes 4-7/8" },
-        arrayBuffer: new Uint8Array([254, 255, 2, 3]).buffer,
-      } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse(
+        [new Uint8Array([0, 1, 127, 128]), new Uint8Array([254, 255, 2, 3])],
+        { "content-length": "8" },
+      ),
+    );
     const service = new PodcastDownloadService(app, () => "Audio");
     const observed: Array<{ bytesWritten: number; totalBytes: number | null }> =
       [];
@@ -253,6 +480,7 @@ describe("PodcastDownloadService", () => {
 
     expect(observed).toEqual([
       { bytesWritten: 0, totalBytes: null },
+      { bytesWritten: 0, totalBytes: 8 },
       { bytesWritten: 4, totalBytes: 8 },
       { bytesWritten: 8, totalBytes: 8 },
     ]);
@@ -262,15 +490,13 @@ describe("PodcastDownloadService", () => {
     expect(service.getDownloadProgress(episode)).toBeNull();
   });
 
-  it("keeps progress indeterminate when the server omits the total size", async () => {
+  it("accepts a clean stream with unknown total size and reports bytes written", async () => {
     const app = obsidian.App.createMock();
     const writtenBytes = mockBinaryWrites(app);
     mockTransferWrites(app, writtenBytes);
-    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 206,
-      headers: { "content-range": "bytes 0-3/*" },
-      arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
-    } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1, 2, 3, 4])]),
+    );
     const service = new PodcastDownloadService(app, () => "Audio");
     const observed: Array<{ bytesWritten: number; totalBytes: number | null }> =
       [];
@@ -285,44 +511,31 @@ describe("PodcastDownloadService", () => {
 
     expect(observed).toEqual([
       { bytesWritten: 0, totalBytes: null },
+      { bytesWritten: 0, totalBytes: null },
       { bytesWritten: 4, totalBytes: null },
     ]);
   });
 
-  it("keeps the full-response fallback on Obsidian versions without appendBinary", async () => {
+  it("does not compare decoded bytes with an exposed compressed response length", async () => {
     const app = obsidian.App.createMock();
-    const bytes = new Uint8Array([4, 5, 6]).buffer;
-    const request = vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: {},
-      arrayBuffer: bytes,
-      json: null,
-      text: "",
-    } as unknown as obsidian.RequestUrlResponse);
-    const writtenBytes = mockBinaryWrites(app);
-    vi.spyOn(obsidian, "requireApiVersion").mockReturnValue(false);
+    mockTransferWrites(app, mockBinaryWrites(app));
+    const response = streamingResponse([new Uint8Array([1, 2, 3, 4])], {
+      "content-length": "2",
+      "content-encoding": "gzip",
+    });
+    vi.mocked(window.fetch).mockResolvedValueOnce(response);
     const service = new PodcastDownloadService(app, () => "Audio");
 
-    const file = await service.downloadEpisode(episode);
-
-    expect(request).toHaveBeenCalledWith({
-      url: episode.audioUrl,
-      method: "GET",
-    });
-    expect(writtenBytes.get(file?.path ?? "")).toBe(bytes);
+    await expect(service.downloadEpisode(episode)).resolves.not.toBeNull();
   });
 
   it("uses a stable unique suffix when the publication date is missing", async () => {
     const app = obsidian.App.createMock();
     const writtenBytes = mockBinaryWrites(app);
     mockTransferWrites(app, writtenBytes);
-    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: {},
-      arrayBuffer: new Uint8Array([1]).buffer,
-      json: null,
-      text: "",
-    } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1])]),
+    );
     const service = new PodcastDownloadService(app, () => "Audio");
     const undatedEpisode = { ...episode, pubDate: "5" };
     const file = await service.downloadEpisode(undatedEpisode);
@@ -336,13 +549,12 @@ describe("PodcastDownloadService", () => {
   it("creates the folder chain a first download needs", async () => {
     const app = obsidian.App.createMock();
     const bytes = new Uint8Array([0, 1, 127, 128, 254, 255]).buffer;
-    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: { "content-type": "audio/mpeg" },
-      arrayBuffer: bytes,
-      json: null,
-      text: "",
-    } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array(bytes)], {
+        "content-type": "audio/mpeg",
+        "content-length": String(bytes.byteLength),
+      }),
+    );
     const writtenBytes = mockBinaryWrites(app);
     mockTransferWrites(app, writtenBytes);
     const service = new PodcastDownloadService(
@@ -379,7 +591,7 @@ describe("PodcastDownloadService", () => {
       service.getExpectedPath(episode),
       "existing",
     );
-    const request = vi.spyOn(obsidian, "requestUrl");
+    const request = vi.mocked(window.fetch);
 
     const found = service.findDownloadedEpisode(episode);
     const result = await service.downloadEpisode(episode);
@@ -406,7 +618,7 @@ describe("PodcastDownloadService", () => {
     };
     const legacyPath = legacyExpectedPodcastAudioPath("Audio", legacyEpisode);
     const existing = await app.vault.create(legacyPath, "existing");
-    const request = vi.spyOn(obsidian, "requestUrl");
+    const request = vi.mocked(window.fetch);
 
     expect(service.findDownloadedEpisode(legacyEpisode)).toBe(existing);
     expect(await service.downloadEpisode(legacyEpisode)).toBe(existing);
@@ -584,11 +796,9 @@ describe("PodcastDownloadService - downloaded-podcasts table", () => {
     const app = obsidian.App.createMock();
     const records = recordWriter();
     mockTransferWrites(app, mockBinaryWrites(app));
-    vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-      status: 200,
-      headers: { "content-length": "2" },
-      arrayBuffer: new Uint8Array([1, 2]).buffer,
-    } as unknown as obsidian.RequestUrlResponse);
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1, 2])], { "content-length": "2" }),
+    );
     const service = new PodcastDownloadService(
       app,
       () => "Audio",

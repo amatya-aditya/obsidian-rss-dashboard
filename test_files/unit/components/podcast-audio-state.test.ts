@@ -91,7 +91,11 @@ describe("podcast audio state", () => {
       ).toEqual({ label: "Downloading 42%", percent: 42, disabled: false });
       expect(
         describePodcastAudioTransfer({ bytesWritten: 512, totalBytes: null }),
-      ).toEqual({ label: "Downloading…", percent: null, disabled: false });
+      ).toEqual({
+        label: "Downloading 512 B",
+        percent: null,
+        disabled: false,
+      });
     });
 
     it("says what it is doing once the transfer can no longer be stopped", () => {
