@@ -2969,12 +2969,13 @@ export default class RssDashboardPlugin extends Plugin {
    * abrupt close keeps it. Callers update memory and the UI first and never
    * await persistence here (#1380).
    */
-  public queueArticleStateSave(
+  public async queueArticleStateSave(
     changes: readonly ArticleStateChange[] = [],
   ): Promise<void> {
-    return this.settingsStore.queueArticleStateSave(
+    await this.settingsStore.queueArticleStateSave(
       articleStateJournalChanges(this.settings.feeds, changes),
     );
+    await this.queueFreshRssReadStateChanges(changes);
   }
 
   /** Writes queued article-state changes now and resolves after they land. */
@@ -2996,6 +2997,22 @@ export default class RssDashboardPlugin extends Plugin {
       articleStateJournalChanges(this.settings.feeds, changes),
     );
     await this.saveSettings(this.settingsStore.articleStatePersistOptions());
+    await this.queueFreshRssReadStateChanges(changes);
+  }
+
+  private async queueFreshRssReadStateChanges(
+    changes: readonly ArticleStateChange[],
+  ): Promise<void> {
+    if (!changes.some((change) => typeof change.changes.read === "boolean")) {
+      return;
+    }
+    try {
+      await this.getFreshRssSetup().queueReadStateChanges(changes);
+    } catch {
+      new Notice(
+        "Read state was saved locally, but its FreshRSS sync could not be queued.",
+      );
+    }
   }
 
   migrateMetadataToVaultLocation(): Promise<void> {

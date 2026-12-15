@@ -795,6 +795,7 @@ export interface FreshRssSettings {
   endpoint: string;
   credentialReference: string;
   status: FreshRssConnectionStatus;
+  stateSyncMode?: "two-way" | "receive-only";
 }
 
 export type PersistedRssDashboardSettings = Omit<

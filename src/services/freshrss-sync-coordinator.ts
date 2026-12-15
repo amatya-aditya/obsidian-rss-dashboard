@@ -12,9 +12,14 @@ import {
   FreshRssConnectionScopeRepository,
   type FreshRssArticleBinding,
   type FreshRssFeedBinding,
+  type FreshRssPendingReadMutation,
   type FreshRssSidecarFile,
   type FreshRssSyncCheckpoint,
 } from "./freshrss-connection-scope-repository";
+import {
+  isFreshRssPendingReadMutation,
+  withFreshRssSidecarMutationLock,
+} from "./freshrss-article-state";
 import {
   FreshRssSyncClient,
   type FreshRssRemoteArticle,
@@ -23,6 +28,10 @@ import {
 import { getMetadataPath } from "./metadata-location";
 
 export const FRESHRSS_SYNC_ARTICLES_PER_SUBSCRIPTION = 50;
+export const FRESHRSS_SYNC_STATE_PAGE_SIZE = 1000;
+export const FRESHRSS_SYNC_STATE_ID_CAP = 25_000;
+const FRESHRSS_READ_STATE_STREAM = "user/-/state/com.google/read";
+const FRESHRSS_UNREAD_STATE_STREAM = "user/-/state/com.google/unread";
 
 export interface FreshRssSyncOwner {
   signal: AbortSignal;
@@ -69,6 +78,7 @@ interface FreshRssSyncAccumulator {
   feedBindings: FreshRssFeedBinding[];
   articleBindings: FreshRssArticleBinding[];
   checkpoints: FreshRssSyncCheckpoint[];
+  pendingCheckpointSubscriptionIds: string[];
   createdFeedCount: number;
   linkedFeedCount: number;
   ambiguousSubscriptionCount: number;
@@ -203,44 +213,61 @@ function upsertCheckpoint(
 async function commitFreshRssSync(input: {
   settings: RssDashboardSettings;
   originalFeeds: Feed[];
-  sidecar: FreshRssSidecarFile;
   nextSidecar: FreshRssSidecarFile;
   nextFeeds: Feed[];
   settingsChanged: boolean;
   saveSettings(): Promise<void>;
-  sidecarRepository: Pick<FreshRssConnectionScopeRepository, "write">;
+  sidecarRepository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
   owner: FreshRssSyncOwner;
 }): Promise<void> {
-  input.owner.throwIfInactive();
-  input.owner.beginCommit();
-  let sidecarWriteAttempted = false;
-  let settingsWriteAttempted = false;
-  try {
-    sidecarWriteAttempted = true;
-    await input.sidecarRepository.write(input.nextSidecar);
-    if (input.settingsChanged) {
-      input.settings.feeds = input.nextFeeds;
-      settingsWriteAttempted = true;
-      await input.saveSettings();
-    }
-  } catch (error) {
-    if (settingsWriteAttempted) {
-      input.settings.feeds = input.originalFeeds;
-      try {
+  return withFreshRssSidecarMutationLock(async () => {
+    const latestSidecar = await input.sidecarRepository.read(
+      input.nextSidecar.scope,
+    );
+    input.owner.throwIfInactive();
+    if (!latestSidecar) throw new Error("FreshRSS sync sidecar scope changed.");
+    const previousSidecar = cloneSidecar(latestSidecar);
+    const settingsChanged =
+      input.settingsChanged ||
+      applyPendingReadOverrides(
+        input.nextFeeds,
+        input.nextSidecar.articleBindings,
+        latestSidecar.pendingFacetMutations,
+      );
+    input.owner.beginCommit();
+    let sidecarWriteAttempted = false;
+    let settingsWriteAttempted = false;
+    try {
+      sidecarWriteAttempted = true;
+      await input.sidecarRepository.write({
+        ...latestSidecar,
+        ...input.nextSidecar,
+        pendingFacetMutations: latestSidecar.pendingFacetMutations,
+      });
+      if (settingsChanged) {
+        input.settings.feeds = input.nextFeeds;
+        settingsWriteAttempted = true;
         await input.saveSettings();
-      } catch {
-        // Keep the original persistence error; rollback remains best effort.
       }
-    }
-    if (sidecarWriteAttempted) {
-      try {
-        await input.sidecarRepository.write(input.sidecar);
-      } catch {
-        // Keep the original persistence error; rollback remains best effort.
+    } catch (error) {
+      if (settingsWriteAttempted) {
+        input.settings.feeds = input.originalFeeds;
+        try {
+          await input.saveSettings();
+        } catch {
+          // Keep the original persistence error; rollback remains best effort.
+        }
       }
+      if (sidecarWriteAttempted) {
+        try {
+          await input.sidecarRepository.write(previousSidecar);
+        } catch {
+          // Keep the original persistence error; rollback remains best effort.
+        }
+      }
+      throw error;
     }
-    throw error;
-  }
+  });
 }
 
 export class FreshRssSyncCoordinator {
@@ -288,15 +315,6 @@ export class FreshRssSyncCoordinator {
       authResult.authToken,
       owner.signal,
     );
-    const subscriptionsResult = await client.listSubscriptions();
-    owner.throwIfInactive();
-    if (subscriptionsResult.outcome === "auth-rejected") {
-      return { outcome: "credentials-rejected" };
-    }
-    if (subscriptionsResult.outcome !== "ok") {
-      return { outcome: "server-unavailable" };
-    }
-
     let sidecar: FreshRssSidecarFile | null;
     try {
       sidecar = await this.deps.sidecarRepository.read(input.scope);
@@ -305,6 +323,25 @@ export class FreshRssSyncCoordinator {
     }
     owner.throwIfInactive();
     if (!sidecar) return { outcome: "scope-mismatch" };
+
+    const flushOutcome = await flushReadMutationsForMode({
+      settings,
+      client,
+      repository: this.deps.sidecarRepository,
+      scope: input.scope,
+      pending: sidecar.pendingFacetMutations,
+      owner,
+    });
+    if (flushOutcome !== "complete") return { outcome: flushOutcome };
+
+    const subscriptionsResult = await client.listSubscriptions();
+    owner.throwIfInactive();
+    if (subscriptionsResult.outcome === "auth-rejected") {
+      return { outcome: "credentials-rejected" };
+    }
+    if (subscriptionsResult.outcome !== "ok") {
+      return { outcome: "server-unavailable" };
+    }
 
     const originalFeeds = settings.feeds;
     const syncState: FreshRssSyncAccumulator = {
@@ -317,6 +354,7 @@ export class FreshRssSyncCoordinator {
         ...binding,
       })),
       checkpoints: sidecar.checkpoints.map((checkpoint) => ({ ...checkpoint })),
+      pendingCheckpointSubscriptionIds: [],
       createdFeedCount: 0,
       linkedFeedCount: 0,
       ambiguousSubscriptionCount: 0,
@@ -325,26 +363,31 @@ export class FreshRssSyncCoordinator {
       settingsChanged: false,
     };
 
-    for (const subscription of subscriptionsResult.data) {
-      owner.throwIfInactive();
-      const result = await this.syncSubscription(
-        subscription,
-        client,
-        syncState,
-        settings,
-        owner,
-      );
-      if (result === "credentials-rejected") {
-        return { outcome: "credentials-rejected" };
-      }
-      if (result === "partial") syncState.partial = true;
+    const subscriptionOutcome = await this.syncSubscriptions(
+      subscriptionsResult.data,
+      client,
+      syncState,
+      settings,
+      owner,
+    );
+    if (subscriptionOutcome === "credentials-rejected") {
+      return { outcome: "credentials-rejected" };
     }
+    const readStateOutcome = await reconcileReadStateForMode(
+      settings,
+      client,
+      syncState,
+      owner,
+    );
+    if (readStateOutcome === "credentials-rejected") {
+      return { outcome: "credentials-rejected" };
+    }
+    if (readStateOutcome === "partial") syncState.partial = true;
 
     owner.throwIfInactive();
     await commitFreshRssSync({
       settings,
       originalFeeds,
-      sidecar: cloneSidecar(sidecar),
       nextSidecar: {
         ...cloneSidecar(sidecar),
         scope: input.scope,
@@ -460,7 +503,272 @@ export class FreshRssSyncCoordinator {
     }
 
     if (idsResult.data.continuation !== null) return "partial";
-    upsertCheckpoint(syncState.checkpoints, subscription.remoteSubscriptionId);
+    if ((settings.freshRss?.stateSyncMode ?? "two-way") === "two-way") {
+      syncState.pendingCheckpointSubscriptionIds.push(
+        subscription.remoteSubscriptionId,
+      );
+    } else {
+      upsertCheckpoint(
+        syncState.checkpoints,
+        subscription.remoteSubscriptionId,
+      );
+    }
     return "complete";
   }
+
+  private async syncSubscriptions(
+    subscriptions: FreshRssSubscription[],
+    client: FreshRssSyncClient,
+    syncState: FreshRssSyncAccumulator,
+    settings: RssDashboardSettings,
+    owner: FreshRssSyncOwner,
+  ): Promise<"complete" | "credentials-rejected"> {
+    for (const subscription of subscriptions) {
+      owner.throwIfInactive();
+      const result = await this.syncSubscription(
+        subscription,
+        client,
+        syncState,
+        settings,
+        owner,
+      );
+      if (result === "credentials-rejected") return result;
+      if (result === "partial") syncState.partial = true;
+    }
+    return "complete";
+  }
+}
+
+async function flushReadMutationsForMode(input: {
+  settings: RssDashboardSettings;
+  client: FreshRssSyncClient;
+  repository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
+  scope: FreshRssConnectionScope;
+  pending: unknown[];
+  owner: FreshRssSyncOwner;
+}): Promise<FreshRssMutationFlushOutcome> {
+  if ((input.settings.freshRss?.stateSyncMode ?? "two-way") !== "two-way") {
+    return "complete";
+  }
+  return flushPendingReadMutations(
+    input.client,
+    input.repository,
+    input.scope,
+    input.pending,
+    input.owner,
+  );
+}
+
+async function reconcileReadStateForMode(
+  settings: RssDashboardSettings,
+  client: FreshRssSyncClient,
+  syncState: FreshRssSyncAccumulator,
+  owner: FreshRssSyncOwner,
+): Promise<"complete" | "partial" | "credentials-rejected"> {
+  if ((settings.freshRss?.stateSyncMode ?? "two-way") !== "two-way") {
+    return "complete";
+  }
+  return reconcileReadStateAndCheckpoints(client, syncState, owner);
+}
+
+type FreshRssReadStateScanResult =
+  | { outcome: "complete" | "partial"; itemIds: Set<string> }
+  | { outcome: "credentials-rejected" };
+
+async function scanReadStateIds(
+  client: FreshRssSyncClient,
+  streamId: string,
+  owner: FreshRssSyncOwner,
+): Promise<FreshRssReadStateScanResult> {
+  const itemIds = new Set<string>();
+  const seenContinuations = new Set<string>();
+  let continuation: string | null = null;
+  let scannedIds = 0;
+  while (scannedIds < FRESHRSS_SYNC_STATE_ID_CAP) {
+    owner.throwIfInactive();
+    const pageSize = Math.min(
+      FRESHRSS_SYNC_STATE_PAGE_SIZE,
+      FRESHRSS_SYNC_STATE_ID_CAP - scannedIds,
+    );
+    const result = await client.listItemIds(streamId, pageSize, continuation);
+    owner.throwIfInactive();
+    if (result.outcome === "auth-rejected") {
+      return { outcome: "credentials-rejected" };
+    }
+    if (result.outcome !== "ok") return { outcome: "partial", itemIds };
+
+    scannedIds += result.data.itemRefs.length;
+    for (const itemId of result.data.itemRefs) itemIds.add(itemId);
+    if (result.data.continuation === null) {
+      return { outcome: "complete", itemIds };
+    }
+    if (
+      result.data.itemRefs.length === 0 ||
+      seenContinuations.has(result.data.continuation) ||
+      scannedIds >= FRESHRSS_SYNC_STATE_ID_CAP
+    ) {
+      return { outcome: "partial", itemIds };
+    }
+    seenContinuations.add(result.data.continuation);
+    continuation = result.data.continuation;
+  }
+  return { outcome: "partial", itemIds };
+}
+
+async function reconcileReadStateAndCheckpoints(
+  client: FreshRssSyncClient,
+  syncState: FreshRssSyncAccumulator,
+  owner: FreshRssSyncOwner,
+): Promise<"complete" | "partial" | "credentials-rejected"> {
+  if (syncState.articleBindings.length === 0) {
+    for (const subscriptionId of syncState.pendingCheckpointSubscriptionIds) {
+      upsertCheckpoint(syncState.checkpoints, subscriptionId);
+    }
+    return "complete";
+  }
+
+  const readScan = await scanReadStateIds(
+    client,
+    FRESHRSS_READ_STATE_STREAM,
+    owner,
+  );
+  if (readScan.outcome === "credentials-rejected") return readScan.outcome;
+  const unreadScan = await scanReadStateIds(
+    client,
+    FRESHRSS_UNREAD_STATE_STREAM,
+    owner,
+  );
+  if (unreadScan.outcome === "credentials-rejected") return unreadScan.outcome;
+  if (readScan.outcome !== "complete" || unreadScan.outcome !== "complete") {
+    return "partial";
+  }
+
+  for (const binding of syncState.articleBindings) {
+    const remoteIsRead = readScan.itemIds.has(binding.remoteArticleId);
+    const remoteIsUnread = unreadScan.itemIds.has(binding.remoteArticleId);
+    if (remoteIsRead === remoteIsUnread) continue;
+    const article = syncState.feeds
+      .find((feed) => feed.feedId === binding.feedId)
+      ?.items.find((item) => item.guid === binding.guid);
+    if (article && article.read !== remoteIsRead) {
+      article.read = remoteIsRead;
+      syncState.settingsChanged = true;
+    }
+  }
+  for (const subscriptionId of syncState.pendingCheckpointSubscriptionIds) {
+    upsertCheckpoint(syncState.checkpoints, subscriptionId);
+  }
+  return "complete";
+}
+
+type FreshRssMutationFlushOutcome =
+  "complete" | "credentials-rejected" | "server-unavailable";
+
+async function flushPendingReadMutations(
+  client: FreshRssSyncClient,
+  repository: Pick<FreshRssConnectionScopeRepository, "read" | "write">,
+  scope: FreshRssConnectionScope,
+  pendingValues: unknown[],
+  owner: FreshRssSyncOwner,
+): Promise<FreshRssMutationFlushOutcome> {
+  const pending = pendingValues.filter(
+    (value): value is FreshRssPendingReadMutation =>
+      isFreshRssPendingReadMutation(value) &&
+      value.retryDisposition !== "manual",
+  );
+  if (pending.length === 0) return "complete";
+
+  const tokenResult = await client.getModificationToken();
+  owner.throwIfInactive();
+  if (tokenResult.outcome === "auth-rejected") return "credentials-rejected";
+  if (tokenResult.outcome !== "ok") return "server-unavailable";
+
+  for (let offset = 0; offset < pending.length; offset += 50) {
+    const batch = pending.slice(offset, offset + 50);
+    for (const read of [true, false]) {
+      const mutations = batch.filter(
+        (mutation) => mutation.desiredState === read,
+      );
+      if (mutations.length === 0) continue;
+      owner.throwIfInactive();
+      const result = await client.updateReadState(
+        mutations.map((mutation) => mutation.remoteArticleId),
+        read,
+        tokenResult.data,
+      );
+      owner.throwIfInactive();
+      if (result.outcome === "auth-rejected") return "credentials-rejected";
+
+      const operationIds = new Set(
+        mutations.map((mutation) => mutation.operationId),
+      );
+      const saved = await withFreshRssSidecarMutationLock(async () => {
+        const current = await repository.read(scope);
+        if (!current) return false;
+        const currentPending = current.pendingFacetMutations;
+        if (result.outcome === "ok") {
+          await repository.write({
+            ...current,
+            pendingFacetMutations: currentPending.filter(
+              (value) =>
+                !isFreshRssPendingReadMutation(value) ||
+                !operationIds.has(value.operationId),
+            ),
+          });
+          return true;
+        }
+        await repository.write({
+          ...current,
+          pendingFacetMutations: currentPending.map((value) => {
+            if (
+              !isFreshRssPendingReadMutation(value) ||
+              !operationIds.has(value.operationId)
+            ) {
+              return value;
+            }
+            return {
+              ...value,
+              attemptCount: value.attemptCount + 1,
+              lastError:
+                result.outcome === "terminal-error"
+                  ? `FreshRSS rejected the read-state update (HTTP ${result.status}).`
+                  : "FreshRSS did not acknowledge the read-state update.",
+              ...(result.outcome === "terminal-error"
+                ? { retryDisposition: "manual" as const }
+                : {}),
+            } satisfies FreshRssPendingReadMutation;
+          }),
+        });
+        return false;
+      });
+      if (!saved) return "server-unavailable";
+    }
+  }
+  return "complete";
+}
+
+function applyPendingReadOverrides(
+  feeds: Feed[],
+  bindings: FreshRssArticleBinding[],
+  pendingValues: unknown[],
+): boolean {
+  const pendingByRemoteId = new Map<string, FreshRssPendingReadMutation>();
+  for (const value of pendingValues) {
+    if (isFreshRssPendingReadMutation(value)) {
+      pendingByRemoteId.set(value.remoteArticleId, value);
+    }
+  }
+
+  let changed = false;
+  for (const binding of bindings) {
+    const pending = pendingByRemoteId.get(binding.remoteArticleId);
+    if (!pending) continue;
+    const article = feeds
+      .find((feed) => feed.feedId === binding.feedId)
+      ?.items.find((item) => item.guid === binding.guid);
+    if (!article || article.read === pending.desiredState) continue;
+    article.read = pending.desiredState;
+    changed = true;
+  }
+  return changed;
 }

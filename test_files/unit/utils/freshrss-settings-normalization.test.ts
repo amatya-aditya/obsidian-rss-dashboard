@@ -17,6 +17,7 @@ describe("FreshRSS settings normalization", () => {
       endpoint: "https://reader.example.test/api/greader.php",
       credentialReference: "my-secret",
       status: "connected",
+      stateSyncMode: "two-way",
     });
   });
 
@@ -30,6 +31,20 @@ describe("FreshRSS settings normalization", () => {
       endpoint: "",
       credentialReference: "my-secret",
       status: "test-required",
+      stateSyncMode: "two-way",
     });
+  });
+
+  it("preserves Receive-only while normalizing configured FreshRSS settings", () => {
+    const settings = loadAndNormalizeSettings({
+      freshRss: {
+        endpoint: "https://reader.example.test/api/greader.php",
+        credentialReference: "my-secret",
+        status: "connected",
+        stateSyncMode: "receive-only",
+      },
+    });
+
+    expect(settings.freshRss?.stateSyncMode).toBe("receive-only");
   });
 });

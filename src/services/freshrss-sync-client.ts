@@ -6,6 +6,12 @@ export type FreshRssRequestOutcome<T> =
   | { outcome: "auth-rejected" }
   | { outcome: "unavailable" };
 
+export type FreshRssMutationOutcome =
+  | { outcome: "ok"; data: void }
+  | { outcome: "auth-rejected" }
+  | { outcome: "terminal-error"; status: 400 | 404 | 422 }
+  | { outcome: "unavailable" };
+
 export interface FreshRssSubscription {
   remoteSubscriptionId: string;
   title: string;
@@ -89,8 +95,17 @@ function parseItemIdsResponse(
       itemRefs.push(entry.id);
     }
 
+    if (itemRefs.length > Math.max(0, Math.floor(limit))) return null;
+    if (
+      parsed.continuation !== undefined &&
+      parsed.continuation !== null &&
+      (typeof parsed.continuation !== "string" || !parsed.continuation)
+    ) {
+      return null;
+    }
+
     return {
-      itemRefs: itemRefs.slice(0, Math.max(0, Math.floor(limit))),
+      itemRefs,
       continuation:
         typeof parsed.continuation === "string" && parsed.continuation
           ? parsed.continuation
@@ -193,12 +208,16 @@ export class FreshRssSyncClient {
   }
 
   public async listItemIds(
-    remoteSubscriptionId: string,
+    streamId: string,
     limit: number,
+    continuation: string | null = null,
   ): Promise<FreshRssRequestOutcome<FreshRssItemIdsPage>> {
     try {
+      const continuationParameter = continuation
+        ? `&c=${encodeURIComponent(continuation)}`
+        : "";
       const response = await this.httpClient.request({
-        url: `${this.endpoint}/reader/api/0/stream/items/ids?output=json&n=${limit}&s=${encodeURIComponent(remoteSubscriptionId)}`,
+        url: `${this.endpoint}/reader/api/0/stream/items/ids?output=json&n=${limit}&s=${encodeURIComponent(streamId)}${continuationParameter}`,
         method: "GET",
         headers: this.authHeaders(),
         ...(this.signal ? { signal: this.signal } : {}),
@@ -242,6 +261,66 @@ export class FreshRssSyncClient {
       return articles
         ? { outcome: "ok", data: articles }
         : { outcome: "unavailable" };
+    } catch {
+      return { outcome: "unavailable" };
+    }
+  }
+
+  public async getModificationToken(): Promise<FreshRssRequestOutcome<string>> {
+    try {
+      const response = await this.httpClient.request({
+        url: `${this.endpoint}/reader/api/0/token`,
+        method: "GET",
+        headers: this.authHeaders(),
+        ...(this.signal ? { signal: this.signal } : {}),
+      });
+      if (isRejectedStatus(response.status))
+        return { outcome: "auth-rejected" };
+      if (response.status !== 200 || !response.text.trim()) {
+        return { outcome: "unavailable" };
+      }
+      return { outcome: "ok", data: response.text.trim() };
+    } catch {
+      return { outcome: "unavailable" };
+    }
+  }
+
+  public async updateReadState(
+    remoteArticleIds: string[],
+    read: boolean,
+    modificationToken: string,
+  ): Promise<FreshRssMutationOutcome> {
+    if (remoteArticleIds.length === 0)
+      return { outcome: "ok", data: undefined };
+
+    const params = new URLSearchParams();
+    params.set("T", modificationToken);
+    remoteArticleIds.forEach((id) => params.append("i", id));
+    params.set(read ? "a" : "r", "user/-/state/com.google/read");
+    try {
+      const response = await this.httpClient.request({
+        url: `${this.endpoint}/reader/api/0/edit-tag`,
+        method: "POST",
+        body: params.toString(),
+        headers: {
+          ...this.authHeaders(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        ...(this.signal ? { signal: this.signal } : {}),
+      });
+      if (isRejectedStatus(response.status))
+        return { outcome: "auth-rejected" };
+      if (
+        response.status === 400 ||
+        response.status === 404 ||
+        response.status === 422
+      ) {
+        return { outcome: "terminal-error", status: response.status };
+      }
+      if (response.status !== 200 || response.text.trim() !== "OK") {
+        return { outcome: "unavailable" };
+      }
+      return { outcome: "ok", data: undefined };
     } catch {
       return { outcome: "unavailable" };
     }

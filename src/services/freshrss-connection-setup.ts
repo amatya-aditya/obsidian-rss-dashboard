@@ -21,6 +21,8 @@ import {
   type FreshRssSyncOwner,
 } from "./freshrss-sync-coordinator";
 import { createFreshRssHttpClient } from "./freshrss-request-url-client";
+import { queueFreshRssReadStateChanges } from "./freshrss-article-state";
+import type { ArticleStateChange } from "../utils/article-update";
 
 export class FreshRssConnectionSetup {
   private generation = 0;
@@ -44,6 +46,7 @@ export class FreshRssConnectionSetup {
     settings.freshRss = {
       endpoint: normalizedEndpoint,
       credentialReference,
+      stateSyncMode: previous?.stateSyncMode ?? "two-way",
       status:
         previous?.endpoint === normalizedEndpoint &&
         previous.credentialReference === credentialReference
@@ -62,6 +65,7 @@ export class FreshRssConnectionSetup {
       endpoint: "",
       credentialReference: "",
       status: "credentials-unconfigured",
+      stateSyncMode: "two-way",
     };
     pluginSettings.freshRss ??= settings;
     const generation = ++this.generation;
@@ -174,6 +178,24 @@ export class FreshRssConnectionSetup {
       credentials,
       scope,
       owner,
+    });
+  }
+
+  public async queueReadStateChanges(
+    changes: readonly ArticleStateChange[],
+  ): Promise<void> {
+    const settings = this.getSettings();
+    const metadataPath = getMetadataPath(settings);
+    if (!metadataPath || !settings.freshRss?.endpoint) return;
+    const sidecarRepository = this.createQueuedScopeRepository(
+      normalizePath(`${metadataPath}/freshrss-state.json`),
+      metadataPath,
+      this.generation,
+    );
+    await queueFreshRssReadStateChanges({
+      settings,
+      changes,
+      sidecarRepository,
     });
   }
 

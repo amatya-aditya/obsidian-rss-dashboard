@@ -12,8 +12,16 @@ const endpoint = "https://reader.example.test/greader.php";
 const scope = { endpoint, remoteUserId: "remote-user" };
 const credentials = { username: "reader", apiPassword: "api-secret" };
 
-function makeSettings(): RssDashboardSettings {
+function makeSettings(
+  stateSyncMode: "two-way" | "receive-only" = "receive-only",
+): RssDashboardSettings {
   const settings = structuredClone(DEFAULT_SETTINGS);
+  settings.freshRss = {
+    endpoint,
+    credentialReference: "secret-reference",
+    status: "connected",
+    stateSyncMode,
+  };
   settings.storageMode = "vault-shards-v2";
   settings.metadataStorageMode = "vault-location";
   settings.metadataStorageFolder = "metadata";
@@ -53,6 +61,114 @@ function makeOwner(signal = new AbortController().signal) {
       if (signal.aborted) throw new Error("sync stopped");
     }),
   };
+}
+
+function stateSyncHarness(input: {
+  settings: RssDashboardSettings;
+  sidecar: FreshRssSidecarFile;
+  readIds?: string[];
+  unreadIds?: string[];
+  readPages?: Array<{ ids: string[]; continuation: string | null }>;
+  unreadPages?: Array<{ ids: string[]; continuation: string | null }>;
+  unavailableUnread?: boolean;
+  accountId?: string;
+  writeStatus?: number;
+  subscriptions?: Array<{ id: string; title: string; url: string }>;
+  recentIds?: string[];
+  articles?: Array<Record<string, unknown>>;
+  onWrite?: () => void;
+}) {
+  const requests: string[] = [];
+  const statePageCounts = new Map<string, number>();
+  const request = vi.fn<FreshRssHttpClient["request"]>(async (request) => {
+    requests.push(request.url);
+    if (request.url.endsWith("/accounts/ClientLogin")) {
+      return { status: 200, text: "Auth=session-token" };
+    }
+    if (request.url.includes("/reader/api/0/user-info")) {
+      return {
+        status: 200,
+        text: JSON.stringify({ userId: input.accountId ?? scope.remoteUserId }),
+      };
+    }
+    if (request.url.endsWith("/reader/api/0/token")) {
+      return { status: 200, text: "fresh-token" };
+    }
+    if (request.url.endsWith("/reader/api/0/edit-tag")) {
+      input.onWrite?.();
+      const status = input.writeStatus ?? 200;
+      return { status, text: status === 200 ? "OK" : "rejected" };
+    }
+    if (request.url.includes("/reader/api/0/subscription/list")) {
+      return {
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: (input.subscriptions ?? []).map((subscription) => ({
+            ...subscription,
+          })),
+        }),
+      };
+    }
+    if (request.url.includes("/reader/api/0/stream/items/ids")) {
+      const stream = new URL(request.url).searchParams.get("s");
+      if (
+        stream === "user/-/state/com.google/unread" &&
+        input.unavailableUnread
+      ) {
+        return { status: 503, text: "temporarily unavailable" };
+      }
+      const pages =
+        stream === "user/-/state/com.google/read"
+          ? input.readPages
+          : stream === "user/-/state/com.google/unread"
+            ? input.unreadPages
+            : undefined;
+      if (pages) {
+        const pageIndex = statePageCounts.get(stream ?? "") ?? 0;
+        statePageCounts.set(stream ?? "", pageIndex + 1);
+        const page = pages[pageIndex];
+        if (!page) return { status: 503, text: "unexpected extra page" };
+        return {
+          status: 200,
+          text: JSON.stringify({
+            itemRefs: page.ids.map((id) => ({ id })),
+            continuation: page.continuation,
+          }),
+        };
+      }
+      const ids =
+        stream === "user/-/state/com.google/read"
+          ? (input.readIds ?? [])
+          : stream === "user/-/state/com.google/unread"
+            ? (input.unreadIds ?? [])
+            : (input.recentIds ?? []);
+      return {
+        status: 200,
+        text: JSON.stringify({ itemRefs: ids.map((id) => ({ id })) }),
+      };
+    }
+    if (request.url.endsWith("/reader/api/0/stream/items/contents")) {
+      return {
+        status: 200,
+        text: JSON.stringify({ items: input.articles ?? [] }),
+      };
+    }
+    throw new Error(`Unexpected FreshRSS request: ${request.url}`);
+  });
+  const sidecarRepository = {
+    read: vi.fn(async () => input.sidecar),
+    write: vi.fn(async (next: FreshRssSidecarFile) => {
+      Object.assign(input.sidecar, next);
+    }),
+  };
+  const saveSettings = vi.fn(async () => undefined);
+  const coordinator = new FreshRssSyncCoordinator({
+    httpClient: { request },
+    getSettings: () => input.settings,
+    saveSettings,
+    sidecarRepository,
+  });
+  return { coordinator, request, requests, sidecarRepository, saveSettings };
 }
 
 describe("FreshRSS inbound sync", () => {
@@ -661,5 +777,459 @@ describe("FreshRSS inbound sync", () => {
     ).resolves.toEqual({ outcome: "storage-migration-required" });
     expect(request).not.toHaveBeenCalled();
     expect(sidecarRepository.read).not.toHaveBeenCalled();
+  });
+
+  it("defaults to two-way and imports remote state for an existing binding", async () => {
+    const settings = makeSettings("two-way");
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        url: "https://feed.example.test/rss.xml",
+        items: [
+          {
+            title: "Bound article",
+            link: "https://article.example.test/1",
+            description: "",
+            pubDate: "2026-01-01T00:00:00.000Z",
+            guid: "article-1",
+            read: false,
+            feedTitle: "Feed",
+            feedUrl: "https://feed.example.test/rss.xml",
+            coverImage: "",
+          },
+        ],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      { feedId: "local-feed", guid: "article-1", remoteArticleId: "remote/1" },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      readIds: ["remote/1"],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced" });
+
+    expect(settings.feeds[0]?.items[0]?.read).toBe(true);
+    expect(
+      harness.requests.some((url) => url.includes("state%2Fcom.google%2Fread")),
+    ).toBe(true);
+    expect(
+      harness.requests.some((url) =>
+        url.includes("state%2Fcom.google%2Funread"),
+      ),
+    ).toBe(true);
+  });
+
+  it("reconciles paged read state only after both streams finish", async () => {
+    const settings = makeSettings("two-way");
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        url: "https://feed.example.test/rss.xml",
+        items: [
+          {
+            title: "Bound article",
+            link: "https://article.example.test/1",
+            description: "",
+            pubDate: "2026-01-01T00:00:00.000Z",
+            guid: "article-1",
+            read: false,
+            feedTitle: "Feed",
+            feedUrl: "https://feed.example.test/rss.xml",
+            coverImage: "",
+          },
+        ],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      { feedId: "local-feed", guid: "article-1", remoteArticleId: "remote/1" },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Feed",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+      readPages: [
+        { ids: ["other/read"], continuation: "next-read" },
+        { ids: ["remote/1"], continuation: null },
+      ],
+      unreadPages: [{ ids: [], continuation: null }],
+    });
+
+    await harness.coordinator.run({
+      endpoint,
+      credentials,
+      scope,
+      owner: makeOwner(),
+    });
+
+    expect(settings.feeds[0]?.items[0]?.read).toBe(true);
+    expect(sidecar.checkpoints).toHaveLength(1);
+    expect(
+      harness.requests.filter((url) =>
+        url.includes("state%2Fcom.google%2Fread"),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("does not apply a partial state scan or advance its checkpoint", async () => {
+    const settings = makeSettings("two-way");
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        url: "https://feed.example.test/rss.xml",
+        items: [
+          {
+            title: "Bound article",
+            link: "https://article.example.test/1",
+            description: "",
+            pubDate: "2026-01-01T00:00:00.000Z",
+            guid: "article-1",
+            read: false,
+            feedTitle: "Feed",
+            feedUrl: "https://feed.example.test/rss.xml",
+            coverImage: "",
+          },
+        ],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      { feedId: "local-feed", guid: "article-1", remoteArticleId: "remote/1" },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Feed",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+      readIds: ["remote/1"],
+      unavailableUnread: true,
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced", partial: true });
+
+    expect(settings.feeds[0]?.items[0]?.read).toBe(false);
+    expect(sidecar.checkpoints).toEqual([]);
+  });
+
+  it("keeps Receive-only imports active without reading or writing article state", async () => {
+    const settings = makeSettings("receive-only");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Remote feed",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+      recentIds: ["remote/new"],
+      articles: [{ id: "remote/new", title: "Imported article" }],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 1 });
+
+    expect(settings.feeds[0]?.items[0]).toMatchObject({
+      guid: "remote/new",
+      read: false,
+    });
+    expect(sidecar.pendingFacetMutations).toMatchObject([
+      { operationId: "pending-read", desiredState: true },
+    ]);
+    expect(
+      harness.requests.some((url) => url.endsWith("/reader/api/0/token")),
+    ).toBe(false);
+    expect(
+      harness.requests.some((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toBe(false);
+    expect(
+      harness.requests.some((url) => url.includes("state%2Fcom.google%2F")),
+    ).toBe(false);
+  });
+
+  it("sends queued Receive-only changes after switching back to Two-way", async () => {
+    const settings = makeSettings("receive-only");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const receiveOnly = stateSyncHarness({ settings, sidecar });
+    await receiveOnly.coordinator.run({
+      endpoint,
+      credentials,
+      scope,
+      owner: makeOwner(),
+    });
+    expect(sidecar.pendingFacetMutations).toHaveLength(1);
+    expect(receiveOnly.requests.some((url) => url.includes("edit-tag"))).toBe(
+      false,
+    );
+
+    settings.freshRss!.stateSyncMode = "two-way";
+    const twoWay = stateSyncHarness({ settings, sidecar });
+    await twoWay.coordinator.run({
+      endpoint,
+      credentials,
+      scope,
+      owner: makeOwner(),
+    });
+
+    expect(
+      twoWay.requests.some((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toBe(true);
+    expect(sidecar.pendingFacetMutations).toEqual([]);
+  });
+
+  it("does not send queued mutations when the authenticated account changes", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      accountId: "another-user",
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toEqual({ outcome: "scope-mismatch" });
+    expect(harness.requests.some((url) => url.includes("edit-tag"))).toBe(
+      false,
+    );
+    expect(sidecar.pendingFacetMutations).toHaveLength(1);
+  });
+
+  it("keeps a queued mutation when sync is cancelled during its remote write", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const controller = new AbortController();
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      onWrite: () => controller.abort(),
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(controller.signal),
+      }),
+    ).rejects.toThrow("sync stopped");
+    expect(sidecar.pendingFacetMutations).toMatchObject([
+      { operationId: "pending-read", desiredState: true },
+    ]);
+    expect(harness.sidecarRepository.write).not.toHaveBeenCalled();
+  });
+
+  it("retains failed writes and does not replay terminal errors automatically", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const first = stateSyncHarness({ settings, sidecar, writeStatus: 422 });
+
+    await expect(
+      first.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toEqual({ outcome: "server-unavailable" });
+    expect(sidecar.pendingFacetMutations).toMatchObject([
+      {
+        operationId: "pending-read",
+        attemptCount: 1,
+        retryDisposition: "manual",
+      },
+    ]);
+
+    const retry = stateSyncHarness({ settings, sidecar });
+    await retry.coordinator.run({
+      endpoint,
+      credentials,
+      scope,
+      owner: makeOwner(),
+    });
+    expect(
+      retry.requests.some((url) => url.endsWith("/reader/api/0/token")),
+    ).toBe(false);
+    expect(
+      retry.requests.some((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toBe(false);
+    expect(sidecar.pendingFacetMutations).toHaveLength(1);
+  });
+
+  it("keeps a newer local read choice ahead of an in-flight acknowledgement and pull", async () => {
+    const settings = makeSettings("two-way");
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        url: "https://feed.example.test/rss.xml",
+        items: [
+          {
+            title: "Bound article",
+            link: "https://article.example.test/1",
+            description: "",
+            pubDate: "2026-01-01T00:00:00.000Z",
+            guid: "article-1",
+            read: true,
+            feedTitle: "Feed",
+            feedUrl: "https://feed.example.test/rss.xml",
+            coverImage: "",
+          },
+        ],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      { feedId: "local-feed", guid: "article-1", remoteArticleId: "remote/1" },
+    ];
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "older-read",
+        remoteArticleId: "remote/1",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      readIds: ["remote/1"],
+      onWrite: () => {
+        sidecar.pendingFacetMutations = [
+          {
+            operationId: "newer-unread",
+            remoteArticleId: "remote/1",
+            facet: "read",
+            desiredState: false,
+            createdAtMs: 2,
+            attemptCount: 0,
+            lastError: null,
+          },
+        ];
+      },
+    });
+
+    await harness.coordinator.run({
+      endpoint,
+      credentials,
+      scope,
+      owner: makeOwner(),
+    });
+
+    expect(sidecar.pendingFacetMutations).toMatchObject([
+      { operationId: "newer-unread", desiredState: false },
+    ]);
+    expect(settings.feeds[0]?.items[0]?.read).toBe(false);
   });
 });

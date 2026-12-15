@@ -64,6 +64,8 @@ function normalizeFreshRssSettings(
   return {
     endpoint,
     credentialReference,
+    stateSyncMode:
+      raw?.stateSyncMode === "receive-only" ? "receive-only" : "two-way",
     status: credentialReference
       ? endpoint && status
         ? status

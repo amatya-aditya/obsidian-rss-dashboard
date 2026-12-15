@@ -41,7 +41,7 @@ describe("FreshRSS read client", () => {
     });
   });
 
-  it("bounds recent item IDs to the requested limit and preserves continuation", async () => {
+  it("rejects item ID pages larger than the requested limit", async () => {
     const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
       status: 200,
       text: JSON.stringify({
@@ -64,11 +64,27 @@ describe("FreshRSS read client", () => {
       method: "GET",
       headers: { Authorization: "GoogleLogin auth=session" },
     });
-    expect(result).toMatchObject({
-      outcome: "ok",
-      data: { continuation: "next-page" },
+    expect(result).toEqual({ outcome: "unavailable" });
+  });
+
+  it("uses a continuation cursor when scanning a state stream", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ itemRefs: [{ id: "article/42" }] }),
     });
-    if (result.outcome === "ok") expect(result.data.itemRefs).toHaveLength(50);
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await client.listItemIds("user/-/state/com.google/unread", 1000, "next/1");
+
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://reader.test/reader/api/0/stream/items/ids?output=json&n=1000&s=user%2F-%2Fstate%2Fcom.google%2Funread&c=next%2F1",
+      }),
+    );
   });
 
   it("maps recent article content and falls back to its canonical link", async () => {
@@ -116,5 +132,68 @@ describe("FreshRSS read client", () => {
         "Content-Type": "application/x-www-form-urlencoded",
       },
     });
+  });
+
+  it("uses a modification token and adds or removes the read state", async () => {
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "token-123\n" })
+      .mockResolvedValueOnce({ status: 200, text: "OK" })
+      .mockResolvedValueOnce({ status: 200, text: "OK" });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(client.getModificationToken()).resolves.toEqual({
+      outcome: "ok",
+      data: "token-123",
+    });
+    await expect(
+      client.updateReadState(["article/42"], true, "token-123"),
+    ).resolves.toEqual({ outcome: "ok", data: undefined });
+    await expect(
+      client.updateReadState(["article/42"], false, "token-123"),
+    ).resolves.toEqual({ outcome: "ok", data: undefined });
+    expect(request).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        url: "https://reader.test/reader/api/0/token",
+      }),
+    );
+    expect(request).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        url: "https://reader.test/reader/api/0/edit-tag",
+        method: "POST",
+        body: "T=token-123&i=article%2F42&a=user%2F-%2Fstate%2Fcom.google%2Fread",
+      }),
+    );
+    expect(request).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        body: "T=token-123&i=article%2F42&r=user%2F-%2Fstate%2Fcom.google%2Fread",
+      }),
+    );
+  });
+
+  it("keeps terminal mutation errors distinct from retryable failures", async () => {
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 422, text: "invalid item" })
+      .mockResolvedValueOnce({ status: 503, text: "busy" });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(
+      client.updateReadState(["article/42"], true, "token"),
+    ).resolves.toEqual({ outcome: "terminal-error", status: 422 });
+    await expect(
+      client.updateReadState(["article/42"], true, "token"),
+    ).resolves.toEqual({ outcome: "unavailable" });
   });
 });
