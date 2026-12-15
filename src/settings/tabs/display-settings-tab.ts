@@ -28,6 +28,11 @@ export { moveIconOrder, normalizeHexColor } from "./sidebar-settings-tab";
 
 // ── Tab renderer ──────────────────────────────────────────────────────────────
 
+export interface DisplaySettingsRenderOptions {
+  /** The first native Settings search rows are omitted from the legacy view. */
+  omitPilotRows?: boolean;
+}
+
 /**
  * @param onRefresh  Callback that re-renders the full settings panel.
  *                   Needed so the Display tab can call display() without
@@ -38,6 +43,7 @@ export function renderDisplaySettingsTab(
   plugin: RssDashboardPlugin,
   onRefresh: () => void,
   targetSection?: string,
+  options: DisplaySettingsRenderOptions = {},
 ): () => void {
   const persistReaderFormat = async (): Promise<void> => {
     await plugin.saveSettings();
@@ -69,10 +75,14 @@ export function renderDisplaySettingsTab(
     onRefresh,
   );
   const cards = createSettingsGroup(containerEl);
-  renderShowSummarySetting(cards, plugin, rerenderActiveDashboardView);
+  if (!options.omitPilotRows) {
+    renderShowSummarySetting(cards, plugin, rerenderActiveDashboardView);
+  }
   renderCardsPerRowSetting(cards, plugin);
   renderCardSpacingSetting(cards, plugin);
-  renderArticleTitleSizeSetting(cards, plugin);
+  if (!options.omitPilotRows) {
+    renderArticleTitleSizeSetting(cards, plugin);
+  }
   renderCardPressAnimationSetting(cards, plugin);
   const dashboard = createSettingsGroup(containerEl);
   renderDashboardBehaviorSettings(

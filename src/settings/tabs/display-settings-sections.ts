@@ -45,6 +45,16 @@ export interface DisplaySectionsPlugin {
   } | null>;
 }
 
+export const SHOW_SUMMARY_ROW = {
+  name: "Show summary",
+  desc: "Display the content summary in card view and feed view",
+} as const;
+
+export const ARTICLE_TITLE_SIZE_ROW = {
+  name: "Article title size",
+  desc: "Scale the title text in the dashboard article list (card, list, and feed views)",
+} as const;
+
 /** A sample of the absolute article date format, so the example cannot drift from it. */
 const ABSOLUTE_DATE_EXAMPLE = formatDateWithRelative(
   new Date(2026, 4, 9, 11, 39),
@@ -248,8 +258,8 @@ export function renderShowSummarySetting(
   rerenderActiveDashboardView: () => Promise<void>,
 ): void {
   new Setting(containerEl)
-    .setName("Show summary")
-    .setDesc("Display the content summary in card view and feed view")
+    .setName(SHOW_SUMMARY_ROW.name)
+    .setDesc(SHOW_SUMMARY_ROW.desc)
     .addToggle((toggle) =>
       toggle
         .setValue(plugin.settings.display.showSummary)
@@ -323,10 +333,15 @@ export function renderArticleTitleSizeSetting(
   plugin: DisplaySectionsPlugin,
 ): void {
   const setting = new Setting(containerEl)
-    .setName("Article title size")
-    .setDesc(
-      "Scale the title text in the dashboard article list (card, list, and feed views)",
-    );
+    .setName(ARTICLE_TITLE_SIZE_ROW.name)
+    .setDesc(ARTICLE_TITLE_SIZE_ROW.desc);
+  addArticleTitleSizeSlider(setting, plugin);
+}
+
+export function addArticleTitleSizeSlider(
+  setting: Setting,
+  plugin: DisplaySectionsPlugin,
+): void {
   renderDashboardSlider(setting, plugin, "articleTitleScale", {
     min: ARTICLE_TITLE_SCALE_MIN,
     max: ARTICLE_TITLE_SCALE_MAX,
