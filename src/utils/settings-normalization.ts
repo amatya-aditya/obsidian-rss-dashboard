@@ -1,6 +1,8 @@
 import type {
   Feed,
   FeedItem,
+  FreshRssConnectionStatus,
+  FreshRssSettings,
   MediaSettings,
   RssDashboardSettings,
 } from "../types/types";
@@ -31,6 +33,44 @@ import {
   getEffectiveDateMs,
   compareGuidOrdinal,
 } from "../services/feed-parser/feed-retention";
+
+import { canonicalizeFreshRssEndpoint } from "../services/freshrss-connection-service";
+
+const FRESH_RSS_STATUSES: readonly FreshRssConnectionStatus[] = [
+  "credentials-unconfigured",
+  "storage-migration-required",
+  "secret-unavailable",
+  "secret-read-error",
+  "test-required",
+  "credentials-rejected",
+  "server-unavailable",
+  "connected",
+];
+
+function normalizeFreshRssSettings(
+  raw: DeepPartial<FreshRssSettings> | null,
+): FreshRssSettings {
+  let endpoint = "";
+  if (typeof raw?.endpoint === "string" && raw.endpoint.trim()) {
+    try {
+      endpoint = canonicalizeFreshRssEndpoint(raw.endpoint);
+    } catch {
+      // Leave invalid or credential-bearing URLs out of persisted settings.
+    }
+  }
+  const credentialReference =
+    typeof raw?.credentialReference === "string" ? raw.credentialReference : "";
+  const status = FRESH_RSS_STATUSES.find((entry) => entry === raw?.status);
+  return {
+    endpoint,
+    credentialReference,
+    status: credentialReference
+      ? endpoint && status
+        ? status
+        : "test-required"
+      : "credentials-unconfigured",
+  };
+}
 
 const DEFAULT_FEED_KEYWORD_RULES = {
   overrideGlobalRules: false,
@@ -379,6 +419,10 @@ export function loadAndNormalizeSettings(
   rawData?: DeepPartial<RssDashboardSettings> | null,
 ): RssDashboardSettings {
   const settings = Object.assign({}, DEFAULT_SETTINGS, rawData ?? {});
+
+  if (rawData?.freshRss !== undefined) {
+    settings.freshRss = normalizeFreshRssSettings(rawData.freshRss);
+  }
 
   applyLegacyStorageMode(settings, rawData);
   normalizeScalarFields(settings);

@@ -16,6 +16,7 @@ import {
 
 import {
   RssDashboardSettings,
+  FreshRssConnectionStatus,
   DEFAULT_SETTINGS,
   Feed,
   FeedItem,
@@ -99,6 +100,7 @@ import {
   UriActionHandler,
   type AddFeedUriRequest,
 } from "./src/services/uri-action-handler";
+import { FreshRssConnectionSetup } from "./src/services/freshrss-connection-setup";
 import { getMetadataPath } from "./src/services/metadata-location";
 
 import { ImportOpmlModal } from "./src/modals/import-opml-modal";
@@ -247,6 +249,7 @@ export default class RssDashboardPlugin extends Plugin {
   private autoRefreshScheduler: FeedRefreshScheduler | null = null;
   private readonly feedStorageRepository: FeedStorageRepository;
   private readonly settingsStore: SettingsStore;
+  private freshRssSetup: FreshRssConnectionSetup | null = null;
   private readonly uriActionHandler: UriActionHandler;
   private readonly feedOperationTracker: FeedOperationTracker;
   private readonly previewImageCache: PreviewImageCache;
@@ -2790,6 +2793,30 @@ export default class RssDashboardPlugin extends Plugin {
 
   saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
     return this.settingsStore.saveSettings(options);
+  }
+
+  private getFreshRssSetup(): FreshRssConnectionSetup {
+    this.freshRssSetup ??= new FreshRssConnectionSetup(
+      this.app,
+      () => this.settings,
+      () => this.saveSettings(),
+    );
+    return this.freshRssSetup;
+  }
+
+  public async saveFreshRssConfiguration(
+    endpoint: string,
+    credentialReference: string,
+  ): Promise<void> {
+    await this.getFreshRssSetup().saveConfiguration(
+      endpoint,
+      credentialReference,
+    );
+  }
+
+  /** Explicit opt-in; no lifecycle or refresh path invokes this method. */
+  public async testFreshRssConnection(): Promise<FreshRssConnectionStatus> {
+    return this.getFreshRssSetup().testConnection();
   }
 
   /**
