@@ -63,6 +63,12 @@ function changedPathsFromArgs(argv) {
     .filter(Boolean);
 }
 
+export function changelogCheckHint(argv) {
+  return argv.includes("--base")
+    ? "This check compares committed changes between the base and HEAD; stage and commit the changelog fragment before running it."
+    : null;
+}
+
 if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
   const args = process.argv.slice(2);
   const paths = changedPathsFromArgs(args);
@@ -81,11 +87,8 @@ if (process.argv[1]?.endsWith("check-changelog-pr.mjs")) {
   });
   if (issues.length) {
     console.error(issues.map((issue) => `- ${issue}`).join("\n"));
-    if (args.includes("--base")) {
-      console.error(
-        "This check compares committed changes between the base and HEAD; stage and commit the changelog fragment before running it.",
-      );
-    }
+    const hint = changelogCheckHint(args);
+    if (hint) console.error(hint);
     process.exitCode = 1;
   } else if (none) {
     console.log("PR is explicitly marked changelog: none.");

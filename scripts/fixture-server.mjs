@@ -246,6 +246,50 @@ export function isPodcastAudioPath(requestPath) {
  * have the transfer land mid-episode (#1929).
  */
 export const DEFAULT_AUDIO_BYTES_PER_SECOND = 128 * 1024;
+export const MAX_SYNTHETIC_AUDIO_SIZE_MIB = Math.floor(
+  0xffffffff / (1024 * 1024),
+);
+
+export function* createSyntheticPodcastAudioChunks(
+  start,
+  length,
+  totalBytes,
+  chunkBytes = 256 * 1024,
+) {
+  const header = createPodcastWavHeader(totalBytes);
+  for (let offset = 0; offset < length; offset += chunkBytes) {
+    const size = Math.min(chunkBytes, length - offset);
+    const absoluteOffset = start + offset;
+    const chunk = Buffer.alloc(size);
+    if (absoluteOffset < header.length) {
+      header.copy(
+        chunk,
+        0,
+        absoluteOffset,
+        Math.min(header.length, absoluteOffset + size),
+      );
+    }
+    const dataStart = Math.max(absoluteOffset, header.length);
+    const dataEnd = absoluteOffset + size;
+    let sampleByteOffset =
+      header.length + Math.floor((dataStart - header.length) / 2) * 2;
+    for (; sampleByteOffset < dataEnd; sampleByteOffset += 2) {
+      const sampleIndex = (sampleByteOffset - header.length) / 2;
+      const sample = Math.sin(
+        (2 * Math.PI * 220 * sampleIndex) / PODCAST_AUDIO_SAMPLE_RATE,
+      );
+      const sampleValue = Math.round(sample * 3000);
+      for (let byteIndex = 0; byteIndex < 2; byteIndex += 1) {
+        const absoluteByteOffset = sampleByteOffset + byteIndex;
+        if (absoluteByteOffset >= dataStart && absoluteByteOffset < dataEnd) {
+          chunk[absoluteByteOffset - absoluteOffset] =
+            (sampleValue >> (byteIndex * 8)) & 0xff;
+        }
+      }
+    }
+    yield chunk;
+  }
+}
 
 let podcastAudioCache = null;
 
@@ -314,12 +358,25 @@ function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
   const rangeHeader = request.headers.range ?? "(whole body)";
   const stamp = new Date().toISOString();
   const query = new URL(request.url ?? "/", "http://localhost").searchParams;
-  const sizeMiB = Number(query.get("sizeMiB"));
-  const totalBytes =
-    Number.isSafeInteger(sizeMiB) && sizeMiB > 0
-      ? sizeMiB * 1024 * 1024
-      : podcastAudioWav().byteLength;
-  const body = totalBytes > 32 * 1024 * 1024 ? null : podcastAudioWav();
+  const rawSizeMiB = query.get("sizeMiB");
+  const sizeMiB = rawSizeMiB === null ? null : Number(rawSizeMiB);
+  if (
+    rawSizeMiB !== null &&
+    (!Number.isSafeInteger(sizeMiB) ||
+      sizeMiB <= 0 ||
+      sizeMiB > MAX_SYNTHETIC_AUDIO_SIZE_MIB)
+  ) {
+    response.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+    response.end(
+      `sizeMiB must be an integer between 1 and ${MAX_SYNTHETIC_AUDIO_SIZE_MIB}.\n`,
+    );
+    return;
+  }
+  const isSynthetic = sizeMiB !== null;
+  const totalBytes = isSynthetic
+    ? sizeMiB * 1024 * 1024
+    : podcastAudioWav().byteLength;
+  const body = isSynthetic ? null : podcastAudioWav();
   const range = parseByteRange(request.headers.range, totalBytes);
   if (range?.unsatisfiable) {
     response.writeHead(416, {
@@ -355,31 +412,89 @@ function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
     `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${sliceLength} bytes, range=${rangeHeader}) at ${stamp}`,
   );
 
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
-    response.end(slice ?? Buffer.alloc(sliceLength));
+  if (
+    !isSynthetic &&
+    (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0)
+  ) {
+    response.end(slice);
     return;
   }
 
-  // Roughly ten writes a second, so a transfer that should take a minute does,
-  // and a client that stops early (a seek, a canceled download) stops it.
-  const chunkBytes = body
-    ? Math.max(1024, Math.floor(bytesPerSecond / 10))
-    : 256 * 1024;
+  const chunkBytes = isSynthetic
+    ? 256 * 1024
+    : Math.max(1024, Math.floor(bytesPerSecond / 10));
+  const syntheticChunks = isSynthetic
+    ? createSyntheticPodcastAudioChunks(
+        start,
+        sliceLength,
+        totalBytes,
+        chunkBytes,
+      )
+    : null;
+  const delayMs =
+    Number.isFinite(bytesPerSecond) && bytesPerSecond > 0
+      ? Math.max(1, Math.floor((chunkBytes / bytesPerSecond) * 1000))
+      : 0;
   let offset = 0;
+  let timer;
+  let waitingForDrain = false;
+  let continueAfterDrain;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    if (waitingForDrain && continueAfterDrain) {
+      response.off("drain", continueAfterDrain);
+    }
+    response.off("close", cleanup);
+  };
+  response.once("close", cleanup);
+  const makeChunk = (length) => {
+    if (slice) return slice.subarray(offset, offset + length);
+    return syntheticChunks.next().value;
+  };
   const writeNext = () => {
-    if (response.writableEnded || response.destroyed) return;
-    const chunk =
-      slice?.subarray(offset, offset + chunkBytes) ??
-      Buffer.alloc(Math.min(chunkBytes, sliceLength - offset));
-    offset += chunk.byteLength;
-    response.write(chunk);
+    if (response.writableEnded || response.destroyed || response.closed)
+      return cleanup();
+    const length = Math.min(chunkBytes, sliceLength - offset);
+    const chunk = makeChunk(length);
+    offset += length;
     if (offset >= sliceLength) {
+      response.write(chunk);
       response.end();
+      cleanup();
       return;
     }
-    setTimeout(writeNext, 100);
+    const continueWriting = () => {
+      waitingForDrain = false;
+      continueAfterDrain = undefined;
+      if (Number.isFinite(bytesPerSecond) && bytesPerSecond > 0) {
+        timer = setTimeout(writeNext, delayMs);
+      } else setTimeout(writeNext, 0);
+    };
+    if (response.write(chunk)) continueWriting();
+    else {
+      waitingForDrain = true;
+      continueAfterDrain = continueWriting;
+      response.once("drain", continueWriting);
+    }
   };
   writeNext();
+}
+
+export function createPodcastWavHeader(totalBytes) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(totalBytes - 8, 4);
+  header.write("WAVEfmt ", 8, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE, 24);
+  header.writeUInt32LE(PODCAST_AUDIO_SAMPLE_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(totalBytes - header.length, 40);
+  return header;
 }
 
 /** The servable files directly inside the pages folder, read per request. */

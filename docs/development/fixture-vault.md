@@ -191,6 +191,22 @@ left to fall back to — says `Could not play this episode's audio.` under the
 transport controls and announces it once (#1949). A source that is merely slow,
 or a switch that works, still says nothing ([ADR 0049](../adr/0049-keep-podcast-playback-position-across-a-source-switch.md)).
 
+#### Large podcast download fixtures
+
+The server can generate large audio on demand, so no large WAV needs to be
+stored in the fixture vault or repository. Start `npm run fixture:serve`, then
+temporarily set the selected podcast episode's `audioUrl` in the disposable
+vault's `rss-dashboard-data/feeds/fx-podcast.json` to one of these URLs:
+
+- `http://127.0.0.1:8787/podcast-audio.wav?sizeMiB=110` for a 110 MiB WAV with
+  a declared content length.
+- Add `&unknownLength=1` to omit `Content-Length` and exercise byte-based
+  progress.
+
+Restart or refresh the disposable vault after editing the seed. Restore the
+original `audioUrl` when finished. The large response is synthesized in 256 KiB
+chunks with a valid WAV header; range requests are supported for playback.
+
 ### Checking the outbound User-Agent
 
 The seeded **User-Agent echo (fixture)** feed points at the server's feed
