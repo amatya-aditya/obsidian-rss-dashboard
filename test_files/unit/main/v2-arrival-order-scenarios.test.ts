@@ -586,21 +586,44 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     },
   );
 
-  it("leaves the shard alone in Shard storage v1, which gets no new write logic", async () => {
+  it("leaves Shard storage v1 read-only, so a synced removal is not written and its shard is kept", async () => {
     const { desktop, mobile, sync } = await pairedDevices(
       [feed("feed-a", ["a1", "a2"])],
       "vault-shards",
     );
-    await desktopRemovesFeedA(desktop);
 
+    // Seed the v1 shard the way a previous writable session would have left
+    // it: pairedDevices can no longer create it by saving a deprecated mode.
+    const shard = JSON.stringify({
+      version: 1,
+      feedId: "feed-a",
+      feedUrl: feedUrl("feed-a"),
+      updatedAt: 0,
+      items: [item("feed-a", "a1"), item("feed-a", "a2")],
+    });
+    mobile.app.vault.filesOnDisk.set(shardPath("feed-a"), shard);
+
+    // Another device removed the feed and synced a data.json that no longer
+    // lists it. v1 is read-only, so this device writes that file directly
+    // instead of producing it through a plugin save.
+    desktop.app.vault.filesOnDisk.set(
+      DATA_PATH,
+      JSON.stringify(v2Settings([], "vault-shards")),
+    );
     await sync.deliver({ only: [DATA_PATH] });
     await settle();
-    await mobile.plugin.saveSettings();
 
     expect(mobile.plugin.settings.feeds).toEqual([]);
-    expect(filesIn(mobile.app.vault, SHARD_FOLDER)).toEqual([
-      shardPath("feed-a"),
-    ]);
+
+    const saveDataMock = mobile.plugin.saveData as ReturnType<typeof vi.fn>;
+    const savesBefore = saveDataMock.mock.calls.length;
+    await mobile.plugin.saveSettings();
+
+    expect(saveDataMock).toHaveBeenCalledTimes(savesBefore);
+    expect(mobile.app.vault.filesOnDisk.get(DATA_PATH)).toBe(
+      JSON.stringify(v2Settings([], "vault-shards")),
+    );
+    expect(mobile.app.vault.filesOnDisk.get(shardPath("feed-a"))).toBe(shard);
   });
 
   it("leaves the orphan shard after a restart, which the storage health check owns (#318)", async () => {

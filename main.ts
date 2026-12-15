@@ -276,6 +276,7 @@ export default class RssDashboardPlugin extends Plugin {
         "RSS Dashboard/Saved podcasts",
       this.podcastDownloadRecords,
       this.podcastDeletionQueue,
+      () => this.isReadOnlyStorage,
     );
     this.podcastDownloadRetention = new PodcastDownloadRetention({
       app,
@@ -510,6 +511,7 @@ export default class RssDashboardPlugin extends Plugin {
       undefined,
       () => this.settings.useFirstSeenDateFallback,
       () => this.settings.feeds,
+      () => this.isReadOnlyStorage,
     );
     this.importExportService = new ImportExportService({
       settings: this.settings,
@@ -2357,7 +2359,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async migrateToVaultStorage(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
     await this.flushPendingWrites();
     storageLog("Plugin migration requested", {
       currentMode: this.settings.storageMode,
@@ -2437,7 +2439,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async repairVaultShards(): Promise<RepairResult> {
-    if (this.settingsLoadFailed) {
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) {
       return { skippedFeedCount: this.settings.feeds.length };
     }
     await this.flushPendingWrites();
@@ -2477,7 +2479,7 @@ export default class RssDashboardPlugin extends Plugin {
   public async revertToLegacyJsonStorageWithOptions(options?: {
     deleteShardFolder?: boolean;
   }): Promise<void> {
-    if (this.settingsLoadFailed) return;
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
     await this.flushPendingWrites();
     storageLog("Plugin revert requested", {
       currentMode: this.settings.storageMode,
@@ -2817,6 +2819,14 @@ export default class RssDashboardPlugin extends Plugin {
   /** Explicit opt-in; no lifecycle or refresh path invokes this method. */
   public async testFreshRssConnection(): Promise<FreshRssConnectionStatus> {
     return this.getFreshRssSetup().testConnection();
+  }
+
+  /**
+   * Whether the vault's feed storage is read-only at the 3.0 cutoff (ADR
+   * 0024): Legacy JSON or Shard storage v1. Distinct from `settingsLoadFailed`.
+   */
+  public get isReadOnlyStorage(): boolean {
+    return this.settingsStore.isReadOnlyStorage;
   }
 
   /**

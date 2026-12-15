@@ -119,9 +119,8 @@ function item(guid: string, title = "Item"): FeedItem {
 }
 
 /**
- * Saved settings for an existing install. Legacy JSON storage persists the
- * whole object through `saveData`, which keeps shards and `user-state.json`
- * out of the tests that don't need them. The long startup delay keeps the
+ * Saved settings for an existing install on Shard storage v2, the writable
+ * mode at the 3.0 cutoff (ADR 0024). The long startup delay keeps the
  * automatic refresh out of the timer tests.
  */
 function savedSettings(
@@ -130,7 +129,7 @@ function savedSettings(
   return {
     ...clone(DEFAULT_SETTINGS),
     lastShownVersion: "2.7.0",
-    storageMode: "legacy-json",
+    storageMode: "vault-shards-v2",
     startupRefreshDelaySeconds: 3600,
     ...overrides,
   };
@@ -335,10 +334,15 @@ describe("settings store (issue #563)", () => {
           savedSettings(pointer() as Partial<RssDashboardSettings>),
         );
         await plugin.loadSettings();
-        saveData.mockClear();
+        // v2 skips `saveData` when the metadata is unchanged, so the reopened
+        // gate is observed at the persistence seam instead.
+        const persist = vi.spyOn(
+          seams().feedStorageRepository,
+          "persistSettings",
+        );
         await plugin.saveSettings();
 
-        expect(saveData).toHaveBeenCalled();
+        expect(persist).toHaveBeenCalled();
       });
 
       it("warns again only after a successful load in between", async () => {
@@ -379,14 +383,19 @@ describe("settings store (issue #563)", () => {
         ): Promise<RssDashboardSettings> {
           createPlugin(savedSettings(overrides));
           await plugin.loadSettings();
-          await plugin.saveSettings();
-          return clone(
-            savedPayloads()[saveData.mock.calls.length - 1],
-          ) as unknown as RssDashboardSettings;
+          // A deprecated vault is read-only, so there is no save to harvest a
+          // normalized payload from; the load normalizes the live settings in
+          // memory, which is what a subsequent load reads.
+          return clone(plugin.settings);
         }
 
         it("doesn't save when loading changed nothing", async () => {
           const settings = await normalizedSettings();
+          await adapter().mkdir(".rss-dashboard-data");
+          await adapter().write(
+            ".rss-dashboard-data/user-state.json",
+            JSON.stringify({ version: 1, states: {} }),
+          );
           createPlugin(settings);
 
           await plugin.loadSettings();
@@ -397,18 +406,21 @@ describe("settings store (issue #563)", () => {
           expect(plugin.feedParser).toBeDefined();
         });
 
-        it("saves a normalized value, building the services first so the save can back up", async () => {
+        it("normalizes a legacy value in memory but saves nothing on a read-only vault", async () => {
           const settings = await normalizedSettings();
-          createPlugin({ ...settings, refreshInterval: -5 });
+          createPlugin({
+            ...settings,
+            storageMode: "legacy-json",
+            refreshInterval: -5,
+          });
 
           await plugin.loadSettings();
 
-          expect(saveData).toHaveBeenCalledTimes(1);
-          expect(savedPayloads()[0]?.refreshInterval).toBe(0);
-          expect(plugin.feedParser).toBeDefined();
+          expect(saveData).not.toHaveBeenCalled();
+          expect(plugin.settings.refreshInterval).toBe(0);
         });
 
-        it("saves when duplicate articles were merged", async () => {
+        it("merges duplicate articles in memory but saves nothing on a read-only vault", async () => {
           const settings = await normalizedSettings();
           const item = {
             title: "Same",
@@ -434,11 +446,11 @@ describe("settings store (issue #563)", () => {
           const raw = clone(withDupes);
           const [dupeFeed] = raw.feeds;
           if (dupeFeed) dupeFeed.items = [item, { ...item, read: true }];
-          createPlugin(raw);
+          createPlugin({ ...raw, storageMode: "legacy-json" });
 
           await plugin.loadSettings();
 
-          expect(saveData).toHaveBeenCalledTimes(1);
+          expect(saveData).not.toHaveBeenCalled();
           expect(plugin.settings.feeds[0]?.items).toHaveLength(1);
           expect(plugin.settings.feeds[0]?.items[0]?.read).toBe(true);
         });
@@ -819,7 +831,10 @@ describe("settings store (issue #563)", () => {
       const written = await adapter().read(`${VAULT_FOLDER}/data.json`);
       expect(written.startsWith('{\n  "')).toBe(true);
       expect(JSON.parse(written)).toEqual(
-        expect.objectContaining({ ...pointer(), storageMode: "legacy-json" }),
+        expect.objectContaining({
+          ...pointer(),
+          storageMode: "vault-shards-v2",
+        }),
       );
       expect(fileWhenPointerSaved).toBe(written);
       expect(savedPayloads()).toEqual([pointer()]);
@@ -941,12 +956,12 @@ describe("settings store (issue #563)", () => {
         await plugin.saveSettings();
         await plugin.saveSettings();
 
-        // One recovery snapshot per session; later saves wait for unload.
+        // One recovery snapshot per session; later saves wait for unload. The
+        // second save rewrites no metadata, so only its reschedule is observed.
         expect(order).toEqual([
           "saveData",
           "backup",
           "reschedule",
-          "saveData",
           "reschedule",
         ]);
       });
@@ -1743,10 +1758,15 @@ describe("settings store (issue #563)", () => {
       expect(plugin.settings.refreshInterval).toBe(99);
       expect(plugin.settings.feeds.map((next) => next.title)).toEqual(["new"]);
 
-      // The successful load opened the write gate again.
-      saveData.mockClear();
+      // The successful load opened the write gate again. v2 skips `saveData`
+      // when the metadata is unchanged, so observe the reopened gate at the
+      // persistence seam.
+      const persist = vi.spyOn(
+        seams().feedStorageRepository,
+        "persistSettings",
+      );
       await plugin.saveSettings();
-      expect(saveData).toHaveBeenCalled();
+      expect(persist).toHaveBeenCalled();
     });
 
     it("still reloads for an event in the old folder while a pending folder is set", async () => {
@@ -1931,6 +1951,13 @@ describe("settings store (issue #563)", () => {
         } as Partial<RssDashboardSettings>),
       );
       createPlugin(pointer());
+      // Obsidian's saveData persists what the next loadData reads; mirror that
+      // so the v2 unseen-change merge sees the plugin's own write, not the
+      // stale bootstrap pointer.
+      saveData.mockImplementation((data) => {
+        storedData = clone(data);
+        return Promise.resolve();
+      });
       await plugin.loadSettings();
       saveData.mockClear();
     });
@@ -2025,6 +2052,162 @@ describe("settings store (issue #563)", () => {
       expect(plugin.settings.metadataStorageMode).toBe("vault-location");
       expect(await adapter().exists(`${VAULT_FOLDER}/data.json`)).toBe(true);
       expect(notices()).toEqual(["Revert failed: disk full"]);
+    });
+  });
+
+  // ─── The 3.0 read-only cutoff (ADR 0024, #1986) ──────────────────────────
+
+  describe("the read-only cutoff", () => {
+    it("exposes a read-only signal that is distinct from a failed load", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          refreshInterval: 10,
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+
+      await plugin.loadSettings();
+
+      expect(plugin.isReadOnlyStorage).toBe(true);
+      // The load succeeded (not a failed load): the stored value, not the
+      // default, is what the settings show.
+      expect(plugin.settings.refreshInterval).toBe(10);
+      expect(plugin.settings.feeds.map((f) => f.title)).toEqual(["kept"]);
+    });
+
+    it("suppresses a generic save on a deprecated vault, so a restart restores the prior durable state", async () => {
+      createPlugin(
+        savedSettings({ storageMode: "legacy-json", refreshInterval: 10 }),
+      );
+      await plugin.loadSettings();
+      saveData.mockClear();
+      plugin.settings.refreshInterval = 999;
+
+      await plugin.saveSettings();
+
+      expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it("writes Shard storage v2 through the importer route while the gate is active", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+      await plugin.loadSettings();
+      const persist = vi.spyOn(
+        seams().feedStorageRepository,
+        "persistSettings",
+      );
+
+      await plugin.migrateToVaultShardsV2();
+
+      expect(persist).toHaveBeenCalledTimes(1);
+      expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+    });
+
+    it("keeps export available on a deprecated vault", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          feeds: [feed("kept", "RSS", { items: [item("one")] })],
+        }),
+      );
+      await plugin.loadSettings();
+
+      const bundle = plugin.getPortableDataBundle();
+
+      expect(bundle).toBeDefined();
+      expect(bundle.storageMode).toBe("legacy-json");
+    });
+
+    it("completes an explicit v2-only writer without changing the live mode to pass the gate", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+      await plugin.loadSettings();
+
+      // The narrow v2-only write path the frozen importer uses: a captured v2
+      // snapshot written through the repository's own persist, never the
+      // gated SettingsStore.saveSettings.
+      const repository = seams().feedStorageRepository;
+      const v2Snapshot = {
+        ...clone(plugin.settings),
+        storageMode: "vault-shards-v2",
+        metadataStorageMode: "plugin-default",
+      } as RssDashboardSettings;
+      const rawSaveData = vi.fn(() => Promise.resolve());
+
+      await repository.persistSettings(v2Snapshot, rawSaveData, {
+        forceAllShards: true,
+        forceMetadata: true,
+      });
+
+      // The writer completed, and the live vault is still deprecated, so the
+      // generic gate is still active.
+      expect(rawSaveData).toHaveBeenCalled();
+      expect(plugin.settings.storageMode).toBe("legacy-json");
+      expect(plugin.isReadOnlyStorage).toBe(true);
+      saveData.mockClear();
+      await plugin.saveSettings();
+      expect(saveData).not.toHaveBeenCalled();
+    });
+
+    it("no-ops the deprecated-target storage facades on a read-only vault", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "vault-shards",
+          feeds: [feed("kept", "RSS")],
+        }),
+      );
+      await plugin.loadSettings();
+      const write = vi.spyOn(adapter(), "write");
+      const persist = vi.spyOn(
+        seams().feedStorageRepository,
+        "persistSettings",
+      );
+
+      await plugin.migrateToVaultStorage();
+      await plugin.revertToLegacyJsonStorageWithOptions({
+        deleteShardFolder: true,
+      });
+      await plugin.repairVaultShards();
+
+      expect(persist).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+      expect(plugin.settings.storageMode).toBe("vault-shards");
+    });
+
+    it("takes no recovery baseline or unload snapshot on a read-only vault", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "legacy-json",
+          autoBackup: {
+            backupDataJson: true,
+            backupOpml: true,
+            backupUserdata: true,
+          },
+        }),
+      );
+      await plugin.loadSettings();
+      // Build the services the way onload would, so the backup seam exists;
+      // the read-only load still took no baseline.
+      seams().initializeSettingsBackedServices();
+      const backups = vi.fn(() => Promise.resolve());
+      seams().backupService.performAutoBackups = backups;
+
+      await (
+        plugin as unknown as {
+          autoBackupCoordinator: { flushOnUnload(): Promise<void> };
+        }
+      ).autoBackupCoordinator.flushOnUnload();
+
+      expect(backups).not.toHaveBeenCalled();
     });
   });
 });

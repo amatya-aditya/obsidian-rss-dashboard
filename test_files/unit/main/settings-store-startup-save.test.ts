@@ -91,11 +91,11 @@ describe("settings store startup save", () => {
   });
 
   it("doesn't save a load that changed nothing when articles are filled in from shards", async () => {
-    // Load once and save, so the stored settings are already normalized.
+    // A writable v2 install whose articles live in shards, not data.json.
     createPlugin({
       ...clone(DEFAULT_SETTINGS),
       lastShownVersion: "2.7.0",
-      storageMode: "legacy-json",
+      storageMode: "vault-shards-v2",
       startupRefreshDelaySeconds: 3600,
       feeds: [
         {
@@ -107,15 +107,7 @@ describe("settings store startup save", () => {
         },
       ],
     });
-    await plugin.loadSettings();
-    await plugin.saveSettings();
-    const normalized = clone(
-      saveData.mock.calls[0]?.[0] as RssDashboardSettings,
-    );
 
-    // In Shard storage v2, `data.json` keeps each feed's metadata but no articles.
-    normalized.storageMode = "vault-shards-v2";
-    createPlugin(normalized);
     // The shard files hold the articles, and nothing in them needed repair.
     vi.spyOn(
       (plugin as unknown as PluginSeams).feedStorageRepository,
@@ -137,7 +129,7 @@ describe("settings store startup save", () => {
     expect(saveData).not.toHaveBeenCalled();
   });
 
-  it("clears saved metadata with no recorded path after the article metadata loads", async () => {
+  it("clears saved metadata in memory but saves nothing on a read-only vault", async () => {
     const data = clone(DEFAULT_SETTINGS);
     data.storageMode = "legacy-json";
     data.feeds = [
@@ -173,7 +165,7 @@ describe("settings store startup save", () => {
       tags: [{ name: "Keep", color: "green" }],
     });
     expect(item?.savedFilePath).toBeUndefined();
-    expect(saveData).toHaveBeenCalledTimes(1);
+    expect(saveData).not.toHaveBeenCalled();
   });
 
   it("does not check whether a valid recorded note path exists during settings load", async () => {

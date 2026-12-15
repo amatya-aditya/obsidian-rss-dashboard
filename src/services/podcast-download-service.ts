@@ -68,6 +68,7 @@ export class PodcastDownloadService {
       DEFAULT_PODCAST_AUDIO_FOLDER,
     private readonly records?: PodcastDownloadRecordWriter,
     private readonly pendingQueue?: PodcastDeletionQueueStore,
+    private readonly isReadOnlyStorage: () => boolean = () => false,
   ) {
     for (const path of this.pendingQueue?.load() ?? []) {
       this.pendingDeletes.add(normalizePath(path));
@@ -131,6 +132,8 @@ export class PodcastDownloadService {
   }
 
   async downloadEpisode(item: FeedItem): Promise<TFile | null> {
+    // A read-only vault (ADR 0024) pauses podcast file changes.
+    if (this.isReadOnlyStorage()) return null;
     const audioUrl = item.audioUrl || item.enclosure?.url;
     if (!audioUrl) {
       new Notice("This podcast episode has no audio URL to download.");
@@ -167,6 +170,7 @@ export class PodcastDownloadService {
   }
 
   async queueDeleteEpisode(item: FeedItem): Promise<boolean> {
+    if (this.isReadOnlyStorage()) return false;
     const file = this.findDownloadedEpisode(item);
     if (!file) {
       new Notice("No downloaded audio was found on this device.");
@@ -181,6 +185,7 @@ export class PodcastDownloadService {
    * folder change, or the listener's own copy still has to be deletable.
    */
   queueDeletePath(path: string): boolean {
+    if (this.isReadOnlyStorage()) return false;
     const file = this.pendingFile(path);
     if (!file) return false;
     if (this.pendingDeletes.has(file.path)) return true;
@@ -201,6 +206,7 @@ export class PodcastDownloadService {
    * actually queued.
    */
   queueDeletePaths(paths: readonly string[]): number {
+    if (this.isReadOnlyStorage()) return 0;
     let queued = 0;
     for (const path of paths) {
       const file = this.pendingFile(path);
@@ -252,6 +258,8 @@ export class PodcastDownloadService {
    * stays queued, so the next load retries it instead of losing the deletion.
    */
   async flushPendingDeletions(): Promise<void> {
+    // Preserve the carried deletion queue for the next writable launch.
+    if (this.isReadOnlyStorage()) return;
     const queued = [...this.pendingDeletes];
     if (queued.length === 0) return;
 

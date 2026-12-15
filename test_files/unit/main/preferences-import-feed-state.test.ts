@@ -190,14 +190,14 @@ describe("metadata and feed-state imports (issues #374 and #474)", () => {
     const nextRefreshInterval = plugin.settings.refreshInterval + 1;
     plugin.settings.refreshInterval = nextRefreshInterval;
 
-    await plugin.migrateToVaultStorage();
+    await plugin.migrateToVaultShardsV2();
 
     const written = JSON.parse(await adapter().read(metadataPath)) as {
       refreshInterval: number;
       storageMode: string;
     };
     expect(written.refreshInterval).toBe(nextRefreshInterval);
-    expect(written.storageMode).toBe("vault-shards");
+    expect(written.storageMode).toBe("vault-shards-v2");
   });
 
   it("writes repaired shard metadata to the configured vault metadata file", async () => {
