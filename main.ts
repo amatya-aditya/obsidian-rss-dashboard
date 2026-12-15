@@ -111,6 +111,10 @@ import {
   type AddFeedUriRequest,
 } from "./src/services/uri-action-handler";
 import { FreshRssConnectionSetup } from "./src/services/freshrss-connection-setup";
+import type {
+  FreshRssSyncOutcome,
+  FreshRssSyncOwner,
+} from "./src/services/freshrss-sync-coordinator";
 import { getMetadataPath } from "./src/services/metadata-location";
 
 import { ImportOpmlModal } from "./src/modals/import-opml-modal";
@@ -2925,6 +2929,28 @@ export default class RssDashboardPlugin extends Plugin {
   /** Explicit opt-in; no lifecycle or refresh path invokes this method. */
   public async testFreshRssConnection(): Promise<FreshRssConnectionStatus> {
     return this.getFreshRssSetup().testConnection();
+  }
+
+  /** Core entry point for FreshRSS sync; no command or settings control exposes it yet. */
+  public async syncFreshRssNow(): Promise<FreshRssSyncOutcome> {
+    const signal = this.feedOperationTracker.begin(1);
+    if (!signal) return { outcome: "not-started" };
+
+    const owner: FreshRssSyncOwner = {
+      signal,
+      beginCommit: () => this.feedOperationTracker.disableCancellation(),
+      throwIfInactive: () => {
+        if (signal.aborted) throw new Error("FreshRSS sync was stopped.");
+      },
+    };
+    try {
+      return await this.getFreshRssSetup().syncNow(owner);
+    } catch (error) {
+      if (signal.aborted) return { outcome: "cancelled" };
+      throw error;
+    } finally {
+      await this.feedOperationTracker.end();
+    }
   }
 
   /**

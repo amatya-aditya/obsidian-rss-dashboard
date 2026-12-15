@@ -145,4 +145,104 @@ describe("FreshRSS connection setup integration", () => {
     expect(settings.freshRss?.status).toBe("test-required");
     setRequestUrlHandler(null);
   });
+
+  it("runs the hidden inbound sync through SecretStorage and the active sidecar scope", async () => {
+    setRequestUrlHandler(async (request) => {
+      if (request.url.endsWith("ClientLogin"))
+        return { status: 200, text: "Auth=session" };
+      if (request.url.endsWith("user-info?output=json"))
+        return { status: 200, text: '{"userId":"remote-user"}' };
+      if (request.url.endsWith("subscription/list?output=json"))
+        return {
+          status: 200,
+          text: JSON.stringify({
+            subscriptions: [
+              {
+                id: "feed/6",
+                title: "Imported feed",
+                url: "https://feed.example.test/rss.xml",
+              },
+            ],
+          }),
+        };
+      if (request.url.includes("stream/items/ids"))
+        return { status: 200, text: JSON.stringify({ itemRefs: [] }) };
+      return { status: 200, text: "{}" };
+    });
+    const settings = settingsForSetup();
+    settings.freshRss!.status = "connected";
+    const { setup, files, saveSettings } = createSetup(settings);
+    files.set(
+      "metadata/freshrss-state.json",
+      JSON.stringify({
+        version: 2,
+        scope: { endpoint, remoteUserId: "remote-user" },
+        pendingFacetMutations: [],
+        feedBindings: [],
+        articleBindings: [],
+        checkpoints: [],
+      }),
+    );
+    const signal = new AbortController().signal;
+    const owner = {
+      signal,
+      beginCommit: vi.fn(),
+      throwIfInactive: vi.fn(),
+    };
+
+    await expect(setup.syncNow(owner)).resolves.toMatchObject({
+      outcome: "synced",
+      createdFeedCount: 1,
+      importedArticleCount: 0,
+    });
+
+    expect(settings.feeds).toHaveLength(1);
+    expect(settings.feeds[0]).toMatchObject({
+      title: "Imported feed",
+      folder: "RSS",
+      excludeFromRefresh: true,
+    });
+    expect(
+      JSON.parse(files.get("metadata/freshrss-state.json") ?? "{}"),
+    ).toMatchObject({
+      feedBindings: [
+        { feedId: settings.feeds[0]?.feedId, remoteSubscriptionId: "feed/6" },
+      ],
+    });
+    expect(saveSettings).toHaveBeenCalledOnce();
+    expect(owner.beginCommit).toHaveBeenCalledOnce();
+  });
+
+  it("distinguishes missing and unreadable SecretStorage entries without making requests", async () => {
+    let requestCount = 0;
+    setRequestUrlHandler(async () => {
+      requestCount += 1;
+      return { status: 200, text: "" };
+    });
+    const settings = settingsForSetup();
+    settings.freshRss!.status = "connected";
+    const missing = createSetup(settings, {
+      secretStorage: { getSecret: vi.fn(() => null) },
+    });
+    const unreadable = createSetup(settings, {
+      secretStorage: {
+        getSecret: vi.fn(() => {
+          throw new Error("SecretStorage unavailable");
+        }),
+      },
+    });
+    const owner = {
+      signal: new AbortController().signal,
+      beginCommit: vi.fn(),
+      throwIfInactive: vi.fn(),
+    };
+
+    await expect(missing.setup.syncNow(owner)).resolves.toEqual({
+      outcome: "credentials-unavailable",
+    });
+    await expect(unreadable.setup.syncNow(owner)).resolves.toEqual({
+      outcome: "secret-read-error",
+    });
+    expect(requestCount).toBe(0);
+  });
 });
