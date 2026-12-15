@@ -10,7 +10,18 @@ export type FreshRssMutationOutcome =
   | { outcome: "ok"; data: void }
   | { outcome: "auth-rejected" }
   | { outcome: "terminal-error"; status: 400 | 404 | 422 }
+  | { outcome: "transient-error" }
   | { outcome: "unavailable" };
+
+export type FreshRssModificationTokenOutcome =
+  | { outcome: "ok"; data: string }
+  | { outcome: "auth-rejected" }
+  | { outcome: "transient-error" }
+  | { outcome: "unavailable" };
+
+function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
 
 export interface FreshRssSubscription {
   remoteSubscriptionId: string;
@@ -176,9 +187,13 @@ export class FreshRssSyncClient {
   constructor(
     private readonly httpClient: FreshRssHttpClient,
     private readonly endpoint: string,
-    private readonly authToken: string,
+    private authToken: string,
     private readonly signal?: AbortSignal,
   ) {}
+
+  public setAuthToken(authToken: string): void {
+    this.authToken = authToken;
+  }
 
   private authHeaders(): Record<string, string> {
     return { Authorization: `GoogleLogin auth=${this.authToken}` };
@@ -266,7 +281,7 @@ export class FreshRssSyncClient {
     }
   }
 
-  public async getModificationToken(): Promise<FreshRssRequestOutcome<string>> {
+  public async getModificationToken(): Promise<FreshRssModificationTokenOutcome> {
     try {
       const response = await this.httpClient.request({
         url: `${this.endpoint}/reader/api/0/token`,
@@ -276,12 +291,15 @@ export class FreshRssSyncClient {
       });
       if (isRejectedStatus(response.status))
         return { outcome: "auth-rejected" };
+      if (isTransientStatus(response.status)) {
+        return { outcome: "transient-error" };
+      }
       if (response.status !== 200 || !response.text.trim()) {
         return { outcome: "unavailable" };
       }
       return { outcome: "ok", data: response.text.trim() };
     } catch {
-      return { outcome: "unavailable" };
+      return { outcome: "transient-error" };
     }
   }
 
@@ -317,12 +335,15 @@ export class FreshRssSyncClient {
       ) {
         return { outcome: "terminal-error", status: response.status };
       }
+      if (isTransientStatus(response.status)) {
+        return { outcome: "transient-error" };
+      }
       if (response.status !== 200 || response.text.trim() !== "OK") {
         return { outcome: "unavailable" };
       }
       return { outcome: "ok", data: undefined };
     } catch {
-      return { outcome: "unavailable" };
+      return { outcome: "transient-error" };
     }
   }
 }

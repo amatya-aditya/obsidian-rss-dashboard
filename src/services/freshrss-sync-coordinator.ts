@@ -22,6 +22,8 @@ import {
 } from "./freshrss-article-state";
 import {
   FreshRssSyncClient,
+  type FreshRssModificationTokenOutcome,
+  type FreshRssMutationOutcome,
   type FreshRssRemoteArticle,
   type FreshRssSubscription,
 } from "./freshrss-sync-client";
@@ -32,6 +34,8 @@ export const FRESHRSS_SYNC_STATE_PAGE_SIZE = 1000;
 export const FRESHRSS_SYNC_STATE_ID_CAP = 25_000;
 const FRESHRSS_READ_STATE_STREAM = "user/-/state/com.google/read";
 const FRESHRSS_UNREAD_STATE_STREAM = "user/-/state/com.google/unread";
+const FRESHRSS_MUTATION_RETRY_DELAYS_MS = [1000, 2000, 4000] as const;
+const FRESHRSS_MUTATION_RETRY_JITTER_MS = 250;
 
 export interface FreshRssSyncOwner {
   signal: AbortSignal;
@@ -71,6 +75,8 @@ export interface FreshRssSyncCoordinatorDeps {
   getSettings: () => RssDashboardSettings;
   saveSettings: () => Promise<void>;
   sidecarRepository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
+  waitForRetry?: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  retryJitter?: () => number;
 }
 
 interface FreshRssSyncAccumulator {
@@ -210,6 +216,55 @@ function upsertCheckpoint(
   else checkpoints[index] = checkpoint;
 }
 
+type FreshRssAuthRefreshOutcome =
+  | "refreshed"
+  | "credentials-rejected"
+  | "scope-mismatch"
+  | "server-unavailable";
+
+async function refreshFreshRssAuthentication(input: {
+  httpClient: FreshRssHttpClient;
+  endpoint: string;
+  credentials: FreshRssCredentialBundle;
+  scope: FreshRssConnectionScope;
+  owner: FreshRssSyncOwner;
+  client: FreshRssSyncClient;
+}): Promise<FreshRssAuthRefreshOutcome> {
+  const refreshedAuth = await authenticateFreshRss(
+    input.httpClient,
+    input.endpoint,
+    input.credentials,
+    input.owner.signal,
+  );
+  input.owner.throwIfInactive();
+  if (refreshedAuth.outcome === "credentials-rejected") {
+    return "credentials-rejected";
+  }
+  if (refreshedAuth.outcome !== "authenticated") {
+    return "server-unavailable";
+  }
+
+  const refreshedIdentity = await identifyFreshRssUser(
+    input.httpClient,
+    input.endpoint,
+    refreshedAuth.authToken,
+    input.owner.signal,
+  );
+  input.owner.throwIfInactive();
+  if (refreshedIdentity.outcome === "credentials-rejected") {
+    return "credentials-rejected";
+  }
+  if (refreshedIdentity.outcome !== "identified") {
+    return "server-unavailable";
+  }
+  if (refreshedIdentity.remoteUserId !== input.scope.remoteUserId) {
+    return "scope-mismatch";
+  }
+
+  input.client.setAuthToken(refreshedAuth.authToken);
+  return "refreshed";
+}
+
 async function commitFreshRssSync(input: {
   settings: RssDashboardSettings;
   originalFeeds: Feed[];
@@ -227,13 +282,13 @@ async function commitFreshRssSync(input: {
     input.owner.throwIfInactive();
     if (!latestSidecar) throw new Error("FreshRSS sync sidecar scope changed.");
     const previousSidecar = cloneSidecar(latestSidecar);
+    const pendingReadOverridesChanged = applyPendingReadOverrides(
+      input.nextFeeds,
+      input.nextSidecar.articleBindings,
+      latestSidecar.pendingFacetMutations,
+    );
     const settingsChanged =
-      input.settingsChanged ||
-      applyPendingReadOverrides(
-        input.nextFeeds,
-        input.nextSidecar.articleBindings,
-        latestSidecar.pendingFacetMutations,
-      );
+      input.settingsChanged || pendingReadOverridesChanged;
     input.owner.beginCommit();
     let sidecarWriteAttempted = false;
     let settingsWriteAttempted = false;
@@ -315,6 +370,20 @@ export class FreshRssSyncCoordinator {
       authResult.authToken,
       owner.signal,
     );
+    let authenticationRefreshAttempted = false;
+    const refreshAuthentication =
+      async (): Promise<FreshRssAuthRefreshOutcome> => {
+        if (authenticationRefreshAttempted) return "credentials-rejected";
+        authenticationRefreshAttempted = true;
+        return refreshFreshRssAuthentication({
+          httpClient: this.deps.httpClient,
+          endpoint: input.endpoint,
+          credentials: input.credentials,
+          scope: input.scope,
+          owner,
+          client,
+        });
+      };
     let sidecar: FreshRssSidecarFile | null;
     try {
       sidecar = await this.deps.sidecarRepository.read(input.scope);
@@ -331,6 +400,9 @@ export class FreshRssSyncCoordinator {
       scope: input.scope,
       pending: sidecar.pendingFacetMutations,
       owner,
+      refreshAuthentication,
+      waitForRetry: this.deps.waitForRetry ?? waitForRetry,
+      retryJitter: this.deps.retryJitter ?? Math.random,
     });
     if (flushOutcome !== "complete") return { outcome: flushOutcome };
 
@@ -546,17 +618,14 @@ async function flushReadMutationsForMode(input: {
   scope: FreshRssConnectionScope;
   pending: unknown[];
   owner: FreshRssSyncOwner;
+  refreshAuthentication: () => Promise<FreshRssAuthRefreshOutcome>;
+  waitForRetry: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  retryJitter: () => number;
 }): Promise<FreshRssMutationFlushOutcome> {
   if ((input.settings.freshRss?.stateSyncMode ?? "two-way") !== "two-way") {
     return "complete";
   }
-  return flushPendingReadMutations(
-    input.client,
-    input.repository,
-    input.scope,
-    input.pending,
-    input.owner,
-  );
+  return flushPendingReadMutations(input);
 }
 
 async function reconcileReadStateForMode(
@@ -662,26 +731,109 @@ async function reconcileReadStateAndCheckpoints(
 }
 
 type FreshRssMutationFlushOutcome =
-  "complete" | "credentials-rejected" | "server-unavailable";
+  "complete" | "credentials-rejected" | "scope-mismatch" | "server-unavailable";
 
-async function flushPendingReadMutations(
-  client: FreshRssSyncClient,
-  repository: Pick<FreshRssConnectionScopeRepository, "read" | "write">,
-  scope: FreshRssConnectionScope,
-  pendingValues: unknown[],
-  owner: FreshRssSyncOwner,
-): Promise<FreshRssMutationFlushOutcome> {
-  const pending = pendingValues.filter(
+type FreshRssMutationDispatchOutcome =
+  | FreshRssMutationOutcome
+  | { outcome: "credentials-rejected" }
+  | { outcome: "scope-mismatch" }
+  | { outcome: "server-unavailable" };
+
+function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timeout = window.setTimeout(finish, delayMs);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
+  });
+}
+
+async function dispatchReadStateMutation(input: {
+  client: FreshRssSyncClient;
+  remoteArticleIds: string[];
+  read: boolean;
+  owner: FreshRssSyncOwner;
+  refreshAuthentication: () => Promise<FreshRssAuthRefreshOutcome>;
+  waitForRetry(delayMs: number, signal: AbortSignal): Promise<void>;
+  retryJitter(): number;
+}): Promise<FreshRssMutationDispatchOutcome> {
+  let transientRetryIndex = 0;
+
+  const waitAfterTransientFailure = async (): Promise<boolean> => {
+    const baseDelay = FRESHRSS_MUTATION_RETRY_DELAYS_MS[transientRetryIndex];
+    if (baseDelay === undefined) return false;
+    transientRetryIndex += 1;
+    const jitter = Math.floor(
+      Math.max(0, Math.min(1, input.retryJitter())) *
+        FRESHRSS_MUTATION_RETRY_JITTER_MS,
+    );
+    input.owner.throwIfInactive();
+    await input.waitForRetry(baseDelay + jitter, input.owner.signal);
+    input.owner.throwIfInactive();
+    return true;
+  };
+
+  while (true) {
+    input.owner.throwIfInactive();
+    const tokenResult: FreshRssModificationTokenOutcome =
+      await input.client.getModificationToken();
+    input.owner.throwIfInactive();
+    if (tokenResult.outcome === "auth-rejected") {
+      const refreshed = await input.refreshAuthentication();
+      input.owner.throwIfInactive();
+      if (refreshed !== "refreshed") return { outcome: refreshed };
+      continue;
+    }
+    if (tokenResult.outcome === "transient-error") {
+      if (await waitAfterTransientFailure()) continue;
+      return { outcome: "transient-error" };
+    }
+    if (tokenResult.outcome !== "ok") {
+      return { outcome: "unavailable" };
+    }
+
+    const result = await input.client.updateReadState(
+      input.remoteArticleIds,
+      input.read,
+      tokenResult.data,
+    );
+    input.owner.throwIfInactive();
+    if (result.outcome === "auth-rejected") {
+      const refreshed = await input.refreshAuthentication();
+      input.owner.throwIfInactive();
+      if (refreshed !== "refreshed") return { outcome: refreshed };
+      continue;
+    }
+    if (result.outcome === "transient-error") {
+      if (await waitAfterTransientFailure()) continue;
+    }
+    return result;
+  }
+}
+
+async function flushPendingReadMutations(input: {
+  client: FreshRssSyncClient;
+  repository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
+  scope: FreshRssConnectionScope;
+  pending: unknown[];
+  owner: FreshRssSyncOwner;
+  refreshAuthentication: () => Promise<FreshRssAuthRefreshOutcome>;
+  waitForRetry: (delayMs: number, signal: AbortSignal) => Promise<void>;
+  retryJitter: () => number;
+}): Promise<FreshRssMutationFlushOutcome> {
+  const pending = input.pending.filter(
     (value): value is FreshRssPendingReadMutation =>
       isFreshRssPendingReadMutation(value) &&
       value.retryDisposition !== "manual",
   );
   if (pending.length === 0) return "complete";
-
-  const tokenResult = await client.getModificationToken();
-  owner.throwIfInactive();
-  if (tokenResult.outcome === "auth-rejected") return "credentials-rejected";
-  if (tokenResult.outcome !== "ok") return "server-unavailable";
 
   for (let offset = 0; offset < pending.length; offset += 50) {
     const batch = pending.slice(offset, offset + 50);
@@ -690,24 +842,33 @@ async function flushPendingReadMutations(
         (mutation) => mutation.desiredState === read,
       );
       if (mutations.length === 0) continue;
-      owner.throwIfInactive();
-      const result = await client.updateReadState(
-        mutations.map((mutation) => mutation.remoteArticleId),
+      input.owner.throwIfInactive();
+      const result = await dispatchReadStateMutation({
+        client: input.client,
+        remoteArticleIds: mutations.map((mutation) => mutation.remoteArticleId),
         read,
-        tokenResult.data,
-      );
-      owner.throwIfInactive();
-      if (result.outcome === "auth-rejected") return "credentials-rejected";
+        owner: input.owner,
+        refreshAuthentication: input.refreshAuthentication,
+        waitForRetry: input.waitForRetry,
+        retryJitter: input.retryJitter,
+      });
+      if (result.outcome === "credentials-rejected") {
+        return "credentials-rejected";
+      }
+      if (result.outcome === "scope-mismatch") return "scope-mismatch";
+      if (result.outcome === "server-unavailable") {
+        return "server-unavailable";
+      }
 
       const operationIds = new Set(
         mutations.map((mutation) => mutation.operationId),
       );
       const saved = await withFreshRssSidecarMutationLock(async () => {
-        const current = await repository.read(scope);
+        const current = await input.repository.read(input.scope);
         if (!current) return false;
         const currentPending = current.pendingFacetMutations;
         if (result.outcome === "ok") {
-          await repository.write({
+          await input.repository.write({
             ...current,
             pendingFacetMutations: currentPending.filter(
               (value) =>
@@ -717,7 +878,7 @@ async function flushPendingReadMutations(
           });
           return true;
         }
-        await repository.write({
+        await input.repository.write({
           ...current,
           pendingFacetMutations: currentPending.map((value) => {
             if (
@@ -732,16 +893,19 @@ async function flushPendingReadMutations(
               lastError:
                 result.outcome === "terminal-error"
                   ? `FreshRSS rejected the read-state update (HTTP ${result.status}).`
-                  : "FreshRSS did not acknowledge the read-state update.",
+                  : result.outcome === "transient-error"
+                    ? "FreshRSS did not accept the read-state update after transient retries."
+                    : "FreshRSS did not acknowledge the read-state update.",
               ...(result.outcome === "terminal-error"
                 ? { retryDisposition: "manual" as const }
                 : {}),
             } satisfies FreshRssPendingReadMutation;
           }),
         });
-        return false;
+        return true;
       });
       if (!saved) return "server-unavailable";
+      if (result.outcome !== "ok") return "server-unavailable";
     }
   }
   return "complete";

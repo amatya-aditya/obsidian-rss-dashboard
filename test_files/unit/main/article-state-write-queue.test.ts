@@ -70,7 +70,12 @@ function refuseRenameOntoExisting(app: App): void {
 
 /** Members that stay on the plugin, reached here as test seams. */
 interface PluginSeams {
+  autoBackupCoordinator: { flushOnUnload(): Promise<void> };
   backupService: { performAutoBackups(): Promise<void> };
+  freshRssPendingWriteTracker: { flush(): Promise<void> };
+  freshRssSetup: {
+    queueReadStateChanges(changes: unknown[]): Promise<void>;
+  } | null;
   initializeSettingsBackedServices(): void;
   ensureAutoRefreshScheduler(): { reschedule(): void };
 }
@@ -242,6 +247,30 @@ describe("facade article-state persistence (#1385)", () => {
     expect(userState().states[`feed-1:${GUID}`]?.read).toBe(true);
     expect(shardCalls(write)).toEqual([]);
     expect(saveData).not.toHaveBeenCalled();
+  });
+
+  it("does not queue a read mutation when saving a note association", async () => {
+    const { plugin } = await startPlugin();
+    plugin.settings.freshRss = {
+      endpoint: "https://reader.example.test/greader.php",
+      credentialReference: "secret-reference",
+      status: "connected",
+    };
+    const queueReadStateChanges = vi.fn(async () => undefined);
+    seams(plugin).freshRssSetup = { queueReadStateChanges };
+
+    await (
+      plugin as unknown as {
+        onArticleSaved(savedItem: FeedItem): Promise<void>;
+      }
+    ).onArticleSaved(item({ saved: true, savedFilePath: "Notes/article.md" }));
+    await seams(plugin).freshRssPendingWriteTracker.flush();
+
+    expect(plugin.settings.feeds[0].items[0]).toMatchObject({
+      saved: true,
+      savedFilePath: "Notes/article.md",
+    });
+    expect(queueReadStateChanges).not.toHaveBeenCalled();
   });
 
   it("updateArticle still writes feed content for a cover image change", async () => {
@@ -452,6 +481,48 @@ describe("coalesced article-state persistence (#1384)", () => {
     expect(userStateWrites(write)).toHaveLength(1);
     expect(userState().states[`feed-1:${GUID}`]?.read).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits for the FreshRSS mutation queue before finishing unload flush", async () => {
+    const { plugin } = await startPlugin();
+    seams(plugin).initializeSettingsBackedServices();
+    const order: string[] = [];
+    let releaseQueue: (() => void) | undefined;
+    const queueGate = new Promise<void>((resolve) => {
+      releaseQueue = resolve;
+    });
+    const queueReadStateChanges = vi.fn(async () => {
+      order.push("queue-started");
+      await queueGate;
+      order.push("queue-finished");
+    });
+    plugin.settings.freshRss = {
+      endpoint: "https://reader.example.test/greader.php",
+      credentialReference: "secret-reference",
+      status: "connected",
+    };
+    seams(plugin).freshRssSetup = { queueReadStateChanges };
+    vi.spyOn(
+      seams(plugin).autoBackupCoordinator,
+      "flushOnUnload",
+    ).mockImplementation(async () => {
+      order.push("backup");
+    });
+    plugin.settings.feeds[0].items[0].read = true;
+
+    void plugin.queueArticleStateSave([
+      { feedUrl: FEED_URL, guid: GUID, changes: { read: true } },
+    ]);
+    plugin.onunload();
+    await vi.waitFor(() =>
+      expect(queueReadStateChanges).toHaveBeenCalledOnce(),
+    );
+    expect(order).toEqual(["queue-started"]);
+
+    releaseQueue?.();
+    await vi.waitFor(() =>
+      expect(order).toEqual(["queue-started", "queue-finished", "backup"]),
+    );
   });
 
   it("persists playback progress through the same queue, not a second timer", async () => {

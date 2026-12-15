@@ -14,6 +14,24 @@ function createOperationId(): string {
 
 let pendingSidecarMutation: Promise<unknown> = Promise.resolve();
 
+/** Tracks UI-triggered read-state persistence so unload can wait for it. */
+export class FreshRssPendingWriteTracker {
+  private readonly pending = new Set<Promise<unknown>>();
+
+  public track<T>(operation: Promise<T>): Promise<T> {
+    this.pending.add(operation);
+    const remove = () => this.pending.delete(operation);
+    void operation.then(remove, remove);
+    return operation;
+  }
+
+  public async flush(): Promise<void> {
+    while (this.pending.size > 0) {
+      await Promise.allSettled([...this.pending]);
+    }
+  }
+}
+
 /** Serializes sidecar read-modify-write operations across repository instances. */
 export function withFreshRssSidecarMutationLock<T>(
   mutation: () => Promise<T>,

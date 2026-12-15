@@ -73,6 +73,11 @@ function stateSyncHarness(input: {
   unavailableUnread?: boolean;
   accountId?: string;
   writeStatus?: number;
+  writeStatuses?: number[];
+  tokenStatuses?: number[];
+  accountIds?: string[];
+  retryWaits?: number[];
+  retryJitter?: () => number;
   subscriptions?: Array<{ id: string; title: string; url: string }>;
   recentIds?: string[];
   articles?: Array<Record<string, unknown>>;
@@ -80,23 +85,36 @@ function stateSyncHarness(input: {
 }) {
   const requests: string[] = [];
   const statePageCounts = new Map<string, number>();
+  let loginCount = 0;
+  let accountInfoCount = 0;
+  let tokenCount = 0;
   const request = vi.fn<FreshRssHttpClient["request"]>(async (request) => {
     requests.push(request.url);
     if (request.url.endsWith("/accounts/ClientLogin")) {
-      return { status: 200, text: "Auth=session-token" };
+      loginCount += 1;
+      return { status: 200, text: `Auth=session-token-${loginCount}` };
     }
     if (request.url.includes("/reader/api/0/user-info")) {
+      const accountId = input.accountIds?.[accountInfoCount];
+      accountInfoCount += 1;
       return {
         status: 200,
-        text: JSON.stringify({ userId: input.accountId ?? scope.remoteUserId }),
+        text: JSON.stringify({
+          userId: accountId ?? input.accountId ?? scope.remoteUserId,
+        }),
       };
     }
     if (request.url.endsWith("/reader/api/0/token")) {
-      return { status: 200, text: "fresh-token" };
+      tokenCount += 1;
+      const status = input.tokenStatuses?.shift() ?? 200;
+      return {
+        status,
+        text: status === 200 ? `fresh-token-${tokenCount}` : "rejected",
+      };
     }
     if (request.url.endsWith("/reader/api/0/edit-tag")) {
       input.onWrite?.();
-      const status = input.writeStatus ?? 200;
+      const status = input.writeStatuses?.shift() ?? input.writeStatus ?? 200;
       return { status, text: status === 200 ? "OK" : "rejected" };
     }
     if (request.url.includes("/reader/api/0/subscription/list")) {
@@ -162,11 +180,18 @@ function stateSyncHarness(input: {
     }),
   };
   const saveSettings = vi.fn(async () => undefined);
+  const waitForRetry = input.retryWaits
+    ? async (delayMs: number) => {
+        input.retryWaits?.push(delayMs);
+      }
+    : undefined;
   const coordinator = new FreshRssSyncCoordinator({
     httpClient: { request },
     getSettings: () => input.settings,
     saveSettings,
     sidecarRepository,
+    ...(waitForRetry ? { waitForRetry } : {}),
+    ...(input.retryJitter ? { retryJitter: input.retryJitter } : {}),
   });
   return { coordinator, request, requests, sidecarRepository, saveSettings };
 }
@@ -945,7 +970,9 @@ describe("FreshRSS inbound sync", () => {
       }),
     ).resolves.toMatchObject({ outcome: "synced", partial: true });
 
-    expect(settings.feeds[0]?.items[0]?.read).toBe(false);
+    expect(
+      settings.feeds[0]?.items.find((item) => item.guid === "article-1")?.read,
+    ).toBe(false);
     expect(sidecar.checkpoints).toEqual([]);
   });
 
@@ -1205,6 +1232,15 @@ describe("FreshRSS inbound sync", () => {
       settings,
       sidecar,
       readIds: ["remote/1"],
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Feed",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+      recentIds: ["remote/new"],
+      articles: [{ id: "remote/new", title: "New article" }],
       onWrite: () => {
         sidecar.pendingFacetMutations = [
           {
@@ -1230,6 +1266,244 @@ describe("FreshRSS inbound sync", () => {
     expect(sidecar.pendingFacetMutations).toMatchObject([
       { operationId: "newer-unread", desiredState: false },
     ]);
-    expect(settings.feeds[0]?.items[0]?.read).toBe(false);
+    expect(
+      settings.feeds[0]?.items.find((item) => item.guid === "article-1")?.read,
+    ).toBe(false);
+    expect(settings.feeds[0]?.items).toHaveLength(2);
+  });
+
+  it("retries transient read-state writes with bounded backoff", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const retryWaits: number[] = [];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      writeStatuses: [503, 503, 200],
+      retryWaits,
+      retryJitter: () => 0.5,
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced" });
+
+    expect(
+      harness.requests.filter((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toHaveLength(3);
+    expect(retryWaits).toEqual([1125, 2125]);
+    expect(sidecar.pendingFacetMutations).toEqual([]);
+  });
+
+  it("keeps transient mutations pending after retry exhaustion", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const retryWaits: number[] = [];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      writeStatus: 503,
+      retryWaits,
+      retryJitter: () => 0.5,
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toEqual({ outcome: "server-unavailable" });
+
+    expect(
+      harness.requests.filter((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toHaveLength(4);
+    expect(retryWaits).toEqual([1125, 2125, 4125]);
+    expect(sidecar.pendingFacetMutations).toMatchObject([
+      { operationId: "pending-read", attemptCount: 1 },
+    ]);
+    expect(sidecar.checkpoints).toEqual([]);
+  });
+
+  it("refreshes authentication once after a rejected mutation", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      writeStatuses: [401, 200],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced" });
+
+    expect(
+      harness.requests.filter((url) => url.endsWith("/accounts/ClientLogin")),
+    ).toHaveLength(2);
+    expect(
+      harness.requests.filter((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toHaveLength(2);
+    const writes = harness.request.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.url.endsWith("/reader/api/0/edit-tag"));
+    expect(writes.map((request) => request.headers?.Authorization)).toEqual([
+      "GoogleLogin auth=session-token-1",
+      "GoogleLogin auth=session-token-2",
+    ]);
+    expect(sidecar.pendingFacetMutations).toEqual([]);
+  });
+
+  it("refreshes authentication once when the modification token is rejected", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      tokenStatuses: [401, 200],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced" });
+
+    expect(
+      harness.requests.filter((url) => url.endsWith("/accounts/ClientLogin")),
+    ).toHaveLength(2);
+    expect(
+      harness.requests.filter((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toHaveLength(1);
+    expect(sidecar.pendingFacetMutations).toEqual([]);
+  });
+
+  it("does not replay a mutation after refreshed authentication changes account", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    sidecar.pendingFacetMutations = [
+      {
+        operationId: "pending-read",
+        remoteArticleId: "remote/old",
+        facet: "read",
+        desiredState: true,
+        createdAtMs: 1,
+        attemptCount: 0,
+        lastError: null,
+      },
+    ];
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      writeStatus: 401,
+      accountIds: [scope.remoteUserId, "another-user"],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toEqual({ outcome: "scope-mismatch" });
+
+    expect(
+      harness.requests.filter((url) => url.endsWith("/reader/api/0/edit-tag")),
+    ).toHaveLength(1);
+    expect(sidecar.pendingFacetMutations).toHaveLength(1);
+  });
+
+  it("stops promptly when cancelled during transient retry backoff", async () => {
+    vi.useFakeTimers();
+    try {
+      const settings = makeSettings("two-way");
+      const sidecar = makeSidecar();
+      sidecar.pendingFacetMutations = [
+        {
+          operationId: "pending-read",
+          remoteArticleId: "remote/old",
+          facet: "read",
+          desiredState: true,
+          createdAtMs: 1,
+          attemptCount: 0,
+          lastError: null,
+        },
+      ];
+      const controller = new AbortController();
+      const harness = stateSyncHarness({ settings, sidecar, writeStatus: 503 });
+      const run = harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(controller.signal),
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      controller.abort();
+
+      await expect(run).rejects.toThrow("sync stopped");
+      expect(sidecar.pendingFacetMutations).toHaveLength(1);
+      expect(harness.sidecarRepository.write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

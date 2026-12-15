@@ -194,6 +194,37 @@ describe("FreshRSS read client", () => {
     ).resolves.toEqual({ outcome: "terminal-error", status: 422 });
     await expect(
       client.updateReadState(["article/42"], true, "token"),
-    ).resolves.toEqual({ outcome: "unavailable" });
+    ).resolves.toEqual({ outcome: "transient-error" });
+  });
+
+  it("distinguishes retryable modification-token failures", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 503,
+      text: "temporarily unavailable",
+    });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(client.getModificationToken()).resolves.toEqual({
+      outcome: "transient-error",
+    });
+  });
+
+  it("classifies a transport failure as retryable", async () => {
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockRejectedValue(new Error("network timeout"));
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(
+      client.updateReadState(["article/42"], true, "token"),
+    ).resolves.toEqual({ outcome: "transient-error" });
   });
 });

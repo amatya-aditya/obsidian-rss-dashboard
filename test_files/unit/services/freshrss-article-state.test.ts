@@ -6,7 +6,10 @@ import {
   FreshRssConnectionScopeRepository,
   type FreshRssConnectionScopeStore,
 } from "../../../src/services/freshrss-connection-scope-repository";
-import { queueFreshRssReadStateChanges } from "../../../src/services/freshrss-article-state";
+import {
+  FreshRssPendingWriteTracker,
+  queueFreshRssReadStateChanges,
+} from "../../../src/services/freshrss-article-state";
 
 const scope: FreshRssConnectionScope = {
   endpoint: "https://reader.example.test/greader.php",
@@ -70,6 +73,31 @@ function repository(store: FreshRssConnectionScopeStore) {
 }
 
 describe("FreshRSS local read-state queue", () => {
+  it("drains queued sidecar writes, including work added while draining", async () => {
+    const tracker = new FreshRssPendingWriteTracker();
+    let finishFirst: (() => void) | undefined;
+    let finishSecond: (() => void) | undefined;
+    const first = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const second = new Promise<void>((resolve) => {
+      finishSecond = resolve;
+    });
+    void tracker.track(first);
+    let drained = false;
+    const drain = tracker.flush().then(() => {
+      drained = true;
+    });
+    void tracker.track(second);
+
+    finishFirst?.();
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    finishSecond?.();
+    await drain;
+    expect(drained).toBe(true);
+  });
+
   it("coalesces repeated local choices to the latest desired state", async () => {
     const sidecar = createSidecar();
     const sidecarRepository = {

@@ -105,6 +105,7 @@ import { FeedSubscriptionService } from "./src/services/feed-subscription-servic
 import { KeywordAutoReadService } from "./src/services/keyword-auto-read-service";
 import { SettingsImportApplier } from "./src/services/settings-import-applier";
 import { SettingsStore } from "./src/services/settings-store";
+import { FreshRssPendingWriteTracker } from "./src/services/freshrss-article-state";
 import { TagChipRadiusSync } from "./src/services/tag-chip-radius-sync";
 import {
   UriActionHandler,
@@ -268,6 +269,8 @@ export default class RssDashboardPlugin extends Plugin {
   private readonly feedStorageRepository: FeedStorageRepository;
   private readonly settingsStore: SettingsStore;
   private freshRssSetup: FreshRssConnectionSetup | null = null;
+  private readonly freshRssPendingWriteTracker =
+    new FreshRssPendingWriteTracker();
   private readonly uriActionHandler: UriActionHandler;
   private readonly feedOperationTracker: FeedOperationTracker;
   private readonly previewImageCache: PreviewImageCache;
@@ -1642,7 +1645,15 @@ export default class RssDashboardPlugin extends Plugin {
     // and wait for this one flush so the new path is on disk before the save
     // flow reports success.
     void this.queueArticleStateSave([
-      { feedUrl: feed.url, guid: originalItem.guid, changes: originalItem },
+      {
+        feedUrl: feed.url,
+        guid: originalItem.guid,
+        changes: {
+          saved: originalItem.saved,
+          savedFilePath: originalItem.savedFilePath,
+          tags: originalItem.tags,
+        },
+      },
     ]);
     await this.flushPendingWrites();
 
@@ -2969,13 +2980,17 @@ export default class RssDashboardPlugin extends Plugin {
    * abrupt close keeps it. Callers update memory and the UI first and never
    * await persistence here (#1380).
    */
-  public async queueArticleStateSave(
+  public queueArticleStateSave(
     changes: readonly ArticleStateChange[] = [],
   ): Promise<void> {
-    await this.settingsStore.queueArticleStateSave(
-      articleStateJournalChanges(this.settings.feeds, changes),
+    return this.freshRssPendingWriteTracker.track(
+      (async () => {
+        await this.settingsStore.queueArticleStateSave(
+          articleStateJournalChanges(this.settings.feeds, changes),
+        );
+        await this.queueFreshRssReadStateChanges(changes);
+      })(),
     );
-    await this.queueFreshRssReadStateChanges(changes);
   }
 
   /** Writes queued article-state changes now and resolves after they land. */
@@ -2990,14 +3005,20 @@ export default class RssDashboardPlugin extends Plugin {
    * `saveSettings` so the scope and the suppressed-write gate match the queue,
    * and shard v1 keeps its full save.
    */
-  async saveArticleStateNow(
+  saveArticleStateNow(
     changes: readonly ArticleStateChange[] = [],
   ): Promise<void> {
-    await this.settingsStore.recordArticleStateChanges(
-      articleStateJournalChanges(this.settings.feeds, changes),
+    return this.freshRssPendingWriteTracker.track(
+      (async () => {
+        await this.settingsStore.recordArticleStateChanges(
+          articleStateJournalChanges(this.settings.feeds, changes),
+        );
+        await this.saveSettings(
+          this.settingsStore.articleStatePersistOptions(),
+        );
+        await this.queueFreshRssReadStateChanges(changes);
+      })(),
     );
-    await this.saveSettings(this.settingsStore.articleStatePersistOptions());
-    await this.queueFreshRssReadStateChanges(changes);
   }
 
   private async queueFreshRssReadStateChanges(
@@ -3041,6 +3062,7 @@ export default class RssDashboardPlugin extends Plugin {
     const flushBackups = async (): Promise<void> => {
       await Promise.all([
         this.flushPendingWrites(),
+        this.freshRssPendingWriteTracker.flush(),
         this.podcastDownloadService.flushPendingDeletions(),
       ]);
       await this.autoBackupCoordinator.flushOnUnload();
