@@ -7,7 +7,6 @@ import {
   onTestFinished,
   vi,
 } from "vitest";
-import * as obsidian from "obsidian";
 import { App, Menu } from "obsidian";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
@@ -316,7 +315,7 @@ describe("PodcastPlayer", () => {
 
       player.loadEpisode(baseEpisode(), [baseEpisode()]);
 
-      expect(statusText(container)).toBe("Downloading…");
+      expect(statusText(container)).toBe("Downloading 700 B");
       player.destroy();
     });
 
@@ -542,16 +541,14 @@ describe("PodcastPlayer", () => {
       );
     }
 
-    /** Accepts one whole-body response and lets the transfer finish. */
+    /** Accepts one streamed response and lets the transfer finish. */
     function stubDownload(app: App): void {
-      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("CORS")));
-      vi.spyOn(obsidian, "requestUrl").mockResolvedValue({
-        status: 200,
-        headers: { "content-type": "audio/mpeg" },
-        arrayBuffer: new Uint8Array([1, 2, 3, 4]).buffer,
-        json: null,
-        text: "",
-      } as unknown as obsidian.RequestUrlResponse);
+      vi.spyOn(window, "fetch").mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { "content-type": "audio/mpeg", "content-length": "4" },
+        }),
+      );
 
       const adapter = app.vault.adapter;
       const partials = new Map<string, Uint8Array>();
@@ -1482,7 +1479,9 @@ describe("PodcastPlayer", () => {
       await app.vault.createFolder("Audio/Feed");
       const episode = baseEpisode();
       stubDownload(app);
-      vi.spyOn(obsidian, "requestUrl").mockRejectedValue(new Error("offline"));
+      vi.spyOn(window, "fetch")
+        .mockReset()
+        .mockRejectedValueOnce(new TypeError("offline"));
       vi.spyOn(console, "error").mockImplementation(() => {});
       const player = buildPlayer(container, app, service);
 

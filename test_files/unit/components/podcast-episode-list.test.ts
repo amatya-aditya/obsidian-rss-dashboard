@@ -381,7 +381,7 @@ describe("PodcastEpisodeList", () => {
     list.refreshAudioDownloadState(episodes[0]);
     expect(
       row?.querySelector(".episode-list-audio-progress")?.textContent,
-    ).toBe("Downloading…");
+    ).toBe("Downloading 27 B");
     expect(row?.querySelector(".episode-list-audio-action")).toBe(button);
     expect(document.activeElement).toBe(button);
 

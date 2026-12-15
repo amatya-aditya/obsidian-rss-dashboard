@@ -4,6 +4,7 @@ import type {
 } from "../services/podcast-download-service";
 import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
 import type { FeedItem } from "../types/types";
+import { formatBytes } from "../utils/format-bytes";
 
 /**
  * The one sentence every surface uses to say that local audio is local. The
@@ -77,7 +78,7 @@ export interface PodcastAudioTransferText {
 
 /**
  * The transfer wording shared by the playlist row and the player status line.
- * An unknown total stays indeterminate rather than claiming a fake percentage.
+ * An unknown total shows received bytes rather than claiming a fake percentage.
  */
 export function describePodcastAudioTransfer(
   progress: PodcastDownloadProgress,
@@ -89,12 +90,15 @@ export function describePodcastAudioTransfer(
       )
     : null;
   const disabled = Boolean(progress.canceling || progress.saving);
+  const received = formatBytes(progress.bytesWritten);
   const label = progress.canceling
     ? "Canceling…"
     : progress.saving
       ? "Saving…"
       : percent === null
-        ? "Downloading…"
+        ? received
+          ? `Downloading ${received}`
+          : "Downloading…"
         : `Downloading ${percent}%`;
   return { label, percent, disabled };
 }

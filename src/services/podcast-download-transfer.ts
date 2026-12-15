@@ -1,7 +1,4 @@
-import { requestUrl, requireApiVersion, type App } from "obsidian";
-
-const DOWNLOAD_CHUNK_SIZE = 4 * 1024 * 1024;
-const MAX_DOWNLOAD_SIZE = 2 * 1024 * 1024 * 1024;
+import type { App } from "obsidian";
 
 export interface PodcastDownloadProgress {
   bytesWritten: number;
@@ -16,45 +13,24 @@ interface TransferOptions {
   onCommit: () => void;
 }
 
-interface DownloadResponse {
-  status: number;
-  headers: Record<string, string>;
-  arrayBuffer: ArrayBuffer;
-}
-
-interface TransferProgress extends PodcastDownloadProgress {
-  complete: boolean;
-}
-
-function headerValue(
-  headers: Record<string, string>,
-  name: string,
-): string | undefined {
-  const key = Object.keys(headers).find(
-    (candidate) => candidate.toLowerCase() === name.toLowerCase(),
-  );
-  return key ? headers[key] : undefined;
-}
-
-function rangeTotal(response: DownloadResponse): number | null {
-  const contentRange = headerValue(response.headers, "content-range");
-  const match = contentRange?.match(/^bytes\s+\d+-\d+\/(\d+)$/i);
-  if (match?.[1]) {
-    const total = Number.parseInt(match[1], 10);
-    return Number.isSafeInteger(total) && total > 0 ? total : null;
+export class PodcastDownloadTransferError extends Error {
+  constructor(
+    message: string,
+    readonly noticeMessage: string,
+  ) {
+    super(message);
+    this.name = "PodcastDownloadTransferError";
   }
-  if (response.status === 206) return null;
-  const contentLength = headerValue(response.headers, "content-length");
-  const total = contentLength ? Number.parseInt(contentLength, 10) : NaN;
-  return Number.isSafeInteger(total) && total > 0 ? total : null;
 }
 
-function rangeStart(response: DownloadResponse): number | null {
-  const contentRange = headerValue(response.headers, "content-range");
-  const match = contentRange?.match(/^bytes\s+(\d+)-\d+\//i);
-  if (!match?.[1]) return null;
-  const start = Number.parseInt(match[1], 10);
-  return Number.isSafeInteger(start) ? start : null;
+export class PodcastDownloadCleanupError extends Error {
+  constructor(
+    readonly filePath: string,
+    readonly cause: unknown,
+  ) {
+    super(`Could not remove partial podcast download: ${filePath}`);
+    this.name = "PodcastDownloadCleanupError";
+  }
 }
 
 function partialPathFor(targetPath: string): string {
@@ -65,6 +41,107 @@ function partialPathFor(targetPath: string): string {
   return `${folder}.${token}.${name}.podcast-partial`;
 }
 
+function responseLength(response: Response): number | null {
+  // Fetch can transparently decode a response body while leaving the wire
+  // Content-Length visible. Skip comparison when that non-identity encoding
+  // is exposed; otherwise honor the declared total as the response contract.
+  const encoding = response.headers.get("content-encoding");
+  if (encoding && encoding.toLowerCase() !== "identity") return null;
+  const value = response.headers.get("content-length");
+  if (value === null || !/^\d+$/.test(value.trim())) return null;
+  const length = Number(value);
+  return Number.isSafeInteger(length) ? length : null;
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  if (
+    bytes.buffer instanceof ArrayBuffer &&
+    bytes.byteOffset === 0 &&
+    bytes.byteLength === bytes.buffer.byteLength
+  ) {
+    return bytes.buffer;
+  }
+  const data = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(data).set(bytes);
+  return data;
+}
+
+function streamingUnavailableError(): PodcastDownloadTransferError {
+  return new PodcastDownloadTransferError(
+    "The source did not provide a readable response stream.",
+    "This source cannot be downloaded as a stream. Check its audio URL or try another source.",
+  );
+}
+
+async function writeResponseStream(
+  adapter: App["vault"]["adapter"],
+  partialPath: string,
+  response: Response,
+  signal: AbortSignal,
+  onProgress: TransferOptions["onProgress"],
+): Promise<void> {
+  if (!response.body) throw streamingUnavailableError();
+  const totalBytes = responseLength(response);
+  let bytesWritten = 0;
+  let wroteChunk = false;
+  onProgress({ bytesWritten, totalBytes });
+
+  const reader = response.body.getReader();
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+
+      const nextBytesWritten = bytesWritten + value.byteLength;
+      if (totalBytes !== null && nextBytesWritten > totalBytes) {
+        throw new PodcastDownloadTransferError(
+          `Podcast response exceeded its declared length of ${totalBytes} bytes.`,
+          "The podcast host sent an unexpected amount of audio. Check the audio URL or try another source.",
+        );
+      }
+
+      const chunk = toArrayBuffer(value);
+      if (wroteChunk) await adapter.appendBinary(partialPath, chunk);
+      else {
+        await adapter.writeBinary(partialPath, chunk);
+        wroteChunk = true;
+      }
+      bytesWritten = nextBytesWritten;
+      onProgress({ bytesWritten, totalBytes });
+    }
+  } catch (error) {
+    try {
+      await reader.cancel();
+    } catch {
+      // The response stream may already have been canceled or errored.
+    }
+    if (signal.aborted) throw error;
+    if (error instanceof PodcastDownloadTransferError) throw error;
+    throw new PodcastDownloadTransferError(
+      "Reading the podcast response stream failed.",
+      "The download was interrupted. Check your connection and try again.",
+    );
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (bytesWritten === 0) {
+    throw new PodcastDownloadTransferError(
+      "Podcast server returned an empty audio file.",
+      "The podcast host returned an empty audio file. Check the audio URL or try another source.",
+    );
+  }
+  if (totalBytes !== null && bytesWritten !== totalBytes) {
+    throw new PodcastDownloadTransferError(
+      `Incomplete podcast download: received ${bytesWritten} of ${totalBytes} bytes.`,
+      "The podcast host sent an incomplete audio file. Check the audio URL or try again.",
+    );
+  }
+}
+
 export async function downloadPodcastAudio(
   vault: App["vault"],
   url: string,
@@ -72,186 +149,75 @@ export async function downloadPodcastAudio(
   { signal, onProgress, onCommit }: TransferOptions,
 ): Promise<void> {
   const adapter = vault.adapter;
-  const request = podcastRequester(url, signal);
-  signal.throwIfAborted();
-  if (!requireApiVersion("1.12.3")) {
-    const response = await request();
-    signal.throwIfAborted();
-    assertWithinLimit(response.arrayBuffer.byteLength);
-    onProgress({
-      bytesWritten: response.arrayBuffer.byteLength,
-      totalBytes: response.arrayBuffer.byteLength,
-    });
-    signal.throwIfAborted();
-    onCommit();
-    await vault.createBinary(targetPath, response.arrayBuffer);
-    return;
-  }
-
   const partialPath = partialPathFor(targetPath);
   let moved = false;
-  let bytesWritten = 0;
-  let totalBytes: number | null = null;
+
   try {
-    for (;;) {
+    signal.throwIfAborted();
+    let response: Response;
+    try {
+      response = await window.fetch(url, {
+        method: "GET",
+        signal,
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+    } catch (error) {
       signal.throwIfAborted();
-      const response = await request(bytesWritten);
-      signal.throwIfAborted();
-      if (response.status === 416) break;
-      const progress =
-        response.status === 200
-          ? await writeWholeResponse(
-              adapter,
-              response,
-              partialPath,
-              bytesWritten,
-            )
-          : await writeRangeResponse(
-              adapter,
-              response,
-              partialPath,
-              bytesWritten,
-            );
-      signal.throwIfAborted();
-      bytesWritten = progress.bytesWritten;
-      totalBytes = progress.totalBytes;
-      onProgress({ bytesWritten, totalBytes });
-      if (progress.complete) break;
+      if (error instanceof TypeError) {
+        throw new PodcastDownloadTransferError(
+          "The source could not be opened as a readable stream.",
+          "Could not start a streamed download. Check your connection or audio URL, or try another source.",
+        );
+      }
+      throw new PodcastDownloadTransferError(
+        "The podcast response could not be opened.",
+        "Could not start the download. Check your connection and try again.",
+      );
     }
 
-    assertCompleteTransfer(bytesWritten, totalBytes);
-    if (await adapter.exists(targetPath)) {
-      throw new Error("Podcast audio already exists at the download path.");
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new PodcastDownloadTransferError(
+        `Podcast server returned HTTP ${response.status}.`,
+        `The audio URL returned HTTP ${response.status}. Check the URL or try another source.`,
+      );
     }
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new PodcastDownloadTransferError(
+        `Podcast server returned unexpected HTTP ${response.status}.`,
+        "The podcast host did not send a complete audio response. Check the audio URL or try another source.",
+      );
+    }
+    await writeResponseStream(
+      adapter,
+      partialPath,
+      response,
+      signal,
+      onProgress,
+    );
+    if (await adapter.exists(targetPath)) {
+      throw new PodcastDownloadTransferError(
+        "Podcast audio already exists at the download path.",
+        "This episode is already saved for offline listening.",
+      );
+    }
+
     signal.throwIfAborted();
     onCommit();
     await adapter.rename(partialPath, targetPath);
     moved = true;
-  } finally {
-    if (!moved && (await adapter.exists(partialPath))) {
-      await adapter.remove(partialPath);
-    }
-  }
-}
-
-function podcastRequester(url: string, signal: AbortSignal) {
-  let useNativeRequest = false;
-  return async (start?: number): Promise<DownloadResponse> => {
-    signal.throwIfAborted();
-    const headers =
-      start === undefined
-        ? undefined
-        : { Range: `bytes=${start}-${start + DOWNLOAD_CHUNK_SIZE - 1}` };
-    if (!useNativeRequest) {
-      const response = await fetchPodcastResponse(url, headers, signal);
-      if (response) return response;
-      useNativeRequest = true;
-    }
-    signal.throwIfAborted();
-    return requestUrl({ url, method: "GET", ...(headers && { headers }) });
-  };
-}
-
-async function fetchPodcastResponse(
-  url: string,
-  headers: Record<string, string> | undefined,
-  signal: AbortSignal,
-): Promise<DownloadResponse | null> {
-  let response: Response;
-  try {
-    response = await window.fetch(url, {
-      headers,
-      signal,
-      credentials: "omit",
-      referrerPolicy: "no-referrer",
-    });
   } catch (error) {
-    signal.throwIfAborted();
-    if (!(error instanceof TypeError)) throw error;
-    // Podcast hosts may reject cross-origin requests. Keep the Obsidian route.
-    return null;
-  }
-
-  // Some hosts allow the request but do not expose Content-Range to JavaScript.
-  if (response.status === 206 && !response.headers.has("content-range")) {
-    await response.body?.cancel();
-    return null;
-  }
-  if (response.status !== 416 && !response.ok) {
-    await response.body?.cancel();
-    throw new Error(`Podcast server returned HTTP ${response.status}.`);
-  }
-  return {
-    status: response.status,
-    headers: Object.fromEntries(response.headers.entries()),
-    arrayBuffer: await response.arrayBuffer(),
-  };
-}
-
-async function writeWholeResponse(
-  adapter: App["vault"]["adapter"],
-  response: DownloadResponse,
-  partialPath: string,
-  bytesWritten: number,
-): Promise<TransferProgress> {
-  const chunk = response.arrayBuffer;
-  assertWithinLimit(chunk.byteLength);
-  if (bytesWritten > 0 && (await adapter.exists(partialPath))) {
-    await adapter.remove(partialPath);
-  }
-  const totalBytes = rangeTotal(response) ?? chunk.byteLength;
-  await adapter.writeBinary(partialPath, chunk);
-  return { bytesWritten: chunk.byteLength, totalBytes, complete: true };
-}
-
-async function writeRangeResponse(
-  adapter: App["vault"]["adapter"],
-  response: DownloadResponse,
-  partialPath: string,
-  bytesWritten: number,
-): Promise<TransferProgress> {
-  if (!requireApiVersion("1.12.3")) {
-    throw new Error(
-      "Ranged podcast downloads require Obsidian 1.12.3 or newer.",
-    );
-  }
-  if (response.status !== 206) {
-    throw new Error(`Podcast server returned HTTP ${response.status}.`);
-  }
-  const actualStart = rangeStart(response);
-  if (actualStart !== null && actualStart !== bytesWritten) {
-    throw new Error("Podcast server returned a mismatched byte range.");
-  }
-  const chunk = response.arrayBuffer;
-  assertWithinLimit(chunk.byteLength);
-  const totalBytes = rangeTotal(response);
-  if (totalBytes !== null) assertWithinLimit(totalBytes);
-  const nextBytesWritten = bytesWritten + chunk.byteLength;
-  assertWithinLimit(nextBytesWritten);
-  if (bytesWritten === 0) await adapter.writeBinary(partialPath, chunk);
-  else await adapter.appendBinary(partialPath, chunk);
-  const complete =
-    (totalBytes !== null && nextBytesWritten >= totalBytes) ||
-    (totalBytes === null && chunk.byteLength < DOWNLOAD_CHUNK_SIZE);
-  return { bytesWritten: nextBytesWritten, totalBytes, complete };
-}
-
-function assertCompleteTransfer(
-  bytesWritten: number,
-  totalBytes: number | null,
-): void {
-  if (totalBytes !== null && bytesWritten !== totalBytes) {
-    throw new Error(
-      `Incomplete podcast download: received ${bytesWritten} of ${totalBytes} bytes.`,
-    );
-  }
-  if (bytesWritten === 0) {
-    throw new Error("Podcast server returned an empty audio file.");
-  }
-}
-
-function assertWithinLimit(byteLength: number): void {
-  if (byteLength > MAX_DOWNLOAD_SIZE) {
-    throw new Error("Podcast download exceeds the 2 GiB size limit.");
+    if (!moved) {
+      try {
+        if (await adapter.exists(partialPath)) {
+          await adapter.remove(partialPath);
+        }
+      } catch (error) {
+        throw new PodcastDownloadCleanupError(partialPath, error);
+      }
+    }
+    throw error;
   }
 }
