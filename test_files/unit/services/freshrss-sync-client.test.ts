@@ -3,6 +3,36 @@ import type { FreshRssHttpClient } from "../../../src/services/freshrss-connecti
 import { FreshRssSyncClient } from "../../../src/services/freshrss-sync-client";
 
 describe("FreshRSS read client", () => {
+  it("normalizes 64-bit decimal references without changing opaque IDs", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({
+        itemRefs: [
+          { id: "18446744073709551615" },
+          { id: "article/42" },
+          { id: "18446744073709551616" },
+        ],
+      }),
+    });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(client.listItemIds("feed/6", 3)).resolves.toEqual({
+      outcome: "ok",
+      data: {
+        itemRefs: [
+          "tag:google.com,2005:reader/item/ffffffffffffffff",
+          "article/42",
+          "18446744073709551616",
+        ],
+        continuation: null,
+      },
+    });
+  });
+
   it("lists subscriptions with their remote identity and category", async () => {
     const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
       status: 200,

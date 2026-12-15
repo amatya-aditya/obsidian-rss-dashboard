@@ -197,6 +197,53 @@ function stateSyncHarness(input: {
 }
 
 describe("FreshRSS inbound sync", () => {
+  it("matches decimal item references with tagged content and read-state IDs across syncs", async () => {
+    const settings = makeSettings("two-way");
+    const sidecar = makeSidecar();
+    const decimalId = "1797374869574281";
+    const taggedId = "tag:google.com,2005:reader/item/000662b3f2a11289";
+    const harness = stateSyncHarness({
+      settings,
+      sidecar,
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Feed",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+      recentIds: [decimalId],
+      readIds: [decimalId],
+      articles: [{ id: taggedId, title: "Imported article" }],
+    });
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 1 });
+    expect(settings.feeds[0]?.items[0]).toMatchObject({
+      guid: taggedId,
+      read: true,
+    });
+    expect(sidecar.articleBindings).toMatchObject([
+      { remoteArticleId: taggedId },
+    ]);
+
+    await expect(
+      harness.coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 0 });
+    expect(settings.feeds[0]?.items).toHaveLength(1);
+  });
+
   it("imports bounded article history into Core and records its remote bindings", async () => {
     const settings = makeSettings();
     settings.feeds = [makeFeed()];

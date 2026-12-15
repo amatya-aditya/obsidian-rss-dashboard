@@ -45,6 +45,13 @@ export interface FreshRssRemoteArticle {
   publishedMs: number | null;
 }
 
+function canonicalItemId(id: string): string {
+  if (!/^\d{1,20}$/.test(id)) return id;
+  const hex = BigInt(id).toString(16);
+  if (hex.length > 16) return id;
+  return `tag:google.com,2005:reader/item/${hex.padStart(16, "0")}`;
+}
+
 function parseSubscriptionListResponse(
   text: string,
 ): FreshRssSubscription[] | null {
@@ -103,7 +110,7 @@ function parseItemIdsResponse(
       if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id) {
         return null;
       }
-      itemRefs.push(entry.id);
+      itemRefs.push(canonicalItemId(entry.id));
     }
 
     if (itemRefs.length > Math.max(0, Math.floor(limit))) return null;
