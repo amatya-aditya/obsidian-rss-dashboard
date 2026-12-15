@@ -686,19 +686,33 @@ describe("device-local user-state journal (#1386)", () => {
   });
 
   it("folds the journal into the snapshot during a storage migration", async () => {
-    const { plugin, saveData } = await startPlugin();
+    const { plugin } = await startPlugin();
     await repository(plugin).recordArticleStateChanges([
       { feedId: "feed-1", guid: GUID, changes: { read: true } },
     ]);
     plugin.settings.feeds[0].items[0].read = true;
 
-    await repository(plugin).migrateToVaultShardsV2(plugin.settings, saveData);
+    const migrationSettings = {
+      ...plugin.settings,
+      storageMode: "vault-shards-v2" as const,
+      storageFolder: "migration/Data/feeds",
+      metadataStorageMode: "vault-location" as const,
+      metadataStorageFolder: "migration/Data",
+      metadataStorageSchemaVersion: 2,
+    };
+    await repository(plugin).stageV2Destination(
+      migrationSettings,
+      "migration-journal-test",
+    );
 
     // A migration needs one consistent snapshot, so the pending record is
     // folded in. The journal keeps it until a later load reads the checkpoint
     // back from disk (#1387, #1380).
     expect(journalRecords(app)).toHaveLength(1);
-    expect(snapshot(app).states["feed-1:guid-1"]?.read).toBe(true);
+    const migratedState = JSON.parse(
+      await adapter(app).read("migration/Data/user-state.json"),
+    ) as SnapshotStub;
+    expect(migratedState.states["feed-1:guid-1"]?.read).toBe(true);
     const journalPaths = [...adapterFiles(app).keys()].filter((path) =>
       path.includes("user-state-journal"),
     );

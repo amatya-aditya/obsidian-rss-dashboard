@@ -67,6 +67,10 @@ interface PluginSeams {
   feedStorageRepository: {
     hydrateSettings(...args: unknown[]): Promise<unknown>;
     persistSettings(...args: unknown[]): Promise<unknown>;
+    stageV2Destination(
+      settings: RssDashboardSettings,
+      fingerprint: string,
+    ): Promise<void>;
   };
 }
 
@@ -2097,15 +2101,26 @@ describe("settings store (issue #563)", () => {
         }),
       );
       await plugin.loadSettings();
-      const persist = vi.spyOn(
-        seams().feedStorageRepository,
-        "persistSettings",
-      );
+
+      const repository = seams().feedStorageRepository;
+      const stageV2Destination = repository.stageV2Destination.bind(repository);
+      const stageSpy = vi
+        .spyOn(repository, "stageV2Destination")
+        .mockImplementation(async (settings, fingerprint) => {
+          expect(plugin.isReadOnlyStorage).toBe(true);
+          expect(plugin.settings.storageMode).toBe("legacy-json");
+          await stageV2Destination(settings, fingerprint);
+        });
 
       await plugin.migrateToVaultShardsV2();
 
-      expect(persist).toHaveBeenCalledTimes(1);
+      expect(stageSpy).toHaveBeenCalledOnce();
       expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+      expect(plugin.settings.metadataStorageMode).toBe("vault-location");
+      // The v2 dataset is staged into a separate destination.
+      expect(await adapter().exists(".rss-dashboard-data-v2/data.json")).toBe(
+        true,
+      );
     });
 
     it("keeps export available on a deprecated vault", async () => {
@@ -2123,7 +2138,7 @@ describe("settings store (issue #563)", () => {
       expect(bundle.storageMode).toBe("legacy-json");
     });
 
-    it("completes an explicit v2-only writer without changing the live mode to pass the gate", async () => {
+    it("blocks generic repository writes even when their snapshot targets v2", async () => {
       createPlugin(
         savedSettings({
           storageMode: "legacy-json",
@@ -2132,9 +2147,8 @@ describe("settings store (issue #563)", () => {
       );
       await plugin.loadSettings();
 
-      // The narrow v2-only write path the frozen importer uses: a captured v2
-      // snapshot written through the repository's own persist, never the
-      // gated SettingsStore.saveSettings.
+      // Generic repository writes cannot bypass the live read-only gate by
+      // passing a v2 snapshot. The frozen importer has its own staging writer.
       const repository = seams().feedStorageRepository;
       const v2Snapshot = {
         ...clone(plugin.settings),
@@ -2143,14 +2157,15 @@ describe("settings store (issue #563)", () => {
       } as RssDashboardSettings;
       const rawSaveData = vi.fn(() => Promise.resolve());
 
-      await repository.persistSettings(v2Snapshot, rawSaveData, {
-        forceAllShards: true,
-        forceMetadata: true,
-      });
+      await expect(
+        repository.persistSettings(v2Snapshot, rawSaveData, {
+          forceAllShards: true,
+          forceMetadata: true,
+        }),
+      ).rejects.toThrow(/read-only/);
 
-      // The writer completed, and the live vault is still deprecated, so the
-      // generic gate is still active.
-      expect(rawSaveData).toHaveBeenCalled();
+      // The live vault is still deprecated, so the generic gate stays active.
+      expect(rawSaveData).not.toHaveBeenCalled();
       expect(plugin.settings.storageMode).toBe("legacy-json");
       expect(plugin.isReadOnlyStorage).toBe(true);
       saveData.mockClear();
@@ -2172,7 +2187,6 @@ describe("settings store (issue #563)", () => {
         "persistSettings",
       );
 
-      await plugin.migrateToVaultStorage();
       await plugin.revertToLegacyJsonStorageWithOptions({
         deleteShardFolder: true,
       });

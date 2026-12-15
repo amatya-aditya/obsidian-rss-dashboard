@@ -71,7 +71,6 @@ function createPlugin() {
       migrationReady: true,
       lastRepairResult: "Not yet run",
     })),
-    migrateToVaultStorage: vi.fn(async () => {}),
     revertToLegacyJsonStorage: vi.fn(async () => {}),
     revertToLegacyJsonStorageWithOptions: vi.fn(async () => {}),
     isShardFolderDeletionError: (
@@ -333,9 +332,10 @@ describe("General settings storage section", () => {
     );
   });
 
-  it("applies the pending legacy-to-shards storage change through the modal", async () => {
+  it("keeps the retired v1 migration unavailable and still permits adjacent storage actions", async () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
+    const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
     plugin.settings.storageMode = "legacy-json";
     vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
       () => {},
@@ -382,7 +382,10 @@ describe("General settings storage section", () => {
 
     await Promise.resolve();
 
-    expect(plugin.migrateToVaultStorage).toHaveBeenCalledTimes(1);
+    expect(noticeSpy).toHaveBeenCalledWith(
+      "[Stub Notice]",
+      "Shard storage v1 is retired; choose shard storage v2 instead.",
+    );
     await vi.waitFor(() =>
       expect(plugin.repairVaultStorage).toHaveBeenCalledTimes(1),
     );
@@ -454,7 +457,6 @@ describe("General settings storage section", () => {
 
     await Promise.resolve();
 
-    expect(plugin.migrateToVaultStorage).not.toHaveBeenCalled();
     expect(plugin.revertToLegacyJsonStorage).not.toHaveBeenCalled();
     expect(select.value).toBe("vault-shards");
     expect(plugin.settings.storageMode).toBe("legacy-json");
@@ -492,7 +494,6 @@ describe("General settings storage section", () => {
     await Promise.resolve();
 
     expect(plugin.exportDataJson).toHaveBeenCalledTimes(1);
-    expect(plugin.migrateToVaultStorage).not.toHaveBeenCalled();
   });
 
   it("passes the delete-shard-folder choice when applying a shards-to-legacy change", async () => {

@@ -6,15 +6,18 @@ import { execFileSync } from "node:child_process";
 const CHARACTERIZATION_SUFFIX = ".characterization.test.ts";
 
 const baseReference = process.argv[2];
+const protectedPath = process.argv[3];
 if (!baseReference) {
   console.error(
-    "Usage: node scripts/check-characterization-tests.mjs <base-ref>",
+    "Usage: node scripts/check-characterization-tests.mjs <base-ref> [protected-path]",
   );
   process.exit(2);
 }
 
-function isCharacterizationTest(filePath) {
-  return filePath.endsWith(CHARACTERIZATION_SUFFIX);
+function isProtectedTest(filePath) {
+  return protectedPath
+    ? filePath === protectedPath
+    : filePath.endsWith(CHARACTERIZATION_SUFFIX);
 }
 
 // One `git diff --name-status -M` line: a status letter (with a similarity
@@ -30,7 +33,7 @@ function parseNameStatusLine(line) {
 // moving the test changes what reviewers see as pinned.
 function describeProtectedChange({ status, paths }) {
   const [sourcePath] = paths;
-  if (!isCharacterizationTest(sourcePath)) return null;
+  if (!isProtectedTest(sourcePath)) return null;
   if (status === "M") return "modified " + sourcePath;
   if (status === "D") return "deleted " + sourcePath;
   if (status === "T") return "changed the file type of " + sourcePath;
@@ -60,7 +63,9 @@ if (violations.length === 0) {
 } else {
   for (const violation of violations) console.error("ERROR " + violation);
   console.error(
-    "Refactor PRs may not change characterization tests. If the pinned behavior must change, do it in a separate, non-refactor PR first.",
+    protectedPath
+      ? "Protected characterization tests may not be changed in this PR."
+      : "Refactor PRs may not change characterization tests. If the pinned behavior must change, do it in a separate, non-refactor PR first.",
   );
   process.exitCode = 1;
 }
