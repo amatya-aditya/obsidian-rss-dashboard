@@ -18,6 +18,7 @@ tsconfig.tsbuildinfo
 # fixture vault: the template's seeded data.json files are tracked; the
 # working copy made by `npm run fixture:vault` is not
 !test_files/fixture-vault/**/data.json
+!test_files/fixtures/storage-cutoff/**/data.json
 .fixture-vault/
 /fixture-server.log
 

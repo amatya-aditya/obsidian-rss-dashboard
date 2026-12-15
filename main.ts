@@ -6,6 +6,7 @@ import {
   Platform,
   requireApiVersion,
   TFolder,
+  normalizePath,
   type ObsidianProtocolData,
 } from "obsidian";
 
@@ -58,7 +59,16 @@ import {
   type RepairPreview,
   type RepairResult,
   ShardFolderDeletionError,
+  MigrationDestinationConflictError,
 } from "./src/services/feed-storage-repository";
+import {
+  migrateDeprecatedVaultToV2,
+  type DeprecatedStorageMode,
+  type DeprecatedVaultSnapshot,
+  type StartupRecordWriter,
+  type V2MigrationDestination,
+  type V2MigrationWriter,
+} from "./src/services/feed-storage-importer";
 import {
   ImportExportService,
   type ImportConfirmation,
@@ -113,7 +123,11 @@ import {
 } from "./src/modals/auto-read-rule-confirm-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
 import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
-import { shouldShowStorageDeprecationPrompt } from "./src/utils/storage-deprecation-prompt";
+import {
+  isDeprecatedStorageMode,
+  shouldShowStorageDeprecationPrompt,
+} from "./src/utils/storage-deprecation-prompt";
+import { cloneJson } from "./src/services/storage-json";
 import { decideWhatsNew } from "./src/utils/whats-new";
 import {
   getReleaseNoteForVersion,
@@ -2184,8 +2198,25 @@ export default class RssDashboardPlugin extends Plugin {
 
   public async exportDataJson(): Promise<void> {
     await this.flushPendingWrites();
+    const unreadableFeedTitles = await this.unreadableDeprecatedFeedTitles();
+    if (unreadableFeedTitles.length > 0) {
+      new Notice(
+        `This data.json export may be incomplete. Shard data could not be read for: ${unreadableFeedTitles.join(", ")}.`,
+        10000,
+      );
+    }
     const result = await this.importExportService.exportDataJson();
     this.showExportNotice(result, "data.json");
+  }
+
+  private async unreadableDeprecatedFeedTitles(): Promise<string[]> {
+    if (this.settings.storageMode !== "vault-shards") return [];
+    const settings = cloneJson(this.settings);
+    const readableShards =
+      await this.feedStorageRepository.captureDeprecatedShardJson(settings);
+    return settings.feeds
+      .filter((feed) => feed.feedId && !readableShards.has(feed.feedId))
+      .map((feed) => feed.title);
   }
 
   public async exportPortableDataBundle(): Promise<void> {
@@ -2358,36 +2389,6 @@ export default class RssDashboardPlugin extends Plugin {
     return pathModule.join(basePath, targetPath);
   }
 
-  public async migrateToVaultStorage(): Promise<void> {
-    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
-    await this.flushPendingWrites();
-    storageLog("Plugin migration requested", {
-      currentMode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-      feedCount: this.settings.feeds.length,
-    });
-    try {
-      await this.feedStorageRepository.migrateToVaultShards(
-        this.settings,
-        this.getMetadataSaveCallback(),
-      );
-      this.initializeSettingsBackedServices();
-      await this.refreshDashboardViews();
-      if (this.settingTab) {
-        this.settingTab.refresh();
-      }
-      storageLog("Plugin migration completed", {
-        currentMode: this.settings.storageMode,
-      });
-    } catch (error) {
-      storageError("Plugin migration failed", error, {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-      });
-      throw error;
-    }
-  }
-
   public async migrateToVaultShardsV2(): Promise<void> {
     if (this.settingsLoadFailed) return;
     await this.flushPendingWrites();
@@ -2396,11 +2397,19 @@ export default class RssDashboardPlugin extends Plugin {
       folder: this.settings.storageFolder,
       feedCount: this.settings.feeds.length,
     });
+
+    const snapshot = await this.captureDeprecatedVaultSnapshot();
+    if (!snapshot) return;
+    const destination = this.resolveMigrationDestination(snapshot);
+
     try {
-      await this.feedStorageRepository.migrateToVaultShardsV2(
-        this.settings,
-        this.getMetadataSaveCallback(),
+      const migrated = await migrateDeprecatedVaultToV2(
+        snapshot,
+        destination,
+        this.v2MigrationWriter(),
+        this.startupRecordWriter(),
       );
+      Object.assign(this.settings, migrated);
       this.initializeSettingsBackedServices();
       await this.refreshDashboardViews();
       if (this.settingTab) {
@@ -2408,12 +2417,16 @@ export default class RssDashboardPlugin extends Plugin {
       }
       storageLog("Plugin migration v2 completed", {
         currentMode: this.settings.storageMode,
+        folder: this.settings.storageFolder,
       });
     } catch (error) {
       storageError("Plugin migration v2 failed", error, {
         currentMode: this.settings.storageMode,
         folder: this.settings.storageFolder,
       });
+      if (error instanceof MigrationDestinationConflictError) {
+        new Notice(error.message, 10000);
+      }
       throw error;
     }
   }
@@ -2428,6 +2441,99 @@ export default class RssDashboardPlugin extends Plugin {
       new Notice("Backup failed, proceeding with migration...");
     }
     await this.migrateToVaultShardsV2();
+  }
+
+  /**
+   * Captures the deprecated source vault, frozen before any destination write.
+   * Returns null when the vault is no longer on a deprecated mode (for example
+   * a reload moved it to v2 while the user confirmed the migration).
+   */
+  private async captureDeprecatedVaultSnapshot(): Promise<DeprecatedVaultSnapshot | null> {
+    const mode = this.settings.storageMode;
+    if (!isDeprecatedStorageMode(mode)) return null;
+    const settings = cloneJson(this.settings);
+    const shardJsonByFeedId =
+      mode === "vault-shards"
+        ? await this.feedStorageRepository.captureDeprecatedShardJson(settings)
+        : new Map<string, string>();
+    const pluginDataPath = this.pluginDataPath();
+    const pluginDataJson = (await this.app.vault.adapter.exists(pluginDataPath))
+      ? await this.app.vault.adapter.read(pluginDataPath)
+      : null;
+    return {
+      mode: mode as DeprecatedStorageMode,
+      settings,
+      pluginDataJson,
+      shardJsonByFeedId,
+    };
+  }
+
+  private pluginDataPath(): string {
+    const configuredDir = this.manifest.dir
+      ? normalizePath(this.manifest.dir)
+      : normalizePath(
+          `${this.app.vault.configDir}/plugins/${this.manifest.id}`,
+        );
+    const dir =
+      configuredDir === "." || configuredDir === "/" ? "" : configuredDir;
+    return normalizePath(dir ? `${dir}/data.json` : "data.json");
+  }
+
+  /** A default separate destination; Slice 3 adds the user-facing confirmation. */
+  private resolveMigrationDestination(
+    snapshot: DeprecatedVaultSnapshot,
+  ): V2MigrationDestination {
+    const sourceFolder = normalizePath(snapshot.settings.storageFolder);
+    const hidden =
+      sourceFolder === "" ||
+      (sourceFolder.split("/")[0]?.startsWith(".") ?? true);
+    const metadataFolder = hidden
+      ? ".rss-dashboard-data-v2"
+      : "RSS Dashboard/Feed storage";
+    return {
+      metadataFolder,
+      storageFolder: normalizePath(`${metadataFolder}/feeds`),
+    };
+  }
+
+  private v2MigrationWriter(): V2MigrationWriter {
+    return {
+      write: (destinationSettings, migrationFingerprint) =>
+        this.feedStorageRepository.stageV2Destination(
+          destinationSettings,
+          migrationFingerprint,
+        ),
+      verify: (destinationSettings, migrationFingerprint) =>
+        this.feedStorageRepository.verifyV2Destination(
+          destinationSettings,
+          migrationFingerprint,
+        ),
+      complete: (destinationSettings, migrationFingerprint) =>
+        this.feedStorageRepository.completeV2MigrationDestination(
+          destinationSettings,
+          migrationFingerprint,
+        ),
+    };
+  }
+
+  private startupRecordWriter(): StartupRecordWriter {
+    const dataPath = this.pluginDataPath();
+    const backupPath = `${dataPath}.rss-dashboard-before-v2`;
+    return {
+      preserveBackup: async (content) => {
+        if (await this.app.vault.adapter.exists(backupPath)) {
+          const existing = await this.app.vault.adapter.read(backupPath);
+          if (existing !== content) {
+            throw new Error(
+              `Migration backup already exists with different contents: ${backupPath}`,
+            );
+          }
+          return;
+        }
+        await this.app.vault.adapter.write(backupPath, content);
+      },
+      write: (content) => this.saveData(JSON.parse(content)),
+    };
   }
 
   public getUnloadedShardFeedCount(): number {

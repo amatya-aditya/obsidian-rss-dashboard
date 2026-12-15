@@ -136,6 +136,137 @@ describe("FeedStorageRepository", () => {
     });
   });
 
+  it("captures only structurally readable v1 shards and accepts an empty shard", async () => {
+    const settings = cloneSettings();
+    settings.storageMode = "vault-shards";
+    settings.storageFolder = "legacy-shards";
+    settings.feeds = [makeFeed({ feedId: "feed-1" })];
+    const adapter = app.vault.adapter as unknown as {
+      mkdir(path: string): Promise<void>;
+      write(path: string, content: string): Promise<void>;
+    };
+    await adapter.mkdir(settings.storageFolder);
+    await adapter.write("legacy-shards/feed-1.json", "not valid JSON");
+
+    const unreadable = await repository.captureDeprecatedShardJson(settings);
+    expect(unreadable.has("feed-1")).toBe(false);
+
+    const emptyShard = JSON.stringify({
+      version: 1,
+      feedId: "feed-1",
+      feedUrl: settings.feeds[0].url,
+      updatedAt: 0,
+      items: [],
+    });
+    await adapter.write("legacy-shards/feed-1.json", emptyShard);
+    const readable = await repository.captureDeprecatedShardJson(settings);
+
+    expect(readable.get("feed-1")).toBe(emptyShard);
+  });
+
+  describe("v2 migration destination verification", () => {
+    function destinationSettings(): RssDashboardSettings {
+      const settings = cloneSettings();
+      settings.storageMode = "vault-shards-v2";
+      settings.storageFolder = "migration/Data/feeds";
+      settings.metadataStorageMode = "vault-location";
+      settings.metadataStorageFolder = "migration/Data";
+      settings.metadataStorageSchemaVersion = 2;
+      settings.feeds = [
+        makeFeed({
+          feedId: "feed-1",
+          items: [makeItem({ guid: "article-1", read: true })],
+        }),
+      ];
+      return settings;
+    }
+
+    it("rejects parseable metadata that does not describe the migrated settings", async () => {
+      const settings = destinationSettings();
+      await repository.stageV2Destination(settings, "migration-1");
+      await vaultAdapter(app).write("migration/Data/data.json", "{}\n");
+
+      await expect(
+        repository.verifyV2Destination(settings, "migration-1"),
+      ).rejects.toThrow(/metadata.*incomplete|metadata.*does not match/i);
+    });
+
+    it("rejects a parseable shard that omits source articles", async () => {
+      const settings = destinationSettings();
+      await repository.stageV2Destination(settings, "migration-1");
+      await vaultAdapter(app).write(
+        "migration/Data/feeds/feed-1.json",
+        JSON.stringify({ feedId: "feed-1", items: [] }),
+      );
+
+      await expect(
+        repository.verifyV2Destination(settings, "migration-1"),
+      ).rejects.toThrow(/shard.*incomplete|shard.*does not match/i);
+    });
+
+    it("rejects a missing article-state file when the source has article state", async () => {
+      const settings = destinationSettings();
+      await repository.stageV2Destination(settings, "migration-1");
+      await (
+        app.vault.adapter as unknown as { remove(path: string): Promise<void> }
+      ).remove("migration/Data/user-state.json");
+
+      await expect(
+        repository.verifyV2Destination(settings, "migration-1"),
+      ).rejects.toThrow(/article state.*missing|user-state\.json.*missing/i);
+    });
+
+    it("preserves an existing destination dataset and blocks before writes", async () => {
+      const settings = destinationSettings();
+      const adapter = app.vault.adapter as unknown as {
+        mkdir(path: string): Promise<void>;
+        write(path: string, content: string): Promise<void>;
+        read(path: string): Promise<string>;
+        exists(path: string): Promise<boolean>;
+      };
+      const originalMetadata = '{"otherDataset":true}\n';
+      await adapter.mkdir("migration/Data");
+      await adapter.write("migration/Data/data.json", originalMetadata);
+
+      await expect(
+        repository.stageV2Destination(settings, "migration-1"),
+      ).rejects.toThrow(/Migration destination.*migration\/Data/);
+
+      await expect(adapter.read("migration/Data/data.json")).resolves.toBe(
+        originalMetadata,
+      );
+      await expect(
+        adapter.exists("migration/Data/feeds/feed-1.json"),
+      ).resolves.toBe(false);
+    });
+
+    it("resumes only a matching partial migration and removes its marker after completion", async () => {
+      const settings = destinationSettings();
+      const adapter = app.vault.adapter as unknown as {
+        read(path: string): Promise<string>;
+        write(path: string, content: string): Promise<void>;
+        exists(path: string): Promise<boolean>;
+      };
+      await repository.stageV2Destination(settings, "migration-1");
+      await adapter.write("migration/Data/feeds/feed-1.json", "partial");
+
+      await expect(
+        repository.stageV2Destination(settings, "migration-1"),
+      ).resolves.toBeUndefined();
+      await expect(
+        repository.verifyV2Destination(settings, "migration-1"),
+      ).resolves.toBeUndefined();
+
+      await expect(
+        repository.stageV2Destination(settings, "different-migration"),
+      ).rejects.toThrow(/Migration destination/);
+      await repository.completeV2MigrationDestination(settings, "migration-1");
+      await expect(
+        adapter.exists("migration/Data/.rss-dashboard-v2-migration.json"),
+      ).resolves.toBe(false);
+    });
+  });
+
   it("hydrates feed items from vault shards when shard storage is enabled", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards";
@@ -612,122 +743,6 @@ describe("FeedStorageRepository", () => {
       await vaultAdapter(app).read("RSS Data/Feeds/feed-1.json"),
     ).toContain('"feedId": "feed-1"');
     expect(repository.getFeedShardHealth(settings.feeds[0])).toBe("rebuilt");
-  });
-
-  it("migrates legacy settings to shard storage and strips items from persisted metadata", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed()];
-
-    await repository.migrateToVaultShards(settings, saveData);
-
-    expect(settings.storageMode).toBe("vault-shards");
-    expect(settings.feeds[0].feedId).toBeTruthy();
-    expect(saveData).toHaveBeenCalledTimes(1);
-    expect(saveData.mock.calls[0][0]).toEqual(
-      expect.objectContaining({
-        storageMode: "vault-shards",
-        feeds: [
-          expect.not.objectContaining({
-            items: expect.anything() as unknown,
-          }),
-        ],
-      }),
-    );
-  });
-
-  it("migrates successfully when the storage folder already exists", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.createFolder("RSS Data/Feeds");
-
-    await repository.migrateToVaultShards(settings, saveData);
-
-    expect(settings.storageMode).toBe("vault-shards");
-    expect(app.vault.getAbstractFileByPath("RSS Data/Feeds")).toBeTruthy();
-    expect(
-      await vaultAdapter(app).read("RSS Data/Feeds/feed-1.json"),
-    ).toContain('"feedId": "feed-1"');
-  });
-
-  it("continues migration when createFolder throws but the folder exists afterward", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    const originalCreateFolder = app.vault.createFolder.bind(app.vault);
-    const createFolderSpy = vi
-      .spyOn(app.vault, "createFolder")
-      .mockImplementationOnce(async (folderPath: string) => {
-        await originalCreateFolder(folderPath);
-        throw new Error("Folder already exists");
-      });
-
-    await repository.migrateToVaultShards(settings, saveData);
-
-    expect(createFolderSpy).toHaveBeenCalledWith("RSS Data/Feeds");
-    expect(settings.storageMode).toBe("vault-shards");
-    expect(
-      await vaultAdapter(app).read("RSS Data/Feeds/feed-1.json"),
-    ).toContain('"feedId": "feed-1"');
-  });
-
-  it("continues migration when the adapter sees the folder but the vault cache does not", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.adapter.mkdir("RSS Data/Feeds");
-    vi.spyOn(app.vault, "getAbstractFileByPath").mockReturnValue(null);
-    vi.spyOn(app.vault, "createFolder").mockRejectedValueOnce(
-      new Error("Folder already exists"),
-    );
-
-    await repository.migrateToVaultShards(settings, saveData);
-
-    expect(settings.storageMode).toBe("vault-shards");
-    expect(saveData).toHaveBeenCalledTimes(1);
-  });
-
-  it("fails migration with a clear error when the storage path points to a file", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.createFolder("RSS Data");
-    await app.vault.create("RSS Data/Feeds", "not a folder");
-
-    await expect(
-      repository.migrateToVaultShards(settings, saveData),
-    ).rejects.toThrow(
-      "Storage path points to a file, not a folder: RSS Data/Feeds",
-    );
-    expect(settings.storageMode).toBe("legacy-json");
-  });
-
-  it("keeps legacy mode when migration fails before persisting", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    vi.spyOn(app.vault, "createFolder").mockRejectedValueOnce(
-      new Error("Disk full"),
-    );
-
-    await expect(
-      repository.migrateToVaultShards(settings, saveData),
-    ).rejects.toThrow("Disk full");
-
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(saveData).not.toHaveBeenCalled();
   });
 
   it("repairs shards idempotently when the storage folder already exists", async () => {
@@ -1454,17 +1469,6 @@ describe("storage transitions keep the deprecation prompt visible", () => {
     await repository.revertToLegacyJson(settings, saveData);
 
     expect(settings.storageMode).toBe("legacy-json");
-    expect(shouldShowStorageDeprecationPrompt(settings, "2.7.0")).toBe(true);
-  });
-
-  it("prompts again after moving shard storage v2 down to v1", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards-v2";
-    settings.feeds = [makeFeed()];
-
-    await repository.migrateToVaultShards(settings, saveData);
-
-    expect(settings.storageMode).toBe("vault-shards");
     expect(shouldShowStorageDeprecationPrompt(settings, "2.7.0")).toBe(true);
   });
 

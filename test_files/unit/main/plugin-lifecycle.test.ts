@@ -2452,48 +2452,6 @@ describe("storage transition orchestration", () => {
       settingsRefreshSpy.mock.invocationCallOrder[0],
     );
   });
-
-  it("migrateToVaultStorage refreshes dashboards before settings refresh", async () => {
-    const settingsRefreshSpy = vi.fn();
-    (plugin as unknown as { settingTab: { refresh: () => void } }).settingTab =
-      {
-        refresh: settingsRefreshSpy,
-      };
-
-    const repoSpy = vi
-      .spyOn(
-        (
-          plugin as unknown as {
-            feedStorageRepository: {
-              migrateToVaultShards: (...args: unknown[]) => Promise<void>;
-            };
-          }
-        ).feedStorageRepository,
-        "migrateToVaultShards",
-      )
-      .mockResolvedValue(undefined);
-    const initSpy = vi
-      .spyOn(
-        plugin as unknown as {
-          initializeSettingsBackedServices: () => void;
-        },
-        "initializeSettingsBackedServices",
-      )
-      .mockImplementation(() => {});
-    const refreshSpy = vi
-      .spyOn(plugin, "refreshDashboardViews")
-      .mockResolvedValue(undefined);
-
-    await plugin.migrateToVaultStorage();
-
-    expect(repoSpy).toHaveBeenCalledTimes(1);
-    expect(initSpy).toHaveBeenCalledTimes(1);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
-    expect(settingsRefreshSpy).toHaveBeenCalledTimes(1);
-    expect(refreshSpy.mock.invocationCallOrder[0]).toBeLessThan(
-      settingsRefreshSpy.mock.invocationCallOrder[0],
-    );
-  });
 });
 
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -2662,6 +2620,89 @@ describe("storage mode change metadata routing", () => {
     vi.clearAllMocks();
   });
 
+  it("blocks direct repository writes while the active vault is read-only", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+    const repository = (
+      plugin as unknown as {
+        feedStorageRepository: {
+          persistSettings(
+            settings: RssDashboardSettings,
+            saveData: (data: unknown) => Promise<void>,
+          ): Promise<unknown>;
+        };
+      }
+    ).feedStorageRepository;
+    const saveData = vi.fn().mockResolvedValue(undefined);
+    const writeSpy = vi.spyOn(plugin.app.vault.adapter, "write");
+
+    await expect(
+      repository.persistSettings(plugin.settings, saveData),
+    ).rejects.toThrow(/read-only/);
+
+    expect(saveData).not.toHaveBeenCalled();
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-v2 migration staging before writing while the vault is read-only", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+    const repository = (
+      plugin as unknown as {
+        feedStorageRepository: {
+          stageV2Destination(
+            settings: RssDashboardSettings,
+            fingerprint: string,
+          ): Promise<void>;
+        };
+      }
+    ).feedStorageRepository;
+    const mkdirSpy = vi.spyOn(plugin.app.vault.adapter, "mkdir");
+    const writeSpy = vi.spyOn(plugin.app.vault.adapter, "write");
+
+    await expect(
+      repository.stageV2Destination(plugin.settings, "fingerprint"),
+    ).rejects.toThrow(/Shard storage v2/);
+
+    expect(mkdirSpy).not.toHaveBeenCalled();
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it("warns when data.json export omits unreadable Shard v1 feed data", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "vault-shards",
+      storageFolder: "RSS Dashboard/Feed storage",
+      feeds: [{ ...sampleFeed, feedId: "unreadable-feed" }],
+    } as RssDashboardSettings;
+    vi.spyOn(plugin, "flushPendingWrites").mockResolvedValue(undefined);
+    const exportDataJson = vi.fn().mockResolvedValue("opened" as const);
+    (
+      plugin as unknown as {
+        importExportService: { exportDataJson: typeof exportDataJson };
+      }
+    ).importExportService = { exportDataJson };
+    const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+
+    await plugin.exportDataJson();
+
+    expect(exportDataJson).toHaveBeenCalledOnce();
+    expect(
+      noticeSpy.mock.calls.some(
+        ([prefix, message]) =>
+          prefix === "[Stub Notice]" &&
+          String(message).includes("may be incomplete") &&
+          String(message).includes(sampleFeed.title),
+      ),
+    ).toBe(true);
+  });
+
   it("writes metadata through the configured location, not straight to plugin data", async () => {
     plugin.settings = {
       ...DEFAULT_SETTINGS,
@@ -2670,6 +2711,13 @@ describe("storage mode change metadata routing", () => {
       metadataStorageFolder: ".rss-dashboard-data",
       feeds: [sampleFeed],
     } as RssDashboardSettings;
+
+    const rawPluginData = '{  "legacy": "bytes"  }\r\n';
+    const adapter = plugin.app.vault.adapter as unknown as {
+      read(path: string): Promise<string>;
+      write(path: string, content: string): Promise<void>;
+    };
+    await adapter.write("data.json", rawPluginData);
 
     await plugin.migrateToVaultShardsV2();
 
@@ -2686,6 +2734,76 @@ describe("storage mode change metadata routing", () => {
       expect(payload).not.toHaveProperty("feeds");
       expect(payload).toHaveProperty("metadataStorageMode");
     }
+    expect(await adapter.read("data.json.rss-dashboard-before-v2")).toBe(
+      rawPluginData,
+    );
+  });
+
+  it("captures an independent settings snapshot and exact plugin data bytes", async () => {
+    const adapter = plugin.app.vault.adapter as unknown as {
+      exists(path: string): Promise<boolean>;
+      read(path: string): Promise<string>;
+      write(path: string, content: string): Promise<void>;
+    };
+    const rawPluginData = '{\n  "preserve": true\n}\r\n';
+    const originalTitle = sampleFeed.items[0]?.title;
+    await adapter.write("data.json", rawPluginData);
+    expect(await adapter.exists("data.json")).toBe(true);
+    const pluginDataPath = (
+      plugin as unknown as { pluginDataPath: () => string }
+    ).pluginDataPath();
+    expect(pluginDataPath).toBe("data.json");
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      refreshInterval: 27,
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+
+    const capture = (
+      plugin as unknown as {
+        captureDeprecatedVaultSnapshot: () => Promise<{
+          pluginDataJson: string | null;
+          settings: RssDashboardSettings;
+        } | null>;
+      }
+    ).captureDeprecatedVaultSnapshot;
+    const snapshot = await capture.call(plugin);
+    plugin.settings.refreshInterval = 99;
+    if (plugin.settings.feeds[0]?.items[0]) {
+      plugin.settings.feeds[0].items[0].title = "Changed after capture";
+    }
+
+    expect(snapshot?.pluginDataJson).toBe(rawPluginData);
+    expect(snapshot?.settings.refreshInterval).toBe(27);
+    expect(snapshot?.settings.feeds[0]?.items[0]?.title).toBe(originalTitle);
+  });
+
+  it("preserves an existing migration backup and rejects different contents", async () => {
+    const backupPath = "data.json.rss-dashboard-before-v2";
+    const originalBackup = '{ "olderBackup": true }\r\n';
+    const adapter = plugin.app.vault.adapter as unknown as {
+      read(path: string): Promise<string>;
+      write(path: string, content: string): Promise<void>;
+    };
+    await adapter.write(backupPath, originalBackup);
+    const startup = (
+      plugin as unknown as {
+        startupRecordWriter: () => {
+          preserveBackup(content: string): Promise<void>;
+        };
+      }
+    ).startupRecordWriter();
+
+    await expect(
+      startup.preserveBackup(originalBackup),
+    ).resolves.toBeUndefined();
+    await expect(
+      startup.preserveBackup('{ "newSource": true }\n'),
+    ).rejects.toThrow(
+      /Migration backup already exists with different contents/,
+    );
+    await expect(adapter.read(backupPath)).resolves.toBe(originalBackup);
   });
 });
 

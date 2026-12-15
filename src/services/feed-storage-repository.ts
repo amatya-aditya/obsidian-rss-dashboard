@@ -3,6 +3,7 @@ import type {
   Feed,
   FeedBundle,
   FeedItem,
+  ArticleUserState,
   FeedItemsShard,
   PortableDataBundle,
   PersistedFeedConfig,
@@ -14,7 +15,12 @@ import type {
 } from "../types/types";
 import { OwnWriteRecord } from "./own-write-record";
 import { ShardBaselines } from "./shard-baselines";
-import { SHARD_VERSION, cloneJson, withSyncNonce } from "./storage-json";
+import {
+  SHARD_VERSION,
+  cloneJson,
+  comparableSnapshotJson,
+  withSyncNonce,
+} from "./storage-json";
 import {
   parseFeedBundle,
   parsePortableDataBundle,
@@ -90,10 +96,108 @@ export class ShardFolderDeletionError extends Error {
   }
 }
 
-interface MigrationSnapshot {
-  storageMode: RssDashboardSettings["storageMode"];
+export class MigrationDestinationConflictError extends Error {
+  public readonly destinationPath: string;
+
+  constructor(destinationPath: string) {
+    super(
+      `Migration destination "${destinationPath}" already contains data that is not owned by this migration. Existing files were left unchanged; move them or choose an empty destination before retrying.`,
+    );
+    this.name = "MigrationDestinationConflictError";
+    this.destinationPath = destinationPath;
+  }
+}
+
+interface V2MigrationMarker {
+  version: 1;
+  fingerprint: string;
+  metadataFolder: string;
   storageFolder: string;
-  lastRepairResult: string;
+}
+
+const V2_MIGRATION_MARKER = ".rss-dashboard-v2-migration.json";
+
+function migrationMarkerMatches(
+  value: unknown,
+  expected: V2MigrationMarker,
+): value is V2MigrationMarker {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const marker = value as Partial<V2MigrationMarker>;
+  return (
+    marker.version === expected.version &&
+    marker.fingerprint === expected.fingerprint &&
+    marker.metadataFolder === expected.metadataFolder &&
+    marker.storageFolder === expected.storageFolder
+  );
+}
+
+function pathWithin(path: string, parent: string): boolean {
+  return path === parent || path.startsWith(`${parent}/`);
+}
+
+function resolveListedPath(parent: string, child: string): string {
+  const normalizedChild = child.replace(/\\/g, "/").replace(/^\/+/, "");
+  return pathWithin(normalizedChild, parent)
+    ? normalizedChild
+    : `${parent}/${normalizedChild}`;
+}
+
+async function listFilesRecursively(
+  adapter: App["vault"]["adapter"],
+  folder: string,
+  visited = new Set<string>(),
+): Promise<string[]> {
+  const normalizedFolder = normalizeFolderPath(folder);
+  if (visited.has(normalizedFolder)) return [];
+  visited.add(normalizedFolder);
+  if (!(await adapter.exists(normalizedFolder))) return [];
+
+  const { files, folders } = await adapter.list(normalizedFolder);
+  const foundFiles = files.map((file) =>
+    resolveListedPath(normalizedFolder, file),
+  );
+  for (const childFolder of folders) {
+    foundFiles.push(
+      ...(await listFilesRecursively(
+        adapter,
+        resolveListedPath(normalizedFolder, childFolder),
+        visited,
+      )),
+    );
+  }
+  return foundFiles;
+}
+
+function expectedArticleState(item: FeedItem): ArticleUserState | null {
+  const hasState = Boolean(
+    item.read ||
+    item.starred ||
+    item.tags?.length ||
+    item.autoTagExceptions?.length ||
+    item.saved ||
+    item.autoReadRuleIds?.length ||
+    item.playbackProgress,
+  );
+  if (!hasState) return null;
+
+  return {
+    read: Boolean(item.read),
+    starred: Boolean(item.starred),
+    saved: Boolean(item.saved),
+    ...(item.autoReadRuleIds
+      ? { autoReadRuleIds: [...item.autoReadRuleIds] }
+      : {}),
+    ...(item.tags?.length ? { tags: cloneJson(item.tags) } : {}),
+    ...(item.autoTagExceptions?.length
+      ? { autoTagExceptions: [...item.autoTagExceptions] }
+      : {}),
+    ...(item.savedFilePath ? { savedFilePath: item.savedFilePath } : {}),
+    ...(item.playbackProgress
+      ? { playbackProgress: cloneJson(item.playbackProgress) }
+      : {}),
+  };
 }
 
 function createFeedId(): string {
@@ -152,6 +256,7 @@ export class FeedStorageRepository {
   private userState: UserStateStore;
   private app: App;
   private readonly runnerHost: FeedStorageRunnerHost;
+  private isPersistenceSuppressed: (() => boolean) | null = null;
 
   constructor(
     app: App,
@@ -202,6 +307,7 @@ export class FeedStorageRepository {
     isPersistenceSuppressed: () => boolean;
     getStorageMode: () => RssDashboardSettings["storageMode"];
   }): void {
+    this.isPersistenceSuppressed = options.isPersistenceSuppressed;
     this.userState.configureDeviceLocalJournal(options);
   }
 
@@ -351,82 +457,433 @@ export class FeedStorageRepository {
     saveData: (data: unknown) => Promise<void>,
     options: PersistSettingsOptions = {},
   ): Promise<FeedStoragePersistResult> {
+    if (this.isPersistenceSuppressed?.()) {
+      throw new Error(
+        "Settings persistence is blocked while storage is read-only or settings are unavailable.",
+      );
+    }
     return persistFeedStorage(settings, saveData, options, this.runnerHost);
   }
 
-  public async migrateToVaultShards(
+  /**
+   * Captures the readable v1 shard JSON per feedId. A feed whose shard is
+   * missing or unreadable is absent from the result, which the frozen importer
+   * reports as blocking.
+   */
+  public async captureDeprecatedShardJson(
     settings: RssDashboardSettings,
-    saveData: (data: unknown) => Promise<void>,
-  ): Promise<void> {
-    const snapshot = this.captureMigrationSnapshot(settings);
-    storageLog("Starting migration to vault shards", {
-      currentMode: settings.storageMode,
-      folder: normalizeFolderPath(settings.storageFolder),
-      feedCount: settings.feeds.length,
-    });
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = normalizeFolderPath(settings.storageFolder);
+  ): Promise<Map<string, string>> {
+    const shardJsonByFeedId = new Map<string, string>();
+    for (const feed of settings.feeds) {
+      if (!feed.feedId) continue;
+      const shardPath = getFeedShardPath(settings.storageFolder, feed.feedId);
+      try {
+        const content = await this.app.vault.adapter.read(shardPath);
+        const shard = JSON.parse(content) as {
+          feedId?: unknown;
+          items?: unknown[];
+        };
+        if (
+          shard.feedId !== feed.feedId ||
+          !Array.isArray(shard.items) ||
+          dropInvalidShardItems(shard.items).length !== shard.items.length
+        ) {
+          continue;
+        }
+        shardJsonByFeedId.set(feed.feedId, content);
+      } catch {
+        // Leave absent: the importer treats a missing or invalid shard as unreadable.
+      }
+    }
+    return shardJsonByFeedId;
+  }
 
-    try {
-      await this.persistSettings(settings, saveData, {
-        forceAllShards: true,
-        forceMetadata: true,
-      });
-      this.lastRepairResult = "Migration completed";
-      storageLog("Completed migration to vault shards");
-    } catch (error) {
-      this.restoreMigrationSnapshot(settings, snapshot);
-      storageError(
-        "Migration to vault shards failed; restored legacy state",
-        error,
-        {
-          restoredMode: settings.storageMode,
-          restoredFolder: settings.storageFolder,
-        },
+  /**
+   * Stages the complete Shard storage v2 dataset into the destination: feed
+   * shards (article state stripped), metadata, and article state. The source
+   * is not touched; the frozen importer switches the startup record only
+   * after this destination verifies.
+   */
+  public async stageV2Destination(
+    destinationSettings: RssDashboardSettings,
+    migrationFingerprint: string,
+  ): Promise<void> {
+    this.assertV2MigrationDestinationSettings(destinationSettings);
+    const storageFolder = normalizeFolderPath(
+      destinationSettings.storageFolder,
+    );
+    const metadataFolder = normalizeFolderPath(
+      destinationSettings.metadataStorageFolder,
+    );
+    const marker = this.v2MigrationMarker(
+      metadataFolder,
+      storageFolder,
+      migrationFingerprint,
+    );
+    await this.prepareV2MigrationDestination(destinationSettings, marker);
+    await this.app.vault.adapter.mkdir(storageFolder);
+    await this.app.vault.adapter.mkdir(metadataFolder);
+
+    for (const feed of destinationSettings.feeds) {
+      if (!feed.feedId) continue;
+      const shard = createFeedShard(feed as Feed & { feedId: string }, true);
+      await this.app.vault.adapter.write(
+        getFeedShardPath(storageFolder, feed.feedId),
+        `${JSON.stringify(shard, null, 2)}\n`,
       );
-      throw error;
+    }
+
+    const persisted = this.createPersistedSettings(destinationSettings);
+    await this.app.vault.adapter.write(
+      `${metadataFolder}/data.json`,
+      `${JSON.stringify(withSyncNonce(persisted), null, 2)}\n`,
+    );
+
+    await this.userState.save(destinationSettings, {
+      authoritativeLoadedState: true,
+    });
+  }
+
+  /**
+   * Verifies the staged destination is complete: metadata parses, every feed
+   * has a shard that parses and names that feed, and article state (when the
+   * vault has any) parses.
+   */
+  public async verifyV2Destination(
+    destinationSettings: RssDashboardSettings,
+    migrationFingerprint: string,
+  ): Promise<void> {
+    this.assertV2MigrationDestinationSettings(destinationSettings);
+    const storageFolder = normalizeFolderPath(
+      destinationSettings.storageFolder,
+    );
+    const metadataFolder = normalizeFolderPath(
+      destinationSettings.metadataStorageFolder,
+    );
+    const marker = this.v2MigrationMarker(
+      metadataFolder,
+      storageFolder,
+      migrationFingerprint,
+    );
+    await this.assertV2MigrationDestinationOwned(destinationSettings, marker);
+
+    const metadataText = await this.app.vault.adapter.read(
+      `${metadataFolder}/data.json`,
+    );
+    const persistedMetadata = this.parseMigrationArtifact(
+      metadataText,
+      `metadata in "${metadataFolder}"`,
+    );
+    const expectedMetadata = this.createPersistedSettings(destinationSettings);
+    if (
+      comparableSnapshotJson(persistedMetadata) !==
+      comparableSnapshotJson(expectedMetadata)
+    ) {
+      throw new Error(
+        `Staged metadata in "${metadataFolder}" is incomplete or does not match the migration source.`,
+      );
+    }
+
+    for (const feed of destinationSettings.feeds) {
+      if (!feed.feedId) continue;
+      const shardText = await this.app.vault.adapter.read(
+        getFeedShardPath(storageFolder, feed.feedId),
+      );
+      const parsed = this.parseMigrationArtifact(
+        shardText,
+        `shard for "${feed.title}"`,
+      ) as Partial<FeedItemsShard>;
+      const expected = createFeedShard(feed as Feed & { feedId: string }, true);
+      const { updatedAt: _actualUpdatedAt, ...actualContent } = parsed;
+      const { updatedAt: _expectedUpdatedAt, ...expectedContent } = expected;
+      void _actualUpdatedAt;
+      void _expectedUpdatedAt;
+      if (
+        comparableSnapshotJson(actualContent) !==
+        comparableSnapshotJson(expectedContent)
+      ) {
+        throw new Error(
+          `Staged shard for "${feed.title}" is incomplete or does not match the migration source.`,
+        );
+      }
+    }
+
+    const userStatePath = `${metadataFolder}/user-state.json`;
+    const expectedStates =
+      this.expectedMigrationArticleStates(destinationSettings);
+    if (!(await this.app.vault.adapter.exists(userStatePath))) {
+      if (expectedStates.size > 0) {
+        throw new Error(
+          `Staged user-state.json in "${metadataFolder}" is missing expected article state.`,
+        );
+      }
+      return;
+    }
+
+    const parsedUserState = this.parseMigrationArtifact(
+      await this.app.vault.adapter.read(userStatePath),
+      `article state in "${metadataFolder}"`,
+    ) as Partial<UserStateFile>;
+    if (
+      typeof parsedUserState.version !== "number" ||
+      parsedUserState.states === null ||
+      typeof parsedUserState.states !== "object" ||
+      Array.isArray(parsedUserState.states)
+    ) {
+      throw new Error(
+        `Staged user-state.json in "${metadataFolder}" is incomplete.`,
+      );
+    }
+    for (const [key, expectedState] of expectedStates) {
+      const actualState = parsedUserState.states[key];
+      if (
+        !actualState ||
+        comparableSnapshotJson(actualState) !==
+          comparableSnapshotJson(expectedState)
+      ) {
+        throw new Error(
+          `Staged user-state.json in "${metadataFolder}" is missing or has incomplete article state for "${key}".`,
+        );
+      }
     }
   }
 
-  public async migrateToVaultShardsV2(
-    settings: RssDashboardSettings,
-    saveData: (data: unknown) => Promise<void>,
+  public async completeV2MigrationDestination(
+    destinationSettings: RssDashboardSettings,
+    migrationFingerprint: string,
   ): Promise<void> {
-    const snapshot = this.captureMigrationSnapshot(settings);
-    storageLog("Starting migration to vault shards v2 (split state)", {
-      currentMode: settings.storageMode,
-      folder: normalizeFolderPath(settings.storageFolder),
-      feedCount: settings.feeds.length,
-    });
-    settings.storageMode = "vault-shards-v2";
-    settings.storageFolder = normalizeFolderPath(settings.storageFolder);
-    settings.metadataStorageMode = "vault-location";
-    // Usually metadataStorageFolder is set by the user, but fallback to parent of feeds folder
-    const parentFolder =
-      this.getParentFolderPath(settings.storageFolder) || ".rss-dashboard-data";
-    settings.metadataStorageFolder = normalizeFolderPath(parentFolder);
-    settings.metadataStorageSchemaVersion = 2;
-
+    this.assertV2MigrationDestinationSettings(destinationSettings);
+    const metadataFolder = normalizeFolderPath(
+      destinationSettings.metadataStorageFolder,
+    );
+    const storageFolder = normalizeFolderPath(
+      destinationSettings.storageFolder,
+    );
+    const marker = this.v2MigrationMarker(
+      metadataFolder,
+      storageFolder,
+      migrationFingerprint,
+    );
+    const markerPath = `${metadataFolder}/${V2_MIGRATION_MARKER}`;
+    const markerTempPath = `${markerPath}.tmp`;
     try {
-      // persistSettings will handle saving shards (without state) and user-state.json
-      await this.persistSettings(settings, saveData, {
-        forceAllShards: true,
-        forceMetadata: true,
-      });
-      this.lastRepairResult = "Migration completed (v2)";
-      storageLog("Completed migration to vault shards v2");
+      if (await this.app.vault.adapter.exists(markerPath)) {
+        await this.assertV2MigrationMarkerMatches(markerPath, marker);
+        await this.app.vault.adapter.remove(markerPath);
+      }
+      if (await this.app.vault.adapter.exists(markerTempPath)) {
+        await this.assertV2MigrationMarkerMatches(markerTempPath, marker);
+        await this.app.vault.adapter.remove(markerTempPath);
+      }
     } catch (error) {
-      this.restoreMigrationSnapshot(settings, snapshot);
-      storageError(
-        "Migration to vault shards v2 failed; restored state",
-        error,
-        {
-          restoredMode: settings.storageMode,
-          restoredFolder: settings.storageFolder,
-        },
-      );
-      throw error;
+      // The startup record already points to the complete v2 dataset. Leaving
+      // a matching marker behind is harmless and allows later cleanup.
+      storageError("Failed to remove completed v2 migration marker", error, {
+        markerPath,
+      });
     }
+  }
+
+  private v2MigrationMarker(
+    metadataFolder: string,
+    storageFolder: string,
+    fingerprint: string,
+  ): V2MigrationMarker {
+    return {
+      version: 1,
+      fingerprint,
+      metadataFolder,
+      storageFolder,
+    };
+  }
+
+  private assertV2MigrationDestinationSettings(
+    settings: RssDashboardSettings,
+  ): void {
+    if (
+      settings.storageMode !== "vault-shards-v2" ||
+      settings.metadataStorageMode !== "vault-location" ||
+      settings.metadataStorageSchemaVersion !== 2 ||
+      normalizeFolderPath(settings.storageFolder) === "" ||
+      normalizeFolderPath(settings.metadataStorageFolder) === ""
+    ) {
+      throw new Error(
+        "Migration staging requires a complete Shard storage v2 destination.",
+      );
+    }
+  }
+
+  private async prepareV2MigrationDestination(
+    destinationSettings: RssDashboardSettings,
+    marker: V2MigrationMarker,
+  ): Promise<void> {
+    const metadataFolder = marker.metadataFolder;
+    const storageFolder = marker.storageFolder;
+    const markerPath = `${metadataFolder}/${V2_MIGRATION_MARKER}`;
+    const markerTempPath = `${markerPath}.tmp`;
+    const allowedFiles = this.expectedV2MigrationFiles(
+      destinationSettings,
+      markerPath,
+      markerTempPath,
+    );
+    const existingFiles = await this.listV2MigrationFiles(
+      metadataFolder,
+      storageFolder,
+    );
+    if (existingFiles.some((path) => !allowedFiles.has(path))) {
+      throw new MigrationDestinationConflictError(metadataFolder);
+    }
+
+    const markerExists = await this.app.vault.adapter.exists(markerPath);
+    const markerTempExists =
+      await this.app.vault.adapter.exists(markerTempPath);
+    if (markerExists) {
+      await this.assertV2MigrationMarkerMatches(markerPath, marker);
+      if (markerTempExists) {
+        await this.assertV2MigrationMarkerMatches(markerTempPath, marker);
+        await this.app.vault.adapter.remove(markerTempPath);
+      }
+      return;
+    }
+
+    if (markerTempExists) {
+      await this.assertV2MigrationMarkerMatches(markerTempPath, marker);
+      await this.app.vault.adapter.rename(markerTempPath, markerPath);
+      return;
+    }
+
+    if (existingFiles.length > 0) {
+      throw new MigrationDestinationConflictError(metadataFolder);
+    }
+
+    await this.app.vault.adapter.mkdir(metadataFolder);
+    await this.app.vault.adapter.write(
+      markerTempPath,
+      `${JSON.stringify(marker, null, 2)}\n`,
+    );
+    await this.app.vault.adapter.rename(markerTempPath, markerPath);
+  }
+
+  private async assertV2MigrationDestinationOwned(
+    destinationSettings: RssDashboardSettings,
+    marker: V2MigrationMarker,
+  ): Promise<void> {
+    const markerPath = `${marker.metadataFolder}/${V2_MIGRATION_MARKER}`;
+    const markerTempPath = `${markerPath}.tmp`;
+    const allowedFiles = this.expectedV2MigrationFiles(
+      destinationSettings,
+      markerPath,
+      markerTempPath,
+    );
+    const existingFiles = await this.listV2MigrationFiles(
+      marker.metadataFolder,
+      marker.storageFolder,
+    );
+    if (existingFiles.some((path) => !allowedFiles.has(path))) {
+      throw new MigrationDestinationConflictError(marker.metadataFolder);
+    }
+
+    if (!(await this.app.vault.adapter.exists(markerPath))) {
+      throw new MigrationDestinationConflictError(marker.metadataFolder);
+    }
+    await this.assertV2MigrationMarkerMatches(markerPath, marker);
+    if (await this.app.vault.adapter.exists(markerTempPath)) {
+      await this.assertV2MigrationMarkerMatches(markerTempPath, marker);
+    }
+  }
+
+  private async assertV2MigrationMarkerMatches(
+    path: string,
+    expected: V2MigrationMarker,
+  ): Promise<void> {
+    try {
+      const parsed = this.parseMigrationArtifact(
+        await this.app.vault.adapter.read(path),
+        `migration marker in "${expected.metadataFolder}"`,
+      );
+      if (migrationMarkerMatches(parsed, expected)) return;
+    } catch {
+      // Malformed or mismatched ownership data must fail closed as a conflict.
+    }
+    throw new MigrationDestinationConflictError(expected.metadataFolder);
+  }
+
+  private expectedV2MigrationFiles(
+    destinationSettings: RssDashboardSettings,
+    markerPath: string,
+    markerTempPath: string,
+  ): Set<string> {
+    const metadataFolder = normalizeFolderPath(
+      destinationSettings.metadataStorageFolder,
+    );
+    const storageFolder = normalizeFolderPath(
+      destinationSettings.storageFolder,
+    );
+    const allowed = new Set([
+      markerPath,
+      markerTempPath,
+      `${metadataFolder}/data.json`,
+      `${metadataFolder}/user-state.json`,
+      `${metadataFolder}/user-state.json.tmp`,
+    ]);
+    for (const feed of destinationSettings.feeds) {
+      if (feed.feedId) {
+        allowed.add(getFeedShardPath(storageFolder, feed.feedId));
+      }
+    }
+    return allowed;
+  }
+
+  private async listV2MigrationFiles(
+    metadataFolder: string,
+    storageFolder: string,
+  ): Promise<string[]> {
+    const roots = [...new Set([metadataFolder, storageFolder])].filter(
+      (path, index, paths) =>
+        !paths.some(
+          (other, otherIndex) =>
+            otherIndex !== index && pathWithin(path, other),
+        ),
+    );
+    const files = new Set<string>();
+    for (const root of roots) {
+      for (const path of await listFilesRecursively(
+        this.app.vault.adapter,
+        root,
+      )) {
+        files.add(path);
+      }
+    }
+    return [...files];
+  }
+
+  private parseMigrationArtifact(
+    text: string,
+    label: string,
+  ): Record<string, unknown> {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Report all malformed artifacts through the same migration boundary.
+    }
+    throw new Error(`Staged ${label} is invalid.`);
+  }
+
+  private expectedMigrationArticleStates(
+    settings: RssDashboardSettings,
+  ): Map<string, ArticleUserState> {
+    const states = new Map<string, ArticleUserState>();
+    for (const feed of settings.feeds) {
+      if (!feed.feedId) continue;
+      for (const item of feed.items ?? []) {
+        const state = expectedArticleState(item);
+        if (state) states.set(`${feed.feedId}:${item.guid}`, state);
+      }
+    }
+    return states;
   }
 
   public async revertToLegacyJson(
@@ -956,25 +1413,6 @@ export class FeedStorageRepository {
     );
     this.state.lastPersistedShardJsonByFeedId.clear();
     this.state.lastStorageFolderPath = null;
-  }
-
-  private captureMigrationSnapshot(
-    settings: RssDashboardSettings,
-  ): MigrationSnapshot {
-    return {
-      storageMode: settings.storageMode,
-      storageFolder: settings.storageFolder,
-      lastRepairResult: this.lastRepairResult,
-    };
-  }
-
-  private restoreMigrationSnapshot(
-    settings: RssDashboardSettings,
-    snapshot: MigrationSnapshot,
-  ): void {
-    settings.storageMode = snapshot.storageMode;
-    settings.storageFolder = snapshot.storageFolder;
-    this.lastRepairResult = snapshot.lastRepairResult;
   }
 
   private async deleteShardFolder(folderPath: string): Promise<void> {

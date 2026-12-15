@@ -68,6 +68,12 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
         run: node scripts/check-characterization-tests.mjs "origin/$BASE_REF"
 
+      - name: Protect frozen importer characterization tests on every PR
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check-characterization-tests.mjs "origin/$BASE_REF" test_files/unit/services/feed-storage-importer.characterization.test.ts
+
   node-compatibility:
     name: Node ${{ matrix.node-version }} compatibility
     runs-on: ubuntu-latest

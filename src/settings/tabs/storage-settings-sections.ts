@@ -44,7 +44,6 @@ export interface StorageSettingsPlugin {
   getStorageStatus(): FeedStorageStatus;
   getOrphanedUserStatePath(): Promise<string | null>;
   getMetadataFilePath(): string;
-  migrateToVaultStorage(): Promise<void>;
   migrateToVaultShardsV2(): Promise<void>;
   getUnloadedShardFeedCount(): number;
   previewRepairVaultStorage(): Promise<RepairPreview>;
@@ -483,13 +482,10 @@ async function runStorageTransition(
     return false;
   }
   if (state.pendingStorageMode === "vault-shards") {
-    await plugin.migrateToVaultStorage();
-    new Notice(
-      folderChanged
-        ? `Storage folder updated to "${state.pendingStorageFolder}" and vault storage migration completed.`
-        : "Vault storage migration completed.",
-    );
-    return true;
+    // The v1-target migration is retired at the 3.0 cutoff; the selector
+    // entry itself is removed with the retired writer surface in Slice 4.
+    new Notice("Shard storage v1 is retired; choose shard storage v2 instead.");
+    return false;
   }
   if (state.pendingStorageMode === "vault-shards-v2") {
     await plugin.migrateToVaultShardsV2();
