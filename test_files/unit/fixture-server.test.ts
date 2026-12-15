@@ -105,7 +105,12 @@ function get(
   port: number,
   path: string,
   headers: Record<string, string> = {},
-): Promise<{ status: number; body: string; contentType: string }> {
+): Promise<{
+  status: number;
+  body: string;
+  contentType: string;
+  headers: IncomingHttpHeaders;
+}> {
   return new Promise((resolve, reject) => {
     const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
       const chunks: string[] = [];
@@ -116,6 +121,7 @@ function get(
           status: res.statusCode ?? 0,
           body: chunks.join(""),
           contentType: String(res.headers["content-type"] ?? ""),
+          headers: res.headers,
         }),
       );
     });
@@ -791,5 +797,22 @@ describe("Fixture server request log (#1942)", () => {
     const output = lines.join("\n");
     expect(output).toContain(`GET ${PODCAST_AUDIO_PATH} -> 206`);
     expect(output).toContain("range=bytes=0-99");
+  });
+
+  it("serves CORS-enabled unknown-length ranges for a large bounded-memory episode", async () => {
+    const port = await listeningPort({ audioBytesPerSecond: 0 });
+    const response = await get(
+      port,
+      `${PODCAST_AUDIO_PATH}?sizeMiB=110&unknownLength=1`,
+      { range: "bytes=0-99" },
+    );
+
+    expect(response.status).toBe(206);
+    expect(response.body).toHaveLength(100);
+    expect(response.headers["access-control-allow-origin"]).toBe("*");
+    expect(response.headers["content-length"]).toBeUndefined();
+    expect(response.headers["content-range"]).toBe(
+      `bytes 0-99/${110 * 1024 * 1024}`,
+    );
   });
 });

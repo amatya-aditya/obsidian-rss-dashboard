@@ -313,11 +313,17 @@ export function parseByteRange(rangeHeader, totalBytes) {
 function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
   const rangeHeader = request.headers.range ?? "(whole body)";
   const stamp = new Date().toISOString();
-  const body = podcastAudioWav();
-  const range = parseByteRange(request.headers.range, body.byteLength);
+  const query = new URL(request.url ?? "/", "http://localhost").searchParams;
+  const sizeMiB = Number(query.get("sizeMiB"));
+  const totalBytes =
+    Number.isSafeInteger(sizeMiB) && sizeMiB > 0
+      ? sizeMiB * 1024 * 1024
+      : podcastAudioWav().byteLength;
+  const body = totalBytes > 32 * 1024 * 1024 ? null : podcastAudioWav();
+  const range = parseByteRange(request.headers.range, totalBytes);
   if (range?.unsatisfiable) {
     response.writeHead(416, {
-      "content-range": `bytes */${body.byteLength}`,
+      "content-range": `bytes */${totalBytes}`,
       "content-length": "0",
     });
     response.end();
@@ -328,38 +334,46 @@ function sendPodcastAudio(request, response, bytesPerSecond, log = consoleLog) {
   }
 
   const start = range?.start ?? 0;
-  const end = range?.end ?? body.byteLength - 1;
-  const slice = body.subarray(start, end + 1);
+  const end = range?.end ?? totalBytes - 1;
+  const sliceLength = end - start + 1;
+  const slice = body?.subarray(start, end + 1) ?? null;
   const headers = {
+    "access-control-allow-origin": "*",
+    "access-control-expose-headers": "Content-Length, Content-Range",
     "content-type": "audio/wav",
-    "content-length": String(slice.byteLength),
     "accept-ranges": "bytes",
   };
+  if (query.get("unknownLength") !== "1")
+    headers["content-length"] = String(sliceLength);
   if (range) {
-    headers["content-range"] = `bytes ${start}-${end}/${body.byteLength}`;
+    headers["content-range"] = `bytes ${start}-${end}/${totalBytes}`;
   }
   response.writeHead(range ? 206 : 200, headers);
   // The range makes the request self-describing: a media element asks for a
   // bounded window, while the downloader asks for chunks of at most 4 MiB.
   log(
-    `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${slice.byteLength} bytes, range=${rangeHeader}) at ${stamp}`,
+    `GET ${request.url ?? ""} -> ${range ? 206 : 200} (fixture podcast audio, ${sliceLength} bytes, range=${rangeHeader}) at ${stamp}`,
   );
 
   if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
-    response.end(slice);
+    response.end(slice ?? Buffer.alloc(sliceLength));
     return;
   }
 
   // Roughly ten writes a second, so a transfer that should take a minute does,
   // and a client that stops early (a seek, a canceled download) stops it.
-  const chunkBytes = Math.max(1024, Math.floor(bytesPerSecond / 10));
+  const chunkBytes = body
+    ? Math.max(1024, Math.floor(bytesPerSecond / 10))
+    : 256 * 1024;
   let offset = 0;
   const writeNext = () => {
     if (response.writableEnded || response.destroyed) return;
-    const chunk = slice.subarray(offset, offset + chunkBytes);
+    const chunk =
+      slice?.subarray(offset, offset + chunkBytes) ??
+      Buffer.alloc(Math.min(chunkBytes, sliceLength - offset));
     offset += chunk.byteLength;
     response.write(chunk);
-    if (offset >= slice.byteLength) {
+    if (offset >= sliceLength) {
       response.end();
       return;
     }
