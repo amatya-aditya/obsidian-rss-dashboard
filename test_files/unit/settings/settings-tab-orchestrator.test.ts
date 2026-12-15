@@ -256,6 +256,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
       plugin,
       expect.any(Function),
       "Reader",
+      { omitPilotRows: true },
     );
 
     // Invalid tab name is ignored

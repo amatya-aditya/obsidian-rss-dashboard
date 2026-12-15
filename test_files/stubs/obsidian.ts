@@ -3048,6 +3048,13 @@ export const Plugin = PluginStub as unknown as typeof ObsidianApi.Plugin;
 export type PluginSettingTab = ObsidianApi.PluginSettingTab;
 export const PluginSettingTab =
   PluginSettingTabStub as unknown as typeof ObsidianApi.PluginSettingTab;
+// Declarative settings types (Obsidian 1.13+). Unit tests call the tab's
+// overrides directly; this stub does not model host rendering behavior.
+export type SettingDefinition = ObsidianApi.SettingDefinition;
+export type SettingDefinitionItem = ObsidianApi.SettingDefinitionItem;
+export type SettingDefinitionGroup = ObsidianApi.SettingDefinitionGroup;
+export type SettingDefinitionPage = ObsidianApi.SettingDefinitionPage;
+export type SettingDefinitionRender = ObsidianApi.SettingDefinitionRender;
 export type Notice = ObsidianApi.Notice;
 export const Notice = NoticeStub as unknown as typeof ObsidianApi.Notice;
 export type WorkspaceLeaf = ObsidianApi.WorkspaceLeaf;

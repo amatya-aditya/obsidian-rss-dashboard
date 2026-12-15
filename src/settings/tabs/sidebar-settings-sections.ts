@@ -76,7 +76,7 @@ export function renderSidebarSettingsSections(
 ): void {
   new Setting(containerEl).setName("Sidebar").setHeading();
 
-  renderHideDefaultRssIconSetting(containerEl, plugin);
+  renderHideDefaultRssIconSetting(createSettingsGroup(containerEl), plugin);
   renderUnreadBadgeSettings(createSettingsGroup(containerEl), plugin);
   renderFeedVisibilitySettings(createSettingsGroup(containerEl), plugin);
   renderIconVisibilitySettings(

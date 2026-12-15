@@ -13,6 +13,7 @@
  * so tests can import them without pulling in PluginSettingTab.
  */
 import { App, PluginSettingTab } from "obsidian";
+import type { Setting, SettingDefinitionItem } from "obsidian";
 import RssDashboardPlugin from "./../../main";
 // Re-export pure helpers for backwards compatibility with any external imports.
 export {
@@ -40,6 +41,12 @@ import {
   isValidSettingsTab,
   getInitialTab,
 } from "./tab-names";
+import {
+  DISPLAY_SEARCH_KEYS,
+  createDisplaySettingDefinitions,
+  readDisplaySettingValue,
+  writeDisplaySettingValue,
+} from "./display-search-definitions";
 
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
@@ -75,6 +82,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   private currentTab: SettingsTabName = getInitialTab();
   private pendingSection: string | null = null;
   private displaySettingsCleanup: (() => void) | null = null;
+  private legacySurfaceEl: HTMLElement | null = null;
 
   constructor(app: App, plugin: RssDashboardPlugin) {
     super(app, plugin);
@@ -86,23 +94,79 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     if (isValidSettingsTab(tabName)) {
       this.currentTab = tabName;
       this.pendingSection = sectionName ?? null;
-      this.display();
+      this.refresh();
     }
   }
 
   /** Refresh the supported legacy settings renderer. */
   public refresh(): void {
-    this.display();
+    if (this.legacySurfaceEl) {
+      this.renderLegacySurface(this.legacySurfaceEl);
+      return;
+    }
+    this.containerEl.empty();
+    this.renderLegacySurface(this.containerEl);
   }
 
-  display(): void {
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return createDisplaySettingDefinitions({
+      plugin: this.plugin,
+      renderLegacySettings: (setting) => this.mountLegacySettings(setting),
+    });
+  }
+
+  getControlValue(key: string): unknown {
+    return readDisplaySettingValue(this.plugin.settings, key);
+  }
+
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    writeDisplaySettingValue(this.plugin.settings, key, value);
+    await this.plugin.saveSettings();
+    if (key === DISPLAY_SEARCH_KEYS.showSummary) {
+      await this.rerenderActiveDashboard();
+    }
+  }
+
+  private async rerenderActiveDashboard(): Promise<void> {
+    const view = await this.plugin.getActiveDashboardView();
+    if (!view) return;
+    await this.plugin.app.workspace.revealLeaf(view.leaf);
+    view.render();
+  }
+
+  private mountLegacySettings(setting: Setting): () => void {
+    setting.settingEl.empty();
+    setting.settingEl.removeClass("setting-item");
+    const surfaceEl = setting.settingEl.createDiv({
+      cls: "rss-dashboard-settings-surface",
+    });
+    this.legacySurfaceEl = surfaceEl;
+    this.renderLegacySurface(surfaceEl);
+    return () => {
+      if (this.legacySurfaceEl === surfaceEl) {
+        this.legacySurfaceEl = null;
+      }
+      this.disposeLegacySurface();
+    };
+  }
+
+  private disposeLegacySurface(): void {
     this.displaySettingsCleanup?.();
     this.displaySettingsCleanup = null;
-    const { containerEl } = this;
-    containerEl.empty();
+  }
+
+  hide(): void {
+    this.disposeLegacySurface();
+    this.legacySurfaceEl = null;
+    super.hide();
+  }
+
+  private renderLegacySurface(surfaceEl: HTMLElement): void {
+    this.disposeLegacySurface();
+    surfaceEl.empty();
 
     // ── Tab bar ──────────────────────────────────────────────────────────────
-    const tabBar = containerEl.createDiv({
+    const tabBar = surfaceEl.createDiv({
       cls: "rss-dashboard-settings-tab-bar",
       attr: { role: "tablist" },
     });
@@ -118,9 +182,9 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       });
       tabBtn.onclick = () => {
         this.currentTab = tab;
-        this.display();
-        // display() rebuilds the strip, detaching the focused button.
-        this.containerEl
+        this.renderLegacySurface(surfaceEl);
+        // Rebuilding the strip detaches the focused button.
+        surfaceEl
           .querySelector<HTMLButtonElement>(
             '.rss-dashboard-settings-tab-btn[aria-selected="true"]',
           )
@@ -129,7 +193,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     });
 
     // ── Tab content ──────────────────────────────────────────────────────────
-    const tabContent = containerEl.createDiv(
+    const tabContent = surfaceEl.createDiv(
       "rss-dashboard-settings-tab-content",
     );
     if (!PRESERVED_TABS.has(this.currentTab)) {
@@ -137,7 +201,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     }
 
     /** Shorthand refresh callback passed to tab renderers that need it. */
-    const onRefresh = () => this.display();
+    const onRefresh = () => this.renderLegacySurface(surfaceEl);
 
     // Listen for CustomEvents emitted by tab renderers that need a full refresh
     // (e.g. the General tab's CORS proxy toggle) without holding a class reference.
@@ -159,6 +223,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
           this.plugin,
           onRefresh,
           this.pendingSection ?? undefined,
+          { omitPilotRows: true },
         );
         this.pendingSection = null;
         break;
