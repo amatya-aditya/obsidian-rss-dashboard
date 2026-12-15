@@ -15,7 +15,10 @@ import {
   parseFragment,
   validateFragments,
 } from "../../scripts/changelog-fragments.mjs";
-import { validatePullRequest } from "../../scripts/check-changelog-pr.mjs";
+import {
+  changelogCheckHint,
+  validatePullRequest,
+} from "../../scripts/check-changelog-pr.mjs";
 
 const issueUrl = (number: number) =>
   `https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/${number}`;
@@ -34,6 +37,13 @@ describe("changelog fragments", () => {
     if (temporaryDirectory)
       rmSync(temporaryDirectory, { recursive: true, force: true });
     temporaryDirectory = undefined;
+  });
+
+  it("explains that local PR changelog checks inspect committed changes", () => {
+    expect(changelogCheckHint(["--base", "origin/dev"])).toContain(
+      "compares committed changes between the base and HEAD",
+    );
+    expect(changelogCheckHint([])).toBeNull();
   });
   it("accepts the supported types and canonical issue URLs", () => {
     expect(

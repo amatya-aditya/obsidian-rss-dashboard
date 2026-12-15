@@ -79,6 +79,12 @@ Done when every item has a terminal status, required evidence is saved and
 findable, and the sandbox is left in a known state. Follow the report format
 in the execution reference, and append:
 
+Before closing, account for every checklist item. A local route that remains
+runnable is still in progress: drive it or record the specific observed blocker
+and rerun the setup once. Use ⏭ only for checks that require unavailable
+hardware or a second device. Do not report an unfinished local route as a
+hand-off.
+
 1. Each failure in the repo's bug report format (in `AGENTS.md`/`CLAUDE.md`
    when defined), one per 🔴.
 2. ❓ Parked decisions: question, options, recommendation.

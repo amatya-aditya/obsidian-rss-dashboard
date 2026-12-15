@@ -34,15 +34,18 @@ import {
   URL_PATTERN_PIXEL_FILE,
 } from "../../scripts/generate-fixture-vault.mjs";
 import {
+  createSyntheticPodcastAudioChunks,
   createRequestLog,
   DEFAULT_LOG_PATH,
   describeRequestIdentity,
   HEAVY_ARTICLE_PATH,
+  MAX_SYNTHETIC_AUDIO_SIZE_MIB,
   heavyArticleHtml,
   heavyArticleSizeKb,
   isFixtureFeedPath,
   isHeavyArticlePath,
   parseServerArgs,
+  podcastAudioWav,
   resolveFixtureFile,
   SERVER_USAGE,
   startFixtureServer,
@@ -105,7 +108,12 @@ function get(
   port: number,
   path: string,
   headers: Record<string, string> = {},
-): Promise<{ status: number; body: string; contentType: string }> {
+): Promise<{
+  status: number;
+  body: string;
+  contentType: string;
+  headers: IncomingHttpHeaders;
+}> {
   return new Promise((resolve, reject) => {
     const req = request({ host: "127.0.0.1", port, path, headers }, (res) => {
       const chunks: string[] = [];
@@ -116,6 +124,7 @@ function get(
           status: res.statusCode ?? 0,
           body: chunks.join(""),
           contentType: String(res.headers["content-type"] ?? ""),
+          headers: res.headers,
         }),
       );
     });
@@ -138,6 +147,48 @@ function getBytes(
           status: res.statusCode ?? 0,
           body: Buffer.concat(chunks),
           contentType: String(res.headers["content-type"] ?? ""),
+        }),
+      );
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+function streamResponse(
+  port: number,
+  path: string,
+): Promise<{
+  status: number;
+  bytes: number;
+  maxChunkBytes: number;
+  header: Buffer;
+}> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path }, (res) => {
+      let bytes = 0;
+      let maxChunkBytes = 0;
+      const header = Buffer.alloc(44);
+      res.on("data", (chunk: Buffer) => {
+        maxChunkBytes = Math.max(maxChunkBytes, chunk.byteLength);
+        if (bytes < header.length) {
+          chunk.copy(
+            header,
+            bytes,
+            0,
+            Math.min(chunk.length, header.length - bytes),
+          );
+        }
+        bytes += chunk.byteLength;
+        res.pause();
+        setTimeout(() => res.resume(), 1);
+      });
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          bytes,
+          maxChunkBytes,
+          header,
         }),
       );
     });
@@ -791,5 +842,86 @@ describe("Fixture server request log (#1942)", () => {
     const output = lines.join("\n");
     expect(output).toContain(`GET ${PODCAST_AUDIO_PATH} -> 206`);
     expect(output).toContain("range=bytes=0-99");
+  });
+
+  it("serves CORS-enabled unknown-length ranges for a large bounded-memory episode", async () => {
+    const port = await listeningPort({ audioBytesPerSecond: 0 });
+    const response = await get(
+      port,
+      `${PODCAST_AUDIO_PATH}?sizeMiB=110&unknownLength=1`,
+      { range: "bytes=0-99" },
+    );
+
+    expect(response.status).toBe(206);
+    expect(response.body).toHaveLength(100);
+    expect(response.headers["access-control-allow-origin"]).toBe("*");
+    expect(response.headers["content-length"]).toBeUndefined();
+    expect(response.headers["content-range"]).toBe(
+      `bytes 0-99/${110 * 1024 * 1024}`,
+    );
+  });
+
+  it("streams a valid large WAV in bounded chunks without a content length", async () => {
+    const port = await listeningPort({ audioBytesPerSecond: 0 });
+    const response = await streamResponse(
+      port,
+      `${PODCAST_AUDIO_PATH}?sizeMiB=33&unknownLength=1`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.bytes).toBe(33 * 1024 * 1024);
+    expect(response.maxChunkBytes).toBeLessThanOrEqual(256 * 1024);
+    expect(response.header.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(response.header.readUInt32LE(4)).toBe(response.bytes - 8);
+    expect(response.header.toString("ascii", 8, 12)).toBe("WAVE");
+    expect(response.header.readUInt32LE(40)).toBe(response.bytes - 44);
+  }, 30000);
+
+  it("generates large WAV responses as bounded server chunks", () => {
+    const totalBytes = 33 * 1024 * 1024;
+    let bytes = 0;
+    let maxChunkBytes = 0;
+    let header: Buffer | undefined;
+
+    for (const chunk of createSyntheticPodcastAudioChunks(
+      0,
+      totalBytes,
+      totalBytes,
+    )) {
+      bytes += chunk.byteLength;
+      maxChunkBytes = Math.max(maxChunkBytes, chunk.byteLength);
+      if (!header) header = chunk.subarray(0, 44);
+    }
+
+    expect(bytes).toBe(totalBytes);
+    expect(maxChunkBytes).toBe(256 * 1024);
+    expect(header?.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(header?.readUInt32LE(4)).toBe(totalBytes - 8);
+    expect(header?.toString("ascii", 8, 12)).toBe("WAVE");
+    expect(header?.readUInt32LE(40)).toBe(totalBytes - 44);
+  });
+
+  it("preserves WAV bytes for ranges starting on odd offsets", () => {
+    const fullWav = podcastAudioWav(1);
+    const start = 47;
+    const length = 8193;
+    const generatedRange = Buffer.concat(
+      Array.from(
+        createSyntheticPodcastAudioChunks(start, length, fullWav.byteLength),
+      ),
+    );
+
+    expect(generatedRange).toEqual(fullWav.subarray(start, start + length));
+  });
+
+  it("rejects sizes too large for a valid WAV header", async () => {
+    const port = await listeningPort();
+    const response = await get(
+      port,
+      `${PODCAST_AUDIO_PATH}?sizeMiB=${MAX_SYNTHETIC_AUDIO_SIZE_MIB + 1}`,
+    );
+
+    expect(response.status).toBe(400);
+    expect(response.body).toContain("sizeMiB must be an integer");
   });
 });
