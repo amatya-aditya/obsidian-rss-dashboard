@@ -147,4 +147,126 @@ describe("FeedRefreshScheduler", () => {
     scheduler.stop();
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("polls FreshRSS on the positive global cadence without direct feeds", async () => {
+    const requestGlobalRefresh = vi.fn().mockResolvedValue(undefined);
+    const scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [],
+      getGlobalIntervalMinutes: () => 5,
+      getLastGlobalRefreshCompletedAt: () => 0,
+      getLastFreshRssPullAttemptAt: () => 0,
+      hasConnectedFreshRss: () => true,
+      isBatchRunning: () => false,
+      requestGlobalRefresh,
+      requestDueFeeds: vi.fn().mockResolvedValue(undefined),
+    });
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(requestGlobalRefresh).toHaveBeenCalledWith([], true);
+  });
+
+  it("backs off when a FreshRSS attempt timestamp could not be persisted", async () => {
+    let scheduler: FeedRefreshScheduler | undefined;
+    const requestGlobalRefresh = vi.fn(async () => {
+      // Model a handled pull failure that leaves the persisted attempt time at 0.
+      if (requestGlobalRefresh.mock.calls.length > 1) scheduler?.stop();
+    });
+    scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [],
+      getGlobalIntervalMinutes: () => 1,
+      getLastGlobalRefreshCompletedAt: () => 0,
+      getLastFreshRssPullAttemptAt: () => 0,
+      hasConnectedFreshRss: () => true,
+      isBatchRunning: () => false,
+      requestGlobalRefresh,
+      requestDueFeeds: vi.fn().mockResolvedValue(undefined),
+    });
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requestGlobalRefresh).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(requestGlobalRefresh).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(requestGlobalRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps FreshRSS manual-only when the global interval is zero", async () => {
+    const requestGlobalRefresh = vi.fn().mockResolvedValue(undefined);
+    const scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [],
+      getGlobalIntervalMinutes: () => 0,
+      getLastGlobalRefreshCompletedAt: () => 0,
+      getLastFreshRssPullAttemptAt: () => 0,
+      hasConnectedFreshRss: () => true,
+      isBatchRunning: () => false,
+      requestGlobalRefresh,
+      requestDueFeeds: vi.fn().mockResolvedValue(undefined),
+    });
+
+    scheduler.start();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(requestGlobalRefresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps direct global refresh and FreshRSS polling on independent due times", async () => {
+    const inherited = createFeed({ scanInterval: 0 });
+    let lastGlobalCompletedAt = 0;
+    const requestGlobalRefresh = vi.fn(
+      async (_feeds: Feed[], _pollFreshRss: boolean) => {
+        lastGlobalCompletedAt = Date.now();
+      },
+    );
+    const scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [inherited],
+      getGlobalIntervalMinutes: () => 1,
+      getLastGlobalRefreshCompletedAt: () => lastGlobalCompletedAt,
+      getLastFreshRssPullAttemptAt: () => 500,
+      hasConnectedFreshRss: () => true,
+      isBatchRunning: () => false,
+      requestGlobalRefresh,
+      requestDueFeeds: vi.fn().mockResolvedValue(undefined),
+    });
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(requestGlobalRefresh).toHaveBeenNthCalledWith(1, [inherited], false);
+
+    await vi.advanceTimersByTimeAsync(59_500);
+    expect(requestGlobalRefresh).toHaveBeenNthCalledWith(2, [], true);
+  });
+
+  it("refreshes due custom feeds alongside a FreshRSS-only poll", async () => {
+    const custom = createFeed({ scanInterval: 1 });
+    const requestGlobalRefresh = vi.fn(
+      async (feeds: Feed[], _pollFreshRss: boolean) => {
+        for (const feed of feeds) {
+          feed.lastRefreshAttemptCompletedAt = Date.now();
+        }
+      },
+    );
+    const requestDueFeeds = vi.fn().mockResolvedValue(undefined);
+    const scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [custom],
+      getGlobalIntervalMinutes: () => 5,
+      getLastGlobalRefreshCompletedAt: () => 0,
+      getLastFreshRssPullAttemptAt: () => 0,
+      hasConnectedFreshRss: () => true,
+      isBatchRunning: () => false,
+      requestGlobalRefresh,
+      requestDueFeeds,
+    });
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(requestGlobalRefresh).toHaveBeenCalledWith([custom], true);
+    expect(requestDueFeeds).not.toHaveBeenCalled();
+  });
 });

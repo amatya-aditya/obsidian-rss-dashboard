@@ -784,6 +784,10 @@ export interface FreshRssSettings {
   endpoint: string;
   credentialReference: string;
   status: FreshRssConnectionStatus;
+  /** Time of the most recent normal-pull attempt, including failures. */
+  lastPullAttemptAt?: number;
+  /** Time of the most recent pull without unresolved failures or identity ambiguity. */
+  lastSuccessfulPullAt?: number;
 }
 
 export type PersistedRssDashboardSettings = Omit<

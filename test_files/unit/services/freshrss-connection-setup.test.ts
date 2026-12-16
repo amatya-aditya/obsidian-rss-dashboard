@@ -76,6 +76,29 @@ describe("FreshRSS connection setup integration", () => {
   });
   afterEach(() => setRequestUrlHandler(null));
 
+  it("loads linked feed IDs from the active local sidecar scope", async () => {
+    const settings = settingsForSetup();
+    settings.freshRss!.status = "connected";
+    const { setup, files } = createSetup(settings);
+    files.set(
+      "metadata/freshrss-state.json",
+      JSON.stringify({
+        version: 2,
+        scope: { endpoint, remoteUserId: "remote-user" },
+        pendingFacetMutations: [],
+        feedBindings: [
+          { feedId: "linked-feed", remoteSubscriptionId: "feed/6" },
+        ],
+        articleBindings: [],
+        checkpoints: [],
+      }),
+    );
+
+    await expect(setup.getLinkedFeedIds()).resolves.toEqual(
+      new Set(["linked-feed"]),
+    );
+  });
+
   it("tests the connection and activates only the version-2 vault sidecar scope", async () => {
     const requests: string[] = [];
     setRequestUrlHandler(async (request) => {
@@ -202,7 +225,9 @@ describe("FreshRSS connection setup integration", () => {
       throwIfInactive: vi.fn(),
     };
     const originalSidecar = files.get("metadata/freshrss-state.json");
-    saveSettings.mockImplementationOnce(async () => undefined);
+    saveSettings
+      .mockImplementationOnce(async () => undefined)
+      .mockImplementationOnce(async () => undefined);
 
     await expect(setup.syncNow(owner)).rejects.toThrow(
       "FreshRSS feed shard write could not be verified.",
@@ -247,9 +272,37 @@ describe("FreshRSS connection setup integration", () => {
         { feedId: settings.feeds[0]?.feedId, remoteSubscriptionId: "feed/6" },
       ],
     });
-    expect(saveSettings).toHaveBeenCalledTimes(3);
+    expect(saveSettings).toHaveBeenCalledTimes(5);
+    expect(settings.freshRss?.lastPullAttemptAt).toEqual(expect.any(Number));
+    expect(settings.freshRss?.lastSuccessfulPullAt).toEqual(expect.any(Number));
     expect(owner.beginCommit).toHaveBeenCalledOnce();
     expect(retryOwner.beginCommit).toHaveBeenCalledOnce();
+  });
+
+  it("restores the prior pull attempt time when saving the attempt fails", async () => {
+    const requests: string[] = [];
+    setRequestUrlHandler(async (request) => {
+      requests.push(request.url);
+      return { status: 200, text: "" };
+    });
+    const settings = settingsForSetup();
+    settings.freshRss!.status = "connected";
+    settings.freshRss!.lastPullAttemptAt = 123;
+    const { setup, app, saveSettings } = createSetup(settings);
+    saveSettings.mockRejectedValueOnce(new Error("vault write failed"));
+    const owner = {
+      signal: new AbortController().signal,
+      beginCommit: vi.fn(),
+      throwIfInactive: vi.fn(),
+    };
+
+    await expect(setup.syncNow(owner)).resolves.toEqual({
+      outcome: "storage-failed",
+    });
+
+    expect(settings.freshRss?.lastPullAttemptAt).toBe(123);
+    expect(app.secretStorage.getSecret).not.toHaveBeenCalled();
+    expect(requests).toEqual([]);
   });
 
   it("distinguishes missing and unreadable SecretStorage entries without making requests", async () => {

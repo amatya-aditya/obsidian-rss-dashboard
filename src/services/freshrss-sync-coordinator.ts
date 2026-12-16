@@ -21,6 +21,7 @@ import {
   type FreshRssSubscription,
 } from "./freshrss-sync-client";
 import { getMetadataPath } from "./metadata-location";
+import { articleStateFromItem } from "./user-state-journal";
 
 export const FRESHRSS_SYNC_ARTICLES_PER_SUBSCRIPTION = 50;
 
@@ -36,6 +37,9 @@ export type FreshRssSyncOutcome =
       createdFeedCount: number;
       linkedFeedCount: number;
       ambiguousSubscriptionCount: number;
+      ambiguousArticleCount: number;
+      failedFeedCount: number;
+      limitedFeedCount: number;
       importedArticleCount: number;
       partial: boolean;
     }
@@ -47,6 +51,7 @@ export type FreshRssSyncOutcome =
   | { outcome: "connection-required" }
   | { outcome: "credentials-unavailable" }
   | { outcome: "secret-read-error" }
+  | { outcome: "storage-failed" }
   | { outcome: "not-started" }
   | { outcome: "cancelled" };
 
@@ -73,6 +78,9 @@ interface FreshRssSyncAccumulator {
   createdFeedCount: number;
   linkedFeedCount: number;
   ambiguousSubscriptionCount: number;
+  ambiguousArticleCount: number;
+  failedFeedCount: number;
+  limitedFeedCount: number;
   importedArticleCount: number;
   partial: boolean;
   settingsChanged: boolean;
@@ -80,7 +88,15 @@ interface FreshRssSyncAccumulator {
 }
 
 type FreshRssSubscriptionResult =
-  "complete" | "partial" | "credentials-rejected";
+  | "complete"
+  | "failed"
+  | "limited"
+  | "ambiguous-subscription"
+  | "ambiguous-article"
+  | "credentials-rejected";
+
+type FreshRssArticleIdentity =
+  { kind: "new" } | { kind: "matched"; item: FeedItem } | { kind: "ambiguous" };
 
 function createFeedId(): string {
   const randomUuid = window.crypto?.randomUUID?.();
@@ -144,7 +160,11 @@ function resolveFeedForSubscription(
     const binding = bindings[bindingIndex];
     if (!binding) return { kind: "ambiguous" };
     const feed = feeds.find((candidate) => candidate.feedId === binding.feedId);
-    if (feed) return { kind: "linked", feedId: binding.feedId, changed: false };
+    if (feed) {
+      const changed = feed.excludeFromRefresh !== true;
+      feed.excludeFromRefresh = true;
+      return { kind: "linked", feedId: binding.feedId, changed };
+    }
     bindings.splice(bindingIndex, 1);
   }
 
@@ -160,9 +180,10 @@ function resolveFeedForSubscription(
   if (candidates.length === 1) {
     const feed = candidates[0];
     if (!feed) return { kind: "ambiguous" };
-    const changed = !feed.feedId;
+    const changed = !feed.feedId || feed.excludeFromRefresh !== true;
     const feedId = feed.feedId ?? createFeedId();
     feed.feedId = feedId;
+    feed.excludeFromRefresh = true;
     bindings.push({
       feedId,
       remoteSubscriptionId: subscription.remoteSubscriptionId,
@@ -202,6 +223,109 @@ function upsertCheckpoint(
   else checkpoints[index] = checkpoint;
 }
 
+function recordSubscriptionResult(
+  state: FreshRssSyncAccumulator,
+  result: FreshRssSubscriptionResult,
+): void {
+  switch (result) {
+    case "complete":
+    case "credentials-rejected":
+      return;
+    case "failed":
+      state.failedFeedCount++;
+      break;
+    case "limited":
+      state.limitedFeedCount++;
+      break;
+    case "ambiguous-subscription":
+      state.ambiguousSubscriptionCount++;
+      break;
+    case "ambiguous-article":
+      state.ambiguousArticleCount++;
+      break;
+  }
+  state.partial = true;
+}
+
+function resolveArticleIdentity(
+  article: FreshRssRemoteArticle,
+  feed: Feed,
+  localItemsByLink: ReadonlyMap<string, FeedItem[]>,
+): FreshRssArticleIdentity {
+  const linkKey = article.link ? normalizeUrlForComparison(article.link) : null;
+  const linkMatches = linkKey ? (localItemsByLink.get(linkKey) ?? []) : [];
+  if (linkMatches.length > 1) return { kind: "ambiguous" };
+
+  const exactMatches = feed.items.filter((item) => item.guid === article.guid);
+  if (exactMatches.length === 1) {
+    if (
+      linkMatches.length === 1 &&
+      linkMatches[0]?.guid !== exactMatches[0]?.guid
+    ) {
+      return { kind: "ambiguous" };
+    }
+    return { kind: "matched", item: exactMatches[0]! };
+  }
+  if (exactMatches.length > 1) return { kind: "ambiguous" };
+
+  if (linkMatches.length === 1) {
+    return { kind: "matched", item: linkMatches[0]! };
+  }
+  return linkMatches.length > 1 ? { kind: "ambiguous" } : { kind: "new" };
+}
+
+function prepareImportedArticles(
+  articles: readonly FreshRssRemoteArticle[],
+  feed: Feed,
+): {
+  articles: FreshRssRemoteArticle[];
+  items: FeedItem[];
+  ambiguous: boolean;
+} {
+  const localItemsByLink = new Map<string, FeedItem[]>();
+  for (const item of feed.items) {
+    const key =
+      typeof item.link === "string"
+        ? normalizeUrlForComparison(item.link)
+        : null;
+    if (!key) continue;
+    const matches = localItemsByLink.get(key) ?? [];
+    matches.push(item);
+    localItemsByLink.set(key, matches);
+  }
+
+  const claimedLocalGuids = new Set<string>();
+  const importableArticles: FreshRssRemoteArticle[] = [];
+  let ambiguous = false;
+  for (const article of articles) {
+    const identity = resolveArticleIdentity(article, feed, localItemsByLink);
+    if (identity.kind === "ambiguous") {
+      ambiguous = true;
+      continue;
+    }
+    if (identity.kind === "matched") {
+      if (claimedLocalGuids.has(identity.item.guid)) {
+        ambiguous = true;
+        continue;
+      }
+      claimedLocalGuids.add(identity.item.guid);
+      importableArticles.push({ ...article, guid: identity.item.guid });
+    } else {
+      importableArticles.push(article);
+    }
+  }
+
+  const items = importableArticles.map((article) => {
+    const item = toFeedItem(article, feed);
+    const existing = feed.items.find(
+      (candidate) => candidate.guid === item.guid,
+    );
+    if (existing) Object.assign(item, articleStateFromItem(existing));
+    return item;
+  });
+  return { articles: importableArticles, items, ambiguous };
+}
+
 async function commitFreshRssSync(input: {
   settings: RssDashboardSettings;
   originalFeeds: Feed[];
@@ -209,6 +333,7 @@ async function commitFreshRssSync(input: {
   nextSidecar: FreshRssSidecarFile;
   nextFeeds: Feed[];
   settingsChanged: boolean;
+  previousLastSuccessfulPullAt?: number;
   changedFeeds: readonly Feed[];
   saveSettings(): Promise<void>;
   verifyPersistedFeeds(feeds: readonly Feed[]): Promise<void>;
@@ -234,6 +359,10 @@ async function commitFreshRssSync(input: {
   } catch (error) {
     if (settingsWriteAttempted) {
       input.settings.feeds = input.originalFeeds;
+      if (input.settings.freshRss) {
+        input.settings.freshRss.lastSuccessfulPullAt =
+          input.previousLastSuccessfulPullAt;
+      }
       try {
         await input.saveSettings();
       } catch {
@@ -328,11 +457,16 @@ export class FreshRssSyncCoordinator {
       createdFeedCount: 0,
       linkedFeedCount: 0,
       ambiguousSubscriptionCount: 0,
+      ambiguousArticleCount: 0,
+      failedFeedCount: 0,
+      limitedFeedCount: 0,
       importedArticleCount: 0,
       partial: false,
       settingsChanged: false,
       changedFeedIds: new Set(),
     };
+    const previousLastSuccessfulPullAt =
+      settings.freshRss?.lastSuccessfulPullAt;
 
     for (const subscription of subscriptionsResult.data) {
       owner.throwIfInactive();
@@ -346,7 +480,17 @@ export class FreshRssSyncCoordinator {
       if (result === "credentials-rejected") {
         return { outcome: "credentials-rejected" };
       }
-      if (result === "partial") syncState.partial = true;
+      recordSubscriptionResult(syncState, result);
+    }
+
+    if (
+      syncState.failedFeedCount === 0 &&
+      syncState.ambiguousSubscriptionCount === 0 &&
+      syncState.ambiguousArticleCount === 0 &&
+      settings.freshRss
+    ) {
+      settings.freshRss.lastSuccessfulPullAt = Date.now();
+      syncState.settingsChanged = true;
     }
 
     owner.throwIfInactive();
@@ -363,6 +507,7 @@ export class FreshRssSyncCoordinator {
       },
       nextFeeds: syncState.feeds,
       settingsChanged: syncState.settingsChanged,
+      previousLastSuccessfulPullAt,
       changedFeeds: syncState.feeds.filter(
         (feed) => feed.feedId && syncState.changedFeedIds.has(feed.feedId),
       ),
@@ -377,6 +522,9 @@ export class FreshRssSyncCoordinator {
       createdFeedCount: syncState.createdFeedCount,
       linkedFeedCount: syncState.linkedFeedCount,
       ambiguousSubscriptionCount: syncState.ambiguousSubscriptionCount,
+      ambiguousArticleCount: syncState.ambiguousArticleCount,
+      failedFeedCount: syncState.failedFeedCount,
+      limitedFeedCount: syncState.limitedFeedCount,
       importedArticleCount: syncState.importedArticleCount,
       partial: syncState.partial,
     };
@@ -396,8 +544,7 @@ export class FreshRssSyncCoordinator {
       settings,
     );
     if (resolution.kind === "ambiguous") {
-      syncState.ambiguousSubscriptionCount++;
-      return "complete";
+      return "ambiguous-subscription";
     }
     if (resolution.kind === "created") {
       syncState.createdFeedCount++;
@@ -429,7 +576,7 @@ export class FreshRssSyncCoordinator {
     );
     owner.throwIfInactive();
     if (idsResult.outcome === "auth-rejected") return "credentials-rejected";
-    if (idsResult.outcome === "unavailable") return "partial";
+    if (idsResult.outcome === "unavailable") return "failed";
 
     const requestedIds = [...new Set(idsResult.data.itemRefs)].filter(
       (id) => !boundIds.has(id),
@@ -438,15 +585,14 @@ export class FreshRssSyncCoordinator {
     owner.throwIfInactive();
     if (contentsResult.outcome === "auth-rejected")
       return "credentials-rejected";
-    if (contentsResult.outcome === "unavailable") return "partial";
+    if (contentsResult.outcome === "unavailable") return "failed";
 
     const requestedIdSet = new Set(requestedIds);
     const importedArticles = contentsResult.data.filter((article) =>
       requestedIdSet.has(article.remoteArticleId),
     );
-    const newItems = importedArticles.map((article) =>
-      toFeedItem(article, feed),
-    );
+    const prepared = prepareImportedArticles(importedArticles, feed);
+    const newItems = prepared.items;
     syncState.feeds[feedIndex] = applyFeedRetentionLimits(
       {
         ...feed,
@@ -464,7 +610,7 @@ export class FreshRssSyncCoordinator {
       },
     );
 
-    for (const article of importedArticles) {
+    for (const article of prepared.articles) {
       syncState.articleBindings.push({
         feedId,
         guid: article.guid,
@@ -477,7 +623,8 @@ export class FreshRssSyncCoordinator {
       syncState.changedFeedIds.add(feedId);
     }
 
-    if (idsResult.data.continuation !== null) return "partial";
+    if (prepared.ambiguous) return "ambiguous-article";
+    if (idsResult.data.continuation !== null) return "limited";
     upsertCheckpoint(syncState.checkpoints, subscription.remoteSubscriptionId);
     return "complete";
   }

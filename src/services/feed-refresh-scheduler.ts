@@ -13,8 +13,13 @@ export interface FeedRefreshSchedulerOptions {
   getFeeds: () => Feed[];
   getGlobalIntervalMinutes: () => number;
   getLastGlobalRefreshCompletedAt: () => number;
+  getLastFreshRssPullAttemptAt?: () => number;
+  hasConnectedFreshRss?: () => boolean;
   isBatchRunning: () => boolean;
-  requestGlobalRefresh: () => Promise<void>;
+  requestGlobalRefresh: (
+    globalFeeds: Feed[],
+    pollFreshRss: boolean,
+  ) => Promise<void>;
   requestDueFeeds: (feeds: Feed[]) => Promise<void>;
 }
 
@@ -25,6 +30,8 @@ export class FeedRefreshScheduler {
   // An automatic global or per-feed callback is still running, including its save.
   private refreshPending = false;
   private globalRefreshDeferredUntil: number | null = null;
+  // A failed attempt-time save must not make FreshRSS immediately due again.
+  private lastAutomaticFreshRssAttemptAt: number | null = null;
 
   constructor(private readonly options: FeedRefreshSchedulerOptions) {}
 
@@ -70,8 +77,10 @@ export class FeedRefreshScheduler {
       ),
       now,
     );
+    const freshRssDueAt = this.getFreshRssDueAt(globalIntervalMinutes, now);
     const dueTimes = [
       globalDueAt,
+      freshRssDueAt,
       ...feeds
         .filter((feed) => !usesGlobalRefreshInterval(feed))
         .map((feed) => getNextRefreshDueAt(feed, globalIntervalMinutes)),
@@ -114,18 +123,36 @@ export class FeedRefreshScheduler {
         ),
         Date.now(),
       );
-      if (globalDueAt !== null && globalDueAt <= Date.now()) {
-        await this.options.requestGlobalRefresh();
+      const now = Date.now();
+      const freshRssDueAt = this.getFreshRssDueAt(globalIntervalMinutes, now);
+      const dueCustomFeeds = getDueFeeds(
+        feeds.filter((feed) => !usesGlobalRefreshInterval(feed)),
+        globalIntervalMinutes,
+        now,
+      );
+      if (
+        (globalDueAt !== null && globalDueAt <= now) ||
+        (freshRssDueAt !== null && freshRssDueAt <= now)
+      ) {
+        const pollFreshRss = freshRssDueAt !== null && freshRssDueAt <= now;
+        if (pollFreshRss) {
+          this.lastAutomaticFreshRssAttemptAt = now;
+        }
+        const globalFeeds =
+          globalDueAt !== null && globalDueAt <= now
+            ? feeds.filter((feed) => usesGlobalRefreshInterval(feed))
+            : [];
+        const globalFeedSet = new Set(globalFeeds);
+        const directFeeds = [
+          ...globalFeeds,
+          ...dueCustomFeeds.filter((feed) => !globalFeedSet.has(feed)),
+        ];
+        await this.options.requestGlobalRefresh(directFeeds, pollFreshRss);
         return;
       }
 
-      const dueFeeds = getDueFeeds(
-        feeds.filter((feed) => !usesGlobalRefreshInterval(feed)),
-        globalIntervalMinutes,
-        Date.now(),
-      );
-      if (dueFeeds.length > 0) {
-        await this.options.requestDueFeeds(dueFeeds);
+      if (dueCustomFeeds.length > 0) {
+        await this.options.requestDueFeeds(dueCustomFeeds);
       }
     } finally {
       this.refreshPending = false;
@@ -145,7 +172,6 @@ export class FeedRefreshScheduler {
     now: number,
   ): number | null {
     if (globalDueAt === null) {
-      this.globalRefreshDeferredUntil = null;
       return null;
     }
 
@@ -158,5 +184,36 @@ export class FeedRefreshScheduler {
 
     this.globalRefreshDeferredUntil = null;
     return globalDueAt;
+  }
+
+  private getFreshRssDueAt(
+    globalIntervalMinutes: number,
+    now: number,
+  ): number | null {
+    if (
+      !this.options.hasConnectedFreshRss?.() ||
+      !Number.isFinite(globalIntervalMinutes) ||
+      globalIntervalMinutes <= 0
+    ) {
+      return null;
+    }
+    const lastAttemptAt = this.options.getLastFreshRssPullAttemptAt?.() ?? 0;
+    const intervalMs = globalIntervalMinutes * 60 * 1000;
+    const persistedDueAt =
+      Number.isFinite(lastAttemptAt) && lastAttemptAt > 0
+        ? lastAttemptAt + intervalMs
+        : now;
+    const sessionDueAt =
+      this.lastAutomaticFreshRssAttemptAt === null
+        ? now
+        : this.lastAutomaticFreshRssAttemptAt + intervalMs;
+    const dueAt = Math.max(persistedDueAt, sessionDueAt);
+    if (
+      this.globalRefreshDeferredUntil !== null &&
+      now < this.globalRefreshDeferredUntil
+    ) {
+      return Math.max(dueAt, this.globalRefreshDeferredUntil);
+    }
+    return dueAt;
   }
 }
