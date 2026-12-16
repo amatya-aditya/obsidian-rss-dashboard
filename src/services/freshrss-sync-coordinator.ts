@@ -61,6 +61,7 @@ export interface FreshRssSyncCoordinatorDeps {
   httpClient: FreshRssHttpClient;
   getSettings: () => RssDashboardSettings;
   saveSettings: () => Promise<void>;
+  verifyPersistedFeeds: (feeds: readonly Feed[]) => Promise<void>;
   sidecarRepository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
 }
 
@@ -75,6 +76,7 @@ interface FreshRssSyncAccumulator {
   importedArticleCount: number;
   partial: boolean;
   settingsChanged: boolean;
+  changedFeedIds: Set<string>;
 }
 
 type FreshRssSubscriptionResult =
@@ -207,7 +209,9 @@ async function commitFreshRssSync(input: {
   nextSidecar: FreshRssSidecarFile;
   nextFeeds: Feed[];
   settingsChanged: boolean;
+  changedFeeds: readonly Feed[];
   saveSettings(): Promise<void>;
+  verifyPersistedFeeds(feeds: readonly Feed[]): Promise<void>;
   sidecarRepository: Pick<FreshRssConnectionScopeRepository, "write">;
   owner: FreshRssSyncOwner;
 }): Promise<void> {
@@ -216,13 +220,17 @@ async function commitFreshRssSync(input: {
   let sidecarWriteAttempted = false;
   let settingsWriteAttempted = false;
   try {
-    sidecarWriteAttempted = true;
-    await input.sidecarRepository.write(input.nextSidecar);
     if (input.settingsChanged) {
       input.settings.feeds = input.nextFeeds;
       settingsWriteAttempted = true;
       await input.saveSettings();
+      await input.verifyPersistedFeeds(input.changedFeeds);
     }
+    // Persist and verify article shards before recording bindings or
+    // checkpoints. After a crash between these writes, a retry can merge the
+    // already-persisted articles by guid without duplicating them.
+    sidecarWriteAttempted = true;
+    await input.sidecarRepository.write(input.nextSidecar);
   } catch (error) {
     if (settingsWriteAttempted) {
       input.settings.feeds = input.originalFeeds;
@@ -323,6 +331,7 @@ export class FreshRssSyncCoordinator {
       importedArticleCount: 0,
       partial: false,
       settingsChanged: false,
+      changedFeedIds: new Set(),
     };
 
     for (const subscription of subscriptionsResult.data) {
@@ -354,7 +363,11 @@ export class FreshRssSyncCoordinator {
       },
       nextFeeds: syncState.feeds,
       settingsChanged: syncState.settingsChanged,
+      changedFeeds: syncState.feeds.filter(
+        (feed) => feed.feedId && syncState.changedFeedIds.has(feed.feedId),
+      ),
       saveSettings: this.deps.saveSettings,
+      verifyPersistedFeeds: this.deps.verifyPersistedFeeds,
       sidecarRepository: this.deps.sidecarRepository,
       owner,
     });
@@ -389,9 +402,13 @@ export class FreshRssSyncCoordinator {
     if (resolution.kind === "created") {
       syncState.createdFeedCount++;
       syncState.settingsChanged = true;
+      syncState.changedFeedIds.add(resolution.feedId);
     } else {
       syncState.linkedFeedCount++;
-      if (resolution.changed) syncState.settingsChanged = true;
+      if (resolution.changed) {
+        syncState.settingsChanged = true;
+        syncState.changedFeedIds.add(resolution.feedId);
+      }
     }
 
     const feedIndex = syncState.feeds.findIndex(
@@ -457,6 +474,7 @@ export class FreshRssSyncCoordinator {
     if (newItems.length > 0) {
       syncState.importedArticleCount += newItems.length;
       syncState.settingsChanged = true;
+      syncState.changedFeedIds.add(feedId);
     }
 
     if (idsResult.data.continuation !== null) return "partial";

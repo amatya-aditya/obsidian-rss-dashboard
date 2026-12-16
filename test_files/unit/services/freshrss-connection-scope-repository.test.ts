@@ -24,7 +24,14 @@ function createStore(initial: string | null = null) {
       else files.set(path, value);
     }),
   };
-  return { store, files, getContents: () => contents };
+  return {
+    store,
+    files,
+    getContents: () => contents,
+    setContents: (value: string) => {
+      contents = value;
+    },
+  };
 }
 
 describe("FreshRSS connection scope repository", () => {
@@ -154,6 +161,46 @@ describe("FreshRSS connection scope repository", () => {
       checkpoints: [{ remoteSubscriptionId: "feed/6", completedAtMs: 123 }],
       extensionState: { keep: true },
     });
+  });
+
+  it("restores prior progress when a sidecar write silently stores invalid data", async () => {
+    const existing = JSON.stringify({
+      version: 2,
+      scope,
+      pendingFacetMutations: [],
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+    });
+    const { store, getContents, setContents } = createStore(existing);
+    vi.spyOn(store, "write").mockImplementationOnce(async (path) => {
+      if (path === "sidecar.json") setContents("");
+    });
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+    const active = await repository.read(scope);
+
+    await expect(
+      repository.write({
+        ...active!,
+        feedBindings: [
+          { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+        ],
+        articleBindings: [
+          {
+            feedId: "local-feed",
+            guid: "article/42",
+            remoteArticleId: "article/42",
+          },
+        ],
+        checkpoints: [{ remoteSubscriptionId: "feed/6", completedAtMs: 123 }],
+      }),
+    ).rejects.toThrow("FreshRSS sync sidecar write could not be verified.");
+
+    expect(getContents()).toBe(existing);
+    expect(store.write).toHaveBeenCalledTimes(2);
   });
 
   it("refuses to read a sidecar for another account scope", async () => {

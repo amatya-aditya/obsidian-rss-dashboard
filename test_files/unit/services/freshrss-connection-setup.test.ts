@@ -4,6 +4,10 @@ import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import {
+  createFeedShard,
+  getFeedShardPath,
+} from "../../../src/services/feed-storage-shard";
 import { FreshRssConnectionSetup } from "../../../src/services/freshrss-connection-setup";
 
 const endpoint = "https://reader.example.test/greader.php";
@@ -52,7 +56,15 @@ function createSetup(
     },
     ...appOverrides,
   } as unknown as App;
-  const saveSettings = vi.fn(async () => undefined);
+  const saveSettings = vi.fn(async () => {
+    for (const feed of settings.feeds) {
+      if (!feed.feedId) continue;
+      files.set(
+        getFeedShardPath(settings.storageFolder, feed.feedId),
+        JSON.stringify(createFeedShard(feed, true), null, 2),
+      );
+    }
+  });
   const setup = new FreshRssConnectionSetup(app, () => settings, saveSettings);
   return { setup, app, adapter, files, saveSettings };
 }
@@ -189,8 +201,26 @@ describe("FreshRSS connection setup integration", () => {
       beginCommit: vi.fn(),
       throwIfInactive: vi.fn(),
     };
+    const originalSidecar = files.get("metadata/freshrss-state.json");
+    saveSettings.mockImplementationOnce(async () => undefined);
 
-    await expect(setup.syncNow(owner)).resolves.toMatchObject({
+    await expect(setup.syncNow(owner)).rejects.toThrow(
+      "FreshRSS feed shard write could not be verified.",
+    );
+    expect(settings.feeds).toEqual([]);
+    expect(files.get("metadata/freshrss-state.json")).toBe(originalSidecar);
+    expect(
+      [...files.keys()].some(
+        (path) => path.endsWith(".json") && path.includes("feeds/"),
+      ),
+    ).toBe(false);
+
+    const retryOwner = {
+      signal,
+      beginCommit: vi.fn(),
+      throwIfInactive: vi.fn(),
+    };
+    await expect(setup.syncNow(retryOwner)).resolves.toMatchObject({
       outcome: "synced",
       createdFeedCount: 1,
       importedArticleCount: 0,
@@ -202,6 +232,14 @@ describe("FreshRSS connection setup integration", () => {
       folder: "RSS",
       excludeFromRefresh: true,
     });
+    const shardPath = getFeedShardPath(
+      settings.storageFolder,
+      settings.feeds[0]?.feedId ?? "",
+    );
+    expect(JSON.parse(files.get(shardPath) ?? "{}")).toMatchObject({
+      feedId: settings.feeds[0]?.feedId,
+      items: [],
+    });
     expect(
       JSON.parse(files.get("metadata/freshrss-state.json") ?? "{}"),
     ).toMatchObject({
@@ -209,8 +247,9 @@ describe("FreshRSS connection setup integration", () => {
         { feedId: settings.feeds[0]?.feedId, remoteSubscriptionId: "feed/6" },
       ],
     });
-    expect(saveSettings).toHaveBeenCalledOnce();
+    expect(saveSettings).toHaveBeenCalledTimes(3);
     expect(owner.beginCommit).toHaveBeenCalledOnce();
+    expect(retryOwner.beginCommit).toHaveBeenCalledOnce();
   });
 
   it("distinguishes missing and unreadable SecretStorage entries without making requests", async () => {

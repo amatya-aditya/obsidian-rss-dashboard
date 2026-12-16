@@ -1,5 +1,6 @@
 import { normalizePath, type App } from "obsidian";
 import type {
+  Feed,
   FreshRssConnectionStatus,
   FreshRssSettings,
   RssDashboardSettings,
@@ -15,6 +16,12 @@ import {
   FreshRssConnectionService,
 } from "./freshrss-connection-service";
 import { FreshRssConnectionScopeRepository } from "./freshrss-connection-scope-repository";
+import { comparableFromText } from "./own-write-record";
+import {
+  createComparableFeedShardJson,
+  getFeedShardPath,
+} from "./feed-storage-shard";
+import { isRecord } from "./freshrss-type-guards";
 import {
   FreshRssSyncCoordinator,
   type FreshRssSyncOutcome,
@@ -167,6 +174,7 @@ export class FreshRssConnectionSetup {
       httpClient: createFreshRssHttpClient(),
       getSettings: this.getSettings,
       saveSettings: this.saveSettings,
+      verifyPersistedFeeds: (feeds) => this.verifyPersistedFeeds(feeds),
       sidecarRepository,
     });
     return coordinator.run({
@@ -175,6 +183,36 @@ export class FreshRssConnectionSetup {
       scope,
       owner,
     });
+  }
+
+  private async verifyPersistedFeeds(feeds: readonly Feed[]): Promise<void> {
+    const settings = this.getSettings();
+    for (const feed of feeds) {
+      if (!feed.feedId) {
+        throw new Error("FreshRSS feed shard write could not be verified.");
+      }
+      const shardPath = getFeedShardPath(settings.storageFolder, feed.feedId);
+      let persisted: string | null;
+      try {
+        const parsed: unknown = JSON.parse(
+          await this.app.vault.adapter.read(shardPath),
+        );
+        if (!isRecord(parsed)) {
+          throw new Error("Invalid persisted feed shard.");
+        }
+        const persistedShard = { ...parsed };
+        delete persistedShard.updatedAt;
+        persisted = comparableFromText(JSON.stringify(persistedShard));
+      } catch {
+        throw new Error("FreshRSS feed shard write could not be verified.");
+      }
+      const expected = comparableFromText(
+        createComparableFeedShardJson(feed, true),
+      );
+      if (persisted === null || persisted !== expected) {
+        throw new Error("FreshRSS feed shard write could not be verified.");
+      }
+    }
   }
 
   private createQueuedScopeRepository(

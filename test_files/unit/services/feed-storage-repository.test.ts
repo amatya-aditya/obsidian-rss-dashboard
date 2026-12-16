@@ -299,6 +299,76 @@ describe("FeedStorageRepository", () => {
     );
   });
 
+  it("restores the previous readable shard when a changed write silently stores no items", async () => {
+    const settings = cloneSettings();
+    settings.storageMode = "vault-shards-v2";
+    settings.storageFolder = "RSS Data/Feeds";
+    settings.feeds = [makeFeed({ feedId: "feed-1" })];
+    await app.vault.adapter.mkdir(settings.storageFolder);
+    const path = "RSS Data/Feeds/feed-1.json";
+    const originalWrite = vaultAdapter(app).write.bind(app.vault.adapter);
+    await originalWrite(
+      path,
+      JSON.stringify({
+        version: 1,
+        feedId: "feed-1",
+        feedUrl: settings.feeds[0].url,
+        updatedAt: 1,
+        items: settings.feeds[0].items,
+      }),
+    );
+    await repository.hydrateSettings(settings);
+    const priorShard = await vaultAdapter(app).read(path);
+    settings.feeds[0].items = [
+      ...settings.feeds[0].items,
+      makeItem({ guid: "fresh-article" }),
+    ];
+
+    let corruptNextWrite = true;
+    vi.spyOn(app.vault.adapter, "write").mockImplementation(
+      async (writePath, content) => {
+        if (writePath === path && corruptNextWrite) {
+          corruptNextWrite = false;
+          await originalWrite(
+            writePath,
+            JSON.stringify({
+              version: 1,
+              feedId: "feed-1",
+              feedUrl: settings.feeds[0].url,
+              updatedAt: 2,
+              items: [],
+            }),
+          );
+          return;
+        }
+        await originalWrite(writePath, content);
+      },
+    );
+
+    await expect(
+      repository.persistSettings(settings, saveData, { forceAllShards: true }),
+    ).rejects.toThrow("Feed shard write could not be verified.");
+
+    expect(await vaultAdapter(app).read(path)).toBe(priorShard);
+    expect(saveData).not.toHaveBeenCalled();
+  });
+
+  it("accepts a verified empty Shard v2 file", async () => {
+    const settings = cloneSettings();
+    settings.storageMode = "vault-shards-v2";
+    settings.storageFolder = "RSS Data/Feeds";
+    settings.feeds = [makeFeed({ feedId: "empty-feed", items: [] })];
+
+    await repository.persistSettings(settings, saveData, {
+      forceAllShards: true,
+    });
+
+    const shard = JSON.parse(
+      await vaultAdapter(app).read("RSS Data/Feeds/empty-feed.json"),
+    ) as { feedId: string; items: unknown[] };
+    expect(shard).toMatchObject({ feedId: "empty-feed", items: [] });
+  });
+
   it("drops nullish shard items on hydrate without failing the load (issue #1171)", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards-v2";
