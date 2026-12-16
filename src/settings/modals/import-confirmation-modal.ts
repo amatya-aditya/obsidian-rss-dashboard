@@ -72,6 +72,14 @@ export class ImportConfirmationModal extends AccessibleModal {
         text: `${count} ${count === 1 ? "feed hasn't loaded its" : "feeds haven't loaded their"} articles on this device, so the current article counts leave ${count === 1 ? "it" : "them"} out.`,
       });
     }
+    if (confirmation.incompleteSourceFeedTitles) {
+      const affected = confirmation.incompleteSourceFeedTitles;
+      contentEl.createEl("p", {
+        text: affected.length
+          ? `This portable bundle is marked incomplete. Unreadable source data was omitted for: ${affected.join(", ")}.`
+          : "This portable bundle is marked incomplete because some source data was unreadable.",
+      });
+    }
     if (confirmation.preferences) {
       this.renderPreferences(confirmation.preferences);
     }

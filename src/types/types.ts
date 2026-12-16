@@ -744,17 +744,6 @@ export interface RssDashboardSettings {
   autoBackup: AutoBackupSettings;
   storageMode: FeedStorageMode;
   /**
-   * Version at which the storage deprecation prompt becomes due again. Unset
-   * means due now; the prompt is suppressed only while the running version is
-   * below it.
-   */
-  storageMigrationDismissedUntil?: string;
-  /**
-   * How many times the prompt has been deferred by a whole version. Once this
-   * reaches the cap, deferring by version is no longer offered.
-   */
-  storageMigrationDeferralCount?: number;
-  /**
    * Most recent plugin version whose curated What's New note was shown, or
    * whose new release line was evaluated without a note. Unset means an
    * existing user who has never been shown one, which is treated as due.
@@ -814,6 +803,11 @@ export interface PortableDataBundle {
   metadata: PersistedRssDashboardSettings;
   shards: FeedItemsShard[];
   markdownMirrorFallbackPlanned: boolean;
+  /** Present when a read-only export omitted unreadable legacy source shards. */
+  incomplete?: {
+    reason: "unreadable-source-data";
+    affectedFeedTitles: string[];
+  };
 }
 
 export type SettingsOnly = Omit<
@@ -1087,7 +1081,6 @@ guid: "{{guid}}"
     backupUserdata: true,
   },
   storageMode: "vault-shards-v2",
-  storageMigrationDeferralCount: 0,
   storageFolder: ".rss-dashboard-data/feeds",
   storageSchemaVersion: 1,
   metadataStorageMode: "plugin-default",

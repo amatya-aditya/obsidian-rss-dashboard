@@ -471,20 +471,22 @@ describe("settings-loader", () => {
 
   describe("migrateSettings", () => {
     it("drops a permanent storage-migration dismissal so the prompt returns", async () => {
-      const { migrateSettings } =
+      const { loadAndNormalizeSettings, migrateSettings } =
         await import("../../../src/utils/settings-loader");
 
-      const settings = {
-        ...DEFAULT_SETTINGS,
+      const settings = loadAndNormalizeSettings({
+        storageMode: "legacy-json",
         storageMigrationDismissedPermanently: true,
-      } as unknown as RssDashboardSettings & Record<string, unknown>;
-      const didChange = migrateSettings(
-        settings as unknown as RssDashboardSettings,
-      );
+        storageMigrationDismissedUntil: "4.0.0",
+        storageMigrationDeferralCount: 2,
+      } as unknown as Partial<RssDashboardSettings> & Record<string, unknown>);
+      const didChange = migrateSettings(settings);
 
       expect(didChange).toBe(true);
-      expect(settings.storageMigrationDismissedPermanently).toBeUndefined();
-      expect(settings.storageMigrationDismissedUntil).toBeUndefined();
+      const normalized = settings as unknown as Record<string, unknown>;
+      expect(normalized.storageMigrationDismissedPermanently).toBeUndefined();
+      expect(normalized.storageMigrationDismissedUntil).toBeUndefined();
+      expect(normalized.storageMigrationDeferralCount).toBeUndefined();
     });
 
     it("migrates savePath to articleSaving.defaultFolder", async () => {

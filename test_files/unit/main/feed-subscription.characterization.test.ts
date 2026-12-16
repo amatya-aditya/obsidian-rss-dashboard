@@ -992,8 +992,14 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
     return feed.items.map((item) => item.guid);
   }
 
+  function writableHarness(feeds: Feed[]): Harness {
+    const harness = createHarness(feeds);
+    harness.plugin.settings.storageMode = "vault-shards-v2";
+    return harness;
+  }
+
   it("keeps the newest articles up to each feed's own limit", async () => {
-    const harness = createHarness([
+    const harness = writableHarness([
       feedOfArticles("a", 4),
       feedOfArticles("b", 1),
     ]);
@@ -1007,7 +1013,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   it("keeps a starred article beyond the limit while starred articles are protected", async () => {
     const feed = feedOfArticles("a", 4);
     feed.items[0].starred = true;
-    const harness = createHarness([feed]);
+    const harness = writableHarness([feed]);
 
     await harness.plugin.applyFeedLimitsToAllFeeds();
 
@@ -1017,7 +1023,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   it("trims a starred article once starred articles are unprotected", async () => {
     const feed = feedOfArticles("a", 4);
     feed.items[0].starred = true;
-    const harness = createHarness([feed]);
+    const harness = writableHarness([feed]);
     harness.plugin.settings.protectStarred = false;
 
     await harness.plugin.applyFeedLimitsToAllFeeds();
@@ -1036,10 +1042,10 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
     };
 
     const off = build();
-    const offHarness = createHarness([off]);
+    const offHarness = writableHarness([off]);
     await offHarness.plugin.applyFeedLimitsToAllFeeds();
     const on = build();
-    const onHarness = createHarness([on]);
+    const onHarness = writableHarness([on]);
     onHarness.plugin.settings.useFirstSeenDateFallback = true;
     await onHarness.plugin.applyFeedLimitsToAllFeeds();
 
@@ -1048,7 +1054,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   });
 
   it("saves, redraws, then reports how many feeds lost articles", async () => {
-    const harness = createHarness([
+    const harness = writableHarness([
       feedOfArticles("a", 4),
       feedOfArticles("b", 3),
       feedOfArticles("c", 1),
@@ -1064,7 +1070,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   });
 
   it("says 1 feeds for a single trimmed feed", async () => {
-    const harness = createHarness([feedOfArticles("a", 4)]);
+    const harness = writableHarness([feedOfArticles("a", 4)]);
 
     await harness.plugin.applyFeedLimitsToAllFeeds();
 
@@ -1073,7 +1079,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   });
 
   it("still saves and redraws when nothing needs trimming, and says so", async () => {
-    const harness = createHarness([feedOfArticles("a", 1)]);
+    const harness = writableHarness([feedOfArticles("a", 1)]);
 
     await harness.plugin.applyFeedLimitsToAllFeeds();
 
@@ -1085,7 +1091,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
   });
 
   it("saves and notices without a dashboard, skipping only the redraw", async () => {
-    const harness = createHarness([feedOfArticles("a", 4)]);
+    const harness = writableHarness([feedOfArticles("a", 4)]);
     harness.closeDashboard();
 
     await harness.plugin.applyFeedLimitsToAllFeeds();
@@ -1098,7 +1104,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
 
   it("reports a failing save, with the articles already trimmed in memory", async () => {
     const feed = feedOfArticles("a", 4);
-    const harness = createHarness([feed]);
+    const harness = writableHarness([feed]);
     harness.save.mockImplementationOnce(async () => {
       harness.events.push("save");
       throw new Error("disk full");
@@ -1111,6 +1117,19 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
       "notice: Error applying feed limits: disk full",
     ]);
     expect(guids(feed)).toEqual(["a-3", "a-2"]);
+  });
+
+  it("blocks retention work once per session in read-only storage", async () => {
+    const feed = feedOfArticles("a", 4);
+    const harness = createHarness([feed]);
+
+    await harness.plugin.applyFeedLimitsToAllFeeds();
+    await harness.plugin.applyFeedLimitsToAllFeeds();
+
+    expect(guids(feed)).toEqual(["a-0", "a-1", "a-2", "a-3"]);
+    expect(harness.events).toEqual([
+      "notice: Storage is read-only. This action needs shard storage v2. Migrate or export from the storage banner or settings → storage.",
+    ]);
   });
 
   it("is what the apply-feed-limits command runs", async () => {

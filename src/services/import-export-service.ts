@@ -178,9 +178,13 @@ export class ImportExportService {
    * user-facing feedback.
    * @returns {Promise<ExportBlobResult>} The outcome of the export attempt
    */
-  async exportPortableDataBundle(): Promise<ExportBlobResult> {
-    const filename = "rss-dashboard-portable-bundle.json";
-    const bundle = this.getPortableDataBundle?.();
+  async exportPortableDataBundle(
+    bundleOverride?: PortableDataBundle,
+  ): Promise<ExportBlobResult> {
+    const bundle = bundleOverride ?? this.getPortableDataBundle?.();
+    const filename = bundle?.incomplete
+      ? "rss-dashboard-portable-bundle-incomplete.json"
+      : "rss-dashboard-portable-bundle.json";
     const blob = new Blob(
       [JSON.stringify(bundle ?? { settings: this.settings }, null, 2)],
       {
@@ -255,6 +259,9 @@ export class ImportExportService {
       unloadedFeedCount: this.getUnloadedFeedCount(),
       preferences: comparePreferences(current, incoming),
       storageLocationChange: compareStorageLocation(current, incoming),
+      ...(bundle.incomplete
+        ? { incompleteSourceFeedTitles: bundle.incomplete.affectedFeedTitles }
+        : {}),
     });
     if (decision !== "confirm") return "canceled";
 

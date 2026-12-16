@@ -298,6 +298,7 @@ const SIDEBAR_CALLBACK_NAMES = [
 const ARTICLE_LIST_CALLBACK_NAMES = [
   "isArticleSelected",
   "isArticleSelectionMode",
+  "isReadOnlyStorage",
   "onArticleClick",
   "onArticleControlActivate",
   "onArticleCustomSave",
@@ -320,6 +321,7 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onPageChange",
   "onPageSizeChange",
   "onPersistSettings",
+  "onReadOnlyCommandBlocked",
   "onRefreshFeeds",
   "onRenderArticleTitle",
   "onResolveCachedImageUrl",
@@ -403,8 +405,11 @@ describe("Dashboard onOpen characterization", () => {
     expect(openFile).toHaveBeenCalledWith({ path: "saved.md" });
   });
 
-  it("asks for the storage deprecation prompt only once the layout is ready", async () => {
+  it("asks for the storage prompt after layout readiness only when foreground", async () => {
     const { view, app, plugin } = createHarness();
+    const activeView = vi
+      .spyOn(app.workspace, "getActiveViewOfType")
+      .mockReturnValue(null as never);
 
     await view.onOpen();
     expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
@@ -412,6 +417,10 @@ describe("Dashboard onOpen characterization", () => {
     (
       app.workspace as unknown as { triggerLayoutReady(): void }
     ).triggerLayoutReady();
+    expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
+
+    activeView.mockReturnValue(view as never);
+    app.workspace.trigger("active-leaf-change", view.leaf);
     expect(plugin.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
   });
 
@@ -435,10 +444,11 @@ describe("Dashboard onOpen characterization", () => {
 
     await view.onOpen();
 
-    // filters-updated, tags-mutated, layout-change, then the container's click
+    // active-leaf-change, filters-updated, tags-mutated, layout-change, then the container's click
     // and copy listeners, the math-selection cleanup, active-leaf-change, the
     // refresh announcer, and (from the first render) the sidebar resize drag.
     expect(order).toEqual([
+      "event",
       "event",
       "event",
       "event",

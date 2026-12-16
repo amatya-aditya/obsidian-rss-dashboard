@@ -98,6 +98,21 @@ describe("ImportConfirmationModal", () => {
   });
 
   describe("Replacing import", () => {
+    it("warns before replacing data from an incomplete portable bundle", () => {
+      const { modal } = openModal(
+        feedBundleConfirmation({
+          bundleType: "portable-data-bundle",
+          fileName: "rss-dashboard-portable-bundle-incomplete.json",
+          incompleteSourceFeedTitles: ["Unreadable feed"],
+        }),
+      );
+
+      expect(text(modal)).toContain(
+        "This portable bundle is marked incomplete",
+      );
+      expect(text(modal)).toContain("Unreadable feed");
+    });
+
     it("asks to replace the feeds, comparing current and incoming data from the named file", () => {
       const { modal } = openModal(feedBundleConfirmation());
 

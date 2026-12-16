@@ -140,6 +140,8 @@ interface ArticleListCallbacks {
   onOpenInReaderView?: (article: FeedItem) => void;
   onRenderArticleTitle?: (titleElement: HTMLElement) => void;
   onOpenInBrowser?: (article: FeedItem) => void;
+  isReadOnlyStorage?: () => boolean;
+  onReadOnlyCommandBlocked?: () => void;
   onToggleSidebar: () => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
@@ -1992,6 +1994,8 @@ export class ArticleList {
       deps: {
         showTagsDropdown: (anchor, art) =>
           this.showTagsDropdownPortal(anchor, art),
+        isReadOnlyStorage: this.callbacks.isReadOnlyStorage?.() ?? false,
+        onReadOnlyCommandBlocked: this.callbacks.onReadOnlyCommandBlocked,
       },
     });
   }

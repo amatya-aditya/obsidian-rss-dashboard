@@ -2138,6 +2138,27 @@ describe("settings store (issue #563)", () => {
       expect(bundle.storageMode).toBe("legacy-json");
     });
 
+    it("marks a portable export incomplete when a deprecated shard is unreadable", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "vault-shards",
+          feeds: [
+            feed("Unreadable feed", "RSS", {
+              feedId: "unreadable-feed",
+              items: [item("readable-in-memory-item")],
+            }),
+          ],
+        }),
+      );
+      await plugin.loadSettings();
+      const bundle = await plugin.getPortableDataBundleForExport();
+
+      expect(bundle.incomplete).toEqual({
+        reason: "unreadable-source-data",
+        affectedFeedTitles: ["Unreadable feed"],
+      });
+    });
+
     it("blocks generic repository writes even when their snapshot targets v2", async () => {
       createPlugin(
         savedSettings({

@@ -157,6 +157,25 @@ describe("What's New trigger", () => {
     expect(plugin.settings.lastShownVersion).toBe("2.6.0");
   });
 
+  it("shows the storage prompt once per app session, independent of old deferrals", async () => {
+    const { plugin } = await loadedPlugin({
+      version: "2.7.0",
+      settings: {
+        storageMode: "legacy-json",
+        storageMigrationDismissedUntil: "4.0.0",
+        storageMigrationDeferralCount: 3,
+      },
+    });
+    const trigger = plugin as unknown as Trigger;
+
+    trigger.maybeShowStorageDeprecationPrompt();
+    trigger.maybeShowStorageDeprecationPrompt();
+
+    expect(storagePrompt.open).toHaveBeenCalledTimes(1);
+    expect(trigger.settings.lastShownVersion).toBe("2.6.0");
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+  });
+
   it("shows nothing and writes nothing on a null settings load", async () => {
     const { plugin, workspace } = await loadedPlugin({
       loadData: async () => null,

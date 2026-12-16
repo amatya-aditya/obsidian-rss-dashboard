@@ -105,6 +105,31 @@ describe("getHiddenUserStateHint()", () => {
   );
 });
 
+describe("read-only storage settings actions", () => {
+  it("shows the prompt and keeps migration and export actions in Storage settings", () => {
+    const containerEl = document.body.createDiv();
+    const plugin = {
+      ...createPlugin({ storageMode: "legacy-json" }),
+      isReadOnlyStorage: true,
+      maybeShowStorageDeprecationPrompt: vi.fn(),
+      openStorageMigrationModal: vi.fn(),
+      exportPortableDataBundle: vi.fn(async () => {}),
+    };
+
+    renderStorageSettingsTab(containerEl, plugin as never);
+
+    expect(plugin.maybeShowStorageDeprecationPrompt).toHaveBeenCalledOnce();
+    const banner = containerEl.querySelector(".rss-storage-read-only-banner");
+    expect(banner?.textContent).toContain("Migrate storage");
+    expect(banner?.textContent).toContain("Export readable data");
+    const buttons = banner?.querySelectorAll("button");
+    buttons?.[0]?.click();
+    buttons?.[1]?.click();
+    expect(plugin.openStorageMigrationModal).toHaveBeenCalledOnce();
+    expect(plugin.exportPortableDataBundle).toHaveBeenCalledOnce();
+  });
+});
+
 describe("renderStorageSettingsTab() - hidden user-state hint", () => {
   it("shows the hint next to the metadata location while the mismatch holds", () => {
     const containerEl = document.body.appendChild(createDiv());

@@ -47,6 +47,7 @@ import {
 } from "../utils/article-list-focus";
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
+import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { openFilterMenuFrom } from "../components/article-filter-menu";
 import { ArticleSaver } from "../services/article-saver";
 import { CustomSaveModal } from "../modals/custom-save-modal";
@@ -1029,9 +1030,22 @@ export class RssDashboardView extends ItemView {
     });
     this.swipeNavigator.sync();
 
-    this.app.workspace.onLayoutReady(() => {
+    const maybeShowStorageDeprecationPromptForActiveView = (): void => {
+      if (this.app.workspace.getActiveViewOfType(RssDashboardView) !== this) {
+        return;
+      }
       this.plugin.maybeShowStorageDeprecationPrompt();
-    });
+    };
+    this.app.workspace.onLayoutReady(
+      maybeShowStorageDeprecationPromptForActiveView,
+    );
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.leaf) {
+          maybeShowStorageDeprecationPromptForActiveView();
+        }
+      }),
+    );
 
     this.registerEvent(
       (
@@ -1442,6 +1456,12 @@ export class RssDashboardView extends ItemView {
         contentContainer.empty();
       }
       contentContainer.removeClass("rss-inline-reader-pane");
+      renderStorageReadOnlyBanner(contentContainer, {
+        isReadOnly: this.plugin.isReadOnlyStorage,
+        storageMode: this.plugin.settings.storageMode,
+        onMigrate: () => this.plugin.openStorageMigrationModal(),
+        onExport: () => void this.plugin.exportPortableDataBundle(),
+      });
       // The content area is the dashboard's one `main` landmark (#826).
       markMainLandmark(contentContainer);
 
@@ -1652,6 +1672,9 @@ export class RssDashboardView extends ItemView {
         void this.handleOpenSavedArticle(article);
       },
       podcastDownloadService: this.plugin.podcastDownloadService,
+      isReadOnlyStorage: () => this.plugin.isReadOnlyStorage,
+      onReadOnlyCommandBlocked: () =>
+        this.plugin.notifyReadOnlyCommandBlocked(),
       onOpenInReaderView: (article) => {
         void this.handleOpenInReaderView(article);
       },

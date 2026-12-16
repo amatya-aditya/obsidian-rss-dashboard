@@ -65,6 +65,10 @@ function createPlugin(
   return {
     app,
     settings,
+    isReadOnlyStorage:
+      settings.storageMode === "legacy-json" ||
+      settings.storageMode === "vault-shards",
+    notifyReadOnlyCommandBlocked: vi.fn(),
     saveSettings: vi.fn(async () => {}),
     clearPlaybackProgress: vi.fn(async () => 0),
     applyVideoFocusMode: vi.fn(async () => {}),
@@ -81,9 +85,11 @@ async function renderTab(
   feeds: Feed[] = [podcastFeed()],
   clock: () => number = () => Date.now(),
   media: Partial<RssDashboardSettings["media"]> = {},
+  storageMode: RssDashboardSettings["storageMode"] = "vault-shards-v2",
 ): Promise<{
   container: HTMLElement;
   settings: RssDashboardSettings;
+  plugin: ReturnType<typeof createPlugin>;
   service: PodcastDownloadService;
   records: PodcastDownloadRecordStore;
   retention: PodcastDownloadRetention;
@@ -92,6 +98,7 @@ async function renderTab(
   const container = document.body.createDiv();
   const settings = settingsWithFeeds(feeds);
   Object.assign(settings.media, media);
+  settings.storageMode = storageMode;
   const records = new PodcastDownloadRecordStore(app);
   const service = new PodcastDownloadService(
     app,
@@ -106,13 +113,12 @@ async function renderTab(
     downloads: service,
     now: clock,
   });
-  const cleanup = renderMediaSettingsTab(
-    container,
-    createPlugin(app, settings, service, records, retention) as never,
-  );
+  const plugin = createPlugin(app, settings, service, records, retention);
+  const cleanup = renderMediaSettingsTab(container, plugin as never);
   return {
     container,
     settings,
+    plugin,
     service,
     records,
     retention,
@@ -807,6 +813,33 @@ describe("podcast download retention settings", () => {
     expect(
       settingRow(container, "Automatically delete downloads")?.textContent,
     ).toContain("never deleted automatically");
+  });
+
+  it("disables retention rules and per-download Keep while storage is read-only", async () => {
+    const app = App.createMock();
+    const path = expectedPodcastAudioPath(folder, episode);
+    await addAudio(app, path);
+    const { container, plugin, settings } = await renderTab(
+      app,
+      [podcastFeed()],
+      () => retentionNow,
+      { podcastDownloadAutoDelete: false },
+      "legacy-json",
+    );
+
+    expect(retentionToggle(container)?.disabled).toBe(true);
+    expect(daysField(container)?.disabled).toBe(true);
+    expect(keepFor(container, path)?.disabled).toBe(true);
+
+    switchToggle(retentionToggle(container)!, true);
+    commitDays(daysField(container)!, "90");
+    keepFor(container, path)?.click();
+    await settle();
+
+    expect(settings.media.podcastDownloadAutoDelete).toBe(false);
+    expect(settings.media.podcastDownloadRetentionDays).toBe(30);
+    expect(new PodcastKeptDownloadsStore(app).isKept(path)).toBe(false);
+    expect(plugin.notifyReadOnlyCommandBlocked).toHaveBeenCalled();
   });
 
   it("reveals the days field once the rule is on, keeping the stored window", async () => {

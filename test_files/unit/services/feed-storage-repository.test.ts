@@ -1458,7 +1458,7 @@ describe("storage transitions keep the deprecation prompt visible", () => {
     await repository.revertToLegacyJson(settings, saveData);
 
     expect(settings.storageMode).toBe("legacy-json");
-    expect(shouldShowStorageDeprecationPrompt(settings, "2.7.0")).toBe(true);
+    expect(shouldShowStorageDeprecationPrompt(settings)).toBe(true);
   });
 
   it("prompts again after reverting shard storage v2 to legacy JSON", async () => {
@@ -1469,7 +1469,7 @@ describe("storage transitions keep the deprecation prompt visible", () => {
     await repository.revertToLegacyJson(settings, saveData);
 
     expect(settings.storageMode).toBe("legacy-json");
-    expect(shouldShowStorageDeprecationPrompt(settings, "2.7.0")).toBe(true);
+    expect(shouldShowStorageDeprecationPrompt(settings)).toBe(true);
   });
 
   it("persists the reverted mode through the supplied save callback", async () => {

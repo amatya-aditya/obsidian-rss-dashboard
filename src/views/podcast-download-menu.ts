@@ -22,11 +22,15 @@ export function addPodcastAudioMenuItem(
   const state = resolvePodcastAudioViewState(service, episode);
   if (!state) return;
 
-  const action = describePodcastAudioAction(state);
+  const action = describePodcastAudioAction(state, service.isStorageReadOnly);
   const buttonAction = podcastAudioButtonAction(state);
   menu.addItem((entry) => {
     entry.setTitle(action.title).setIcon(action.icon);
     if (action.destructive) markMenuItemDestructive(entry);
+    if (state === "deletion-pending" && service.isStorageReadOnly) {
+      entry.setDisabled(true);
+      return;
+    }
     if (!buttonAction) {
       entry.setDisabled(true);
       return;

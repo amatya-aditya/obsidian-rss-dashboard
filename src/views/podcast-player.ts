@@ -1054,7 +1054,11 @@ export class PodcastPlayer {
     }
 
     const label = downloadStatusLabel(state, progress);
-    if (textEl.textContent !== label) textEl.setText(label);
+    const visibleLabel =
+      state === "deletion-pending" && this.downloadService?.isStorageReadOnly
+        ? "Podcast deletion paused while storage is read-only"
+        : label;
+    if (textEl.textContent !== visibleLabel) textEl.setText(visibleLabel);
     // The hidden caveat belongs to the states that describe local audio, and a
     // re-render of the status (not just its text) has to follow the state.
     if (this.downloadStatusCaveatEl) {
@@ -1099,11 +1103,14 @@ export class PodcastPlayer {
         (service, item) => service.cancelDownload(item),
       );
     } else if (state === "deletion-pending") {
-      const face = describePodcastAudioAction("deletion-pending");
+      const face = describePodcastAudioAction(
+        "deletion-pending",
+        this.downloadService?.isStorageReadOnly,
+      );
       this.downloadStatusActionEl = this.createDownloadStatusAction(
         face.label,
         face.icon,
-        false,
+        Boolean(this.downloadService?.isStorageReadOnly),
         (service, item) => service.undoDeleteEpisode(item),
       );
     }

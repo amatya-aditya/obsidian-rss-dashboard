@@ -211,6 +211,25 @@ describe("article-actions utils", () => {
       const toggle = actionToolbar.querySelector(".rss-dashboard-star-toggle");
       expect(toggle?.classList.contains("starred")).toBe(true);
     });
+
+    it("disables star changes and preserves the article in read-only storage", () => {
+      const onArticleUpdate = vi.fn();
+      createStarToggle(
+        baseArgs({
+          callbacks: { onArticleUpdate },
+          deps: { showTagsDropdown: vi.fn(), isReadOnlyStorage: true },
+        }),
+      );
+
+      const toggle = actionToolbar.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-star-toggle",
+      );
+      expect(toggle?.disabled).toBe(true);
+      expect(toggle?.getAttribute("aria-label")).toContain("read-only");
+      toggle?.click();
+      expect(article.starred).toBe(false);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    });
   });
 
   describe("createTagsToggle", () => {
