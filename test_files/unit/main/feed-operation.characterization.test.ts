@@ -933,6 +933,9 @@ describe("global feed operation: Discover add (addFeed with globalOperation)", (
 
     await settle(harness, url);
     expect(finished()).toBe(false);
+    await vi.waitFor(() => {
+      expect(plugin.isMultiFeedRefreshActive).toBe(false);
+    });
     expect(plugin.isMultiFeedRefreshActive).toBe(false);
 
     release();

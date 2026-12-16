@@ -97,10 +97,14 @@ describe("FreshRSS inbound sync", () => {
           ],
         }),
       });
-    const saveSettings = vi.fn(async () => undefined);
+    const commitEvents: string[] = [];
+    const saveSettings = vi.fn(async () => {
+      commitEvents.push("settings");
+    });
     const sidecarRepository = {
       read: vi.fn(async () => sidecar),
       write: vi.fn(async (next: FreshRssSidecarFile) => {
+        commitEvents.push("sidecar");
         Object.assign(sidecar, next);
       }),
     };
@@ -109,6 +113,9 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings,
+      verifyPersistedFeeds: async () => {
+        commitEvents.push("verified");
+      },
       sidecarRepository,
     });
 
@@ -154,6 +161,7 @@ describe("FreshRSS inbound sync", () => {
     ]);
     expect(sidecar.checkpoints).toHaveLength(1);
     expect(saveSettings).toHaveBeenCalledOnce();
+    expect(commitEvents).toEqual(["settings", "verified", "sidecar"]);
     expect(owner.beginCommit).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -161,6 +169,183 @@ describe("FreshRSS inbound sync", () => {
         signal: owner.signal,
       }),
     );
+  });
+
+  it("retries after a failed shard save and reloads the imported article once", async () => {
+    const settings = makeSettings();
+    const existing = {
+      ...makeFeed({
+        feedId: "local-feed",
+        title: "Remote title",
+        url: "https://feed.example.test/rss.xml",
+      }).items[0],
+      guid: "existing-article",
+    };
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        title: "Remote title",
+        url: "https://feed.example.test/rss.xml",
+        items: [existing],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    const shardPath = "feeds/local-feed.json";
+    const persistedFiles = new Map([
+      [shardPath, JSON.stringify({ feedId: "local-feed", items: [existing] })],
+    ]);
+    let failFirstSave = true;
+    const saveSettings = vi.fn(async () => {
+      if (failFirstSave) {
+        failFirstSave = false;
+        const previousShard = persistedFiles.get(shardPath);
+        persistedFiles.set(
+          shardPath,
+          JSON.stringify({ feedId: "local-feed", items: [] }),
+        );
+        if (previousShard) persistedFiles.set(shardPath, previousShard);
+        throw new Error("Feed shard write could not be verified.");
+      }
+      persistedFiles.set(
+        shardPath,
+        JSON.stringify({
+          feedId: "local-feed",
+          items: structuredClone(settings.feeds[0]?.items ?? []),
+        }),
+      );
+    });
+    const sidecarRepository = {
+      read: vi.fn(async () => sidecar),
+      write: vi.fn(async (next: FreshRssSidecarFile) => {
+        Object.assign(sidecar, next);
+      }),
+    };
+    const createHttpClient = () => {
+      const request = vi
+        .fn<FreshRssHttpClient["request"]>()
+        .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({ userId: scope.remoteUserId }),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({
+            subscriptions: [
+              {
+                id: "feed/6",
+                title: "Remote title",
+                url: "https://feed.example.test/rss.xml",
+              },
+            ],
+          }),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({ itemRefs: [{ id: "article/42" }] }),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({
+            items: [
+              {
+                id: "article/42",
+                title: "Imported article",
+                alternate: [{ href: "https://article.example.test/42" }],
+                content: { content: "Article body" },
+              },
+            ],
+          }),
+        });
+      return { request };
+    };
+    const failedCoordinator = new FreshRssSyncCoordinator({
+      httpClient: createHttpClient(),
+      getSettings: () => settings,
+      saveSettings,
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository,
+    });
+
+    await expect(
+      failedCoordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).rejects.toThrow("Feed shard write could not be verified.");
+    expect(
+      (
+        JSON.parse(persistedFiles.get(shardPath) ?? "{}") as {
+          items: Feed["items"];
+        }
+      ).items.map((item) => item.guid),
+    ).toEqual(["existing-article"]);
+    expect(sidecar.feedBindings).toEqual([]);
+    expect(sidecar.articleBindings).toEqual([]);
+    expect(sidecar.checkpoints).toEqual([]);
+
+    // Recreate settings from the feed metadata and shard read from disk.
+    const reloadedShard = JSON.parse(persistedFiles.get(shardPath) ?? "{}") as {
+      items: Feed["items"];
+    };
+    const restartedSettings = makeSettings();
+    restartedSettings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        title: "Remote title",
+        url: "https://feed.example.test/rss.xml",
+        items: structuredClone(reloadedShard.items),
+      }),
+    ];
+    const retryCoordinator = new FreshRssSyncCoordinator({
+      httpClient: createHttpClient(),
+      getSettings: () => restartedSettings,
+      saveSettings: async () => {
+        persistedFiles.set(
+          shardPath,
+          JSON.stringify({
+            feedId: "local-feed",
+            items: structuredClone(restartedSettings.feeds[0]?.items ?? []),
+          }),
+        );
+      },
+      verifyPersistedFeeds: async (feeds) => {
+        expect(feeds.map((feed) => feed.feedId)).toEqual(["local-feed"]);
+        const persistedShard = JSON.parse(
+          persistedFiles.get(shardPath) ?? "{}",
+        ) as { items: Feed["items"] };
+        expect(persistedShard.items.map((item) => item.guid)).toContain(
+          "article/42",
+        );
+      },
+      sidecarRepository,
+    });
+
+    await expect(
+      retryCoordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 1 });
+    const persistedShard = JSON.parse(
+      persistedFiles.get(shardPath) ?? "{}",
+    ) as { items: Feed["items"] };
+    expect(persistedShard.items.map((item) => item.guid).sort()).toEqual([
+      "article/42",
+      "existing-article",
+    ]);
+    expect(sidecar.articleBindings).toEqual([
+      {
+        feedId: "local-feed",
+        guid: "article/42",
+        remoteArticleId: "article/42",
+      },
+    ]);
+    expect(sidecar.checkpoints).toHaveLength(1);
   });
 
   it("matches an existing feed without replacing its local settings or article state", async () => {
@@ -226,6 +411,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -333,6 +519,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -384,6 +571,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -425,6 +613,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings,
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository,
     });
 
@@ -474,6 +663,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings,
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository,
     });
     const owner = makeOwner(controller.signal);
@@ -525,6 +715,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings,
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -578,6 +769,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings,
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -625,6 +817,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
@@ -653,6 +846,7 @@ describe("FreshRSS inbound sync", () => {
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
       sidecarRepository,
     });
 

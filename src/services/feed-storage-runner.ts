@@ -651,14 +651,40 @@ async function writeFeedShard(
   );
 
   if (shardWriteDecision.needsWrite) {
+    const hadPreviousShard = await host.app.vault.adapter.exists(shardPath);
+    const previousShard = hadPreviousShard
+      ? await host.app.vault.adapter.read(shardPath)
+      : null;
     const rollbackOwnWrite = host.state.ownWrites.recordPendingWrite(
       shardPath,
       shardJson,
     );
     try {
       await host.app.vault.adapter.write(shardPath, shardJson);
+      if (context.isV2) {
+        const persistedComparableJson = comparableFromText(
+          await host.app.vault.adapter.read(shardPath),
+        );
+        if (
+          persistedComparableJson === null ||
+          persistedComparableJson !== comparableFromText(shardJson)
+        ) {
+          throw new Error("Feed shard write could not be verified.");
+        }
+      }
     } catch (error) {
       rollbackOwnWrite();
+      try {
+        await restorePreviousShard(shardPath, previousShard, host);
+      } catch (restoreError) {
+        const restoreMessage =
+          restoreError instanceof Error
+            ? restoreError.message
+            : "Unknown error";
+        throw new Error(
+          `Feed shard write failed and its previous contents could not be restored: ${restoreMessage}`,
+        );
+      }
       throw error;
     }
     host.state.lastPersistedShardJsonByFeedId.set(
@@ -697,6 +723,27 @@ async function writeFeedShard(
   }
 
   return shardWriteDecision.needsWrite;
+}
+
+async function restorePreviousShard(
+  shardPath: string,
+  previousShard: string | null,
+  host: FeedStorageRunnerHost,
+): Promise<void> {
+  if (previousShard !== null) {
+    await host.app.vault.adapter.write(shardPath, previousShard);
+    if ((await host.app.vault.adapter.read(shardPath)) !== previousShard) {
+      throw new Error("Restored shard did not match its saved contents.");
+    }
+    return;
+  }
+
+  if (await host.app.vault.adapter.exists(shardPath)) {
+    await host.removeShardFile(shardPath);
+  }
+  if (await host.app.vault.adapter.exists(shardPath)) {
+    throw new Error("Failed to remove the uncommitted shard.");
+  }
 }
 
 async function deleteRemovedFeedShards(

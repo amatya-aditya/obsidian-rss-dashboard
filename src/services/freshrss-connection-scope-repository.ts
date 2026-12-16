@@ -221,18 +221,54 @@ export class FreshRssConnectionScopeRepository {
   }
 
   private async writeNow(sidecar: FreshRssSidecarFile): Promise<void> {
-    const current = await this.readNow(sidecar.scope);
-    if (!current) {
+    if (!(await this.store.exists(this.paths.sidecarPath))) {
       throw new Error("FreshRSS sync sidecar is missing or has changed scope.");
     }
-    await this.store.write(
-      this.paths.sidecarPath,
-      JSON.stringify(
-        { ...current, ...sidecar, version: FRESHRSS_SIDECAR_VERSION },
-        null,
-        2,
-      ),
+    const previousContents = await this.store.read(this.paths.sidecarPath);
+    const current = parseSidecar(previousContents);
+    if (!current || !hasSameScope(current.scope, sidecar.scope)) {
+      throw new Error("FreshRSS sync sidecar is missing or has changed scope.");
+    }
+    const nextContents = JSON.stringify(
+      { ...current, ...sidecar, version: FRESHRSS_SIDECAR_VERSION },
+      null,
+      2,
     );
+    const expected = parseSidecar(nextContents);
+
+    try {
+      await this.store.write(this.paths.sidecarPath, nextContents);
+      const persisted = parseSidecar(
+        await this.store.read(this.paths.sidecarPath),
+      );
+      if (
+        !expected ||
+        !persisted ||
+        JSON.stringify(persisted) !== JSON.stringify(expected)
+      ) {
+        throw new Error("FreshRSS sync sidecar write could not be verified.");
+      }
+    } catch (error) {
+      try {
+        await this.store.write(this.paths.sidecarPath, previousContents);
+        if (
+          (await this.store.read(this.paths.sidecarPath)) !== previousContents
+        ) {
+          throw new Error(
+            "Restored FreshRSS sync sidecar did not match its saved contents.",
+          );
+        }
+      } catch (restoreError) {
+        const restoreMessage =
+          restoreError instanceof Error
+            ? restoreError.message
+            : "Unknown error";
+        throw new Error(
+          `FreshRSS sync sidecar write failed and prior progress could not be restored: ${restoreMessage}`,
+        );
+      }
+      throw error;
+    }
   }
 
   private serialize<T>(operation: () => Promise<T>): Promise<T> {
