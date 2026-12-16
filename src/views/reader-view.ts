@@ -912,7 +912,6 @@ export class ReaderView extends ItemView {
       return;
     }
     if (this.isReadOnlyStorage()) {
-      this.getRssDashboardPlugin()?.notifyReadOnlyCommandBlocked?.();
       return;
     }
 
@@ -1248,9 +1247,6 @@ export class ReaderView extends ItemView {
           ) {
             this.containerEl.focus({ preventScroll: true });
           }
-          if (leaf === this.leaf) {
-            this.maybeShowStorageDeprecationPrompt();
-          }
         }),
       );
     }
@@ -1307,17 +1303,7 @@ export class ReaderView extends ItemView {
     });
 
     this.applyReaderFormat();
-    this.maybeShowStorageDeprecationPrompt();
     return Promise.resolve();
-  }
-
-  private maybeShowStorageDeprecationPrompt(): void {
-    const workspace = this.app.workspace as typeof this.app.workspace & {
-      getActiveViewOfType?: (viewType: typeof ReaderView) => unknown;
-    };
-    if (workspace.getActiveViewOfType?.(ReaderView) === this) {
-      this.getRssDashboardPlugin()?.maybeShowStorageDeprecationPrompt?.();
-    }
   }
 
   private isReadOnlyStorage(): boolean {
@@ -1363,10 +1349,8 @@ export class ReaderView extends ItemView {
           if (
             this.isReadOnlyStorage() &&
             this.currentItem.mediaType !== "podcast"
-          ) {
-            this.getRssDashboardPlugin()?.notifyReadOnlyCommandBlocked?.();
+          )
             return;
-          }
           this.showSaveOptions(e, this.currentItem);
         }
       },
@@ -1400,17 +1384,6 @@ export class ReaderView extends ItemView {
         }
       },
     });
-    if (this.isReadOnlyStorage()) {
-      this.starToggleButton.setAttribute("disabled", "");
-      this.starToggleButton.setAttribute(
-        "aria-label",
-        "Star changes unavailable while storage is read-only",
-      );
-      setTooltip(
-        this.starToggleButton,
-        "Star changes are unavailable while storage is read-only",
-      );
-    }
     this.starToggleButton.empty();
     const starIcon = this.starToggleButton.createSpan({
       cls: "rss-reader-star-icon",
@@ -1439,17 +1412,6 @@ export class ReaderView extends ItemView {
         this.toggleTagsDropdown(tagsButton);
       },
     }));
-    if (this.isReadOnlyStorage()) {
-      tagsButton.setAttribute("disabled", "");
-      tagsButton.setAttribute(
-        "aria-label",
-        "Tag changes unavailable while storage is read-only",
-      );
-      setTooltip(
-        tagsButton,
-        "Tag changes are unavailable while storage is read-only",
-      );
-    }
 
     const readerFormatButton = createIconButton({
       parent: actions,
@@ -2735,6 +2697,7 @@ export class ReaderView extends ItemView {
     onFailure?: () => void,
   ): Promise<boolean> {
     const blockedFields: (keyof FeedItem)[] = [
+      "read",
       "starred",
       "tags",
       "autoTagExceptions",
@@ -2747,11 +2710,6 @@ export class ReaderView extends ItemView {
     ) {
       onFailure?.();
       this.updateToggleButtons();
-      const notifyReadOnlyCommandBlocked =
-        this.getRssDashboardPlugin()?.notifyReadOnlyCommandBlocked;
-      if (typeof notifyReadOnlyCommandBlocked === "function") {
-        notifyReadOnlyCommandBlocked();
-      }
       return false;
     }
     let persisted: boolean;
@@ -2789,10 +2747,6 @@ export class ReaderView extends ItemView {
 
   private toggleStarStatus(): void {
     if (!this.currentItem) return;
-    if (this.isReadOnlyStorage()) {
-      this.getRssDashboardPlugin()?.notifyReadOnlyCommandBlocked?.();
-      return;
-    }
     const nextStarred = !this.currentItem.starred;
     void this.persistUserUpdate(this.currentItem, { starred: nextStarred });
     this.updateToggleButtons();
@@ -2832,10 +2786,6 @@ export class ReaderView extends ItemView {
     if (this.tagsDropdownCleanup) {
       this.tagsDropdownCleanup();
       this.tagsDropdownCleanup = null;
-      return;
-    }
-    if (this.isReadOnlyStorage()) {
-      this.getRssDashboardPlugin()?.notifyReadOnlyCommandBlocked?.();
       return;
     }
     const item = this.currentItem;
@@ -3090,11 +3040,9 @@ export class ReaderView extends ItemView {
     saveSettings: () => Promise<void>;
     refreshOpenTagColorViews?: () => Promise<void>;
     toggleVideoFocusMode?: () => void;
-    maybeShowStorageDeprecationPrompt?: () => void;
     openStorageMigrationModal?: () => void;
     exportPortableDataBundle?: () => Promise<void>;
     isReadOnlyStorage?: boolean;
-    notifyReadOnlyCommandBlocked?: () => void;
   } | null {
     try {
       const appWithPlugins = this.app as unknown as {
@@ -3120,11 +3068,9 @@ export class ReaderView extends ItemView {
             saveSettings?: unknown;
             refreshOpenTagColorViews?: unknown;
             toggleVideoFocusMode?: unknown;
-            maybeShowStorageDeprecationPrompt?: unknown;
             openStorageMigrationModal?: unknown;
             exportPortableDataBundle?: unknown;
             isReadOnlyStorage?: unknown;
-            notifyReadOnlyCommandBlocked?: unknown;
           }
         | undefined;
       if (plugin && typeof plugin.saveSettings === "function") {
@@ -3132,11 +3078,9 @@ export class ReaderView extends ItemView {
           saveSettings: () => Promise<void>;
           refreshOpenTagColorViews?: () => Promise<void>;
           toggleVideoFocusMode?: () => void;
-          maybeShowStorageDeprecationPrompt?: () => void;
           openStorageMigrationModal?: () => void;
           exportPortableDataBundle?: () => Promise<void>;
           isReadOnlyStorage?: boolean;
-          notifyReadOnlyCommandBlocked?: () => void;
         };
       }
     } catch {

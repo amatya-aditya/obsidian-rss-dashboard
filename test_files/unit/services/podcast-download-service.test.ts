@@ -290,7 +290,7 @@ describe("PodcastDownloadService", () => {
 
   it("pauses downloads, deletions, and the carried-over queue while read-only", async () => {
     const app = obsidian.App.createMock();
-    const onBlocked = vi.fn();
+    const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
     const service = new PodcastDownloadService(
       app,
       () => "Audio",
@@ -298,7 +298,6 @@ describe("PodcastDownloadService", () => {
       undefined,
       () => true,
     );
-    service.setReadOnlyCommandNoticeHandler(onBlocked);
     const request = vi.spyOn(obsidian, "requestUrl");
     const fetch = vi.mocked(window.fetch);
 
@@ -312,7 +311,7 @@ describe("PodcastDownloadService", () => {
     await expect(service.flushPendingDeletions()).resolves.toBeUndefined();
     expect(request).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
-    expect(onBlocked).toHaveBeenCalledTimes(4);
+    expect(notices).not.toHaveBeenCalled();
   });
 
   it("aborts an active browser request without falling back to Obsidian", async () => {

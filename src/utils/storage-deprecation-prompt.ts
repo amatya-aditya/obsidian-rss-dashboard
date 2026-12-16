@@ -1,7 +1,5 @@
 import type { RssDashboardSettings } from "../types/types";
 
-type DeprecationPromptSettings = Pick<RssDashboardSettings, "storageMode">;
-
 function toNumericParts(version: string): number[] {
   const core = version.split("-")[0] ?? "";
   return core.split(".").map((part) => {
@@ -30,12 +28,6 @@ export function isDeprecatedStorageMode(
   mode: RssDashboardSettings["storageMode"],
 ): boolean {
   return mode === "legacy-json" || mode === "vault-shards";
-}
-
-export function shouldShowStorageDeprecationPrompt(
-  settings: DeprecationPromptSettings,
-): boolean {
-  return isDeprecatedStorageMode(settings.storageMode);
 }
 
 export function describeStorageMode(

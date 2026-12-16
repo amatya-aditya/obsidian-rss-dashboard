@@ -100,23 +100,19 @@ describe("feed refresh attempt generation", () => {
     expect(plugin.refreshAttemptGeneration).toBe(1);
   });
 
-  it("blocks manual refresh once per session but keeps automatic refresh silent", async () => {
+  it("silently blocks manual and automatic refresh in read-only storage", async () => {
     const plugin = createPluginWithNoFeeds();
     plugin.settings.storageMode = "legacy-json";
-    const internal = plugin as unknown as {
-      hasShownReadOnlyCommandNoticeThisSession: boolean;
-      runRefreshAndAutoRead: () => Promise<void>;
-    };
     const run = vi
-      .spyOn(internal, "runRefreshAndAutoRead")
+      .spyOn(
+        plugin as unknown as { runRefreshAndAutoRead: () => Promise<void> },
+        "runRefreshAndAutoRead",
+      )
       .mockResolvedValue(undefined);
 
     await plugin.refreshFeeds(undefined, "scheduled");
-    expect(internal.hasShownReadOnlyCommandNoticeThisSession).toBe(false);
-    expect(run).not.toHaveBeenCalled();
-
     await plugin.refreshFeeds();
-    expect(internal.hasShownReadOnlyCommandNoticeThisSession).toBe(true);
-    expect(run).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(plugin.saveData).not.toHaveBeenCalled();
   });
 });

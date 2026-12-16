@@ -66,16 +66,16 @@ describe("ReaderView storage deprecation prompt trigger", () => {
     vi.clearAllMocks();
   });
 
-  it("checks the prompt when the Reader opens in the foreground", async () => {
+  it("does not prompt automatically when the Reader opens in the foreground", async () => {
     const env = createEnv();
     env.setActiveView(env.view);
 
     await env.view.onOpen();
 
-    expect(env.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
-  it("waits for a restored background Reader to become active", async () => {
+  it("does not prompt when a restored background Reader becomes active", async () => {
     const env = createEnv();
 
     await env.view.onOpen();
@@ -83,6 +83,6 @@ describe("ReaderView storage deprecation prompt trigger", () => {
 
     env.setActiveView(env.view);
     env.activateLeaf(env.leaf);
-    expect(env.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 });

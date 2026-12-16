@@ -69,7 +69,6 @@ export interface DownloadedPodcastsPlugin {
   app: App;
   settings: { feeds?: Feed[]; media: MediaSettings };
   isReadOnlyStorage?: boolean;
-  notifyReadOnlyCommandBlocked?(): void;
   saveSettings?(): Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
   podcastDownloadRecords?: PodcastDownloadRecordStore;
@@ -392,26 +391,11 @@ class DownloadedPodcastsView {
       text: kept ? "Kept" : "Keep",
       attr: {
         type: "button",
-        "aria-label": this.plugin.isReadOnlyStorage
-          ? `Podcast retention changes unavailable for ${row.title} while storage is read-only`
-          : kept
-            ? `Stop keeping ${row.title}`
-            : `Keep ${row.title}`,
+        "aria-label": kept ? `Stop keeping ${row.title}` : `Keep ${row.title}`,
         "data-downloads-keep": row.path,
       },
     });
-    button.disabled = this.plugin.isReadOnlyStorage === true;
-    if (this.plugin.isReadOnlyStorage) {
-      setTooltip(
-        button,
-        "Podcast retention changes are unavailable while storage is read-only",
-      );
-    }
     button.addEventListener("click", () => {
-      if (this.plugin.isReadOnlyStorage) {
-        this.plugin.notifyReadOnlyCommandBlocked?.();
-        return;
-      }
       this.pendingFocusPath = row.path;
       this.pendingFocusHook = "data-downloads-keep";
       retention.setKept(row.path, !kept);
@@ -426,7 +410,6 @@ class DownloadedPodcastsView {
   ): void {
     const action = describePodcastAudioAction(
       pending ? "deletion-pending" : "available",
-      this.service.isStorageReadOnly,
     );
     const button = host.createEl("button", {
       cls: `rss-dashboard-downloads-action${action.destructive ? " is-destructive" : ""}`,
@@ -434,17 +417,11 @@ class DownloadedPodcastsView {
       attr: {
         type: "button",
         "aria-label": pending
-          ? this.service.isStorageReadOnly
-            ? `Podcast deletion paused for ${row.title}`
-            : `Undo delete of ${row.title}`
-          : this.service.isStorageReadOnly
-            ? `Podcast audio changes unavailable for ${row.title} while storage is read-only`
-            : `Delete ${row.title} audio`,
+          ? `Undo delete of ${row.title}`
+          : `Delete ${row.title} audio`,
         "data-downloads-path": row.path,
       },
     });
-    button.disabled = this.service.isStorageReadOnly;
-    if (this.service.isStorageReadOnly) setTooltip(button, action.title);
     button.addEventListener("click", () => {
       this.pendingFocusPath = row.path;
       this.pendingFocusHook = "data-downloads-path";
@@ -488,13 +465,6 @@ class DownloadedPodcastsView {
         "data-downloads-delete-selected": "",
       },
     });
-    clear.disabled = this.service.isStorageReadOnly;
-    if (this.service.isStorageReadOnly) {
-      setTooltip(
-        clear,
-        "Podcast deletion is paused while storage is read-only",
-      );
-    }
     clear.addEventListener("click", () => {
       void this.deleteSelected();
     });
@@ -795,16 +765,14 @@ function renderRetentionSettings(
     refreshList();
   };
 
-  const readOnly = plugin.isReadOnlyStorage === true;
-  const autoDeleteSetting = new Setting(containerEl)
+  new Setting(containerEl)
     .setName("Automatically delete downloads")
     .setDesc(
-      `Delete podcast audio automatically once it has been on this device longer than the days below. Only audio this device recorded a download for is aged, and an episode you keep is never deleted automatically.${readOnly ? " Unavailable while storage is read-only." : ""}`,
+      "Delete podcast audio automatically once it has been on this device longer than the days below. Only audio this device recorded a download for is aged, and an episode you keep is never deleted automatically.",
     )
     .addToggle((toggle) =>
       toggle.setValue(retention.enabled).onChange(async (value) => {
-        if (readOnly) {
-          plugin.notifyReadOnlyCommandBlocked?.();
+        if (plugin.isReadOnlyStorage) {
           toggle.setValue(retention.enabled);
           return;
         }
@@ -814,17 +782,11 @@ function renderRetentionSettings(
         commit();
       }),
     );
-  autoDeleteSetting.setDisabled(readOnly);
-  const autoDeleteInput =
-    autoDeleteSetting.controlEl.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]',
-    );
-  if (autoDeleteInput) autoDeleteInput.disabled = readOnly;
 
   daysSetting = new Setting(containerEl)
     .setName("Days to keep downloads")
     .setDesc(
-      `Audio older than this many days moves to the trash when Obsidian closes. Between 1 and 365 days.${readOnly ? " Unavailable while storage is read-only." : ""}`,
+      "Audio older than this many days moves to the trash when Obsidian closes. Between 1 and 365 days.",
     )
     .addText((text) => {
       text.setValue(String(retention.days));
@@ -832,8 +794,7 @@ function renderRetentionSettings(
       text.inputEl.min = String(PODCAST_RETENTION_MIN_DAYS);
       text.inputEl.max = String(PODCAST_RETENTION_MAX_DAYS);
       text.onChange(async (value) => {
-        if (readOnly) {
-          plugin.notifyReadOnlyCommandBlocked?.();
+        if (plugin.isReadOnlyStorage) {
           text.setValue(String(retention.days));
           return;
         }
@@ -851,5 +812,4 @@ function renderRetentionSettings(
     });
   daysSetting.settingEl.addClass("rss-dashboard-downloads-days");
   daysSetting.settingEl.hidden = !retention.enabled;
-  daysSetting.setDisabled(readOnly);
 }

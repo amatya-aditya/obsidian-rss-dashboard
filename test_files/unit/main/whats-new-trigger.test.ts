@@ -2,18 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 
 const whatsNew = vi.hoisted(() => ({ open: vi.fn() }));
-const storagePrompt = vi.hoisted(() => ({ open: vi.fn() }));
 const releaseNotes = vi.hoisted(() => ({ hasExact: vi.fn(() => false) }));
 
 vi.mock("../../../src/modals/whats-new-modal", () => ({
   WhatsNewModal: class {
     open = whatsNew.open;
-  },
-}));
-
-vi.mock("../../../src/modals/storage-migration-modal", () => ({
-  StorageMigrationModal: class {
-    open = storagePrompt.open;
   },
 }));
 
@@ -48,7 +41,6 @@ interface WorkspaceStub {
 
 type Trigger = {
   maybeShowWhatsNewForActiveDashboard: () => void;
-  maybeShowStorageDeprecationPrompt: () => void;
   settings: { lastShownVersion?: string };
 };
 
@@ -83,7 +75,6 @@ function dashboardActive(workspace: WorkspaceStub): void {
 
 beforeEach(() => {
   whatsNew.open.mockClear();
-  storagePrompt.open.mockClear();
   releaseNotes.hasExact.mockReturnValue(false);
 });
 
@@ -139,41 +130,6 @@ describe("What's New trigger", () => {
 
     expect(plugin.settings.lastShownVersion).toBe("2.7.1");
     expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("gives the storage warning precedence and does not record the release line", async () => {
-    const { plugin, workspace } = await loadedPlugin({
-      settings: { storageMode: "legacy-json" },
-    });
-    dashboardActive(workspace);
-    const trigger = plugin as unknown as Trigger;
-
-    trigger.maybeShowWhatsNewForActiveDashboard();
-    trigger.maybeShowStorageDeprecationPrompt();
-    await Promise.resolve();
-
-    expect(whatsNew.open).not.toHaveBeenCalled();
-    expect(storagePrompt.open).toHaveBeenCalledTimes(1);
-    expect(plugin.settings.lastShownVersion).toBe("2.6.0");
-  });
-
-  it("shows the storage prompt once per app session, independent of old deferrals", async () => {
-    const { plugin } = await loadedPlugin({
-      version: "2.7.0",
-      settings: {
-        storageMode: "legacy-json",
-        storageMigrationDismissedUntil: "4.0.0",
-        storageMigrationDeferralCount: 3,
-      },
-    });
-    const trigger = plugin as unknown as Trigger;
-
-    trigger.maybeShowStorageDeprecationPrompt();
-    trigger.maybeShowStorageDeprecationPrompt();
-
-    expect(storagePrompt.open).toHaveBeenCalledTimes(1);
-    expect(trigger.settings.lastShownVersion).toBe("2.6.0");
-    expect(plugin.saveSettings).not.toHaveBeenCalled();
   });
 
   it("shows nothing and writes nothing on a null settings load", async () => {

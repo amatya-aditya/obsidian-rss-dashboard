@@ -838,6 +838,7 @@ export class RssDashboardView extends ItemView {
    * @internal
    */
   public actionMarkAllAsRead(): void {
+    if (this.plugin.isReadOnlyStorage) return;
     const { count, changes } = this.updateFilteredArticleReadStatus(true);
 
     if (count > 0) {
@@ -861,6 +862,7 @@ export class RssDashboardView extends ItemView {
    * @internal
    */
   public actionMarkAllAsUnread(): void {
+    if (this.plugin.isReadOnlyStorage) return;
     const { count, changes } = this.updateFilteredArticleReadStatus(false);
 
     if (count > 0) {
@@ -1029,23 +1031,6 @@ export class RssDashboardView extends ItemView {
       onSwipe: (direction) => this.handleSwipe(direction),
     });
     this.swipeNavigator.sync();
-
-    const maybeShowStorageDeprecationPromptForActiveView = (): void => {
-      if (this.app.workspace.getActiveViewOfType(RssDashboardView) !== this) {
-        return;
-      }
-      this.plugin.maybeShowStorageDeprecationPrompt();
-    };
-    this.app.workspace.onLayoutReady(
-      maybeShowStorageDeprecationPromptForActiveView,
-    );
-    this.registerEvent(
-      this.app.workspace.on("active-leaf-change", (leaf) => {
-        if (leaf === this.leaf) {
-          maybeShowStorageDeprecationPromptForActiveView();
-        }
-      }),
-    );
 
     this.registerEvent(
       (
@@ -1673,8 +1658,6 @@ export class RssDashboardView extends ItemView {
       },
       podcastDownloadService: this.plugin.podcastDownloadService,
       isReadOnlyStorage: () => this.plugin.isReadOnlyStorage,
-      onReadOnlyCommandBlocked: () =>
-        this.plugin.notifyReadOnlyCommandBlocked(),
       onOpenInReaderView: (article) => {
         void this.handleOpenInReaderView(article);
       },
@@ -4843,6 +4826,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private markCurrentPageAsRead(): void {
+    if (this.plugin.isReadOnlyStorage) return;
     if (!this.articleList) {
       return;
     }

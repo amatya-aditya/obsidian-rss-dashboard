@@ -37,6 +37,7 @@ export interface FeedSubscriptionServiceOptions {
   previewImageCache: PreviewImageCache;
   /** Returns the live settings object; the service never holds its own copy. */
   getSettings: () => RssDashboardSettings;
+  isReadOnlyStorage?: () => boolean;
   /** Read on every call: the parser is rebuilt after a settings reload. */
   getFeedParser: () => FeedParser;
   saveSettings: () => Promise<void>;
@@ -100,6 +101,7 @@ export class FeedSubscriptionService {
    * This is useful when users want to apply their current settings to existing feeds
    */
   async applyFeedLimitsToAllFeeds(): Promise<void> {
+    if (this.options.isReadOnlyStorage?.()) return;
     try {
       let updatedCount = 0;
 

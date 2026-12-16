@@ -63,7 +63,6 @@ export class PodcastDownloadService {
   private readonly pendingDeletes = new Set<string>();
   private readonly downloadsInProgress = new Map<string, PodcastDownloadJob>();
   private readonly folderWatchers: EventRef[] = [];
-  private onReadOnlyCommandBlocked: () => void = () => {};
 
   constructor(
     private readonly app: App,
@@ -76,10 +75,6 @@ export class PodcastDownloadService {
     for (const path of this.pendingQueue?.load() ?? []) {
       this.pendingDeletes.add(normalizePath(path));
     }
-  }
-
-  setReadOnlyCommandNoticeHandler(handler: () => void): void {
-    this.onReadOnlyCommandBlocked = handler;
   }
 
   /**
@@ -138,16 +133,9 @@ export class PodcastDownloadService {
     return this.getAudioFileState(item) === "deletion-pending";
   }
 
-  get isStorageReadOnly(): boolean {
-    return this.isReadOnlyStorage();
-  }
-
   async downloadEpisode(item: FeedItem): Promise<TFile | null> {
     // A read-only vault (ADR 0024) pauses podcast file changes.
-    if (this.isReadOnlyStorage()) {
-      this.onReadOnlyCommandBlocked();
-      return null;
-    }
+    if (this.isReadOnlyStorage()) return null;
     const audioUrl = item.audioUrl || item.enclosure?.url;
     if (!audioUrl) {
       new Notice("This podcast episode has no audio URL to download.");
@@ -190,10 +178,7 @@ export class PodcastDownloadService {
   }
 
   async queueDeleteEpisode(item: FeedItem): Promise<boolean> {
-    if (this.isReadOnlyStorage()) {
-      this.onReadOnlyCommandBlocked();
-      return false;
-    }
+    if (this.isReadOnlyStorage()) return false;
     const file = this.findDownloadedEpisode(item);
     if (!file) {
       new Notice("No downloaded audio was found on this device.");
@@ -208,10 +193,7 @@ export class PodcastDownloadService {
    * folder change, or the listener's own copy still has to be deletable.
    */
   queueDeletePath(path: string): boolean {
-    if (this.isReadOnlyStorage()) {
-      this.onReadOnlyCommandBlocked();
-      return false;
-    }
+    if (this.isReadOnlyStorage()) return false;
     const file = this.pendingFile(path);
     if (!file) return false;
     if (this.pendingDeletes.has(file.path)) return true;
@@ -257,20 +239,14 @@ export class PodcastDownloadService {
   }
 
   undoDeleteEpisode(item: FeedItem): boolean {
-    if (this.isReadOnlyStorage()) {
-      this.onReadOnlyCommandBlocked();
-      return false;
-    }
+    if (this.isReadOnlyStorage()) return false;
     const file = this.findDownloadedEpisode(item);
     if (!file) return false;
     return this.undoDeletePath(file.path);
   }
 
   undoDeletePath(path: string): boolean {
-    if (this.isReadOnlyStorage()) {
-      this.onReadOnlyCommandBlocked();
-      return false;
-    }
+    if (this.isReadOnlyStorage()) return false;
     if (!this.pendingDeletes.delete(normalizePath(path))) return false;
     this.persistPendingDeletes();
     this.notifyChanged();

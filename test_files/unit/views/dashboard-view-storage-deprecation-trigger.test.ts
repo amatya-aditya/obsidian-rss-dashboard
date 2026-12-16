@@ -68,40 +68,29 @@ describe("RssDashboardView storage deprecation prompt trigger", () => {
     vi.clearAllMocks();
   });
 
-  it("checks the deprecation prompt once the dashboard view opens and its layout is ready", async () => {
-    let capturedCallback: (() => void) | null = null;
-    const env = createMockEnv((cb) => {
-      capturedCallback = cb;
-    });
+  it("does not open a deprecation prompt automatically", async () => {
+    const env = createMockEnv(() => {});
     const { leaf, plugin, maybeShowStorageDeprecationPrompt } = env;
 
     const view = new RssDashboardView(leaf, plugin);
     env.setActiveView(view);
     await view.onOpen();
 
-    // The prompt must not fire before the workspace layout settles.
     expect(maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
-
-    expect(capturedCallback).not.toBeNull();
-    capturedCallback!();
-
-    expect(maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    env.activateLeaf(leaf);
+    expect(maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
-  it("waits for a restored background dashboard to become active", async () => {
-    let capturedCallback: (() => void) | null = null;
-    const env = createMockEnv((cb) => {
-      capturedCallback = cb;
-    });
+  it("does not prompt when a restored background dashboard becomes active", async () => {
+    const env = createMockEnv(() => {});
     const view = new RssDashboardView(env.leaf, env.plugin);
     await view.onOpen();
 
-    capturedCallback!();
     expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
 
     env.setActiveView(view);
     env.activateLeaf(env.leaf);
-    expect(env.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
   it("never checks the deprecation prompt when the dashboard view is never opened", () => {

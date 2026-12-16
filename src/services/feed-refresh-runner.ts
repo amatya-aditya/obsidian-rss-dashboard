@@ -60,6 +60,8 @@ export interface FeedRefreshRunnerOptions {
   previewImageCache: PreviewImageCache;
   /** Returns the live settings object; the runner never holds its own copy. */
   getSettings: () => RssDashboardSettings;
+  /** Stops all refresh effects before fetch, cache warming, or live merges. */
+  isReadOnlyStorage?: () => boolean;
   /** Read on every call: the parser is rebuilt after a settings reload. */
   getFeedParser: () => FeedParser;
   getBackgroundImportService: () => BackgroundImportService | undefined;
@@ -128,6 +130,7 @@ export class FeedRefreshRunner {
     selectedFeeds?: Feed[],
     intent: FeedRefreshIntent = selectedFeeds ? "targeted" : "global",
   ) {
+    if (this.options.isReadOnlyStorage?.()) return;
     this.beginRefreshAttempt();
     const globalTimeoutMs = this.getGlobalRefreshTimeoutMs();
     try {
@@ -202,6 +205,7 @@ export class FeedRefreshRunner {
   }
 
   public async refreshFailedFeeds(): Promise<void> {
+    if (this.options.isReadOnlyStorage?.()) return;
     const failedFeeds = this.settings.feeds.filter(
       (feed) =>
         Boolean(feed.lastFetchError) && !this.isFeedExcludedFromRefresh(feed),
@@ -226,6 +230,7 @@ export class FeedRefreshRunner {
   }
 
   public async refreshSelectedFeed(feed: Feed) {
+    if (this.options.isReadOnlyStorage?.()) return;
     this.beginRefreshAttempt();
     try {
       if (!this.feedParser) {
@@ -253,6 +258,7 @@ export class FeedRefreshRunner {
   }
 
   public async refreshFeedsInFolder(folderPath: string) {
+    if (this.options.isReadOnlyStorage?.()) return;
     const feedsInFolder = this.settings.feeds.filter((feed) => {
       if (!feed.folder) return false;
       return (

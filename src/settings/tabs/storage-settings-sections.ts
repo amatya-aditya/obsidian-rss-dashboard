@@ -39,7 +39,6 @@ export interface StorageSettingsPlugin {
   settings: RssDashboardSettings;
   isReadOnlyStorage: boolean;
   openStorageMigrationModal(): void;
-  maybeShowStorageDeprecationPrompt?(): void;
   saveSettings(): Promise<void>;
   getActiveDashboardView(): Promise<{
     leaf: WorkspaceLeaf;
@@ -195,9 +194,6 @@ export function renderStorageSettingsSections(
   };
 
   new Setting(containerEl).setName("Storage").setHeading();
-  if (plugin.isReadOnlyStorage) {
-    plugin.maybeShowStorageDeprecationPrompt?.();
-  }
   renderStorageReadOnlyBanner(containerEl, {
     isReadOnly: plugin.isReadOnlyStorage,
     storageMode: plugin.settings.storageMode,

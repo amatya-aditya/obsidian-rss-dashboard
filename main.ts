@@ -127,11 +127,7 @@ import {
 } from "./src/modals/auto-read-rule-confirm-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
 import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
-import {
-  isDeprecatedStorageMode,
-  shouldShowStorageDeprecationPrompt,
-} from "./src/utils/storage-deprecation-prompt";
-import { buildReadOnlySettingsSnapshot } from "./src/utils/storage-cutoff-snapshot";
+import { isDeprecatedStorageMode } from "./src/utils/storage-deprecation-prompt";
 import { cloneJson } from "./src/services/storage-json";
 import { decideWhatsNew } from "./src/utils/whats-new";
 import {
@@ -262,8 +258,6 @@ export default class RssDashboardPlugin extends Plugin {
   public readonly proxyCheckStore = new ProxyCheckStore();
   private tagChipRadiusSync: TagChipRadiusSync | null = null;
   public vaultAbsolutePath = "";
-  private hasShownStorageDeprecationPromptThisSession = false;
-  private hasShownReadOnlyCommandNoticeThisSession = false;
   private readOnlySettingsBaseline: RssDashboardSettings | null = null;
   private whatsNewHandledThisSession = false;
   private startupRefreshTimeoutId: number | null = null;
@@ -291,23 +285,18 @@ export default class RssDashboardPlugin extends Plugin {
     this.podcastDeletionQueue = new PodcastDeletionQueue(app);
     this.podcastDownloadService = new PodcastDownloadService(
       app,
-      () =>
-        this.settings?.media?.podcastAudioFolder ??
-        DEFAULT_SETTINGS.media.podcastAudioFolder ??
-        "RSS Dashboard/Saved podcasts",
+      () => this.getPodcastAudioFolder(),
       this.podcastDownloadRecords,
       this.podcastDeletionQueue,
       () => this.isReadOnlyStorage,
     );
     this.podcastDownloadRetention = new PodcastDownloadRetention({
       app,
-      getFolder: () =>
-        this.settings?.media?.podcastAudioFolder ??
-        DEFAULT_SETTINGS.media.podcastAudioFolder ??
-        "RSS Dashboard/Saved podcasts",
+      getFolder: () => this.getPodcastAudioFolder(),
       getMedia: () => this.settings?.media,
       records: this.podcastDownloadRecords,
       downloads: this.podcastDownloadService,
+      isReadOnlyStorage: () => this.isReadOnlyStorage,
     });
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
@@ -391,6 +380,7 @@ export default class RssDashboardPlugin extends Plugin {
       feedOperationTracker: this.feedOperationTracker,
       previewImageCache: this.previewImageCache,
       getSettings: () => this.settings,
+      isReadOnlyStorage: () => this.isReadOnlyStorage,
       getFeedParser: () => this.feedParser,
       getBackgroundImportService: () => this.backgroundImportService,
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
@@ -406,6 +396,7 @@ export default class RssDashboardPlugin extends Plugin {
       feedOperationTracker: this.feedOperationTracker,
       previewImageCache: this.previewImageCache,
       getSettings: () => this.settings,
+      isReadOnlyStorage: () => this.isReadOnlyStorage,
       getFeedParser: () => this.feedParser,
       saveSettings: () => this.saveSettings(),
       ensureFolderExists: (folderPath, options) =>
@@ -443,6 +434,14 @@ export default class RssDashboardPlugin extends Plugin {
 
   private set settingsLoadFailed(value: boolean) {
     this.settingsStore.settingsLoadFailed = value;
+  }
+
+  private getPodcastAudioFolder(): string {
+    return (
+      this.settings?.media?.podcastAudioFolder ??
+      DEFAULT_SETTINGS.media.podcastAudioFolder ??
+      "RSS Dashboard/Saved podcasts"
+    );
   }
 
   private get wasNullSettingsLoad(): boolean {
@@ -690,31 +689,6 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   /**
-   * Shown when the RSS Dashboard view opens, not on every Obsidian launch:
-   * Obsidian restores background panes before the user ever looks at them, so
-   * gating on the view itself (rather than `workspace.onLayoutReady`) keeps
-   * the prompt tied to actually using the plugin.
-   */
-  public maybeShowStorageDeprecationPrompt(): void {
-    if (this.hasShownStorageDeprecationPromptThisSession) {
-      return;
-    }
-    if (!this.settings) {
-      return;
-    }
-    if (!shouldShowStorageDeprecationPrompt(this.settings)) {
-      return;
-    }
-
-    this.hasShownStorageDeprecationPromptThisSession = true;
-    // The storage warning owns the session: What's New is dropped for now and
-    // is not queued behind it. Because nothing is recorded here, the note is
-    // shown in a later session once the warning no longer applies.
-    this.whatsNewHandledThisSession = true;
-    new StorageMigrationModal(this.app, this).open();
-  }
-
-  /**
    * Entry point for the What's New popup. Runs once per session, and only
    * once the dashboard view is the active tab, so a restored background pane
    * never interrupts an Obsidian launch the user is not using the plugin in.
@@ -727,14 +701,6 @@ export default class RssDashboardPlugin extends Plugin {
       return;
     }
     if (!this.app.workspace.getActiveViewOfType(RssDashboardView)) {
-      return;
-    }
-
-    // The storage warning takes precedence even if it has not opened yet, so
-    // the two never stack. Marking it handled here is what keeps What's New
-    // from being queued behind the warning for this session.
-    if (shouldShowStorageDeprecationPrompt(this.settings)) {
-      this.whatsNewHandledThisSession = true;
       return;
     }
 
@@ -897,6 +863,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private enqueueAutoReadProcessing(): Promise<void> {
+    if (this.isReadOnlyStorage) return Promise.resolve();
     const run = this.autoReadProcessing.then(async () => {
       const updates = KeywordAutoReadService.planUpdates(this.settings);
       for (const update of updates) {
@@ -1166,9 +1133,6 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   async onload() {
-    this.podcastDownloadService.setReadOnlyCommandNoticeHandler(() =>
-      this.notifyReadOnlyCommandBlocked(),
-    );
     const adapter = this.app.vault.adapter as unknown as VaultAdapterPathAccess;
     if (typeof adapter.getBasePath === "function") {
       this.vaultAbsolutePath = adapter.getBasePath();
@@ -1819,27 +1783,7 @@ export default class RssDashboardPlugin extends Plugin {
     selectedFeeds?: Feed[],
     intent?: FeedRefreshIntent,
   ): Promise<void> {
-    if (this.isReadOnlyStorage) {
-      if (intent !== "scheduled" && intent !== "due") {
-        this.notifyReadOnlyCommandBlocked();
-      }
-      return Promise.resolve();
-    }
     return this.runRefreshAndAutoRead(selectedFeeds, intent);
-  }
-
-  /** One session-wide explanation for user commands blocked by the cutoff. */
-  public notifyReadOnlyCommandBlocked(): void {
-    if (
-      !this.isReadOnlyStorage ||
-      this.hasShownReadOnlyCommandNoticeThisSession
-    ) {
-      return;
-    }
-    this.hasShownReadOnlyCommandNoticeThisSession = true;
-    new Notice(
-      "Storage is read-only. This action needs shard storage v2. Migrate or export from the storage banner or settings → storage.",
-    );
   }
 
   private async runRefreshAndAutoRead(
@@ -1859,18 +1803,10 @@ export default class RssDashboardPlugin extends Plugin {
    * This is useful when users want to apply their current settings to existing feeds
    */
   applyFeedLimitsToAllFeeds(): Promise<void> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return Promise.resolve();
-    }
     return this.feedSubscriptionService.applyFeedLimitsToAllFeeds();
   }
 
   async refreshSelectedFeed(feed: Feed): Promise<void> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return;
-    }
     await this.feedRefreshRunner.refreshSelectedFeed(feed);
     await this.enqueueAutoReadProcessing();
   }
@@ -1885,6 +1821,7 @@ export default class RssDashboardPlugin extends Plugin {
     updates: Partial<FeedItem>,
     shouldRefreshView = true,
   ) {
+    if (this.isReadOnlyStorage && "read" in updates) return;
     const feed = this.settings.feeds.find((f) => f.url === feedUrl);
     if (!feed) return;
 
@@ -2043,10 +1980,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   importOpml(): void {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return;
-    }
+    if (this.isReadOnlyStorage) return;
     const handleImportOpmlFile = async (file: File) => {
       const fileName = file.name.toLowerCase() || "";
       if (fileName.endsWith(".opml") || fileName.endsWith(".xml")) {
@@ -2108,10 +2042,7 @@ export default class RssDashboardPlugin extends Plugin {
    * The sidebar's "Retry import" action calls this; it is not a refresh.
    */
   public retryFeedImport(feed: Feed): void {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return;
-    }
+    if (this.isReadOnlyStorage) return;
     this.backgroundImportService.retryFeedImport(feed);
   }
 
@@ -2149,13 +2080,12 @@ export default class RssDashboardPlugin extends Plugin {
   public async importUserSettingsJsonFromFile(
     file: File,
   ): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return "canceled";
-    }
+    if (this.isReadOnlyStorage) return "canceled";
     const result =
       await this.importExportService.importUserPreferencesFromFile(file);
-    if (result === "canceled") this.showImportCanceledNotice();
+    if (result === "canceled" && !this.isReadOnlyStorage) {
+      this.showImportCanceledNotice();
+    }
     return result;
   }
 
@@ -2166,10 +2096,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   public getPortableDataBundle() {
     const settings = this.readOnlySettingsBaseline
-      ? buildReadOnlySettingsSnapshot(
-          this.readOnlySettingsBaseline,
-          this.settings,
-        )
+      ? cloneJson(this.readOnlySettingsBaseline)
       : this.settings;
     return this.feedStorageRepository.buildPortableDataBundle(settings);
   }
@@ -2264,10 +2191,7 @@ export default class RssDashboardPlugin extends Plugin {
   private async unreadableDeprecatedFeedTitles(): Promise<string[]> {
     if (this.settings.storageMode !== "vault-shards") return [];
     const settings = this.readOnlySettingsBaseline
-      ? buildReadOnlySettingsSnapshot(
-          this.readOnlySettingsBaseline,
-          this.settings,
-        )
+      ? cloneJson(this.readOnlySettingsBaseline)
       : cloneJson(this.settings);
     const readableShards =
       await this.feedStorageRepository.captureDeprecatedShardJson(settings);
@@ -2282,6 +2206,12 @@ export default class RssDashboardPlugin extends Plugin {
     const filename = bundle.incomplete
       ? "rss-dashboard-portable-bundle-incomplete.json"
       : "rss-dashboard-portable-bundle.json";
+    if (bundle.incomplete) {
+      new Notice(
+        `Portable export is incomplete. Source data could not be read for: ${bundle.incomplete.affectedFeedTitles.join(", ")}.`,
+        10000,
+      );
+    }
     const result =
       await this.importExportService.exportPortableDataBundle(bundle);
     this.showExportNotice(result, filename);
@@ -2302,16 +2232,13 @@ export default class RssDashboardPlugin extends Plugin {
   public async importPortableDataBundleFromFile(
     file: File,
   ): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return "canceled";
-    }
+    if (this.isReadOnlyStorage) return "canceled";
     const result =
       await this.importExportService.importPortableDataBundleFromFile(file);
-    if (result === "canceled") {
-      this.showImportCanceledNotice();
-    } else {
+    if (result === "committed") {
       new Notice("Portable data bundle imported");
+    } else {
+      this.showImportCanceledNotice();
     }
     return result;
   }
@@ -2323,16 +2250,13 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async importFeedBundleFromFile(file: File): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return "canceled";
-    }
+    if (this.isReadOnlyStorage) return "canceled";
     const result =
       await this.importExportService.importFeedBundleFromFile(file);
-    if (result === "canceled") {
-      this.showImportCanceledNotice();
-    } else {
+    if (result === "committed") {
       new Notice("Feed bundle imported");
+    } else {
+      this.showImportCanceledNotice();
     }
     return result;
   }
@@ -2343,16 +2267,13 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async importSettingsBundleFromFile(file: File): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) {
-      this.notifyReadOnlyCommandBlocked();
-      return "canceled";
-    }
+    if (this.isReadOnlyStorage) return "canceled";
     const result =
       await this.importExportService.importSettingsBundleFromFile(file);
-    if (result === "canceled") {
-      this.showImportCanceledNotice();
-    } else {
+    if (result === "committed") {
       new Notice("Settings bundle imported");
+    } else {
+      this.showImportCanceledNotice();
     }
     return result;
   }
@@ -2538,10 +2459,7 @@ export default class RssDashboardPlugin extends Plugin {
     const mode = this.settings.storageMode;
     if (!isDeprecatedStorageMode(mode)) return null;
     const settings = this.readOnlySettingsBaseline
-      ? buildReadOnlySettingsSnapshot(
-          this.readOnlySettingsBaseline,
-          this.settings,
-        )
+      ? cloneJson(this.readOnlySettingsBaseline)
       : cloneJson(this.settings);
     const shardJsonByFeedId =
       mode === "vault-shards"
@@ -2915,6 +2833,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async clearPlaybackProgress(): Promise<number> {
+    if (this.isReadOnlyStorage) return 0;
     let clearedCount = 0;
     for (const feed of this.settings.feeds) {
       for (const item of feed.items) {
@@ -2946,6 +2865,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private async migrateMediaProgressOnStartup(): Promise<void> {
+    if (this.isReadOnlyStorage) return;
     if (!this.settings.media.rememberPlaybackProgress) {
       return;
     }

@@ -4,11 +4,11 @@ import type RssDashboardPlugin from "../../main";
 import { MigrationBlockedError } from "../services/feed-storage-importer";
 import { describeReadOnlyStorageMode } from "../utils/storage-deprecation-prompt";
 
-/** Shown once per Obsidian session while a vault uses deprecated feed storage. */
+/** Opened by the user's persistent Migrate action for a deprecated vault. */
 export class StorageMigrationModal extends AccessibleModal {
   private plugin: RssDashboardPlugin;
   private errorEl: HTMLElement | null = null;
-  private laterButton: HTMLButtonElement | null = null;
+  private cancelButton: HTMLButtonElement | null = null;
 
   constructor(app: App, plugin: RssDashboardPlugin) {
     super(app);
@@ -17,7 +17,7 @@ export class StorageMigrationModal extends AccessibleModal {
 
   open(): void {
     super.open();
-    this.laterButton?.focus({ preventScroll: true });
+    this.cancelButton?.focus({ preventScroll: true });
   }
 
   onOpen() {
@@ -34,11 +34,11 @@ export class StorageMigrationModal extends AccessibleModal {
       this.plugin.settings.storageMode,
     );
     contentEl.createEl("p", {
-      text: `${modeLabel} is no longer writable in RSS Dashboard 3.0. Your articles remain readable; read marks and playback progress are temporary until you migrate or export.`,
+      text: `${modeLabel} is read-only in RSS Dashboard 3.0. You can browse articles and play saved audio. Changes made during this session are not saved.`,
       cls: "rss-dashboard-modal-message",
     });
     contentEl.createEl("p", {
-      text: "Migration carries your current read marks, playback progress, and last-saved preferences to shard storage v2. Export carries your current read marks and last-saved preferences. Preference changes made during this session are discarded.",
+      text: "Migration and export carry the last saved read marks, playback position, and preferences. Read marks and playback progress from this session are discarded. Preference changes made during this session are discarded.",
       cls: "rss-dashboard-modal-message",
     });
 
@@ -52,31 +52,31 @@ export class StorageMigrationModal extends AccessibleModal {
       cls: "rss-dashboard-modal-buttons",
     });
 
-    const laterButton = buttonContainer.createEl("button", {
-      text: "Later this session",
+    const cancelButton = buttonContainer.createEl("button", {
+      text: "Cancel",
     });
-    this.laterButton = laterButton;
-    laterButton.onclick = () => this.close();
+    this.cancelButton = cancelButton;
+    cancelButton.onclick = () => this.close();
 
     const migrateButton = buttonContainer.createEl("button", {
       text: "Migrate",
       cls: "mod-cta",
     });
     migrateButton.onclick = () => {
-      void this.migrate(migrateButton, exportButton, laterButton);
+      void this.migrate(migrateButton, exportButton, cancelButton);
     };
 
     const exportButton = buttonContainer.createEl("button", {
       text: "Export",
     });
     exportButton.onclick = () => {
-      void this.export(exportButton, migrateButton, laterButton);
+      void this.export(exportButton, migrateButton, cancelButton);
     };
   }
 
   onClose() {
     this.errorEl = null;
-    this.laterButton = null;
+    this.cancelButton = null;
     this.contentEl.empty();
   }
 

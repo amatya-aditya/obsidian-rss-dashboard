@@ -131,12 +131,6 @@ describe("podcast audio state", () => {
         destructive: true,
       });
       expect(describePodcastAudioAction("deletion-pending").label).toBe("Undo");
-      expect(
-        describePodcastAudioAction("deletion-pending", true),
-      ).toMatchObject({
-        label: "Paused",
-        title: "Podcast deletion paused while storage is read-only",
-      });
       expect(describePodcastAudioAction("downloading").label).toBe("Cancel");
     });
   });

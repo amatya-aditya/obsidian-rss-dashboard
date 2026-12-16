@@ -182,6 +182,7 @@ export interface PodcastRetentionDependencies {
   downloads?: PodcastDownloadQueue;
   /** Injected only by tests; production reads the shared vault-local store. */
   kept?: PodcastKeptDownloadsStore;
+  isReadOnlyStorage?(): boolean;
   now?(): number;
 }
 
@@ -213,6 +214,7 @@ export class PodcastDownloadRetention {
   }
 
   setKept(path: string, kept: boolean): boolean {
+    if (this.deps.isReadOnlyStorage?.()) return false;
     return this.keptStore.setKept(path, kept);
   }
 

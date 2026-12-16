@@ -321,7 +321,6 @@ const ARTICLE_LIST_CALLBACK_NAMES = [
   "onPageChange",
   "onPageSizeChange",
   "onPersistSettings",
-  "onReadOnlyCommandBlocked",
   "onRefreshFeeds",
   "onRenderArticleTitle",
   "onResolveCachedImageUrl",
@@ -405,7 +404,7 @@ describe("Dashboard onOpen characterization", () => {
     expect(openFile).toHaveBeenCalledWith({ path: "saved.md" });
   });
 
-  it("asks for the storage prompt after layout readiness only when foreground", async () => {
+  it("does not prompt automatically when the view opens or becomes foreground", async () => {
     const { view, app, plugin } = createHarness();
     const activeView = vi
       .spyOn(app.workspace, "getActiveViewOfType")
@@ -421,7 +420,7 @@ describe("Dashboard onOpen characterization", () => {
 
     activeView.mockReturnValue(view as never);
     app.workspace.trigger("active-leaf-change", view.leaf);
-    expect(plugin.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
   it("registers its workspace events, DOM events and cleanup in a fixed order", async () => {
@@ -444,11 +443,10 @@ describe("Dashboard onOpen characterization", () => {
 
     await view.onOpen();
 
-    // active-leaf-change, filters-updated, tags-mutated, layout-change, then the container's click
+    // filters-updated, tags-mutated, layout-change, then the container's click
     // and copy listeners, the math-selection cleanup, active-leaf-change, the
     // refresh announcer, and (from the first render) the sidebar resize drag.
     expect(order).toEqual([
-      "event",
       "event",
       "event",
       "event",

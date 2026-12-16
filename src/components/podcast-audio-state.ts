@@ -118,7 +118,6 @@ export interface PodcastAudioAction {
  */
 export function describePodcastAudioAction(
   state: PodcastAudioViewState,
-  readOnlyStorage = false,
 ): PodcastAudioAction {
   switch (state) {
     case "available":
@@ -129,14 +128,6 @@ export function describePodcastAudioAction(
         destructive: true,
       };
     case "deletion-pending":
-      if (readOnlyStorage) {
-        return {
-          label: "Paused",
-          title: "Podcast deletion paused while storage is read-only",
-          icon: "pause",
-          destructive: false,
-        };
-      }
       return {
         label: "Undo",
         title: "Undo delete",

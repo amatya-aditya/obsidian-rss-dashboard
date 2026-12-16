@@ -8,7 +8,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { shouldShowStorageDeprecationPrompt } from "../../../src/utils/storage-deprecation-prompt";
+import { isDeprecatedStorageMode } from "../../../src/utils/storage-deprecation-prompt";
 import { applyFeedRetentionLimits } from "../../../src/services/feed-parser/feed-retention";
 
 const BACKUP_ALL: AutoBackupSettings = {
@@ -1450,7 +1450,7 @@ describe("storage transitions keep the deprecation prompt visible", () => {
       .mockResolvedValue(undefined);
   });
 
-  it("prompts again after reverting shard storage v1 to legacy JSON", async () => {
+  it("keeps the reverted legacy mode deprecated", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards";
     settings.feeds = [makeFeed()];
@@ -1458,10 +1458,10 @@ describe("storage transitions keep the deprecation prompt visible", () => {
     await repository.revertToLegacyJson(settings, saveData);
 
     expect(settings.storageMode).toBe("legacy-json");
-    expect(shouldShowStorageDeprecationPrompt(settings)).toBe(true);
+    expect(isDeprecatedStorageMode(settings.storageMode)).toBe(true);
   });
 
-  it("prompts again after reverting shard storage v2 to legacy JSON", async () => {
+  it("keeps a reverted legacy mode deprecated", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards-v2";
     settings.feeds = [makeFeed()];
@@ -1469,7 +1469,7 @@ describe("storage transitions keep the deprecation prompt visible", () => {
     await repository.revertToLegacyJson(settings, saveData);
 
     expect(settings.storageMode).toBe("legacy-json");
-    expect(shouldShowStorageDeprecationPrompt(settings)).toBe(true);
+    expect(isDeprecatedStorageMode(settings.storageMode)).toBe(true);
   });
 
   it("persists the reverted mode through the supplied save callback", async () => {

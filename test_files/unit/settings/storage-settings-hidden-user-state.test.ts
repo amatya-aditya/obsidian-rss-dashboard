@@ -111,17 +111,15 @@ describe("read-only storage settings actions", () => {
     const plugin = {
       ...createPlugin({ storageMode: "legacy-json" }),
       isReadOnlyStorage: true,
-      maybeShowStorageDeprecationPrompt: vi.fn(),
       openStorageMigrationModal: vi.fn(),
       exportPortableDataBundle: vi.fn(async () => {}),
     };
 
     renderStorageSettingsTab(containerEl, plugin as never);
 
-    expect(plugin.maybeShowStorageDeprecationPrompt).toHaveBeenCalledOnce();
     const banner = containerEl.querySelector(".rss-storage-read-only-banner");
-    expect(banner?.textContent).toContain("Migrate storage");
-    expect(banner?.textContent).toContain("Export readable data");
+    expect(banner?.textContent).toContain("Migrate");
+    expect(banner?.textContent).toContain("Export");
     const buttons = banner?.querySelectorAll("button");
     buttons?.[0]?.click();
     buttons?.[1]?.click();

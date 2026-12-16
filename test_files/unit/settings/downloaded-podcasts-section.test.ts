@@ -68,7 +68,6 @@ function createPlugin(
     isReadOnlyStorage:
       settings.storageMode === "legacy-json" ||
       settings.storageMode === "vault-shards",
-    notifyReadOnlyCommandBlocked: vi.fn(),
     saveSettings: vi.fn(async () => {}),
     clearPlaybackProgress: vi.fn(async () => 0),
     applyVideoFocusMode: vi.fn(async () => {}),
@@ -111,6 +110,9 @@ async function renderTab(
     getMedia: () => settings.media,
     records,
     downloads: service,
+    isReadOnlyStorage: () =>
+      settings.storageMode === "legacy-json" ||
+      settings.storageMode === "vault-shards",
     now: clock,
   });
   const plugin = createPlugin(app, settings, service, records, retention);
@@ -815,11 +817,11 @@ describe("podcast download retention settings", () => {
     ).toContain("never deleted automatically");
   });
 
-  it("disables retention rules and per-download Keep while storage is read-only", async () => {
+  it("keeps retention controls visible and silently ignores changes while read-only", async () => {
     const app = App.createMock();
     const path = expectedPodcastAudioPath(folder, episode);
     await addAudio(app, path);
-    const { container, plugin, settings } = await renderTab(
+    const { container, settings } = await renderTab(
       app,
       [podcastFeed()],
       () => retentionNow,
@@ -827,9 +829,9 @@ describe("podcast download retention settings", () => {
       "legacy-json",
     );
 
-    expect(retentionToggle(container)?.disabled).toBe(true);
-    expect(daysField(container)?.disabled).toBe(true);
-    expect(keepFor(container, path)?.disabled).toBe(true);
+    expect(retentionToggle(container)?.disabled).toBe(false);
+    expect(daysField(container)?.disabled).toBe(false);
+    expect(keepFor(container, path)?.disabled).toBe(false);
 
     switchToggle(retentionToggle(container)!, true);
     commitDays(daysField(container)!, "90");
@@ -839,7 +841,6 @@ describe("podcast download retention settings", () => {
     expect(settings.media.podcastDownloadAutoDelete).toBe(false);
     expect(settings.media.podcastDownloadRetentionDays).toBe(30);
     expect(new PodcastKeptDownloadsStore(app).isKept(path)).toBe(false);
-    expect(plugin.notifyReadOnlyCommandBlocked).toHaveBeenCalled();
   });
 
   it("reveals the days field once the rule is on, keeping the stored window", async () => {

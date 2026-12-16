@@ -18,14 +18,14 @@ export function renderStorageReadOnlyBanner(
   });
   banner.createDiv({
     cls: "rss-storage-read-only-message",
-    text: `${describeReadOnlyStorageMode(options.storageMode)} is no longer writable in RSS Dashboard 3.0. Articles remain readable; read marks and playback progress are temporary until you migrate or export.`,
+    text: `${describeReadOnlyStorageMode(options.storageMode)} is read-only in RSS Dashboard 3.0. You can browse articles and play saved audio. Session changes are not saved; migrate to keep working or export the last saved data.`,
   });
   const actions = banner.createDiv({ cls: "rss-storage-read-only-actions" });
   actions
-    .createEl("button", { text: "Migrate storage" })
+    .createEl("button", { text: "Migrate" })
     .addEventListener("click", options.onMigrate);
   actions
-    .createEl("button", { text: "Export readable data" })
+    .createEl("button", { text: "Export" })
     .addEventListener("click", options.onExport);
   return banner;
 }

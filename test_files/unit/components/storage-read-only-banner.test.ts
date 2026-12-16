@@ -22,14 +22,12 @@ describe("storage read-only banner", () => {
       "Storage read-only actions",
     );
     expect(banner?.textContent).toContain(
-      "Legacy JSON storage is no longer writable in RSS Dashboard 3.0.",
+      "Legacy JSON storage is read-only in RSS Dashboard 3.0.",
     );
-    expect(banner?.textContent).toContain(
-      "read marks and playback progress are temporary until you migrate or export",
-    );
+    expect(banner?.textContent).toContain("Session changes are not saved");
     const buttons = banner?.querySelectorAll("button");
-    expect(buttons?.[0]?.textContent).toBe("Migrate storage");
-    expect(buttons?.[1]?.textContent).toBe("Export readable data");
+    expect(buttons?.[0]?.textContent).toBe("Migrate");
+    expect(buttons?.[1]?.textContent).toBe("Export");
     buttons?.[0]?.click();
     buttons?.[1]?.click();
     expect(onMigrate).toHaveBeenCalledOnce();
@@ -46,7 +44,7 @@ describe("storage read-only banner", () => {
     });
 
     expect(banner?.textContent).toContain(
-      "Shard storage v1 is no longer writable in RSS Dashboard 3.0.",
+      "Shard storage v1 is read-only in RSS Dashboard 3.0.",
     );
   });
 

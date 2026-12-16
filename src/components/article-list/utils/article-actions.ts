@@ -23,7 +23,6 @@ import type {
 export interface ActionDependencies {
   showTagsDropdown(anchor: HTMLElement, article: FeedItem): void;
   isReadOnlyStorage?: boolean;
-  onReadOnlyCommandBlocked?: () => void;
 }
 
 export type CreateActionButtonArgs = {
@@ -69,7 +68,10 @@ export type CreateActionButtonArgs = {
 };
 
 export function createReadToggle(
-  arg: Pick<CreateActionButtonArgs, "article" | "actionToolbar" | "callbacks">,
+  arg: Pick<
+    CreateActionButtonArgs,
+    "article" | "actionToolbar" | "callbacks" | "deps"
+  >,
 ): HTMLButtonElement {
   const readToggle = createIconButton({
     parent: arg.actionToolbar,
@@ -83,6 +85,7 @@ export function createReadToggle(
 
   const toggleRead = (e: Event) => {
     e.stopPropagation();
+    if (arg.deps.isReadOnlyStorage) return;
     const newReadState = !arg.article.read;
     arg.article.read = newReadState;
     arg.callbacks.onArticleUpdate?.(arg.article, { read: newReadState }, false);
@@ -125,17 +128,6 @@ export function createSaveButton(
   });
   if (!saveButton.querySelector("svg")) {
     saveButton.textContent = "S";
-  }
-  if (arg.deps.isReadOnlyStorage && arg.article.mediaType !== "podcast") {
-    saveButton.disabled = true;
-    saveButton.setAttribute(
-      "aria-label",
-      "Save to vault unavailable while storage is read-only",
-    );
-    setTooltip(
-      saveButton,
-      "Save to vault is unavailable while storage is read-only",
-    );
   }
 
   const setSaving = (saving: boolean) => {
@@ -214,10 +206,12 @@ export function createSaveButton(
   const toggleSave = async (e: UIEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    if (arg.deps.isReadOnlyStorage && arg.article.mediaType !== "podcast") {
-      arg.deps.onReadOnlyCommandBlocked?.();
+    if (
+      arg.deps.isReadOnlyStorage &&
+      !arg.article.saved &&
+      arg.article.mediaType !== "podcast"
+    )
       return;
-    }
 
     // A saved podcast still opens the menu: the audio action lives there, so
     // jumping straight to the note would strand the download/delete entry.
@@ -270,17 +264,6 @@ export function createStarToggle(
     ),
     icon: arg.article.starred ? "star" : "star-off",
   });
-  if (arg.deps.isReadOnlyStorage) {
-    starToggle.disabled = true;
-    starToggle.setAttribute(
-      "aria-label",
-      "Star changes unavailable while storage is read-only",
-    );
-    setTooltip(
-      starToggle,
-      "Star changes are unavailable while storage is read-only",
-    );
-  }
   // The icon lives in its own span so the list's in-place sync can swap it.
   starToggle.empty();
   const starIcon = starToggle.createSpan({
@@ -297,10 +280,7 @@ export function createStarToggle(
 
   const toggleStar = (e: Event) => {
     e.stopPropagation();
-    if (arg.deps.isReadOnlyStorage) {
-      arg.deps.onReadOnlyCommandBlocked?.();
-      return;
-    }
+    if (arg.deps.isReadOnlyStorage) return;
     const newStarState = !arg.article.starred;
     arg.article.starred = newStarState;
     arg.callbacks.onArticleUpdate?.(
@@ -337,23 +317,9 @@ export function createTagsToggle(
     hasPopup: true,
     expanded: false,
   });
-  if (arg.deps.isReadOnlyStorage) {
-    tagsToggle.disabled = true;
-    tagsToggle.setAttribute(
-      "aria-label",
-      "Tag changes unavailable while storage is read-only",
-    );
-    setTooltip(
-      tagsToggle,
-      "Tag changes are unavailable while storage is read-only",
-    );
-  }
   const handleOpen = (e: Event) => {
     e.stopPropagation();
-    if (arg.deps.isReadOnlyStorage) {
-      arg.deps.onReadOnlyCommandBlocked?.();
-      return;
-    }
+    if (arg.deps.isReadOnlyStorage) return;
     arg.deps.showTagsDropdown(tagsToggle, arg.article);
   };
   tagsToggle.addEventListener("click", handleOpen);

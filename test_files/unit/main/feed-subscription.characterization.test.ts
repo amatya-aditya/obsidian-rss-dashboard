@@ -1119,7 +1119,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
     expect(guids(feed)).toEqual(["a-3", "a-2"]);
   });
 
-  it("blocks retention work once per session in read-only storage", async () => {
+  it("silently skips retention work before it can remove items from read-only state", async () => {
     const feed = feedOfArticles("a", 4);
     const harness = createHarness([feed]);
 
@@ -1127,9 +1127,7 @@ describe("feed subscription: applyFeedLimitsToAllFeeds", () => {
     await harness.plugin.applyFeedLimitsToAllFeeds();
 
     expect(guids(feed)).toEqual(["a-0", "a-1", "a-2", "a-3"]);
-    expect(harness.events).toEqual([
-      "notice: Storage is read-only. This action needs shard storage v2. Migrate or export from the storage banner or settings → storage.",
-    ]);
+    expect(harness.events).toEqual([]);
   });
 
   it("is what the apply-feed-limits command runs", async () => {

@@ -8,8 +8,6 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 interface TestPlugin {
   settings: {
     storageMode: string;
-    storageMigrationDismissedUntil?: string;
-    storageMigrationDeferralCount?: number;
   };
   saveSettings: () => Promise<void>;
   backupAndMigrateStorageToV2: () => Promise<void>;
@@ -56,21 +54,17 @@ beforeEach(() => {
 });
 
 describe("StorageMigrationModal", () => {
-  it("offers migration, export, and a session-only postponement", async () => {
+  it("offers migration, export, and cancel", async () => {
     const plugin = createPlugin();
     const modal = openModal(plugin);
 
     expect(findButton(modal, "Migrate")).toBeDefined();
     expect(findButton(modal, "Export")).toBeDefined();
-    expect(findButton(modal, "Later this session")).toBeDefined();
-    expect(findButton(modal, "Skip this version")).toBeUndefined();
-    expect(findButton(modal, "Remind me later")).toBeUndefined();
+    expect(findButton(modal, "Cancel")).toBeDefined();
 
-    findButton(modal, "Later this session")?.click();
+    findButton(modal, "Cancel")?.click();
     await flushPromises();
 
-    expect(plugin.settings.storageMigrationDismissedUntil).toBeUndefined();
-    expect(plugin.settings.storageMigrationDeferralCount).toBeUndefined();
     expect(plugin.saveSettings).not.toHaveBeenCalled();
     expect(plugin.backupAndMigrateStorageToV2).not.toHaveBeenCalled();
     expect(plugin.exportPortableDataBundle).not.toHaveBeenCalled();
@@ -80,14 +74,14 @@ describe("StorageMigrationModal", () => {
     const modal = openModal(createPlugin());
     const copy = modal.contentEl.textContent ?? "";
     expect(copy).toContain(
-      "Legacy JSON storage is no longer writable in RSS Dashboard 3.0.",
+      "Legacy JSON storage is read-only in RSS Dashboard 3.0.",
     );
-    expect(copy).toContain("articles remain readable");
+    expect(copy).toContain("browse articles and play saved audio");
+    expect(copy).toContain("Changes made during this session are not saved");
     expect(copy).toContain(
-      "read marks and playback progress are temporary until you migrate or export",
+      "last saved read marks, playback position, and preferences",
     );
-    expect(copy).toContain("current read marks, playback progress");
-    expect(copy).toContain("last-saved preferences");
+    expect(copy).toContain("from this session are discarded");
     expect(copy).toContain(
       "Preference changes made during this session are discarded",
     );
@@ -98,7 +92,7 @@ describe("StorageMigrationModal", () => {
     const copy = modal.contentEl.textContent ?? "";
 
     expect(copy).toContain(
-      "Shard storage v1 is no longer writable in RSS Dashboard 3.0.",
+      "Shard storage v1 is read-only in RSS Dashboard 3.0.",
     );
     expect(copy).not.toContain("Shard storage v1 storage");
   });
@@ -110,11 +104,9 @@ describe("StorageMigrationModal", () => {
     ).toBe(true);
   });
 
-  it("initially focuses the session-only postponement", () => {
+  it("initially focuses Cancel", () => {
     const modal = openModal(createPlugin());
-    expect(activeDocument.activeElement).toBe(
-      findButton(modal, "Later this session"),
-    );
+    expect(activeDocument.activeElement).toBe(findButton(modal, "Cancel"));
   });
 
   it("migrates on 'Migrate'", async () => {
