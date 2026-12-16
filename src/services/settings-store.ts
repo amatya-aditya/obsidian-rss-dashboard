@@ -580,7 +580,9 @@ export class SettingsStore {
       // already use, and a synced data.json that arrives later replaces this.
       if (data === null) {
         const pluginDir = normalizePath(this.resolvePluginDir());
+        this.settings.metadataStorageMode = "vault-location";
         this.settings.metadataStorageFolder = `${pluginDir}/data`;
+        this.settings.metadataStorageSchemaVersion = 2;
         this.settings.storageFolder = `${pluginDir}/data/feeds`;
       }
       // Two feeds sharing a feedId cannot both be refreshed or opened, since

@@ -74,6 +74,33 @@ beforeEach(() => {
 });
 
 describe("Storage location for a fresh install", () => {
+  it("starts with FreshRSS-compatible metadata and retains it after restart", async () => {
+    const app = App.createMock();
+    const first = await launch(app, null);
+
+    expect(first.plugin.settings.metadataStorageMode).toBe("vault-location");
+    expect(first.plugin.settings.metadataStorageSchemaVersion).toBe(2);
+    expect(await first.plugin.testFreshRssConnection()).not.toBe(
+      "storage-migration-required",
+    );
+    await addFeedAndSave(first.plugin);
+    expect(first.persisted()).toMatchObject({
+      metadataStorageMode: "vault-location",
+      metadataStorageFolder: `${PLUGIN_DIR}/data`,
+      metadataStorageSchemaVersion: 2,
+    });
+
+    const restarted = await launch(app, first.persisted());
+    expect(restarted.plugin.settings.metadataStorageMode).toBe(
+      "vault-location",
+    );
+    expect(restarted.plugin.settings.metadataStorageSchemaVersion).toBe(2);
+    expect(restarted.plugin.settings.feeds[0]?.items[0]).toMatchObject({
+      read: true,
+      starred: true,
+    });
+  });
+
   it("keeps feed shards and article state inside the plugin folder", async () => {
     const app = App.createMock();
     const { plugin } = await launch(app, null);
@@ -124,6 +151,11 @@ describe("Storage location for a fresh install", () => {
 
     expect(plugin.settings.storageFolder).toBe(".rss-dashboard-data/feeds");
     expect(plugin.settings.metadataStorageFolder).toBe(".rss-dashboard-data");
+    expect(plugin.settings.metadataStorageMode).toBe("plugin-default");
+    expect(plugin.settings.metadataStorageSchemaVersion).toBe(1);
+    expect(await plugin.testFreshRssConnection()).toBe(
+      "storage-migration-required",
+    );
     expect(
       await app.vault.adapter.exists(".rss-dashboard-data/user-state.json"),
     ).toBe(true);
