@@ -125,6 +125,10 @@ _Avoid_: YouTube playlist feed
 The deadline for refreshing one feed, measured from the start of its refresh attempt and covering its initial fetch and fallback requests. A feed inherits the global timeout unless it has a per-feed override; zero means no Dashboard-imposed deadline, and this setting applies to later refreshes rather than the initial import fetch.
 _Avoid_: Auto-refresh interval, refresh frequency
 
+**FreshRSS-linked feed**:
+An RSS Dashboard feed that receives articles through its matching subscription in FreshRSS. Its placement, retention, and article state belong to RSS Dashboard.
+_Avoid_: Synced feed, FreshRSS account
+
 ## Sidebar feed management
 
 **Per-feed refresh status**:
