@@ -67,8 +67,6 @@ function createPlugin() {
     importPortableDataBundleFromFile: vi.fn(async () => {}),
     exportPortableDataBundle: vi.fn(async () => {}),
     exportDataJson: vi.fn(async () => {}),
-    revertToLegacyJsonStorageWithOptions: vi.fn(async () => {}),
-    isShardFolderDeletionError: vi.fn(() => false),
     openStorageFolderInSystem: vi.fn(async () => {}),
     migrateMetadataToVaultLocation: vi.fn(async () => {}),
     revertMetadataToPluginDefault: vi.fn(async () => {}),

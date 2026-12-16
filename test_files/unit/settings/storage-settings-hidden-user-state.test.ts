@@ -29,10 +29,12 @@ function createPlugin(overrides: Partial<HintSettings> = {}) {
     JSON.stringify(DEFAULT_SETTINGS),
   ) as RssDashboardSettings;
   Object.assign(settings, overrides);
+  const isReadOnlyStorage = settings.storageMode !== "vault-shards-v2";
   return {
     app: obsidian.App.createMock(),
     settingTab: { display: vi.fn() },
     settings,
+    isReadOnlyStorage,
     saveSettings: vi.fn(async () => {}),
     getActiveDashboardView: vi.fn(async () => null),
     getOrphanedUserStatePath: vi.fn(async () => null),

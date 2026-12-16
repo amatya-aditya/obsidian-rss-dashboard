@@ -8,7 +8,6 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { isDeprecatedStorageMode } from "../../../src/utils/storage-deprecation-prompt";
 import { applyFeedRetentionLimits } from "../../../src/services/feed-parser/feed-retention";
 
 const BACKUP_ALL: AutoBackupSettings = {
@@ -76,6 +75,59 @@ describe("FeedStorageRepository", () => {
       .fn<(...args: unknown[]) => Promise<void>>()
       .mockResolvedValue(undefined);
   });
+
+  it.each(["legacy-json", "vault-shards"] as const)(
+    "does not persist settings from deprecated mode %s",
+    async (storageMode) => {
+      const settings = cloneSettings();
+      settings.storageMode = storageMode;
+      settings.feeds = [makeFeed()];
+      const write = vi.spyOn(app.vault.adapter, "write");
+
+      const result = await repository.persistSettings(settings, saveData);
+
+      expect(result).toEqual({
+        metadataSaved: false,
+        shardWriteCount: 0,
+        shardDeleteCount: 0,
+      });
+      expect(settings.feeds[0].feedId).toBeUndefined();
+      expect(saveData).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["legacy-json", "vault-shards"] as const)(
+    "does not apply any bundle import while the receiving vault is %s",
+    async (storageMode) => {
+      const receivingSettings = cloneSettings();
+      receivingSettings.storageMode = storageMode;
+      receivingSettings.feeds = [makeFeed({ feedId: "kept-feed" })];
+      const originalSettings = JSON.stringify(receivingSettings);
+      const sourceSettings = cloneSettings();
+      sourceSettings.storageMode = "vault-shards-v2";
+      sourceSettings.feeds = [makeFeed({ feedId: "incoming-feed" })];
+
+      await repository.importPortableDataBundle(
+        repository.buildPortableDataBundle(sourceSettings),
+        receivingSettings,
+        saveData,
+      );
+      await repository.importFeedBundle(
+        repository.buildFeedBundle(sourceSettings),
+        receivingSettings,
+        saveData,
+      );
+      await repository.importSettingsBundle(
+        repository.buildSettingsBundle(sourceSettings),
+        receivingSettings,
+        saveData,
+      );
+
+      expect(JSON.stringify(receivingSettings)).toBe(originalSettings);
+      expect(saveData).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns data.json as the feed local address in legacy mode", () => {
     const settings = cloneSettings();
@@ -427,51 +479,6 @@ describe("FeedStorageRepository", () => {
     expect(settings.feeds[0].items).toHaveLength(1);
   });
 
-  it("writes only the changed feed shard for item-state updates", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [
-      makeFeed({ feedId: "feed-1", title: "Feed One" }),
-      makeFeed({
-        feedId: "feed-2",
-        title: "Feed Two",
-        url: "https://example.com/feed-two.xml",
-        items: [
-          {
-            ...makeFeed().items[0],
-            guid: "https://example.com/articles/2",
-            link: "https://example.com/articles/2",
-            feedUrl: "https://example.com/feed-two.xml",
-            feedTitle: "Feed Two",
-          },
-        ],
-      }),
-    ];
-
-    const writeSpy = vi.spyOn(app.vault.adapter, "write");
-
-    await repository.persistSettings(settings, saveData, {
-      forceAllShards: true,
-      forceMetadata: true,
-    });
-
-    writeSpy.mockClear();
-    saveData.mockClear();
-
-    settings.feeds[0].items[0].read = true;
-
-    const result = await repository.persistSettings(settings, saveData);
-
-    expect(result.shardWriteCount).toBe(1);
-    expect(writeSpy).toHaveBeenCalledTimes(1);
-    expect(writeSpy).toHaveBeenCalledWith(
-      "RSS Data/Feeds/feed-1.json",
-      expect.any(String),
-    );
-    expect(saveData).not.toHaveBeenCalled();
-  });
-
   it("reports a missing shard after hydration", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards";
@@ -519,7 +526,7 @@ describe("FeedStorageRepository", () => {
 
   it("marks a missing shard as rebuilt once its feed has articles to write again", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
+    settings.storageMode = "vault-shards-v2";
     settings.storageFolder = "RSS Data/Feeds";
     const feed = makeFeed({ feedId: "feed-1", items: [] });
     settings.feeds = [feed];
@@ -548,7 +555,7 @@ describe("FeedStorageRepository", () => {
 
     it("does not create an empty shard for a feed whose shard was missing at startup", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       const feed = makeFeed({ feedId: "feed-1", items: [] });
       settings.feeds = [feed];
@@ -564,7 +571,7 @@ describe("FeedStorageRepository", () => {
 
     it("keeps a shard that sync delivers after startup instead of overwriting it with empty data", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       settings.feeds = [makeFeed({ feedId: "feed-1", items: [] })];
 
@@ -591,7 +598,7 @@ describe("FeedStorageRepository", () => {
 
     it("keeps a valid shard another device changed on disk when this device's copy of the feed is unchanged", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       settings.feeds = [makeFeed({ feedId: "feed-1" })];
       await repository.persistSettings(settings, saveData, {
@@ -620,7 +627,7 @@ describe("FeedStorageRepository", () => {
 
     it("repair skips feeds with nothing to rebuild from and keeps their warning", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       const unloaded = makeFeed({ feedId: "feed-1", items: [] });
       const loaded = makeFeed({
@@ -645,7 +652,7 @@ describe("FeedStorageRepository", () => {
 
     it("previews repair without writing, listing skipped feeds and shards that would lose articles", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       const twoArticles = [
         makeItem(),
@@ -770,7 +777,7 @@ describe("FeedStorageRepository", () => {
 
   it("recreates a shard removed externally even when feed data is unchanged", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
+    settings.storageMode = "vault-shards-v2";
     settings.storageFolder = "RSS Data/Feeds";
     settings.feeds = [makeFeed({ feedId: "feed-1" })];
 
@@ -796,7 +803,7 @@ describe("FeedStorageRepository", () => {
 
   it("recreates a shard corrupted externally even when feed data is unchanged", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
+    settings.storageMode = "vault-shards-v2";
     settings.storageFolder = "RSS Data/Feeds";
     settings.feeds = [makeFeed({ feedId: "feed-1" })];
 
@@ -817,7 +824,7 @@ describe("FeedStorageRepository", () => {
 
   it("repairs shards idempotently when the storage folder already exists", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
+    settings.storageMode = "vault-shards-v2";
     settings.storageFolder = "RSS Data/Feeds";
     settings.feeds = [makeFeed({ feedId: "feed-1" })];
 
@@ -832,99 +839,6 @@ describe("FeedStorageRepository", () => {
       skippedFeedCount: 0,
     });
     expect(saveData).toHaveBeenCalledTimes(1);
-  });
-
-  it("reverts to legacy JSON without deleting shard files unless requested", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.createFolder("RSS Data/Feeds");
-    await app.vault.create("RSS Data/Feeds/feed-1.json", '{"items":[]}');
-
-    await repository.revertToLegacyJson(settings, saveData);
-
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(app.vault.getAbstractFileByPath("RSS Data/Feeds")).toBeTruthy();
-    expect(
-      await vaultAdapter(app).read("RSS Data/Feeds/feed-1.json"),
-    ).toContain('"items":[]');
-  });
-
-  it("deletes the shard folder when revert is requested with cleanup enabled", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.createFolder("RSS Data/Feeds/Nested");
-    await app.vault.create("RSS Data/Feeds/feed-1.json", '{"items":[]}');
-    await app.vault.create("RSS Data/Feeds/Nested/feed-2.json", '{"items":[]}');
-
-    const rootFolder = app.vault.getAbstractFileByPath("RSS Data/Feeds");
-    expect(rootFolder).toBeTruthy();
-
-    await repository.revertToLegacyJson(settings, saveData, {
-      deleteShardFolder: true,
-    });
-
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(app.vault.getAbstractFileByPath("RSS Data/Feeds")).toBeNull();
-  });
-
-  it("also removes a parent folder the revert left empty", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-    await app.vault.createFolder("RSS Data/Feeds");
-    await app.vault.create("RSS Data/Feeds/feed-1.json", '{"items":[]}');
-
-    await repository.revertToLegacyJson(settings, saveData, {
-      deleteShardFolder: true,
-    });
-
-    expect(
-      await (
-        app.vault.adapter as unknown as {
-          exists(path: string): Promise<boolean>;
-        }
-      ).exists("RSS Data"),
-    ).toBe(false);
-  });
-
-  it("halts revert when the shard folder still exists after delete attempt", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.storageFolder = "RSS Data/Feeds";
-    settings.feeds = [makeFeed({ feedId: "feed-1" })];
-
-    await app.vault.createFolder("RSS Data/Feeds");
-    vi.spyOn(app.vault.adapter, "rmdir").mockResolvedValueOnce(undefined);
-    const adapterWithExists2 = app.vault.adapter as unknown as {
-      exists: (p: string) => Promise<boolean>;
-    };
-    vi.spyOn(adapterWithExists2, "exists").mockImplementation(
-      (path: string) => {
-        if (path === "RSS Data/Feeds") {
-          return Promise.resolve(true);
-        }
-
-        return Promise.resolve(false);
-      },
-    );
-
-    await expect(
-      repository.revertToLegacyJson(settings, saveData, {
-        deleteShardFolder: true,
-      }),
-    ).rejects.toThrow(
-      "Shard folder still exists after delete attempt: RSS Data/Feeds",
-    );
-
-    expect(settings.storageMode).toBe("vault-shards");
-    expect(saveData).not.toHaveBeenCalled();
   });
 
   it("builds a portable bundle with metadata and shards", () => {
@@ -1013,17 +927,17 @@ describe("FeedStorageRepository", () => {
 
   it("imports a portable bundle and restores metadata plus shard items", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "Legacy Data";
+    settings.storageMode = "vault-shards-v2";
+    settings.storageFolder = "Receiving Data/Feeds";
     settings.feeds = [makeFeed({ feedId: "old-feed", items: [] })];
 
     const bundle = {
       version: 1,
       exportedAt: Date.now(),
-      storageMode: "vault-shards",
+      storageMode: "vault-shards-v2",
       metadata: {
         ...cloneSettings(),
-        storageMode: "vault-shards",
+        storageMode: "vault-shards-v2",
         storageFolder: "Imported Data/Feeds",
         feeds: [
           {
@@ -1054,7 +968,7 @@ describe("FeedStorageRepository", () => {
 
     await repository.importPortableDataBundle(bundle, settings, saveData);
 
-    expect(settings.storageMode).toBe("vault-shards");
+    expect(settings.storageMode).toBe("vault-shards-v2");
     expect(settings.storageFolder).toBe("Imported Data/Feeds");
     expect(settings.feeds).toHaveLength(1);
     expect(settings.feeds[0].feedId).toBe("feed-1");
@@ -1064,9 +978,42 @@ describe("FeedStorageRepository", () => {
     ).toContain('"feedId": "feed-1"');
   });
 
+  it("imports a Legacy JSON bundle into the receiving v2 storage locations", async () => {
+    const sourceSettings = cloneSettings();
+    sourceSettings.storageMode = "legacy-json";
+    sourceSettings.storageFolder = "Legacy Data/Feeds";
+    sourceSettings.metadataStorageMode = "vault-location";
+    sourceSettings.metadataStorageFolder = "Legacy Data";
+    sourceSettings.feeds = [makeFeed({ feedId: "feed-1" })];
+    const bundle = repository.buildPortableDataBundle(sourceSettings);
+
+    const receivingSettings = cloneSettings();
+    receivingSettings.storageMode = "vault-shards-v2";
+    receivingSettings.storageFolder = "Receiving Data/Feeds";
+    receivingSettings.metadataStorageMode = "vault-location";
+    receivingSettings.metadataStorageFolder = "Receiving Data";
+
+    await repository.importPortableDataBundle(
+      bundle,
+      receivingSettings,
+      saveData,
+    );
+
+    expect(receivingSettings.storageMode).toBe("vault-shards-v2");
+    expect(receivingSettings.storageFolder).toBe("Receiving Data/Feeds");
+    expect(receivingSettings.metadataStorageMode).toBe("vault-location");
+    expect(receivingSettings.metadataStorageFolder).toBe("Receiving Data");
+    expect(
+      await vaultAdapter(app).read("Receiving Data/Feeds/feed-1.json"),
+    ).toContain('"feedId": "feed-1"');
+    await expect(
+      vaultAdapter(app).read("Legacy Data/Feeds/feed-1.json"),
+    ).rejects.toThrow();
+  });
+
   it("rejects portable bundle imports with unsupported schema versions", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
+    settings.storageMode = "vault-shards-v2";
     settings.feeds = [makeFeed({ feedId: "feed-1" })];
 
     await expect(
@@ -1090,17 +1037,17 @@ describe("FeedStorageRepository", () => {
 
   it("restores previous settings when import persistence fails", async () => {
     const settings = cloneSettings();
-    settings.storageMode = "legacy-json";
-    settings.storageFolder = "Legacy Data";
+    settings.storageMode = "vault-shards-v2";
+    settings.storageFolder = "Receiving Data/Feeds";
     settings.feeds = [makeFeed({ feedId: "legacy-feed" })];
 
     const bundle = {
       version: 1,
       exportedAt: Date.now(),
-      storageMode: "vault-shards",
+      storageMode: "vault-shards-v2",
       metadata: {
         ...cloneSettings(),
-        storageMode: "vault-shards",
+        storageMode: "vault-shards-v2",
         storageFolder: "Imported Data/Feeds",
         feeds: [
           {
@@ -1136,8 +1083,8 @@ describe("FeedStorageRepository", () => {
       repository.importPortableDataBundle(bundle, settings, saveData),
     ).rejects.toThrow("save failed");
 
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(settings.storageFolder).toBe("Legacy Data");
+    expect(settings.storageMode).toBe("vault-shards-v2");
+    expect(settings.storageFolder).toBe("Receiving Data/Feeds");
     expect(settings.feeds[0].feedId).toBe("legacy-feed");
     expect(settings.feeds[0].items).toHaveLength(1);
   });
@@ -1145,7 +1092,7 @@ describe("FeedStorageRepository", () => {
   describe("importFeedBundle", () => {
     it("applies feeds, folders, and tags but leaves app settings untouched", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "legacy-json";
+      settings.storageMode = "vault-shards-v2";
       settings.autoBackup = { ...BACKUP_ALL };
       settings.feeds = [makeFeed({ feedId: "old-feed", items: [] })];
 
@@ -1192,13 +1139,13 @@ describe("FeedStorageRepository", () => {
       expect(settings.feeds[0].items).toHaveLength(1);
       expect(settings.folders).toEqual(bundle.folders);
       expect(settings.availableTags).toEqual(bundle.availableTags);
-      expect(settings.storageMode).toBe("legacy-json");
+      expect(settings.storageMode).toBe("vault-shards-v2");
       expect(settings.autoBackup).toEqual(BACKUP_ALL);
     });
 
     it("ignores settings-shaped fields present in the input", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "legacy-json";
+      settings.storageMode = "vault-shards-v2";
       settings.autoBackup = { ...BACKUP_ALL };
       settings.feeds = [makeFeed({ feedId: "old-feed", items: [] })];
 
@@ -1215,7 +1162,7 @@ describe("FeedStorageRepository", () => {
 
       await repository.importFeedBundle(bundle, settings, saveData);
 
-      expect(settings.storageMode).toBe("legacy-json");
+      expect(settings.storageMode).toBe("vault-shards-v2");
       expect(settings.autoBackup).toEqual(BACKUP_ALL);
     });
 
@@ -1241,7 +1188,7 @@ describe("FeedStorageRepository", () => {
 
     it("restores previous feeds, folders, and tags when persistence fails", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "legacy-json";
+      settings.storageMode = "vault-shards-v2";
       settings.feeds = [makeFeed({ feedId: "legacy-feed" })];
       const previousFolders = cloneSettings().folders;
       const previousTags = [{ name: "kept-tag", color: "#000000" }];
@@ -1294,7 +1241,7 @@ describe("FeedStorageRepository", () => {
 
     it("round-trips a feed bundle exported via buildFeedBundle with no data loss", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       settings.feeds = [makeFeed({ feedId: "feed-1" })];
       settings.availableTags = [{ name: "example-tag", color: "#ffffff" }];
@@ -1302,7 +1249,7 @@ describe("FeedStorageRepository", () => {
       const bundle = repository.buildFeedBundle(settings);
 
       const target = cloneSettings();
-      target.storageMode = "vault-shards";
+      target.storageMode = "vault-shards-v2";
       target.storageFolder = "RSS Data/Feeds";
       target.feeds = [];
       target.availableTags = [];
@@ -1318,9 +1265,38 @@ describe("FeedStorageRepository", () => {
   });
 
   describe("importSettingsBundle", () => {
+    it("keeps receiving v2 locations when importing Legacy JSON settings", async () => {
+      const sourceSettings = cloneSettings();
+      sourceSettings.storageMode = "legacy-json";
+      sourceSettings.storageFolder = "Legacy Data/Feeds";
+      sourceSettings.metadataStorageMode = "vault-location";
+      sourceSettings.metadataStorageFolder = "Legacy Data";
+      const bundle = repository.buildSettingsBundle(sourceSettings);
+
+      const receivingSettings = cloneSettings();
+      receivingSettings.storageMode = "vault-shards-v2";
+      receivingSettings.storageFolder = "Receiving Data/Feeds";
+      receivingSettings.metadataStorageMode = "vault-location";
+      receivingSettings.metadataStorageFolder = "Receiving Data";
+
+      await repository.importSettingsBundle(
+        bundle,
+        receivingSettings,
+        saveData,
+      );
+
+      expect(receivingSettings.storageMode).toBe("vault-shards-v2");
+      expect(receivingSettings.storageFolder).toBe("Receiving Data/Feeds");
+      expect(receivingSettings.metadataStorageMode).toBe("vault-location");
+      expect(receivingSettings.metadataStorageFolder).toBe("Receiving Data");
+    });
+
     it("applies app settings but leaves feeds, folders, and tags untouched", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "legacy-json";
+      settings.storageMode = "vault-shards-v2";
+      settings.storageFolder = "Current Data/Feeds";
+      settings.metadataStorageMode = "vault-location";
+      settings.metadataStorageFolder = "Current Data";
       settings.autoBackup = { ...BACKUP_NONE };
       const previousFeeds = [makeFeed({ feedId: "kept-feed" })];
       settings.feeds = previousFeeds;
@@ -1334,7 +1310,7 @@ describe("FeedStorageRepository", () => {
         metadataStorageFolder: "RSS Data/Meta",
         settings: {
           ...cloneSettings(),
-          storageMode: "vault-shards" as const,
+          storageMode: "vault-shards-v2" as const,
           storageFolder: "RSS Data/Feeds",
           autoBackup: { ...BACKUP_ALL },
         },
@@ -1346,7 +1322,7 @@ describe("FeedStorageRepository", () => {
 
       await repository.importSettingsBundle(bundle, settings, saveData);
 
-      expect(settings.storageMode).toBe("vault-shards");
+      expect(settings.storageMode).toBe("vault-shards-v2");
       expect(settings.storageFolder).toBe("RSS Data/Feeds");
       expect(settings.autoBackup).toEqual(BACKUP_ALL);
       expect(settings.metadataStorageMode).toBe("vault-location");
@@ -1397,7 +1373,7 @@ describe("FeedStorageRepository", () => {
 
     it("restores previous app settings when persistence fails", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "legacy-json";
+      settings.storageMode = "vault-shards-v2";
       settings.autoBackup = { ...BACKUP_NONE };
       settings.feeds = [makeFeed({ feedId: "kept-feed" })];
 
@@ -1406,7 +1382,7 @@ describe("FeedStorageRepository", () => {
         exportedAt: Date.now(),
         settings: {
           ...cloneSettings(),
-          storageMode: "vault-shards" as const,
+          storageMode: "vault-shards-v2" as const,
           autoBackup: { ...BACKUP_ALL },
         },
       };
@@ -1419,7 +1395,7 @@ describe("FeedStorageRepository", () => {
         repository.importSettingsBundle(bundle, settings, saveData),
       ).rejects.toThrow("save failed");
 
-      expect(settings.storageMode).toBe("legacy-json");
+      expect(settings.storageMode).toBe("vault-shards-v2");
       expect(settings.autoBackup).toEqual(BACKUP_NONE);
       expect(settings.feeds[0].feedId).toBe("kept-feed");
     });
@@ -1488,7 +1464,7 @@ describe("FeedStorageRepository", () => {
 
     it("round-trips a settings bundle exported via buildSettingsBundle with no data loss", async () => {
       const settings = cloneSettings();
-      settings.storageMode = "vault-shards";
+      settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
       settings.autoBackup = { ...BACKUP_ALL };
 
@@ -1499,71 +1475,11 @@ describe("FeedStorageRepository", () => {
 
       await repository.importSettingsBundle(bundle, target, saveData);
 
-      expect(target.storageMode).toBe("vault-shards");
+      expect(target.storageMode).toBe("vault-shards-v2");
       expect(target.storageFolder).toBe("RSS Data/Feeds");
       expect(target.autoBackup).toEqual(BACKUP_ALL);
       expect(target.feeds[0].feedId).toBe("kept-feed");
     });
-  });
-});
-
-describe("storage transitions keep the deprecation prompt visible", () => {
-  let app: App;
-  let repository: FeedStorageRepository;
-  let saveData: import("vitest").Mock<(...args: unknown[]) => Promise<void>>;
-
-  beforeEach(() => {
-    app = App.createMock();
-    repository = new FeedStorageRepository(app);
-    saveData = vi
-      .fn<(...args: unknown[]) => Promise<void>>()
-      .mockResolvedValue(undefined);
-  });
-
-  it("keeps the reverted legacy mode deprecated", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards";
-    settings.feeds = [makeFeed()];
-
-    await repository.revertToLegacyJson(settings, saveData);
-
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(isDeprecatedStorageMode(settings.storageMode)).toBe(true);
-  });
-
-  it("keeps a reverted legacy mode deprecated", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards-v2";
-    settings.feeds = [makeFeed()];
-
-    await repository.revertToLegacyJson(settings, saveData);
-
-    expect(settings.storageMode).toBe("legacy-json");
-    expect(isDeprecatedStorageMode(settings.storageMode)).toBe(true);
-  });
-
-  it("persists the reverted mode through the supplied save callback", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards-v2";
-    settings.feeds = [makeFeed()];
-
-    await repository.revertToLegacyJson(settings, saveData);
-
-    expect(saveData).toHaveBeenCalledTimes(1);
-    const persisted = saveData.mock.calls[0]?.[0] as RssDashboardSettings;
-    expect(persisted.storageMode).toBe("legacy-json");
-  });
-
-  it("leaves the metadata location alone when reverting", async () => {
-    const settings = cloneSettings();
-    settings.storageMode = "vault-shards-v2";
-    settings.metadataStorageMode = "vault-location";
-    settings.metadataStorageFolder = ".rss-dashboard-data";
-
-    await repository.revertToLegacyJson(settings, saveData);
-
-    expect(settings.metadataStorageMode).toBe("vault-location");
-    expect(settings.metadataStorageFolder).toBe(".rss-dashboard-data");
   });
 });
 
@@ -2841,7 +2757,7 @@ describe("removing a feed deletes its shard file", () => {
     return adapter.exists(`.rss-dashboard-data/feeds/${feedId}.json`);
   }
 
-  for (const storageMode of ["vault-shards", "vault-shards-v2"] as const) {
+  for (const storageMode of ["vault-shards-v2"] as const) {
     it(`removes the shard from disk after the feed is deleted (${storageMode})`, async () => {
       const settings = cloneSettings();
       settings.storageMode = storageMode;

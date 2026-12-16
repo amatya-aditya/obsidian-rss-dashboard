@@ -58,7 +58,6 @@ import {
   type PersistSettingsOptions,
   type RepairPreview,
   type RepairResult,
-  ShardFolderDeletionError,
   MigrationDestinationConflictError,
 } from "./src/services/feed-storage-repository";
 import {
@@ -2587,53 +2586,9 @@ export default class RssDashboardPlugin extends Plugin {
     return this.repairVaultShards();
   }
 
-  public async revertToLegacyJsonStorage(): Promise<void> {
-    return this.revertToLegacyJsonStorageWithOptions();
-  }
-
-  public async revertToLegacyJsonStorageWithOptions(options?: {
-    deleteShardFolder?: boolean;
-  }): Promise<void> {
-    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
-    await this.flushPendingWrites();
-    storageLog("Plugin revert requested", {
-      currentMode: this.settings.storageMode,
-      folder: this.settings.storageFolder,
-      feedCount: this.settings.feeds.length,
-      deleteShardFolder: Boolean(options?.deleteShardFolder),
-    });
-    try {
-      await this.feedStorageRepository.revertToLegacyJson(
-        this.settings,
-        this.getMetadataSaveCallback(),
-        options,
-      );
-      this.initializeSettingsBackedServices();
-      await this.refreshDashboardViews();
-      if (this.settingTab) {
-        this.settingTab.refresh();
-      }
-      storageLog("Plugin revert completed", {
-        currentMode: this.settings.storageMode,
-      });
-    } catch (error) {
-      storageError("Plugin revert failed", error, {
-        currentMode: this.settings.storageMode,
-        folder: this.settings.storageFolder,
-      });
-      throw error;
-    }
-  }
-
   // ✅ ImportExportService extracted — all 875 tests passing
 
   // ✅ FolderService extracted — delegates to service
-  public isShardFolderDeletionError(
-    error: unknown,
-  ): error is ShardFolderDeletionError {
-    return error instanceof ShardFolderDeletionError;
-  }
-
   public async openStorageFolderInSystem(folderPath?: string): Promise<void> {
     const targetFolder = (folderPath ?? this.settings.storageFolder).trim();
     if (!targetFolder) {

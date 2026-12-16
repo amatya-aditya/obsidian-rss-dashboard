@@ -56,6 +56,75 @@ describe("ImportExportService", () => {
     noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
   });
 
+  it.each([
+    [
+      "portable bundles",
+      "portable",
+      {
+        version: 1,
+        exportedAt: 123,
+        storageMode: "vault-shards-v2",
+        metadata: { feeds: [] },
+        shards: [],
+      },
+    ],
+    [
+      "feed bundles",
+      "feed",
+      {
+        version: 1,
+        exportedAt: 123,
+        feeds: [],
+        folders: [],
+        availableTags: [],
+        shards: [],
+      },
+    ],
+    [
+      "settings bundles",
+      "settings",
+      {
+        version: 1,
+        exportedAt: 123,
+        settings: { storageMode: "vault-shards-v2" },
+      },
+    ],
+    ["user preferences", "preferences", { refreshInterval: 30 }],
+  ] as const)(
+    "does not confirm or import %s in a read-only vault",
+    async (_name, kind, payload) => {
+      const confirmImport = vi.fn().mockResolvedValue("confirm");
+      const importPortableDataBundle = vi.fn().mockResolvedValue(undefined);
+      const importFeedBundle = vi.fn().mockResolvedValue(undefined);
+      const importSettingsBundle = vi.fn().mockResolvedValue(undefined);
+      const importUserPreferences = vi.fn().mockResolvedValue(undefined);
+      const svc = new ImportExportService({
+        settings: makeSettings({ storageMode: "legacy-json" }),
+        isMobile: false,
+        confirmImport,
+        importPortableDataBundle,
+        importFeedBundle,
+        importSettingsBundle,
+        importUserPreferences,
+      });
+      const file = new File([JSON.stringify(payload)], `${kind}.json`);
+      const importFile = {
+        portable: () => svc.importPortableDataBundleFromFile(file),
+        feed: () => svc.importFeedBundleFromFile(file),
+        settings: () => svc.importSettingsBundleFromFile(file),
+        preferences: () => svc.importUserPreferencesFromFile(file),
+      }[kind];
+
+      await expect(importFile()).resolves.toBe("canceled");
+
+      expect(confirmImport).not.toHaveBeenCalled();
+      expect(importPortableDataBundle).not.toHaveBeenCalled();
+      expect(importFeedBundle).not.toHaveBeenCalled();
+      expect(importSettingsBundle).not.toHaveBeenCalled();
+      expect(importUserPreferences).not.toHaveBeenCalled();
+    },
+  );
+
   it("never shows a Notice directly — services are infrastructure, callers notify", async () => {
     const svc = new ImportExportService({
       settings: makeSettings(),
@@ -307,6 +376,49 @@ describe("ImportExportService", () => {
   });
 
   describe("importPortableDataBundleFromFile", () => {
+    it("previews a Legacy JSON bundle at the receiving v2 locations", async () => {
+      const confirmImport = vi.fn().mockResolvedValue("cancel");
+      const svc = new ImportExportService({
+        settings: makeSettings({
+          storageMode: "vault-shards-v2",
+          storageFolder: "Receiving Data/Feeds",
+          metadataStorageMode: "vault-location",
+          metadataStorageFolder: "Receiving Data",
+        }),
+        isMobile: false,
+        confirmImport,
+        importPortableDataBundle: vi.fn().mockResolvedValue(undefined),
+      });
+      const file = new File(
+        [
+          JSON.stringify({
+            version: 1,
+            exportedAt: 123,
+            storageMode: "legacy-json",
+            storageFolder: "Legacy Data/Feeds",
+            metadataStorageMode: "vault-location",
+            metadataStorageFolder: "Legacy Data",
+            metadata: {
+              storageMode: "legacy-json",
+              storageFolder: "Legacy Data/Feeds",
+              feeds: [],
+            },
+            shards: [],
+          }),
+        ],
+        "legacy-portable-bundle.json",
+        { type: "application/json" },
+      );
+
+      await svc.importPortableDataBundleFromFile(file);
+
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          storageLocationChange: null,
+        }),
+      );
+    });
+
     it("carries incomplete source details into the replacement confirmation", async () => {
       const confirmImport = vi.fn().mockResolvedValue("cancel");
       const svc = new ImportExportService({
@@ -620,6 +732,45 @@ describe("ImportExportService", () => {
   });
 
   describe("importSettingsBundleFromFile", () => {
+    it("previews a Legacy JSON settings bundle at the receiving v2 locations", async () => {
+      const confirmImport = vi.fn().mockResolvedValue("cancel");
+      const svc = new ImportExportService({
+        settings: makeSettings({
+          storageMode: "vault-shards-v2",
+          storageFolder: "Receiving Data/Feeds",
+          metadataStorageMode: "vault-location",
+          metadataStorageFolder: "Receiving Data",
+        }),
+        isMobile: false,
+        confirmImport,
+        importSettingsBundle: vi.fn().mockResolvedValue(undefined),
+      });
+      const file = new File(
+        [
+          JSON.stringify({
+            version: 1,
+            exportedAt: 123,
+            metadataStorageMode: "vault-location",
+            metadataStorageFolder: "Legacy Data",
+            settings: {
+              storageMode: "legacy-json",
+              storageFolder: "Legacy Data/Feeds",
+            },
+          }),
+        ],
+        "legacy-settings-bundle.json",
+        { type: "application/json" },
+      );
+
+      await svc.importSettingsBundleFromFile(file);
+
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          storageLocationChange: null,
+        }),
+      );
+    });
+
     it("parses bundle JSON and passes it to the import callback", async () => {
       const importSettingsBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({

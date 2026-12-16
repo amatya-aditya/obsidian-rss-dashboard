@@ -2216,30 +2216,6 @@ describe("settings store (issue #563)", () => {
       expect(saveData).not.toHaveBeenCalled();
     });
 
-    it("no-ops the deprecated-target storage facades on a read-only vault", async () => {
-      createPlugin(
-        savedSettings({
-          storageMode: "vault-shards",
-          feeds: [feed("kept", "RSS")],
-        }),
-      );
-      await plugin.loadSettings();
-      const write = vi.spyOn(adapter(), "write");
-      const persist = vi.spyOn(
-        seams().feedStorageRepository,
-        "persistSettings",
-      );
-
-      await plugin.revertToLegacyJsonStorageWithOptions({
-        deleteShardFolder: true,
-      });
-      await plugin.repairVaultShards();
-
-      expect(persist).not.toHaveBeenCalled();
-      expect(write).not.toHaveBeenCalled();
-      expect(plugin.settings.storageMode).toBe("vault-shards");
-    });
-
     it("takes no recovery baseline or unload snapshot on a read-only vault", async () => {
       createPlugin(
         savedSettings({

@@ -8,7 +8,7 @@ import type {
   RssDashboardSettings,
 } from "../types/types";
 import { comparableFromText, type OwnWriteRecord } from "./own-write-record";
-import { cloneJson, withSyncNonce } from "./storage-json";
+import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
 import {
@@ -431,9 +431,19 @@ export async function persistFeedStorage(
   options: PersistSettingsOptions,
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
+  if (settings.storageMode !== "vault-shards-v2") {
+    storageLog("Skipped write for retired storage mode", {
+      mode: settings.storageMode,
+    });
+    return {
+      metadataSaved: false,
+      shardWriteCount: 0,
+      shardDeleteCount: 0,
+    };
+  }
   host.ensureFeedIds(settings);
   if (options.scope === "article-state") {
-    return persistArticleState(settings, saveData, host);
+    return persistArticleState(settings, host);
   }
   storageLog("Persisting settings", {
     mode: settings.storageMode,
@@ -442,17 +452,6 @@ export async function persistFeedStorage(
     forceMetadata: Boolean(options.forceMetadata),
     forceAllShards: Boolean(options.forceAllShards),
   });
-
-  if (!isShardBackedMode(settings.storageMode)) {
-    await saveData(withSyncNonce(cloneJson(settings)));
-    storageLog("Saved full settings to legacy data.json");
-    host.capturePersistedState(settings);
-    return {
-      metadataSaved: true,
-      shardWriteCount: 0,
-      shardDeleteCount: 0,
-    };
-  }
 
   const normalizedStorageFolder = normalizeFolderPath(settings.storageFolder);
   const storageFolderChanged =
@@ -512,12 +511,10 @@ export async function persistFeedStorage(
     });
   }
 
-  if (settings.storageMode === "vault-shards-v2") {
-    await host.userState.save(settings, {
-      authoritativeLoadedState: options.authoritativeArticleState,
-      restoresArticlePresence: options.restoresArticlePresence,
-    });
-  }
+  await host.userState.save(settings, {
+    authoritativeLoadedState: options.authoritativeArticleState,
+    restoresArticlePresence: options.restoresArticlePresence,
+  });
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;
   storageLog("Finished persisting settings", {
@@ -540,27 +537,10 @@ export async function persistFeedStorage(
  */
 async function persistArticleState(
   settings: RssDashboardSettings,
-  saveData: (data: unknown) => Promise<void>,
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
-  if (settings.storageMode === "vault-shards-v2") {
-    await host.userState.save(settings);
-    storageLog("Saved article state to user-state.json");
-    return { metadataSaved: false, shardWriteCount: 0, shardDeleteCount: 0 };
-  }
-
-  if (!isShardBackedMode(settings.storageMode)) {
-    // Legacy JSON keeps article state inside the settings snapshot itself.
-    await saveData(withSyncNonce(cloneJson(settings)));
-    host.capturePersistedState(settings);
-    storageLog("Saved article state to legacy data.json");
-    return { metadataSaved: true, shardWriteCount: 0, shardDeleteCount: 0 };
-  }
-
-  // Shard storage v1 keeps article state inside shard content, which this
-  // scope must not write. Nothing to persist; the caller decides whether a
-  // full save is needed for that mode.
-  storageLog("Skipped article-state-only write in shard storage v1");
+  await host.userState.save(settings);
+  storageLog("Saved article state to user-state.json");
   return { metadataSaved: false, shardWriteCount: 0, shardDeleteCount: 0 };
 }
 

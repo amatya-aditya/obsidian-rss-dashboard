@@ -93,12 +93,12 @@ async function fullSave(
 }
 
 describe("full save golden (AC-019)", () => {
-  it("writes the same data.json and shard text as the base commit", async () => {
-    const actual = {
-      "vault-shards-v2": await fullSave("vault-shards-v2"),
-      "vault-shards": await fullSave("vault-shards"),
-    };
-    const golden = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as unknown;
-    expect(actual).toEqual(golden);
+  it("writes the same v2 data.json and shard text as the base commit", async () => {
+    const actual = { "vault-shards-v2": await fullSave("vault-shards-v2") };
+    const golden = JSON.parse(readFileSync(GOLDEN_PATH, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(actual).toEqual({ "vault-shards-v2": golden["vault-shards-v2"] });
   });
 });

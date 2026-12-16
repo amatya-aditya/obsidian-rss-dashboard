@@ -3,14 +3,9 @@ import * as obsidian from "obsidian";
 import { renderStorageSettingsTab } from "../../../src/settings/tabs/storage-settings-tab";
 import {
   RepairPreviewModal,
-  ShardDeletionFailureModal,
   UnloadedFeedsFolderChangeModal,
-  StorageTransitionModal,
 } from "../../../src/settings/modals/storage-settings-modals";
-import {
-  ShardFolderDeletionError,
-  type FeedStorageStatus,
-} from "../../../src/services/feed-storage-repository";
+import type { FeedStorageStatus } from "../../../src/services/feed-storage-repository";
 import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
@@ -53,30 +48,27 @@ function getSettingByName(containerEl: HTMLElement, name: string): HTMLElement {
 }
 
 function createPlugin() {
+  const settings = cloneSettings();
+  settings.storageMode = "vault-shards-v2";
   return {
     app: obsidian.App.createMock() as unknown as obsidian.App,
     settingTab: {
       display: vi.fn(),
     },
-    settings: cloneSettings(),
+    settings,
+    isReadOnlyStorage: false,
     saveSettings: vi.fn(async () => {}),
     getActiveDashboardView: vi.fn(async () => null),
     getOrphanedUserStatePath: vi.fn(async () => null),
     getMetadataFilePath: vi.fn(() => "rss-dashboard-data/data.json"),
     getStorageStatus: vi.fn((): FeedStorageStatus => ({
-      mode: "legacy-json" as const,
+      mode: "vault-shards-v2" as const,
       folder: ".rss-dashboard-data/feeds",
       shardCount: 0,
       feedCount: 0,
       migrationReady: true,
       lastRepairResult: "Not yet run",
     })),
-    revertToLegacyJsonStorage: vi.fn(async () => {}),
-    revertToLegacyJsonStorageWithOptions: vi.fn(async () => {}),
-    isShardFolderDeletionError: (
-      error: unknown,
-    ): error is ShardFolderDeletionError =>
-      error instanceof ShardFolderDeletionError,
     openStorageFolderInSystem: vi.fn(async () => {}),
     previewRepairVaultStorage: vi.fn(async () => ({
       rewriteCount: 1,
@@ -107,6 +99,40 @@ beforeEach(() => {
 });
 
 describe("General settings storage section", () => {
+  it("offers only v2 and repair while writable, and hides repair for deprecated vaults", () => {
+    const containerEl = createTestContainer();
+    const plugin = createPlugin();
+    plugin.settings.storageMode = "vault-shards-v2";
+    renderStorageSettingsTab(containerEl, plugin as never);
+
+    const options = Array.from(
+      getSettingByName(containerEl, "Feed storage mode").querySelectorAll(
+        "option",
+      ),
+    ).map((option) => option.value);
+    expect(options).toEqual(["vault-shards-v2"]);
+    expect(
+      Array.from(containerEl.querySelectorAll("button")).some(
+        (button) => button.textContent === "Repair/rebuild storage",
+      ),
+    ).toBe(true);
+
+    containerEl.empty();
+    plugin.settings.storageMode = "legacy-json";
+    plugin.isReadOnlyStorage = true;
+    renderStorageSettingsTab(containerEl, plugin as never);
+    expect(
+      getSettingByName(containerEl, "Feed storage mode").querySelector(
+        "select",
+      ),
+    ).toBeNull();
+    expect(
+      Array.from(containerEl.querySelectorAll("button")).some(
+        (button) => button.textContent === "Repair/rebuild storage",
+      ),
+    ).toBe(false);
+  });
+
   it("renders storage folder paths as full-width rows", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
@@ -230,168 +256,6 @@ describe("General settings storage section", () => {
     expect(descEl.textContent).toContain("Shard storage v2:");
   });
 
-  it("marks the storage transition modal for mobile safe-area positioning", () => {
-    const app = obsidian.App.createMock();
-    const modal = new StorageTransitionModal(app, {
-      currentMode: "legacy-json",
-      targetMode: "vault-shards",
-      storageFolder: ".rss-dashboard-data/feeds",
-    });
-
-    modal.open();
-
-    expect(
-      modal.modalEl.classList.contains("rss-storage-transition-modal"),
-    ).toBe(true);
-    expect(
-      modal.contentEl.querySelector(".rss-storage-transition-buttons"),
-    ).toBeTruthy();
-  });
-
-  it("renders the correct source and destination labels across all four storage transitions", () => {
-    const app = obsidian.App.createMock();
-
-    // 1. legacy-json -> vault-shards
-    const modalToV1 = new StorageTransitionModal(app, {
-      currentMode: "legacy-json",
-      targetMode: "vault-shards",
-      storageFolder: ".rss-dashboard-data/feeds",
-    });
-    modalToV1.open();
-    const paragraphsToV1 = Array.from(
-      modalToV1.contentEl.querySelectorAll("p"),
-    ).map((p) => p.textContent);
-    expect(paragraphsToV1[0]).toBe(
-      "You are switching from legacy data.json storage to shard storage v1.",
-    );
-    expect(paragraphsToV1[1]).toBe(
-      "Before continuing, back up your current data.json file. You can use the existing export action here first, then come back and apply the change.",
-    );
-    expect(paragraphsToV1[2]).toBe(
-      "Shard files will be written into: .rss-dashboard-data/feeds",
-    );
-
-    // 2. legacy-json -> vault-shards-v2
-    const modalToV2 = new StorageTransitionModal(app, {
-      currentMode: "legacy-json",
-      targetMode: "vault-shards-v2",
-      storageFolder: ".rss-dashboard-data/feeds",
-    });
-    modalToV2.open();
-    const paragraphsToV2 = Array.from(
-      modalToV2.contentEl.querySelectorAll("p"),
-    ).map((p) => p.textContent);
-    expect(paragraphsToV2[0]).toBe(
-      "You are switching from legacy data.json storage to shard storage v2.",
-    );
-    expect(paragraphsToV2[1]).toBe(
-      "Before continuing, back up your current data.json file. You can use the existing export action here first, then come back and apply the change.",
-    );
-    expect(paragraphsToV2[2]).toBe(
-      "Shard files will be written into: .rss-dashboard-data/feeds",
-    );
-
-    // 3. vault-shards -> legacy-json
-    const modalFromV1 = new StorageTransitionModal(app, {
-      currentMode: "vault-shards",
-      targetMode: "legacy-json",
-      storageFolder: ".rss-dashboard-data/feeds",
-    });
-    modalFromV1.open();
-    const paragraphsFromV1 = Array.from(
-      modalFromV1.contentEl.querySelectorAll("p"),
-    ).map((p) => p.textContent);
-    expect(paragraphsFromV1[0]).toBe(
-      "You are switching from shard storage v1 back to legacy data.json storage.",
-    );
-    expect(paragraphsFromV1[1]).toBe(
-      'All feeds will be stored in data.json again. If you choose cleanup, the shard folder ".rss-dashboard-data/feeds" will be deleted.',
-    );
-    expect(paragraphsFromV1[2]).toBe(
-      "You can also leave the shard folder in place if you want to keep it as a manual backup.",
-    );
-
-    // 4. vault-shards-v2 -> legacy-json
-    const modalFromV2 = new StorageTransitionModal(app, {
-      currentMode: "vault-shards-v2",
-      targetMode: "legacy-json",
-      storageFolder: ".rss-dashboard-data/feeds",
-    });
-    modalFromV2.open();
-    const paragraphsFromV2 = Array.from(
-      modalFromV2.contentEl.querySelectorAll("p"),
-    ).map((p) => p.textContent);
-    expect(paragraphsFromV2[0]).toBe(
-      "You are switching from shard storage v2 back to legacy data.json storage.",
-    );
-    expect(paragraphsFromV2[1]).toBe(
-      'All feeds will be stored in data.json again. If you choose cleanup, the shard folder ".rss-dashboard-data/feeds" will be deleted.',
-    );
-    expect(paragraphsFromV2[2]).toBe(
-      "You can also leave the shard folder in place if you want to keep it as a manual backup.",
-    );
-  });
-
-  it("keeps the retired v1 migration unavailable and still permits adjacent storage actions", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
-    plugin.settings.storageMode = "legacy-json";
-    vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      StorageTransitionModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("apply");
-    vi.spyOn(RepairPreviewModal.prototype, "open").mockImplementation(() => {});
-    vi.spyOn(RepairPreviewModal.prototype, "waitForClose").mockResolvedValue(
-      "repair",
-    );
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-    select.value = "vault-shards";
-    select.dispatchEvent(new Event("change"));
-
-    const buttons = Array.from(containerEl.querySelectorAll("button"));
-    const applyButton = buttons.find(
-      (button) => button.textContent === "Apply",
-    ) as HTMLButtonElement;
-    const repairButton = buttons.find(
-      (button) => button.textContent === "Repair/rebuild storage",
-    ) as HTMLButtonElement;
-    const importButton = buttons.find(
-      (button) => button.textContent === "Import portable data bundle",
-    ) as HTMLButtonElement;
-    const exportButton = buttons.find(
-      (button) => button.textContent === "Export portable data bundle",
-    ) as HTMLButtonElement;
-
-    applyButton.click();
-    repairButton.click();
-    importButton.click();
-    exportButton.click();
-
-    await Promise.resolve();
-
-    expect(noticeSpy).toHaveBeenCalledWith(
-      "[Stub Notice]",
-      "Shard storage v1 is retired; choose shard storage v2 instead.",
-    );
-    await vi.waitFor(() =>
-      expect(plugin.repairVaultStorage).toHaveBeenCalledTimes(1),
-    );
-    expect(plugin.exportPortableDataBundle).toHaveBeenCalledTimes(1);
-  });
-
   it("previews repair and leaves storage untouched when the user cancels", async () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
@@ -437,246 +301,9 @@ describe("General settings storage section", () => {
     expect(buttonLabels).toEqual(["Cancel", "Repair"]);
   });
 
-  it("does not trigger migration when the storage mode dropdown changes", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    plugin.settings.storageMode = "legacy-json";
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-
-    select.value = "vault-shards";
-    select.dispatchEvent(new Event("change"));
-
-    await Promise.resolve();
-
-    expect(plugin.revertToLegacyJsonStorage).not.toHaveBeenCalled();
-    expect(select.value).toBe("vault-shards");
-    expect(plugin.settings.storageMode).toBe("legacy-json");
-  });
-
-  it("exports data.json from the apply modal before migrating to shards", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    plugin.settings.storageMode = "legacy-json";
-    vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      StorageTransitionModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("export-data-json");
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-    select.value = "vault-shards";
-    select.dispatchEvent(new Event("change"));
-
-    const applyButton = Array.from(containerEl.querySelectorAll("button")).find(
-      (button) => button.textContent === "Apply",
-    ) as HTMLButtonElement;
-
-    applyButton.click();
-    await Promise.resolve();
-
-    expect(plugin.exportDataJson).toHaveBeenCalledTimes(1);
-  });
-
-  it("passes the delete-shard-folder choice when applying a shards-to-legacy change", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    plugin.settings.storageMode = "vault-shards";
-    plugin.getStorageStatus = vi.fn(() => ({
-      mode: "vault-shards" as const,
-      folder: ".rss-dashboard-data/feeds",
-      shardCount: 3,
-      feedCount: 3,
-      migrationReady: false,
-      lastRepairResult: "Migration completed",
-    }));
-    vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      StorageTransitionModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("apply-delete-shards");
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-    select.value = "legacy-json";
-    select.dispatchEvent(new Event("change"));
-
-    const applyButton = Array.from(containerEl.querySelectorAll("button")).find(
-      (button) => button.textContent === "Apply",
-    ) as HTMLButtonElement;
-
-    applyButton.click();
-    await Promise.resolve();
-
-    expect(plugin.revertToLegacyJsonStorageWithOptions).toHaveBeenCalledWith({
-      deleteShardFolder: true,
-    });
-  });
-
-  it("pauses revert when shard deletion fails and can continue with apply anyway", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    plugin.settings.storageMode = "vault-shards";
-    plugin.getStorageStatus = vi.fn(() => ({
-      mode: "vault-shards" as const,
-      folder: ".rss-dashboard-data/feeds",
-      shardCount: 3,
-      feedCount: 3,
-      migrationReady: false,
-      lastRepairResult: "Migration completed",
-    }));
-    plugin.revertToLegacyJsonStorageWithOptions = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new ShardFolderDeletionError(
-          ".rss-dashboard-data/feeds",
-          "Shard folder still exists after delete attempt",
-        ),
-      )
-      .mockResolvedValueOnce(undefined);
-
-    vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      StorageTransitionModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("apply-delete-shards");
-    vi.spyOn(ShardDeletionFailureModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      ShardDeletionFailureModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("apply-anyway");
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-    select.value = "legacy-json";
-    select.dispatchEvent(new Event("change"));
-
-    const applyButton = Array.from(containerEl.querySelectorAll("button")).find(
-      (button) => button.textContent === "Apply",
-    ) as HTMLButtonElement;
-
-    applyButton.click();
-    await flushAsyncWork();
-
-    expect(plugin.revertToLegacyJsonStorageWithOptions).toHaveBeenNthCalledWith(
-      1,
-      {
-        deleteShardFolder: true,
-      },
-    );
-    expect(plugin.revertToLegacyJsonStorageWithOptions).toHaveBeenNthCalledWith(
-      2,
-      {
-        deleteShardFolder: false,
-      },
-    );
-  });
-
-  it("can open the shard folder after delete failure before the user decides", async () => {
-    const containerEl = createTestContainer();
-    const plugin = createPlugin();
-    plugin.settings.storageMode = "vault-shards";
-    plugin.getStorageStatus = vi.fn(() => ({
-      mode: "vault-shards" as const,
-      folder: ".rss-dashboard-data/feeds",
-      shardCount: 3,
-      feedCount: 3,
-      migrationReady: false,
-      lastRepairResult: "Migration completed",
-    }));
-    plugin.revertToLegacyJsonStorageWithOptions = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new ShardFolderDeletionError(
-          ".rss-dashboard-data/feeds",
-          "Shard folder still exists after delete attempt",
-        ),
-      );
-
-    vi.spyOn(StorageTransitionModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(
-      StorageTransitionModal.prototype,
-      "waitForClose",
-    ).mockResolvedValue("apply-delete-shards");
-    vi.spyOn(ShardDeletionFailureModal.prototype, "open").mockImplementation(
-      () => {},
-    );
-    vi.spyOn(ShardDeletionFailureModal.prototype, "waitForClose")
-      .mockResolvedValueOnce("open-folder")
-      .mockResolvedValueOnce("cancel");
-
-    renderStorageSettingsTab(containerEl, plugin as never);
-
-    const storageModeSetting = getSettingByName(
-      containerEl,
-      "Feed storage mode",
-    );
-    const select = storageModeSetting.querySelector(
-      "select",
-    ) as HTMLSelectElement;
-    select.value = "legacy-json";
-    select.dispatchEvent(new Event("change"));
-
-    const applyButton = Array.from(containerEl.querySelectorAll("button")).find(
-      (button) => button.textContent === "Apply",
-    ) as HTMLButtonElement;
-
-    applyButton.click();
-    await flushAsyncWork();
-
-    expect(plugin.openStorageFolderInSystem).toHaveBeenCalledWith(
-      ".rss-dashboard-data/feeds",
-    );
-    expect(plugin.revertToLegacyJsonStorageWithOptions).toHaveBeenCalledTimes(
-      1,
-    );
-  });
-
   it("updates the storage folder setting through a standard text input", async () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
-    plugin.settings.storageMode = "legacy-json";
-
     renderStorageSettingsTab(containerEl, plugin as never);
 
     const storageFolderSetting = getSettingByName(
@@ -700,7 +327,7 @@ describe("General settings storage section", () => {
     expect(plugin.settings.storageFolder).toBe(
       ".rss-dashboard-data/custom-feeds",
     );
-    expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+    expect(plugin.repairVaultStorage).toHaveBeenCalledTimes(1);
   });
 
   describe("changing the storage folder on a device whose feeds have not loaded", () => {
@@ -761,7 +388,7 @@ describe("General settings storage section", () => {
       await applyFolderChange(plugin, "rss-dashboard-data/feeds");
 
       expect(plugin.settings.storageFolder).toBe("rss-dashboard-data/feeds");
-      expect(plugin.saveSettings).toHaveBeenCalledTimes(1);
+      expect(plugin.repairVaultStorage).toHaveBeenCalledTimes(1);
     });
 
     it("changes the folder without a warning when every feed has loaded", async () => {

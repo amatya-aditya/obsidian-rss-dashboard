@@ -21,7 +21,11 @@ import {
   type ImportKind,
   type ImportResult,
 } from "./import-confirmation-model";
-import { normalizeFolderPath } from "./feed-storage-repository";
+import {
+  normalizeFolderPath,
+  resolveStorageImportTarget,
+} from "./feed-storage-repository";
+import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import {
   parseFeedBundle,
   parsePortableDataBundle,
@@ -206,6 +210,7 @@ export class ImportExportService {
    * @throws {Error} If JSON parsing fails or import handler is not available
    */
   async importPortableDataBundleFromFile(file: File): Promise<ImportResult> {
+    if (isDeprecatedStorageMode(this.settings.storageMode)) return "canceled";
     const text = await file.text();
     let parsed: unknown;
 
@@ -229,7 +234,7 @@ export class ImportExportService {
     // mode and data.json location override the copies inside its metadata.
     const incoming: Record<string, unknown> = {
       ...bundle.metadata,
-      storageMode: bundle.storageMode,
+      storageMode: bundle.storageMode ?? bundle.metadata.storageMode,
       metadataStorageMode:
         bundle.metadataStorageMode ?? current.metadataStorageMode,
       metadataStorageFolder:
@@ -240,6 +245,15 @@ export class ImportExportService {
         bundle.metadata.storageFolder,
       );
     }
+    Object.assign(
+      incoming,
+      resolveStorageImportTarget(this.settings, {
+        storageMode: bundle.storageMode ?? bundle.metadata.storageMode,
+        storageFolder: bundle.metadata.storageFolder,
+        metadataStorageMode: bundle.metadataStorageMode,
+        metadataStorageFolder: bundle.metadataStorageFolder,
+      }),
+    );
 
     const decision = await this.confirmImport({
       kind: "replacing",
@@ -299,6 +313,7 @@ export class ImportExportService {
    * @throws {Error} If JSON parsing fails or import handler is not available
    */
   async importFeedBundleFromFile(file: File): Promise<ImportResult> {
+    if (isDeprecatedStorageMode(this.settings.storageMode)) return "canceled";
     const text = await file.text();
     let parsed: unknown;
 
@@ -378,6 +393,7 @@ export class ImportExportService {
    * @throws {Error} If JSON parsing fails or import handler is not available
    */
   async importSettingsBundleFromFile(file: File): Promise<ImportResult> {
+    if (isDeprecatedStorageMode(this.settings.storageMode)) return "canceled";
     const text = await file.text();
     let parsed: unknown;
 
@@ -408,6 +424,17 @@ export class ImportExportService {
     if (bundle.metadataStorageFolder !== undefined) {
       incoming.metadataStorageFolder = bundle.metadataStorageFolder;
     }
+    Object.assign(
+      incoming,
+      resolveStorageImportTarget(this.settings, {
+        storageMode: bundle.settings.storageMode,
+        storageFolder: bundle.settings.storageFolder,
+        metadataStorageMode:
+          bundle.metadataStorageMode ?? bundle.settings.metadataStorageMode,
+        metadataStorageFolder:
+          bundle.metadataStorageFolder ?? bundle.settings.metadataStorageFolder,
+      }),
+    );
 
     const current = this.currentPreferences();
     const decision = await this.confirmImport({
@@ -434,6 +461,7 @@ export class ImportExportService {
    * @throws {Error} If the file is not a JSON object or import handler is not available
    */
   async importUserPreferencesFromFile(file: File): Promise<ImportResult> {
+    if (isDeprecatedStorageMode(this.settings.storageMode)) return "canceled";
     const text = await file.text();
     let parsed: unknown;
 
@@ -469,6 +497,10 @@ export class ImportExportService {
     if (typeof preferences.storageFolder === "string") {
       incoming.storageFolder = normalizeFolderPath(preferences.storageFolder);
     }
+    Object.assign(
+      incoming,
+      resolveStorageImportTarget(this.settings, preferences),
+    );
 
     const decision = await this.confirmImport({
       kind,

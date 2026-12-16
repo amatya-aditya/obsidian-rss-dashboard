@@ -193,7 +193,7 @@ describe("article-state-only persistence (#1384)", () => {
     expect(adapterFiles(app).get(SHARD_PATH)).toBe(shardBefore);
   });
 
-  it("writes only data.json for a scoped save in Legacy JSON storage", async () => {
+  it("does not write article state for a scoped save in Legacy JSON storage", async () => {
     const repository = new FeedStorageRepository(app);
     const settings = settingsFor("legacy-json", [
       makeFeed("feed-1", [makeItem({ read: true })]),
@@ -208,11 +208,11 @@ describe("article-state-only persistence (#1384)", () => {
     });
 
     expect(result).toEqual({
-      metadataSaved: true,
+      metadataSaved: false,
       shardWriteCount: 0,
       shardDeleteCount: 0,
     });
-    expect(saveData).toHaveBeenCalledTimes(1);
+    expect(saveData).not.toHaveBeenCalled();
     expect(shardCalls(write)).toEqual([]);
   });
 

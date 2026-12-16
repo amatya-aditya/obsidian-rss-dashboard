@@ -15,20 +15,14 @@ import {
   MetadataCleanupModal,
   MetadataLocationClearModal,
   RepairPreviewModal,
-  ShardDeletionFailureModal,
   UnloadedFeedsFolderChangeModal,
-  StorageTransitionModal,
   type MetadataCleanupAction,
-  type ShardDeletionFailureAction,
-  type StorageTransitionAction,
-  type StorageTransitionOptions,
 } from "../modals/storage-settings-modals";
 import {
   isHiddenFromSync,
   type FeedStorageStatus,
   type RepairPreview,
   type RepairResult,
-  type ShardFolderDeletionError,
 } from "../../services/feed-storage-repository";
 import { addInputClearButton } from "../../utils/input-clear-button";
 import { renderStorageReadOnlyBanner } from "../../components/storage-read-only-banner";
@@ -47,7 +41,6 @@ export interface StorageSettingsPlugin {
   getStorageStatus(): FeedStorageStatus;
   getOrphanedUserStatePath(): Promise<string | null>;
   getMetadataFilePath(): string;
-  migrateToVaultShardsV2(): Promise<void>;
   getUnloadedShardFeedCount(): number;
   previewRepairVaultStorage(): Promise<RepairPreview>;
   repairVaultStorage(): Promise<RepairResult>;
@@ -57,12 +50,6 @@ export interface StorageSettingsPlugin {
   exportFeedBundle(): Promise<void>;
   importSettingsBundleFromFile(file: File): Promise<ImportResult>;
   exportSettingsBundle(): Promise<void>;
-  exportDataJson(): Promise<void>;
-  revertToLegacyJsonStorageWithOptions(options?: {
-    deleteShardFolder?: boolean;
-  }): Promise<void>;
-  isShardFolderDeletionError(error: unknown): error is ShardFolderDeletionError;
-  openStorageFolderInSystem(folderPath?: string): Promise<void>;
   migrateMetadataToVaultLocation(): Promise<void>;
   revertMetadataToPluginDefault(): Promise<void>;
 }
@@ -235,24 +222,24 @@ function renderModeAndFolderSettings(
   );
   descFragment.appendChild(v2Div);
 
-  const storageModeSetting = new Setting(containerEl)
-    .setName("Feed storage mode")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("legacy-json", "Legacy JSON")
-        .addOption("vault-shards", "Shard storage v1")
-        .addOption("vault-shards-v2", "Shard storage v2")
-        .setValue(state.pendingStorageMode)
-        .onChange((value) => {
-          storageLog("Storage mode dropdown changed", {
-            requestedMode: value,
-            currentMode: plugin.settings.storageMode,
-            folder: plugin.settings.storageFolder,
-          });
-          state.pendingStorageMode =
-            value as typeof plugin.settings.storageMode;
-        }),
+  const storageModeSetting = new Setting(containerEl).setName(
+    "Feed storage mode",
+  );
+  if (plugin.isReadOnlyStorage) {
+    storageModeSetting.setDesc(
+      plugin.settings.storageMode === "legacy-json"
+        ? "Legacy JSON (read-only). Migrate to shard storage v2 to enable writes."
+        : "Shard storage v1 (read-only). Migrate to shard storage v2 to enable writes.",
     );
+  } else {
+    storageModeSetting.addDropdown((dropdown) =>
+      dropdown
+        .addOption("vault-shards-v2", "Shard storage v2")
+        .setValue("vault-shards-v2")
+        .setDisabled(true),
+    );
+    storageModeSetting.setDesc("Shard storage v2 is the supported mode.");
+  }
   // Setting.setDesc routes fragments through a realm-sensitive instanceof.
   storageModeSetting.descEl.empty();
   storageModeSetting.descEl.appendChild(descFragment);
@@ -266,6 +253,7 @@ function renderModeAndFolderSettings(
       text
         .setPlaceholder(".rss-dashboard-data/feeds")
         .setValue(plugin.settings.storageFolder)
+        .setDisabled(plugin.isReadOnlyStorage)
         .onChange((value) => {
           state.pendingStorageFolder =
             value.trim() || ".rss-dashboard-data/feeds";
@@ -295,12 +283,6 @@ function renderModeAndFolderSettings(
     );
     leftoverStateSetting.settingEl.hidden = false;
   });
-
-  new Setting(containerEl)
-    .setName("Repair/rebuild storage")
-    .setDesc(
-      "Use this when shard storage seems out of sync, incomplete, or after manual folder moves. This will: 1. Re-check and normalize your feed storage folder path. 2. Regenerate shard files for feeds whose articles are loaded; feeds with no loaded articles are skipped. 3. Force-save storage metadata. 4. Refresh storage status.",
-    );
 }
 
 function renderStorageActionSettings(
@@ -313,10 +295,12 @@ function renderStorageActionSettings(
   storageActions
     .setName("Storage actions")
     .setDesc(
-      "Apply the selected storage mode, repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows.",
+      "Apply the feed storage folder, repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows.",
     );
   addApplyButton(storageActions, plugin, state);
-  addRepairButton(storageActions, plugin);
+  if (!plugin.isReadOnlyStorage) {
+    addRepairButton(storageActions, plugin);
+  }
   addBundleButtons(storageActions, plugin);
 
   const applyButton = Array.from(
@@ -351,74 +335,31 @@ async function applyStorageSettings(
   plugin: StorageSettingsPlugin,
   state: StorageSettingsState,
 ): Promise<void> {
-  const modeChanged = state.pendingStorageMode !== plugin.settings.storageMode;
-  const folderChanged =
-    state.pendingStorageFolder !== plugin.settings.storageFolder;
-  storageLog("Clicked apply storage settings", {
-    pendingStorageMode: state.pendingStorageMode,
-    currentMode: plugin.settings.storageMode,
-    pendingStorageFolder: state.pendingStorageFolder,
-    currentFolder: plugin.settings.storageFolder,
-    modeChanged,
-    folderChanged,
-    feedCount: plugin.settings.feeds.length,
-  });
-
-  if (!modeChanged && !folderChanged) {
+  if (plugin.isReadOnlyStorage) {
+    new Notice("Migrate to shard storage v2 before changing storage settings.");
+    return;
+  }
+  if (state.pendingStorageMode !== "vault-shards-v2") {
+    new Notice("Shard storage v2 is the only supported storage mode.");
+    return;
+  }
+  if (state.pendingStorageFolder === plugin.settings.storageFolder) {
     new Notice("No storage changes to apply.");
     return;
   }
-
-  if (folderChanged) {
-    const unloadedFeedCount = plugin.getUnloadedShardFeedCount();
-    if (
-      unloadedFeedCount > 0 &&
-      !(await confirmStorageFolderChange(plugin, unloadedFeedCount))
-    ) {
-      return;
-    }
-  }
-
-  if (!modeChanged && folderChanged) {
-    await applyFolderOnlyChange(plugin, state);
+  const unloadedFeedCount = plugin.getUnloadedShardFeedCount();
+  if (
+    unloadedFeedCount > 0 &&
+    !(await confirmStorageFolderChange(plugin, unloadedFeedCount))
+  ) {
     return;
   }
-
-  await applyStorageModeChange(plugin, state, folderChanged);
-}
-
-async function confirmStorageFolderChange(
-  plugin: StorageSettingsPlugin,
-  unloadedFeedCount: number,
-): Promise<boolean> {
-  const warningModal = new UnloadedFeedsFolderChangeModal(plugin.app, {
-    unloadedFeedCount,
-    totalFeedCount: plugin.settings.feeds.length,
-  });
-  const warningClosed = warningModal.waitForClose();
-  warningModal.open();
-  if ((await warningClosed) === "apply") {
-    return true;
-  }
-  storageLog("Storage folder change cancelled: feeds not loaded", {
-    unloadedFeedCount,
-  });
-  return false;
-}
-
-async function applyFolderOnlyChange(
-  plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
-): Promise<void> {
+  plugin.settings.storageFolder = state.pendingStorageFolder;
   try {
-    plugin.settings.storageFolder = state.pendingStorageFolder;
-    if (plugin.settings.storageMode === "vault-shards") {
-      await plugin.repairVaultStorage();
-    } else {
-      await plugin.saveSettings();
-    }
-    new Notice(`Storage folder updated to "${state.pendingStorageFolder}".`);
+    await plugin.repairVaultStorage();
+    state.pendingStorageFolder = plugin.settings.storageFolder;
     noticeHiddenUserState(plugin);
+    new Notice(`Storage folder updated to "${state.pendingStorageFolder}".`);
   } catch (error) {
     storageError("Storage folder apply failed", error, {
       pendingStorageFolder: state.pendingStorageFolder,
@@ -432,150 +373,17 @@ async function applyFolderOnlyChange(
   }
 }
 
-async function applyStorageModeChange(
+async function confirmStorageFolderChange(
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
-  folderChanged: boolean,
-): Promise<void> {
-  const originalFolder = plugin.settings.storageFolder;
-  if (folderChanged) {
-    plugin.settings.storageFolder = state.pendingStorageFolder;
-    await plugin.saveSettings();
-  }
-
-  const modalOptions: StorageTransitionOptions = {
-    currentMode: plugin.settings.storageMode,
-    targetMode: state.pendingStorageMode,
-    storageFolder:
-      plugin.settings.storageFolder.trim() || ".rss-dashboard-data/feeds",
-  };
-  const modal = new StorageTransitionModal(plugin.app, modalOptions);
-  modal.open();
-  const action: StorageTransitionAction = await modal.waitForClose();
-  if (action === "cancel") {
-    if (folderChanged) {
-      plugin.settings.storageFolder = originalFolder;
-      await plugin.saveSettings();
-    }
-    return;
-  }
-
-  try {
-    if (await runStorageTransition(plugin, state, action, folderChanged)) {
-      state.pendingStorageMode = plugin.settings.storageMode;
-      state.pendingStorageFolder = plugin.settings.storageFolder;
-    }
-  } catch (error) {
-    storageError("Apply storage settings action failed", error, {
-      pendingStorageMode: state.pendingStorageMode,
-      currentMode: plugin.settings.storageMode,
-      pendingStorageFolder: state.pendingStorageFolder,
-      currentFolder: plugin.settings.storageFolder,
-    });
-    new Notice(
-      `Storage change failed${
-        error instanceof Error ? `: ${error.message}` : ""
-      }`,
-    );
-  }
-}
-
-async function runStorageTransition(
-  plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
-  action: StorageTransitionAction,
-  folderChanged: boolean,
+  unloadedFeedCount: number,
 ): Promise<boolean> {
-  if (action === "export-data-json") {
-    await plugin.exportDataJson();
-    return false;
-  }
-  if (state.pendingStorageMode === "vault-shards") {
-    // The v1-target migration is retired at the 3.0 cutoff; the selector
-    // entry itself is removed with the retired writer surface in Slice 4.
-    new Notice("Shard storage v1 is retired; choose shard storage v2 instead.");
-    return false;
-  }
-  if (state.pendingStorageMode === "vault-shards-v2") {
-    await plugin.migrateToVaultShardsV2();
-    new Notice(
-      folderChanged
-        ? `Storage folder updated to "${state.pendingStorageFolder}" and vault storage v2 migration completed.`
-        : "Vault storage v2 migration completed.",
-    );
-    noticeHiddenUserState(plugin);
-    return true;
-  }
-  if (!(await revertToLegacyStorage(plugin, action))) {
-    return false;
-  }
-  new Notice(
-    folderChanged
-      ? `Storage folder updated to "${state.pendingStorageFolder}" and legacy JSON storage enabled.`
-      : "Legacy JSON storage enabled.",
-  );
-  return true;
-}
-
-async function revertToLegacyStorage(
-  plugin: StorageSettingsPlugin,
-  action: StorageTransitionAction,
-): Promise<boolean> {
-  if (action !== "apply-delete-shards") {
-    await plugin.revertToLegacyJsonStorageWithOptions({
-      deleteShardFolder: false,
-    });
-    return true;
-  }
-  try {
-    await plugin.revertToLegacyJsonStorageWithOptions({
-      deleteShardFolder: true,
-    });
-    return true;
-  } catch (error) {
-    if (!plugin.isShardFolderDeletionError(error)) {
-      throw error;
-    }
-    const followUpAction = await runShardDeletionFailureFlow(
-      plugin,
-      plugin.settings.storageFolder,
-    );
-    if (followUpAction === "cancel") {
-      return false;
-    }
-    await plugin.revertToLegacyJsonStorageWithOptions({
-      deleteShardFolder: false,
-    });
-  }
-  return true;
-}
-
-async function runShardDeletionFailureFlow(
-  plugin: StorageSettingsPlugin,
-  storageFolder: string,
-): Promise<"cancel" | "apply-anyway"> {
-  while (true) {
-    const failureModal = new ShardDeletionFailureModal(
-      plugin.app,
-      storageFolder,
-    );
-    failureModal.open();
-    const action: ShardDeletionFailureAction =
-      await failureModal.waitForClose();
-    if (action !== "open-folder") {
-      return action;
-    }
-    try {
-      await plugin.openStorageFolderInSystem(storageFolder);
-    } catch (error) {
-      storageError("Open shard folder action failed", error, { storageFolder });
-      new Notice(
-        `Could not open shard folder${
-          error instanceof Error ? `: ${error.message}` : ""
-        }`,
-      );
-    }
-  }
+  const warningModal = new UnloadedFeedsFolderChangeModal(plugin.app, {
+    unloadedFeedCount,
+    totalFeedCount: plugin.settings.feeds.length,
+  });
+  const warningClosed = warningModal.waitForClose();
+  warningModal.open();
+  return (await warningClosed) === "apply";
 }
 
 function addRepairButton(

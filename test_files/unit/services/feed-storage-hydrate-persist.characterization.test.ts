@@ -168,7 +168,7 @@ describe("FeedStorageRepository hydrate/persist storage mechanics (characterizat
   it("flags a hidden storage folder when no feed's shard is present", async () => {
     const repository = new FeedStorageRepository(app);
     const settings = settingsFor(
-      "vault-shards",
+      "vault-shards-v2",
       [makeFeed("feed-1", [])],
       ".rss-dashboard-data/feeds",
     );
@@ -233,7 +233,7 @@ describe("FeedStorageRepository hydrate/persist storage mechanics (characterizat
   it("moves shards to the new folder and prunes the emptied previous folder", async () => {
     const repository = new FeedStorageRepository(app);
     const settings = settingsFor(
-      "vault-shards",
+      "vault-shards-v2",
       [makeFeed("feed-1", [makeItem()])],
       "old-data/feeds",
     );
@@ -285,7 +285,7 @@ describe("FeedStorageRepository hydrate/persist storage mechanics (characterizat
     expect(adapterFiles(app).has(`${SHARD_FOLDER}/feed-1.json`)).toBe(false);
   });
 
-  it("returns the legacy early results and writes no shards in legacy JSON mode", async () => {
+  it("does not persist legacy JSON settings", async () => {
     const saveData = vi
       .fn<(data: unknown) => Promise<void>>()
       .mockResolvedValue(undefined);
@@ -301,7 +301,7 @@ describe("FeedStorageRepository hydrate/persist storage mechanics (characterizat
 
     await repository.persistSettings(settings, saveData);
 
-    expect(saveData).toHaveBeenCalledTimes(1);
+    expect(saveData).not.toHaveBeenCalled();
     expect(adapterFiles(app).has(`${SHARD_FOLDER}/feed-1.json`)).toBe(false);
   });
 

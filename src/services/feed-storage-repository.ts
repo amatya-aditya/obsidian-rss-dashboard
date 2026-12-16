@@ -29,6 +29,7 @@ import {
 import { UserStateStore } from "./user-state-store";
 import type { UserStateJournalChange } from "./user-state-journal";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
+import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import {
   createComparableFeedShardJson,
   createFeedShard,
@@ -51,6 +52,47 @@ import {
 
 export { normalizeFolderPath, isHiddenFromSync };
 export type { PersistSettingsOptions };
+
+export type StorageImportTarget = Pick<
+  RssDashboardSettings,
+  | "storageMode"
+  | "storageFolder"
+  | "metadataStorageMode"
+  | "metadataStorageFolder"
+>;
+
+/** Resolve bundle storage fields against the receiving vault's active target. */
+export function resolveStorageImportTarget(
+  current: StorageImportTarget,
+  incoming: Partial<StorageImportTarget>,
+): StorageImportTarget {
+  const keepsV2StorageLocations =
+    current.storageMode === "vault-shards-v2" &&
+    incoming.storageMode !== undefined &&
+    isDeprecatedStorageMode(incoming.storageMode);
+  if (keepsV2StorageLocations) {
+    return {
+      storageMode: current.storageMode,
+      storageFolder: normalizeFolderPath(current.storageFolder ?? ""),
+      metadataStorageMode: current.metadataStorageMode,
+      metadataStorageFolder: normalizeFolderPath(
+        current.metadataStorageFolder ?? "",
+      ),
+    };
+  }
+
+  return {
+    storageMode: incoming.storageMode ?? current.storageMode,
+    storageFolder: normalizeFolderPath(
+      incoming.storageFolder ?? current.storageFolder ?? "",
+    ),
+    metadataStorageMode:
+      incoming.metadataStorageMode ?? current.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      incoming.metadataStorageFolder ?? current.metadataStorageFolder ?? "",
+    ),
+  };
+}
 
 export interface FeedStorageStatus {
   mode: RssDashboardSettings["storageMode"];
@@ -80,20 +122,6 @@ export interface RepairPreview {
     onDiskCount: number;
     afterRepairCount: number;
   }[];
-}
-
-export interface RevertToLegacyJsonOptions {
-  deleteShardFolder?: boolean;
-}
-
-export class ShardFolderDeletionError extends Error {
-  public readonly folderPath: string;
-
-  constructor(folderPath: string, message?: string) {
-    super(message ?? `Failed to delete shard folder: ${folderPath}`);
-    this.name = "ShardFolderDeletionError";
-    this.folderPath = folderPath;
-  }
 }
 
 export class MigrationDestinationConflictError extends Error {
@@ -886,34 +914,13 @@ export class FeedStorageRepository {
     return states;
   }
 
-  public async revertToLegacyJson(
-    settings: RssDashboardSettings,
-    saveData: (data: unknown) => Promise<void>,
-    options: RevertToLegacyJsonOptions = {},
-  ): Promise<void> {
-    const storageFolder = normalizeFolderPath(settings.storageFolder);
-    storageLog("Reverting to legacy JSON storage", {
-      storageFolder,
-      feedCount: settings.feeds.length,
-      deleteShardFolder: Boolean(options.deleteShardFolder),
-    });
-
-    if (options.deleteShardFolder) {
-      await this.deleteShardFolder(storageFolder);
-    }
-
-    settings.storageMode = "legacy-json";
-    await saveData(withSyncNonce(cloneJson(settings)));
-
-    this.lastRepairResult = "Reverted to legacy JSON";
-    this.capturePersistedState(settings);
-    storageLog("Completed revert to legacy JSON storage");
-  }
-
   public async repairVaultShards(
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,
   ): Promise<RepairResult> {
+    if (settings.storageMode !== "vault-shards-v2") {
+      return { skippedFeedCount: settings.feeds.length };
+    }
     storageLog("Repairing vault shards", {
       mode: settings.storageMode,
       folder: normalizeFolderPath(settings.storageFolder),
@@ -958,6 +965,7 @@ export class FeedStorageRepository {
       skippedFeedTitles: [],
       shrinkingFeeds: [],
     };
+    if (settings.storageMode !== "vault-shards-v2") return preview;
     for (const feed of settings.feeds) {
       if (!feed.feedId) continue;
       if (this.hasNothingToRebuild(feed as Feed & { feedId: string })) {
@@ -1072,6 +1080,7 @@ export class FeedStorageRepository {
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,
   ): Promise<void> {
+    if (isDeprecatedStorageMode(settings.storageMode)) return;
     const bundle = this.validatePortableDataBundle(input);
     const backupBundle = this.buildPortableDataBundle(settings);
 
@@ -1095,16 +1104,17 @@ export class FeedStorageRepository {
           items: Array.isArray(feedItems) ? feedItems : [],
         };
       });
+      const storageTarget = resolveStorageImportTarget(settings, {
+        storageMode: bundle.storageMode ?? importedMetadata.storageMode,
+        storageFolder: importedMetadata.storageFolder,
+        metadataStorageMode: bundle.metadataStorageMode,
+        metadataStorageFolder: bundle.metadataStorageFolder,
+      });
 
       const nextSettings = {
         ...settings,
         ...importedMetadata,
-        storageMode: bundle.storageMode,
-        storageFolder: normalizeFolderPath(importedMetadata.storageFolder),
-        metadataStorageMode:
-          bundle.metadataStorageMode ?? settings.metadataStorageMode,
-        metadataStorageFolder:
-          bundle.metadataStorageFolder ?? settings.metadataStorageFolder,
+        ...storageTarget,
         feeds: importedFeeds,
       } as RssDashboardSettings;
 
@@ -1186,6 +1196,7 @@ export class FeedStorageRepository {
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,
   ): Promise<void> {
+    if (isDeprecatedStorageMode(settings.storageMode)) return;
     const bundle = this.validateFeedBundle(input);
     const backupBundle = this.buildFeedBundle(settings);
 
@@ -1272,6 +1283,7 @@ export class FeedStorageRepository {
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,
   ): Promise<void> {
+    if (isDeprecatedStorageMode(settings.storageMode)) return;
     const bundle = this.validateSettingsBundle(input);
     const backupBundle = this.buildSettingsBundle(settings);
 
@@ -1280,17 +1292,21 @@ export class FeedStorageRepository {
     });
 
     try {
+      const storageTarget = resolveStorageImportTarget(settings, {
+        storageMode: bundle.settings.storageMode,
+        storageFolder: bundle.settings.storageFolder,
+        metadataStorageMode:
+          bundle.metadataStorageMode ?? bundle.settings.metadataStorageMode,
+        metadataStorageFolder:
+          bundle.metadataStorageFolder ?? bundle.settings.metadataStorageFolder,
+      });
       // Merge nested groups while the current settings are still intact, so a
       // group the bundle carries only in part keeps its omitted keys.
       Object.assign(
         settings,
         mergeImportedSettingsGroups(settings, cloneJson(bundle.settings)),
       );
-      settings.storageFolder = normalizeFolderPath(settings.storageFolder);
-      settings.metadataStorageMode =
-        bundle.metadataStorageMode ?? settings.metadataStorageMode;
-      settings.metadataStorageFolder =
-        bundle.metadataStorageFolder ?? settings.metadataStorageFolder;
+      Object.assign(settings, storageTarget);
 
       await this.persistSettings(settings, saveData, {
         forceAllShards: true,
@@ -1413,43 +1429,6 @@ export class FeedStorageRepository {
     );
     this.state.lastPersistedShardJsonByFeedId.clear();
     this.state.lastStorageFolderPath = null;
-  }
-
-  private async deleteShardFolder(folderPath: string): Promise<void> {
-    const existsBeforeDelete = await this.app.vault.adapter.exists(folderPath);
-    if (!existsBeforeDelete) {
-      storageLog("No shard folder found to clean", { folderPath });
-      this.state.lastPersistedShardJsonByFeedId.clear();
-      this.state.lastStorageFolderPath = null;
-      return;
-    }
-
-    try {
-      await this.app.vault.adapter.rmdir(folderPath, true);
-    } catch (error) {
-      storageError("Adapter shard folder delete failed", error, { folderPath });
-      throw new ShardFolderDeletionError(
-        folderPath,
-        error instanceof Error
-          ? `Failed to delete shard folder "${folderPath}": ${error.message}`
-          : `Failed to delete shard folder "${folderPath}"`,
-      );
-    }
-
-    if (await this.app.vault.adapter.exists(folderPath)) {
-      throw new ShardFolderDeletionError(
-        folderPath,
-        `Shard folder still exists after delete attempt: ${folderPath}`,
-      );
-    }
-
-    await this.pruneEmptyParentFolders(folderPath);
-
-    this.state.lastPersistedShardJsonByFeedId.clear();
-    this.state.lastStorageFolderPath = null;
-    storageLog("Deleted shard storage folder", {
-      folderPath,
-    });
   }
 
   /**
