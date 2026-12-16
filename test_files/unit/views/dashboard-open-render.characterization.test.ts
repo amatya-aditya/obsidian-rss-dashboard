@@ -298,6 +298,7 @@ const SIDEBAR_CALLBACK_NAMES = [
 const ARTICLE_LIST_CALLBACK_NAMES = [
   "isArticleSelected",
   "isArticleSelectionMode",
+  "isReadOnlyStorage",
   "onArticleClick",
   "onArticleControlActivate",
   "onArticleCustomSave",
@@ -403,8 +404,11 @@ describe("Dashboard onOpen characterization", () => {
     expect(openFile).toHaveBeenCalledWith({ path: "saved.md" });
   });
 
-  it("asks for the storage deprecation prompt only once the layout is ready", async () => {
+  it("does not prompt automatically when the view opens or becomes foreground", async () => {
     const { view, app, plugin } = createHarness();
+    const activeView = vi
+      .spyOn(app.workspace, "getActiveViewOfType")
+      .mockReturnValue(null as never);
 
     await view.onOpen();
     expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
@@ -412,7 +416,11 @@ describe("Dashboard onOpen characterization", () => {
     (
       app.workspace as unknown as { triggerLayoutReady(): void }
     ).triggerLayoutReady();
-    expect(plugin.maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
+
+    activeView.mockReturnValue(view as never);
+    app.workspace.trigger("active-leaf-change", view.leaf);
+    expect(plugin.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
   it("registers its workspace events, DOM events and cleanup in a fixed order", async () => {

@@ -2123,19 +2123,62 @@ describe("settings store (issue #563)", () => {
       );
     });
 
-    it("keeps export available on a deprecated vault", async () => {
+    it("exports the last saved source state from a deprecated vault", async () => {
+      const source = feed("kept", "RSS", {
+        items: [
+          {
+            ...item("one"),
+            read: true,
+            playbackProgress: { position: 42, duration: 90, lastUpdated: 7 },
+          },
+        ],
+      });
       createPlugin(
         savedSettings({
           storageMode: "legacy-json",
-          feeds: [feed("kept", "RSS", { items: [item("one")] })],
+          feeds: [source],
         }),
       );
       await plugin.loadSettings();
+      const sessionItem = plugin.settings.feeds[0].items[0];
+      sessionItem.read = false;
+      sessionItem.playbackProgress = {
+        position: 13,
+        duration: 90,
+        lastUpdated: 9,
+      };
 
       const bundle = plugin.getPortableDataBundle();
 
       expect(bundle).toBeDefined();
       expect(bundle.storageMode).toBe("legacy-json");
+      expect(bundle.shards[0].items[0].read).toBe(true);
+      expect(bundle.shards[0].items[0].playbackProgress?.position).toBe(42);
+      expect(plugin.settings.feeds[0].items[0].read).toBe(false);
+      expect(plugin.settings.feeds[0].items[0].playbackProgress?.position).toBe(
+        13,
+      );
+    });
+
+    it("marks a portable export incomplete when a deprecated shard is unreadable", async () => {
+      createPlugin(
+        savedSettings({
+          storageMode: "vault-shards",
+          feeds: [
+            feed("Unreadable feed", "RSS", {
+              feedId: "unreadable-feed",
+              items: [item("readable-in-memory-item")],
+            }),
+          ],
+        }),
+      );
+      await plugin.loadSettings();
+      const bundle = await plugin.getPortableDataBundleForExport();
+
+      expect(bundle.incomplete).toEqual({
+        reason: "unreadable-source-data",
+        affectedFeedTitles: ["Unreadable feed"],
+      });
     });
 
     it("blocks generic repository writes even when their snapshot targets v2", async () => {

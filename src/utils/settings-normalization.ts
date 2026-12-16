@@ -467,6 +467,16 @@ function runSettingsMigrations(
     didChange = true;
   }
 
+  for (const field of [
+    "storageMigrationDismissedUntil",
+    "storageMigrationDeferralCount",
+  ]) {
+    if (settingsUnknown[field] !== undefined) {
+      delete settingsUnknown[field];
+      didChange = true;
+    }
+  }
+
   return didChange;
 }
 

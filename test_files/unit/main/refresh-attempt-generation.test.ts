@@ -99,4 +99,20 @@ describe("feed refresh attempt generation", () => {
     await plugin.refreshFeeds();
     expect(plugin.refreshAttemptGeneration).toBe(1);
   });
+
+  it("silently blocks manual and automatic refresh in read-only storage", async () => {
+    const plugin = createPluginWithNoFeeds();
+    plugin.settings.storageMode = "legacy-json";
+    const run = vi
+      .spyOn(
+        plugin as unknown as { runRefreshAndAutoRead: () => Promise<void> },
+        "runRefreshAndAutoRead",
+      )
+      .mockResolvedValue(undefined);
+
+    await plugin.refreshFeeds(undefined, "scheduled");
+    await plugin.refreshFeeds();
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(plugin.saveData).not.toHaveBeenCalled();
+  });
 });

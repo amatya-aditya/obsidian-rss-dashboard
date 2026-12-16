@@ -65,6 +65,8 @@ export interface ImportConfirmation {
   /** Null when the import carries no preferences. */
   preferences: PreferenceChanges | null;
   storageLocationChange: StorageLocationChange | null;
+  /** Feed titles omitted by a read-only export, if this file is incomplete. */
+  incompleteSourceFeedTitles?: string[];
 }
 
 export type ImportDecision = "confirm" | "cancel";

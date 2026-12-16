@@ -38,6 +38,8 @@ export function parsePortableDataBundle(input: unknown): PortableDataBundle {
     throw new Error("Portable bundle is missing shards");
   }
 
+  validateIncompleteExportMarker(bundle.incomplete);
+
   for (const shard of bundle.shards) {
     if (!shard || typeof shard !== "object") {
       throw new Error("Portable bundle has an invalid shard entry");
@@ -56,6 +58,20 @@ export function parsePortableDataBundle(input: unknown): PortableDataBundle {
   }
 
   return bundle as PortableDataBundle;
+}
+
+function validateIncompleteExportMarker(
+  marker: PortableDataBundle["incomplete"],
+): void {
+  if (marker === undefined) return;
+  if (
+    !marker ||
+    marker.reason !== "unreadable-source-data" ||
+    !Array.isArray(marker.affectedFeedTitles) ||
+    !marker.affectedFeedTitles.every((title) => typeof title === "string")
+  ) {
+    throw new Error("Portable bundle has invalid incomplete-export details");
+  }
 }
 
 function assertValidShards(

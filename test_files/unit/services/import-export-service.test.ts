@@ -237,6 +237,40 @@ describe("ImportExportService", () => {
       expect(parsed.storageMode).toBe("vault-shards");
       expect(parsed.markdownMirrorFallbackPlanned).toBe(true);
     });
+
+    it("labels and preserves incomplete source details in the exported file", async () => {
+      const settings = makeSettings();
+      const bundle = {
+        version: 1,
+        exportedAt: 123,
+        storageMode: "vault-shards",
+        metadata: { ...settings, feeds: [] },
+        shards: [],
+        markdownMirrorFallbackPlanned: true,
+        incomplete: {
+          reason: "unreadable-source-data",
+          affectedFeedTitles: ["Unreadable feed"],
+        },
+      } as unknown as PortableDataBundle;
+      const svc = new ImportExportService({ settings, isMobile: false });
+
+      await svc.exportPortableDataBundle(bundle);
+
+      expect(exportBlob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          filename: "rss-dashboard-portable-bundle-incomplete.json",
+        }),
+      );
+      const call = vi.mocked(exportBlob).mock.calls[0][0] as unknown as {
+        blob: Blob;
+      };
+      expect(JSON.parse(await call.blob.text())).toMatchObject({
+        incomplete: {
+          reason: "unreadable-source-data",
+          affectedFeedTitles: ["Unreadable feed"],
+        },
+      });
+    });
   });
 
   describe("copyPortableDataBundleToClipboard", () => {
@@ -273,6 +307,43 @@ describe("ImportExportService", () => {
   });
 
   describe("importPortableDataBundleFromFile", () => {
+    it("carries incomplete source details into the replacement confirmation", async () => {
+      const confirmImport = vi.fn().mockResolvedValue("cancel");
+      const svc = new ImportExportService({
+        settings: makeSettings(),
+        isMobile: false,
+        confirmImport,
+        importPortableDataBundle: vi.fn().mockResolvedValue(undefined),
+      });
+      const file = new File(
+        [
+          JSON.stringify({
+            version: 1,
+            exportedAt: 123,
+            storageMode: "vault-shards",
+            metadata: { feeds: [] },
+            shards: [],
+            markdownMirrorFallbackPlanned: true,
+            incomplete: {
+              reason: "unreadable-source-data",
+              affectedFeedTitles: ["Unreadable feed"],
+            },
+          }),
+        ],
+        "portable-bundle-incomplete.json",
+        { type: "application/json" },
+      );
+
+      const result = await svc.importPortableDataBundleFromFile(file);
+
+      expect(result).toBe("canceled");
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          incompleteSourceFeedTitles: ["Unreadable feed"],
+        }),
+      );
+    });
+
     it("parses bundle JSON and passes it to the import callback", async () => {
       const importPortableDataBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({

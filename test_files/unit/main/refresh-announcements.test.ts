@@ -106,7 +106,7 @@ function createHarness(feeds: Feed[]): Harness {
   const plugin = new RssDashboardPlugin(app, manifest(app));
   const seams = plugin as unknown as PluginSeams;
   const settings = structuredClone(DEFAULT_SETTINGS);
-  settings.storageMode = "legacy-json";
+  settings.storageMode = "vault-shards-v2";
   settings.feeds = feeds;
   plugin.settings = settings;
   plugin.loadData = vi.fn().mockResolvedValue(null);

@@ -173,6 +173,44 @@ describe("article-actions utils", () => {
   });
 
   describe("createReadToggle", () => {
+    it("leaves the visible read control unchanged in read-only storage", () => {
+      const onArticleUpdate = vi.fn();
+      createReadToggle(
+        baseArgs({
+          callbacks: { onArticleUpdate },
+          deps: { showTagsDropdown: vi.fn(), isReadOnlyStorage: true },
+        }),
+      );
+      const toggle = actionToolbar.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-read-toggle",
+      );
+
+      toggle?.click();
+
+      expect(toggle?.disabled).toBe(false);
+      expect(article.read).toBe(false);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    });
+
+    it("leaves the visible read control unchanged in read-only storage", () => {
+      const onArticleUpdate = vi.fn();
+      createReadToggle(
+        baseArgs({
+          callbacks: { onArticleUpdate },
+          deps: { showTagsDropdown: vi.fn(), isReadOnlyStorage: true },
+        }),
+      );
+      const toggle = actionToolbar.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-read-toggle",
+      );
+
+      toggle?.click();
+
+      expect(toggle?.disabled).toBe(false);
+      expect(article.read).toBe(false);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
+    });
+
     it("creates read toggle element with correct initial state", () => {
       createReadToggle(baseArgs());
 
@@ -210,6 +248,24 @@ describe("article-actions utils", () => {
 
       const toggle = actionToolbar.querySelector(".rss-dashboard-star-toggle");
       expect(toggle?.classList.contains("starred")).toBe(true);
+    });
+
+    it("keeps the star control visible and leaves its state unchanged while read-only", () => {
+      const onArticleUpdate = vi.fn();
+      createStarToggle(
+        baseArgs({
+          callbacks: { onArticleUpdate },
+          deps: { showTagsDropdown: vi.fn(), isReadOnlyStorage: true },
+        }),
+      );
+
+      const toggle = actionToolbar.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-star-toggle",
+      );
+      expect(toggle?.disabled).toBe(false);
+      toggle?.click();
+      expect(article.starred).toBe(false);
+      expect(onArticleUpdate).not.toHaveBeenCalled();
     });
   });
 

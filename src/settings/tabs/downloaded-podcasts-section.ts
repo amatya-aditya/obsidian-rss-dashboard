@@ -68,6 +68,7 @@ const ROW_FOCUS_HOOKS = [
 export interface DownloadedPodcastsPlugin {
   app: App;
   settings: { feeds?: Feed[]; media: MediaSettings };
+  isReadOnlyStorage?: boolean;
   saveSettings?(): Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
   podcastDownloadRecords?: PodcastDownloadRecordStore;
@@ -459,7 +460,10 @@ class DownloadedPodcastsView {
     const clear = bar.createEl("button", {
       cls: "rss-dashboard-downloads-action rss-dashboard-downloads-selection-delete",
       text: "Delete selected",
-      attr: { type: "button", "data-downloads-delete-selected": "" },
+      attr: {
+        type: "button",
+        "data-downloads-delete-selected": "",
+      },
     });
     clear.addEventListener("click", () => {
       void this.deleteSelected();
@@ -768,6 +772,10 @@ function renderRetentionSettings(
     )
     .addToggle((toggle) =>
       toggle.setValue(retention.enabled).onChange(async (value) => {
+        if (plugin.isReadOnlyStorage) {
+          toggle.setValue(retention.enabled);
+          return;
+        }
         plugin.settings.media.podcastDownloadAutoDelete = value;
         await plugin.saveSettings?.();
         if (daysSetting) daysSetting.settingEl.hidden = !value;
@@ -786,6 +794,10 @@ function renderRetentionSettings(
       text.inputEl.min = String(PODCAST_RETENTION_MIN_DAYS);
       text.inputEl.max = String(PODCAST_RETENTION_MAX_DAYS);
       text.onChange(async (value) => {
+        if (plugin.isReadOnlyStorage) {
+          text.setValue(String(retention.days));
+          return;
+        }
         const days = parsePodcastRetentionDays(value);
         if (days === null) return;
         plugin.settings.media.podcastDownloadRetentionDays = days;

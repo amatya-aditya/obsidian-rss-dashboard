@@ -10,9 +10,15 @@ installObsidianDomPolyfills();
 
 function createMockEnv(onLayoutReady: (cb: () => void) => void) {
   const app = ObsidianStubs.App.createMock() as unknown as App;
+  let activeView: unknown = null;
+  const activeLeafCallbacks: ((leaf: unknown) => void)[] = [];
   app.workspace = {
-    on: vi.fn(),
+    on: vi.fn((name: string, callback: (leaf: unknown) => void) => {
+      if (name === "active-leaf-change") activeLeafCallbacks.push(callback);
+      return {};
+    }),
     getLeavesOfType: vi.fn().mockReturnValue([]),
+    getActiveViewOfType: vi.fn(() => activeView),
     onLayoutReady,
   } as unknown as App["workspace"];
   const leaf = {
@@ -42,7 +48,18 @@ function createMockEnv(onLayoutReady: (cb: () => void) => void) {
     removeCachedImagesForDeletedFeed: vi.fn().mockResolvedValue(undefined),
     maybeShowStorageDeprecationPrompt,
   } as unknown as RssDashboardPlugin;
-  return { app, leaf, plugin, maybeShowStorageDeprecationPrompt };
+  return {
+    app,
+    leaf,
+    plugin,
+    maybeShowStorageDeprecationPrompt,
+    setActiveView: (view: unknown) => {
+      activeView = view;
+    },
+    activateLeaf: (target: unknown) => {
+      for (const callback of activeLeafCallbacks) callback(target);
+    },
+  };
 }
 
 describe("RssDashboardView storage deprecation prompt trigger", () => {
@@ -51,24 +68,29 @@ describe("RssDashboardView storage deprecation prompt trigger", () => {
     vi.clearAllMocks();
   });
 
-  it("checks the deprecation prompt once the dashboard view opens and its layout is ready", async () => {
-    let capturedCallback: (() => void) | null = null;
-    const { leaf, plugin, maybeShowStorageDeprecationPrompt } = createMockEnv(
-      (cb) => {
-        capturedCallback = cb;
-      },
-    );
+  it("does not open a deprecation prompt automatically", async () => {
+    const env = createMockEnv(() => {});
+    const { leaf, plugin, maybeShowStorageDeprecationPrompt } = env;
 
     const view = new RssDashboardView(leaf, plugin);
+    env.setActiveView(view);
     await view.onOpen();
 
-    // The prompt must not fire before the workspace layout settles.
     expect(maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
+    env.activateLeaf(leaf);
+    expect(maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
+  });
 
-    expect(capturedCallback).not.toBeNull();
-    capturedCallback!();
+  it("does not prompt when a restored background dashboard becomes active", async () => {
+    const env = createMockEnv(() => {});
+    const view = new RssDashboardView(env.leaf, env.plugin);
+    await view.onOpen();
 
-    expect(maybeShowStorageDeprecationPrompt).toHaveBeenCalledTimes(1);
+    expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
+
+    env.setActiveView(view);
+    env.activateLeaf(env.leaf);
+    expect(env.maybeShowStorageDeprecationPrompt).not.toHaveBeenCalled();
   });
 
   it("never checks the deprecation prompt when the dashboard view is never opened", () => {

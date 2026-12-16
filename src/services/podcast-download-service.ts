@@ -239,12 +239,14 @@ export class PodcastDownloadService {
   }
 
   undoDeleteEpisode(item: FeedItem): boolean {
+    if (this.isReadOnlyStorage()) return false;
     const file = this.findDownloadedEpisode(item);
     if (!file) return false;
     return this.undoDeletePath(file.path);
   }
 
   undoDeletePath(path: string): boolean {
+    if (this.isReadOnlyStorage()) return false;
     if (!this.pendingDeletes.delete(normalizePath(path))) return false;
     this.persistPendingDeletes();
     this.notifyChanged();

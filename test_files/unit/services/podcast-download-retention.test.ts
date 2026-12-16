@@ -76,6 +76,7 @@ function retentionFor(
     downloads?: TestDownloads;
     records?: { getDownloadedAt: (path: string) => number | null };
     kept?: PodcastKeptDownloadsStore;
+    isReadOnlyStorage?: boolean;
     clock?: () => number;
   } = {},
 ): PodcastDownloadRetention {
@@ -86,6 +87,7 @@ function retentionFor(
     records: options.records,
     downloads: options.downloads,
     kept: options.kept,
+    isReadOnlyStorage: () => options.isReadOnlyStorage === true,
     now: options.clock ?? (() => now),
   });
 }
@@ -193,6 +195,14 @@ describe("expired download selection", () => {
 });
 
 describe("podcast kept downloads store", () => {
+  it("does not persist a Keep change in read-only storage", () => {
+    const app = App.createMock();
+    const retention = retentionFor(app, { isReadOnlyStorage: true });
+
+    expect(retention.setKept("a.mp3", true)).toBe(false);
+    expect(app.loadLocalStorage(PODCAST_KEPT_DOWNLOADS_KEY)).toBeUndefined();
+  });
+
   it("remembers a kept file across instances, beside the download times", () => {
     const app = App.createMock();
     const store = new PodcastKeptDownloadsStore(app);

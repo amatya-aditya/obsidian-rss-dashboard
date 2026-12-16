@@ -31,11 +31,14 @@ import {
   type ShardFolderDeletionError,
 } from "../../services/feed-storage-repository";
 import { addInputClearButton } from "../../utils/input-clear-button";
+import { renderStorageReadOnlyBanner } from "../../components/storage-read-only-banner";
 
 export interface StorageSettingsPlugin {
   app: App;
   settingTab: { display(): void } | null;
   settings: RssDashboardSettings;
+  isReadOnlyStorage: boolean;
+  openStorageMigrationModal(): void;
   saveSettings(): Promise<void>;
   getActiveDashboardView(): Promise<{
     leaf: WorkspaceLeaf;
@@ -191,6 +194,12 @@ export function renderStorageSettingsSections(
   };
 
   new Setting(containerEl).setName("Storage").setHeading();
+  renderStorageReadOnlyBanner(containerEl, {
+    isReadOnly: plugin.isReadOnlyStorage,
+    storageMode: plugin.settings.storageMode,
+    onMigrate: () => plugin.openStorageMigrationModal(),
+    onExport: () => void plugin.exportPortableDataBundle(),
+  });
   renderModeAndFolderSettings(containerEl, plugin, state);
   renderStorageActionSettings(containerEl, plugin, state);
   renderMetadataSettings(containerEl, plugin, state);

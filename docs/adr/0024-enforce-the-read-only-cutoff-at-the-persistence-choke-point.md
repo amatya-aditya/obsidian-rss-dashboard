@@ -19,9 +19,9 @@ also carries the slice plan for carrying it out.
 ## Context and problem
 
 [ADR 0006](0006-deprecate-legacy-json-and-shard-storage-v1.md) decided that
-Legacy JSON and Shard storage v1 become read-only at 3.0, that read state may
-still be marked during a session, that migration to v2 stays available through a
-frozen one-way importer, and that the deprecated write paths are removed. It did
+Legacy JSON and Shard storage v1 become read-only at 3.0, that migration to v2
+stays available through a frozen one-way importer, and that the deprecated write
+paths are removed. It did
 not say how the read-only state is enforced, or how the importer coexists with
 it.
 
@@ -43,15 +43,17 @@ read-only.
 **A deprecated vault freezes entirely.** While feed storage is on Legacy JSON or
 Shard storage v1, no generic persistence occurs at all — feed content, article
 state, and unrelated preferences alike. Preference changes made while read-only
-are lost on quit, exactly like read marks.
+are not persisted and are lost on quit.
 
-**Enforcement is a runtime predicate on the storage mode**, checked at the
-persistence choke point rather than at each service entry point. It is not a
-build-time flag and not a version comparison: users below the 3.0 floor never
-receive the release, so the plugin never straddles the floor and needs no
-`requireApiVersion` activation. The predicate is introduced before the write paths
-are removed and is kept after them, so the contract stays provable by a test at
-the seam instead of being inferred from the absence of code.
+**Generic persistence is frozen by the runtime predicate on the storage mode**
+at the persistence choke point. The same predicate also guards operations that
+can mutate live state, warm caches, or write outside ordinary settings
+persistence; each check belongs at the narrow shared operation boundary that
+covers its callers. UI controls remain available and return silently before
+mutation. This is not a build-time flag or a version comparison: users below
+the 3.0 floor never receive the release, so the plugin never straddles the floor
+and needs no `requireApiVersion` activation. The predicate remains after the
+deprecated write paths are removed so the contract stays provable at the seam.
 
 **Read-only is its own state**, distinct from `settingsLoadFailed`, which means
 "the load failed, so writes are suppressed". It carries its own signal and its own
@@ -66,25 +68,25 @@ writes through a narrow v2-only adapter, and it does not call the gated
 persistence path. This is what keeps migration possible while the vault is
 read-only.
 
-**Export is unaffected and carries in-session read marks.** An export or
-migration performed during a read-only session includes read state marked in that
-session, because export reads live in-memory items and making it read from disk
-would add a new path to the module the cutoff exists to shrink.
+**Export is unaffected and carries the last saved source state.** Migration and
+portable export include saved read marks and the last saved playback position;
+session read marks do not change and session playback progress is discarded.
+The settings snapshot captured after load is the source for both operations.
 
 ## Consequences
 
 ### Benefits
 
-- One invariant, one place to test. The read-only contract is asserted at the
-  seam instead of reconstructed from the absence of a dozen call sites.
+- Generic persistence has one invariant at its choke point; focused guards at
+  shared operation owners cover side effects that occur before persistence.
 - The load and unload write paths are covered by construction, which a
   per-command gate would have missed.
 - Migration survives the cutoff without keeping the deprecated write paths alive.
 
 ### Trade-offs
 
-- A user who changes a preference while read-only loses it on quit. This is
-  deliberate and must be stated in the prompt copy, not only for read state.
+- A user who changes a preference while read-only loses it on quit. The
+  persistent guidance states that session changes are not saved.
 - The predicate outlives the write paths it was introduced to gate. A future
   reader will wonder why a mode with no write path still has a write guard; this
   record is the answer.
@@ -101,11 +103,12 @@ inside 3.0. See
 
 ## Considered options
 
-### Block writes at each service entry point
+### Block writes at each command or view entry point
 
-Rejected. It spreads the invariant across refresh, star, tag, save, and retention
-paths, and it cannot see the load-time and unload writes at all. It also makes the
-UI the enforcement mechanism, so a missed control becomes a data-integrity bug.
+Rejected. Duplicating checks across commands and views spreads the invariant
+widely and cannot see load-time or unload writes. Shared operation owners still
+guard actions that mutate before the persistence gate or write directly to other
+storage.
 
 ### Allow a separate safe persistence contract for preferences
 

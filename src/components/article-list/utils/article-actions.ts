@@ -22,6 +22,7 @@ import type {
 
 export interface ActionDependencies {
   showTagsDropdown(anchor: HTMLElement, article: FeedItem): void;
+  isReadOnlyStorage?: boolean;
 }
 
 export type CreateActionButtonArgs = {
@@ -67,7 +68,10 @@ export type CreateActionButtonArgs = {
 };
 
 export function createReadToggle(
-  arg: Pick<CreateActionButtonArgs, "article" | "actionToolbar" | "callbacks">,
+  arg: Pick<
+    CreateActionButtonArgs,
+    "article" | "actionToolbar" | "callbacks" | "deps"
+  >,
 ): HTMLButtonElement {
   const readToggle = createIconButton({
     parent: arg.actionToolbar,
@@ -81,6 +85,7 @@ export function createReadToggle(
 
   const toggleRead = (e: Event) => {
     e.stopPropagation();
+    if (arg.deps.isReadOnlyStorage) return;
     const newReadState = !arg.article.read;
     arg.article.read = newReadState;
     arg.callbacks.onArticleUpdate?.(arg.article, { read: newReadState }, false);
@@ -102,6 +107,7 @@ export function createSaveButton(
     | "settings"
     | "callbacks"
     | "podcastDownloadService"
+    | "deps"
   >,
 ): HTMLButtonElement {
   const saveButton = createIconButton({
@@ -200,6 +206,12 @@ export function createSaveButton(
   const toggleSave = async (e: UIEvent) => {
     e.stopPropagation();
     e.preventDefault();
+    if (
+      arg.deps.isReadOnlyStorage &&
+      !arg.article.saved &&
+      arg.article.mediaType !== "podcast"
+    )
+      return;
 
     // A saved podcast still opens the menu: the audio action lives there, so
     // jumping straight to the note would strand the download/delete entry.
@@ -236,7 +248,10 @@ export function createSaveButton(
 }
 
 export function createStarToggle(
-  arg: Pick<CreateActionButtonArgs, "article" | "actionToolbar" | "callbacks">,
+  arg: Pick<
+    CreateActionButtonArgs,
+    "article" | "actionToolbar" | "callbacks" | "deps"
+  >,
 ): HTMLButtonElement {
   const starToggle = createIconButton({
     parent: arg.actionToolbar,
@@ -265,6 +280,7 @@ export function createStarToggle(
 
   const toggleStar = (e: Event) => {
     e.stopPropagation();
+    if (arg.deps.isReadOnlyStorage) return;
     const newStarState = !arg.article.starred;
     arg.article.starred = newStarState;
     arg.callbacks.onArticleUpdate?.(
@@ -303,6 +319,7 @@ export function createTagsToggle(
   });
   const handleOpen = (e: Event) => {
     e.stopPropagation();
+    if (arg.deps.isReadOnlyStorage) return;
     arg.deps.showTagsDropdown(tagsToggle, arg.article);
   };
   tagsToggle.addEventListener("click", handleOpen);

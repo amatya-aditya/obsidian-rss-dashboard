@@ -24,13 +24,13 @@ We needed to decide whether to retire the older modes, how a vault still on one 
 
 Legacy JSON and Shard storage v1 are deprecated together. Shard storage v2 is the single supported feed storage mode.
 
-Both deprecated modes become read-only when 3.0 ships. A vault still on either mode continues to open and display its articles, but stops writing: no feed refresh, no starring, tagging, or saving to vault, and no retention auto-delete. Portable bundle export stays available, so a deprecated vault is never a trap. Read state may still be marked during a session but is discarded on quit, and the migration prompt says so.
+Both deprecated modes become read-only when 3.0 ships. A vault still on either mode continues to open and display its articles, but stops writing: no feed refresh, no starring, tagging, saving to vault, or retention. Portable bundle export stays available, so a deprecated vault is never a trap. Read marks do not change during a read-only session. Existing saved notes and podcast audio remain available; playback works, but progress from the session is discarded. Migration and export carry the last saved source state, including saved read marks and playback position. Persistent guidance in Dashboard, Reader, and Storage Settings explains the restriction and offers Migrate and Export; choosing Migrate opens the migration dialog.
 
 At 3.0 the v1 and legacy write paths, storage repair, revert-to-legacy, and their entries in the storage-mode selector are removed. What remains is a frozen one-way importer that reads a legacy or v1 vault and writes v2. It is tested once and then does not change, so migration stays possible indefinitely while live code converges on a single mode. _(Corrected 2026-10-14: storage repair is removed only for the deprecated modes. Repair of Shard storage v2 survives, because the repair tool is not mode-specific machinery and the cutoff gives no reason to remove it. See [ADR 0024](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).)_
 
 _(Clarified 2026-12-14: [ADR 0053](0053-preserve-source-through-v2-cutover.md) permits a narrowly reviewed importer fix for a verified migration defect. The fix adds a regression case and preserves the original tests and 2.x samples. Routine refactors remain outside this exception.)_
 
-Warnings begin in 2.7.0 and are staged. Dismissing the prompt defers it to the next minor rather than silencing it, and after a third dismissal the permanent dismissal option is withdrawn — the prompt stays visible until the user acts, though it can still be deferred. The existing permanent-dismissal flag is replaced by a version-aware deferral, and that replacement must ship in 2.7.0: it is what re-reaches users who permanently dismissed the optional v2 upsell under the old flag and would otherwise meet the cutoff as unexplained breakage.
+Before 3.0, the optional v2 upgrade prompt is staged from 2.7.0 using a version-aware deferral. That pre-cutoff prompt does not carry into 3.0: deprecated vaults instead show persistent guidance in Dashboard, Reader, and Storage Settings, and the user opens migration by choosing Migrate. Old deferral fields do not determine whether the read-only guidance is shown.
 
 Warning copy names 3.0 as the trigger and no date — "when 3.0 ships, this will stop working."
 
@@ -42,15 +42,15 @@ Live storage code converges on v2, which is what makes a future storage generati
 
 ### Trade-offs
 
-Because 3.0 is cut when its contents are ready, the cutoff has no date. The staged prompt is therefore keyed to dismissal count rather than to a known final pre-3.0 release, since which release that is cannot be known in advance.
+Because 3.0 is cut when its contents are ready, the cutoff has no date. The staged pre-3.0 prompt is therefore keyed to dismissal count rather than to a known final pre-3.0 release, since which release that is cannot be known in advance.
 
 ### Existing users and data
 
 - **Before 3.0:** vaults on Legacy JSON or Shard storage v1 keep working normally. From 2.7.0, users see the staged migration prompt described above.
-- **At 3.0:** a deprecated vault opens read-only. Its stored data is not modified or deleted; the plugin simply stops writing to it. Read state marked during a session is discarded on quit.
+- **At 3.0:** a deprecated vault opens read-only. Its stored data is not modified or deleted; the plugin simply stops writing to it. Read marks remain unchanged, playback progress is temporary, and migration/export carry the last saved source state.
 - **Migration path:** migration is one-way, from Legacy JSON or Shard storage v1 to Shard storage v2. The frozen importer keeps it available after the cutoff, and portable bundle export remains available throughout.
 - **Compatibility intentionally removed at 3.0:** writing in the deprecated modes, storage repair, revert-to-legacy, and selecting a deprecated mode. _(Corrected 2026-10-14: repair of Shard storage v2 survives; only repair of the deprecated modes is removed. See [ADR 0024](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md).)_
-- Users who dismissed the old prompt permanently are deliberately re-prompted. That flag was set against an optional upgrade offer; the deprecation is a different proposition, and honoring the old dismissal through the cutoff would silently strand exactly the users least aware of the change.
+- The old permanent-dismissal flag and staged prompt do not gate the persistent 3.0 banner or its actions.
 - The experimental `replicated-v3` work on `feat/sync-v3` is unaffected. It remains opt-in and is not a migration target; deprecated vaults migrate to v2, not to v3.
 
 This decision does not supersede [ADR 0004](0004-split-article-state-from-feed-content-in-shard-storage-v2.md); it resolves the mode proliferation that ADR named as needing deliberate resolution rather than indefinite lingering.

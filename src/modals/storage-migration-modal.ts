@@ -1,26 +1,23 @@
-import { App, Setting, Notice } from "obsidian";
+import { App, Notice } from "obsidian";
 import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
-import {
-  DEPRECATION_TRIGGER_RELEASE,
-  canDeferByVersion,
-  describeStorageMode,
-  nextMinorVersion,
-} from "../utils/storage-deprecation-prompt";
+import { MigrationBlockedError } from "../services/feed-storage-importer";
+import { describeReadOnlyStorageMode } from "../utils/storage-deprecation-prompt";
 
-/**
- * Shown on load while the vault is still on a deprecated feed storage mode.
- *
- * "Skip this version" is withdrawn once the deferral cap is reached, so the
- * prompt can always be postponed to the next load but can never be silenced
- * for good ahead of a cutoff the user would otherwise meet as breakage.
- */
+/** Opened by the user's persistent Migrate action for a deprecated vault. */
 export class StorageMigrationModal extends AccessibleModal {
   private plugin: RssDashboardPlugin;
+  private errorEl: HTMLElement | null = null;
+  private cancelButton: HTMLButtonElement | null = null;
 
   constructor(app: App, plugin: RssDashboardPlugin) {
     super(app);
     this.plugin = plugin;
+  }
+
+  open(): void {
+    super.open();
+    this.cancelButton?.focus({ preventScroll: true });
   }
 
   onOpen() {
@@ -31,76 +28,133 @@ export class StorageMigrationModal extends AccessibleModal {
     this.modalEl.addClass("rss-dashboard-modal-container");
     this.modalEl.addClass("rss-dashboard-storage-migration-modal");
 
-    new Setting(contentEl)
-      .setName("Storage mode is being retired")
-      .setHeading();
+    contentEl.createEl("h2", { text: "Storage is read-only" });
 
-    const modeLabel = describeStorageMode(this.plugin.settings.storageMode);
-
+    const modeLabel = describeReadOnlyStorageMode(
+      this.plugin.settings.storageMode,
+    );
     contentEl.createEl("p", {
-      text: `Your feed history is stored using ${modeLabel}, which is being retired. When ${DEPRECATION_TRIGGER_RELEASE} ships, this storage mode will stop saving changes: feeds will no longer refresh, and read state, stars, tags, and saved articles will no longer be recorded.`,
+      text: `${modeLabel} is read-only in RSS Dashboard 3.0. You can browse articles and play saved audio. Changes made during this session are not saved.`,
+      cls: "rss-dashboard-modal-message",
+    });
+    contentEl.createEl("p", {
+      text: "Migration and export carry the last saved read marks, playback position, and preferences. Read marks and playback progress from this session are discarded. Preference changes made during this session are discarded.",
       cls: "rss-dashboard-modal-message",
     });
 
-    contentEl.createEl("p", {
-      text: "Upgrading to shard storage v2 keeps everything you already have, and a backup is taken first. You can still upgrade after the cutoff, but the plugin will be read-only until you do.",
-      cls: "rss-dashboard-modal-message",
+    this.errorEl = contentEl.createDiv({
+      cls: "rss-dashboard-modal-message rss-dashboard-storage-migration-error",
+      attr: { role: "alert" },
     });
+    this.errorEl.hidden = true;
 
     const buttonContainer = contentEl.createDiv({
       cls: "rss-dashboard-modal-buttons",
     });
 
-    const deferrals = this.plugin.settings.storageMigrationDeferralCount ?? 0;
-    let skipButton: HTMLButtonElement | null = null;
-
-    if (canDeferByVersion(deferrals)) {
-      skipButton = buttonContainer.createEl("button", {
-        text: "Skip this version",
-      });
-      skipButton.onclick = async () => {
-        this.plugin.settings.storageMigrationDismissedUntil = nextMinorVersion(
-          this.plugin.manifest.version,
-        );
-        this.plugin.settings.storageMigrationDeferralCount = deferrals + 1;
-        await this.plugin.saveSettings();
-        this.close();
-      };
-    }
-
-    const laterButton = buttonContainer.createEl("button", {
-      text: "Remind me later",
+    const cancelButton = buttonContainer.createEl("button", {
+      text: "Cancel",
     });
-    laterButton.onclick = () => {
-      this.close();
-    };
+    this.cancelButton = cancelButton;
+    cancelButton.onclick = () => this.close();
 
-    const upgradeButton = buttonContainer.createEl("button", {
-      text: "Upgrade now (recommended)",
+    const migrateButton = buttonContainer.createEl("button", {
+      text: "Migrate",
       cls: "mod-cta",
     });
-    upgradeButton.onclick = async () => {
-      upgradeButton.disabled = true;
-      laterButton.disabled = true;
-      if (skipButton) {
-        skipButton.disabled = true;
-      }
-      upgradeButton.textContent = "Upgrading...";
+    migrateButton.onclick = () => {
+      void this.migrate(migrateButton, exportButton, cancelButton);
+    };
 
-      try {
-        await this.plugin.backupAndMigrateStorageToV2();
-        new Notice("Successfully migrated to shard storage v2.");
-      } catch (error) {
-        console.error("Migration failed:", error);
-        new Notice("Migration failed. Check the console for details.");
-      } finally {
-        this.close();
-      }
+    const exportButton = buttonContainer.createEl("button", {
+      text: "Export",
+    });
+    exportButton.onclick = () => {
+      void this.export(exportButton, migrateButton, cancelButton);
     };
   }
 
   onClose() {
-    const { contentEl } = this;
-    contentEl.empty();
+    this.errorEl = null;
+    this.cancelButton = null;
+    this.contentEl.empty();
+  }
+
+  private async migrate(
+    migrateButton: HTMLButtonElement,
+    exportButton: HTMLButtonElement,
+    laterButton: HTMLButtonElement,
+  ): Promise<void> {
+    this.setBusy(true, migrateButton, exportButton, laterButton);
+    migrateButton.setText("Migrating…");
+
+    try {
+      await this.plugin.backupAndMigrateStorageToV2();
+      new Notice("Successfully migrated to shard storage v2.");
+      this.close();
+    } catch (error) {
+      console.error("Migration failed:", error);
+      this.showMigrationError(error, exportButton);
+      this.setBusy(false, migrateButton, exportButton, laterButton);
+      migrateButton.setText("Retry");
+      exportButton.setText("Export readable data");
+    }
+  }
+
+  private async export(
+    exportButton: HTMLButtonElement,
+    migrateButton: HTMLButtonElement,
+    laterButton: HTMLButtonElement,
+  ): Promise<void> {
+    this.setBusy(true, exportButton, migrateButton, laterButton);
+    exportButton.setText("Exporting…");
+
+    try {
+      await this.plugin.exportPortableDataBundle();
+      this.close();
+    } catch (error) {
+      console.error("Portable data export failed:", error);
+      this.showError(
+        `Export failed: ${this.errorMessage(error)}. You can retry or migrate to shard storage v2.`,
+      );
+      this.setBusy(false, exportButton, migrateButton, laterButton);
+      exportButton.setText("Export");
+    }
+  }
+
+  private showMigrationError(
+    error: unknown,
+    exportButton: HTMLButtonElement,
+  ): void {
+    if (error instanceof MigrationBlockedError) {
+      const affected = error.affectedFeedTitles.length
+        ? ` for: ${error.affectedFeedTitles.join(", ")}`
+        : "";
+      this.showError(
+        `Migration stopped because required source data is missing or unreadable${affected}. Make the data available and retry, or export readable data marked as incomplete.`,
+      );
+      exportButton.setText("Export readable data");
+      return;
+    }
+
+    this.showError(
+      `Migration failed: ${this.errorMessage(error)}. Resolve the problem and retry, or export readable data if the source is incomplete.`,
+    );
+  }
+
+  private showError(message: string): void {
+    if (!this.errorEl) return;
+    this.errorEl.setText(message);
+    this.errorEl.hidden = false;
+  }
+
+  private errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  private setBusy(busy: boolean, ...buttons: HTMLButtonElement[]): void {
+    for (const button of buttons) {
+      button.disabled = busy;
+    }
   }
 }

@@ -168,6 +168,24 @@ describe("settings store startup save", () => {
     expect(saveData).not.toHaveBeenCalled();
   });
 
+  it("drops old prompt deferrals in memory without saving a read-only source", async () => {
+    const data = {
+      ...clone(DEFAULT_SETTINGS),
+      storageMode: "legacy-json",
+      storageMigrationDismissedUntil: "4.0.0",
+      storageMigrationDeferralCount: 3,
+    } as unknown as RssDashboardSettings;
+    createPlugin(data);
+
+    await plugin.loadSettings();
+
+    const loaded = plugin.settings as unknown as Record<string, unknown>;
+    expect(loaded.storageMigrationDismissedUntil).toBeUndefined();
+    expect(loaded.storageMigrationDeferralCount).toBeUndefined();
+    expect(plugin.isReadOnlyStorage).toBe(true);
+    expect(saveData).not.toHaveBeenCalled();
+  });
+
   it("does not check whether a valid recorded note path exists during settings load", async () => {
     const data = clone(DEFAULT_SETTINGS);
     data.storageMode = "legacy-json";

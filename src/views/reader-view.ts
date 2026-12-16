@@ -23,6 +23,7 @@ import {
 import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
 import { getManualTagUpdates } from "../utils/tag-utils";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
+import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { setIcon, Scope } from "obsidian";
 import {
   addMathTurndownRule,
@@ -910,6 +911,9 @@ export class ReaderView extends ItemView {
       await this.openSavedArticle(item);
       return;
     }
+    if (this.isReadOnlyStorage()) {
+      return;
+    }
 
     const displayTitle = this.currentDisplayTitle;
     const saveItem = displayTitle ? { ...item, title: displayTitle } : item;
@@ -1271,6 +1275,15 @@ export class ReaderView extends ItemView {
 
     this.renderToolbar(header);
 
+    renderStorageReadOnlyBanner(this.contentEl, {
+      isReadOnly: this.isReadOnlyStorage(),
+      storageMode: this.settings.storageMode,
+      onMigrate: () =>
+        this.getRssDashboardPlugin()?.openStorageMigrationModal?.(),
+      onExport: () =>
+        void this.getRssDashboardPlugin()?.exportPortableDataBundle?.(),
+    });
+
     this.readingContainer = this.contentEl.createDiv({
       cls: "rss-reader-content",
     });
@@ -1291,6 +1304,15 @@ export class ReaderView extends ItemView {
 
     this.applyReaderFormat();
     return Promise.resolve();
+  }
+
+  private isReadOnlyStorage(): boolean {
+    const plugin = this.getRssDashboardPlugin();
+    return (
+      plugin?.isReadOnlyStorage ??
+      (this.settings.storageMode === "legacy-json" ||
+        this.settings.storageMode === "vault-shards")
+    );
   }
 
   /**
@@ -1324,6 +1346,11 @@ export class ReaderView extends ItemView {
           return;
         }
         if (this.currentItem) {
+          if (
+            this.isReadOnlyStorage() &&
+            this.currentItem.mediaType !== "podcast"
+          )
+            return;
           this.showSaveOptions(e, this.currentItem);
         }
       },
@@ -2669,6 +2696,22 @@ export class ReaderView extends ItemView {
     shouldRerender?: boolean,
     onFailure?: () => void,
   ): Promise<boolean> {
+    const blockedFields: (keyof FeedItem)[] = [
+      "read",
+      "starred",
+      "tags",
+      "autoTagExceptions",
+      "saved",
+      "savedFilePath",
+    ];
+    if (
+      this.isReadOnlyStorage() &&
+      blockedFields.some((field) => field in updates)
+    ) {
+      onFailure?.();
+      this.updateToggleButtons();
+      return false;
+    }
     let persisted: boolean;
     try {
       // Omit an unset flag so the callback sees the same arguments as before.
@@ -2997,6 +3040,9 @@ export class ReaderView extends ItemView {
     saveSettings: () => Promise<void>;
     refreshOpenTagColorViews?: () => Promise<void>;
     toggleVideoFocusMode?: () => void;
+    openStorageMigrationModal?: () => void;
+    exportPortableDataBundle?: () => Promise<void>;
+    isReadOnlyStorage?: boolean;
   } | null {
     try {
       const appWithPlugins = this.app as unknown as {
@@ -3022,6 +3068,9 @@ export class ReaderView extends ItemView {
             saveSettings?: unknown;
             refreshOpenTagColorViews?: unknown;
             toggleVideoFocusMode?: unknown;
+            openStorageMigrationModal?: unknown;
+            exportPortableDataBundle?: unknown;
+            isReadOnlyStorage?: unknown;
           }
         | undefined;
       if (plugin && typeof plugin.saveSettings === "function") {
@@ -3029,6 +3078,9 @@ export class ReaderView extends ItemView {
           saveSettings: () => Promise<void>;
           refreshOpenTagColorViews?: () => Promise<void>;
           toggleVideoFocusMode?: () => void;
+          openStorageMigrationModal?: () => void;
+          exportPortableDataBundle?: () => Promise<void>;
+          isReadOnlyStorage?: boolean;
         };
       }
     } catch {

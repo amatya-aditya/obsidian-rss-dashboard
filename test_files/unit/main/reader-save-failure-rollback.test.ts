@@ -60,7 +60,7 @@ describe("Reader save failure rollback", () => {
     };
     const settings = {
       ...structuredClone(DEFAULT_SETTINGS),
-      storageMode: "legacy-json",
+      storageMode: "vault-shards-v2",
       availableTags: [],
       lastShownVersion: "2.7.0",
       autoBackup: {
