@@ -244,6 +244,22 @@ describe("facade article-state persistence (#1385)", () => {
     expect(saveData).not.toHaveBeenCalled();
   });
 
+  it("keeps Dashboard article actions local when FreshRSS is connected", async () => {
+    const { plugin } = await startPlugin();
+    plugin.settings.freshRss = {
+      endpoint: "https://reader.example.test/greader.php",
+      credentialReference: "managed-secret",
+      status: "connected",
+    };
+    const sync = vi.spyOn(plugin, "syncFreshRssNow");
+
+    await plugin.updateArticle(GUID, FEED_URL, { starred: true }, false);
+    await plugin.flushPendingWrites();
+
+    expect(plugin.settings.feeds[0]?.items[0]?.starred).toBe(true);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
   it("updateArticle still writes feed content for a cover image change", async () => {
     const { plugin } = await startPlugin();
     const write = vi.spyOn(adapter(app), "write");

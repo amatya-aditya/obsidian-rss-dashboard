@@ -110,6 +110,7 @@ import {
   type AddFeedUriRequest,
 } from "./src/services/uri-action-handler";
 import { FreshRssConnectionSetup } from "./src/services/freshrss-connection-setup";
+import { FreshRssNormalRefresh } from "./src/services/freshrss-normal-refresh";
 import type {
   FreshRssSyncOutcome,
   FreshRssSyncOwner,
@@ -677,9 +678,16 @@ export default class RssDashboardPlugin extends Plugin {
         getGlobalIntervalMinutes: () => this.settings.refreshInterval,
         getLastGlobalRefreshCompletedAt: () =>
           this.settings.lastGlobalRefreshCompletedAt,
+        getLastFreshRssPullAttemptAt: () =>
+          this.settings.freshRss?.lastPullAttemptAt ?? 0,
+        hasConnectedFreshRss: () =>
+          this.settings.freshRss?.status === "connected",
         isBatchRunning: () => this.feedOperationTracker.isRunning,
-        requestGlobalRefresh: async () =>
-          await this.refreshFeeds(undefined, "scheduled"),
+        requestGlobalRefresh: async (feeds, pollFreshRss) =>
+          await this.refreshFeeds(
+            feeds,
+            pollFreshRss ? "scheduled" : "scheduled-direct",
+          ),
         requestDueFeeds: async (feeds) => await this.refreshFeeds(feeds, "due"),
       });
     }
@@ -1789,7 +1797,19 @@ export default class RssDashboardPlugin extends Plugin {
     selectedFeeds?: Feed[],
     intent?: FeedRefreshIntent,
   ): Promise<void> {
-    await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    if (!this.settings.freshRss || this.isReadOnlyStorage) {
+      await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+    } else {
+      const refreshFeeds = await this.getFreshRssNormalRefresh().prepare(
+        selectedFeeds,
+        intent,
+      );
+      if (refreshFeeds === undefined) {
+        await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
+      } else if (refreshFeeds.length > 0) {
+        await this.feedRefreshRunner.refreshFeeds(refreshFeeds, intent);
+      }
+    }
     await this.enqueueAutoReadProcessing();
   }
 
@@ -1806,7 +1826,19 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   async refreshSelectedFeed(feed: Feed): Promise<void> {
-    await this.feedRefreshRunner.refreshSelectedFeed(feed);
+    if (!this.settings.freshRss || this.isReadOnlyStorage) {
+      await this.feedRefreshRunner.refreshSelectedFeed(feed);
+    } else {
+      const refreshFeeds = await this.getFreshRssNormalRefresh().prepare(
+        [feed],
+        "targeted",
+      );
+      if (refreshFeeds === undefined) {
+        await this.feedRefreshRunner.refreshSelectedFeed(feed);
+      } else if (refreshFeeds.length > 0) {
+        await this.feedRefreshRunner.refreshSelectedFeed(refreshFeeds[0]!);
+      }
+    }
     await this.enqueueAutoReadProcessing();
   }
 
@@ -2879,6 +2911,18 @@ export default class RssDashboardPlugin extends Plugin {
       () => this.saveSettings(),
     );
     return this.freshRssSetup;
+  }
+
+  private getFreshRssNormalRefresh(): FreshRssNormalRefresh {
+    return new FreshRssNormalRefresh({
+      getSettings: () => this.settings,
+      isReadOnlyStorage: () => this.isReadOnlyStorage,
+      getLinkedFeedIds: () => this.getFreshRssSetup().getLinkedFeedIds(),
+      syncNow: () => this.syncFreshRssNow(),
+      showNotice: (message) => new Notice(message),
+      announce: (message) =>
+        this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message),
+    });
   }
 
   public async saveFreshRssConfiguration(

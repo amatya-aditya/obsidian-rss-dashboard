@@ -140,6 +140,20 @@ export class FreshRssConnectionSetup {
       return { outcome: "credentials-unavailable" };
     }
 
+    const previousLastPullAttemptAt = settings.lastPullAttemptAt;
+    settings.lastPullAttemptAt = Date.now();
+    try {
+      await this.saveSettings();
+    } catch {
+      if (previousLastPullAttemptAt === undefined) {
+        delete settings.lastPullAttemptAt;
+      } else {
+        settings.lastPullAttemptAt = previousLastPullAttemptAt;
+      }
+      return { outcome: "storage-failed" };
+    }
+    owner.throwIfInactive();
+
     let credentialBundle: string | null;
     try {
       credentialBundle = this.app.secretStorage.getSecret(
@@ -162,7 +176,7 @@ export class FreshRssConnectionSetup {
     try {
       scope = await sidecarRepository.readActiveScope();
     } catch {
-      return { outcome: "server-unavailable" };
+      return { outcome: "storage-failed" };
     }
     owner.throwIfInactive();
     if (!scope) return { outcome: "connection-required" };
@@ -183,6 +197,35 @@ export class FreshRssConnectionSetup {
       scope,
       owner,
     });
+  }
+
+  public async getLinkedFeedIds(): Promise<ReadonlySet<string> | null> {
+    const settings = this.getSettings();
+    const metadataPath = getMetadataPath(settings);
+    if (
+      settings.storageMode !== "vault-shards-v2" ||
+      settings.metadataStorageMode !== "vault-location" ||
+      settings.metadataStorageSchemaVersion < 2 ||
+      !metadataPath
+    ) {
+      return null;
+    }
+    const sidecarPath = normalizePath(`${metadataPath}/freshrss-state.json`);
+    const repository = this.createQueuedScopeRepository(
+      sidecarPath,
+      metadataPath,
+      this.generation,
+    );
+    try {
+      const scope = await repository.readActiveScope();
+      if (!scope || scope.endpoint !== settings.freshRss?.endpoint) return null;
+      const sidecar = await repository.read(scope);
+      return sidecar
+        ? new Set(sidecar.feedBindings.map((binding) => binding.feedId))
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   private async verifyPersistedFeeds(feeds: readonly Feed[]): Promise<void> {

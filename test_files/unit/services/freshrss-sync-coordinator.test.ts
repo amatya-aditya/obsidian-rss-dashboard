@@ -368,6 +368,8 @@ describe("FreshRSS inbound sync", () => {
             guid: "local-article",
             read: true,
             starred: true,
+            saved: true,
+            savedFilePath: "Saved Notes/saved-article.md",
             tags: [{ name: "Personal" }],
             feedTitle: "My local title",
             feedUrl: "https://feed.example.test/rss.xml",
@@ -404,7 +406,13 @@ describe("FreshRSS inbound sync", () => {
       .mockResolvedValueOnce({
         status: 200,
         text: JSON.stringify({
-          items: [{ id: "article/new", title: "New article" }],
+          items: [
+            {
+              id: "article/new",
+              title: "Updated remotely",
+              alternate: [{ href: "https://article.example.test/saved" }],
+            },
+          ],
         }),
       });
     const coordinator = new FreshRssSyncCoordinator({
@@ -436,22 +444,29 @@ describe("FreshRSS inbound sync", () => {
       folder: "My folder",
       autoDeleteDuration: 3,
       maxItemsLimit: 7,
-      excludeFromRefresh: false,
+      excludeFromRefresh: true,
     });
-    expect(settings.feeds[0]?.items).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          guid: "local-article",
-          read: true,
-          starred: true,
-          tags: [expect.objectContaining({ name: "Personal" })],
-        }),
-        expect.objectContaining({ guid: "article/new", read: false }),
-      ]),
-    );
+    expect(settings.feeds[0]?.items).toEqual([
+      expect.objectContaining({
+        guid: "local-article",
+        title: "Updated remotely",
+        read: true,
+        starred: true,
+        saved: true,
+        savedFilePath: "Saved Notes/saved-article.md",
+        tags: [expect.objectContaining({ name: "Personal" })],
+      }),
+    ]);
     expect(settings.feeds[1]?.feedId).toBe("unrelated-feed");
     expect(sidecar.feedBindings).toEqual([
       { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ]);
+    expect(sidecar.articleBindings).toEqual([
+      {
+        feedId: "local-feed",
+        guid: "local-article",
+        remoteArticleId: "article/new",
+      },
     ]);
   });
 
@@ -832,6 +847,236 @@ describe("FreshRSS inbound sync", () => {
     expect(sidecar.feedBindings).toHaveLength(1);
     expect(sidecar.checkpoints).toEqual([]);
     expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("skips an article with ambiguous local link matches and leaves it retryable", async () => {
+    const settings = makeSettings();
+    const first = {
+      title: "First local copy",
+      link: "https://article.example.test/same",
+      description: "First content",
+      pubDate: "2026-01-01T00:00:00.000Z",
+      guid: "local-one",
+      read: true,
+      feedTitle: "My feed",
+      feedUrl: "https://feed.example.test/rss.xml",
+      coverImage: "",
+    };
+    const second = { ...first, title: "Second local copy", guid: "local-two" };
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        title: "My feed",
+        url: "https://feed.example.test/rss.xml",
+        excludeFromRefresh: true,
+        items: [first, second],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://feed.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [{ id: "local-one" }] }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          items: [
+            {
+              id: "local-one",
+              title: "Remote article",
+              alternate: [{ href: "https://article.example.test/same" }],
+            },
+          ],
+        }),
+      });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async (next: FreshRssSidecarFile) => {
+          Object.assign(sidecar, next);
+        }),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({
+      outcome: "synced",
+      partial: true,
+      ambiguousArticleCount: 1,
+    });
+    expect(settings.feeds[0]?.items).toEqual([first, second]);
+    expect(sidecar.articleBindings).toEqual([]);
+    expect(sidecar.checkpoints).toEqual([]);
+  });
+
+  it("keeps local feeds and cached articles when a remote subscription disappears", async () => {
+    const cached = {
+      title: "Cached article",
+      link: "https://article.example.test/cached",
+      description: "Available offline",
+      pubDate: "2026-01-01T00:00:00.000Z",
+      guid: "cached-article",
+      read: true,
+      starred: true,
+      feedTitle: "My feed",
+      feedUrl: "https://feed.example.test/rss.xml",
+      coverImage: "",
+    };
+    const settings = makeSettings();
+    settings.feeds = [
+      makeFeed({
+        feedId: "local-feed",
+        url: "https://feed.example.test/rss.xml",
+        excludeFromRefresh: true,
+        items: [cached],
+      }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      {
+        feedId: "local-feed",
+        guid: "cached-article",
+        remoteArticleId: "article/cached",
+      },
+    ];
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ subscriptions: [] }),
+      });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async (next: FreshRssSidecarFile) => {
+          Object.assign(sidecar, next);
+        }),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", partial: false });
+    expect(settings.feeds).toEqual([
+      expect.objectContaining({
+        feedId: "local-feed",
+        excludeFromRefresh: true,
+        items: [cached],
+      }),
+    ]);
+    expect(sidecar.feedBindings).toEqual([
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ]);
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not duplicate an article on repeated pulls", async () => {
+    const settings = makeSettings();
+    const sidecar = makeSidecar();
+    const subscriptionResponse = JSON.stringify({
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Remote title",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+    });
+    const idsResponse = JSON.stringify({ itemRefs: [{ id: "article/42" }] });
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({ status: 200, text: subscriptionResponse })
+      .mockResolvedValueOnce({ status: 200, text: idsResponse })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          items: [
+            {
+              id: "article/42",
+              title: "One article",
+              alternate: [{ href: "https://article.example.test/42" }],
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({ status: 200, text: subscriptionResponse })
+      .mockResolvedValueOnce({ status: 200, text: idsResponse });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async (next: FreshRssSidecarFile) => {
+          Object.assign(sidecar, next);
+        }),
+      },
+    });
+
+    await coordinator.run({ endpoint, credentials, scope, owner: makeOwner() });
+    await coordinator.run({ endpoint, credentials, scope, owner: makeOwner() });
+
+    expect(settings.feeds).toHaveLength(1);
+    expect(settings.feeds[0]?.items).toHaveLength(1);
+    expect(settings.feeds[0]?.items[0]?.guid).toBe("article/42");
+    expect(sidecar.articleBindings).toEqual([
+      {
+        feedId: settings.feeds[0]?.feedId,
+        guid: "article/42",
+        remoteArticleId: "article/42",
+      },
+    ]);
+    expect(request).toHaveBeenCalledTimes(9);
   });
 
   it("does not contact FreshRSS when the vault has not migrated to supported storage", async () => {

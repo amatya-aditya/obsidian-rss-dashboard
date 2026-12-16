@@ -1,0 +1,96 @@
+import type { FreshRssSyncOutcome } from "./freshrss-sync-coordinator";
+
+function formatTimestamp(timestamp?: number): string {
+  return typeof timestamp === "number" && Number.isFinite(timestamp)
+    ? new Date(timestamp).toLocaleString()
+    : "none recorded";
+}
+
+function pluralize(count: number, singular: string): string {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
+}
+
+function lastSuccessfulPull(timestamp?: number): string {
+  return `Last successful pull: ${formatTimestamp(timestamp)}.`;
+}
+
+/** Builds one actionable user message for a normal FreshRSS pull. */
+export function getFreshRssRefreshFeedback(
+  outcome: FreshRssSyncOutcome,
+  lastSuccessfulPullAt?: number,
+): string | null {
+  if (outcome.outcome === "not-started" || outcome.outcome === "cancelled") {
+    return null;
+  }
+
+  if (outcome.outcome === "synced") {
+    if (!outcome.partial) {
+      return `FreshRSS pull completed: ${pluralize(outcome.importedArticleCount, "new article")}. ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+    }
+
+    const details: string[] = [];
+    if (outcome.failedFeedCount > 0) {
+      details.push(
+        `${pluralize(outcome.failedFeedCount, "feed request")} failed`,
+      );
+    }
+    if (outcome.ambiguousSubscriptionCount > 0) {
+      details.push(
+        `${pluralize(outcome.ambiguousSubscriptionCount, "subscription")} matched multiple local feeds`,
+      );
+    }
+    if (outcome.ambiguousArticleCount > 0) {
+      details.push(
+        `${pluralize(outcome.ambiguousArticleCount, "article")} matched multiple local articles`,
+      );
+    }
+    if (outcome.limitedFeedCount > 0) {
+      details.push(
+        `${pluralize(outcome.limitedFeedCount, "feed history page")} reached the 50 article cap`,
+      );
+    }
+    const cause =
+      details.length > 0 ? details.join("; ") : "some feed history was limited";
+    const actions: string[] = [];
+    if (outcome.failedFeedCount > 0) {
+      actions.push(
+        "Check the FreshRSS server and refresh again to retry failed feeds.",
+      );
+    }
+    if (
+      outcome.ambiguousArticleCount > 0 ||
+      outcome.ambiguousSubscriptionCount > 0
+    ) {
+      actions.push(
+        "Resolve the duplicate local matches, then refresh again to retry skipped items.",
+      );
+    }
+    if (outcome.limitedFeedCount > 0) {
+      actions.push("The pull includes up to 50 recent articles per feed.");
+    }
+    const retry = actions.join(" ");
+    return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported. ${retry} ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+  }
+
+  const action = {
+    "credentials-rejected":
+      "Select a valid SecretStorage credential and test the FreshRSS connection again.",
+    "scope-mismatch":
+      "The FreshRSS account changed. Test the FreshRSS connection again before pulling.",
+    "server-unavailable":
+      "Check the FreshRSS endpoint and server, then refresh again.",
+    "storage-migration-required":
+      "Upgrade the vault to Shard v2 with vault-location metadata before pulling FreshRSS.",
+    "connection-required":
+      "Configure a FreshRSS endpoint and credential reference, then test the connection.",
+    "credentials-unavailable":
+      "Select a SecretStorage credential reference before refreshing FreshRSS.",
+    "secret-read-error":
+      "Re-select the SecretStorage credential reference, then test the connection again.",
+    "storage-failed":
+      "Check vault storage and available space, then refresh again to retry the pull.",
+    incomplete: "Refresh again to retry the incomplete FreshRSS pull.",
+  }[outcome.outcome];
+
+  return `FreshRSS pull failed. ${action} ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+}

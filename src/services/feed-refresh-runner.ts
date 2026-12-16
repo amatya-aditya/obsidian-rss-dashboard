@@ -43,16 +43,22 @@ export interface RefreshDashboardViewLike {
  * one). It refreshes exactly as `"global"` does but announces quietly.
  */
 export type FeedRefreshIntent =
-  "global" | "scheduled" | "targeted" | "due" | "failed";
+  "global" | "scheduled" | "scheduled-direct" | "targeted" | "due" | "failed";
 
 /** Whether the run refreshes every feed, as a manual or scheduled global refresh. */
 function isGlobalIntent(intent: FeedRefreshIntent): boolean {
-  return intent === "global" || intent === "scheduled";
+  return (
+    intent === "global" ||
+    intent === "scheduled" ||
+    intent === "scheduled-direct"
+  );
 }
 
 /** A quiet run speaks only when it found articles or errors. */
 function isQuietIntent(intent: FeedRefreshIntent): boolean {
-  return intent === "due" || intent === "scheduled";
+  return (
+    intent === "due" || intent === "scheduled" || intent === "scheduled-direct"
+  );
 }
 
 export interface FeedRefreshRunnerOptions {
