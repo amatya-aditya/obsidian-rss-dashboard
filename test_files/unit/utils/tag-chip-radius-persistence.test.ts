@@ -116,7 +116,7 @@ describe("tag chip radius bundle round-trip", () => {
       ) as unknown;
 
       const target = cloneSettings();
-      target.storageMode = "legacy-json";
+      target.storageMode = "vault-shards-v2";
       await repository.importSettingsBundle(exported, target, saveData);
       migrateSettings(target);
 
@@ -133,7 +133,7 @@ describe("tag chip radius bundle round-trip", () => {
     delete exported.settings.display.tagChipRadius;
 
     const target = cloneSettings();
-    target.storageMode = "legacy-json";
+    target.storageMode = "vault-shards-v2";
     target.display.tagChipRadius = "0px";
     await repository.importSettingsBundle(exported, target, saveData);
     migrateSettings(target);
@@ -150,7 +150,7 @@ describe("tag chip radius bundle round-trip", () => {
     ) as unknown;
 
     const target = cloneSettings();
-    target.storageMode = "legacy-json";
+    target.storageMode = "vault-shards-v2";
     await repository.importPortableDataBundle(exported, target, saveData);
     migrateSettings(target);
 

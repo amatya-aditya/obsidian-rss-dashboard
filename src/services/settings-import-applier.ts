@@ -11,8 +11,10 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
+import { resolveStorageImportTarget } from "./feed-storage-repository";
 import type { ImportKind } from "./import-export-service";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
+import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -59,6 +61,12 @@ export class SettingsImportApplier {
     parsed: DeepPartial<RssDashboardSettings>,
     kind: ImportKind,
   ): Promise<void> {
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      return;
+    }
     const parsedWithCollections =
       parsed as DeepPartial<RssDashboardSettings> & {
         feeds?: Feed[];
@@ -68,14 +76,19 @@ export class SettingsImportApplier {
 
     if (kind === "replacing") {
       const { folders, availableTags } = this.settings;
-      this.options.setSettings(
-        Object.assign(
+      const storageTarget = resolveStorageImportTarget(
+        this.settings,
+        parsedWithCollections,
+      );
+      this.options.setSettings({
+        ...Object.assign(
           {},
           DEFAULT_SETTINGS,
           this.settings,
           mergeImportedSettingsGroups(this.settings, parsed),
         ),
-      );
+        ...storageTarget,
+      });
       // A file without a feed list keeps the current feeds, as it keeps
       // the current folders and tags (issue #386).
       const importedFeeds = parsedWithCollections.feeds;
@@ -163,14 +176,19 @@ export class SettingsImportApplier {
     void _folders;
     void _availableTags;
 
-    this.options.setSettings(
-      Object.assign(
+    const storageTarget = resolveStorageImportTarget(
+      this.settings,
+      settingsOnly,
+    );
+    this.options.setSettings({
+      ...Object.assign(
         {},
         DEFAULT_SETTINGS,
         this.settings,
         mergeImportedSettingsGroups(this.settings, settingsOnly),
       ),
-    );
+      ...storageTarget,
+    });
 
     // Keep legacy keys and nested defaults normalized after import.
     this.options.migrateLegacySettings();
@@ -184,7 +202,12 @@ export class SettingsImportApplier {
   }
 
   public async applyPortableDataBundleImport(bundle: unknown): Promise<void> {
-    if (this.options.isSettingsLoadFailed()) return;
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      return;
+    }
     storageLog("Plugin portable bundle import requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
@@ -217,7 +240,12 @@ export class SettingsImportApplier {
   }
 
   public async applyFeedBundleImport(bundle: unknown): Promise<void> {
-    if (this.options.isSettingsLoadFailed()) return;
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      return;
+    }
     storageLog("Plugin Feed bundle import requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,
@@ -248,7 +276,12 @@ export class SettingsImportApplier {
   }
 
   public async applySettingsBundleImport(bundle: unknown): Promise<void> {
-    if (this.options.isSettingsLoadFailed()) return;
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      return;
+    }
     storageLog("Plugin Settings bundle import requested", {
       currentMode: this.settings.storageMode,
       folder: this.settings.storageFolder,

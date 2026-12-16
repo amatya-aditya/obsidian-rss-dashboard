@@ -338,7 +338,7 @@ describe("Import confirmation", () => {
       );
     });
 
-    it("names a storage folder or mode change, before and after", async () => {
+    it("keeps the receiving v2 location when an older bundle names a retired mode", async () => {
       await service().importSettingsBundleFromFile(
         jsonFile(
           settingsBundle({
@@ -351,16 +351,7 @@ describe("Import confirmation", () => {
 
       expect(confirmImport).toHaveBeenCalledWith(
         expect.objectContaining({
-          storageLocationChange: {
-            feedStorage: {
-              before: {
-                mode: "vault-shards-v2",
-                folder: ".rss-dashboard-data/feeds",
-              },
-              after: { mode: "vault-shards", folder: "RSS/feeds" },
-            },
-            metadataStorage: null,
-          },
+          storageLocationChange: null,
         }),
       );
     });
@@ -467,7 +458,7 @@ describe("Import confirmation", () => {
       expect(result).toBe("committed");
     });
 
-    it("compares feed data and preferences, and names a storage change", async () => {
+    it("compares feed data and preferences without changing the receiving v2 location", async () => {
       await service().importPortableDataBundleFromFile(
         jsonFile(
           portableBundle({ refreshInterval: 5, storageMode: "vault-shards" }),
@@ -484,20 +475,8 @@ describe("Import confirmation", () => {
           incoming: { feeds: 1, articles: 3, starred: 1, folders: 1, tags: 0 },
         },
         unloadedFeedCount: 1,
-        preferences: { changedCount: 2, highImpactChanges: [] },
-        storageLocationChange: {
-          feedStorage: {
-            before: {
-              mode: "vault-shards-v2",
-              folder: ".rss-dashboard-data/feeds",
-            },
-            after: {
-              mode: "vault-shards",
-              folder: ".rss-dashboard-data/feeds",
-            },
-          },
-          metadataStorage: null,
-        },
+        preferences: { changedCount: 1, highImpactChanges: [] },
+        storageLocationChange: null,
       });
     });
 
@@ -528,6 +507,26 @@ describe("Import confirmation", () => {
       refreshInterval: 5,
       feeds: [feed("p", [article("p1", true)]), feed("q", [article("q1")])],
     };
+
+    it("previews deprecated storage preferences at the receiving v2 locations", async () => {
+      await service().importUserPreferencesFromFile(
+        jsonFile(
+          {
+            storageMode: "vault-shards",
+            storageFolder: "Legacy Data/Feeds",
+            metadataStorageMode: "vault-location",
+            metadataStorageFolder: "Legacy Data",
+          },
+          "legacy-preferences.json",
+        ),
+      );
+
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          storageLocationChange: null,
+        }),
+      );
+    });
 
     it("treats a file with feeds as a Replacing import, comparing feed data", async () => {
       await service().importUserPreferencesFromFile(

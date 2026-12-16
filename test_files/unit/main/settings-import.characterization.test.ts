@@ -578,6 +578,26 @@ describe("applying a confirmed settings import (issue #535)", () => {
   });
 
   describe("a preferences file without collections (Overwriting)", () => {
+    it("keeps the receiving v2 locations when preferences name deprecated storage", async () => {
+      await importFile(
+        "preferences",
+        jsonFile(PREFERENCES_FILE, {
+          storageMode: "vault-shards",
+          storageFolder: "Legacy Data/Feeds",
+          metadataStorageMode: "vault-location",
+          metadataStorageFolder: "Legacy Data",
+          refreshInterval: 45,
+        }),
+        "Overwrite",
+      );
+
+      expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+      expect(plugin.settings.storageFolder).toBe(storageFolder);
+      expect(plugin.settings.metadataStorageMode).toBe("vault-location");
+      expect(plugin.settings.metadataStorageFolder).toBe(metadataFolder);
+      expect(plugin.settings.refreshInterval).toBe(45);
+    });
+
     it("overwrites the settings and leaves the feeds, folders and tags alone", async () => {
       const result = await importFile(
         "preferences",
