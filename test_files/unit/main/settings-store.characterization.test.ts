@@ -1101,7 +1101,7 @@ describe("settings store (issue #563)", () => {
         await vi.advanceTimersByTimeAsync(1_500);
 
         expect(watcherReloads()).toBe(reloads ? 1 : 0);
-        expect(redraws).toHaveBeenCalledTimes(reloads ? 1 : 0);
+        expect(redraws).toHaveBeenCalledTimes(reloads ? 2 : 0);
       });
 
       it("accepts a bare path string, and ignores a file with no path", async () => {
@@ -1161,7 +1161,7 @@ describe("settings store (issue #563)", () => {
         handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
         await vi.advanceTimersByTimeAsync(1_500);
 
-        expect(order).toEqual(["redraw:77"]);
+        expect(order).toEqual(["redraw:0", "redraw:77"]);
       });
 
       it("reloads once for an external change right after the plugin's own save", async () => {
@@ -1319,7 +1319,7 @@ describe("settings store (issue #563)", () => {
         await vi.advanceTimersByTimeAsync(1_500);
 
         expect(watcherReloads()).toBe(1);
-        expect(redraws).toHaveBeenCalledTimes(1);
+        expect(redraws).toHaveBeenCalledTimes(2);
         expect(plugin.settings.feeds[0]?.items).toHaveLength(2);
       });
 
@@ -1686,7 +1686,7 @@ describe("settings store (issue #563)", () => {
 
       await vi.advanceTimersByTimeAsync(1);
       expect(reloads).toHaveBeenCalledTimes(1);
-      expect(redraws).toHaveBeenCalledTimes(1);
+      expect(redraws).toHaveBeenCalledTimes(2);
       expect(plugin.settings.refreshInterval).toBe(77);
     });
 
@@ -1784,7 +1784,7 @@ describe("settings store (issue #563)", () => {
       await vi.advanceTimersByTimeAsync(1_500);
 
       expect(reloads).toHaveBeenCalledTimes(1);
-      expect(redraws).toHaveBeenCalledTimes(1);
+      expect(redraws).toHaveBeenCalledTimes(2);
       expect(notices()).toEqual([UNREADABLE_WARNING]);
       expect(plugin.settings.metadataStorageFolder).toBe(VAULT_FOLDER);
       expect(plugin.settings.refreshInterval).toBe(77);

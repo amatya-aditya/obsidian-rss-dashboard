@@ -887,7 +887,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -914,7 +914,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -941,7 +941,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -999,7 +999,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1028,7 +1028,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1057,7 +1057,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1086,7 +1086,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1143,7 +1143,7 @@ describe("onload() initialization", () => {
     vi.useRealTimers();
   });
 
-  it("watcher ordering: refresh after loadSettings completes", async () => {
+  it("shows the read-only hold before loading and refreshes again after loadSettings", async () => {
     vi.useFakeTimers();
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     plugin.app.vault.on = vi.fn(
@@ -1166,9 +1166,8 @@ describe("onload() initialization", () => {
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     await vi.runAllTimersAsync();
 
-    // Both should be called (ordering verified in production code via await)
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
 
     vi.useRealTimers();
   });

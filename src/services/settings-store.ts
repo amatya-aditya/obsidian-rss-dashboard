@@ -144,6 +144,14 @@ export class SettingsStore {
   /** Read and written by the plugin; a failed load blocks every save. */
   settingsLoadFailed = false;
   private stagedArrivalIssues: string[] = [];
+  /** Latest watched v2 event, including one still being own-write filtered. */
+  private v2WatchedEventGeneration = 0;
+  /** Latest watched v2 event resolved by the debounced own-write filter. */
+  private classifiedV2WatchedEventGeneration = 0;
+  /** Latest confirmed external v2 event awaiting a complete validation. */
+  private externalV2ValidationGeneration = 0;
+  /** Latest external v2 event covered by a successful complete load. */
+  private validatedExternalV2ValidationGeneration = 0;
   private hasDeferredStagedArrivalSave = false;
   private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
@@ -303,11 +311,22 @@ export class SettingsStore {
   }
 
   public get isStagedArrivalReadOnly(): boolean {
-    return this.stagedArrivalIssues.length > 0;
+    return (
+      this.stagedArrivalIssues.length > 0 ||
+      this.externalV2ValidationGeneration >
+        this.validatedExternalV2ValidationGeneration
+    );
   }
 
   public get stagedArrivalRecoveryIssues(): string[] {
-    return [...this.stagedArrivalIssues];
+    const issues = [...this.stagedArrivalIssues];
+    if (
+      this.externalV2ValidationGeneration >
+      this.validatedExternalV2ValidationGeneration
+    ) {
+      issues.push("External v2 files are being validated");
+    }
+    return issues;
   }
 
   /**
@@ -529,6 +548,21 @@ export class SettingsStore {
         );
   }
 
+  private markExternalV2ValidationComplete(
+    generation: number,
+    watchedEventGeneration: number,
+  ): void {
+    if (generation !== this.externalV2ValidationGeneration) return;
+    if (watchedEventGeneration !== this.v2WatchedEventGeneration) return;
+    if (
+      this.classifiedV2WatchedEventGeneration !== this.v2WatchedEventGeneration
+    ) {
+      return;
+    }
+    if (this.settingsLoadFailed || this.stagedArrivalIssues.length > 0) return;
+    this.validatedExternalV2ValidationGeneration = generation;
+  }
+
   private clearSavedArticleAssociationsAfterLoad(
     vaultMetadataUnreadable: boolean,
     userStateLoaded: boolean | undefined,
@@ -580,6 +614,8 @@ export class SettingsStore {
 
   async loadSettings(): Promise<void> {
     const loadGeneration = ++this.settingsLoadGeneration;
+    const externalV2ValidationGeneration = this.externalV2ValidationGeneration;
+    const watchedEventGeneration = this.v2WatchedEventGeneration;
     const isInitialLoad = !this.hasStartedSettingsLoad;
     this.hasStartedSettingsLoad = true;
     this.wasNullSettingsLoad = false;
@@ -671,6 +707,10 @@ export class SettingsStore {
       // snapshot it read at the start already covers. Hydration could not do it
       // itself: it runs while the write gate is still closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
+      this.markExternalV2ValidationComplete(
+        externalV2ValidationGeneration,
+        watchedEventGeneration,
+      );
       this.seedAncestor(wasNullLoad, isInitialLoad);
       releaseLoadGate();
       const shouldSave = this.shouldSaveAfterLoad({
@@ -798,6 +838,9 @@ export class SettingsStore {
   private scheduleMetadataReload(touchedPath?: string): void {
     if (touchedPath === undefined) this.externalChangeConfirmed = true;
     else this.touchedWatchedPaths.add(touchedPath);
+    if (this.settings.storageMode === "vault-shards-v2") {
+      this.v2WatchedEventGeneration += 1;
+    }
     if (this.vaultMetadataReloadTimer !== null) {
       window.clearTimeout(this.vaultMetadataReloadTimer);
     }
@@ -807,8 +850,10 @@ export class SettingsStore {
       void (async () => {
         const touched = [...this.touchedWatchedPaths];
         const confirmed = this.externalChangeConfirmed;
+        const watchedEventGeneration = this.v2WatchedEventGeneration;
         this.touchedWatchedPaths.clear();
         this.externalChangeConfirmed = false;
+        let hasExternalChange = confirmed;
         if (!confirmed) {
           const matches = await Promise.all(
             touched.map((path) =>
@@ -817,7 +862,38 @@ export class SettingsStore {
               ),
             ),
           );
-          if (matches.every(Boolean)) return;
+          if (this.settings.storageMode === "vault-shards-v2") {
+            this.classifiedV2WatchedEventGeneration = Math.max(
+              this.classifiedV2WatchedEventGeneration,
+              watchedEventGeneration,
+            );
+          }
+          hasExternalChange = matches.some((match) => !match);
+          if (
+            matches.every(Boolean) &&
+            this.externalV2ValidationGeneration ===
+              this.validatedExternalV2ValidationGeneration
+          ) {
+            return;
+          }
+        } else if (this.settings.storageMode === "vault-shards-v2") {
+          this.classifiedV2WatchedEventGeneration = Math.max(
+            this.classifiedV2WatchedEventGeneration,
+            watchedEventGeneration,
+          );
+        }
+        if (this.settings.storageMode === "vault-shards-v2") {
+          if (hasExternalChange) {
+            const wasReadOnly = this.isStagedArrivalReadOnly;
+            this.externalV2ValidationGeneration = Math.max(
+              this.externalV2ValidationGeneration,
+              watchedEventGeneration,
+            );
+            if (!wasReadOnly) {
+              void this.options.refreshDashboardViews();
+              this.options.refreshSettingTab?.();
+            }
+          }
         }
         const before = this.captureBeforeReload();
         await this.options.loadSettings();
@@ -891,6 +967,7 @@ export class SettingsStore {
    * (see `flushPendingWrites`); a direct save during one stays suppressed.
    */
   private async loadUnseenChangesBeforeSave(): Promise<void> {
+    if (this.settingsLoadFailed || this.isStagedArrivalReadOnly) return;
     if (this.unseenChangeRefresh) {
       await this.unseenChangeRefresh;
       return;

@@ -21,6 +21,19 @@ describe("staged storage recovery status", () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
+  it("shows the hold while external v2 files are being validated", () => {
+    const parent = createDiv();
+    const status = renderStagedStorageRecoveryStatus(parent, {
+      issues: ["External v2 files are being validated"],
+      onRetry: vi.fn(),
+    });
+
+    expect(status?.textContent).toContain(
+      "External v2 files are being validated",
+    );
+    expect(status?.textContent).toContain("Changes are not being saved");
+  });
+
   it("does not render after all required files validate", () => {
     const parent = createDiv();
     const status = renderStagedStorageRecoveryStatus(parent, {
