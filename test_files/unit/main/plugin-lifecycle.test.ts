@@ -15,6 +15,7 @@ import type {
   RssDashboardSettings,
 } from "../../../src/types/types";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import { AddFeedModal } from "../../../src/modals/feed-manager/add-feed-modal";
 import {
   ReaderView,
@@ -404,6 +405,7 @@ describe("loadSettings()", () => {
 
     const recoveredSettings = structuredClone(DEFAULT_SETTINGS);
     recoveredSettings.storageMode = "vault-shards-v2";
+    seedCompleteV2Storage(plugin.app as MockApp, recoveredSettings);
     resolveLoad?.(recoveredSettings);
     await retry;
     (plugin.saveData as ReturnType<typeof vi.fn>).mockClear();

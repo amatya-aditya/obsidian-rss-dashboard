@@ -18,7 +18,12 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 }));
 
 import RssDashboardPlugin from "../../../main";
-import { DEFAULT_SETTINGS, type FeedItem } from "../../../src/types/types";
+import {
+  DEFAULT_SETTINGS,
+  type FeedItem,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import {
   ReaderView,
   RSS_READER_VIEW_TYPE,
@@ -104,7 +109,7 @@ describe("Reader save/delete continuations", () => {
         feedUrl: "https://example.com/feed",
         coverImage: "",
       };
-      const settings = {
+      const settings: RssDashboardSettings = {
         ...structuredClone(DEFAULT_SETTINGS),
         storageMode: "vault-shards-v2",
         availableTags: [],
@@ -116,6 +121,7 @@ describe("Reader save/delete continuations", () => {
         },
         feeds: [
           {
+            feedId: "race-feed",
             title: "Example",
             url: item.feedUrl,
             folder: "",
@@ -124,6 +130,7 @@ describe("Reader save/delete continuations", () => {
           },
         ],
       };
+      seedCompleteV2Storage(app, settings);
       const manifest: PluginManifest = {
         id: "rss-dashboard",
         name: "RSS Dashboard",
@@ -332,7 +339,7 @@ describe("Reader save/delete continuations", () => {
         feedUrl: "https://example.com/feed",
         coverImage: "",
       };
-      const settings = {
+      const settings: RssDashboardSettings = {
         ...structuredClone(DEFAULT_SETTINGS),
         storageMode: "vault-shards-v2",
         availableTags: [],
@@ -344,6 +351,7 @@ describe("Reader save/delete continuations", () => {
         },
         feeds: [
           {
+            feedId: "race-feed",
             title: "Example",
             url: "https://example.com/feed",
             folder: "",
@@ -352,6 +360,7 @@ describe("Reader save/delete continuations", () => {
           },
         ],
       };
+      seedCompleteV2Storage(app, settings);
       const currentPlugin = new RssDashboardPlugin(app, manifest);
       plugin = currentPlugin;
       currentPlugin.loadData = vi.fn().mockResolvedValue(settings);

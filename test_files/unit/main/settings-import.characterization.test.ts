@@ -148,6 +148,10 @@ describe("applying a confirmed settings import (issue #535)", () => {
     // A Shard storage v2 vault with two feeds and its data.json in the vault.
     await app.vault.adapter.mkdir(storageFolder);
     await adapter().write(
+      `${metadataFolder}/user-state.json`,
+      JSON.stringify({ version: 5, states: {} }),
+    );
+    await adapter().write(
       dataJsonPath,
       JSON.stringify({
         ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),

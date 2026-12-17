@@ -156,6 +156,34 @@ async function savedDesktop(
   const settings = v2Settings(feeds, mode);
   app.vault.addFolderOnDisk(METADATA_FOLDER);
   app.vault.filesOnDisk.set(DATA_PATH, JSON.stringify(settings));
+  for (const currentFeed of feeds) {
+    if (!currentFeed.feedId) throw new Error("fixture feed ID missing");
+    app.vault.filesOnDisk.set(
+      shardPath(currentFeed.feedId),
+      JSON.stringify({
+        version: 1,
+        feedId: currentFeed.feedId,
+        feedUrl: currentFeed.url,
+        updatedAt: 0,
+        items: currentFeed.items.map((currentItem) => {
+          const {
+            read: _read,
+            starred: _starred,
+            tags: _tags,
+            ...content
+          } = currentItem;
+          void _read;
+          void _starred;
+          void _tags;
+          return content;
+        }),
+      }),
+    );
+  }
+  app.vault.filesOnDisk.set(
+    USER_STATE_PATH,
+    JSON.stringify({ version: 5, states: {} }),
+  );
   app.vault.filesOnDisk.set(
     POINTER_PATH,
     JSON.stringify({
@@ -313,6 +341,164 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     expect(starredOf(mobile, "feed-a")).toEqual(["a1"]);
   });
 
+  it("keeps a v2 receiver read-only until user-state.json arrives, then revalidates automatically", async () => {
+    const desktop = await savedDesktop([feed("feed-a", ["a1", "a2"])]);
+    const mobileApp = App.createMock();
+    const sync = new SyncSimulator(desktop.app, mobileApp);
+    await sync.deliver({
+      only: [DATA_PATH, POINTER_PATH, shardPath("feed-a")],
+    });
+    const mobile = await startDevice(mobileApp);
+    devices.push(desktop, mobile);
+
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(mobile.plugin.stagedArrivalRecoveryIssues).toContain(
+      "user-state.json is missing",
+    );
+    const metadataBefore = mobile.app.vault.filesOnDisk.get(DATA_PATH);
+    const shardBefore = mobile.app.vault.filesOnDisk.get(shardPath("feed-a"));
+
+    await mobile.plugin.updateArticle(
+      "a1",
+      feedUrl("feed-a"),
+      { read: true },
+      false,
+    );
+    await mobile.plugin.saveSettings();
+    expect(feedOf(mobile, "feed-a")?.items[0]?.read).toBe(false);
+    expect(mobile.app.vault.filesOnDisk.get(DATA_PATH)).toBe(metadataBefore);
+    expect(mobile.app.vault.filesOnDisk.get(shardPath("feed-a"))).toBe(
+      shardBefore,
+    );
+
+    await sync.deliver({ only: [USER_STATE_PATH] });
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(mobile.plugin.stagedArrivalRecoveryIssues).toEqual([]);
+  });
+
+  it("keeps a v2 receiver read-only for a missing shard and revalidates when it arrives", async () => {
+    const desktop = await savedDesktop([
+      feed("feed-a", ["a1"]),
+      feed("feed-b", ["b1"]),
+    ]);
+    const mobileApp = App.createMock();
+    const sync = new SyncSimulator(desktop.app, mobileApp);
+    await sync.deliver({
+      only: [DATA_PATH, POINTER_PATH, shardPath("feed-a"), USER_STATE_PATH],
+    });
+    const mobile = await startDevice(mobileApp);
+    devices.push(desktop, mobile);
+
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(mobile.plugin.stagedArrivalRecoveryIssues).toContain(
+      "feed-b: feed shard is missing",
+    );
+    await sync.deliver({ only: [shardPath("feed-b")] });
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(guidsOf(mobile, "feed-b")).toEqual(["b1"]);
+  });
+
+  it("preserves a saved local settings edit during the hold and writes it after revalidation", async () => {
+    const { desktop, mobile, sync } = await pairedDevices([
+      feed("feed-a", ["a1"]),
+    ]);
+    feedOf(mobile, "feed-a")!.title = "Renamed on receiver";
+    await mobile.plugin.saveSettings();
+    await mobile.plugin.flushPendingWrites();
+
+    desktop.plugin.settings.feeds.push(feed("feed-b", ["b1"]));
+    await desktop.plugin.saveSettings({ forceAllShards: true });
+    await desktop.plugin.flushPendingWrites();
+    await sync.deliver({ only: [DATA_PATH] });
+    await settle();
+
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(feedOf(mobile, "feed-a")?.title).toBe("Renamed on receiver");
+    expect(
+      (
+        JSON.parse(mobile.app.vault.filesOnDisk.get(DATA_PATH) ?? "{}") as {
+          feeds: Feed[];
+        }
+      ).feeds.find((entry) => entry.feedId === "feed-a")?.title,
+    ).toBe("feed-a");
+
+    await sync.deliver({ only: [shardPath("feed-b")] });
+    await settle();
+
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(feedOf(mobile, "feed-a")?.title).toBe("Renamed on receiver");
+    expect(
+      (
+        JSON.parse(mobile.app.vault.filesOnDisk.get(DATA_PATH) ?? "{}") as {
+          feeds: Feed[];
+        }
+      ).feeds.find((entry) => entry.feedId === "feed-a")?.title,
+    ).toBe("Renamed on receiver");
+  });
+
+  it("keeps corrupt v2 payloads read-only and reports each damaged file", async () => {
+    const desktop = await savedDesktop([feed("feed-a", ["a1"])]);
+    const mobileApp = App.createMock();
+    const sync = new SyncSimulator(desktop.app, mobileApp);
+    await sync.deliver();
+    mobileApp.vault.externalWrite(shardPath("feed-a"), "not json");
+    const mobile = await startDevice(mobileApp);
+    devices.push(desktop, mobile);
+
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(mobile.plugin.stagedArrivalRecoveryIssues).toContain(
+      "feed-a: feed shard is corrupt",
+    );
+  });
+
+  it("skips a stale automatic backup on unload while staged storage is read-only", async () => {
+    const desktop = await savedDesktop([feed("feed-a", ["a1"])]);
+    desktop.plugin.settings.autoBackup = {
+      backupDataJson: true,
+      backupOpml: true,
+      backupUserdata: true,
+    };
+    await desktop.plugin.saveSettings();
+    const mobileApp = App.createMock();
+    const sync = new SyncSimulator(desktop.app, mobileApp);
+    await sync.deliver();
+    const mobile = await startDevice(mobileApp);
+    devices.push(desktop, mobile);
+    const backupService = (
+      mobile.plugin as unknown as {
+        backupService: { performAutoBackups(): Promise<void> };
+      }
+    ).backupService;
+    const backup = vi.spyOn(backupService, "performAutoBackups");
+
+    await mobile.plugin.updateArticle(
+      "a1",
+      feedUrl("feed-a"),
+      { starred: true },
+      false,
+    );
+    await mobile.plugin.flushPendingWrites();
+    backup.mockClear();
+    mobile.app.vault.externalRename(
+      shardPath("feed-a"),
+      `${SHARD_FOLDER}/feed-a-staged.json`,
+    );
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+
+    const flushPendingDeletions = vi.spyOn(
+      mobile.plugin.podcastDownloadService,
+      "flushPendingDeletions",
+    );
+    mobile.plugin.onunload();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(backup).not.toHaveBeenCalled();
+    expect(flushPendingDeletions).not.toHaveBeenCalled();
+  });
+
   it("loads a shard that arrives after startup for a feed that had none", async () => {
     const desktop = await savedDesktop([
       feed("feed-a", ["a1", "a2"]),
@@ -433,7 +619,7 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     expect(filesIn(vault, SHARD_FOLDER)).toEqual([shardPath("feed-a")]);
   });
 
-  it("writes the kept articles back to the shard when the user runs Repair/rebuild storage", async () => {
+  it("blocks Repair while a required shard is missing and resumes after restoration", async () => {
     const { mobile } = await pairedDevices([feed("feed-a", ["a1", "a2"])]);
     const vault = mobile.app.vault;
     const renamed = `${SHARD_FOLDER}/feed-a-old.json`;
@@ -442,10 +628,14 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     await settle();
     await mobile.plugin.repairVaultShards();
 
-    expect(filesIn(vault, SHARD_FOLDER)).toEqual(
-      [renamed, shardPath("feed-a")].sort(),
-    );
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(filesIn(vault, SHARD_FOLDER)).toEqual([renamed]);
     expect(guidsOf(mobile, "feed-a")).toEqual(["a1", "a2"]);
+
+    vault.externalRename(renamed, shardPath("feed-a"));
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(filesIn(vault, SHARD_FOLDER)).toEqual([shardPath("feed-a")]);
   });
 
   it("keeps showing a shard another device deleted, and the next save writes it back", async () => {

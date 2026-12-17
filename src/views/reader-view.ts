@@ -1309,6 +1309,7 @@ export class ReaderView extends ItemView {
   private isReadOnlyStorage(): boolean {
     const plugin = this.getRssDashboardPlugin();
     return (
+      plugin?.isStorageWriteBlocked ??
       plugin?.isReadOnlyStorage ??
       (this.settings.storageMode === "legacy-json" ||
         this.settings.storageMode === "vault-shards")
@@ -3043,6 +3044,7 @@ export class ReaderView extends ItemView {
     openStorageMigrationModal?: () => void;
     exportPortableDataBundle?: () => Promise<void>;
     isReadOnlyStorage?: boolean;
+    isStorageWriteBlocked?: boolean;
   } | null {
     try {
       const appWithPlugins = this.app as unknown as {
@@ -3071,6 +3073,7 @@ export class ReaderView extends ItemView {
             openStorageMigrationModal?: unknown;
             exportPortableDataBundle?: unknown;
             isReadOnlyStorage?: unknown;
+            isStorageWriteBlocked?: unknown;
           }
         | undefined;
       if (plugin && typeof plugin.saveSettings === "function") {
@@ -3081,6 +3084,7 @@ export class ReaderView extends ItemView {
           openStorageMigrationModal?: () => void;
           exportPortableDataBundle?: () => Promise<void>;
           isReadOnlyStorage?: boolean;
+          isStorageWriteBlocked?: boolean;
         };
       }
     } catch {

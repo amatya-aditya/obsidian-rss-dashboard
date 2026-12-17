@@ -48,6 +48,7 @@ import {
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
+import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { openFilterMenuFrom } from "../components/article-filter-menu";
 import { ArticleSaver } from "../services/article-saver";
 import { CustomSaveModal } from "../modals/custom-save-modal";
@@ -838,7 +839,8 @@ export class RssDashboardView extends ItemView {
    * @internal
    */
   public actionMarkAllAsRead(): void {
-    if (this.plugin.isReadOnlyStorage) return;
+    if (this.plugin.isStorageWriteBlocked ?? this.plugin.isReadOnlyStorage)
+      return;
     const { count, changes } = this.updateFilteredArticleReadStatus(true);
 
     if (count > 0) {
@@ -862,7 +864,8 @@ export class RssDashboardView extends ItemView {
    * @internal
    */
   public actionMarkAllAsUnread(): void {
-    if (this.plugin.isReadOnlyStorage) return;
+    if (this.plugin.isStorageWriteBlocked ?? this.plugin.isReadOnlyStorage)
+      return;
     const { count, changes } = this.updateFilteredArticleReadStatus(false);
 
     if (count > 0) {
@@ -1441,6 +1444,10 @@ export class RssDashboardView extends ItemView {
         contentContainer.empty();
       }
       contentContainer.removeClass("rss-inline-reader-pane");
+      renderStagedStorageRecoveryStatus(contentContainer, {
+        issues: this.plugin.stagedArrivalRecoveryIssues,
+        onRetry: () => void this.plugin.retryStagedStorageRecovery(),
+      });
       renderStorageReadOnlyBanner(contentContainer, {
         isReadOnly: this.plugin.isReadOnlyStorage,
         storageMode: this.plugin.settings.storageMode,
@@ -1657,7 +1664,8 @@ export class RssDashboardView extends ItemView {
         void this.handleOpenSavedArticle(article);
       },
       podcastDownloadService: this.plugin.podcastDownloadService,
-      isReadOnlyStorage: () => this.plugin.isReadOnlyStorage,
+      isReadOnlyStorage: () =>
+        this.plugin.isStorageWriteBlocked ?? this.plugin.isReadOnlyStorage,
       onOpenInReaderView: (article) => {
         void this.handleOpenInReaderView(article);
       },
@@ -4826,7 +4834,8 @@ export class RssDashboardView extends ItemView {
   }
 
   private markCurrentPageAsRead(): void {
-    if (this.plugin.isReadOnlyStorage) return;
+    if (this.plugin.isStorageWriteBlocked ?? this.plugin.isReadOnlyStorage)
+      return;
     if (!this.articleList) {
       return;
     }

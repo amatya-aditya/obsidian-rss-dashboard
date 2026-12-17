@@ -124,6 +124,7 @@ export interface SettingsStoreOptions {
   initializeSettingsBackedServices: () => void;
   getAutoRefreshScheduler: () => FeedRefreshScheduler | null;
   refreshDashboardViews: () => Promise<void>;
+  refreshSettingTab?: () => void;
   clearMissingSavedArticlePaths: () => SavedArticleAssociationUpdate[];
   notifySavedArticleAssociationUpdates: (
     updates: SavedArticleAssociationUpdate[],
@@ -142,6 +143,9 @@ export class SettingsStore {
   wasNullSettingsLoad = false;
   /** Read and written by the plugin; a failed load blocks every save. */
   settingsLoadFailed = false;
+  private stagedArrivalIssues: string[] = [];
+  private hasDeferredStagedArrivalSave = false;
+  private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
   private settingsLoadGeneration = 0;
   /**
@@ -298,13 +302,26 @@ export class SettingsStore {
     return isDeprecatedStorageMode(this.settings.storageMode);
   }
 
+  public get isStagedArrivalReadOnly(): boolean {
+    return this.stagedArrivalIssues.length > 0;
+  }
+
+  public get stagedArrivalRecoveryIssues(): string[] {
+    return [...this.stagedArrivalIssues];
+  }
+
   /**
    * The one gate every write path checks. The 3.0 read-only cutoff joins
    * `settingsLoadFailed` here (ADR 0024), so every path that consults this
-   * method inherits it.
+   * method inherits it. A v2 receiver also stays blocked until every
+   * metadata-referenced shard and user-state.json validates after sync.
    */
   private isPersistenceSuppressed(): boolean {
-    return this.settingsLoadFailed || this.isReadOnlyStorage;
+    return (
+      this.settingsLoadFailed ||
+      this.isReadOnlyStorage ||
+      this.isStagedArrivalReadOnly
+    );
   }
 
   private clearArticleStateFlushTimer(): void {
@@ -480,16 +497,50 @@ export class SettingsStore {
    * defaults: on a synced vault it likely means sync hasn't delivered
    * data.json yet, and writing empty defaults would clobber it. The vault
    * modify listener in onload() triggers loadSettings() again once sync
-   * delivers the real data. Likewise skip a v2 load whose user-state.json is
-   * missing.
+   * delivers the real data. A missing or corrupt user-state.json also makes
+   * this load untrusted; the staged-arrival persistence gate separately blocks
+   * writes while any referenced shard is missing or corrupt.
    */
   private isTrustedLoad(
     wasNullLoad: boolean,
     hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
   ): boolean {
     const isV2 = this.settings.storageMode === "vault-shards-v2";
-    const isMissingUserState = isV2 && hydrated.userStateLoaded === false;
-    return !wasNullLoad && !isMissingUserState;
+    return !wasNullLoad && !(isV2 && hydrated.userStateLoaded === false);
+  }
+
+  private setStagedArrivalIssues(
+    wasNullLoad: boolean,
+    hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
+  ): void {
+    if (
+      typeof this.feedStorageRepository.getStagedArrivalIssues !== "function"
+    ) {
+      // Some focused tests use a repository double that predates the staged
+      // arrival seam; only the concrete repository can validate file health.
+      this.stagedArrivalIssues = [];
+      return;
+    }
+    this.stagedArrivalIssues = wasNullLoad
+      ? []
+      : this.feedStorageRepository.getStagedArrivalIssues(
+          this.settings,
+          hydrated,
+        );
+  }
+
+  private clearSavedArticleAssociationsAfterLoad(
+    vaultMetadataUnreadable: boolean,
+    userStateLoaded: boolean | undefined,
+  ): SavedArticleAssociationUpdate[] {
+    if (
+      vaultMetadataUnreadable ||
+      userStateLoaded === false ||
+      this.isStagedArrivalReadOnly
+    ) {
+      return [];
+    }
+    return this.options.clearMissingSavedArticlePaths();
   }
 
   /**
@@ -595,6 +646,8 @@ export class SettingsStore {
         this.settings,
         loadedItemsByFeedId,
       );
+      this.setStagedArrivalIssues(wasNullLoad, hydrated);
+      this.reapplyDeferredStagedArrivalGroups();
       storageLog("Settings hydrated", {
         mode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -607,9 +660,10 @@ export class SettingsStore {
       );
       if (loadGeneration !== this.settingsLoadGeneration) return;
       const savedArticleAssociationUpdates =
-        !vaultMetadataUnreadable && hydrated.userStateLoaded !== false
-          ? this.options.clearMissingSavedArticlePaths()
-          : [];
+        this.clearSavedArticleAssociationsAfterLoad(
+          vaultMetadataUnreadable,
+          hydrated.userStateLoaded,
+        );
       if (!vaultMetadataUnreadable)
         this.hasNotifiedVaultMetadataFailure = false;
       this.settingsLoadFailed = vaultMetadataUnreadable;
@@ -644,6 +698,7 @@ export class SettingsStore {
       }
       // A load that saved has already taken the baseline; this is a no-op then.
       await this.recordRecoveryBaseline(wasNullLoad, hydrated);
+      await this.flushDeferredStagedArrivalSave();
       if (savedArticleAssociationUpdates.length > 0) {
         await this.options.notifySavedArticleAssociationUpdates(
           savedArticleAssociationUpdates,
@@ -767,7 +822,9 @@ export class SettingsStore {
         const before = this.captureBeforeReload();
         await this.options.loadSettings();
         if (before !== null) await this.keepEditsAfterDelivery(before);
+        await this.flushDeferredStagedArrivalSave();
         await this.options.refreshDashboardViews();
+        this.options.refreshSettingTab?.();
       })();
     }, 1500);
   }
@@ -931,7 +988,7 @@ export class SettingsStore {
   private async keepEditsAfterDelivery(
     before: SettingsBeforeReload,
   ): Promise<void> {
-    if (this.isPersistenceSuppressed()) return;
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
     const file = this.lastLoadedFile;
     if (file === null || Object.keys(file).length === 0) return;
     if (before.fileComparable === null) return;
@@ -1004,7 +1061,44 @@ export class SettingsStore {
     storageLog("Kept edits made here over a delivered settings file", {
       groups: applied,
     });
+    if (this.isStagedArrivalReadOnly) {
+      this.hasDeferredStagedArrivalSave = true;
+      this.deferredStagedArrivalGroups = structuredClone(keptGroups);
+      return;
+    }
     await this.options.saveSettings();
+  }
+
+  private reapplyDeferredStagedArrivalGroups(): void {
+    const groups = this.deferredStagedArrivalGroups;
+    if (groups === null || !this.lastLoadedFile) return;
+    const loadedItems = new Map(
+      this.settings.feeds.map((feed) => [feed.feedId ?? "", feed.items]),
+    );
+    this.adoptMergedSettings(
+      this.normalizeKeptGroups(this.lastLoadedFile, groups),
+      {},
+    );
+    for (const feed of this.settings.feeds) {
+      if (feed.items.length === 0) {
+        const items = loadedItems.get(feed.feedId ?? "");
+        if (items) feed.items = items;
+      }
+    }
+  }
+
+  private async flushDeferredStagedArrivalSave(): Promise<void> {
+    if (!this.hasDeferredStagedArrivalSave || this.isPersistenceSuppressed()) {
+      return;
+    }
+    this.hasDeferredStagedArrivalSave = false;
+    try {
+      await this.options.saveSettings();
+      this.deferredStagedArrivalGroups = null;
+    } catch (error) {
+      this.hasDeferredStagedArrivalSave = true;
+      throw error;
+    }
   }
 
   private isWatchedShardPath(filePath: string): boolean {

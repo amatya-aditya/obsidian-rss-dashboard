@@ -57,10 +57,28 @@ async function startPlugin(
       title: "Example podcast",
       url: FEED_URL,
       folder: "",
+      feedId: "podcast-feed",
       lastUpdated: Date.now(),
       items,
-    } as Feed,
+    } satisfies Feed,
   ];
+  await app.vault.adapter.mkdir(".rss-dashboard-data/feeds");
+  await app.vault.adapter.write(
+    ".rss-dashboard-data/user-state.json",
+    JSON.stringify({ version: 5, states: {} }),
+  );
+  await app.vault.adapter.write(
+    ".rss-dashboard-data/feeds/podcast-feed.json",
+    JSON.stringify({
+      version: 1,
+      feedId: "podcast-feed",
+      feedUrl: FEED_URL,
+      updatedAt: 0,
+      items: items.map(
+        ({ read: _read, starred: _starred, tags: _tags, ...item }) => item,
+      ),
+    }),
+  );
   plugin.loadData = vi.fn().mockResolvedValue(settings);
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
 

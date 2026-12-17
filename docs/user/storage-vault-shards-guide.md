@@ -1,252 +1,63 @@
-# Vault Shards Storage Guide
+# Feed Storage Guide
 
-**Note:** This feature is still a work in progress. RSS Dashboard supports three storage modes: Legacy JSON, Vault Shards (v1), and Vault Shards v2. Updated 6/19/26
+This guide describes the feed storage behavior in RSS Dashboard 2.9 and 3.0.
 
-This guide explains the Vault Shards storage modes in RSS Dashboard: what they are, when to use each, and how to safely migrate between them.
+## What feed storage contains
 
-## What Vault Shards Is
+Legacy JSON stores feeds and their article history in one plugin data file. Shard storage stores one JSON file per feed. Shard storage v1 keeps article state in each feed shard; Shard storage v2 keeps article content in shards and article state in `user-state.json`.
 
-Vault Shards stores article history in separate per-feed JSON files in your vault, instead of keeping all feed history inside one large plugin data file.
+Metadata storage is a separate setting. In v2, metadata and `user-state.json` share the configured metadata location. Keep both the metadata file and every referenced feed shard when moving or syncing a v2 vault.
 
-In practice:
+## Version behavior
 
-- You still use RSS Dashboard normally.
-- The app still loads feeds the same way in the UI.
-- Feed history is split into one file per feed in a folder you choose.
+| Version           | Obsidian floor | Legacy JSON and Shard v1                | Shard v2                                                     |
+| ----------------- | -------------- | --------------------------------------- | ------------------------------------------------------------ |
+| RSS Dashboard 2.9 | 1.8.7          | Writable; all three modes are available | Writable                                                     |
+| RSS Dashboard 3.0 | 1.13.4         | Read-only for existing vaults           | Supported writable mode; the feed storage selector offers v2 |
 
-Vault Shards (Shard Storage v1) was implemented in v2.3.0 and released on 5/26/26, replacing legacy JSON storage as the default storage method.
+In 2.9, you can change between the available modes, migrate between formats, repair shards, and revert to Legacy JSON.
 
-## What Shard Storage v2 Is
+In 3.0, a vault already using Legacy JSON or Shard v1 opens for browsing but does not save changes. Feed refresh, article actions, settings edits, storage repair, automatic backups, downloads, deletions, and podcast retention are paused. Saved podcast audio remains playable. Pending podcast deletions stay queued until a writable launch.
 
-Shard Storage v2 is the latest evolution of Vault Shards. It retains the same per-feed shard file structure as v1, but separates user state (read, starred, tags, saved, playback progress) from feed content.
+To keep working in 3.0, use **Migrate** in Storage settings to move once to Shard v2. Migration writes and validates the complete v2 destination before switching the startup record. It retains the original source data, including the prior startup data file when that file is replaced. The source remains available after migration. Migration cannot switch a deprecated vault back to a writable mode.
 
-In practice:
+**Export** remains an explicit action in a read-only vault. Export and migration carry only the last-saved source state, including saved read marks, playback position, and preferences. They do not include session changes.
 
-- You still use RSS Dashboard normally.
-- The app still loads feeds the same way in the UI.
-- Each feed's content lives in a shard file, and your interaction state lives in a separate `user-state.json` file in your metadata folder.
+## Sync arrival and recovery
 
-Shard Storage v2 was implemented in v2.4.0-beta.3 and released on 6/19/26. It is opt-in and backwards compatible with Vault Shards v1 via auto migration.
+For a synced v2 vault, migrate on one device after its source data is complete. A receiving device may see the startup metadata before the v2 files finish arriving. While any required file is missing or corrupt, the receiver:
 
-## Why You Might Use It
+- stays read-only and explains which files need recovery in Dashboard and Settings;
+- continues to allow browsing;
+- does not refresh feeds, change article state, edit settings, repair storage, or create automatic backup snapshots;
+- never replaces a missing shard with an empty file.
 
-Vault Shards can help if you:
+Restore the files from a trusted device or other trusted source. The receiver revalidates automatically when files arrive. If it missed the arrival event, use **Retry validation** in the recovery status. Writes resume after metadata, `user-state.json`, and every referenced feed shard validate. Live Sync timing and merge behavior depend on the sync service and are not implied by this staged-file recovery guidance.
 
-- Track many feeds and want to avoid one large monolithic history file.
-- Want feed history stored in a normal vault path that is easier to inspect/sync.
-- Need better desktop/mobile portability for feed history.
+## Storage actions
 
-## Storage Mode Comparison
+### Migrate to Shard storage v2
 
-| Feature                | Legacy JSON                                 | Vault Shards v1                               | Vault Shards v2                                     |
-| ---------------------- | ------------------------------------------- | --------------------------------------------- | --------------------------------------------------- |
-| File structure         | Monolithic data.json                        | Per-feed shard files                          | Per-feed shard files (content only)                 |
-| User state location    | Inside monolithic data.json                 | Embedded in each feed shard                   | Separate `user-state.json`                          |
-| Metadata file location | `.obsidian/plugins/rss-dashboard/data.json` | Same or vault folder                          | Vault folder (forced to vault-location, schema v2)  |
-| Sync robustness        | Poor (large, rarely sync-friendly)          | Moderate (per-feed, minor conflicts possible) | Best (content and state split, fewer conflicts)     |
-| Best for               | Simple, single-device setups                | Most users wanting vault-based feed history   | Multi-device sync, max portability, fewer conflicts |
+Use Migrate from a deprecated mode in 3.0. The importer writes to a separate destination, verifies the required shards and article state, then switches the startup record. If required source files are missing or unreadable, migration stops and identifies the affected data. Restore the source files and retry.
 
-## Important Notes Before You Switch
+### Repair Shard v2 storage
 
-- Plugin settings and metadata still use the plugin data file.
-- Vault Shards improves portability, but does not fully replace all plugin-managed metadata storage.
-- **When using Shard Storage v2**, metadata is automatically forced to vault-location mode (for example, `.rss-dashboard-data`), and cannot remain in plugin-default mode.
+Repair is available for writable Shard v2 vaults. It rebuilds shard files from articles already loaded on this device. It cannot recover articles that were never loaded. Repair is unavailable while the v2 receiver is in staged recovery or while a deprecated vault is read-only.
 
-## Quick Start (Legacy JSON or Vault Shards v1)
+### Export a portable bundle
 
-1. Open Obsidian Settings.
-2. Go to Community plugins -> RSS Dashboard -> General.
-3. In Storage, choose the desired mode: `Legacy JSON`, `Vault shards` (v1), or `Vault Shards v2`.
-4. Confirm or edit Storage folder.
-5. Click the matching storage action:
-   - For Legacy JSON, click **Migrate to legacy JSON** if coming from shard mode.
-   - For Vault Shards v1/v2, click **Migrate to vault storage**.
-   - For an existing v1 vault, click **Update to Shard Storage v2** to split user state into `user-state.json`.
-6. Wait for completion notice.
-7. Confirm shard files exist in your configured storage folder.
+Export is explicit. In a read-only deprecated vault, it exports the last-saved source state. If source files are unreadable, the bundle identifies the export as incomplete. Older bundles remain importable into a writable v2 vault; the receiving vault keeps its v2 storage destinations.
 
-## Storage Actions Explained
+## Metadata storage
 
-### Migrate to vault storage
+Metadata storage location is independent from the feed storage selector. Shard v2 stores its metadata and `user-state.json` at the configured metadata location. For multi-device use, choose locations that your sync service actually includes; hidden dot-folders are commonly excluded.
 
-Use this once to move from legacy JSON history to per-feed shard files.
+Use Storage settings to apply a metadata location change. Keep the current metadata and feed shard folders together in your backup plan. Changing metadata location does not move feed shard files.
 
-What it does:
+## Troubleshooting
 
-- Ensures each feed has a stable feed ID.
-- Normalizes and validates your storage folder.
-- Creates the storage folder if missing.
-- Writes one shard file per feed.
-- Saves metadata in plugin data without embedded feed items.
-
-### Repair/Rebuild storage
-
-Use this when shard storage seems out of sync, incomplete, or after manual folder moves.
-
-What it does:
-
-- Re-checks and normalizes your storage folder path.
-- Force-rewrites all shard files from current feed data.
-- Force-saves storage metadata.
-- Refreshes storage status.
-
-Think of this as a safe "re-generate all shard files" action.
-
-### Update to Shard Storage v2
-
-Use this when you are currently on Vault Shards v1 and want to upgrade to the more sync-friendly v2 mode.
-
-What it does:
-
-- Strips `read`, `starred`, `tags`, `saved`, `savedFilePath`, and `playbackProgress` from each feed shard, storing them only in `user-state.json`.
-- Forces metadata storage to vault-location mode and updates schema to v2.
-- Preserves or migrates metadata using snapshot/rollback if something goes wrong.
-- Re-saves all feed shards and metadata after the transition.
-
-### Revert to legacy JSON
-
-Use this to go back to the previous storage model.
-
-What it does:
-
-- Deletes shard JSON files in the configured storage folder.
-- Switches storage mode back to legacy-json.
-- Saves full feed history back to plugin data.
-- Refreshes settings and views.
-
-## Storage Mode FAQ
-
-### Is my data format changing in the app?
-
-No. In-app behavior should remain the same. Feeds are still hydrated in memory for normal UI usage, regardless of which mode is active.
-
-### Where are shard files stored?
-
-In your configured storage folder. Default is:
-.rss-dashboard-data/feeds
-
-### What does Repair/Rebuild storage actually do?
-
-It force-regenerates shard storage from your current feed state:
-
-- rewrites all per-feed shard files
-- rewrites storage metadata
-- updates status
-
-Use it for recovery, desyncs, or after storage-path changes.
-
-### What if migration says "folder already exists"?
-
-That folder should be treated as valid if it is a folder. If you still get an error:
-
-1. Verify the configured path points to a folder (not a file).
-2. Run Repair/Rebuild storage.
-3. Retry migration.
-
-### Does this solve all mobile sync issues?
-
-Not fully. It improves portability by moving large feed history into a normal vault path, but plugin settings/metadata still matter. For the best cross-device sync experience, use Vault Shards v2, which splits user state from content.
-
-### Can I move shard data between devices?
-
-Yes. Use the Import/Export portable data bundle actions in settings for transfer workflows. Note this bundle includes your plugin settings alongside the shard files, not shard data alone.
-
-### What does Shard Storage v2 change from v1?
-
-v2 moves per-item user state (read, starred, tags, saved items, playback progress) out of feed shards and into a separate `user-state.json` file. This reduces sync conflicts by separating frequently changing state from relatively stable feed content.
-
-### Why does v2 force metadata to vault-location?
-
-Vault Shards v2 writes `user-state.json` alongside metadata, so it forces the metadata location to vault-location (for example, `.rss-dashboard-data`) and upgrades the metadata schema to v2. This keeps content, state, and config in a predictable portable bundle.
-
-## Recommended Safe Workflow
-
-1. Back up your vault and plugin data before switching modes.
-2. Migrate to vault shards.
-3. Verify shard files were created.
-4. Use RSS Dashboard normally for a while.
-5. If anything looks wrong, run Repair/Rebuild storage.
-6. Revert to legacy JSON if you prefer the old behavior.
-
-## Troubleshooting Checklist
-
-- Storage folder path exists and is a folder.
-- You used Migrate to vault storage after selecting shard mode.
-- Shard files are present after migration.
-- Repair/Rebuild storage completes without error.
-- Revert action succeeds if returning to legacy mode.
-
-If problems continue, capture your exact steps and any notice text, then open an issue with those details.
-
-## Metadata Storage Location
-
-In addition to feed storage, RSS Dashboard now allows you to configure where plugin metadata (data.json) is stored.
-
-### Why Move Metadata?
-
-- **Better sync**: Store metadata in a vault folder that syncs across devices
-- **Portability**: Include metadata in portable data bundles for desktop/mobile transfers
-- **Isolation**: Keep metadata in the plugin directory if you prefer local-only storage
-
-### Metadata Storage Options
-
-**Plugin Default** (default)
-
-- Stores metadata in: `<vault>/.obsidian/plugins/rss-dashboard/`
-- Isolated from sync
-- Good for local-only vaults
-
-**Vault Location**
-
-- Stores metadata in a user-defined vault folder (default: `.rss-dashboard-data`)
-- Syncs with your vault
-- Good for multi-device workflows
-
-> **Note about dot-prefixed folders:** Folder names starting with `.` (for example, `.rss-dashboard-data`) are hidden from Obsidian's vault file explorer, and Obsidian Sync does not sync them: its documentation states that files and folders beginning with `.` are treated as hidden and excluded from sync. Most third-party sync tools skip them too. To use RSS Dashboard on more than one device, change both the storage folder and the metadata location to folders without a leading `.` (for example, `rss-dashboard-data/feeds` and `rss-dashboard-data`) on the device where your articles appear, before setting up the other device. Shard storage v2 keeps `user-state.json` in the metadata folder even when metadata itself stays in the plugin directory. See [Syncing across devices](syncing.md).
-
-### How to Configure Metadata Storage
-
-1. Open Obsidian Settings
-2. Go to Community plugins -> RSS Dashboard -> General
-3. Scroll to **Metadata Storage** section
-4. Edit **Metadata data.json location**:
-   - Leave it empty to keep metadata in the plugin directory
-   - Enter a vault folder such as `.rss-dashboard-data` to move metadata into the vault
-5. Click **Apply metadata location** to run the change
-6. After a successful move, choose whether to keep or delete the previous `data.json` copy
-
-### Metadata Storage FAQ
-
-**What data is stored in data.json?**
-
-data.json contains plugin configuration and metadata, including feed definitions (titles, URLs, update intervals, filters, and settings), folder organization, last-refresh timestamps, and cleanup rules. It does **not** contain actual article content or history in vault shards mode; those live in the per-feed shard files (and `user-state.json` in v2).
-
-**Why might I want to move the metadata location?**
-
-- **Sync**: When metadata lives in your vault, it syncs across devices alongside your notes and shard data
-- **Portability**: A vault-located metadata file is easier to back up, export, or include in portable bundles
-- **Isolation**: Plugin-default storage keeps metadata separate from your vault, useful for local-only workflows
-
-**Can I change metadata storage location after migration?**
-Yes. You can apply a new metadata folder later, or clear the field to move metadata back to the plugin-default location.
-
-**Will metadata migration affect my feeds?**
-No. Metadata migration only moves the data.json file. Your feeds and articles are unaffected.
-
-**What happens to the old data.json after a move?**
-After a successful metadata move, RSS Dashboard asks whether you want to keep the previous `data.json` copy as a backup or delete it.
-
-**Does metadata need to be in the same location as feed shards?**
-No. You can:
-
-- Store metadata in `.rss-dashboard-data` and shards in `.rss-dashboard-data/feeds`
-- Store metadata in plugin directory and shards in vault location
-- Any combination of storage modes
-
-**What happens to metadata when I import a portable bundle?**
-The metadata storage configuration is preserved in the bundle. When you import:
-
-- Metadata location setting is restored from the bundle
-- Current metadata is backed up before import
-- On successful import, the metadata is placed according to the bundle's configuration
-- On failure, previous metadata is restored
+- If a v2 receiver says data is incomplete, restore the named files from a trusted source and wait for revalidation. Use Retry validation if the status remains after the files are restored.
+- Do not run Repair while staged recovery is active; it cannot recreate the missing source data.
+- If a v2 shard is corrupt, restore that shard from a trusted copy before retrying.
+- If migration stops on unreadable source data, restore the source and retry, or explicitly export the readable data as an incomplete bundle.
+- For persistent problems, record the RSS Dashboard version, the storage mode, the displayed missing or corrupt paths, and the recovery steps you tried.

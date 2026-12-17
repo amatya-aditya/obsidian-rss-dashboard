@@ -25,6 +25,7 @@ import {
   type RequestUrlParam,
 } from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import {
   DEFAULT_SETTINGS,
   IMAGE_CACHE_LIMIT_MAX_MIB,
@@ -126,6 +127,7 @@ function createHarness(
     { allowImageCaching: true, showCoverImage: true, ...options.display },
     options.feeds ?? [],
   );
+  seedCompleteV2Storage(app, plugin.settings);
   plugin.loadData = vi.fn().mockResolvedValue(plugin.settings);
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
 

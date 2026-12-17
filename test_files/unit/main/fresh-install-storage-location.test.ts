@@ -138,6 +138,11 @@ describe("Storage location for a fresh install", () => {
 
   it("leaves an existing install on its current storage folder", async () => {
     const app = App.createMock();
+    await app.vault.adapter.mkdir(".rss-dashboard-data");
+    await app.vault.adapter.write(
+      ".rss-dashboard-data/user-state.json",
+      JSON.stringify({ version: 5, states: {} }),
+    );
     const existing = JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as Record<
       string,
       unknown

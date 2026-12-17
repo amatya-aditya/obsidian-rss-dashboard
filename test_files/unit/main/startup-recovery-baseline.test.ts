@@ -98,6 +98,17 @@ describe("startup recovery baseline", () => {
       ".rss-dashboard-data/user-state.json",
       JSON.stringify({ version: 1, states: {} }),
     );
+    await app.vault.adapter.mkdir(".rss-dashboard-data/feeds");
+    await app.vault.adapter.write(
+      ".rss-dashboard-data/feeds/shards.json",
+      JSON.stringify({
+        version: 1,
+        feedId: "shards",
+        feedUrl: "https://example.com/shards.xml",
+        updatedAt: 0,
+        items: [],
+      }),
+    );
     createPlugin(
       {
         ...clone(DEFAULT_SETTINGS),

@@ -28,6 +28,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 }));
 
 import RssDashboardPlugin from "../../../main";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import { SyncSimulator } from "../sync-simulator";
 import {
   DEFAULT_SETTINGS,
@@ -137,6 +138,7 @@ async function startPlugin(
 async function savedVault(feeds: Feed[]): Promise<MockApp> {
   const app = App.createMock();
   const settings = v2Settings(feeds);
+  seedCompleteV2Storage(app, settings);
   app.vault.addFolderOnDisk(METADATA_FOLDER);
   app.vault.filesOnDisk.set(DATA_PATH, JSON.stringify(settings));
   app.vault.filesOnDisk.set(

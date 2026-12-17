@@ -95,11 +95,17 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+function vaultFiles(app: App): Map<string, string> {
+  return (app.vault as unknown as { filesOnDisk: Map<string, string> })
+    .filesOnDisk;
+}
+
 function feed(title: string, folder: string, extra: Partial<Feed> = {}): Feed {
   return {
     title,
     url: `https://example.com/${title}.xml`,
     folder,
+    feedId: title,
     items: [],
     lastUpdated: 0,
     ...extra,
@@ -185,6 +191,35 @@ describe("settings store (issue #563)", () => {
     data: unknown,
     dir: string | null = PLUGIN_DIR,
   ): RssDashboardPlugin {
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      "storageMode" in data &&
+      data.storageMode === "vault-shards-v2"
+    ) {
+      const settings = data as Partial<RssDashboardSettings>;
+      const metadataFolder =
+        settings.metadataStorageFolder?.trim() || ".rss-dashboard-data";
+      vaultFiles(app).set(
+        `${metadataFolder}/user-state.json`,
+        JSON.stringify({ version: 5, states: {} }),
+      );
+      const storageFolder =
+        settings.storageFolder?.trim() || ".rss-dashboard-data/feeds";
+      for (const currentFeed of settings.feeds ?? []) {
+        currentFeed.feedId ??= currentFeed.title;
+        vaultFiles(app).set(
+          `${storageFolder}/${currentFeed.feedId}.json`,
+          JSON.stringify({
+            version: 1,
+            feedId: currentFeed.feedId,
+            feedUrl: currentFeed.url,
+            updatedAt: 0,
+            items: currentFeed.items ?? [],
+          }),
+        );
+      }
+    }
     storedData = data;
     plugin = new RssDashboardPlugin(app, manifest(dir ?? undefined));
     loadData = vi.fn(() => Promise.resolve(clone(storedData)));
@@ -200,6 +235,24 @@ describe("settings store (issue #563)", () => {
   ): Promise<void> {
     await adapter().mkdir(folder);
     await adapter().write(`${folder}/data.json`, JSON.stringify(settings));
+    await adapter().write(
+      `${folder}/user-state.json`,
+      JSON.stringify({ version: 5, states: {} }),
+    );
+    await adapter().mkdir(settings.storageFolder);
+    for (const currentFeed of settings.feeds) {
+      if (!currentFeed.feedId) continue;
+      await adapter().write(
+        `${settings.storageFolder}/${currentFeed.feedId}.json`,
+        JSON.stringify({
+          version: 1,
+          feedId: currentFeed.feedId,
+          feedUrl: currentFeed.url,
+          updatedAt: 0,
+          items: currentFeed.items,
+        }),
+      );
+    }
   }
 
   beforeEach(() => {
@@ -499,6 +552,9 @@ describe("settings store (issue #563)", () => {
             storageMode: "vault-shards-v2",
             refreshInterval: -5,
           });
+          vaultFiles(app).delete(
+            `${settings.metadataStorageFolder}/user-state.json`,
+          );
           hydrationRepairs();
           const persist = vi.spyOn(
             seams().feedStorageRepository,
@@ -1035,6 +1091,12 @@ describe("settings store (issue #563)", () => {
         ["modify", ".rss-dashboard-data/backup.json", false],
         ["modify", "notes/data.json", false],
       ])("on %s of %s, reloads: %s", async (event, path, reloads) => {
+        if (path.endsWith("user-state.json")) {
+          vaultFiles(app).set(
+            path.replace(/^\//, ""),
+            JSON.stringify({ version: 5, states: { changed: { read: true } } }),
+          );
+        }
         handlers[event]?.({ path });
         await vi.advanceTimersByTimeAsync(1_500);
 
@@ -1055,6 +1117,10 @@ describe("settings store (issue #563)", () => {
       it("reloads on a rename to or from a watched path", async () => {
         handlers.rename?.({ path: ".rss-dashboard-data/data.json" }, "a.json");
         await vi.advanceTimersByTimeAsync(1_500);
+        vaultFiles(app).set(
+          ".rss-dashboard-data/user-state.json",
+          JSON.stringify({ version: 5, states: { changed: { read: true } } }),
+        );
         handlers.rename?.(
           { path: "b.json" },
           ".rss-dashboard-data/user-state.json",
@@ -1407,6 +1473,10 @@ describe("settings store (issue #563)", () => {
       await vi.advanceTimersByTimeAsync(1_500);
       expect(watcherReloads()).toBe(1);
 
+      await adapter().write(
+        `${VAULT_FOLDER}/user-state.json`,
+        JSON.stringify({ version: 5, states: { changed: { read: true } } }),
+      );
       handlers.modify?.({ path: `/${VAULT_FOLDER}/user-state.json` });
       await vi.advanceTimersByTimeAsync(1_500);
       expect(watcherReloads()).toBe(2);
