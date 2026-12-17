@@ -14,6 +14,16 @@ describe("staged storage recovery status", () => {
     });
 
     expect(status?.getAttribute("role")).toBe("alert");
+    expect(
+      status?.querySelector(
+        ".rss-staged-storage-recovery-status-heading strong",
+      )?.textContent,
+    ).toBe("Storage recovery in progress");
+    const icon = status?.querySelector(
+      ".rss-staged-storage-recovery-status-icon",
+    );
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.querySelector("svg.lucide-alert-triangle")).not.toBeNull();
     expect(status?.textContent).toContain("Changes are not being saved");
     expect(status?.textContent).toContain("user-state.json is missing");
     expect(status?.textContent).toContain("feed-a: feed shard is corrupt");

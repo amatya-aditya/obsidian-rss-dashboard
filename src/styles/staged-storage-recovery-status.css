@@ -1,0 +1,42 @@
+.rss-dashboard-content .rss-staged-storage-recovery-status,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status {
+  flex-shrink: 0;
+  margin: 0 10px 8px;
+  padding: 8px 12px 8px 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
+.rss-dashboard-content .rss-staged-storage-recovery-status-heading,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-normal);
+}
+
+.rss-dashboard-content .rss-staged-storage-recovery-status-icon,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-error);
+}
+
+.rss-dashboard-content .rss-staged-storage-recovery-status-icon > svg,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status-icon > svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rss-dashboard-content .rss-staged-storage-recovery-status > p,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status > p {
+  margin: 8px 0;
+}
+
+.rss-dashboard-content .rss-staged-storage-recovery-status > ul,
+.rss-dashboard-settings-surface .rss-staged-storage-recovery-status > ul {
+  margin: 0 0 8px;
+  padding-inline-start: 20px;
+}

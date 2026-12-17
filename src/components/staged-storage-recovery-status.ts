@@ -1,3 +1,5 @@
+import { setIcon } from "obsidian";
+
 /** Persistent status for a v2 vault whose files are still arriving. */
 export function renderStagedStorageRecoveryStatus(
   parent: HTMLElement,
@@ -12,7 +14,15 @@ export function renderStagedStorageRecoveryStatus(
     cls: "rss-staged-storage-recovery-status",
     attr: { role: "alert", "aria-label": "Storage recovery status" },
   });
-  status.createEl("strong", { text: "Storage recovery in progress" });
+  const heading = status.createDiv({
+    cls: "rss-staged-storage-recovery-status-heading",
+  });
+  const icon = heading.createSpan({
+    cls: "rss-staged-storage-recovery-status-icon",
+    attr: { "aria-hidden": "true" },
+  });
+  setIcon(icon, "alert-triangle");
+  heading.createEl("strong", { text: "Storage recovery in progress" });
   status.createEl("p", {
     text: "This vault is read-only while shard storage v2 files arrive. Changes are not being saved. Restore the listed files from a trusted device, then retry or wait for automatic revalidation.",
   });
