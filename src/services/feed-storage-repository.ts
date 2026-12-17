@@ -487,6 +487,53 @@ export class FeedStorageRepository {
     return hydrateFeedStorage(settings, this.runnerHost, loadedItemsByFeedId);
   }
 
+  /** Reads an orphaned v2 shard only after validating its identity and items. */
+  public async readVerifiedOrphanFeedItems(
+    settings: RssDashboardSettings,
+    feedId: string,
+  ): Promise<FeedItem[] | null> {
+    if (
+      settings.storageMode !== "vault-shards-v2" ||
+      !/^[A-Za-z0-9_-]+$/.test(feedId)
+    ) {
+      return null;
+    }
+
+    try {
+      const raw = await this.app.vault.adapter.read(
+        getFeedShardPath(settings.storageFolder, feedId),
+      );
+      const parsed = JSON.parse(raw) as Partial<FeedItemsShard>;
+      if (
+        parsed.version !== SHARD_VERSION ||
+        parsed.feedId !== feedId ||
+        typeof parsed.feedUrl !== "string" ||
+        !Array.isArray(parsed.items)
+      ) {
+        return null;
+      }
+      const items = dropInvalidShardItems(parsed.items);
+      if (items.length !== parsed.items.length) return null;
+
+      const orphanFeed: Feed = {
+        feedId,
+        title: "",
+        url: parsed.feedUrl,
+        folder: "",
+        items: cloneJson(items),
+        lastUpdated: 0,
+      };
+      this.state.hydratedShardGuidsByFeedId.set(
+        feedId,
+        new Set(orphanFeed.items.map((item) => item.guid)),
+      );
+      await this.userState.applyToFeed(settings, orphanFeed);
+      return orphanFeed.items;
+    } catch {
+      return null;
+    }
+  }
+
   /**
    * Re-applies the persisted article state to the loaded items in place,
    * replaying the device-local journal over it. Unlike a full settings load it

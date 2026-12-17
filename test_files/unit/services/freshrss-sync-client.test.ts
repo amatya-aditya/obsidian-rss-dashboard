@@ -71,6 +71,26 @@ describe("FreshRSS read client", () => {
     if (result.outcome === "ok") expect(result.data.itemRefs).toHaveLength(50);
   });
 
+  it("sends the exact continuation token when requesting the next ID page", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ itemRefs: [] }),
+    });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await client.listItemIds("feed/6", 50, "offset /+ token");
+
+    expect(request).toHaveBeenCalledWith({
+      url: "https://reader.test/reader/api/0/stream/items/ids?output=json&n=50&s=feed%2F6&c=offset%20%2F%2B%20token",
+      method: "GET",
+      headers: { Authorization: "GoogleLogin auth=session" },
+    });
+  });
+
   it("converts FreshRSS decimal item IDs to canonical Google Reader IDs", async () => {
     const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
       status: 200,

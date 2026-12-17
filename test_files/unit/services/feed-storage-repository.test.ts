@@ -9,6 +9,10 @@ import {
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import { applyFeedRetentionLimits } from "../../../src/services/feed-parser/feed-retention";
+import {
+  createFeedShard,
+  getFeedShardPath,
+} from "../../../src/services/feed-storage-shard";
 
 const BACKUP_ALL: AutoBackupSettings = {
   backupDataJson: true,
@@ -74,6 +78,61 @@ describe("FeedStorageRepository", () => {
     saveData = vi
       .fn<(...args: unknown[]) => Promise<void>>()
       .mockResolvedValue(undefined);
+  });
+
+  it("loads only a structurally valid orphaned Shard v2 file", async () => {
+    const settings = cloneSettings();
+    settings.storageMode = "vault-shards-v2";
+    await app.vault.createFolder(".rss-dashboard-data");
+    await app.vault.createFolder(settings.storageFolder);
+    const feed = makeFeed({ feedId: "orphan-feed" });
+    const shardPath = getFeedShardPath(settings.storageFolder, "orphan-feed");
+    await vaultAdapter(app).write(
+      shardPath,
+      JSON.stringify(createFeedShard(feed, true)),
+    );
+    await vaultAdapter(app).write(
+      ".rss-dashboard-data/user-state.json",
+      JSON.stringify({
+        version: 3,
+        states: {
+          "orphan-feed:https://example.com/articles/1": {
+            read: true,
+            starred: true,
+            tags: ["recovered"],
+            saved: true,
+          },
+        },
+      }),
+    );
+
+    const recovered = await repository.readVerifiedOrphanFeedItems(
+      settings,
+      "orphan-feed",
+    );
+    expect(recovered).toMatchObject([
+      {
+        guid: "https://example.com/articles/1",
+        read: true,
+        starred: true,
+        tags: ["recovered"],
+        saved: true,
+      },
+    ]);
+    await expect(
+      repository.readVerifiedOrphanFeedItems(settings, "../data"),
+    ).resolves.toBeNull();
+
+    await vaultAdapter(app).write(
+      shardPath,
+      JSON.stringify({
+        ...createFeedShard(feed, true),
+        feedId: "another-feed",
+      }),
+    );
+    await expect(
+      repository.readVerifiedOrphanFeedItems(settings, "orphan-feed"),
+    ).resolves.toBeNull();
   });
 
   it.each(["legacy-json", "vault-shards"] as const)(

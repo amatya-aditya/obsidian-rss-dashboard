@@ -2930,6 +2930,11 @@ export default class RssDashboardPlugin extends Plugin {
       this.app,
       () => this.settings,
       () => this.saveSettings(),
+      (feedId) =>
+        this.feedStorageRepository.readVerifiedOrphanFeedItems(
+          this.settings,
+          feedId,
+        ),
     );
     return this.freshRssSetup;
   }

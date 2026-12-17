@@ -1,6 +1,7 @@
 import { App, Notice, normalizePath } from "obsidian";
 import type {
   FeedItem,
+  Feed,
   ArticleUserState,
   RssDashboardSettings,
   UserStateFile,
@@ -279,6 +280,42 @@ export class UserStateStore {
     return userStateLoaded;
   }
 
+  /** Applies article state to one recovered shard without resetting load bookkeeping. */
+  public async applyToFeed(
+    settings: RssDashboardSettings,
+    feed: Feed,
+  ): Promise<void> {
+    const userStateResult = await this.readUserState(settings);
+    this.recordUserStateHealth(userStateResult.status);
+    const userState =
+      userStateResult.status === "ok" ? userStateResult.file : null;
+    const scopedSettings = { ...settings, feeds: [feed] };
+    const { states } = this.resolvePersistedUserState(
+      userState,
+      scopedSettings,
+    );
+    await this.replayJournal(
+      scopedSettings,
+      userState,
+      states,
+      userStateResult.status !== "unreadable",
+      false,
+    );
+    for (const item of feed.items) {
+      const state = states[userStateKey(feed.feedId ?? "", item.guid)];
+      if (state) {
+        applyPersistedState(item, state);
+      } else {
+        item.read = false;
+        item.starred = false;
+        item.tags = [];
+        item.saved = false;
+        delete item.savedFilePath;
+        delete item.playbackProgress;
+      }
+    }
+  }
+
   private getMetadataFolder(settings: RssDashboardSettings): string {
     const folder =
       settings.metadataStorageFolder.trim() || ".rss-dashboard-data";
@@ -302,6 +339,7 @@ export class UserStateStore {
     snapshot: UserStateFile | null,
     states: Record<string, ArticleUserState>,
     replay: boolean,
+    trackLoadBookkeeping = true,
   ): Promise<void> {
     if (!this.journal || settings.storageMode !== "vault-shards-v2") return;
     const checkpointByDevice = this.resolvedCheckpointByDevice(snapshot);
@@ -320,8 +358,10 @@ export class UserStateStore {
     // load holds the write gate closed until it finishes, though, so hand the
     // truncation to `completeLoad` for once the gate reopens (#1520). A foreign
     // device's checkpoint never bounds this device's journal (#1380).
-    this.pendingLoadTruncationCheckpoint =
-      checkpointByDevice[this.journal.deviceId] ?? 0;
+    if (trackLoadBookkeeping) {
+      this.pendingLoadTruncationCheckpoint =
+        checkpointByDevice[this.journal.deviceId] ?? 0;
+    }
   }
 
   /**

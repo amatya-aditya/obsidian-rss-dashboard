@@ -50,6 +50,7 @@ describe("FreshRSS connection scope repository", () => {
       unknown
     >;
     expect(sidecar).toMatchObject({ version: 2, scope });
+    expect(sidecar.continuations).toEqual([]);
     expect(sidecar).not.toHaveProperty("credential");
     expect(sidecar).not.toHaveProperty("authToken");
     expect(sidecar).not.toHaveProperty("writeToken");
@@ -74,6 +75,26 @@ describe("FreshRSS connection scope repository", () => {
       outcome: "activated",
     });
     expect(store.write).not.toHaveBeenCalled();
+  });
+
+  it("reads a pre-continuation sidecar as having no saved page cursor", async () => {
+    const existing = JSON.stringify({
+      version: 2,
+      scope,
+      pendingFacetMutations: [],
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+    });
+    const { store } = createStore(existing);
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+
+    await expect(repository.read(scope)).resolves.toMatchObject({
+      continuations: [],
+    });
   });
 
   it("quarantines a prior scope before activating a different one", async () => {
