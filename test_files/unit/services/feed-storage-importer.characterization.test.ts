@@ -145,7 +145,15 @@ function makeSnapshot(
     mode,
     settings,
     pluginDataJson: '{ "feeds": ["source bytes"] }\r\n',
-    shardJsonByFeedId: new Map([["feed-1", '{"feedId":"feed-1","items":[]}']]),
+    shardJsonByFeedId: new Map([
+      [
+        "feed-1",
+        JSON.stringify({
+          feedId: "feed-1",
+          items: mode === "vault-shards" ? feed.items : [],
+        }),
+      ],
+    ]),
     ...overrides,
   };
 }
@@ -375,27 +383,81 @@ describe("frozen deprecated-storage importer", () => {
     expect(fingerprints[1]).toBe(fingerprints[0]);
   });
 
-  it("blocks an unreadable Shard v1 feed before writing or activating anything", async () => {
-    const snapshot = makeSnapshot("vault-shards", {
-      shardJsonByFeedId: new Map(),
-    });
-    const events: string[] = [];
-    const writer = makeWriter(events);
-    const startup = makeStartup(events);
+  it.each([
+    ["missing", new Map<string, string>()],
+    ["malformed", new Map([["feed-1", "{"]])],
+    [
+      "for a different feed",
+      new Map([["feed-1", '{"feedId":"other","items":[]}']]),
+    ],
+  ])(
+    "blocks an unreadable Shard v1 feed %s before writing or activating anything",
+    async (_description, shardJsonByFeedId) => {
+      const snapshot = makeSnapshot("vault-shards", { shardJsonByFeedId });
+      const events: string[] = [];
+      const writer = makeWriter(events);
+      const startup = makeStartup(events);
 
-    const migration = migrateDeprecatedVaultToV2(
+      const migration = migrateDeprecatedVaultToV2(
+        snapshot,
+        destination,
+        writer,
+        startup,
+      );
+      await expect(migration).rejects.toBeInstanceOf(MigrationBlockedError);
+      await expect(migration).rejects.toMatchObject({
+        affectedFeedTitles: ["Example Feed"],
+      });
+      expect(writer.write).not.toHaveBeenCalled();
+      expect(startup.write).not.toHaveBeenCalled();
+      expect(events).toEqual([]);
+    },
+  );
+
+  it("restores a shard's articles from the captured source when retrying migration", async () => {
+    const snapshot = makeSnapshot("vault-shards");
+    const sourceFeed = snapshot.settings.feeds[0];
+    const sourceItem = sourceFeed.items[0];
+    sourceFeed.items = [];
+    snapshot.shardJsonByFeedId = new Map([
+      ["feed-1", JSON.stringify({ feedId: "feed-1", items: [sourceItem] })],
+    ]);
+    const app = App.createMock();
+    const repository = new FeedStorageRepository(app);
+
+    await migrateDeprecatedVaultToV2(
       snapshot,
       destination,
-      writer,
-      startup,
+      {
+        write: (settings, fingerprint) =>
+          repository.stageV2Destination(settings, fingerprint),
+        verify: (settings, fingerprint) =>
+          repository.verifyV2Destination(settings, fingerprint),
+        complete: (settings, fingerprint) =>
+          repository.completeV2MigrationDestination(settings, fingerprint),
+      },
+      makeStartup([]),
     );
-    await expect(migration).rejects.toBeInstanceOf(MigrationBlockedError);
-    await expect(migration).rejects.toMatchObject({
-      affectedFeedTitles: ["Example Feed"],
+
+    const adapter = app.vault.adapter as unknown as {
+      read(path: string): Promise<string>;
+    };
+    const shard = JSON.parse(
+      await adapter.read(`${destination.storageFolder}/feed-1.json`),
+    ) as { items: FeedItem[] };
+    const userState = JSON.parse(
+      await adapter.read(`${destination.metadataFolder}/user-state.json`),
+    ) as { states: Record<string, ArticleUserState> };
+
+    expect(shard.items).toEqual([
+      expect.objectContaining({ guid: "article-1" }),
+    ]);
+    expect(shard.items[0].read).toBeUndefined();
+    expect(userState.states["feed-1:article-1"]).toMatchObject({
+      read: true,
+      starred: true,
+      tags: [{ name: "kept" }],
     });
-    expect(writer.write).not.toHaveBeenCalled();
-    expect(startup.write).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
   });
 
   it("accepts an explicitly read empty Shard v1 feed", async () => {

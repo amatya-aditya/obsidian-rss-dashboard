@@ -1,5 +1,8 @@
-import type { RssDashboardSettings } from "../types/types";
-import { normalizeFolderPath } from "./feed-storage-shard";
+import type { FeedItem, RssDashboardSettings } from "../types/types";
+import {
+  dropInvalidShardItems,
+  normalizeFolderPath,
+} from "./feed-storage-shard";
 
 /**
  * A feed-storage mode the 3.0 cutoff makes read-only. The frozen importer
@@ -81,14 +84,22 @@ export async function migrateDeprecatedVaultToV2(
   writer: V2MigrationWriter,
   startup: StartupRecordWriter,
 ): Promise<RssDashboardSettings> {
-  const affectedFeedTitles = collectUnreadableFeedTitles(snapshot);
+  const capturedShardItems = captureShardItems(snapshot);
+  const affectedFeedTitles = collectUnreadableFeedTitles(
+    snapshot,
+    capturedShardItems,
+  );
   if (affectedFeedTitles.length > 0) {
     throw new MigrationBlockedError(affectedFeedTitles);
   }
 
   assertDestinationDoesNotOverlapSource(snapshot, destination);
 
-  const destinationSettings = buildDestinationSettings(snapshot, destination);
+  const destinationSettings = buildDestinationSettings(
+    snapshot,
+    destination,
+    capturedShardItems,
+  );
   const migrationFingerprint = await fingerprintMigration(
     snapshot,
     destination,
@@ -157,6 +168,7 @@ function stableJson(value: unknown): string {
 
 function collectUnreadableFeedTitles(
   snapshot: DeprecatedVaultSnapshot,
+  capturedShardItems: ReadonlyMap<string, FeedItem[]>,
 ): string[] {
   if (snapshot.mode !== "vault-shards") return [];
 
@@ -165,11 +177,41 @@ function collectUnreadableFeedTitles(
     if (!feed.feedId) continue;
     // An explicitly read shard — even an empty one — is present in the map and
     // therefore valid. Only a shard that could not be read blocks migration.
-    if (!snapshot.shardJsonByFeedId.has(feed.feedId)) {
+    if (!capturedShardItems.has(feed.feedId)) {
       titles.push(feed.title);
     }
   }
   return titles;
+}
+
+function captureShardItems(
+  snapshot: DeprecatedVaultSnapshot,
+): Map<string, FeedItem[]> {
+  const itemsByFeedId = new Map<string, FeedItem[]>();
+  if (snapshot.mode !== "vault-shards") return itemsByFeedId;
+
+  for (const feed of snapshot.settings.feeds) {
+    if (!feed.feedId) continue;
+    const content = snapshot.shardJsonByFeedId.get(feed.feedId);
+    if (content === undefined) continue;
+
+    try {
+      const parsed = JSON.parse(content) as {
+        feedId?: unknown;
+        items?: unknown[];
+      };
+      if (parsed.feedId !== feed.feedId || !Array.isArray(parsed.items)) {
+        continue;
+      }
+      const items = dropInvalidShardItems(parsed.items);
+      if (items.length !== parsed.items.length) continue;
+      itemsByFeedId.set(feed.feedId, items);
+    } catch {
+      // The importer treats a missing or invalid captured shard as unreadable.
+    }
+  }
+
+  return itemsByFeedId;
 }
 
 function assertDestinationDoesNotOverlapSource(
@@ -200,9 +242,19 @@ function assertDestinationDoesNotOverlapSource(
 function buildDestinationSettings(
   snapshot: DeprecatedVaultSnapshot,
   destination: V2MigrationDestination,
+  capturedShardItems: ReadonlyMap<string, FeedItem[]>,
 ): RssDashboardSettings {
   return {
     ...snapshot.settings,
+    feeds:
+      snapshot.mode === "vault-shards"
+        ? snapshot.settings.feeds.map((feed) => ({
+            ...feed,
+            items: feed.feedId
+              ? (capturedShardItems.get(feed.feedId) ?? [])
+              : feed.items,
+          }))
+        : snapshot.settings.feeds,
     storageMode: "vault-shards-v2",
     storageFolder: normalizeFolderPath(destination.storageFolder),
     metadataStorageMode: "vault-location",
