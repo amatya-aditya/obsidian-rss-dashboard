@@ -28,6 +28,24 @@ export interface FreshRssRemoteArticle {
   publishedMs: number | null;
 }
 
+const GOOGLE_READER_ITEM_ID_PREFIX = "tag:google.com,2005:reader/item/";
+
+function canonicalItemId(id: string): string {
+  if (!/^\d{1,20}$/.test(id)) return id;
+
+  const hex = BigInt(id).toString(16);
+  if (hex.length > 16) return id;
+  return `${GOOGLE_READER_ITEM_ID_PREFIX}${hex.padStart(16, "0")}`;
+}
+
+function freshRssItemId(id: string): string {
+  if (!id.startsWith(GOOGLE_READER_ITEM_ID_PREFIX)) return id;
+
+  const hex = id.slice(GOOGLE_READER_ITEM_ID_PREFIX.length);
+  if (!/^[\da-f]+$/i.test(hex)) return id;
+  return BigInt(`0x${hex}`).toString(10);
+}
+
 function parseSubscriptionListResponse(
   text: string,
 ): FreshRssSubscription[] | null {
@@ -86,7 +104,7 @@ function parseItemIdsResponse(
       if (!isRecord(entry) || typeof entry.id !== "string" || !entry.id) {
         return null;
       }
-      itemRefs.push(entry.id);
+      itemRefs.push(canonicalItemId(entry.id));
     }
 
     return {
@@ -222,7 +240,9 @@ export class FreshRssSyncClient {
     try {
       const body = [
         "output=json",
-        ...remoteArticleIds.map((id) => `i=${encodeURIComponent(id)}`),
+        ...remoteArticleIds.map(
+          (id) => `i=${encodeURIComponent(freshRssItemId(id))}`,
+        ),
       ].join("&");
       const response = await this.httpClient.request({
         url: `${this.endpoint}/reader/api/0/stream/items/contents`,

@@ -1021,7 +1021,10 @@ describe("FreshRSS inbound sync", () => {
         },
       ],
     });
-    const idsResponse = JSON.stringify({ itemRefs: [{ id: "article/42" }] });
+    const remoteDecimalId = "42";
+    const canonicalArticleId =
+      "tag:google.com,2005:reader/item/000000000000002a";
+    const idsResponse = JSON.stringify({ itemRefs: [{ id: remoteDecimalId }] });
     const request = vi
       .fn<FreshRssHttpClient["request"]>()
       .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
@@ -1036,7 +1039,7 @@ describe("FreshRSS inbound sync", () => {
         text: JSON.stringify({
           items: [
             {
-              id: "article/42",
+              id: canonicalArticleId,
               title: "One article",
               alternate: [{ href: "https://article.example.test/42" }],
             },
@@ -1068,12 +1071,12 @@ describe("FreshRSS inbound sync", () => {
 
     expect(settings.feeds).toHaveLength(1);
     expect(settings.feeds[0]?.items).toHaveLength(1);
-    expect(settings.feeds[0]?.items[0]?.guid).toBe("article/42");
+    expect(settings.feeds[0]?.items[0]?.guid).toBe(canonicalArticleId);
     expect(sidecar.articleBindings).toEqual([
       {
         feedId: settings.feeds[0]?.feedId,
-        guid: "article/42",
-        remoteArticleId: "article/42",
+        guid: canonicalArticleId,
+        remoteArticleId: canonicalArticleId,
       },
     ]);
     expect(request).toHaveBeenCalledTimes(9);

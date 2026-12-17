@@ -71,6 +71,56 @@ describe("FreshRSS read client", () => {
     if (result.outcome === "ok") expect(result.data.itemRefs).toHaveLength(50);
   });
 
+  it("converts FreshRSS decimal item IDs to canonical Google Reader IDs", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({
+        itemRefs: [{ id: "42" }, { id: "12345678901234567890" }],
+      }),
+    });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await expect(client.listItemIds("feed/6", 50)).resolves.toMatchObject({
+      outcome: "ok",
+      data: {
+        itemRefs: [
+          "tag:google.com,2005:reader/item/000000000000002a",
+          "tag:google.com,2005:reader/item/ab54a98ceb1f0ad2",
+        ],
+      },
+    });
+  });
+
+  it("converts canonical Google Reader IDs back to decimal for content requests", async () => {
+    const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ items: [] }),
+    });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    await client.getItemContents([
+      "tag:google.com,2005:reader/item/ffffffffffffffff",
+    ]);
+
+    expect(request).toHaveBeenCalledWith({
+      url: "https://reader.test/reader/api/0/stream/items/contents",
+      method: "POST",
+      body: "output=json&i=18446744073709551615",
+      headers: {
+        Authorization: "GoogleLogin auth=session",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    });
+  });
+
   it("maps recent article content and falls back to its canonical link", async () => {
     const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
       status: 200,
