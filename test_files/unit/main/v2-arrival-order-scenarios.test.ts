@@ -414,9 +414,14 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
       ]);
       const load = mobile.plugin.loadSettings.bind(mobile.plugin);
       let heldBeforeLoad = false;
+      let pendingStatusWasVisibleBeforeLoad = false;
       let writesStayedBlocked = false;
       vi.spyOn(mobile.plugin, "loadSettings").mockImplementation(async () => {
         heldBeforeLoad = mobile.plugin.isStagedArrivalReadOnly;
+        pendingStatusWasVisibleBeforeLoad =
+          mobile.plugin.stagedArrivalRecoveryIssues.includes(
+            "External v2 files are being validated",
+          );
         const filesAtHold = new Map(mobile.app.vault.filesOnDisk);
         mobile.plugin.settings.startupRefreshDelaySeconds = 10;
         await mobile.plugin.saveSettings();
@@ -466,6 +471,7 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
       await settle();
 
       expect(heldBeforeLoad).toBe(true);
+      expect(pendingStatusWasVisibleBeforeLoad).toBe(true);
       expect(writesStayedBlocked).toBe(true);
       expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
       expect(mobile.plugin.stagedArrivalRecoveryIssues).toEqual([]);
