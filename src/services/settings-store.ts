@@ -124,6 +124,7 @@ export interface SettingsStoreOptions {
   initializeSettingsBackedServices: () => void;
   getAutoRefreshScheduler: () => FeedRefreshScheduler | null;
   refreshDashboardViews: () => Promise<void>;
+  refreshSettingTab?: () => void;
   clearMissingSavedArticlePaths: () => SavedArticleAssociationUpdate[];
   notifySavedArticleAssociationUpdates: (
     updates: SavedArticleAssociationUpdate[],
@@ -142,6 +143,17 @@ export class SettingsStore {
   wasNullSettingsLoad = false;
   /** Read and written by the plugin; a failed load blocks every save. */
   settingsLoadFailed = false;
+  private stagedArrivalIssues: string[] = [];
+  /** Latest watched v2 event, including one still being own-write filtered. */
+  private v2WatchedEventGeneration = 0;
+  /** Latest watched v2 event resolved by the debounced own-write filter. */
+  private classifiedV2WatchedEventGeneration = 0;
+  /** Latest confirmed external v2 event awaiting a complete validation. */
+  private externalV2ValidationGeneration = 0;
+  /** Latest external v2 event covered by a successful complete load. */
+  private validatedExternalV2ValidationGeneration = 0;
+  private hasDeferredStagedArrivalSave = false;
+  private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
   private settingsLoadGeneration = 0;
   /**
@@ -298,13 +310,37 @@ export class SettingsStore {
     return isDeprecatedStorageMode(this.settings.storageMode);
   }
 
+  public get isStagedArrivalReadOnly(): boolean {
+    return (
+      this.stagedArrivalIssues.length > 0 ||
+      this.externalV2ValidationGeneration >
+        this.validatedExternalV2ValidationGeneration
+    );
+  }
+
+  public get stagedArrivalRecoveryIssues(): string[] {
+    const issues = [...this.stagedArrivalIssues];
+    if (
+      this.externalV2ValidationGeneration >
+      this.validatedExternalV2ValidationGeneration
+    ) {
+      issues.push("External v2 files are being validated");
+    }
+    return issues;
+  }
+
   /**
    * The one gate every write path checks. The 3.0 read-only cutoff joins
    * `settingsLoadFailed` here (ADR 0024), so every path that consults this
-   * method inherits it.
+   * method inherits it. A v2 receiver also stays blocked until every
+   * metadata-referenced shard and user-state.json validates after sync.
    */
   private isPersistenceSuppressed(): boolean {
-    return this.settingsLoadFailed || this.isReadOnlyStorage;
+    return (
+      this.settingsLoadFailed ||
+      this.isReadOnlyStorage ||
+      this.isStagedArrivalReadOnly
+    );
   }
 
   private clearArticleStateFlushTimer(): void {
@@ -480,16 +516,65 @@ export class SettingsStore {
    * defaults: on a synced vault it likely means sync hasn't delivered
    * data.json yet, and writing empty defaults would clobber it. The vault
    * modify listener in onload() triggers loadSettings() again once sync
-   * delivers the real data. Likewise skip a v2 load whose user-state.json is
-   * missing.
+   * delivers the real data. A missing or corrupt user-state.json also makes
+   * this load untrusted; the staged-arrival persistence gate separately blocks
+   * writes while any referenced shard is missing or corrupt.
    */
   private isTrustedLoad(
     wasNullLoad: boolean,
     hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
   ): boolean {
     const isV2 = this.settings.storageMode === "vault-shards-v2";
-    const isMissingUserState = isV2 && hydrated.userStateLoaded === false;
-    return !wasNullLoad && !isMissingUserState;
+    return !wasNullLoad && !(isV2 && hydrated.userStateLoaded === false);
+  }
+
+  private setStagedArrivalIssues(
+    wasNullLoad: boolean,
+    hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
+  ): void {
+    if (
+      typeof this.feedStorageRepository.getStagedArrivalIssues !== "function"
+    ) {
+      // Some focused tests use a repository double that predates the staged
+      // arrival seam; only the concrete repository can validate file health.
+      this.stagedArrivalIssues = [];
+      return;
+    }
+    this.stagedArrivalIssues = wasNullLoad
+      ? []
+      : this.feedStorageRepository.getStagedArrivalIssues(
+          this.settings,
+          hydrated,
+        );
+  }
+
+  private markExternalV2ValidationComplete(
+    generation: number,
+    watchedEventGeneration: number,
+  ): void {
+    if (generation !== this.externalV2ValidationGeneration) return;
+    if (watchedEventGeneration !== this.v2WatchedEventGeneration) return;
+    if (
+      this.classifiedV2WatchedEventGeneration !== this.v2WatchedEventGeneration
+    ) {
+      return;
+    }
+    if (this.settingsLoadFailed || this.stagedArrivalIssues.length > 0) return;
+    this.validatedExternalV2ValidationGeneration = generation;
+  }
+
+  private clearSavedArticleAssociationsAfterLoad(
+    vaultMetadataUnreadable: boolean,
+    userStateLoaded: boolean | undefined,
+  ): SavedArticleAssociationUpdate[] {
+    if (
+      vaultMetadataUnreadable ||
+      userStateLoaded === false ||
+      this.isStagedArrivalReadOnly
+    ) {
+      return [];
+    }
+    return this.options.clearMissingSavedArticlePaths();
   }
 
   /**
@@ -529,6 +614,8 @@ export class SettingsStore {
 
   async loadSettings(): Promise<void> {
     const loadGeneration = ++this.settingsLoadGeneration;
+    const externalV2ValidationGeneration = this.externalV2ValidationGeneration;
+    const watchedEventGeneration = this.v2WatchedEventGeneration;
     const isInitialLoad = !this.hasStartedSettingsLoad;
     this.hasStartedSettingsLoad = true;
     this.wasNullSettingsLoad = false;
@@ -595,6 +682,8 @@ export class SettingsStore {
         this.settings,
         loadedItemsByFeedId,
       );
+      this.setStagedArrivalIssues(wasNullLoad, hydrated);
+      this.reapplyDeferredStagedArrivalGroups();
       storageLog("Settings hydrated", {
         mode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -607,9 +696,10 @@ export class SettingsStore {
       );
       if (loadGeneration !== this.settingsLoadGeneration) return;
       const savedArticleAssociationUpdates =
-        !vaultMetadataUnreadable && hydrated.userStateLoaded !== false
-          ? this.options.clearMissingSavedArticlePaths()
-          : [];
+        this.clearSavedArticleAssociationsAfterLoad(
+          vaultMetadataUnreadable,
+          hydrated.userStateLoaded,
+        );
       if (!vaultMetadataUnreadable)
         this.hasNotifiedVaultMetadataFailure = false;
       this.settingsLoadFailed = vaultMetadataUnreadable;
@@ -617,6 +707,10 @@ export class SettingsStore {
       // snapshot it read at the start already covers. Hydration could not do it
       // itself: it runs while the write gate is still closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
+      this.markExternalV2ValidationComplete(
+        externalV2ValidationGeneration,
+        watchedEventGeneration,
+      );
       this.seedAncestor(wasNullLoad, isInitialLoad);
       releaseLoadGate();
       const shouldSave = this.shouldSaveAfterLoad({
@@ -644,6 +738,7 @@ export class SettingsStore {
       }
       // A load that saved has already taken the baseline; this is a no-op then.
       await this.recordRecoveryBaseline(wasNullLoad, hydrated);
+      await this.flushDeferredStagedArrivalSave();
       if (savedArticleAssociationUpdates.length > 0) {
         await this.options.notifySavedArticleAssociationUpdates(
           savedArticleAssociationUpdates,
@@ -743,6 +838,9 @@ export class SettingsStore {
   private scheduleMetadataReload(touchedPath?: string): void {
     if (touchedPath === undefined) this.externalChangeConfirmed = true;
     else this.touchedWatchedPaths.add(touchedPath);
+    if (this.settings.storageMode === "vault-shards-v2") {
+      this.v2WatchedEventGeneration += 1;
+    }
     if (this.vaultMetadataReloadTimer !== null) {
       window.clearTimeout(this.vaultMetadataReloadTimer);
     }
@@ -752,8 +850,10 @@ export class SettingsStore {
       void (async () => {
         const touched = [...this.touchedWatchedPaths];
         const confirmed = this.externalChangeConfirmed;
+        const watchedEventGeneration = this.v2WatchedEventGeneration;
         this.touchedWatchedPaths.clear();
         this.externalChangeConfirmed = false;
+        let hasExternalChange = confirmed;
         if (!confirmed) {
           const matches = await Promise.all(
             touched.map((path) =>
@@ -762,12 +862,45 @@ export class SettingsStore {
               ),
             ),
           );
-          if (matches.every(Boolean)) return;
+          if (this.settings.storageMode === "vault-shards-v2") {
+            this.classifiedV2WatchedEventGeneration = Math.max(
+              this.classifiedV2WatchedEventGeneration,
+              watchedEventGeneration,
+            );
+          }
+          hasExternalChange = matches.some((match) => !match);
+          if (
+            matches.every(Boolean) &&
+            this.externalV2ValidationGeneration ===
+              this.validatedExternalV2ValidationGeneration
+          ) {
+            return;
+          }
+        } else if (this.settings.storageMode === "vault-shards-v2") {
+          this.classifiedV2WatchedEventGeneration = Math.max(
+            this.classifiedV2WatchedEventGeneration,
+            watchedEventGeneration,
+          );
+        }
+        if (this.settings.storageMode === "vault-shards-v2") {
+          if (hasExternalChange) {
+            const wasReadOnly = this.isStagedArrivalReadOnly;
+            this.externalV2ValidationGeneration = Math.max(
+              this.externalV2ValidationGeneration,
+              watchedEventGeneration,
+            );
+            if (!wasReadOnly) {
+              void this.options.refreshDashboardViews();
+              this.options.refreshSettingTab?.();
+            }
+          }
         }
         const before = this.captureBeforeReload();
         await this.options.loadSettings();
         if (before !== null) await this.keepEditsAfterDelivery(before);
+        await this.flushDeferredStagedArrivalSave();
         await this.options.refreshDashboardViews();
+        this.options.refreshSettingTab?.();
       })();
     }, 1500);
   }
@@ -834,6 +967,7 @@ export class SettingsStore {
    * (see `flushPendingWrites`); a direct save during one stays suppressed.
    */
   private async loadUnseenChangesBeforeSave(): Promise<void> {
+    if (this.settingsLoadFailed || this.isStagedArrivalReadOnly) return;
     if (this.unseenChangeRefresh) {
       await this.unseenChangeRefresh;
       return;
@@ -931,7 +1065,7 @@ export class SettingsStore {
   private async keepEditsAfterDelivery(
     before: SettingsBeforeReload,
   ): Promise<void> {
-    if (this.isPersistenceSuppressed()) return;
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
     const file = this.lastLoadedFile;
     if (file === null || Object.keys(file).length === 0) return;
     if (before.fileComparable === null) return;
@@ -1004,7 +1138,44 @@ export class SettingsStore {
     storageLog("Kept edits made here over a delivered settings file", {
       groups: applied,
     });
+    if (this.isStagedArrivalReadOnly) {
+      this.hasDeferredStagedArrivalSave = true;
+      this.deferredStagedArrivalGroups = structuredClone(keptGroups);
+      return;
+    }
     await this.options.saveSettings();
+  }
+
+  private reapplyDeferredStagedArrivalGroups(): void {
+    const groups = this.deferredStagedArrivalGroups;
+    if (groups === null || !this.lastLoadedFile) return;
+    const loadedItems = new Map(
+      this.settings.feeds.map((feed) => [feed.feedId ?? "", feed.items]),
+    );
+    this.adoptMergedSettings(
+      this.normalizeKeptGroups(this.lastLoadedFile, groups),
+      {},
+    );
+    for (const feed of this.settings.feeds) {
+      if (feed.items.length === 0) {
+        const items = loadedItems.get(feed.feedId ?? "");
+        if (items) feed.items = items;
+      }
+    }
+  }
+
+  private async flushDeferredStagedArrivalSave(): Promise<void> {
+    if (!this.hasDeferredStagedArrivalSave || this.isPersistenceSuppressed()) {
+      return;
+    }
+    this.hasDeferredStagedArrivalSave = false;
+    try {
+      await this.options.saveSettings();
+      this.deferredStagedArrivalGroups = null;
+    } catch (error) {
+      this.hasDeferredStagedArrivalSave = true;
+      throw error;
+    }
   }
 
   private isWatchedShardPath(filePath: string): boolean {

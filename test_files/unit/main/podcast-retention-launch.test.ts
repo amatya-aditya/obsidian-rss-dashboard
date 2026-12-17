@@ -13,7 +13,12 @@ import {
   PodcastKeptDownloadsStore,
 } from "../../../src/services/podcast-download-retention";
 import { expectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
-import { DEFAULT_SETTINGS, type FeedItem } from "../../../src/types/types";
+import {
+  DEFAULT_SETTINGS,
+  type FeedItem,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 
 const folder = "RSS Dashboard/Saved podcasts";
 
@@ -65,11 +70,13 @@ async function launched(
 ): Promise<{ app: App; plugin: RssDashboardPlugin }> {
   const app = App.createMock();
   const plugin = new RssDashboardPlugin(app, manifest());
-  plugin.loadData = vi.fn().mockResolvedValue({
+  const settings = {
     ...JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
     media: { ...DEFAULT_SETTINGS.media, ...media },
     feeds: [],
-  });
+  } as RssDashboardSettings;
+  seedCompleteV2Storage(app, settings);
+  plugin.loadData = vi.fn().mockResolvedValue(settings);
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
   await plugin.loadSettings();
   vi.spyOn(plugin, "saveSettings").mockResolvedValue(undefined);

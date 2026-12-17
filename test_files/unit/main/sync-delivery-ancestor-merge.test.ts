@@ -19,6 +19,7 @@ import {
 } from "../../../src/types/types";
 import { SETTINGS_ANCESTOR_STORAGE_KEY } from "../../../src/utils/settings-loader";
 import { SettingsAncestorStore } from "../../../src/services/settings-ancestor";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 
 const SHARD_FOLDER = ".rss-dashboard-data/feeds";
 const VAULT_FOLDER = "Sync/rss";
@@ -73,6 +74,7 @@ interface Harness {
 async function startPlugin(mode: Mode): Promise<Harness> {
   const app = App.createMock();
   const seed = initialSettings(mode);
+  seedCompleteV2Storage(app, seed);
   const pluginFile: { current: unknown } = {
     current:
       mode === "vault-location"

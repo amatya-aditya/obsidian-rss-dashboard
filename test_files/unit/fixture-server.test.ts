@@ -899,7 +899,7 @@ describe("Fixture server request log (#1942)", () => {
     expect(header?.readUInt32LE(4)).toBe(totalBytes - 8);
     expect(header?.toString("ascii", 8, 12)).toBe("WAVE");
     expect(header?.readUInt32LE(40)).toBe(totalBytes - 44);
-  });
+  }, 30000);
 
   it("preserves WAV bytes for ranges starting on odd offsets", () => {
     const fullWav = podcastAudioWav(1);

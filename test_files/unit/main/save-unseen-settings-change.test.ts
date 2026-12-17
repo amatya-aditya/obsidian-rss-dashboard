@@ -9,6 +9,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import RssDashboardPlugin from "../../../main";
 import {
   DEFAULT_SETTINGS,
@@ -62,6 +63,7 @@ async function startPlugin(
 ): Promise<Harness> {
   const app = App.createMock();
   const settings = baseSettings(metadataMode);
+  seedCompleteV2Storage(app, settings);
   const pluginFile: { current: unknown } = {
     current:
       metadataMode === "vault-location"

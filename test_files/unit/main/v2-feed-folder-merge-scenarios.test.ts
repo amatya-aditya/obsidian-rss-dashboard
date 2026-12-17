@@ -7,8 +7,9 @@
  * vault events and `onExternalSettingsChange` reach the real watcher wiring.
  * Fake timers decide when each file lands relative to the 1.5 s reload
  * debounce. Every scenario runs in `vault-location` mode (settings in a
- * visible `data.json`) and `plugin-default` mode (settings in the plugin's own
- * `data.json`), because the save guard has a separate writer for each.
+ * visible `data.json`), where Sync can deliver the v2 payload. Plugin-default
+ * storage lives under a hidden dot-folder and cannot serve as a Sync arrival
+ * fixture; incomplete plugin-default arrivals are covered by the staged hold.
  *
  * Not covered, because no mock can show it (DEC-008 of #1401): whether Sync's
  * JSON key merge collapses `feeds` before the plugin sees the file, and
@@ -31,6 +32,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 
 import RssDashboardPlugin from "../../../main";
 import { SyncSimulator } from "../sync-simulator";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -152,6 +154,7 @@ async function savedDevice(
   settings: RssDashboardSettings,
 ): Promise<Device> {
   const app = App.createMock();
+  seedCompleteV2Storage(app, settings);
   if (mode === "vault-location") {
     app.vault.addFolderOnDisk(METADATA_FOLDER);
     app.vault.filesOnDisk.set(DATA_PATH, JSON.stringify(settings));
@@ -222,7 +225,7 @@ async function renameFeed(
   await device.plugin.flushPendingWrites();
 }
 
-describe.each(["vault-location", "plugin-default"] as const)(
+describe.each(["vault-location"] as const)(
   "per-entry feed and folder merge under Sync arrival patterns (%s) (#1497)",
   (mode) => {
     let devices: Device[];

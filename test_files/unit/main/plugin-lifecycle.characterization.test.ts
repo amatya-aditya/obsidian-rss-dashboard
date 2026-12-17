@@ -10,6 +10,8 @@ import * as obsidian from "obsidian";
 import { App, Platform, type MockApp, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import type { Feed } from "../../../src/types/types";
+import type { RssDashboardSettings } from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 
 const MANIFEST: PluginManifest = {
   id: "rss-dashboard",
@@ -38,6 +40,9 @@ interface Harness {
  */
 function createHarness(store: DataStore, app: MockApp): Harness {
   const log: string[] = [];
+  if (store.data && typeof store.data === "object") {
+    seedCompleteV2Storage(app, store.data as RssDashboardSettings);
+  }
   const plugin = new RssDashboardPlugin(app, {
     ...MANIFEST,
     dir: `${app.vault.configDir}/plugins/rss-dashboard`,
@@ -250,6 +255,7 @@ async function seedStore(
       ],
     } as unknown as Feed,
   ];
+  seedCompleteV2Storage(app, plugin.settings);
   await plugin.saveSettings();
   plugin.unload();
   return store;

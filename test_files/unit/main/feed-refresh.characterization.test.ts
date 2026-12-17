@@ -28,6 +28,7 @@ import RssDashboardPlugin from "../../../main";
 import type { RssDashboardView } from "../../../src/views/dashboard-view";
 import { FeedRefreshScheduler } from "../../../src/services/feed-refresh-scheduler";
 import { PreviewImageCache } from "../../../src/services/preview-image-cache";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import {
   FEED_REQUEST_TIMEOUT_MS,
   FEED_SOFT_TIMEOUT_MS,
@@ -1151,6 +1152,7 @@ describe("feed refresh: startup delay", () => {
     seed.settings.feeds = [
       createFeed("feed", { url: "https://example.com/feed.xml", items: [] }),
     ];
+    seedCompleteV2Storage(app, seed.settings);
     await seed.saveSettings();
     seed.unload();
 

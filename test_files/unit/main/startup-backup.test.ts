@@ -46,7 +46,18 @@ describe("startup settings load backup", () => {
     await app.vault.adapter.mkdir(".rss-dashboard-data");
     await app.vault.adapter.write(
       ".rss-dashboard-data/user-state.json",
-      JSON.stringify({ version: 1, states: {} }),
+      JSON.stringify({ version: 5, states: {} }),
+    );
+    await app.vault.adapter.mkdir(".rss-dashboard-data/feeds");
+    await app.vault.adapter.write(
+      ".rss-dashboard-data/feeds/shared-id.json",
+      JSON.stringify({
+        version: 1,
+        feedId: "shared-id",
+        feedUrl: "https://example.com/first.xml",
+        updatedAt: 0,
+        items: [],
+      }),
     );
     const plugin = new RssDashboardPlugin(app, createManifest());
     // Two feeds sharing a feedId are collapsed on load, which forces a save

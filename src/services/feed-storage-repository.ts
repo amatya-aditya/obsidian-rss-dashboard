@@ -325,6 +325,35 @@ export class FeedStorageRepository {
     return this.userState.isUnreadable();
   }
 
+  /** Files that must arrive before a v2 receiver can safely accept writes. */
+  public getStagedArrivalIssues(
+    settings: RssDashboardSettings,
+    hydration: FeedStorageHydrationResult,
+  ): string[] {
+    if (settings.storageMode !== "vault-shards-v2") return [];
+    const issues: string[] = [];
+    if (hydration.userStateLoaded !== true) {
+      issues.push(
+        this.userState.isUnreadable()
+          ? "user-state.json is corrupt"
+          : "user-state.json is missing",
+      );
+    }
+    if (hydration.shardCount < settings.feeds.length) {
+      for (const feed of settings.feeds) {
+        const health = feed.feedId
+          ? this.state.feedShardHealthById.get(feed.feedId)
+          : null;
+        if (health === "missing" || health === "corrupt") {
+          issues.push(
+            `${feed.title}: ${health === "missing" ? "feed shard is missing" : "feed shard is corrupt"}`,
+          );
+        }
+      }
+    }
+    return issues;
+  }
+
   /**
    * Points the article-state store at the device-local journal folder and the
    * settings store's one persistence gate. Called by the settings store, which

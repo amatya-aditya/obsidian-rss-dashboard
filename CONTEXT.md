@@ -531,17 +531,19 @@ _Avoid_: Restated intro, redundant description, duplicate lead
 **Automatic backup**:
 A low-write recovery copy of the current legacy backup artifacts. Until the
 [[Portable data bundle]] backup supersedes them, it exists to preserve a
-recoverable snapshot without mirroring every persistence write. A plugin
-session writes one snapshot once its settings have loaded, so the snapshot
-holds the state as loaded, and a second, final snapshot on unload only when a
-later meaningful change made the first snapshot stale. Every successful
-settings persistence after the load is a meaningful change for this
-transitional mechanism. A storage migration forces a pre-migration
-snapshot and makes that snapshot current for the session. A snapshot is current
-only after every enabled artifact writes successfully; a failure stays stale and
-retries on a later save or unload. Snapshot writes are serialized.
-Unload requests a final stale snapshot on a best-effort basis; the loaded-state
-snapshot is the reliable recovery baseline.
+recoverable snapshot without mirroring every persistence write. A writable
+plugin session writes one snapshot once its settings and storage have loaded
+completely, so the snapshot holds the state as loaded, and a second, final
+snapshot on unload only when a later meaningful change made the first snapshot
+stale. Every successful settings persistence after the load is a meaningful
+change for this transitional mechanism. A storage migration forces a
+pre-migration snapshot and makes that snapshot current for the session. A
+snapshot is current only after every enabled artifact writes successfully; a
+failure stays stale and retries on a later save or unload. Snapshot writes are
+serialized. Automatic snapshots silently skip read-only vaults, including
+during load and unload, and skip v2 receivers whose required files have not
+arrived and validated. Explicit export remains available, and migration
+preserves the source data.
 _Avoid_: Continuous persistence, write-through backup
 
 **Feed storage**:
@@ -597,7 +599,7 @@ The release that turns the [[deprecated storage mode]]s read-only: 3.0. It is ke
 _Avoid_: Cutoff date, sunset, deprecation release
 
 **Read-only vault**:
-A vault whose feed storage is a [[deprecated storage mode]] on a release carrying the [[storage cutoff]]. It can browse stored articles, mark read state for the session, export a [[portable data bundle]], and migrate to Shard storage v2. Export and migration carry session read marks and the last saved preferences. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md) and [ADR 0053](docs/adr/0053-preserve-source-through-v2-cutover.md).
+A vault whose feed storage is a [[deprecated storage mode]] on a release carrying the [[storage cutoff]]. It can browse stored articles, explicitly export a [[portable data bundle]], and migrate to Shard storage v2. Export and migration carry only the last-saved source state, including saved read marks, playback position, and preferences; session changes are excluded. See [ADR 0024](docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md) and [ADR 0053](docs/adr/0053-preserve-source-through-v2-cutover.md).
 _Avoid_: Read-only mode (that names a [[deprecated storage mode]], not a vault), frozen vault, locked vault
 
 **Orphan shard**:

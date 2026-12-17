@@ -34,6 +34,7 @@ import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
 import { renderHighlightsSettingsTab } from "./tabs/highlights-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
 import { renderTagsSettingsTab } from "./tabs/tags-settings-tab";
+import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { renderAboutTab } from "./tabs/about-settings-tab";
 import {
   SETTINGS_TAB_NAMES,
@@ -120,6 +121,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
+    if (this.plugin.isStagedArrivalReadOnly) return;
     writeDisplaySettingValue(this.plugin.settings, key, value);
     await this.plugin.saveSettings();
     if (key === DISPLAY_SEARCH_KEYS.showSummary) {
@@ -192,10 +194,18 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       };
     });
 
+    renderStagedStorageRecoveryStatus(surfaceEl, {
+      issues: this.plugin.stagedArrivalRecoveryIssues,
+      onRetry: () => void this.plugin.retryStagedStorageRecovery(),
+    });
+
     // ── Tab content ──────────────────────────────────────────────────────────
     const tabContent = surfaceEl.createDiv(
       "rss-dashboard-settings-tab-content",
     );
+    const isRecoveryReadOnly = Boolean(this.plugin.isStagedArrivalReadOnly);
+    tabContent.inert = isRecoveryReadOnly;
+    tabContent.setAttribute("aria-disabled", String(isRecoveryReadOnly));
     if (!PRESERVED_TABS.has(this.currentTab)) {
       tabContent.addClass("rss-dashboard-settings-reviewed");
     }

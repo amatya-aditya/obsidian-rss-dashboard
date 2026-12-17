@@ -288,7 +288,7 @@ export default class RssDashboardPlugin extends Plugin {
       () => this.getPodcastAudioFolder(),
       this.podcastDownloadRecords,
       this.podcastDeletionQueue,
-      () => this.isReadOnlyStorage,
+      () => this.isStorageWriteBlocked,
     );
     this.podcastDownloadRetention = new PodcastDownloadRetention({
       app,
@@ -296,13 +296,14 @@ export default class RssDashboardPlugin extends Plugin {
       getMedia: () => this.settings?.media,
       records: this.podcastDownloadRecords,
       downloads: this.podcastDownloadService,
-      isReadOnlyStorage: () => this.isReadOnlyStorage,
+      isReadOnlyStorage: () => this.isStorageWriteBlocked,
     });
     this.autoBackupCoordinator = new AutoBackupCoordinator({
       writeSnapshot: () => this.backupService.performAutoBackups(),
       shouldWriteSnapshot: () => {
         const autoBackup = this.settings.autoBackup;
         return Boolean(
+          !this.isStorageWriteBlocked &&
           autoBackup &&
           (autoBackup.backupDataJson ||
             autoBackup.backupOpml ||
@@ -341,6 +342,7 @@ export default class RssDashboardPlugin extends Plugin {
         this.initializeSettingsBackedServices(),
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
       refreshDashboardViews: () => this.refreshDashboardViews(),
+      refreshSettingTab: () => this.settingTab?.refresh(),
       clearMissingSavedArticlePaths: () =>
         this.savedArticleAssociationService.clearMissingRecordedPaths(
           this.settings.feeds,
@@ -380,7 +382,7 @@ export default class RssDashboardPlugin extends Plugin {
       feedOperationTracker: this.feedOperationTracker,
       previewImageCache: this.previewImageCache,
       getSettings: () => this.settings,
-      isReadOnlyStorage: () => this.isReadOnlyStorage,
+      isReadOnlyStorage: () => this.isStorageWriteBlocked,
       getFeedParser: () => this.feedParser,
       getBackgroundImportService: () => this.backgroundImportService,
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
@@ -396,7 +398,7 @@ export default class RssDashboardPlugin extends Plugin {
       feedOperationTracker: this.feedOperationTracker,
       previewImageCache: this.previewImageCache,
       getSettings: () => this.settings,
-      isReadOnlyStorage: () => this.isReadOnlyStorage,
+      isReadOnlyStorage: () => this.isStorageWriteBlocked,
       getFeedParser: () => this.feedParser,
       saveSettings: () => this.saveSettings(),
       ensureFolderExists: (folderPath, options) =>
@@ -531,7 +533,7 @@ export default class RssDashboardPlugin extends Plugin {
       undefined,
       () => this.settings.useFirstSeenDateFallback,
       () => this.settings.feeds,
-      () => this.isReadOnlyStorage,
+      () => this.isStorageWriteBlocked,
     );
     this.importExportService = new ImportExportService({
       settings: this.settings,
@@ -870,7 +872,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private enqueueAutoReadProcessing(): Promise<void> {
-    if (this.isReadOnlyStorage) return Promise.resolve();
+    if (this.isStorageWriteBlocked) return Promise.resolve();
     const run = this.autoReadProcessing.then(async () => {
       const updates = KeywordAutoReadService.planUpdates(this.settings);
       for (const update of updates) {
@@ -1797,7 +1799,7 @@ export default class RssDashboardPlugin extends Plugin {
     selectedFeeds?: Feed[],
     intent?: FeedRefreshIntent,
   ): Promise<void> {
-    if (!this.settings.freshRss || this.isReadOnlyStorage) {
+    if (!this.settings.freshRss || this.isStorageWriteBlocked) {
       await this.feedRefreshRunner.refreshFeeds(selectedFeeds, intent);
     } else {
       const refreshFeeds = await this.getFreshRssNormalRefresh().prepare(
@@ -1826,7 +1828,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   async refreshSelectedFeed(feed: Feed): Promise<void> {
-    if (!this.settings.freshRss || this.isReadOnlyStorage) {
+    if (!this.settings.freshRss || this.isStorageWriteBlocked) {
       await this.feedRefreshRunner.refreshSelectedFeed(feed);
     } else {
       const refreshFeeds = await this.getFreshRssNormalRefresh().prepare(
@@ -1852,6 +1854,7 @@ export default class RssDashboardPlugin extends Plugin {
     updates: Partial<FeedItem>,
     shouldRefreshView = true,
   ) {
+    if (this.isStagedArrivalReadOnly) return;
     if (this.isReadOnlyStorage && "read" in updates) return;
     const feed = this.settings.feeds.find((f) => f.url === feedUrl);
     if (!feed) return;
@@ -2011,7 +2014,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   importOpml(): void {
-    if (this.isReadOnlyStorage) return;
+    if (this.isStorageWriteBlocked) return;
     const handleImportOpmlFile = async (file: File) => {
       const fileName = file.name.toLowerCase() || "";
       if (fileName.endsWith(".opml") || fileName.endsWith(".xml")) {
@@ -2073,7 +2076,7 @@ export default class RssDashboardPlugin extends Plugin {
    * The sidebar's "Retry import" action calls this; it is not a refresh.
    */
   public retryFeedImport(feed: Feed): void {
-    if (this.isReadOnlyStorage) return;
+    if (this.isStorageWriteBlocked) return;
     this.backgroundImportService.retryFeedImport(feed);
   }
 
@@ -2111,10 +2114,10 @@ export default class RssDashboardPlugin extends Plugin {
   public async importUserSettingsJsonFromFile(
     file: File,
   ): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) return "canceled";
+    if (this.isStorageWriteBlocked) return "canceled";
     const result =
       await this.importExportService.importUserPreferencesFromFile(file);
-    if (result === "canceled" && !this.isReadOnlyStorage) {
+    if (result === "canceled" && !this.isStorageWriteBlocked) {
       this.showImportCanceledNotice();
     }
     return result;
@@ -2263,7 +2266,7 @@ export default class RssDashboardPlugin extends Plugin {
   public async importPortableDataBundleFromFile(
     file: File,
   ): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) return "canceled";
+    if (this.isStorageWriteBlocked) return "canceled";
     const result =
       await this.importExportService.importPortableDataBundleFromFile(file);
     if (result === "committed") {
@@ -2281,7 +2284,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async importFeedBundleFromFile(file: File): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) return "canceled";
+    if (this.isStorageWriteBlocked) return "canceled";
     const result =
       await this.importExportService.importFeedBundleFromFile(file);
     if (result === "committed") {
@@ -2298,7 +2301,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async importSettingsBundleFromFile(file: File): Promise<ImportResult> {
-    if (this.isReadOnlyStorage) return "canceled";
+    if (this.isStorageWriteBlocked) return "canceled";
     const result =
       await this.importExportService.importSettingsBundleFromFile(file);
     if (result === "committed") {
@@ -2585,7 +2588,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async repairVaultShards(): Promise<RepairResult> {
-    if (this.settingsLoadFailed || this.isReadOnlyStorage) {
+    if (this.settingsLoadFailed || this.isStorageWriteBlocked) {
       return { skippedFeedCount: this.settings.feeds.length };
     }
     await this.flushPendingWrites();
@@ -2753,6 +2756,24 @@ export default class RssDashboardPlugin extends Plugin {
     await this.enqueueAutoReadProcessing();
   }
 
+  public get isStagedArrivalReadOnly(): boolean {
+    return this.settingsStore.isStagedArrivalReadOnly;
+  }
+
+  public get stagedArrivalRecoveryIssues(): string[] {
+    return this.settingsStore.stagedArrivalRecoveryIssues;
+  }
+
+  public get isStorageWriteBlocked(): boolean {
+    return this.isReadOnlyStorage || this.isStagedArrivalReadOnly;
+  }
+
+  public async retryStagedStorageRecovery(): Promise<void> {
+    await this.loadSettings();
+    await this.refreshDashboardViews();
+    this.settingTab?.refresh();
+  }
+
   onExternalSettingsChange(): Promise<void> {
     return this.settingsStore.handleExternalSettingsChange();
   }
@@ -2820,7 +2841,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async clearPlaybackProgress(): Promise<number> {
-    if (this.isReadOnlyStorage) return 0;
+    if (this.isStorageWriteBlocked) return 0;
     let clearedCount = 0;
     for (const feed of this.settings.feeds) {
       for (const item of feed.items) {
@@ -2852,7 +2873,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private async migrateMediaProgressOnStartup(): Promise<void> {
-    if (this.isReadOnlyStorage) return;
+    if (this.isStorageWriteBlocked) return;
     if (!this.settings.media.rememberPlaybackProgress) {
       return;
     }
@@ -2916,7 +2937,7 @@ export default class RssDashboardPlugin extends Plugin {
   private getFreshRssNormalRefresh(): FreshRssNormalRefresh {
     return new FreshRssNormalRefresh({
       getSettings: () => this.settings,
-      isReadOnlyStorage: () => this.isReadOnlyStorage,
+      isReadOnlyStorage: () => this.isStorageWriteBlocked,
       getLinkedFeedIds: () => this.getFreshRssSetup().getLinkedFeedIds(),
       syncNow: () => this.syncFreshRssNow(),
       showNotice: (message) => new Notice(message),
@@ -3036,10 +3057,11 @@ export default class RssDashboardPlugin extends Plugin {
     this.versionStatusBar = null;
     this.autoRefreshScheduler?.stop();
     const flushBackups = async (): Promise<void> => {
-      await Promise.all([
-        this.flushPendingWrites(),
-        this.podcastDownloadService.flushPendingDeletions(),
-      ]);
+      const pendingWrites = [this.flushPendingWrites()];
+      if (!this.isStorageWriteBlocked) {
+        pendingWrites.push(this.podcastDownloadService.flushPendingDeletions());
+      }
+      await Promise.all(pendingWrites);
       await this.autoBackupCoordinator.flushOnUnload();
     };
 

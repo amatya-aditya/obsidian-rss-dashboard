@@ -15,6 +15,7 @@ import type {
   RssDashboardSettings,
 } from "../../../src/types/types";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import { AddFeedModal } from "../../../src/modals/feed-manager/add-feed-modal";
 import {
   ReaderView,
@@ -404,6 +405,7 @@ describe("loadSettings()", () => {
 
     const recoveredSettings = structuredClone(DEFAULT_SETTINGS);
     recoveredSettings.storageMode = "vault-shards-v2";
+    seedCompleteV2Storage(plugin.app as MockApp, recoveredSettings);
     resolveLoad?.(recoveredSettings);
     await retry;
     (plugin.saveData as ReturnType<typeof vi.fn>).mockClear();
@@ -885,7 +887,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -912,7 +914,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -939,7 +941,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -997,7 +999,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1026,7 +1028,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1055,7 +1057,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1084,7 +1086,7 @@ describe("onload() initialization", () => {
     await vi.runAllTimersAsync();
 
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
     vi.useRealTimers();
   });
 
@@ -1141,7 +1143,7 @@ describe("onload() initialization", () => {
     vi.useRealTimers();
   });
 
-  it("watcher ordering: refresh after loadSettings completes", async () => {
+  it("shows the read-only hold before loading and refreshes again after loadSettings", async () => {
     vi.useFakeTimers();
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     plugin.app.vault.on = vi.fn(
@@ -1164,9 +1166,8 @@ describe("onload() initialization", () => {
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     await vi.runAllTimersAsync();
 
-    // Both should be called (ordering verified in production code via await)
     expect(loadSpy).toHaveBeenCalledTimes(2);
-    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(refreshSpy).toHaveBeenCalledTimes(2);
 
     vi.useRealTimers();
   });

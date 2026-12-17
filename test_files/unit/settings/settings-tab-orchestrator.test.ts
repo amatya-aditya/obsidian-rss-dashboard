@@ -46,6 +46,33 @@ beforeEach(() => {
 });
 
 describe("RssDashboardSettingTab (orchestrator)", () => {
+  it("keeps the recovery status persistent and disables settings until retry succeeds", async () => {
+    const { RssDashboardSettingTab } =
+      await import("../../../src/settings/settings-tab");
+    const app = obsidian.App.createMock();
+    const retry = vi.fn();
+    const plugin = {
+      app,
+      isStagedArrivalReadOnly: true,
+      stagedArrivalRecoveryIssues: ["user-state.json is missing"],
+      retryStagedStorageRecovery: retry,
+    } as unknown as RssDashboardPlugin;
+    const tab = new RssDashboardSettingTab(app, plugin);
+    tab.containerEl = document.body.appendChild(createDiv());
+    tab.refresh();
+
+    const status = tab.containerEl.querySelector(
+      ".rss-staged-storage-recovery-status",
+    );
+    const content = tab.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-settings-tab-content",
+    );
+    expect(status?.textContent).toContain("user-state.json is missing");
+    expect(content?.inert).toBe(true);
+    status?.querySelector("button")?.click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it("marks checkbox-only, select, and button-only rows for responsive styling", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");

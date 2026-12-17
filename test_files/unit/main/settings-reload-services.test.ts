@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App, type PluginManifest, type WorkspaceLeaf } from "obsidian";
+import {
+  App,
+  type MockApp,
+  type PluginManifest,
+  type WorkspaceLeaf,
+} from "obsidian";
 
 vi.mock("../../../src/modals/whats-new-modal", () => ({
   WhatsNewModal: class {
@@ -20,6 +25,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 import {
   ReaderView,
   RSS_READER_VIEW_TYPE,
@@ -76,7 +82,7 @@ function savedSettings(
 }
 
 describe("services after settings are reloaded from another device", () => {
-  let app: App;
+  let app: MockApp;
   let plugin: RssDashboardPlugin;
   let handlers: Record<string, VaultEventHandler>;
   let storedData: RssDashboardSettings;
@@ -93,6 +99,7 @@ describe("services after settings are reloaded from another device", () => {
     }) as unknown as typeof app.vault.on;
 
     storedData = savedSettings([feed("before-sync", "Local")], ["Local"]);
+    seedCompleteV2Storage(app, storedData);
     plugin = new RssDashboardPlugin(app, manifest());
     plugin.loadData = vi.fn(() =>
       Promise.resolve(JSON.parse(JSON.stringify(storedData)) as unknown),
@@ -115,6 +122,7 @@ describe("services after settings are reloaded from another device", () => {
   async function syncFromAnotherDevice(
     next: RssDashboardSettings,
   ): Promise<void> {
+    seedCompleteV2Storage(app, next);
     storedData = next;
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     await vi.advanceTimersByTimeAsync(1_500);
