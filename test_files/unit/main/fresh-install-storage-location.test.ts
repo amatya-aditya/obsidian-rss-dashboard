@@ -136,6 +136,42 @@ describe("Storage location for a fresh install", () => {
     expect(item?.starred).toBe(true);
   });
 
+  it("initializes empty article state for a new Shard v2 install", async () => {
+    const app = App.createMock();
+    const first = await launch(app, null);
+    const feed = sampleFeed();
+    feed.items = feed.items.map((item) => ({
+      ...item,
+      read: false,
+      starred: false,
+      tags: [],
+    }));
+    first.plugin.settings.feeds.push(feed);
+
+    await first.plugin.saveSettings();
+
+    expect(
+      await app.vault.adapter.exists(`${PLUGIN_DIR}/data/user-state.json`),
+    ).toBe(true);
+    const restarted = await launch(app, first.persisted());
+    expect(restarted.plugin.isStorageWriteBlocked).toBe(false);
+  });
+
+  it("does not create missing state for a non-null synced install", async () => {
+    const app = App.createMock();
+    const first = await launch(app, null);
+    await addFeedAndSave(first.plugin);
+    await app.vault.adapter.remove(`${PLUGIN_DIR}/data/user-state.json`);
+
+    const restarted = await launch(app, first.persisted());
+    expect(restarted.plugin.isStorageWriteBlocked).toBe(true);
+    await restarted.plugin.saveSettings();
+
+    expect(
+      await app.vault.adapter.exists(`${PLUGIN_DIR}/data/user-state.json`),
+    ).toBe(false);
+  });
+
   it("leaves an existing install on its current storage folder", async () => {
     const app = App.createMock();
     await app.vault.adapter.mkdir(".rss-dashboard-data");

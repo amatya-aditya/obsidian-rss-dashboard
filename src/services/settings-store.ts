@@ -1568,10 +1568,16 @@ export class SettingsStore {
     });
 
     try {
+      const persistOptions =
+        this.wasNullSettingsLoad &&
+        this.settings.storageMode === "vault-shards-v2" &&
+        this.settings.feeds.length > 0
+          ? { ...options, initializeEmptyUserState: true }
+          : options;
       const result = await this.feedStorageRepository.persistSettings(
         this.settings,
         this.getMetadataSaveCallback(),
-        options,
+        persistOptions,
       );
       storageLog("saveSettings completed", result);
       try {

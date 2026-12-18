@@ -115,6 +115,63 @@ describe("FreshRSS read client", () => {
     });
   });
 
+  it("sends decimal IDs from the ID page unchanged to the content endpoint", async () => {
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [{ id: "42" }] }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          items: [
+            {
+              id: "42",
+              title: "Linked article",
+              canonical: [{ href: "https://article.example.test/42" }],
+            },
+          ],
+        }),
+      });
+    const client = new FreshRssSyncClient(
+      { request },
+      "https://reader.test",
+      "session",
+    );
+
+    const ids = await client.listItemIds("feed/6", 50);
+    expect(ids).toMatchObject({
+      outcome: "ok",
+      data: {
+        itemRefs: ["tag:google.com,2005:reader/item/000000000000002a"],
+      },
+    });
+    if (ids.outcome !== "ok") throw new Error("ID page failed");
+    const contents = await client.getItemContents(ids.data.itemRefs);
+
+    expect(request).toHaveBeenNthCalledWith(1, {
+      url: "https://reader.test/reader/api/0/stream/items/ids?output=json&n=50&s=feed%2F6",
+      method: "GET",
+      headers: { Authorization: "GoogleLogin auth=session" },
+    });
+    expect(request).toHaveBeenNthCalledWith(2, {
+      url: "https://reader.test/reader/api/0/stream/items/contents",
+      method: "POST",
+      body: "output=json&i=42",
+      headers: {
+        Authorization: "GoogleLogin auth=session",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    });
+    expect(contents).toMatchObject({
+      outcome: "ok",
+      data: [
+        { remoteArticleId: "42", link: "https://article.example.test/42" },
+      ],
+    });
+  });
+
   it("converts canonical Google Reader IDs back to decimal for content requests", async () => {
     const request = vi.fn<FreshRssHttpClient["request"]>().mockResolvedValue({
       status: 200,
