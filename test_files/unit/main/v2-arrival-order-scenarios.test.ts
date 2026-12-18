@@ -35,6 +35,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 }));
 
 import RssDashboardPlugin from "../../../main";
+import { buildFixtureFiles } from "../../../scripts/generate-fixture-vault.mjs";
 import type { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
 import { SyncSimulator } from "../sync-simulator";
 import {
@@ -116,12 +117,12 @@ interface Device {
   redraws: ReturnType<typeof vi.fn>;
 }
 
-function manifest(): PluginManifest {
+function manifest(version = VERSION, minAppVersion = "1.8.7"): PluginManifest {
   return {
     id: "rss-dashboard",
     name: "RSS Dashboard",
-    version: VERSION,
-    minAppVersion: "1.8.7",
+    version,
+    minAppVersion,
     author: "test",
     description: "test",
     dir: PLUGIN_DIR,
@@ -133,8 +134,13 @@ function manifest(): PluginManifest {
  * write the bootstrap `data.json` on that vault's disk, as Obsidian does, so
  * a delivered pointer file is what the next load reads.
  */
-async function startDevice(app: MockApp): Promise<Device> {
-  const plugin = new RssDashboardPlugin(app, manifest());
+async function startDevice(
+  app: MockApp,
+  version?: string,
+  minAppVersion?: string,
+): Promise<Device> {
+  const plugin = new RssDashboardPlugin(app, manifest(version, minAppVersion));
+  plugin.addStatusBarItem = vi.fn(() => document.createElement("div"));
   plugin.loadData = vi.fn(async () => {
     const text = app.vault.filesOnDisk.get(POINTER_PATH);
     return text === undefined ? null : JSON.parse(text);
@@ -618,6 +624,7 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     await settle();
 
     expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(guidsOf(mobile, "feed-b")).toEqual([]);
     expect(feedOf(mobile, "feed-a")?.title).toBe("Renamed on receiver");
     expect(
       (
@@ -631,6 +638,7 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     await settle();
 
     expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(guidsOf(mobile, "feed-b")).toEqual(["b1"]);
     expect(feedOf(mobile, "feed-a")?.title).toBe("Renamed on receiver");
     expect(
       (
@@ -639,6 +647,127 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
         }
       ).feeds.find((entry) => entry.feedId === "feed-a")?.title,
     ).toBe("Renamed on receiver");
+  });
+
+  it("keeps a newly delivered feed from the committed fixture while recovering a late shard", async () => {
+    const fixtureFiles = buildFixtureFiles() as Record<string, string>;
+    const source = App.createMock();
+    const mobileApp = App.createMock();
+    for (const [path, content] of Object.entries(fixtureFiles)) {
+      if (
+        path === ".obsidian/plugins/rss-dashboard/data.json" ||
+        path === DATA_PATH ||
+        path === USER_STATE_PATH ||
+        path.startsWith(`${SHARD_FOLDER}/`)
+      ) {
+        const vaultPath =
+          path === ".obsidian/plugins/rss-dashboard/data.json"
+            ? POINTER_PATH
+            : path;
+        source.vault.filesOnDisk.set(vaultPath, content);
+        mobileApp.vault.filesOnDisk.set(vaultPath, content);
+      }
+    }
+    const sync = new SyncSimulator(source, mobileApp);
+    const mobile = await startDevice(mobileApp, "3.0.0-dev", "1.13.4");
+    devices.push(mobile);
+    const existingFeed = feedOf(mobile, "fx-rss-tech");
+    if (!existingFeed) throw new Error("fixture feed missing");
+    existingFeed.title = "Renamed on receiver";
+    await mobile.plugin.saveSettings();
+    await mobile.plugin.flushPendingWrites();
+
+    const metadata: RssDashboardSettings = JSON.parse(fixtureFiles[DATA_PATH]);
+    const template = metadata.feeds[0];
+    if (!template) throw new Error("fixture feed missing in metadata");
+    const templateFeedId = template.feedId;
+    if (!templateFeedId) throw new Error("fixture feed ID missing in metadata");
+    const newFeed = {
+      ...template,
+      feedId: "fx-sync-sim",
+      title: "Sync simulation feed",
+      url: "https://example.com/rss-dashboard-fixture/sync-sim/feed.xml",
+      siteUrl: "https://example.com/rss-dashboard-fixture/sync-sim/",
+    };
+    const incomingSettings = {
+      ...metadata,
+      feeds: [...metadata.feeds, newFeed],
+    };
+    source.vault.filesOnDisk.set(DATA_PATH, JSON.stringify(incomingSettings));
+    // Model a receiver whose persisted merge ancestor has already observed
+    // the settings-only feed while its loaded settings still predate it.
+    const settingsStore = (
+      mobile.plugin as unknown as {
+        settingsStore: {
+          ancestor: {
+            record(file: Record<string, unknown>): void;
+          };
+        };
+      }
+    ).settingsStore;
+    settingsStore.ancestor.record(
+      incomingSettings as unknown as Record<string, unknown>,
+    );
+    const userState: {
+      version: number;
+      states: Record<string, { read?: boolean; starred?: boolean }>;
+    } = JSON.parse(fixtureFiles[USER_STATE_PATH]);
+    source.vault.filesOnDisk.set(
+      USER_STATE_PATH,
+      JSON.stringify({
+        ...userState,
+        states: {
+          ...userState.states,
+          "fx-sync-sim:https://example.com/rss-dashboard-fixture/sync-sim/1": {
+            read: true,
+            starred: true,
+          },
+        },
+      }),
+    );
+
+    await sync.deliver({ only: [DATA_PATH] });
+    await vi.advanceTimersByTimeAsync(300);
+    await sync.deliver({ only: [USER_STATE_PATH] });
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(true);
+    expect(feedOf(mobile, "fx-sync-sim")).toBeDefined();
+    expect(guidsOf(mobile, "fx-sync-sim")).toEqual([]);
+    expect(feedOf(mobile, "fx-rss-tech")?.title).toBe("Renamed on receiver");
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const templateShard: {
+      version: number;
+      feedUrl: string;
+      updatedAt: number;
+      items: FeedItem[];
+    } = JSON.parse(fixtureFiles[shardPath(templateFeedId)]);
+    const shardItem = templateShard.items[0];
+    if (!shardItem) throw new Error("fixture shard item missing");
+    source.vault.filesOnDisk.set(
+      shardPath("fx-sync-sim"),
+      JSON.stringify({
+        ...templateShard,
+        feedId: "fx-sync-sim",
+        feedUrl: newFeed.url,
+        items: [
+          {
+            ...shardItem,
+            title: "Arrived by simulated Sync",
+            link: "https://example.com/rss-dashboard-fixture/sync-sim/1",
+            guid: "https://example.com/rss-dashboard-fixture/sync-sim/1",
+          },
+        ],
+      }),
+    );
+    await sync.deliver({ only: [shardPath("fx-sync-sim")] });
+    await settle();
+    expect(mobile.plugin.isStagedArrivalReadOnly).toBe(false);
+    expect(guidsOf(mobile, "fx-sync-sim")).toEqual([
+      "https://example.com/rss-dashboard-fixture/sync-sim/1",
+    ]);
+    expect(feedOf(mobile, "fx-rss-tech")?.title).toBe("Renamed on receiver");
   });
 
   it("keeps corrupt v2 payloads read-only and reports each damaged file", async () => {

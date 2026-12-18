@@ -1111,6 +1111,37 @@ export class SettingsStore {
       before.memory as unknown as Record<string, unknown>,
       { diskWinsConflicts: true },
     );
+    if (this.isStagedArrivalReadOnly && Array.isArray(file.feeds)) {
+      const asFeedEntries = (value: unknown): Record<string, unknown>[] =>
+        Array.isArray(value)
+          ? value.filter(
+              (entry): entry is Record<string, unknown> =>
+                typeof entry === "object" &&
+                entry !== null &&
+                !Array.isArray(entry),
+            )
+          : [];
+      const priorFeedIds = new Set(
+        asFeedEntries(before.memory.feeds)
+          .map((feed) => feed.feedId)
+          .filter((feedId): feedId is string => typeof feedId === "string"),
+      );
+      const mergedFeeds = asFeedEntries(result.merged.feeds);
+      const mergedFeedIds = new Set(
+        mergedFeeds
+          .map((feed) => feed.feedId)
+          .filter((feedId): feedId is string => typeof feedId === "string"),
+      );
+      const newlyDeliveredFeeds = asFeedEntries(file.feeds).filter(
+        (feed) =>
+          typeof feed.feedId === "string" &&
+          !priorFeedIds.has(feed.feedId) &&
+          !mergedFeedIds.has(feed.feedId),
+      );
+      if (newlyDeliveredFeeds.length > 0) {
+        result.merged.feeds = [...mergedFeeds, ...newlyDeliveredFeeds];
+      }
+    }
     if (result.conflicts.length > 0 || result.conflictEntries.length > 0) {
       storageLog("Settings changed on both sides; keeping the delivered", {
         groups: result.conflicts,
