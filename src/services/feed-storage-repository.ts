@@ -30,6 +30,7 @@ import { UserStateStore } from "./user-state-store";
 import type { UserStateJournalChange } from "./user-state-journal";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { normalizeUrlForComparison } from "../utils/url-utils";
 import {
   createComparableFeedShardJson,
   createFeedShard,
@@ -491,6 +492,7 @@ export class FeedStorageRepository {
   public async readVerifiedOrphanFeedItems(
     settings: RssDashboardSettings,
     feedId: string,
+    expectedFeedUrl: string,
   ): Promise<FeedItem[] | null> {
     if (
       settings.storageMode !== "vault-shards-v2" ||
@@ -504,10 +506,20 @@ export class FeedStorageRepository {
         getFeedShardPath(settings.storageFolder, feedId),
       );
       const parsed = JSON.parse(raw) as Partial<FeedItemsShard>;
+      const parsedFeedUrl = parsed.feedUrl;
+      const storedFeedUrl =
+        typeof parsedFeedUrl === "string"
+          ? normalizeUrlForComparison(parsedFeedUrl)
+          : null;
+      const normalizedExpectedFeedUrl =
+        normalizeUrlForComparison(expectedFeedUrl);
       if (
         parsed.version !== SHARD_VERSION ||
         parsed.feedId !== feedId ||
-        typeof parsed.feedUrl !== "string" ||
+        typeof parsedFeedUrl !== "string" ||
+        !storedFeedUrl ||
+        !normalizedExpectedFeedUrl ||
+        storedFeedUrl !== normalizedExpectedFeedUrl ||
         !Array.isArray(parsed.items)
       ) {
         return null;
@@ -518,7 +530,7 @@ export class FeedStorageRepository {
       const orphanFeed: Feed = {
         feedId,
         title: "",
-        url: parsed.feedUrl,
+        url: parsedFeedUrl,
         folder: "",
         items: cloneJson(items),
         lastUpdated: 0,

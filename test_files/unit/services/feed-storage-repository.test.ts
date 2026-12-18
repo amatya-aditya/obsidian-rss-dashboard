@@ -109,6 +109,7 @@ describe("FeedStorageRepository", () => {
     const recovered = await repository.readVerifiedOrphanFeedItems(
       settings,
       "orphan-feed",
+      "https://example.com/feed.xml",
     );
     expect(recovered).toMatchObject([
       {
@@ -120,8 +121,24 @@ describe("FeedStorageRepository", () => {
       },
     ]);
     await expect(
-      repository.readVerifiedOrphanFeedItems(settings, "../data"),
+      repository.readVerifiedOrphanFeedItems(
+        settings,
+        "../data",
+        "https://example.com/feed.xml",
+      ),
     ).resolves.toBeNull();
+
+    const originalShard = await vaultAdapter(app).read(shardPath);
+    await expect(
+      repository.readVerifiedOrphanFeedItems(
+        settings,
+        "orphan-feed",
+        "https://different.example.com/feed.xml",
+      ),
+    ).resolves.toBeNull();
+    await expect(vaultAdapter(app).read(shardPath)).resolves.toBe(
+      originalShard,
+    );
 
     await vaultAdapter(app).write(
       shardPath,
@@ -131,7 +148,11 @@ describe("FeedStorageRepository", () => {
       }),
     );
     await expect(
-      repository.readVerifiedOrphanFeedItems(settings, "orphan-feed"),
+      repository.readVerifiedOrphanFeedItems(
+        settings,
+        "orphan-feed",
+        "https://example.com/feed.xml",
+      ),
     ).resolves.toBeNull();
   });
 

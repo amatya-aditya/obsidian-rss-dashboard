@@ -70,7 +70,10 @@ export interface FreshRssSyncCoordinatorDeps {
   saveSettings: () => Promise<void>;
   verifyPersistedFeeds: (feeds: readonly Feed[]) => Promise<void>;
   sidecarRepository: Pick<FreshRssConnectionScopeRepository, "read" | "write">;
-  readOrphanFeedItems?: (feedId: string) => Promise<FeedItem[] | null>;
+  readOrphanFeedItems?: (
+    feedId: string,
+    expectedFeedUrl: string,
+  ) => Promise<FeedItem[] | null>;
 }
 
 interface FreshRssSyncAccumulator {
@@ -171,6 +174,7 @@ function resolveFeedForSubscription(
   feeds: Feed[],
   bindings: FreshRssFeedBinding[],
   settings: RssDashboardSettings,
+  canReuseStaleFeedId: boolean,
 ):
   | {
       kind: "linked";
@@ -226,12 +230,13 @@ function resolveFeedForSubscription(
     };
   }
 
-  const canReuseStaleFeedId = Boolean(
+  const shouldReuseStaleFeedId = Boolean(
+    canReuseStaleFeedId &&
     staleFeedId &&
     /^[A-Za-z0-9_-]+$/.test(staleFeedId) &&
     !feeds.some((candidate) => candidate.feedId === staleFeedId),
   );
-  const feedId = canReuseStaleFeedId
+  const feedId = shouldReuseStaleFeedId
     ? (staleFeedId ?? createFeedId())
     : createFeedId();
   const feed: Feed = {
@@ -368,11 +373,9 @@ async function recoverStaleFeedItems(
   replacementFeedId: string,
   feed: Feed,
   state: FreshRssSyncAccumulator,
-  readOrphanFeedItems:
-    ((feedId: string) => Promise<FeedItem[] | null>) | undefined,
+  orphanItems: FeedItem[] | null,
   owner: FreshRssSyncOwner,
 ): Promise<void> {
-  const orphanItems = (await readOrphanFeedItems?.(staleFeedId)) ?? null;
   owner.throwIfInactive();
   const orphanGuids = new Set(orphanItems?.map((item) => item.guid) ?? []);
   const retainedBindings = state.articleBindings.filter(
@@ -718,11 +721,28 @@ export class FreshRssSyncCoordinator {
   ): Promise<FreshRssSubscriptionResult> {
     const targetState = syncState;
     syncState = cloneSyncAccumulator(syncState);
+    const priorBinding = syncState.feedBindings.find(
+      (binding) =>
+        binding.remoteSubscriptionId === subscription.remoteSubscriptionId,
+    );
+    const staleFeedId =
+      priorBinding &&
+      !syncState.feeds.some((feed) => feed.feedId === priorBinding.feedId)
+        ? priorBinding.feedId
+        : undefined;
+    const orphanItems = staleFeedId
+      ? ((await this.deps.readOrphanFeedItems?.(
+          staleFeedId,
+          subscription.url,
+        )) ?? null)
+      : null;
+    owner.throwIfInactive();
     const resolution = resolveFeedForSubscription(
       subscription,
       syncState.feeds,
       syncState.feedBindings,
       settings,
+      orphanItems !== null,
     );
     if (resolution.kind === "ambiguous") {
       return "ambiguous-subscription";
@@ -752,7 +772,7 @@ export class FreshRssSyncCoordinator {
         feedId,
         feed,
         syncState,
-        this.deps.readOrphanFeedItems,
+        orphanItems,
         owner,
       );
     }
