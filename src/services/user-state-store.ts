@@ -110,6 +110,8 @@ export interface UserStateSaveOptions {
   authoritativeLoadedState?: boolean;
   /** Only forward bundle restores invalidate pre-import absence evidence. */
   restoresArticlePresence?: boolean;
+  /** A confirmed null-load install is creating its first persisted feed data. */
+  initializeEmptySnapshot?: boolean;
 }
 
 /**
@@ -633,12 +635,15 @@ export class UserStateStore {
       now,
     );
 
-    // With no file on disk and nothing to record, creating an empty one would
-    // only race the real file still syncing in from another device.
+    // A confirmed fresh install must establish the v2 snapshot alongside its
+    // first persisted feed data, even when every article still has default
+    // state. Other missing-file saves may race a real snapshot still syncing
+    // in from another device, so keep them read-only.
     if (
       existing.status === "missing" &&
       Object.keys(states).length === 0 &&
-      Object.keys(unattributed).length === 0
+      Object.keys(unattributed).length === 0 &&
+      !options.initializeEmptySnapshot
     ) {
       this.restoredUserStateKeys = stagedRestoredKeys;
       settleRemovals();

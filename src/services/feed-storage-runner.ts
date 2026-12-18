@@ -51,6 +51,8 @@ export interface PersistSettingsOptions {
   authoritativeArticleState?: boolean;
   /** A confirmed bundle restore invalidates prior absence evidence; rollback does not. */
   restoresArticlePresence?: boolean;
+  /** A confirmed null-load install is creating its first Shard v2 feed data. */
+  initializeEmptyUserState?: boolean;
 }
 
 export interface FeedStorageHydrationResult {
@@ -514,6 +516,7 @@ export async function persistFeedStorage(
   await host.userState.save(settings, {
     authoritativeLoadedState: options.authoritativeArticleState,
     restoresArticlePresence: options.restoresArticlePresence,
+    initializeEmptySnapshot: options.initializeEmptyUserState,
   });
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;
