@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -7,6 +8,12 @@ import {
 import type { FreshRssHttpClient } from "../../../src/services/freshrss-connection-service";
 import type { FreshRssSidecarFile } from "../../../src/services/freshrss-connection-scope-repository";
 import { FreshRssSyncCoordinator } from "../../../src/services/freshrss-sync-coordinator";
+import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
+import {
+  createFeedShard,
+  getFeedShardPath,
+} from "../../../src/services/feed-storage-shard";
+import { FreshRssConnectionScopeRepository } from "../../../src/services/freshrss-connection-scope-repository";
 
 const endpoint = "https://reader.example.test/greader.php";
 const scope = { endpoint, remoteUserId: "remote-user" };
@@ -42,6 +49,7 @@ function makeSidecar(): FreshRssSidecarFile {
     feedBindings: [],
     articleBindings: [],
     checkpoints: [],
+    continuations: [],
   };
 }
 
@@ -168,6 +176,131 @@ describe("FreshRSS inbound sync", () => {
         url: "https://reader.example.test/greader.php/reader/api/0/stream/items/ids?output=json&n=50&s=feed%2F6",
         signal: owner.signal,
       }),
+    );
+  });
+
+  it("continues beyond 50 IDs in the same refresh and deduplicates a repeat pull", async () => {
+    const settings = makeSettings();
+    settings.maxItems = 100;
+    const sidecar = makeSidecar();
+    const canonicalId = (decimalId: number) =>
+      `tag:google.com,2005:reader/item/${decimalId.toString(16).padStart(16, "0")}`;
+    const subscriptionResponse = JSON.stringify({
+      subscriptions: [
+        {
+          id: "feed/6",
+          title: "Remote title",
+          url: "https://feed.example.test/rss.xml",
+        },
+      ],
+    });
+    const request = vi.fn<FreshRssHttpClient["request"]>();
+    const queueRun = (includeContents: boolean) => {
+      const responses = [
+        { status: 200, text: "Auth=session-token" },
+        { status: 200, text: JSON.stringify({ userId: scope.remoteUserId }) },
+        { status: 200, text: subscriptionResponse },
+        {
+          status: 200,
+          text: JSON.stringify({
+            itemRefs: Array.from({ length: 50 }, (_, index) => ({
+              id: String(index + 1),
+            })),
+            continuation: "next-page",
+          }),
+        },
+      ];
+      if (includeContents) {
+        responses.push({
+          status: 200,
+          text: JSON.stringify({
+            items: Array.from({ length: 50 }, (_, index) => ({
+              id: canonicalId(index + 1),
+              title: `Article ${index + 1}`,
+              alternate: [
+                { href: `https://article.example.test/${index + 1}` },
+              ],
+            })),
+          }),
+        });
+      }
+      responses.push({
+        status: 200,
+        text: JSON.stringify({
+          itemRefs: Array.from({ length: 5 }, (_, index) => ({
+            id: String(index + 51),
+          })),
+        }),
+      });
+      if (includeContents) {
+        responses.push({
+          status: 200,
+          text: JSON.stringify({
+            items: Array.from({ length: 5 }, (_, index) => ({
+              id: canonicalId(index + 51),
+              title: `Article ${index + 51}`,
+              alternate: [
+                { href: `https://article.example.test/${index + 51}` },
+              ],
+            })),
+          }),
+        });
+      }
+      for (const response of responses) {
+        request.mockResolvedValueOnce(response);
+      }
+    };
+    queueRun(true);
+    queueRun(false);
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async (next: FreshRssSidecarFile) => {
+          Object.assign(sidecar, next);
+        }),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({
+      outcome: "synced",
+      importedArticleCount: 55,
+      partial: false,
+    });
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({
+      outcome: "synced",
+      importedArticleCount: 0,
+      partial: false,
+    });
+
+    expect(settings.feeds[0]?.items).toHaveLength(55);
+    expect(sidecar.articleBindings).toHaveLength(55);
+    expect(
+      sidecar.articleBindings.map((binding) => binding.remoteArticleId),
+    ).toEqual(Array.from({ length: 55 }, (_, index) => canonicalId(index + 1)));
+    expect(sidecar.continuations).toEqual([]);
+    expect(sidecar.checkpoints).toHaveLength(1);
+    const idRequests = request.mock.calls.filter(([requestOptions]) =>
+      requestOptions.url.includes("/stream/items/ids?"),
+    );
+    expect(idRequests).toHaveLength(4);
+    expect(idRequests[1]?.[0].url).toContain("&c=next-page");
+    expect(
+      request.mock.calls.filter(([requestOptions]) =>
+        requestOptions.url.endsWith("/stream/items/contents"),
+      ),
+    ).toHaveLength(2);
+    expect(request.mock.calls[4]?.[0].body).toContain("i=1");
+    expect(request.mock.calls[4]?.[0].body).toContain("i=50");
+    expect(request.mock.calls[6]?.[0].body).toBe(
+      `output=json&${Array.from({ length: 5 }, (_, index) => `i=${index + 51}`).join("&")}`,
     );
   });
 
@@ -346,6 +479,145 @@ describe("FreshRSS inbound sync", () => {
       },
     ]);
     expect(sidecar.checkpoints).toHaveLength(1);
+  });
+
+  it("keeps the real shard and sidecar unchanged on adapter failure, then retries after reload", async () => {
+    const app = App.createMock();
+    const storage = new FeedStorageRepository(app);
+    const settings = makeSettings();
+    settings.storageFolder = "RSS Dashboard Data/Feeds";
+    settings.metadataStorageFolder = "RSS Dashboard Data/Metadata";
+    await app.vault.createFolder("RSS Dashboard Data");
+    await app.vault.createFolder(settings.storageFolder);
+    await app.vault.createFolder(settings.metadataStorageFolder);
+    const adapter = app.vault.adapter;
+    const sidecarRepository = new FreshRssConnectionScopeRepository(adapter, {
+      sidecarPath: `${settings.metadataStorageFolder}/freshrss-state.json`,
+      createQuarantinePath: () =>
+        `${settings.metadataStorageFolder}/freshrss-state.quarantine.json`,
+    });
+    await sidecarRepository.activate(scope);
+    await storage.hydrateSettings(settings);
+
+    const request = vi.fn<FreshRssHttpClient["request"]>();
+    const queueRun = (includeContents: boolean) => {
+      const responses = [
+        { status: 200, text: "Auth=session-token" },
+        { status: 200, text: JSON.stringify({ userId: scope.remoteUserId }) },
+        {
+          status: 200,
+          text: JSON.stringify({
+            subscriptions: [
+              {
+                id: "feed/6",
+                title: "Remote title",
+                url: "https://feed.example.test/rss.xml",
+              },
+            ],
+          }),
+        },
+        {
+          status: 200,
+          text: JSON.stringify({
+            itemRefs: [{ id: "https://article.example.test/42" }],
+          }),
+        },
+      ];
+      if (includeContents) {
+        responses.push({
+          status: 200,
+          text: JSON.stringify({
+            items: [
+              {
+                id: "https://article.example.test/42",
+                title: "Remote article",
+                alternate: [{ href: "https://article.example.test/42" }],
+              },
+            ],
+          }),
+        });
+      }
+      for (const response of responses) {
+        request.mockResolvedValueOnce(response);
+      }
+    };
+    queueRun(true);
+    queueRun(true);
+    queueRun(false);
+    let currentSettings = settings;
+    const saveSettings = async () => {
+      await storage.persistSettings(currentSettings, async () => undefined);
+    };
+    const verifyPersistedFeeds = async (feeds: readonly Feed[]) => {
+      for (const feed of feeds) {
+        const persisted = JSON.parse(
+          await adapter.read(
+            getFeedShardPath(currentSettings.storageFolder, feed.feedId ?? ""),
+          ),
+        ) as { items: Feed["items"] };
+        expect(persisted.items.map((item) => item.guid)).toEqual(
+          feed.items.map((item) => item.guid),
+        );
+      }
+    };
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => currentSettings,
+      saveSettings,
+      verifyPersistedFeeds,
+      sidecarRepository,
+    });
+
+    const targetFolder = settings.storageFolder;
+    const adapterWrite = vi.spyOn(adapter, "write");
+    const originalWrite = adapter.write.bind(adapter);
+    let faultHit = false;
+    adapterWrite.mockImplementation(async (path, contents) => {
+      if (!faultHit && path.startsWith(`${targetFolder}/`)) {
+        faultHit = true;
+        throw new Error("injected shard adapter failure");
+      }
+      await originalWrite(path, contents);
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).rejects.toThrow("injected shard adapter failure");
+    expect(faultHit).toBe(true);
+    expect(currentSettings.feeds).toEqual([]);
+    await expect(sidecarRepository.read(scope)).resolves.toMatchObject({
+      feedBindings: [],
+      articleBindings: [],
+      checkpoints: [],
+      continuations: [],
+    });
+    adapterWrite.mockRestore();
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 1 });
+    await expect(sidecarRepository.read(scope)).resolves.toMatchObject({
+      feedBindings: [{ remoteSubscriptionId: "feed/6" }],
+      articleBindings: [{ remoteArticleId: "https://article.example.test/42" }],
+      checkpoints: [{ remoteSubscriptionId: "feed/6" }],
+    });
+
+    const reloadedSettings = structuredClone(currentSettings);
+    reloadedSettings.feeds = reloadedSettings.feeds.map((feed) => ({
+      ...feed,
+      items: [],
+    }));
+    await storage.hydrateSettings(reloadedSettings);
+    currentSettings = reloadedSettings;
+    expect(currentSettings.feeds[0]?.items).toHaveLength(1);
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 0 });
+    expect(currentSettings.feeds[0]?.items).toHaveLength(1);
+    expect((await sidecarRepository.read(scope))?.articleBindings).toHaveLength(
+      1,
+    );
   });
 
   it("matches an existing feed without replacing its local settings or article state", async () => {
@@ -555,9 +827,27 @@ describe("FreshRSS inbound sync", () => {
 
   it("recreates a subscription whose saved local feed binding is stale", async () => {
     const settings = makeSettings();
+    settings.defaultAutoDeleteDuration = 0;
     const sidecar = makeSidecar();
+    const orphanItem = {
+      title: "Kept local article",
+      link: "https://article.example.test/old",
+      description: "Verified shard content",
+      pubDate: "2026-01-01T00:00:00.000Z",
+      guid: "https://article.example.test/old",
+      feedTitle: "Remote title",
+      feedUrl: "https://feed.example.test/rss.xml",
+      coverImage: "",
+    };
     sidecar.feedBindings = [
       { feedId: "deleted-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      {
+        feedId: "deleted-feed",
+        guid: "https://article.example.test/old",
+        remoteArticleId: "https://article.example.test/old",
+      },
     ];
     const request = vi
       .fn<FreshRssHttpClient["request"]>()
@@ -580,19 +870,49 @@ describe("FreshRSS inbound sync", () => {
       })
       .mockResolvedValueOnce({
         status: 200,
-        text: JSON.stringify({ itemRefs: [] }),
+        text: JSON.stringify({
+          itemRefs: [
+            { id: "https://article.example.test/old" },
+            { id: "https://article.example.test/new" },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          items: [
+            {
+              id: "https://article.example.test/new",
+              title: "Remote article",
+              alternate: [{ href: "https://article.example.test/new" }],
+            },
+          ],
+        }),
       });
+    let replacementShardVerified = false;
     const coordinator = new FreshRssSyncCoordinator({
       httpClient: { request },
       getSettings: () => settings,
       saveSettings: vi.fn(async () => undefined),
-      verifyPersistedFeeds: async () => undefined,
+      verifyPersistedFeeds: async (feeds) => {
+        expect(feeds[0]?.items.map((item) => item.guid)).toEqual([
+          "https://article.example.test/new",
+          "https://article.example.test/old",
+        ]);
+        replacementShardVerified = true;
+      },
       sidecarRepository: {
         read: vi.fn(async () => sidecar),
         write: vi.fn(async (next: FreshRssSidecarFile) => {
+          expect(replacementShardVerified).toBe(true);
           Object.assign(sidecar, next);
         }),
       },
+      readOrphanFeedItems: vi.fn(async (feedId, expectedFeedUrl) =>
+        feedId === "deleted-feed" && expectedFeedUrl === orphanItem.feedUrl
+          ? [orphanItem]
+          : null,
+      ),
     });
 
     await expect(
@@ -600,13 +920,348 @@ describe("FreshRSS inbound sync", () => {
     ).resolves.toMatchObject({ outcome: "synced", createdFeedCount: 1 });
     expect(settings.feeds).toHaveLength(1);
     expect(settings.feeds[0]).toMatchObject({
+      feedId: "deleted-feed",
       title: "Remote title",
       url: "https://feed.example.test/rss.xml",
       folder: "Imported RSS",
     });
+    expect(settings.feeds[0]?.items.map((item) => item.guid)).toEqual([
+      "https://article.example.test/new",
+      "https://article.example.test/old",
+    ]);
     expect(sidecar.feedBindings).toEqual([
       { feedId: settings.feeds[0]?.feedId, remoteSubscriptionId: "feed/6" },
     ]);
+    expect(sidecar.articleBindings).toEqual([
+      {
+        feedId: "deleted-feed",
+        guid: "https://article.example.test/old",
+        remoteArticleId: "https://article.example.test/old",
+      },
+      {
+        feedId: "deleted-feed",
+        guid: "https://article.example.test/new",
+        remoteArticleId: "https://article.example.test/new",
+      },
+    ]);
+    expect(
+      request.mock.calls.filter(([requestOptions]) =>
+        requestOptions.url.endsWith("/stream/items/contents"),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("leaves a URL-mismatched orphan shard unbound when replacing a stale feed", async () => {
+    const app = App.createMock();
+    const storage = new FeedStorageRepository(app);
+    const settings = makeSettings();
+    settings.defaultAutoDeleteDuration = 0;
+    settings.storageFolder = "RSS Dashboard Data/Feeds";
+    settings.metadataStorageFolder = "RSS Dashboard Data/Metadata";
+    await app.vault.createFolder("RSS Dashboard Data");
+    await app.vault.createFolder(settings.storageFolder);
+    await app.vault.createFolder(settings.metadataStorageFolder);
+    await storage.hydrateSettings(settings);
+
+    const orphanItem = {
+      title: "Preserved but unbound article",
+      link: "https://article.example.test/orphan",
+      description: "Keep the orphan shard intact",
+      pubDate: "2026-01-01T00:00:00.000Z",
+      guid: "https://article.example.test/orphan",
+      feedTitle: "Different feed",
+      feedUrl: "https://different.example.test/rss.xml",
+      coverImage: "",
+    };
+    const orphanFeed = makeFeed({
+      feedId: "deleted-feed",
+      url: "https://different.example.test/rss.xml",
+      items: [orphanItem],
+    });
+    const orphanShardPath = getFeedShardPath(
+      settings.storageFolder,
+      "deleted-feed",
+    );
+    const adapter = app.vault.adapter;
+    await adapter.write(
+      orphanShardPath,
+      JSON.stringify(createFeedShard(orphanFeed, true)),
+    );
+    const originalOrphanShard = await adapter.read(orphanShardPath);
+
+    const sidecarRepository = new FreshRssConnectionScopeRepository(adapter, {
+      sidecarPath: `${settings.metadataStorageFolder}/freshrss-state.json`,
+      createQuarantinePath: () =>
+        `${settings.metadataStorageFolder}/freshrss-state.quarantine.json`,
+    });
+    await sidecarRepository.activate(scope);
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "deleted-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.articleBindings = [
+      {
+        feedId: "deleted-feed",
+        guid: orphanItem.guid,
+        remoteArticleId: orphanItem.guid,
+      },
+    ];
+    await sidecarRepository.write(sidecar);
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://feed.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: null }),
+      });
+    const saveSettings = async () => {
+      await storage.persistSettings(settings, async () => undefined);
+    };
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings,
+      verifyPersistedFeeds: async (feeds) => {
+        for (const feed of feeds) {
+          const persisted = JSON.parse(
+            await adapter.read(
+              getFeedShardPath(settings.storageFolder, feed.feedId ?? ""),
+            ),
+          ) as { items: Feed["items"] };
+          expect(persisted.items.map((item) => item.guid)).toEqual(
+            feed.items.map((item) => item.guid),
+          );
+        }
+      },
+      sidecarRepository,
+      readOrphanFeedItems: (feedId, expectedFeedUrl) =>
+        storage.readVerifiedOrphanFeedItems(settings, feedId, expectedFeedUrl),
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", createdFeedCount: 1 });
+
+    expect(settings.feeds).toHaveLength(1);
+    expect(settings.feeds[0]?.feedId).toBeTruthy();
+    expect(settings.feeds[0]?.feedId).not.toBe("deleted-feed");
+    expect(settings.feeds[0]?.items).toEqual([]);
+    expect(await adapter.read(orphanShardPath)).toBe(originalOrphanShard);
+    await expect(sidecarRepository.read(scope)).resolves.toMatchObject({
+      feedBindings: [
+        { feedId: settings.feeds[0]?.feedId, remoteSubscriptionId: "feed/6" },
+      ],
+      articleBindings: [],
+    });
+  });
+
+  it("recovers a matching orphan shard through storage and sidecar reload without duplicates", async () => {
+    const app = App.createMock();
+    const storage = new FeedStorageRepository(app);
+    const settings = makeSettings();
+    settings.defaultAutoDeleteDuration = 0;
+    settings.storageFolder = "RSS Dashboard Data/Feeds";
+    settings.metadataStorageFolder = "RSS Dashboard Data/Metadata";
+    await app.vault.createFolder("RSS Dashboard Data");
+    await app.vault.createFolder(settings.storageFolder);
+    await app.vault.createFolder(settings.metadataStorageFolder);
+    await storage.hydrateSettings(settings);
+
+    const orphanItem = {
+      title: "Saved local article",
+      link: "https://article.example.test/old",
+      description: "Keep this verified local article",
+      pubDate: "2026-01-01T00:00:00.000Z",
+      guid: "https://article.example.test/old",
+      feedTitle: "Old feed title",
+      feedUrl: "https://feed.example.test/rss.xml",
+      coverImage: "",
+      read: true,
+      starred: true,
+    };
+    const orphanFeed = makeFeed({
+      feedId: "deleted-feed",
+      url: "https://feed.example.test/rss.xml",
+      items: [orphanItem],
+    });
+    const orphanShardPath = getFeedShardPath(
+      settings.storageFolder,
+      "deleted-feed",
+    );
+    const adapter = app.vault.adapter;
+    await adapter.write(
+      orphanShardPath,
+      JSON.stringify(createFeedShard(orphanFeed, true)),
+    );
+    await adapter.write(
+      `${settings.metadataStorageFolder}/user-state.json`,
+      JSON.stringify({
+        version: 3,
+        states: {
+          [`deleted-feed:${orphanItem.guid}`]: { read: true, starred: true },
+        },
+      }),
+    );
+
+    const sidecarRepository = new FreshRssConnectionScopeRepository(adapter, {
+      sidecarPath: `${settings.metadataStorageFolder}/freshrss-state.json`,
+      createQuarantinePath: () =>
+        `${settings.metadataStorageFolder}/freshrss-state.quarantine.json`,
+    });
+    await sidecarRepository.activate(scope);
+    const seededSidecar = makeSidecar();
+    seededSidecar.feedBindings = [
+      { feedId: "deleted-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    seededSidecar.articleBindings = [
+      {
+        feedId: "deleted-feed",
+        guid: orphanItem.guid,
+        remoteArticleId: orphanItem.guid,
+      },
+    ];
+    await sidecarRepository.write(seededSidecar);
+
+    let currentSettings = settings;
+    const saveSettings = async () => {
+      await storage.persistSettings(currentSettings, async () => undefined);
+    };
+    const verifyPersistedFeeds = async (feeds: readonly Feed[]) => {
+      for (const feed of feeds) {
+        const persisted = JSON.parse(
+          await adapter.read(
+            getFeedShardPath(currentSettings.storageFolder, feed.feedId ?? ""),
+          ),
+        ) as { feedUrl: string; items: Feed["items"] };
+        expect(persisted.feedUrl).toBe(feed.url);
+        expect(persisted.items.map((item) => item.guid).sort()).toEqual(
+          feed.items.map((item) => item.guid).sort(),
+        );
+      }
+    };
+    const request = vi.fn<FreshRssHttpClient["request"]>();
+    const queueRun = (includeContents: boolean) => {
+      const responses = [
+        { status: 200, text: "Auth=session-token" },
+        {
+          status: 200,
+          text: JSON.stringify({ userId: scope.remoteUserId }),
+        },
+        {
+          status: 200,
+          text: JSON.stringify({
+            subscriptions: [
+              {
+                id: "feed/6",
+                title: "Remote title",
+                url: "https://feed.example.test/rss.xml",
+              },
+            ],
+          }),
+        },
+        {
+          status: 200,
+          text: JSON.stringify({
+            itemRefs: [
+              { id: orphanItem.guid },
+              { id: "https://article.example.test/new" },
+            ],
+          }),
+        },
+      ];
+      if (includeContents) {
+        responses.push({
+          status: 200,
+          text: JSON.stringify({
+            items: [
+              {
+                id: "https://article.example.test/new",
+                title: "New remote article",
+                alternate: [{ href: "https://article.example.test/new" }],
+              },
+            ],
+          }),
+        });
+      }
+      responses.forEach((response) => request.mockResolvedValueOnce(response));
+    };
+    queueRun(true);
+    queueRun(false);
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => currentSettings,
+      saveSettings,
+      verifyPersistedFeeds,
+      sidecarRepository,
+      readOrphanFeedItems: (feedId, expectedFeedUrl) =>
+        storage.readVerifiedOrphanFeedItems(
+          currentSettings,
+          feedId,
+          expectedFeedUrl,
+        ),
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 1 });
+    expect(currentSettings.feeds[0]?.feedId).toBe("deleted-feed");
+    expect(currentSettings.feeds[0]?.items).toMatchObject([
+      { guid: "https://article.example.test/new" },
+      { guid: orphanItem.guid, read: true, starred: true },
+    ]);
+    await expect(sidecarRepository.read(scope)).resolves.toMatchObject({
+      feedBindings: [
+        { feedId: "deleted-feed", remoteSubscriptionId: "feed/6" },
+      ],
+      articleBindings: [
+        { feedId: "deleted-feed", guid: orphanItem.guid },
+        { feedId: "deleted-feed", guid: "https://article.example.test/new" },
+      ],
+    });
+
+    const reloadedSettings = structuredClone(currentSettings);
+    reloadedSettings.feeds = reloadedSettings.feeds.map((feed) => ({
+      ...feed,
+      items: [],
+    }));
+    await storage.hydrateSettings(reloadedSettings);
+    currentSettings = reloadedSettings;
+    expect(currentSettings.feeds[0]?.items).toMatchObject([
+      { guid: "https://article.example.test/new" },
+      { guid: orphanItem.guid, read: true, starred: true },
+    ]);
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", importedArticleCount: 0 });
+    expect(currentSettings.feeds[0]?.items).toHaveLength(2);
+    await expect(sidecarRepository.read(scope)).resolves.toMatchObject({
+      articleBindings: [
+        { feedId: "deleted-feed", guid: orphanItem.guid },
+        { feedId: "deleted-feed", guid: "https://article.example.test/new" },
+      ],
+    });
+    expect(
+      request.mock.calls.filter(([requestOptions]) =>
+        requestOptions.url.endsWith("/stream/items/contents"),
+      ),
+    ).toHaveLength(1);
   });
 
   it("does not import when the authenticated account differs from the saved scope", async () => {
@@ -826,7 +1481,23 @@ describe("FreshRSS inbound sync", () => {
       })
       .mockResolvedValueOnce({
         status: 200,
-        text: JSON.stringify({ itemRefs: [], continuation: "next-page" }),
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-1" }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-2" }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-3" }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-4" }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-5" }),
       });
     const coordinator = new FreshRssSyncCoordinator({
       httpClient: { request },
@@ -846,7 +1517,153 @@ describe("FreshRSS inbound sync", () => {
     ).resolves.toMatchObject({ outcome: "synced", partial: true });
     expect(sidecar.feedBindings).toHaveLength(1);
     expect(sidecar.checkpoints).toEqual([]);
-    expect(request).toHaveBeenCalledTimes(4);
+    expect(sidecar.continuations).toEqual([
+      { remoteSubscriptionId: "feed/6", cursor: "cursor-5" },
+    ]);
+    expect(request).toHaveBeenCalledTimes(8);
+
+    request
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://feed.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: null }),
+      });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", partial: false });
+
+    const idRequests = request.mock.calls.filter(([requestOptions]) =>
+      requestOptions.url.includes("/stream/items/ids?"),
+    );
+    expect(idRequests).toHaveLength(6);
+    expect(idRequests[5]?.[0].url).toContain("&c=cursor-5");
+    expect(sidecar.continuations).toEqual([]);
+    expect(sidecar.checkpoints).toMatchObject([
+      { remoteSubscriptionId: "feed/6" },
+    ]);
+  });
+
+  it("retries a failed later page from the last committed cursor", async () => {
+    const settings = makeSettings();
+    settings.feeds = [
+      makeFeed({ feedId: "local-feed", excludeFromRefresh: true }),
+    ];
+    const sidecar = makeSidecar();
+    sidecar.feedBindings = [
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ];
+    sidecar.checkpoints = [
+      { remoteSubscriptionId: "feed/6", completedAtMs: 123 },
+    ];
+    sidecar.continuations = [
+      { remoteSubscriptionId: "feed/6", cursor: "cursor-before" },
+    ];
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://local.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: "cursor-page-1" }),
+      })
+      .mockResolvedValueOnce({ status: 503, text: "unavailable" });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async (next: FreshRssSidecarFile) => {
+          Object.assign(sidecar, next);
+        }),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", failedFeedCount: 1 });
+    expect(sidecar.feedBindings).toEqual([
+      { feedId: "local-feed", remoteSubscriptionId: "feed/6" },
+    ]);
+    expect(sidecar.checkpoints).toEqual([
+      { remoteSubscriptionId: "feed/6", completedAtMs: 123 },
+    ]);
+    expect(sidecar.continuations).toEqual([
+      { remoteSubscriptionId: "feed/6", cursor: "cursor-before" },
+    ]);
+    expect(settings.feeds[0]?.items).toEqual([]);
+
+    request
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://local.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [], continuation: null }),
+      });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", partial: false });
+    const idRequests = request.mock.calls.filter(([requestOptions]) =>
+      requestOptions.url.includes("/stream/items/ids?"),
+    );
+    expect(idRequests.map(([requestOptions]) => requestOptions.url)).toEqual([
+      expect.stringContaining("&c=cursor-before"),
+      expect.stringContaining("&c=cursor-page-1"),
+      expect.stringContaining("&c=cursor-before"),
+    ]);
+    expect(sidecar.continuations).toEqual([]);
+    expect(sidecar.checkpoints).toMatchObject([
+      { remoteSubscriptionId: "feed/6" },
+    ]);
   });
 
   it("skips an article with ambiguous local link matches and leaves it retryable", async () => {

@@ -37,6 +37,10 @@ export class FreshRssConnectionSetup {
     private readonly app: App,
     private readonly getSettings: () => RssDashboardSettings,
     private readonly saveSettings: () => Promise<void>,
+    private readonly readOrphanFeedItems?: (
+      feedId: string,
+      expectedFeedUrl: string,
+    ) => Promise<Feed["items"] | null>,
   ) {}
 
   public async saveConfiguration(
@@ -190,6 +194,9 @@ export class FreshRssConnectionSetup {
       saveSettings: this.saveSettings,
       verifyPersistedFeeds: (feeds) => this.verifyPersistedFeeds(feeds),
       sidecarRepository,
+      readOrphanFeedItems: (feedId, expectedFeedUrl) =>
+        this.readOrphanFeedItems?.(feedId, expectedFeedUrl) ??
+        Promise.resolve(null),
     });
     return coordinator.run({
       endpoint: settings.endpoint,

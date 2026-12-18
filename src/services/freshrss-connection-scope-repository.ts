@@ -25,6 +25,11 @@ export interface FreshRssSyncCheckpoint {
   completedAtMs: number;
 }
 
+export interface FreshRssSyncContinuation {
+  remoteSubscriptionId: string;
+  cursor: string;
+}
+
 export interface FreshRssSidecarFile {
   version: number;
   scope: FreshRssConnectionScope;
@@ -32,6 +37,7 @@ export interface FreshRssSidecarFile {
   feedBindings: FreshRssFeedBinding[];
   articleBindings: FreshRssArticleBinding[];
   checkpoints: FreshRssSyncCheckpoint[];
+  continuations?: FreshRssSyncContinuation[];
   [key: string]: unknown;
 }
 
@@ -80,6 +86,16 @@ function isSyncCheckpoint(value: unknown): value is FreshRssSyncCheckpoint {
   );
 }
 
+function isSyncContinuation(value: unknown): value is FreshRssSyncContinuation {
+  return (
+    isRecord(value) &&
+    typeof value.remoteSubscriptionId === "string" &&
+    Boolean(value.remoteSubscriptionId) &&
+    typeof value.cursor === "string" &&
+    Boolean(value.cursor)
+  );
+}
+
 function parseSidecar(contents: string): FreshRssSidecarFile | null {
   try {
     const parsed: unknown = JSON.parse(contents);
@@ -93,12 +109,20 @@ function parseSidecar(contents: string): FreshRssSidecarFile | null {
       !Array.isArray(parsed.articleBindings) ||
       !parsed.articleBindings.every(isArticleBinding) ||
       !Array.isArray(parsed.checkpoints) ||
-      !parsed.checkpoints.every(isSyncCheckpoint)
+      !parsed.checkpoints.every(isSyncCheckpoint) ||
+      (parsed.continuations !== undefined &&
+        (!Array.isArray(parsed.continuations) ||
+          !parsed.continuations.every(isSyncContinuation)))
     ) {
       return null;
     }
 
-    return parsed as unknown as FreshRssSidecarFile;
+    return {
+      ...(parsed as unknown as FreshRssSidecarFile),
+      continuations: Array.isArray(parsed.continuations)
+        ? parsed.continuations
+        : [],
+    };
   } catch {
     return null;
   }
@@ -122,6 +146,7 @@ function createEmptySidecar(scope: FreshRssConnectionScope): string {
       feedBindings: [],
       articleBindings: [],
       checkpoints: [],
+      continuations: [],
       labelMappings: [],
       syncHealth: {
         consecutiveTransientFailureCount: 0,

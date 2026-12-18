@@ -213,10 +213,14 @@ export class FreshRssSyncClient {
   public async listItemIds(
     remoteSubscriptionId: string,
     limit: number,
+    continuation?: string,
   ): Promise<FreshRssRequestOutcome<FreshRssItemIdsPage>> {
     try {
+      const continuationParam = continuation
+        ? `&c=${encodeURIComponent(continuation)}`
+        : "";
       const response = await this.httpClient.request({
-        url: `${this.endpoint}/reader/api/0/stream/items/ids?output=json&n=${limit}&s=${encodeURIComponent(remoteSubscriptionId)}`,
+        url: `${this.endpoint}/reader/api/0/stream/items/ids?output=json&n=${limit}&s=${encodeURIComponent(remoteSubscriptionId)}${continuationParam}`,
         method: "GET",
         headers: this.authHeaders(),
         ...(this.signal ? { signal: this.signal } : {}),

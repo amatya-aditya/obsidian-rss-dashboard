@@ -30,6 +30,7 @@ import { UserStateStore } from "./user-state-store";
 import type { UserStateJournalChange } from "./user-state-journal";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { normalizeUrlForComparison } from "../utils/url-utils";
 import {
   createComparableFeedShardJson,
   createFeedShard,
@@ -485,6 +486,64 @@ export class FeedStorageRepository {
     loadedItemsByFeedId?: ReadonlyMap<string, FeedItem[]>,
   ): Promise<FeedStorageHydrationResult> {
     return hydrateFeedStorage(settings, this.runnerHost, loadedItemsByFeedId);
+  }
+
+  /** Reads an orphaned v2 shard only after validating its identity and items. */
+  public async readVerifiedOrphanFeedItems(
+    settings: RssDashboardSettings,
+    feedId: string,
+    expectedFeedUrl: string,
+  ): Promise<FeedItem[] | null> {
+    if (
+      settings.storageMode !== "vault-shards-v2" ||
+      !/^[A-Za-z0-9_-]+$/.test(feedId)
+    ) {
+      return null;
+    }
+
+    try {
+      const raw = await this.app.vault.adapter.read(
+        getFeedShardPath(settings.storageFolder, feedId),
+      );
+      const parsed = JSON.parse(raw) as Partial<FeedItemsShard>;
+      const parsedFeedUrl = parsed.feedUrl;
+      const storedFeedUrl =
+        typeof parsedFeedUrl === "string"
+          ? normalizeUrlForComparison(parsedFeedUrl)
+          : null;
+      const normalizedExpectedFeedUrl =
+        normalizeUrlForComparison(expectedFeedUrl);
+      if (
+        parsed.version !== SHARD_VERSION ||
+        parsed.feedId !== feedId ||
+        typeof parsedFeedUrl !== "string" ||
+        !storedFeedUrl ||
+        !normalizedExpectedFeedUrl ||
+        storedFeedUrl !== normalizedExpectedFeedUrl ||
+        !Array.isArray(parsed.items)
+      ) {
+        return null;
+      }
+      const items = dropInvalidShardItems(parsed.items);
+      if (items.length !== parsed.items.length) return null;
+
+      const orphanFeed: Feed = {
+        feedId,
+        title: "",
+        url: parsedFeedUrl,
+        folder: "",
+        items: cloneJson(items),
+        lastUpdated: 0,
+      };
+      this.state.hydratedShardGuidsByFeedId.set(
+        feedId,
+        new Set(orphanFeed.items.map((item) => item.guid)),
+      );
+      await this.userState.applyToFeed(settings, orphanFeed);
+      return orphanFeed.items;
+    } catch {
+      return null;
+    }
   }
 
   /**
