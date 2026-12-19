@@ -167,7 +167,7 @@ export class RepairPreviewModal extends AccessibleModal {
 
     if (shrinkingFeeds.length > 0) {
       contentEl.createEl("p", {
-        text: "These shard files hold more articles than this device has loaded. Repair would replace them with fewer articles:",
+        text: "Repair would discard articles from these shards that are not loaded on this device. If they are still syncing, cancel, wait for sync to finish, and reload before repairing. Otherwise, restore the missing articles before repairing:",
       });
       this.renderList(
         shrinkingFeeds.map(
@@ -194,7 +194,9 @@ export class RepairPreviewModal extends AccessibleModal {
         }),
       )
       .addButton((btn) => {
-        btn.setButtonText("Repair");
+        btn.setButtonText(
+          shrinkingFeeds.length > 0 ? "Repair anyway" : "Repair",
+        );
         if (shrinkingFeeds.length > 0) {
           settingsUiCompatibility.markDestructive(btn);
         } else {

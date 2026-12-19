@@ -667,7 +667,7 @@ The one-way migration from Legacy JSON or Shard storage v1 to Shard storage v2 t
 _Avoid_: Converter, upgrader, migration tool
 
 **Storage repair**:
-Force-regenerating the shard files of every feed whose articles are loaded in memory, skipping feeds with none, without changing feed storage mode, used to recover from an out-of-sync or incomplete shard folder. Applies to Shard storage v2 only: repair writes, so a [[read-only vault]] is never repaired. Distinct from storage migration and storage revert.
+Force-regenerating the shard files of every feed whose articles are loaded in memory, skipping feeds with none, without changing feed storage mode, used to recover from an out-of-sync or incomplete shard folder. Before writing, its preview identifies readable shards that contain more articles than this device has loaded; cancel and let sync finish or restore missing data before confirming a repair that would reduce the shard. Applies to Shard storage v2 only: repair writes, so a [[read-only vault]] is never repaired. Distinct from storage migration and storage revert.
 _Avoid_: Rebuild, resync
 
 **Storage revert**:

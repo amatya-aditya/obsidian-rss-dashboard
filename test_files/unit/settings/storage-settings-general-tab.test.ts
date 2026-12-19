@@ -294,11 +294,14 @@ describe("General settings storage section", () => {
     const text = modal.contentEl.textContent ?? "";
     expect(text).toContain("Nothing has been changed yet");
     expect(text).toContain("Stale feed: 40 → 3 articles");
+    expect(text).toContain(
+      "Repair would discard articles from these shards that are not loaded on this device. If they are still syncing, cancel, wait for sync to finish, and reload before repairing. Otherwise, restore the missing articles before repairing:",
+    );
     expect(text).toContain("Unsynced feed");
     const buttonLabels = Array.from(
       modal.contentEl.querySelectorAll("button"),
     ).map((button) => button.textContent);
-    expect(buttonLabels).toEqual(["Cancel", "Repair"]);
+    expect(buttonLabels).toEqual(["Cancel", "Repair anyway"]);
   });
 
   it("updates the storage folder setting through a standard text input", async () => {
