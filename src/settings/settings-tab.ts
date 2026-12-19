@@ -48,6 +48,7 @@ import {
   readDisplaySettingValue,
   writeDisplaySettingValue,
 } from "./display-search-definitions";
+import { createFreshRssSettingsPage } from "./freshrss-settings";
 
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
@@ -110,10 +111,13 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return createDisplaySettingDefinitions({
-      plugin: this.plugin,
-      renderLegacySettings: (setting) => this.mountLegacySettings(setting),
-    });
+    return [
+      ...createDisplaySettingDefinitions({
+        plugin: this.plugin,
+        renderLegacySettings: (setting) => this.mountLegacySettings(setting),
+      }),
+      createFreshRssSettingsPage(this.plugin),
+    ];
   }
 
   getControlValue(key: string): unknown {
