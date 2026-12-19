@@ -1138,6 +1138,43 @@ describe("BackgroundImportService", () => {
   // ── resuming interrupted imports ─────────────────────────────────────────────
 
   describe("resumePendingImports", () => {
+    it("drops an interrupted import of a feed FreshRSS now owns, without fetching its source", async () => {
+      const linked: Feed = {
+        feedId: "linked",
+        title: "Linked",
+        url: "https://linked.example.test/feed.xml",
+        folder: "",
+        items: [],
+        lastUpdated: 0,
+        excludeFromRefresh: true,
+        importPending: true,
+      };
+      const direct: Feed = {
+        ...linked,
+        feedId: "direct",
+        title: "Direct",
+        url: "https://direct.example.test/feed.xml",
+      };
+      const deps = makeDeps({ feeds: [linked, direct] });
+      const parseFeed = vi.fn(async (url: string) => ({ ...direct, url }));
+      deps.feedParser = { parseFeed };
+      const { promise, onImportQueueDrained } = drained();
+      const service = new BackgroundImportService({
+        ...deps,
+        onImportQueueDrained,
+        isFreshRssLinkedFeed: async (feed) => feed.feedId === "linked",
+      });
+
+      service.resumePendingImports();
+      await promise;
+
+      expect(parseFeed.mock.calls.map(([url]) => url)).toEqual([direct.url]);
+      for (const feed of deps._settings.feeds) {
+        expect(feed.importPending).toBeUndefined();
+        expect(feed.importStatus).toBeUndefined();
+      }
+    });
+
     const placeholder = (): Feed => ({
       title: "Imported",
       url: "https://example.com/imported.xml",

@@ -171,6 +171,9 @@ describe("Dashboard Update feed with FreshRSS", () => {
 
     expect(syncNow).not.toHaveBeenCalled();
     expect(parseFeed).not.toHaveBeenCalled();
+    expect(noticeMessages()).toEqual([
+      expect.stringContaining("storage is read-only"),
+    ]);
   });
 
   it.each([

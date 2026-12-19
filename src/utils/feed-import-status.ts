@@ -10,3 +10,15 @@ import type { Feed } from "../types/types";
 export function isFeedImportFailed(feed: Feed): boolean {
   return feed.importStatus === "failed" || feed.importStatus === "timed_out";
 }
+
+/** Drops a feed's background-import state. Returns whether there was any. */
+export function clearFeedImportState(feed: Feed): boolean {
+  const hadState =
+    feed.importStatus !== undefined ||
+    feed.importError !== undefined ||
+    feed.importPending !== undefined;
+  delete feed.importStatus;
+  delete feed.importError;
+  delete feed.importPending;
+  return hadState;
+}

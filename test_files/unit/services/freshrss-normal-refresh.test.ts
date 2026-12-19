@@ -234,6 +234,29 @@ describe("FreshRSS normal refresh routing", () => {
     expect(harness.syncNow).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["listed in the link records", new Set(["linked-feed"]), true],
+    ["absent from the link records", new Set(["other-feed"]), false],
+  ])("reports a feed %s as known linked: %#", async (_name, ids, expected) => {
+    const harness = createSubject({
+      settings: createSettings([]),
+      linkedFeedIds: ids,
+    });
+
+    await expect(
+      harness.subject.isKnownLinked(createFeed("linked-feed", true)),
+    ).resolves.toBe(expected);
+  });
+
+  it("does not call an excluded feed linked when the link records are unreadable", async () => {
+    const harness = createSubject({ settings: createSettings([]) });
+    harness.getLinkedFeedIds.mockRejectedValue(new Error("unreadable"));
+
+    await expect(
+      harness.subject.isKnownLinked(createFeed("direct-feed", true)),
+    ).resolves.toBe(false);
+  });
+
   it("treats every unlinked feed as direct, even one excluded from refresh", async () => {
     const linked = createFeed("linked-feed");
     const direct = createFeed("direct-feed");

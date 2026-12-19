@@ -64,8 +64,24 @@ export class FreshRssNormalRefresh {
     if (!this.deps.getSettings().freshRss) return false;
     if (!this.isLinked(feed, await this.readLinkedFeedIds())) return false;
 
-    if (!this.deps.isReadOnlyStorage()) await this.refresh("targeted");
+    if (this.deps.isReadOnlyStorage()) {
+      this.deps.showNotice(
+        `Can't update "${feed.title}" while storage is read-only. Cached articles are unchanged. Check the storage message in the dashboard.`,
+      );
+    } else {
+      await this.refresh("targeted");
+    }
     return true;
+  }
+
+  /**
+   * Whether the link records name this feed. Unlike the refresh routing, an
+   * exclusion marker alone does not count: an imported direct feed can carry
+   * one, and it still needs its first fetch.
+   */
+  public async isKnownLinked(feed: Feed): Promise<boolean> {
+    if (!feed.feedId || !this.deps.getSettings().freshRss) return false;
+    return (await this.readLinkedFeedIds())?.has(feed.feedId) === true;
   }
 
   /** The stored feeds that fetch from their own source. */

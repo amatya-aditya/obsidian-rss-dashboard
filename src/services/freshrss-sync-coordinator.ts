@@ -1,3 +1,4 @@
+import { clearFeedImportState } from "../utils/feed-import-status";
 import type { Feed, FeedItem, RssDashboardSettings } from "../types/types";
 import { normalizeUrlForComparison } from "../utils/url-utils";
 import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
@@ -182,15 +183,9 @@ function cloneSidecar(sidecar: FreshRssSidecarFile): FreshRssSidecarFile {
  * feed changed.
  */
 function claimFeedForFreshRss(feed: Feed): boolean {
-  const changed =
-    feed.excludeFromRefresh !== true ||
-    feed.importStatus !== undefined ||
-    feed.importError !== undefined ||
-    feed.importPending !== undefined;
+  const hadImportState = clearFeedImportState(feed);
+  const changed = hadImportState || feed.excludeFromRefresh !== true;
   feed.excludeFromRefresh = true;
-  delete feed.importStatus;
-  delete feed.importError;
-  delete feed.importPending;
   return changed;
 }
 

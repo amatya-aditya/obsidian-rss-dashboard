@@ -481,6 +481,8 @@ export default class RssDashboardPlugin extends Plugin {
         this.feedOperationTracker.updateProgress(completed, total),
       endGlobalOperation: () => this.feedOperationTracker.end(),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
+      isFreshRssLinkedFeed: (feed) =>
+        this.getFreshRssNormalRefresh().isKnownLinked(feed),
       onFeedImported: (feed) => this.previewImageCache.warmFeed(feed),
       onImportQueueDrained: (summary) => {
         // One message per batch. A batch in which a feed's import failed or
@@ -1844,6 +1846,7 @@ export default class RssDashboardPlugin extends Plugin {
     await this.enqueueAutoReadProcessing();
   }
 
+  /** Stored feeds that fetch from their own source, not through FreshRSS. */
   getDirectFeeds(): Promise<Feed[]> {
     return this.getFreshRssNormalRefresh().getDirectFeeds();
   }

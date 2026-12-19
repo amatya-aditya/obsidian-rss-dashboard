@@ -1,3 +1,4 @@
+import { clearFeedImportState } from "../utils/feed-import-status";
 import { Notice, setIcon, Setting } from "obsidian";
 import type {
   RssDashboardSettings,
@@ -59,6 +60,7 @@ interface FeedParserLike {
  * @property {Function} [updateGlobalOperationProgress] Reports progress for the active global operation
  * @property {Function} [endGlobalOperation] Ends the active global operation
  * @property {Function} [isGlobalOperationCancelled] Returns true if the active global operation was cancelled
+ * @property {Function} [isFreshRssLinkedFeed] Resolves true when FreshRSS is the feed's fetch source, so its direct import is dropped instead of fetched
  * @property {Function} [onFeedImported] Called each time a queued feed finishes importing successfully
  * @property {Function} [onImportQueueDrained] Called once the background import queue finishes draining (unless the run was cancelled), with the batch's processed and failed counts. Callers use this to surface a completion Notice and one failure message per batch — the service itself never shows one.
  * @property {Function} [onImportQueueCancelled] Called once when the user cancels a background import batch.
@@ -77,6 +79,7 @@ export interface BackgroundImportServiceDeps {
   updateGlobalOperationProgress?: (completed: number, total: number) => void;
   endGlobalOperation?: () => Promise<void>;
   isGlobalOperationCancelled?: () => boolean;
+  isFreshRssLinkedFeed?: (feed: Feed) => Promise<boolean>;
   onFeedImported?: (feed: Feed) => void;
   onImportQueueDrained?: (summary: ImportBatchSummary) => void;
   onImportQueueCancelled?: () => void;
@@ -107,6 +110,7 @@ export class BackgroundImportService {
   ) => void;
   private readonly endGlobalOperation?: () => Promise<void>;
   private readonly isGlobalOperationCancelled?: () => boolean;
+  private readonly isFreshRssLinkedFeed?: (feed: Feed) => Promise<boolean>;
   private readonly onFeedImported?: (feed: Feed) => void;
   private readonly onImportQueueDrained?: (summary: ImportBatchSummary) => void;
   private readonly onImportQueueCancelled?: () => void;
@@ -144,6 +148,7 @@ export class BackgroundImportService {
     this.updateGlobalOperationProgress = deps.updateGlobalOperationProgress;
     this.endGlobalOperation = deps.endGlobalOperation;
     this.isGlobalOperationCancelled = deps.isGlobalOperationCancelled;
+    this.isFreshRssLinkedFeed = deps.isFreshRssLinkedFeed;
     this.onFeedImported = deps.onFeedImported;
     this.onImportQueueDrained = deps.onImportQueueDrained;
     this.onImportQueueCancelled = deps.onImportQueueCancelled;
@@ -637,25 +642,27 @@ export class BackgroundImportService {
     this.backgroundImportInFlightUrls.add(feedMetadata.url);
 
     try {
-      await importBackgroundFeed(feedMetadata, {
-        isCancelled: () => this.backgroundImportIsCancelled(),
-        updateProgress: (currentFeedTitle) =>
-          this.updateBackgroundImportProgress(
-            this.backgroundImportProcessedCount,
-            this.backgroundImportTotalCount,
-            currentFeedTitle,
-          ),
-        parseFeed: (url) =>
-          this.parseFeedWithTimeout(
-            url,
-            this.backgroundImportSignal ?? undefined,
-          ),
-        merge: (metadata, parsedFeed) =>
-          this.mergeBackgroundImportedFeed(metadata, parsedFeed),
-        onImported: (feed) => this.onFeedImported?.(feed),
-        recordImportFailure: (feedMetadata) =>
-          this.recordImportFailure(feedMetadata),
-      });
+      if (!(await this.dropImportOfLinkedFeed(feedMetadata))) {
+        await importBackgroundFeed(feedMetadata, {
+          isCancelled: () => this.backgroundImportIsCancelled(),
+          updateProgress: (currentFeedTitle) =>
+            this.updateBackgroundImportProgress(
+              this.backgroundImportProcessedCount,
+              this.backgroundImportTotalCount,
+              currentFeedTitle,
+            ),
+          parseFeed: (url) =>
+            this.parseFeedWithTimeout(
+              url,
+              this.backgroundImportSignal ?? undefined,
+            ),
+          merge: (metadata, parsedFeed) =>
+            this.mergeBackgroundImportedFeed(metadata, parsedFeed),
+          onImported: (feed) => this.onFeedImported?.(feed),
+          recordImportFailure: (feedMetadata) =>
+            this.recordImportFailure(feedMetadata),
+        });
+      }
     } finally {
       this.backgroundImportInFlightUrls.delete(feedMetadata.url);
       this.backgroundImportProcessedCount += 1;
@@ -685,6 +692,26 @@ export class BackgroundImportService {
     ) {
       renderBackgroundImportProgress(await this.getView());
     }
+  }
+
+  /**
+   * Drop the queued import of a feed that FreshRSS now fetches, such as one
+   * interrupted or failed before it was linked. Checked just before the fetch
+   * so resumed, retried and queued imports are all covered.
+   * @param {FeedMetadata} feedMetadata Queued import entry
+   * @returns {Promise<boolean>} true when the feed is linked and must not be fetched
+   */
+  private async dropImportOfLinkedFeed(
+    feedMetadata: FeedMetadata,
+  ): Promise<boolean> {
+    const findFeed = (): Feed | undefined =>
+      this.getSettings().feeds.find((feed) => feed.url === feedMetadata.url);
+    const feed = findFeed();
+    if (!feed || !(await this.isFreshRssLinkedFeed?.(feed))) return false;
+
+    const current = findFeed();
+    if (current) clearFeedImportState(current);
+    return true;
   }
 
   /**
