@@ -298,14 +298,16 @@ function renderDefaultTemplateSection(
     new Notice(notice);
   };
 
+  // The confirmation dialogs below keep their English text on purpose: the
+  // dialog class has its own buttons, and the dialogs are translated together
+  // in a separate batch. The notices that follow them are translated.
   resetBtn.onclick = () => {
     void confirmThenSetBox(
       {
-        title: t("Reset template?"),
-        message: t(
+        title: "Reset template?",
+        message:
           "This replaces the default article template with the built-in template. Saved templates are not changed.",
-        ),
-        confirmLabel: t("Reset"),
+        confirmLabel: "Reset",
       },
       shippedTemplate,
       t("Template reset to default"),
@@ -315,11 +317,10 @@ function renderDefaultTemplateSection(
   clearBtn.onclick = () => {
     void confirmThenSetBox(
       {
-        title: t("Clear template?"),
-        message: t(
+        title: "Clear template?",
+        message:
           "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.",
-        ),
-        confirmLabel: t("Clear"),
+        confirmLabel: "Clear",
       },
       MINIMAL_ARTICLE_TEMPLATE,
       t("Template cleared"),
@@ -473,12 +474,9 @@ function renderSavedTemplatesList(
                 const templates = plugin.settings.articleSaving.savedTemplates;
                 if (!templates) return;
                 const confirm = new ConfirmActionModal(plugin.app, {
-                  title: t("Delete this template?"),
-                  message: t(
-                    '"{name}" will be removed. Feeds using it fall back to the global default.',
-                    { name: template.name },
-                  ),
-                  confirmLabel: t("Delete"),
+                  title: "Delete this template?",
+                  message: `"${template.name}" will be removed. Feeds using it fall back to the global default.`,
+                  confirmLabel: "Delete",
                 });
                 confirm.open();
                 const shouldDelete = await confirm.waitForClose();

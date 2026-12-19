@@ -62,13 +62,7 @@ export const en = {
   "Default saves use: the template above":
     "Default saves use: the template above",
   "Default saves use: {name}": "Default saves use: {name}",
-  "Reset template?": "Reset template?",
-  "This replaces the default article template with the built-in template. Saved templates are not changed.":
-    "This replaces the default article template with the built-in template. Saved templates are not changed.",
   "Template reset to default": "Template reset to default",
-  "Clear template?": "Clear template?",
-  "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.":
-    "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.",
   "Template cleared": "Template cleared",
   "Template variables": "Template variables",
   'Template "{name}" saved': 'Template "{name}" saved',
@@ -79,10 +73,6 @@ export const en = {
   Edit: "Edit",
   'Template "{name}" updated': 'Template "{name}" updated',
   "Delete this template": "Delete this template",
-  "Delete this template?": "Delete this template?",
-  '"{name}" will be removed. Feeds using it fall back to the global default.':
-    '"{name}" will be removed. Feeds using it fall back to the global default.',
-  Delete: "Delete",
   'Template "{name}" deleted': 'Template "{name}" deleted',
   "Enable word highlighting": "Enable word highlighting",
   "Highlight specified words in article titles, summaries, and content":

@@ -62,13 +62,7 @@ export const ru: LocaleCatalog = {
   "Default saves use: the template above":
     "По умолчанию сохранение использует шаблон выше",
   "Default saves use: {name}": "По умолчанию сохранение использует: {name}",
-  "Reset template?": "Сбросить шаблон?",
-  "This replaces the default article template with the built-in template. Saved templates are not changed.":
-    "Шаблон статьи по умолчанию будет заменён встроенным шаблоном. Сохранённые шаблоны не изменятся.",
   "Template reset to default": "Шаблон сброшен до значения по умолчанию",
-  "Clear template?": "Очистить шаблон?",
-  "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.":
-    "Шаблон статьи по умолчанию будет заменён минимальным шаблоном {{content}}. Сохранённые шаблоны не изменятся.",
   "Template cleared": "Шаблон очищен",
   "Template variables": "Переменные шаблона",
   'Template "{name}" saved': "Шаблон «{name}» сохранён",
@@ -79,10 +73,6 @@ export const ru: LocaleCatalog = {
   Edit: "Изменить",
   'Template "{name}" updated': "Шаблон «{name}» обновлён",
   "Delete this template": "Удалить этот шаблон",
-  "Delete this template?": "Удалить этот шаблон?",
-  '"{name}" will be removed. Feeds using it fall back to the global default.':
-    "Шаблон «{name}» будет удалён. Ленты, которые его используют, перейдут на глобальный шаблон по умолчанию.",
-  Delete: "Удалить",
   'Template "{name}" deleted': "Шаблон «{name}» удалён",
   "Enable word highlighting": "Включить подсветку слов",
   "Highlight specified words in article titles, summaries, and content":

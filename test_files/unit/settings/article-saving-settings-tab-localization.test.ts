@@ -43,6 +43,32 @@ const flush = (): Promise<void> =>
 
 const TIMEOUT = DEFAULT_SETTINGS.articleSaving.fetchTimeout;
 
+/**
+ * The three confirmation dialogs keep their English text under every language
+ * for now: the dialog class has its own buttons, and the dialogs are translated
+ * together in a later batch. The notices after them are translated.
+ */
+const DIALOGS = {
+  reset: {
+    title: "Reset template?",
+    message:
+      "This replaces the default article template with the built-in template. Saved templates are not changed.",
+    confirmLabel: "Reset",
+  },
+  clear: {
+    title: "Clear template?",
+    message:
+      "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.",
+    confirmLabel: "Clear",
+  },
+  remove: {
+    title: "Delete this template?",
+    message:
+      '"News" will be removed. Feeds using it fall back to the global default.',
+    confirmLabel: "Delete",
+  },
+} as const;
+
 /** Everything the tab shows, per language, written out by hand. */
 const COPY = {
   en: {
@@ -78,30 +104,12 @@ const COPY = {
       "No saved templates yet. Save the current template using the button above.",
     deleteTooltip: "Delete this template",
     reset: {
-      confirm: {
-        title: "Reset template?",
-        message:
-          "This replaces the default article template with the built-in template. Saved templates are not changed.",
-        confirmLabel: "Reset",
-      },
       notice: "Template reset to default",
     },
     clear: {
-      confirm: {
-        title: "Clear template?",
-        message:
-          "This replaces the default article template with a minimal {{content}} template. Saved templates are not changed.",
-        confirmLabel: "Clear",
-      },
       notice: "Template cleared",
     },
     remove: {
-      confirm: {
-        title: "Delete this template?",
-        message:
-          '"News" will be removed. Feeds using it fall back to the global default.',
-        confirmLabel: "Delete",
-      },
       notice: 'Template "News" deleted',
     },
     saved: 'Template "Fresh" saved',
@@ -146,30 +154,12 @@ const COPY = {
       "Сохранённых шаблонов пока нет. Сохраните текущий шаблон кнопкой выше.",
     deleteTooltip: "Удалить этот шаблон",
     reset: {
-      confirm: {
-        title: "Сбросить шаблон?",
-        message:
-          "Шаблон статьи по умолчанию будет заменён встроенным шаблоном. Сохранённые шаблоны не изменятся.",
-        confirmLabel: "Сбросить",
-      },
       notice: "Шаблон сброшен до значения по умолчанию",
     },
     clear: {
-      confirm: {
-        title: "Очистить шаблон?",
-        message:
-          "Шаблон статьи по умолчанию будет заменён минимальным шаблоном {{content}}. Сохранённые шаблоны не изменятся.",
-        confirmLabel: "Очистить",
-      },
       notice: "Шаблон очищен",
     },
     remove: {
-      confirm: {
-        title: "Удалить этот шаблон?",
-        message:
-          "Шаблон «News» будет удалён. Ленты, которые его используют, перейдут на глобальный шаблон по умолчанию.",
-        confirmLabel: "Удалить",
-      },
       notice: "Шаблон «News» удалён",
     },
     saved: "Шаблон «Fresh» сохранён",
@@ -305,7 +295,7 @@ describe.each([
     expect(render({ saved: [] }).textContent).toContain(copy.noTemplates);
   });
 
-  it("asks and reports in the same language when resetting", async () => {
+  it("keeps the dialog in English and reports in the active language when resetting", async () => {
     const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
     const containerEl = render({ template: "CUSTOM" });
 
@@ -313,11 +303,11 @@ describe.each([
     await flush();
     await flush();
 
-    expect(modals.confirmOptions).toEqual([copy.reset.confirm]);
+    expect(modals.confirmOptions).toEqual([DIALOGS.reset]);
     expect(notice).toHaveBeenCalledWith("[Stub Notice]", copy.reset.notice);
   });
 
-  it("asks and reports in the same language when clearing", async () => {
+  it("keeps the dialog in English and reports in the active language when clearing", async () => {
     const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
     const containerEl = render({ template: "CUSTOM" });
 
@@ -325,11 +315,11 @@ describe.each([
     await flush();
     await flush();
 
-    expect(modals.confirmOptions).toEqual([copy.clear.confirm]);
+    expect(modals.confirmOptions).toEqual([DIALOGS.clear]);
     expect(notice).toHaveBeenCalledWith("[Stub Notice]", copy.clear.notice);
   });
 
-  it("asks and reports in the same language when deleting a template", async () => {
+  it("keeps the dialog in English and reports in the active language when deleting a template", async () => {
     const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
     const containerEl = render({ saved: [{ ...NEWS }] });
 
@@ -337,7 +327,7 @@ describe.each([
     await flush();
     await flush();
 
-    expect(modals.confirmOptions).toEqual([copy.remove.confirm]);
+    expect(modals.confirmOptions).toEqual([DIALOGS.remove]);
     expect(notice).toHaveBeenCalledWith("[Stub Notice]", copy.remove.notice);
   });
 
