@@ -3687,11 +3687,14 @@ export class RssDashboardView extends ItemView {
   /**
    * Re-import one feed whose background import failed (#1309). This is not a
    * refresh: the label and notice name the re-import, and the background
-   * import service owns the state transition.
+   * import service owns the state transition. A feed since linked to FreshRSS
+   * is pulled from there instead, which clears the failed import.
    */
-  private handleRetryImport(feed: Feed): void {
+  private async handleRetryImport(feed: Feed): Promise<void> {
     this.plugin.cancelPendingStartupRefresh();
-    this.plugin.retryFeedImport(feed);
+    if (!(await this.plugin.pullLinkedFeed(feed))) {
+      this.plugin.retryFeedImport(feed);
+    }
     this.render();
   }
 

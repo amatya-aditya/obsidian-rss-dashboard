@@ -27,27 +27,21 @@ export class FreshRssNormalRefresh {
     const settings = this.deps.getSettings();
     const freshRss = settings.freshRss;
     if (this.deps.isReadOnlyStorage() || !freshRss) return undefined;
+
+    const linkedFeedIds = await this.readLinkedFeedIds();
     if (
       intent === "due" ||
       intent === "failed" ||
-      intent === "scheduled-direct"
+      intent === "scheduled-direct" ||
+      (intent === "scheduled" && freshRss.status !== "connected")
     ) {
-      return undefined;
+      return this.withholdLinkedFeeds(selectedFeeds, linkedFeedIds);
     }
-    if (intent === "scheduled" && freshRss.status !== "connected") {
-      return undefined;
-    }
-
-    const linkedFeedIds = await this.readLinkedFeedIds();
 
     const shouldPull =
       selectedFeeds === undefined ||
       intent === "scheduled" ||
-      selectedFeeds.some(
-        (feed) =>
-          feed.excludeFromRefresh === true ||
-          (feed.feedId ? linkedFeedIds?.has(feed.feedId) === true : false),
-      );
+      selectedFeeds.some((feed) => this.isLinked(feed, linkedFeedIds));
     if (!shouldPull) return undefined;
 
     await this.refresh(intent);
@@ -68,14 +62,49 @@ export class FreshRssNormalRefresh {
    */
   public async pullIfLinked(feed: Feed): Promise<boolean> {
     if (!this.deps.getSettings().freshRss) return false;
-    const linkedFeedIds = await this.readLinkedFeedIds();
-    const isLinked = linkedFeedIds
-      ? feed.feedId !== undefined && linkedFeedIds.has(feed.feedId)
-      : feed.excludeFromRefresh === true;
-    if (!isLinked) return false;
+    if (!this.isLinked(feed, await this.readLinkedFeedIds())) return false;
 
     if (!this.deps.isReadOnlyStorage()) await this.refresh("targeted");
     return true;
+  }
+
+  /** The stored feeds that fetch from their own source. */
+  public async getDirectFeeds(): Promise<Feed[]> {
+    const { feeds, freshRss } = this.deps.getSettings();
+    if (!freshRss) return feeds;
+    const linkedFeedIds = await this.readLinkedFeedIds();
+    return feeds.filter((feed) => !this.isLinked(feed, linkedFeedIds));
+  }
+
+  /**
+   * For a refresh that does not pull FreshRSS. The exclusion marker normally
+   * keeps linked feeds out, but Edit feed can clear it. Restoring it here, as
+   * the next pull would, also stops the scheduler from treating the withheld
+   * feed as still due. Returns undefined when there was nothing to withhold.
+   */
+  private withholdLinkedFeeds(
+    selectedFeeds: readonly Feed[] | undefined,
+    linkedFeedIds: ReadonlySet<string> | null,
+  ): Feed[] | undefined {
+    const candidates = this.getCurrentCandidates(selectedFeeds);
+    const unmarked = candidates.filter(
+      (feed) =>
+        feed.excludeFromRefresh !== true && this.isLinked(feed, linkedFeedIds),
+    );
+    if (unmarked.length === 0) return undefined;
+
+    for (const feed of unmarked) feed.excludeFromRefresh = true;
+    return candidates.filter((feed) => feed.excludeFromRefresh !== true);
+  }
+
+  /** Without readable link records, the exclusion marker decides. */
+  private isLinked(
+    feed: Feed,
+    linkedFeedIds: ReadonlySet<string> | null,
+  ): boolean {
+    return linkedFeedIds
+      ? feed.feedId !== undefined && linkedFeedIds.has(feed.feedId)
+      : feed.excludeFromRefresh === true;
   }
 
   private async readLinkedFeedIds(): Promise<ReadonlySet<string> | null> {

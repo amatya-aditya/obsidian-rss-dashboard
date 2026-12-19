@@ -6,6 +6,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { getNextRefreshDueAt } from "../../../src/utils/refresh-intervals";
 import type { FreshRssSyncOutcome } from "../../../src/services/freshrss-sync-coordinator";
 
 function createFeed(feedId: string, excludeFromRefresh = false): Feed {
@@ -185,5 +186,66 @@ describe("FreshRSS normal refresh routing", () => {
       harness.subject.prepare([feed], "failed"),
     ).resolves.toBeUndefined();
     expect(harness.syncNow).not.toHaveBeenCalled();
+  });
+
+  it.each(["due", "failed", "scheduled-direct", "scheduled"] as const)(
+    "keeps a linked feed out of a %s direct refresh after its exclusion was cleared",
+    async (intent) => {
+      const linked = createFeed("linked-feed");
+      const direct = createFeed("direct-feed");
+      const settings = createSettings([linked, direct]);
+      settings.freshRss!.status = "credentials-rejected";
+      const harness = createSubject({
+        settings,
+        linkedFeedIds: new Set(["linked-feed"]),
+      });
+
+      await expect(
+        harness.subject.prepare([linked, direct], intent),
+      ).resolves.toEqual([direct]);
+      expect(harness.syncNow).not.toHaveBeenCalled();
+    },
+  );
+
+  it("leaves a linked feed with no automatic due time, so the scheduler does not re-fire", async () => {
+    const linked = createFeed("linked-feed");
+    linked.scanInterval = 5;
+    const harness = createSubject({
+      settings: createSettings([linked]),
+      linkedFeedIds: new Set(["linked-feed"]),
+    });
+    expect(getNextRefreshDueAt(linked, 30)).toBe(0);
+
+    await expect(harness.subject.prepare([linked], "due")).resolves.toEqual([]);
+
+    expect(getNextRefreshDueAt(linked, 30)).toBeNull();
+  });
+
+  it("refreshes a direct feed the user excluded, without pulling FreshRSS", async () => {
+    const excluded = createFeed("direct-feed", true);
+    const harness = createSubject({
+      settings: createSettings([excluded]),
+      linkedFeedIds: new Set(["linked-feed"]),
+    });
+
+    await expect(
+      harness.subject.prepare([excluded], "targeted"),
+    ).resolves.toBeUndefined();
+    expect(harness.syncNow).not.toHaveBeenCalled();
+  });
+
+  it("treats every unlinked feed as direct, even one excluded from refresh", async () => {
+    const linked = createFeed("linked-feed");
+    const direct = createFeed("direct-feed");
+    const excluded = createFeed("excluded-feed", true);
+    const harness = createSubject({
+      settings: createSettings([linked, direct, excluded]),
+      linkedFeedIds: new Set(["linked-feed"]),
+    });
+
+    await expect(harness.subject.getDirectFeeds()).resolves.toEqual([
+      direct,
+      excluded,
+    ]);
   });
 });

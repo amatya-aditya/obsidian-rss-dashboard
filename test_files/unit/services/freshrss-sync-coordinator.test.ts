@@ -743,6 +743,62 @@ describe("FreshRSS inbound sync", () => {
     ]);
   });
 
+  it("clears a failed or interrupted direct import once FreshRSS owns the feed", async () => {
+    const settings = makeSettings();
+    settings.feeds = [
+      makeFeed({
+        url: "https://feed.example.test/rss.xml",
+        importStatus: "failed",
+        importError: "HTTP 500",
+        importPending: true,
+      }),
+    ];
+    const sidecar = makeSidecar();
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://feed.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ itemRefs: [] }),
+      });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => sidecar),
+        write: vi.fn(async () => undefined),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", linkedFeedCount: 1 });
+
+    const feed = settings.feeds[0];
+    expect(feed?.excludeFromRefresh).toBe(true);
+    expect(feed?.importStatus).toBeUndefined();
+    expect(feed?.importError).toBeUndefined();
+    expect(feed?.importPending).toBeUndefined();
+  });
+
   it("applies the existing feed's item limit to newly imported history", async () => {
     const settings = makeSettings();
     settings.protectUnread = false;

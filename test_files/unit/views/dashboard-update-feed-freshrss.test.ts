@@ -102,7 +102,10 @@ describe("Dashboard Update feed with FreshRSS", () => {
     vi.restoreAllMocks();
   });
 
-  async function updateFeed(feed: Feed): Promise<void> {
+  async function runFeedAction(
+    action: "handleUpdateFeed" | "handleRetryImport",
+    feed: Feed,
+  ): Promise<void> {
     plugin.settings.feeds = [feed];
     const view = new RssDashboardView(
       { app: plugin.app } as unknown as WorkspaceLeaf,
@@ -110,8 +113,12 @@ describe("Dashboard Update feed with FreshRSS", () => {
     );
     vi.spyOn(view, "render").mockImplementation(() => {});
     await (
-      view as unknown as { handleUpdateFeed(feed: Feed): Promise<void> }
-    ).handleUpdateFeed(feed);
+      view as unknown as Record<typeof action, (feed: Feed) => Promise<void>>
+    )[action](feed);
+  }
+
+  function updateFeed(feed: Feed): Promise<void> {
+    return runFeedAction("handleUpdateFeed", feed);
   }
 
   function noticeMessages(): string[] {
@@ -185,6 +192,26 @@ describe("Dashboard Update feed with FreshRSS", () => {
         'Updating feed "direct"...',
         'Feed "direct" updated successfully',
       ]);
+    },
+  );
+
+  it.each([
+    ["linked", 1, 0],
+    ["direct", 0, 1],
+  ])(
+    "retries a failed import of a %s feed from its own source",
+    async (feedId, pulls, imports) => {
+      const retryFeedImport = vi
+        .spyOn(plugin, "retryFeedImport")
+        .mockImplementation(() => {});
+
+      await runFeedAction(
+        "handleRetryImport",
+        createFeed(feedId, { importStatus: "failed" }),
+      );
+
+      expect(syncNow).toHaveBeenCalledTimes(pulls);
+      expect(retryFeedImport).toHaveBeenCalledTimes(imports);
     },
   );
 

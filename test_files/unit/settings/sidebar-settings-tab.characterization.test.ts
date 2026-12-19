@@ -66,6 +66,7 @@ function createFixture(
     settings,
     saveSettings,
     getActiveDashboardView,
+    getDirectFeeds: vi.fn(async () => settings.feeds),
   } as unknown as RssDashboardPlugin;
   const onRefresh = vi.fn(() => {
     calls.push("onRefresh");
