@@ -290,7 +290,8 @@ describe("FreshRSS inbound sync", () => {
     const idRequests = request.mock.calls.filter(([requestOptions]) =>
       requestOptions.url.includes("/stream/items/ids?"),
     );
-    expect(idRequests).toHaveLength(4);
+    // The repeat pull stops at the newest article of the completed pull.
+    expect(idRequests).toHaveLength(3);
     expect(idRequests[1]?.[0].url).toContain("&c=next-page");
     expect(
       request.mock.calls.filter(([requestOptions]) =>
@@ -1481,7 +1482,16 @@ describe("FreshRSS inbound sync", () => {
       })
       .mockResolvedValueOnce({
         status: 200,
-        text: JSON.stringify({ itemRefs: [], continuation: "cursor-1" }),
+        text: JSON.stringify({
+          itemRefs: [{ id: "article/1" }],
+          continuation: "cursor-1",
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          items: [{ id: "article/1", title: "Newest article" }],
+        }),
       })
       .mockResolvedValueOnce({
         status: 200,
@@ -1520,7 +1530,7 @@ describe("FreshRSS inbound sync", () => {
     expect(sidecar.continuations).toEqual([
       { remoteSubscriptionId: "feed/6", cursor: "cursor-5" },
     ]);
-    expect(request).toHaveBeenCalledTimes(8);
+    expect(request).toHaveBeenCalledTimes(9);
 
     request
       .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
@@ -1542,6 +1552,13 @@ describe("FreshRSS inbound sync", () => {
       })
       .mockResolvedValueOnce({
         status: 200,
+        text: JSON.stringify({
+          itemRefs: [{ id: "article/1" }],
+          continuation: "cursor-1",
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
         text: JSON.stringify({ itemRefs: [], continuation: null }),
       });
 
@@ -1552,8 +1569,8 @@ describe("FreshRSS inbound sync", () => {
     const idRequests = request.mock.calls.filter(([requestOptions]) =>
       requestOptions.url.includes("/stream/items/ids?"),
     );
-    expect(idRequests).toHaveLength(6);
-    expect(idRequests[5]?.[0].url).toContain("&c=cursor-5");
+    expect(idRequests).toHaveLength(7);
+    expect(idRequests[6]?.[0].url).toContain("&c=cursor-5");
     expect(sidecar.continuations).toEqual([]);
     expect(sidecar.checkpoints).toMatchObject([
       { remoteSubscriptionId: "feed/6" },
@@ -1575,6 +1592,16 @@ describe("FreshRSS inbound sync", () => {
     sidecar.continuations = [
       { remoteSubscriptionId: "feed/6", cursor: "cursor-before" },
     ];
+    sidecar.headMarkers = [
+      { remoteSubscriptionId: "feed/6", remoteArticleId: "article/1" },
+    ];
+    sidecar.articleBindings = [
+      {
+        feedId: "local-feed",
+        guid: "article/1",
+        remoteArticleId: "article/1",
+      },
+    ];
     const request = vi
       .fn<FreshRssHttpClient["request"]>()
       .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
@@ -1592,6 +1619,13 @@ describe("FreshRSS inbound sync", () => {
               url: "https://local.example.test/rss.xml",
             },
           ],
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          itemRefs: [{ id: "article/1" }],
+          continuation: "cursor-head",
         }),
       })
       .mockResolvedValueOnce({
@@ -1646,6 +1680,13 @@ describe("FreshRSS inbound sync", () => {
       })
       .mockResolvedValueOnce({
         status: 200,
+        text: JSON.stringify({
+          itemRefs: [{ id: "article/1" }],
+          continuation: "cursor-head",
+        }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
         text: JSON.stringify({ itemRefs: [], continuation: null }),
       });
 
@@ -1656,8 +1697,10 @@ describe("FreshRSS inbound sync", () => {
       requestOptions.url.includes("/stream/items/ids?"),
     );
     expect(idRequests.map(([requestOptions]) => requestOptions.url)).toEqual([
+      expect.not.stringContaining("&c="),
       expect.stringContaining("&c=cursor-before"),
       expect.stringContaining("&c=cursor-page-1"),
+      expect.not.stringContaining("&c="),
       expect.stringContaining("&c=cursor-before"),
     ]);
     expect(sidecar.continuations).toEqual([]);
@@ -1920,5 +1963,375 @@ describe("FreshRSS inbound sync", () => {
     ).resolves.toEqual({ outcome: "storage-migration-required" });
     expect(request).not.toHaveBeenCalled();
     expect(sidecarRepository.read).not.toHaveBeenCalled();
+  });
+});
+
+/** Serves one subscription newest first, paging by item ID as FreshRSS does. */
+function createHistoryHarness(initialIds: number[]) {
+  const settings = makeSettings();
+  settings.maxItems = 20_000;
+  settings.defaultAutoDeleteDuration = 0;
+  settings.freshRss = {
+    endpoint,
+    credentialReference: "freshrss-test",
+    status: "connected",
+  };
+  const server = {
+    ids: [...initialIds].sort((a, b) => b - a),
+    failIdsAfterCursor: null as string | null,
+  };
+  const idPageCursors: (string | null)[] = [];
+  const requestedContentIds: number[] = [];
+  const canonicalId = (id: number) =>
+    `tag:google.com,2005:reader/item/${id.toString(16).padStart(16, "0")}`;
+  const respond = (body: unknown) => ({
+    status: 200,
+    text: JSON.stringify(body),
+  });
+  const request: FreshRssHttpClient["request"] = async (options) => {
+    const url = new URL(options.url);
+    if (url.pathname.endsWith("/accounts/ClientLogin")) {
+      return { status: 200, text: "Auth=session-token" };
+    }
+    if (url.pathname.endsWith("/user-info")) {
+      return respond({ userId: scope.remoteUserId });
+    }
+    if (url.pathname.endsWith("/subscription/list")) {
+      return respond({
+        subscriptions: [
+          {
+            id: "feed/6",
+            title: "Remote title",
+            url: "https://feed.example.test/rss.xml",
+          },
+        ],
+      });
+    }
+    if (url.pathname.endsWith("/stream/items/ids")) {
+      const cursor = url.searchParams.get("c");
+      idPageCursors.push(cursor);
+      if (cursor !== null && cursor === server.failIdsAfterCursor) {
+        return { status: 503, text: "unavailable" };
+      }
+      const limit = Number(url.searchParams.get("n"));
+      const page = server.ids
+        .filter((id) => cursor === null || id < Number(cursor))
+        .slice(0, limit);
+      return respond({
+        itemRefs: page.map((id) => ({ id: String(id) })),
+        ...(page.length === limit ? { continuation: String(page.at(-1)) } : {}),
+      });
+    }
+    if (url.pathname.endsWith("/stream/items/contents")) {
+      const ids = new URLSearchParams(options.body).getAll("i").map(Number);
+      requestedContentIds.push(...ids);
+      return respond({
+        items: ids.map((id) => ({
+          id: canonicalId(id),
+          title: `Article ${id}`,
+          alternate: [{ href: `https://article.example.test/${id}` }],
+          published: 1_700_000_000 + id,
+        })),
+      });
+    }
+    throw new Error(`Unexpected request: ${url.pathname}`);
+  };
+
+  // The real repository covers saving and reloading pull progress.
+  const files = new Map<string, string>();
+  const repository = new FreshRssConnectionScopeRepository(
+    {
+      exists: async (path) => files.has(path),
+      read: async (path) => files.get(path) ?? "",
+      write: async (path, contents) => {
+        files.set(path, contents);
+      },
+    },
+    {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    },
+  );
+  const sidecarWrite = vi.fn((next: FreshRssSidecarFile) =>
+    repository.write(next),
+  );
+  const saveSettings = vi.fn(async () => undefined);
+  const coordinator = new FreshRssSyncCoordinator({
+    httpClient: { request },
+    getSettings: () => settings,
+    saveSettings,
+    verifyPersistedFeeds: async () => undefined,
+    sidecarRepository: {
+      read: (readScope) => repository.read(readScope),
+      write: sidecarWrite,
+    },
+  });
+
+  return {
+    settings,
+    server,
+    repository,
+    sidecarWrite,
+    idPageCursors,
+    requestedContentIds,
+    publish(ids: number[]) {
+      server.ids = [...ids, ...server.ids].sort((a, b) => b - a);
+    },
+    async pull() {
+      idPageCursors.length = 0;
+      await repository.activate(scope);
+      return coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      });
+    },
+    importedIds(): number[] {
+      return (settings.feeds[0]?.items ?? [])
+        .map((item) => Number(item.title.replace("Article ", "")))
+        .sort((a, b) => b - a);
+    },
+    readSidecar: () => repository.read(scope),
+  };
+}
+
+function idRange(first: number, last: number): number[] {
+  return Array.from({ length: last - first + 1 }, (_, index) => first + index);
+}
+
+const complete = { outcome: "synced", partial: false, limitedFeedCount: 0 };
+const limited = { outcome: "synced", partial: true, limitedFeedCount: 1 };
+
+describe("FreshRSS pulls larger than the per-refresh budget", () => {
+  it("completes every repeat pull once a 260-article subscription is imported", async () => {
+    const harness = createHistoryHarness(idRange(1, 260));
+
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...limited,
+      importedArticleCount: 250,
+    });
+    expect(harness.settings.freshRss?.lastSuccessfulPullAt).toBeUndefined();
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 10,
+    });
+
+    for (let repeat = 0; repeat < 3; repeat++) {
+      harness.settings.freshRss!.lastSuccessfulPullAt = 1;
+      await expect(harness.pull()).resolves.toMatchObject({
+        ...complete,
+        importedArticleCount: 0,
+      });
+      expect(harness.idPageCursors).toEqual([null]);
+      expect(harness.settings.freshRss?.lastSuccessfulPullAt).toBeGreaterThan(
+        1,
+      );
+    }
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("imports new head articles on every refresh while a backlog resumes", async () => {
+    const harness = createHistoryHarness(idRange(1, 1000));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+
+    let nextId = 1001;
+    let result = await harness.pull();
+    for (let refresh = 0; refresh < 10; refresh++) {
+      const newIds = [nextId, nextId + 1, nextId + 2];
+      nextId += 3;
+      harness.publish(newIds);
+      result = await harness.pull();
+      expect(harness.importedIds()).toEqual(expect.arrayContaining(newIds));
+      expect(harness.idPageCursors.length).toBeLessThanOrEqual(5);
+    }
+
+    expect(result).toMatchObject(complete);
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("closes a multi-page gap of new articles without skipping any", async () => {
+    const harness = createHistoryHarness(idRange(1, 20));
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+
+    harness.publish(idRange(21, 180));
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 160,
+    });
+
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("closes overlapping gaps when more than one budget arrives between pulls", async () => {
+    const harness = createHistoryHarness(idRange(1, 600));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+    harness.publish(idRange(601, 900));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+    harness.publish(idRange(901, 1200));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+
+    let refreshes = 0;
+    while ((await harness.pull()).outcome === "synced") {
+      refreshes++;
+      if ((await harness.readSidecar())?.continuations?.length === 0) break;
+      expect(refreshes).toBeLessThan(10);
+    }
+
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+    expect(harness.requestedContentIds).toHaveLength(1200);
+    expect(new Set(harness.requestedContentIds).size).toBe(1200);
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+  });
+
+  it("keeps new head articles and the saved cursor when a backlog page fails", async () => {
+    const harness = createHistoryHarness(idRange(1, 400));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+
+    harness.publish([401]);
+    // The backlog resumes after article 151, the last one of the first pull.
+    harness.server.failIdsAfterCursor = "151";
+    await expect(harness.pull()).resolves.toMatchObject({
+      outcome: "synced",
+      partial: true,
+      failedFeedCount: 1,
+      importedArticleCount: 1,
+    });
+    expect(harness.importedIds()).toEqual(idRange(151, 401).reverse());
+
+    harness.server.failIdsAfterCursor = null;
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 150,
+    });
+    expect(harness.idPageCursors).toEqual([null, "151", "101", "51", "1"]);
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("repeats an interrupted pull without gaps when saving its progress fails", async () => {
+    const harness = createHistoryHarness(idRange(1, 400));
+    await expect(harness.pull()).resolves.toMatchObject(limited);
+    const before = await harness.readSidecar();
+
+    harness.publish(idRange(401, 700));
+    harness.sidecarWrite.mockImplementationOnce(async (next) => {
+      await harness.repository.write(next);
+      throw new Error("sidecar write failed");
+    });
+    await expect(harness.pull()).rejects.toThrow("sidecar write failed");
+    expect(await harness.readSidecar()).toEqual(before);
+    expect(harness.importedIds()).toEqual(idRange(151, 400).reverse());
+
+    while ((await harness.readSidecar())?.continuations?.length) {
+      await harness.pull();
+    }
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("restores an empty position when the first progress save fails", async () => {
+    const harness = createHistoryHarness(idRange(1, 10));
+    harness.sidecarWrite.mockImplementationOnce(async (next) => {
+      await harness.repository.write(next);
+      throw new Error("sidecar write failed");
+    });
+    await expect(harness.pull()).rejects.toThrow("sidecar write failed");
+
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 10,
+    });
+  });
+
+  it("walks the full history again when the last known newest article was purged", async () => {
+    const harness = createHistoryHarness(idRange(1, 120));
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+
+    harness.server.ids = harness.server.ids.filter((id) => id !== 120);
+    harness.publish([121]);
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 1,
+    });
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+    expect(harness.idPageCursors).toEqual([null]);
+  });
+
+  it("does not import articles again after local retention removed them", async () => {
+    const harness = createHistoryHarness(idRange(1, 300));
+    harness.settings.maxItems = 30;
+    harness.settings.protectUnread = false;
+    await harness.pull();
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+    expect(harness.importedIds()).toEqual(idRange(271, 300).reverse());
+
+    harness.publish([301]);
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 1,
+    });
+    expect(harness.importedIds()).toEqual(idRange(272, 301).reverse());
+    expect(new Set(harness.requestedContentIds).size).toBe(301);
+    expect(harness.requestedContentIds).toHaveLength(301);
+  });
+
+  it("imports the whole history again for a feed the user deleted locally", async () => {
+    const harness = createHistoryHarness(idRange(1, 260));
+    await harness.pull();
+    harness.settings.feeds = [];
+
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...limited,
+      importedArticleCount: 250,
+    });
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("retries an ambiguous backlog article instead of treating it as imported", async () => {
+    const harness = createHistoryHarness(idRange(1, 260));
+    await harness.pull();
+    const feed = harness.settings.feeds[0];
+    const copy = {
+      ...feed.items[0],
+      title: "Article 5",
+      link: "https://article.example.test/5",
+    };
+    const imported = feed.items;
+    feed.items = [
+      ...imported,
+      { ...copy, guid: "local-one" },
+      { ...copy, guid: "local-two" },
+    ];
+
+    for (let repeat = 0; repeat < 2; repeat++) {
+      harness.publish([261 + repeat]);
+      await expect(harness.pull()).resolves.toMatchObject({
+        outcome: "synced",
+        ambiguousArticleCount: 1,
+      });
+    }
+
+    const current = harness.settings.feeds[0];
+    current.items = current.items.filter(
+      (item) => !item.guid.startsWith("local-"),
+    );
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 1,
+    });
+    expect(harness.importedIds()).toEqual(harness.server.ids);
+  });
+
+  it("recovers head articles missed by progress saved without a newest-article marker", async () => {
+    const harness = createHistoryHarness(idRange(1, 300));
+    await harness.pull();
+    const { headMarkers: _headMarkers, ...saved } =
+      (await harness.readSidecar())!;
+    await harness.repository.write({ ...saved, headMarkers: [] });
+
+    harness.publish([301, 302]);
+    await harness.pull();
+    await expect(harness.pull()).resolves.toMatchObject(complete);
+    expect(harness.importedIds()).toEqual(harness.server.ids);
   });
 });

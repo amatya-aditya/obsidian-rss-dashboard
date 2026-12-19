@@ -28,6 +28,14 @@ export interface FreshRssSyncCheckpoint {
 export interface FreshRssSyncContinuation {
   remoteSubscriptionId: string;
   cursor: string;
+  /** Newest article already imported below this gap. */
+  stopAtRemoteArticleId?: string;
+}
+
+/** The newest article a subscription had when it was last pulled. */
+export interface FreshRssHeadMarker {
+  remoteSubscriptionId: string;
+  remoteArticleId: string;
 }
 
 export interface FreshRssSidecarFile {
@@ -37,7 +45,9 @@ export interface FreshRssSidecarFile {
   feedBindings: FreshRssFeedBinding[];
   articleBindings: FreshRssArticleBinding[];
   checkpoints: FreshRssSyncCheckpoint[];
+  /** Unfinished history, newest first within each subscription. */
   continuations?: FreshRssSyncContinuation[];
+  headMarkers?: FreshRssHeadMarker[];
   [key: string]: unknown;
 }
 
@@ -92,8 +102,28 @@ function isSyncContinuation(value: unknown): value is FreshRssSyncContinuation {
     typeof value.remoteSubscriptionId === "string" &&
     Boolean(value.remoteSubscriptionId) &&
     typeof value.cursor === "string" &&
-    Boolean(value.cursor)
+    Boolean(value.cursor) &&
+    (value.stopAtRemoteArticleId === undefined ||
+      (typeof value.stopAtRemoteArticleId === "string" &&
+        Boolean(value.stopAtRemoteArticleId)))
   );
+}
+
+function isHeadMarker(value: unknown): value is FreshRssHeadMarker {
+  return (
+    isRecord(value) &&
+    typeof value.remoteSubscriptionId === "string" &&
+    Boolean(value.remoteSubscriptionId) &&
+    typeof value.remoteArticleId === "string" &&
+    Boolean(value.remoteArticleId)
+  );
+}
+
+function isOptionalArrayOf<T>(
+  value: unknown,
+  isEntry: (entry: unknown) => entry is T,
+): value is T[] | undefined {
+  return value === undefined || (Array.isArray(value) && value.every(isEntry));
 }
 
 function parseSidecar(contents: string): FreshRssSidecarFile | null {
@@ -110,18 +140,15 @@ function parseSidecar(contents: string): FreshRssSidecarFile | null {
       !parsed.articleBindings.every(isArticleBinding) ||
       !Array.isArray(parsed.checkpoints) ||
       !parsed.checkpoints.every(isSyncCheckpoint) ||
-      (parsed.continuations !== undefined &&
-        (!Array.isArray(parsed.continuations) ||
-          !parsed.continuations.every(isSyncContinuation)))
+      !isOptionalArrayOf(parsed.continuations, isSyncContinuation) ||
+      !isOptionalArrayOf(parsed.headMarkers, isHeadMarker)
     ) {
       return null;
     }
 
     return {
       ...(parsed as unknown as FreshRssSidecarFile),
-      continuations: Array.isArray(parsed.continuations)
-        ? parsed.continuations
-        : [],
+      continuations: parsed.continuations ?? [],
     };
   } catch {
     return null;
