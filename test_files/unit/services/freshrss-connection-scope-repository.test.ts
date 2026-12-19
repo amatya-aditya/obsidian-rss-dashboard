@@ -97,6 +97,38 @@ describe("FreshRSS connection scope repository", () => {
     });
   });
 
+  it.each([
+    { headMarkers: [{ remoteSubscriptionId: "feed/6" }] },
+    { headMarkers: "article/1" },
+    {
+      continuations: [
+        {
+          remoteSubscriptionId: "feed/6",
+          cursor: "1",
+          stopAtRemoteArticleId: 7,
+        },
+      ],
+    },
+  ])("rejects malformed pull progress %j", async (progress) => {
+    const { store } = createStore(
+      JSON.stringify({
+        version: 2,
+        scope,
+        pendingFacetMutations: [],
+        feedBindings: [],
+        articleBindings: [],
+        checkpoints: [],
+        ...progress,
+      }),
+    );
+    const repository = new FreshRssConnectionScopeRepository(store, {
+      sidecarPath: "sidecar.json",
+      createQuarantinePath: () => "quarantine.json",
+    });
+
+    await expect(repository.read(scope)).resolves.toBeNull();
+  });
+
   it("quarantines a prior scope before activating a different one", async () => {
     const existing = JSON.stringify({
       version: 2,

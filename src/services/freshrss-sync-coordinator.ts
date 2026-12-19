@@ -12,6 +12,7 @@ import {
   FreshRssConnectionScopeRepository,
   type FreshRssArticleBinding,
   type FreshRssFeedBinding,
+  type FreshRssHeadMarker,
   type FreshRssSidecarFile,
   type FreshRssSyncContinuation,
   type FreshRssSyncCheckpoint,
@@ -21,11 +22,14 @@ import {
   type FreshRssRemoteArticle,
   type FreshRssSubscription,
 } from "./freshrss-sync-client";
+import {
+  pullSubscriptionHistory,
+  readPullPosition,
+  writePullPosition,
+  type FreshRssPullPosition,
+} from "./freshrss-history-pull";
 import { getMetadataPath } from "./metadata-location";
 import { articleStateFromItem } from "./user-state-journal";
-
-export const FRESHRSS_SYNC_ARTICLES_PER_SUBSCRIPTION = 50;
-export const FRESHRSS_SYNC_PAGES_PER_SUBSCRIPTION = 5;
 
 export interface FreshRssSyncOwner {
   signal: AbortSignal;
@@ -82,6 +86,7 @@ interface FreshRssSyncAccumulator {
   articleBindings: FreshRssArticleBinding[];
   checkpoints: FreshRssSyncCheckpoint[];
   continuations: FreshRssSyncContinuation[];
+  headMarkers: FreshRssHeadMarker[];
   createdFeedCount: number;
   linkedFeedCount: number;
   ambiguousSubscriptionCount: number;
@@ -117,6 +122,7 @@ function cloneSyncAccumulator(
     continuations: state.continuations.map((continuation) => ({
       ...continuation,
     })),
+    headMarkers: state.headMarkers.map((marker) => ({ ...marker })),
     changedFeedIds: new Set(state.changedFeedIds),
   };
 }
@@ -166,6 +172,7 @@ function cloneSidecar(sidecar: FreshRssSidecarFile): FreshRssSidecarFile {
     continuations: (sidecar.continuations ?? []).map((continuation) => ({
       ...continuation,
     })),
+    headMarkers: (sidecar.headMarkers ?? []).map((marker) => ({ ...marker })),
   };
 }
 
@@ -274,100 +281,6 @@ function upsertCheckpoint(
   else checkpoints[index] = checkpoint;
 }
 
-function findContinuation(
-  continuations: readonly FreshRssSyncContinuation[],
-  remoteSubscriptionId: string,
-): string | null {
-  return (
-    continuations.find(
-      (current) => current.remoteSubscriptionId === remoteSubscriptionId,
-    )?.cursor ?? null
-  );
-}
-
-function upsertContinuation(
-  continuations: FreshRssSyncContinuation[],
-  remoteSubscriptionId: string,
-  cursor: string,
-): void {
-  const continuation = { remoteSubscriptionId, cursor };
-  const index = continuations.findIndex(
-    (current) => current.remoteSubscriptionId === remoteSubscriptionId,
-  );
-  if (index < 0) continuations.push(continuation);
-  else continuations[index] = continuation;
-}
-
-function removeContinuation(
-  continuations: FreshRssSyncContinuation[],
-  remoteSubscriptionId: string,
-): void {
-  const index = continuations.findIndex(
-    (current) => current.remoteSubscriptionId === remoteSubscriptionId,
-  );
-  if (index >= 0) continuations.splice(index, 1);
-}
-
-async function fetchSubscriptionArticles(
-  subscription: FreshRssSubscription,
-  client: FreshRssSyncClient,
-  articleBindings: readonly FreshRssArticleBinding[],
-  continuation: string | null,
-  owner: FreshRssSyncOwner,
-): Promise<
-  | { outcome: "ok"; articles: FreshRssRemoteArticle[]; cursor: string | null }
-  | { outcome: "failed" | "credentials-rejected" }
-> {
-  const seenIds = new Set(
-    articleBindings.map((binding) => binding.remoteArticleId),
-  );
-  const articles: FreshRssRemoteArticle[] = [];
-  let cursor = continuation;
-  let pageCount = 0;
-  while (pageCount < FRESHRSS_SYNC_PAGES_PER_SUBSCRIPTION) {
-    const idsResult = await client.listItemIds(
-      subscription.remoteSubscriptionId,
-      FRESHRSS_SYNC_ARTICLES_PER_SUBSCRIPTION,
-      cursor ?? undefined,
-    );
-    owner.throwIfInactive();
-    if (idsResult.outcome === "auth-rejected") {
-      return { outcome: "credentials-rejected" };
-    }
-    if (idsResult.outcome === "unavailable") return { outcome: "failed" };
-    pageCount++;
-
-    const requestedIds = [...new Set(idsResult.data.itemRefs)].filter(
-      (id) => !seenIds.has(id),
-    );
-    for (const id of requestedIds) seenIds.add(id);
-    if (requestedIds.length > 0) {
-      const contentsResult = await client.getItemContents(requestedIds);
-      owner.throwIfInactive();
-      if (contentsResult.outcome === "auth-rejected") {
-        return { outcome: "credentials-rejected" };
-      }
-      if (contentsResult.outcome === "unavailable")
-        return { outcome: "failed" };
-
-      const requestedIdSet = new Set(requestedIds);
-      const returnedById = new Map(
-        contentsResult.data
-          .filter((article) => requestedIdSet.has(article.remoteArticleId))
-          .map((article) => [article.remoteArticleId, article]),
-      );
-      if (requestedIds.some((id) => !returnedById.has(id))) {
-        return { outcome: "failed" };
-      }
-      articles.push(...returnedById.values());
-    }
-
-    cursor = idsResult.data.continuation;
-    if (cursor === null) break;
-  }
-  return { outcome: "ok", articles, cursor };
-}
-
 async function recoverStaleFeedItems(
   staleFeedId: string,
   replacementFeedId: string,
@@ -398,6 +311,18 @@ async function recoverStaleFeedItems(
     state.settingsChanged = true;
     state.changedFeedIds.add(replacementFeedId);
   }
+}
+
+function recordPullProgress(
+  state: FreshRssSyncAccumulator,
+  remoteSubscriptionId: string,
+  pull: { position: FreshRssPullPosition; backlogFailed: boolean },
+): FreshRssSubscriptionResult {
+  writePullPosition(state, remoteSubscriptionId, pull.position);
+  if (pull.backlogFailed) return "failed";
+  if (pull.position.gaps.length > 0) return "limited";
+  upsertCheckpoint(state.checkpoints, remoteSubscriptionId);
+  return "complete";
 }
 
 function recordSubscriptionResult(
@@ -634,6 +559,9 @@ export class FreshRssSyncCoordinator {
       continuations: (sidecar.continuations ?? []).map((continuation) => ({
         ...continuation,
       })),
+      headMarkers: (sidecar.headMarkers ?? []).map((marker) => ({
+        ...marker,
+      })),
       createdFeedCount: 0,
       linkedFeedCount: 0,
       ambiguousSubscriptionCount: 0,
@@ -686,6 +614,7 @@ export class FreshRssSyncCoordinator {
         articleBindings: syncState.articleBindings,
         checkpoints: syncState.checkpoints,
         continuations: syncState.continuations,
+        headMarkers: syncState.headMarkers,
       },
       nextFeeds: syncState.feeds,
       settingsChanged: syncState.settingsChanged,
@@ -766,6 +695,14 @@ export class FreshRssSyncCoordinator {
     const feedId = feed?.feedId;
     if (!feed || !feedId) return "complete";
 
+    // A position describes the feed it was pulled into, so a new or replaced
+    // local feed starts again from the newest article.
+    if (!priorBinding || staleFeedId) {
+      writePullPosition(syncState, subscription.remoteSubscriptionId, {
+        headArticleId: null,
+        gaps: [],
+      });
+    }
     if (resolution.staleFeedId) {
       await recoverStaleFeedItems(
         resolution.staleFeedId,
@@ -777,19 +714,18 @@ export class FreshRssSyncCoordinator {
       );
     }
 
-    const pageResult = await fetchSubscriptionArticles(
-      subscription,
+    const pullResult = await pullSubscriptionHistory({
+      remoteSubscriptionId: subscription.remoteSubscriptionId,
       client,
-      syncState.articleBindings.filter((binding) => binding.feedId === feedId),
-      findContinuation(
-        syncState.continuations,
-        subscription.remoteSubscriptionId,
+      articleBindings: syncState.articleBindings.filter(
+        (binding) => binding.feedId === feedId,
       ),
-      owner,
-    );
-    if (pageResult.outcome !== "ok") return pageResult.outcome;
+      position: readPullPosition(syncState, subscription.remoteSubscriptionId),
+      throwIfInactive: () => owner.throwIfInactive(),
+    });
+    if (pullResult.outcome !== "ok") return pullResult.outcome;
 
-    const prepared = prepareImportedArticles(pageResult.articles, feed);
+    const prepared = prepareImportedArticles(pullResult.articles, feed);
     const newItems = prepared.items;
     syncState.feeds[feedIndex] = applyFeedRetentionLimits(
       {
@@ -825,21 +761,12 @@ export class FreshRssSyncCoordinator {
       Object.assign(targetState, syncState);
       return "ambiguous-article";
     }
-    if (pageResult.cursor !== null) {
-      upsertContinuation(
-        syncState.continuations,
-        subscription.remoteSubscriptionId,
-        pageResult.cursor,
-      );
-      Object.assign(targetState, syncState);
-      return "limited";
-    }
-    removeContinuation(
-      syncState.continuations,
+    const result = recordPullProgress(
+      syncState,
       subscription.remoteSubscriptionId,
+      pullResult,
     );
-    upsertCheckpoint(syncState.checkpoints, subscription.remoteSubscriptionId);
     Object.assign(targetState, syncState);
-    return "complete";
+    return result;
   }
 }
