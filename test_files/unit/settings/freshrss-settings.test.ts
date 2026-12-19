@@ -44,6 +44,7 @@ function fixture(
   freshRss?: FreshRssSettings,
   state: {
     isStorageWriteBlocked?: boolean;
+    isReadOnlyStorage?: boolean;
     isMultiFeedRefreshActive?: boolean;
   } = {},
 ) {
@@ -51,6 +52,7 @@ function fixture(
     app: {},
     settings: { freshRss },
     isStorageWriteBlocked: state.isStorageWriteBlocked ?? false,
+    isReadOnlyStorage: state.isReadOnlyStorage ?? false,
     isMultiFeedRefreshActive: state.isMultiFeedRefreshActive ?? false,
     saveFreshRssConfiguration: vi.fn(async () => {}),
     testFreshRssConnection: vi.fn<() => Promise<FreshRssConnectionStatus>>(
@@ -306,7 +308,93 @@ describe("FreshRSS settings", () => {
     });
   });
 
+  describe("explaining read-only storage", () => {
+    const connected: FreshRssSettings = {
+      endpoint: "https://example.test/api/greader.php",
+      credentialReference: "test-reference",
+      status: "connected",
+    };
+
+    it("points to migration when the storage mode is read-only", () => {
+      const f = fixture(connected, {
+        isStorageWriteBlocked: true,
+        isReadOnlyStorage: true,
+      });
+      expect(f.host.textContent).toContain(
+        "This vault's storage is read-only. Migrate to shard storage v2 in Storage settings to change the connection.",
+      );
+      expect(f.host.textContent).not.toContain("Connected.");
+    });
+
+    it("asks the user to wait while synced files arrive", () => {
+      const f = fixture(connected, { isStorageWriteBlocked: true });
+      expect(f.host.textContent).toContain(
+        "This vault is read-only while shard storage v2 files arrive. Change the connection after they arrive.",
+      );
+      expect(f.host.textContent).not.toContain("Connected.");
+    });
+
+    it("explains a click that storage blocked after the page opened", () => {
+      const f = fixture(connected);
+      f.plugin.isStorageWriteBlocked = true;
+      f.button.click();
+      expect(f.host.textContent).toContain("This vault is read-only");
+    });
+  });
+
   describe("while a feed operation is running", () => {
+    it("drops the wait message once the refresh ends", () => {
+      vi.useFakeTimers();
+      try {
+        const f = fixture(
+          {
+            endpoint: "https://example.test/api/greader.php",
+            credentialReference: "test-reference",
+            status: "connected",
+          },
+          { isMultiFeedRefreshActive: true },
+        );
+        f.button.click();
+        vi.advanceTimersByTime(1500);
+        expect(f.host.textContent).toContain("Wait for the current refresh");
+        f.plugin.isMultiFeedRefreshActive = false;
+        vi.advanceTimersByTime(1500);
+        expect(f.host.textContent).not.toContain(
+          "Wait for the current refresh",
+        );
+        expect(f.host.textContent).toContain("Connected.");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("returns to the unsaved-changes message when edits are pending", () => {
+      vi.useFakeTimers();
+      try {
+        const f = fixture(undefined, { isMultiFeedRefreshActive: true });
+        type(f.inputs[0], "https://example.test/api/greader.php");
+        f.button.click();
+        f.plugin.isMultiFeedRefreshActive = false;
+        vi.advanceTimersByTime(1500);
+        expect(f.host.textContent).toContain("Changes are not saved");
+        expect(f.host.textContent).not.toContain(
+          "Wait for the current refresh",
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not show an old wait message when the page is opened again", () => {
+      const f = fixture(undefined, { isMultiFeedRefreshActive: true });
+      type(f.inputs[0], "https://example.test/api/greader.php");
+      f.button.click();
+      f.cleanup();
+      f.plugin.isMultiFeedRefreshActive = false;
+      const again = mount(f.page);
+      expect(again.host.textContent).toContain("Changes are not saved");
+    });
+
     it("neither saves nor tests, and asks the user to wait", async () => {
       const f = fixture(undefined, { isMultiFeedRefreshActive: true });
       type(f.inputs[0], "https://example.test/api/greader.php");

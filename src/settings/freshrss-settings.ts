@@ -15,6 +15,7 @@ interface FreshRssSettingsOwner {
   app: App;
   settings: { freshRss?: FreshRssSettings };
   isStorageWriteBlocked: boolean;
+  isReadOnlyStorage: boolean;
   isMultiFeedRefreshActive: boolean;
   saveFreshRssConfiguration(endpoint: string, reference: string): Promise<void>;
   testFreshRssConnection(): Promise<FreshRssConnectionStatus>;
@@ -43,6 +44,12 @@ const CONNECTION_MESSAGES: Record<FreshRssConnectionStatus, string> = {
 
 const REFRESH_RUNNING_MESSAGE =
   "Wait for the current refresh to finish, then test the connection.";
+const UNSAVED_MESSAGE =
+  "Changes are not saved. Test the connection to apply them.";
+const READ_ONLY_STORAGE_MESSAGE =
+  "This vault's storage is read-only. Migrate to shard storage v2 in Storage settings to change the connection.";
+const FILES_ARRIVING_MESSAGE =
+  "This vault is read-only while shard storage v2 files arrive. Change the connection after they arrive.";
 const INVALID_ENDPOINT_MESSAGE =
   "Enter a valid FreshRSS API endpoint, then test again.";
 const SAVE_FAILED_MESSAGE =
@@ -103,18 +110,14 @@ async function runConnectionTest(
   }
 }
 
-function renderPullStatus(
+/** Keeps a row's description current while it is on screen. */
+function keepDescriptionCurrent(
   setting: Setting,
-  owner: FreshRssSettingsOwner,
+  describe: () => string,
 ): () => void {
-  setting.setName("FreshRSS pull status");
-  let current = "";
   const update = () => {
-    const next = describePullStatus(owner.settings.freshRss);
-    if (current !== next) {
-      current = next;
-      setting.setDesc(next);
-    }
+    const next = describe();
+    if (setting.descEl.textContent !== next) setting.setDesc(next);
   };
   update();
   const timer = window.setInterval(() => {
@@ -126,6 +129,41 @@ function renderPullStatus(
     update();
   }, 1000);
   return () => window.clearInterval(timer);
+}
+
+function renderPullStatus(
+  setting: Setting,
+  owner: FreshRssSettingsOwner,
+): () => void {
+  setting.setName("FreshRSS pull status");
+  return keepDescriptionCurrent(setting, () =>
+    describePullStatus(owner.settings.freshRss),
+  );
+}
+
+function renderEndpoint(
+  setting: Setting,
+  owner: FreshRssSettingsOwner,
+  endpoint: string,
+  onChange: (value: string) => void,
+): void {
+  setting
+    .setName("FreshRSS endpoint")
+    .setDesc(
+      "Enter your API endpoint. Changes apply when you test the connection.",
+    );
+  setting.addText((text) => {
+    text.inputEl.setAttribute("aria-label", "FreshRSS endpoint");
+    text.inputEl.setAttribute("inputmode", "url");
+    text.inputEl.setAttribute("spellcheck", "false");
+    text.inputEl.setAttribute("autocapitalize", "off");
+    text.inputEl.setAttribute("autocorrect", "off");
+    text
+      .setPlaceholder("https://example.com/api/greader.php")
+      .setValue(endpoint)
+      .setDisabled(owner.isStorageWriteBlocked)
+      .onChange(onChange);
+  });
 }
 
 /** Native settings page: the secret component holds only the reference. */
@@ -140,11 +178,22 @@ export function createFreshRssSettingsPage(
   let notice: string | null = null;
   const statusRows = new Set<Setting>();
   const testButtons = new Set<ButtonComponent>();
-  const currentMessage = () =>
-    notice ??
-    CONNECTION_MESSAGES[
-      owner.settings.freshRss?.status ?? "credentials-unconfigured"
-    ];
+  const currentMessage = () => {
+    if (owner.isStorageWriteBlocked) {
+      return owner.isReadOnlyStorage
+        ? READ_ONLY_STORAGE_MESSAGE
+        : FILES_ARRIVING_MESSAGE;
+    }
+    if (notice === REFRESH_RUNNING_MESSAGE && !owner.isMultiFeedRefreshActive) {
+      notice = edited ? UNSAVED_MESSAGE : null;
+    }
+    return (
+      notice ??
+      CONNECTION_MESSAGES[
+        owner.settings.freshRss?.status ?? "credentials-unconfigured"
+      ]
+    );
+  };
   // Unsaved edits win; otherwise rows show what settings hold now.
   const loadFromSettings = () => {
     if (edited) return;
@@ -165,10 +214,14 @@ export function createFreshRssSettingsPage(
   const changed = () => {
     revision++;
     edited = true;
-    setMessage("Changes are not saved. Test the connection to apply them.");
+    setMessage(UNSAVED_MESSAGE);
   };
   const testConnection = async () => {
-    if (busy || owner.isStorageWriteBlocked) return;
+    if (busy) return;
+    if (owner.isStorageWriteBlocked) {
+      for (const row of statusRows) row.setDesc(currentMessage());
+      return;
+    }
     if (owner.isMultiFeedRefreshActive) {
       setMessage(REFRESH_RUNNING_MESSAGE);
       return;
@@ -201,25 +254,9 @@ export function createFreshRssSettingsPage(
         desc: "Enter your API endpoint. Changes apply when you test the connection.",
         render: (setting) => {
           loadFromSettings();
-          setting
-            .setName("FreshRSS endpoint")
-            .setDesc(
-              "Enter your API endpoint. Changes apply when you test the connection.",
-            );
-          setting.addText((text) => {
-            text.inputEl.setAttribute("aria-label", "FreshRSS endpoint");
-            text.inputEl.setAttribute("inputmode", "url");
-            text.inputEl.setAttribute("spellcheck", "false");
-            text.inputEl.setAttribute("autocapitalize", "off");
-            text.inputEl.setAttribute("autocorrect", "off");
-            text
-              .setPlaceholder("https://example.com/api/greader.php")
-              .setValue(endpoint)
-              .setDisabled(owner.isStorageWriteBlocked)
-              .onChange((value) => {
-                endpoint = value;
-                changed();
-              });
+          renderEndpoint(setting, owner, endpoint, (value) => {
+            endpoint = value;
+            changed();
           });
         },
       },
@@ -248,6 +285,10 @@ export function createFreshRssSettingsPage(
         render: (setting) => {
           loadFromSettings();
           setting.setName("Test connection").setDesc(currentMessage());
+          // Controls locked at render stay locked, so their reason stays too.
+          const stopUpdating = owner.isStorageWriteBlocked
+            ? undefined
+            : keepDescriptionCurrent(setting, currentMessage);
           setting.descEl.setAttribute("aria-live", "polite");
           statusRows.add(setting);
           let testButton: ButtonComponent | undefined;
@@ -262,6 +303,7 @@ export function createFreshRssSettingsPage(
               });
           });
           return () => {
+            stopUpdating?.();
             statusRows.delete(setting);
             if (testButton) testButtons.delete(testButton);
           };
