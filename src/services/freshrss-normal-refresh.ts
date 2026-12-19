@@ -38,13 +38,7 @@ export class FreshRssNormalRefresh {
       return undefined;
     }
 
-    let linkedFeedIds: ReadonlySet<string> | null = null;
-    try {
-      linkedFeedIds = await this.deps.getLinkedFeedIds();
-    } catch {
-      // The feed's persisted exclusion marker remains the safe routing signal
-      // when the sidecar cannot be read.
-    }
+    const linkedFeedIds = await this.readLinkedFeedIds();
 
     const shouldPull =
       selectedFeeds === undefined ||
@@ -64,6 +58,34 @@ export class FreshRssNormalRefresh {
         feed.excludeFromRefresh !== true &&
         !(feed.feedId && linkedFeedIds?.has(feed.feedId)),
     );
+  }
+
+  /**
+   * Pulls FreshRSS when the feed is linked to it. Returns false for a direct
+   * feed, including one the user excluded from refresh. A linked feed is never
+   * handed back for a direct fetch, even when the pull fails or storage is
+   * read-only.
+   */
+  public async pullIfLinked(feed: Feed): Promise<boolean> {
+    if (!this.deps.getSettings().freshRss) return false;
+    const linkedFeedIds = await this.readLinkedFeedIds();
+    const isLinked = linkedFeedIds
+      ? feed.feedId !== undefined && linkedFeedIds.has(feed.feedId)
+      : feed.excludeFromRefresh === true;
+    if (!isLinked) return false;
+
+    if (!this.deps.isReadOnlyStorage()) await this.refresh("targeted");
+    return true;
+  }
+
+  private async readLinkedFeedIds(): Promise<ReadonlySet<string> | null> {
+    try {
+      return await this.deps.getLinkedFeedIds();
+    } catch {
+      // The feed's persisted exclusion marker remains the safe routing signal
+      // when the sidecar cannot be read.
+      return null;
+    }
   }
 
   private getCurrentCandidates(selectedFeeds?: readonly Feed[]): Feed[] {

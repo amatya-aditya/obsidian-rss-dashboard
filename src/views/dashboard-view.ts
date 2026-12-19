@@ -5336,6 +5336,12 @@ export class RssDashboardView extends ItemView {
 
   private async handleUpdateFeed(feed: Feed): Promise<void> {
     try {
+      // FreshRSS is the only fetch source for a linked feed (ADR 0054).
+      if (await this.plugin.pullLinkedFeed(feed)) {
+        void this.render();
+        return;
+      }
+
       new Notice(`Updating feed "${feed.title}"...`);
 
       const updatedFeed = await this.plugin.feedParser.parseFeed(

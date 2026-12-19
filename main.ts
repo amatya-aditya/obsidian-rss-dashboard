@@ -1844,6 +1844,13 @@ export default class RssDashboardPlugin extends Plugin {
     await this.enqueueAutoReadProcessing();
   }
 
+  /** Pulls FreshRSS for a linked feed; false means the feed is a direct one. */
+  async pullLinkedFeed(feed: Feed): Promise<boolean> {
+    const pulled = await this.getFreshRssNormalRefresh().pullIfLinked(feed);
+    if (pulled) await this.enqueueAutoReadProcessing();
+    return pulled;
+  }
+
   refreshFeedsInFolder(folderPath: string): Promise<void> {
     return this.feedRefreshRunner.refreshFeedsInFolder(folderPath);
   }
