@@ -42,7 +42,7 @@ Use Migrate from a deprecated mode in 3.0. The importer writes to a separate des
 
 ### Repair Shard v2 storage
 
-Repair is available for writable Shard v2 vaults. It rebuilds shard files from articles already loaded on this device. It cannot recover articles that were never loaded. Repair is unavailable while the v2 receiver is in staged recovery or while a deprecated vault is read-only.
+Repair is available for writable Shard v2 vaults. It rebuilds shard files from articles already loaded on this device. It cannot recover articles that were never loaded. Before writing, the repair preview identifies readable shards that would contain fewer articles after repair; it cannot compare article counts for missing or unreadable shards. If the preview shows a reduction, cancel and let sync finish or restore the missing data before proceeding. Restore a missing or corrupt shard from a trusted copy before repair. Repair is unavailable while the v2 receiver is in staged recovery or while a deprecated vault is read-only.
 
 ### Export a portable bundle
 

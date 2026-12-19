@@ -730,7 +730,7 @@ describe("FeedStorageRepository", () => {
       expect(repository.getFeedShardHealth(loaded)).toBeNull();
     });
 
-    it("previews repair without writing, listing skipped feeds and shards that would lose articles", async () => {
+    it("previews article loss before repair and rebuilds from the loaded articles", async () => {
       const settings = cloneSettings();
       settings.storageMode = "vault-shards-v2";
       settings.storageFolder = "RSS Data/Feeds";
@@ -772,6 +772,16 @@ describe("FeedStorageRepository", () => {
       expect(await vaultAdapter(app).read("RSS Data/Feeds/feed-2.json")).toBe(
         shardBefore,
       );
+
+      const result = await repository.repairVaultShards(settings, saveData);
+      const repairedShard = JSON.parse(
+        await vaultAdapter(app).read("RSS Data/Feeds/feed-2.json"),
+      ) as { items: FeedItem[] };
+
+      expect(result).toEqual({ skippedFeedCount: 1 });
+      expect(repairedShard.items).toHaveLength(1);
+      expect(repairedShard.items[0].guid).toBe(twoArticles[0].guid);
+      expect(repository.getFeedShardHealth(shrinking)).toBeNull();
     });
 
     it("counts the feeds this device has not loaded and has nothing to rebuild from", async () => {
