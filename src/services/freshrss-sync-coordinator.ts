@@ -1,3 +1,4 @@
+import { clearFeedImportState } from "../utils/feed-import-status";
 import type { Feed, FeedItem, RssDashboardSettings } from "../types/types";
 import { normalizeUrlForComparison } from "../utils/url-utils";
 import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
@@ -176,6 +177,18 @@ function cloneSidecar(sidecar: FreshRssSidecarFile): FreshRssSidecarFile {
   };
 }
 
+/**
+ * Makes FreshRSS the feed's only fetch source. A failed or interrupted direct
+ * import no longer applies, so its state is dropped too. Returns whether the
+ * feed changed.
+ */
+function claimFeedForFreshRss(feed: Feed): boolean {
+  const hadImportState = clearFeedImportState(feed);
+  const changed = hadImportState || feed.excludeFromRefresh !== true;
+  feed.excludeFromRefresh = true;
+  return changed;
+}
+
 function resolveFeedForSubscription(
   subscription: FreshRssSubscription,
   feeds: Feed[],
@@ -201,8 +214,7 @@ function resolveFeedForSubscription(
     if (!binding) return { kind: "ambiguous" };
     const feed = feeds.find((candidate) => candidate.feedId === binding.feedId);
     if (feed) {
-      const changed = feed.excludeFromRefresh !== true;
-      feed.excludeFromRefresh = true;
+      const changed = claimFeedForFreshRss(feed);
       return { kind: "linked", feedId: binding.feedId, changed };
     }
     staleFeedId = binding.feedId;
@@ -221,10 +233,9 @@ function resolveFeedForSubscription(
   if (candidates.length === 1) {
     const feed = candidates[0];
     if (!feed) return { kind: "ambiguous" };
-    const changed = !feed.feedId || feed.excludeFromRefresh !== true;
+    const changed = claimFeedForFreshRss(feed) || !feed.feedId;
     const feedId = feed.feedId ?? createFeedId();
     feed.feedId = feedId;
-    feed.excludeFromRefresh = true;
     bindings.push({
       feedId,
       remoteSubscriptionId: subscription.remoteSubscriptionId,

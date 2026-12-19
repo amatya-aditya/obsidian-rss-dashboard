@@ -151,7 +151,10 @@ function setupDomainIconToggle(
 
             // Re-fetch all matching feed icons asynchronously
             void (async () => {
-              const entries = collectDomainFeeds(feeds, matchesDomain);
+              const entries = collectDomainFeeds(
+                await plugin.getDirectFeeds(),
+                matchesDomain,
+              );
               await fetchDomainFeedIcons(
                 entries,
                 plugin.settings.display,

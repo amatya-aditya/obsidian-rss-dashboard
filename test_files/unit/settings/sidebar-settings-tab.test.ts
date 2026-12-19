@@ -117,6 +117,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -151,6 +152,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -178,6 +180,7 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -196,6 +199,47 @@ describe("renderSidebarSettingsTab() - domain icon toggles", () => {
 
     expect(plugin.settings.display.useDomainIconsPodcast).toBe(true);
     expect(vi.mocked(plugin.saveSettings)).toHaveBeenCalledTimes(2);
+  });
+
+  it("looks up icons only for feeds that fetch from their own source", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const settings = cloneSettings();
+    settings.display.useDomainIconsRss = false;
+    const [linked, direct] = ["linked", "direct"].map((name): Feed => ({
+      title: name,
+      url: `https://${name}.example.test/feed.xml`,
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+    }));
+    settings.feeds = [linked, direct];
+    const refreshFeed = vi
+      .spyOn(FeedParser.prototype, "refreshFeed")
+      .mockImplementation(async (feed) => ({ ...feed, iconUrl: "icon.png" }));
+    const plugin = {
+      app: obsidian.App.createMock(),
+      settings,
+      saveSettings: vi.fn(async () => {}),
+      clearPlaybackProgress: vi.fn(async () => 0),
+      getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => [direct]),
+    } as unknown as RssDashboardPlugin;
+
+    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
+    setToggle(
+      getSettingByName(
+        containerEl,
+        "Use site icons/favicons for RSS feeds",
+      ).querySelector('input[type="checkbox"]') as HTMLInputElement,
+      true,
+    );
+    await flushPromises();
+
+    expect(refreshFeed.mock.calls.map(([feed]) => feed.url)).toEqual([
+      direct.url,
+    ]);
+    expect(direct.iconUrl).toBe("icon.png");
+    expect(linked.iconUrl).toBeUndefined();
   });
 });
 
@@ -445,6 +489,7 @@ describe("renderSidebarSettingsTab() - disabled icon rows", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -480,6 +525,7 @@ describe("renderSidebarSettingsTab() - disabled icon rows", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -505,6 +551,7 @@ describe("renderSidebarSettingsTab() - disabled icon rows", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -530,6 +577,7 @@ describe("renderSidebarSettingsTab() - disabled icon rows", () => {
       saveSettings: vi.fn(async () => {}),
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
@@ -558,6 +606,7 @@ describe("Sidebar icon reorder controls with the toolbar hidden", () => {
       saveSettings,
       clearPlaybackProgress: vi.fn(async () => 0),
       getActiveDashboardView: vi.fn(async () => null),
+      getDirectFeeds: vi.fn(async () => settings.feeds),
     } as unknown as RssDashboardPlugin;
 
     renderSidebarSettingsTab(containerEl, plugin, vi.fn());
