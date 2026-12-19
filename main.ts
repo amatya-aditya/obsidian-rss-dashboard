@@ -2981,7 +2981,7 @@ export default class RssDashboardPlugin extends Plugin {
     return this.getFreshRssSetup().testConnection();
   }
 
-  /** Core entry point for FreshRSS sync; no command or settings control exposes it yet. */
+  /** Core entry point for FreshRSS sync; the dashboard's normal refresh calls it. */
   public async syncFreshRssNow(): Promise<FreshRssSyncOutcome> {
     const signal = this.feedOperationTracker.begin(1);
     if (!signal) return { outcome: "not-started" };

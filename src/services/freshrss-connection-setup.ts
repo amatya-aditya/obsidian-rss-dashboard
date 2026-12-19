@@ -52,7 +52,7 @@ export class FreshRssConnectionSetup {
       : "";
     const settings = this.getSettings();
     const previous = settings.freshRss;
-    settings.freshRss = {
+    const next: FreshRssSettings = {
       endpoint: normalizedEndpoint,
       credentialReference,
       status:
@@ -63,8 +63,17 @@ export class FreshRssConnectionSetup {
             ? "test-required"
             : "credentials-unconfigured",
     };
+    settings.freshRss = next;
     this.generation += 1;
-    await this.saveSettings();
+    try {
+      await this.saveSettings();
+    } catch (error) {
+      if (settings.freshRss === next) {
+        if (previous) settings.freshRss = previous;
+        else delete settings.freshRss;
+      }
+      throw error;
+    }
   }
 
   public async testConnection(): Promise<FreshRssConnectionStatus> {

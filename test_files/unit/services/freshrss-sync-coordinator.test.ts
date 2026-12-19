@@ -2020,6 +2020,143 @@ describe("FreshRSS inbound sync", () => {
     expect(request).not.toHaveBeenCalled();
     expect(sidecarRepository.read).not.toHaveBeenCalled();
   });
+
+  describe("configuration changed while a pull is running", () => {
+    function emptyPullRequests(onLastRequest: () => void) {
+      return vi
+        .fn<FreshRssHttpClient["request"]>()
+        .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({ userId: scope.remoteUserId }),
+        })
+        .mockResolvedValueOnce({
+          status: 200,
+          text: JSON.stringify({
+            subscriptions: [
+              {
+                id: "feed/6",
+                title: "Remote title",
+                url: "https://feed.example.test/rss.xml",
+              },
+            ],
+          }),
+        })
+        .mockImplementationOnce(async () => {
+          onLastRequest();
+          return { status: 200, text: JSON.stringify({ itemRefs: [] }) };
+        });
+    }
+
+    it("records the success on the configuration the pull started with", async () => {
+      const settings = makeSettings();
+      settings.freshRss = {
+        endpoint,
+        credentialReference: "ref-a",
+        status: "connected",
+      };
+      const sidecar = makeSidecar();
+      const coordinator = new FreshRssSyncCoordinator({
+        httpClient: { request: emptyPullRequests(() => undefined) },
+        getSettings: () => settings,
+        saveSettings: async () => undefined,
+        verifyPersistedFeeds: async () => undefined,
+        sidecarRepository: {
+          read: vi.fn(async () => sidecar),
+          write: vi.fn(async () => undefined),
+        },
+      });
+
+      await coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      });
+
+      expect(settings.freshRss.lastSuccessfulPullAt).toEqual(
+        expect.any(Number),
+      );
+    });
+
+    it("does not stamp a success on a configuration saved during the pull", async () => {
+      const settings = makeSettings();
+      settings.freshRss = {
+        endpoint,
+        credentialReference: "ref-a",
+        status: "connected",
+      };
+      const replacement = {
+        endpoint,
+        credentialReference: "ref-b",
+        status: "test-required" as const,
+      };
+      const sidecar = makeSidecar();
+      const coordinator = new FreshRssSyncCoordinator({
+        httpClient: {
+          request: emptyPullRequests(() => {
+            settings.freshRss = replacement;
+          }),
+        },
+        getSettings: () => settings,
+        saveSettings: async () => undefined,
+        verifyPersistedFeeds: async () => undefined,
+        sidecarRepository: {
+          read: vi.fn(async () => sidecar),
+          write: vi.fn(async () => undefined),
+        },
+      });
+
+      await coordinator.run({
+        endpoint,
+        credentials,
+        scope,
+        owner: makeOwner(),
+      });
+
+      expect(replacement).not.toHaveProperty("lastSuccessfulPullAt");
+    });
+
+    it("does not roll a failed pull back onto a different configuration", async () => {
+      const settings = makeSettings();
+      settings.freshRss = {
+        endpoint,
+        credentialReference: "ref-a",
+        status: "connected",
+        lastSuccessfulPullAt: 100,
+      };
+      const replacement = {
+        endpoint,
+        credentialReference: "ref-b",
+        status: "connected" as const,
+        lastSuccessfulPullAt: 777,
+      };
+      const sidecar = makeSidecar();
+      const coordinator = new FreshRssSyncCoordinator({
+        httpClient: {
+          request: emptyPullRequests(() => {
+            settings.freshRss = replacement;
+          }),
+        },
+        getSettings: () => settings,
+        saveSettings: vi
+          .fn<() => Promise<void>>()
+          .mockRejectedValueOnce(new Error("settings write failed"))
+          .mockResolvedValue(undefined),
+        verifyPersistedFeeds: async () => undefined,
+        sidecarRepository: {
+          read: vi.fn(async () => sidecar),
+          write: vi.fn(async () => undefined),
+        },
+      });
+
+      await expect(
+        coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+      ).rejects.toThrow("settings write failed");
+
+      expect(replacement.lastSuccessfulPullAt).toBe(777);
+    });
+  });
 });
 
 /** Serves one subscription newest first, paging by item ID as FreshRSS does. */

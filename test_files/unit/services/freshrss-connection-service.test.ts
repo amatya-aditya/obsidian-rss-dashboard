@@ -112,7 +112,7 @@ describe("FreshRSS connection credentials", () => {
         endpoint: "https://reader.example.test/greader.php",
         credentialBundle: "{}",
       }),
-    ).resolves.toEqual({ outcome: "credentials-rejected" });
+    ).resolves.toEqual({ outcome: "secret-invalid" });
     expect(request).not.toHaveBeenCalled();
   });
 

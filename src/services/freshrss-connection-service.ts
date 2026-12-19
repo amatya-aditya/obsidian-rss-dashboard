@@ -24,6 +24,7 @@ export interface FreshRssConnectionScope {
 
 export type FreshRssConnectionTestResult =
   | { outcome: "connected"; scope: FreshRssConnectionScope }
+  | { outcome: "secret-invalid" }
   | { outcome: "credentials-rejected" }
   | { outcome: "server-unavailable" };
 
@@ -184,7 +185,7 @@ export class FreshRssConnectionService {
   }): Promise<FreshRssConnectionTestResult> {
     const credentials = parseCredentialBundle(input.credentialBundle);
     if (!credentials) {
-      return { outcome: "credentials-rejected" };
+      return { outcome: "secret-invalid" };
     }
 
     let endpoint: string;

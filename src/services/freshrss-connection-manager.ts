@@ -48,25 +48,33 @@ export async function testFreshRssConnection(input: {
   }
   if (!credentialBundle) return updateStatus("secret-unavailable");
 
+  let result: Awaited<
+    ReturnType<typeof input.connectionService.testConnection>
+  >;
   try {
-    const result = await input.connectionService.testConnection({
+    result = await input.connectionService.testConnection({
       endpoint,
       credentialBundle,
     });
+  } catch {
     if (!isCurrent()) return input.settings.status;
-    if (result.outcome !== "connected") return updateStatus(result.outcome);
+    return updateStatus("server-unavailable");
+  }
+  if (!isCurrent()) return input.settings.status;
+  if (result.outcome !== "connected") return updateStatus(result.outcome);
 
+  let activated: boolean;
+  try {
     await input.ensureSidecarFolder();
     if (!isCurrent()) return input.settings.status;
     const activation = await input
       .getScopeRepository()
       .activate(result.scope, isCurrent);
     if (!isCurrent()) return input.settings.status;
-    return updateStatus(
-      activation.outcome === "activated" ? "connected" : "server-unavailable",
-    );
+    activated = activation.outcome === "activated";
   } catch {
     if (!isCurrent()) return input.settings.status;
-    return updateStatus("server-unavailable");
+    return updateStatus("storage-failed");
   }
+  return updateStatus(activated ? "connected" : "storage-failed");
 }

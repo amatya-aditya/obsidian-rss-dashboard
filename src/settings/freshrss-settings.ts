@@ -1,5 +1,10 @@
 import { SecretComponent } from "obsidian";
-import type { App, Setting, SettingDefinitionPage } from "obsidian";
+import type {
+  App,
+  ButtonComponent,
+  Setting,
+  SettingDefinitionPage,
+} from "obsidian";
 import { canonicalizeFreshRssEndpoint } from "../services/freshrss-connection-service";
 import type {
   FreshRssConnectionStatus,
@@ -9,7 +14,8 @@ import type {
 interface FreshRssSettingsOwner {
   app: App;
   settings: { freshRss?: FreshRssSettings };
-  isStagedArrivalReadOnly: boolean;
+  isStorageWriteBlocked: boolean;
+  isMultiFeedRefreshActive: boolean;
   saveFreshRssConfiguration(endpoint: string, reference: string): Promise<void>;
   testFreshRssConnection(): Promise<FreshRssConnectionStatus>;
 }
@@ -26,10 +32,21 @@ const CONNECTION_MESSAGES: Record<FreshRssConnectionStatus, string> = {
   "test-required": "Test the connection to use this configuration.",
   "credentials-rejected":
     "FreshRSS rejected the credentials. Check the secret and test again.",
+  "secret-invalid":
+    "The selected secret must be a JSON object with username and apiPassword fields.",
   "server-unavailable":
     "FreshRSS could not be reached. Check the endpoint and server, then test again.",
+  "storage-failed":
+    "FreshRSS accepted the connection, but the vault could not save it. Check vault storage and test again.",
   connected: "Connected. Use dashboard refresh to pull articles.",
 };
+
+const REFRESH_RUNNING_MESSAGE =
+  "Wait for the current refresh to finish, then test the connection.";
+const INVALID_ENDPOINT_MESSAGE =
+  "Enter a valid FreshRSS API endpoint, then test again.";
+const SAVE_FAILED_MESSAGE =
+  "The connection settings could not be saved. Check vault storage and test again.";
 
 function formatPullTime(value?: number): string {
   return typeof value === "number" && Number.isFinite(value)
@@ -52,53 +69,126 @@ function describePullStatus(settings?: FreshRssSettings): string {
   return `Last pull attempt: ${formatPullTime(attempt)}. Last successful pull: ${formatPullTime(success)}. Use dashboard refresh to pull articles.${guidance}`;
 }
 
+/** Saves changed settings, then tests; messages never carry exception text. */
+async function runConnectionTest(
+  owner: FreshRssSettingsOwner,
+  endpoint: string,
+  reference: string,
+): Promise<{ message: string; tested: boolean }> {
+  let normalizedEndpoint: string;
+  try {
+    normalizedEndpoint = endpoint.trim()
+      ? canonicalizeFreshRssEndpoint(endpoint)
+      : "";
+  } catch {
+    return { message: INVALID_ENDPOINT_MESSAGE, tested: false };
+  }
+  const saved = owner.settings.freshRss;
+  if (
+    !saved ||
+    saved.endpoint !== normalizedEndpoint ||
+    saved.credentialReference !== reference
+  ) {
+    try {
+      await owner.saveFreshRssConfiguration(endpoint, reference);
+    } catch {
+      return { message: SAVE_FAILED_MESSAGE, tested: false };
+    }
+  }
+  try {
+    const result = await owner.testFreshRssConnection();
+    return { message: CONNECTION_MESSAGES[result], tested: true };
+  } catch {
+    return { message: SAVE_FAILED_MESSAGE, tested: false };
+  }
+}
+
+function renderPullStatus(
+  setting: Setting,
+  owner: FreshRssSettingsOwner,
+): () => void {
+  setting.setName("FreshRSS pull status");
+  let current = "";
+  const update = () => {
+    const next = describePullStatus(owner.settings.freshRss);
+    if (current !== next) {
+      current = next;
+      setting.setDesc(next);
+    }
+  };
+  update();
+  const timer = window.setInterval(() => {
+    const ownerWindow = setting.settingEl.ownerDocument.defaultView;
+    if (!setting.settingEl.isConnected || !ownerWindow || ownerWindow.closed) {
+      window.clearInterval(timer);
+      return;
+    }
+    update();
+  }, 1000);
+  return () => window.clearInterval(timer);
+}
+
 /** Native settings page: the secret component holds only the reference. */
 export function createFreshRssSettingsPage(
   owner: FreshRssSettingsOwner,
 ): SettingDefinitionPage {
-  let endpoint = owner.settings.freshRss?.endpoint ?? "";
-  let reference = owner.settings.freshRss?.credentialReference ?? "";
+  let endpoint = "";
+  let reference = "";
   let revision = 0;
+  let edited = false;
   let busy = false;
+  let notice: string | null = null;
   const statusRows = new Set<Setting>();
-  let message =
+  const testButtons = new Set<ButtonComponent>();
+  const currentMessage = () =>
+    notice ??
     CONNECTION_MESSAGES[
       owner.settings.freshRss?.status ?? "credentials-unconfigured"
     ];
+  // Unsaved edits win; otherwise rows show what settings hold now.
+  const loadFromSettings = () => {
+    if (edited) return;
+    endpoint = owner.settings.freshRss?.endpoint ?? "";
+    reference = owner.settings.freshRss?.credentialReference ?? "";
+    if (!busy) notice = null;
+  };
   const setMessage = (value: string) => {
-    message = value;
+    notice = value;
     for (const row of statusRows) row.setDesc(value);
+  };
+  const setBusy = (value: boolean) => {
+    busy = value;
+    for (const button of testButtons) {
+      button.setDisabled(value || owner.isStorageWriteBlocked);
+    }
   };
   const changed = () => {
     revision++;
+    edited = true;
     setMessage("Changes are not saved. Test the connection to apply them.");
   };
   const testConnection = async () => {
-    if (busy || owner.isStagedArrivalReadOnly) return;
-    busy = true;
+    if (busy || owner.isStorageWriteBlocked) return;
+    if (owner.isMultiFeedRefreshActive) {
+      setMessage(REFRESH_RUNNING_MESSAGE);
+      return;
+    }
+    setBusy(true);
     const testedRevision = revision;
     const testedEndpoint = endpoint;
     const testedReference = reference;
     setMessage("Testing the connection…");
     try {
-      const saved = owner.settings.freshRss;
-      const normalizedEndpoint = testedEndpoint.trim()
-        ? canonicalizeFreshRssEndpoint(testedEndpoint)
-        : "";
-      if (
-        !saved ||
-        saved.endpoint !== normalizedEndpoint ||
-        saved.credentialReference !== testedReference
-      ) {
-        await owner.saveFreshRssConfiguration(testedEndpoint, testedReference);
-      }
-      const result = await owner.testFreshRssConnection();
-      if (revision === testedRevision) setMessage(CONNECTION_MESSAGES[result]);
-    } catch {
-      if (revision === testedRevision)
-        setMessage("Check the endpoint and vault storage, then test again.");
+      const outcome = await runConnectionTest(
+        owner,
+        testedEndpoint,
+        testedReference,
+      );
+      if (revision !== testedRevision) return;
+      if (outcome.tested) edited = false;
+      setMessage(outcome.message);
     } finally {
-      busy = false;
+      setBusy(false);
     }
   };
   return {
@@ -110,6 +200,7 @@ export function createFreshRssSettingsPage(
         name: "FreshRSS endpoint",
         desc: "Enter your API endpoint. Changes apply when you test the connection.",
         render: (setting) => {
+          loadFromSettings();
           setting
             .setName("FreshRSS endpoint")
             .setDesc(
@@ -117,10 +208,14 @@ export function createFreshRssSettingsPage(
             );
           setting.addText((text) => {
             text.inputEl.setAttribute("aria-label", "FreshRSS endpoint");
+            text.inputEl.setAttribute("inputmode", "url");
+            text.inputEl.setAttribute("spellcheck", "false");
+            text.inputEl.setAttribute("autocapitalize", "off");
+            text.inputEl.setAttribute("autocorrect", "off");
             text
               .setPlaceholder("https://example.com/api/greader.php")
               .setValue(endpoint)
-              .setDisabled(owner.isStagedArrivalReadOnly)
+              .setDisabled(owner.isStorageWriteBlocked)
               .onChange((value) => {
                 endpoint = value;
                 changed();
@@ -132,12 +227,13 @@ export function createFreshRssSettingsPage(
         name: "SecretStorage reference",
         desc: "Link an Obsidian secret containing a JSON object with username and apiPassword fields.",
         render: (setting) => {
+          loadFromSettings();
           setting
             .setName("SecretStorage reference")
             .setDesc(
               "Link an Obsidian secret containing a JSON object with username and apiPassword fields.",
             );
-          if (owner.isStagedArrivalReadOnly) return;
+          if (owner.isStorageWriteBlocked) return;
           new SecretComponent(owner.app, setting.controlEl)
             .setValue(reference)
             .onChange((value) => {
@@ -150,50 +246,31 @@ export function createFreshRssSettingsPage(
         name: "Test connection",
         desc: "Save the endpoint and reference, then test the FreshRSS connection.",
         render: (setting) => {
-          setting.setName("Test connection").setDesc(message);
+          loadFromSettings();
+          setting.setName("Test connection").setDesc(currentMessage());
           setting.descEl.setAttribute("aria-live", "polite");
           statusRows.add(setting);
-          setting.addButton((button) =>
+          let testButton: ButtonComponent | undefined;
+          setting.addButton((button) => {
+            testButton = button;
+            testButtons.add(button);
             button
               .setButtonText("Test connection")
-              .setDisabled(owner.isStagedArrivalReadOnly)
+              .setDisabled(busy || owner.isStorageWriteBlocked)
               .onClick(() => {
                 void testConnection();
-              }),
-          );
+              });
+          });
           return () => {
             statusRows.delete(setting);
+            if (testButton) testButtons.delete(testButton);
           };
         },
       },
       {
         name: "FreshRSS pull status",
         desc: "The most recent FreshRSS pull attempt and successful pull.",
-        render: (setting) => {
-          setting.setName("FreshRSS pull status");
-          let current = "";
-          const update = () => {
-            const next = describePullStatus(owner.settings.freshRss);
-            if (current !== next) {
-              current = next;
-              setting.setDesc(next);
-            }
-          };
-          update();
-          const timer = window.setInterval(() => {
-            const ownerWindow = setting.settingEl.ownerDocument.defaultView;
-            if (
-              !setting.settingEl.isConnected ||
-              !ownerWindow ||
-              ownerWindow.closed
-            ) {
-              window.clearInterval(timer);
-              return;
-            }
-            update();
-          }, 1000);
-          return () => window.clearInterval(timer);
-        },
+        render: (setting) => renderPullStatus(setting, owner),
       },
     ],
   };

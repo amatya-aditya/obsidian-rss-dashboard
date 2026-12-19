@@ -337,4 +337,70 @@ describe("FreshRSS connection setup integration", () => {
     });
     expect(requestCount).toBe(0);
   });
+
+  describe("saving configuration", () => {
+    it("restores the previous configuration when settings cannot be saved", async () => {
+      const settings = settingsForSetup();
+      const previous = settings.freshRss;
+      const { setup, saveSettings } = createSetup(settings);
+      saveSettings.mockRejectedValueOnce(new Error("disk full"));
+
+      await expect(
+        setup.saveConfiguration("https://other.example.test/api", "other-ref"),
+      ).rejects.toThrow("disk full");
+
+      expect(settings.freshRss).toBe(previous);
+    });
+
+    it("removes a configuration that never existed when saving fails", async () => {
+      const settings = settingsForSetup();
+      delete settings.freshRss;
+      const { setup, saveSettings } = createSetup(settings);
+      saveSettings.mockRejectedValueOnce(new Error("disk full"));
+
+      await expect(
+        setup.saveConfiguration(endpoint, "managed-ref"),
+      ).rejects.toThrow("disk full");
+
+      expect(settings.freshRss).toBeUndefined();
+    });
+
+    it("keeps a configuration that replaced the failed save", async () => {
+      const settings = settingsForSetup();
+      const { setup, saveSettings } = createSetup(settings);
+      const replacement = {
+        endpoint,
+        credentialReference: "newer-ref",
+        status: "test-required" as const,
+      };
+      saveSettings.mockImplementationOnce(async () => {
+        settings.freshRss = replacement;
+        throw new Error("disk full");
+      });
+
+      await expect(
+        setup.saveConfiguration("https://other.example.test/api", "other-ref"),
+      ).rejects.toThrow("disk full");
+
+      expect(settings.freshRss).toBe(replacement);
+    });
+  });
+
+  it.each(["secret-invalid", "storage-failed"] as const)(
+    "does not pull while the connection status is %s",
+    async (status) => {
+      const settings = settingsForSetup();
+      settings.freshRss!.status = status;
+      const { setup } = createSetup(settings);
+      const owner = {
+        signal: new AbortController().signal,
+        beginCommit: vi.fn(),
+        throwIfInactive: vi.fn(),
+      };
+
+      await expect(setup.syncNow(owner)).resolves.toEqual({
+        outcome: "connection-required",
+      });
+    },
+  );
 });

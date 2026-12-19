@@ -2,35 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import { createFreshRssSettingsPage } from "../../../src/settings/freshrss-settings";
+import { RssDashboardSettingTab } from "../../../src/settings/settings-tab";
+import type RssDashboardPlugin from "../../../main";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type {
   FreshRssConnectionStatus,
   FreshRssSettings,
 } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
-
-vi.mock("obsidian", async (importOriginal) => {
-  const original = await importOriginal<typeof import("obsidian")>();
-  return {
-    ...original,
-    SecretComponent: class {
-      private input: HTMLInputElement;
-      constructor(_app: unknown, container: HTMLElement) {
-        this.input = container.createEl("input", { type: "text" });
-        this.input.setAttribute("aria-label", "SecretStorage reference");
-      }
-      setValue(value: string) {
-        this.input.value = value;
-        return this;
-      }
-      onChange(callback: (value: string | null) => void) {
-        this.input.addEventListener("input", () =>
-          callback(this.input.value || null),
-        );
-        return this;
-      }
-    },
-  };
-});
 
 let pendingCleanup: Array<() => void> = [];
 
@@ -45,11 +24,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function fixture(freshRss?: FreshRssSettings) {
+function mount(page: ReturnType<typeof createFreshRssSettingsPage>) {
+  const host = document.body.createDiv();
+  const rows = page.items as SettingDefinitionRender[];
+  const cleanups = rows.map((row) =>
+    row.render(new Setting(host), {} as never),
+  );
+  const cleanup = () => {
+    for (const fn of cleanups) if (typeof fn === "function") fn();
+  };
+  pendingCleanup.push(cleanup);
+  const inputs = host.querySelectorAll<HTMLInputElement>("input");
+  const button = host.querySelector<HTMLButtonElement>("button");
+  if (!button) throw new Error("Missing Test connection button");
+  return { host, inputs, button, cleanups, cleanup };
+}
+
+function fixture(
+  freshRss?: FreshRssSettings,
+  state: {
+    isStorageWriteBlocked?: boolean;
+    isMultiFeedRefreshActive?: boolean;
+  } = {},
+) {
   const plugin = {
     app: {},
     settings: { freshRss },
-    isStagedArrivalReadOnly: false,
+    isStorageWriteBlocked: state.isStorageWriteBlocked ?? false,
+    isMultiFeedRefreshActive: state.isMultiFeedRefreshActive ?? false,
     saveFreshRssConfiguration: vi.fn(async () => {}),
     testFreshRssConnection: vi.fn<() => Promise<FreshRssConnectionStatus>>(
       async () => "connected",
@@ -58,20 +60,12 @@ function fixture(freshRss?: FreshRssSettings) {
   const page = createFreshRssSettingsPage(
     plugin as unknown as Parameters<typeof createFreshRssSettingsPage>[0],
   );
-  const host = document.body.createDiv();
-  const rows = page.items as SettingDefinitionRender[];
-  const cleanups = rows.map((row) =>
-    row.render(new Setting(host), {} as never),
-  );
-  pendingCleanup.push(
-    ...cleanups.filter(
-      (cleanup): cleanup is () => void => typeof cleanup === "function",
-    ),
-  );
-  const inputs = host.querySelectorAll<HTMLInputElement>("input");
-  const button = host.querySelector<HTMLButtonElement>("button");
-  if (!button) throw new Error("Missing Test connection button");
-  return { plugin, page, host, inputs, button, cleanups };
+  return { plugin, page, ...mount(page) };
+}
+
+function type(input: HTMLInputElement, value: string) {
+  input.value = value;
+  input.dispatchEvent(new Event("input"));
 }
 
 describe("FreshRSS settings", () => {
@@ -90,6 +84,16 @@ describe("FreshRSS settings", () => {
     expect(f.host.textContent).not.toContain("Pull now");
   });
 
+  it("asks for a URL keyboard without autocorrect on the endpoint input", () => {
+    const f = fixture();
+    const input = f.inputs[0];
+    expect(input.type).toBe("text");
+    expect(input.getAttribute("inputmode")).toBe("url");
+    expect(input.getAttribute("spellcheck")).toBe("false");
+    expect(input.getAttribute("autocapitalize")).toBe("off");
+    expect(input.getAttribute("autocorrect")).toBe("off");
+  });
+
   it("saves the endpoint and reference before testing, then shows the result", async () => {
     const f = fixture();
     f.inputs[0].value = "https://example.test/api/greader.php";
@@ -105,15 +109,18 @@ describe("FreshRSS settings", () => {
     expect(f.plugin.testFreshRssConnection).toHaveBeenCalledOnce();
   });
 
-  it("shows an actionable error if configuration cannot be saved", async () => {
+  it("shows a save error, not raw exception text, if configuration cannot be saved", async () => {
     const f = fixture();
     f.plugin.saveFreshRssConfiguration.mockRejectedValueOnce(
-      new Error("invalid"),
+      new Error("raw-exception-detail"),
     );
     f.button.click();
     await vi.waitFor(() =>
-      expect(f.host.textContent).toContain("Check the endpoint"),
+      expect(f.host.textContent).toContain(
+        "The connection settings could not be saved. Check vault storage and test again.",
+      ),
     );
+    expect(f.host.textContent).not.toContain("raw-exception-detail");
     expect(f.plugin.testFreshRssConnection).not.toHaveBeenCalled();
   });
 
@@ -226,5 +233,202 @@ describe("FreshRSS settings", () => {
     await vi.waitFor(() =>
       expect(f.host.textContent).toContain("Changes are not saved"),
     );
+  });
+
+  it("is registered as a page by the settings tab definitions", () => {
+    const plugin = {
+      app: {},
+      settings: structuredClone(DEFAULT_SETTINGS),
+      isStorageWriteBlocked: false,
+      isMultiFeedRefreshActive: false,
+    } as unknown as RssDashboardPlugin;
+    const tab = new RssDashboardSettingTab(plugin.app, plugin);
+    const page = tab
+      .getSettingDefinitions()
+      .find(
+        (item) =>
+          "type" in item && item.type === "page" && item.name === "FreshRSS",
+      );
+    expect(page).toBeDefined();
+  });
+
+  it("explains secrets that are not a username and apiPassword object", async () => {
+    const f = fixture();
+    f.plugin.testFreshRssConnection.mockResolvedValueOnce("secret-invalid");
+    f.button.click();
+    await vi.waitFor(() =>
+      expect(f.host.textContent).toContain(
+        "The selected secret must be a JSON object with username and apiPassword fields.",
+      ),
+    );
+  });
+
+  it("explains a local storage failure after FreshRSS accepted the connection", async () => {
+    const f = fixture();
+    f.plugin.testFreshRssConnection.mockResolvedValueOnce("storage-failed");
+    f.button.click();
+    await vi.waitFor(() =>
+      expect(f.host.textContent).toContain(
+        "FreshRSS accepted the connection, but the vault could not save it. Check vault storage and test again.",
+      ),
+    );
+  });
+
+  it("shows an invalid endpoint separately from a failed save", async () => {
+    const f = fixture();
+    type(f.inputs[0], "not a url");
+    f.button.click();
+    await vi.waitFor(() =>
+      expect(f.host.textContent).toContain(
+        "Enter a valid FreshRSS API endpoint, then test again.",
+      ),
+    );
+    expect(f.host.textContent).not.toContain("could not be saved");
+    expect(f.plugin.saveFreshRssConfiguration).not.toHaveBeenCalled();
+    expect(f.plugin.testFreshRssConnection).not.toHaveBeenCalled();
+  });
+
+  describe("read-only storage", () => {
+    it("disables editing and testing when writes are blocked at render", () => {
+      const f = fixture(undefined, { isStorageWriteBlocked: true });
+      expect(f.button.disabled).toBe(true);
+      expect(f.inputs[0].disabled).toBe(true);
+      expect(f.inputs).toHaveLength(1);
+    });
+
+    it("does not save or test if writes become blocked before the click", async () => {
+      const f = fixture();
+      f.plugin.isStorageWriteBlocked = true;
+      f.button.click();
+      await Promise.resolve();
+      expect(f.plugin.saveFreshRssConfiguration).not.toHaveBeenCalled();
+      expect(f.plugin.testFreshRssConnection).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("while a feed operation is running", () => {
+    it("neither saves nor tests, and asks the user to wait", async () => {
+      const f = fixture(undefined, { isMultiFeedRefreshActive: true });
+      type(f.inputs[0], "https://example.test/api/greader.php");
+      f.button.click();
+      await vi.waitFor(() =>
+        expect(f.host.textContent).toContain(
+          "Wait for the current refresh to finish, then test the connection.",
+        ),
+      );
+      expect(f.plugin.saveFreshRssConfiguration).not.toHaveBeenCalled();
+      expect(f.plugin.testFreshRssConnection).not.toHaveBeenCalled();
+      expect(f.button.disabled).toBe(false);
+    });
+
+    it("tests normally once the operation has finished", async () => {
+      const f = fixture(undefined, { isMultiFeedRefreshActive: true });
+      f.button.click();
+      f.plugin.isMultiFeedRefreshActive = false;
+      f.button.click();
+      await vi.waitFor(() => expect(f.host.textContent).toContain("Connected"));
+      expect(f.plugin.testFreshRssConnection).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("busy feedback", () => {
+    function pendingTest(f: ReturnType<typeof fixture>) {
+      let finish: (status: FreshRssConnectionStatus) => void = () => {};
+      let fail: (error: Error) => void = () => {};
+      f.plugin.testFreshRssConnection.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            finish = resolve;
+            fail = reject;
+          }),
+      );
+      return {
+        finish: (s: FreshRssConnectionStatus) => finish(s),
+        fail: (e: Error) => fail(e),
+      };
+    }
+
+    it("disables the button during a test and re-enables it afterwards", async () => {
+      const f = fixture();
+      const pending = pendingTest(f);
+      f.button.click();
+      await vi.waitFor(() => expect(f.button.disabled).toBe(true));
+      pending.finish("connected");
+      await vi.waitFor(() => expect(f.button.disabled).toBe(false));
+    });
+
+    it("re-enables the button when the test fails", async () => {
+      const f = fixture();
+      const pending = pendingTest(f);
+      f.button.click();
+      await vi.waitFor(() => expect(f.button.disabled).toBe(true));
+      pending.fail(new Error("boom"));
+      await vi.waitFor(() => expect(f.button.disabled).toBe(false));
+    });
+
+    it("keeps the button disabled if storage became read-only during the test", async () => {
+      const f = fixture();
+      const pending = pendingTest(f);
+      f.button.click();
+      await vi.waitFor(() => expect(f.button.disabled).toBe(true));
+      f.plugin.isStorageWriteBlocked = true;
+      pending.finish("connected");
+      await vi.waitFor(() => expect(f.host.textContent).toContain("Connected"));
+      expect(f.button.disabled).toBe(true);
+    });
+
+    it("does not touch a button whose row was cleaned up", async () => {
+      const f = fixture();
+      const pending = pendingTest(f);
+      f.button.click();
+      await vi.waitFor(() => expect(f.button.disabled).toBe(true));
+      f.cleanup();
+      pending.finish("connected");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(f.button.disabled).toBe(true);
+    });
+  });
+
+  describe("rendering the page again", () => {
+    const saved: FreshRssSettings = {
+      endpoint: "https://one.example.test/api/greader.php",
+      credentialReference: "ref-one",
+      status: "connected",
+    };
+
+    it("shows the endpoint, reference and status now in settings", () => {
+      const f = fixture({ ...saved });
+      f.cleanup();
+      f.plugin.settings.freshRss = {
+        endpoint: "https://two.example.test/api/greader.php",
+        credentialReference: "ref-two",
+        status: "secret-invalid",
+      };
+      const again = mount(f.page);
+      expect(again.inputs[0].value).toBe(
+        "https://two.example.test/api/greader.php",
+      );
+      expect(again.inputs[1].value).toBe("ref-two");
+      expect(again.host.textContent).toContain(
+        "The selected secret must be a JSON object",
+      );
+    });
+
+    it("keeps unsaved edits instead of the settings values", () => {
+      const f = fixture({ ...saved });
+      type(f.inputs[0], "https://typed.example.test/api/greader.php");
+      f.cleanup();
+      f.plugin.settings.freshRss = {
+        endpoint: "https://two.example.test/api/greader.php",
+        credentialReference: "ref-two",
+        status: "connected",
+      };
+      const again = mount(f.page);
+      expect(again.inputs[0].value).toBe(
+        "https://typed.example.test/api/greader.php",
+      );
+      expect(again.host.textContent).toContain("Changes are not saved");
+    });
   });
 });

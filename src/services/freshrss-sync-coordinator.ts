@@ -447,6 +447,7 @@ async function commitFreshRssSync(input: {
   nextFeeds: Feed[];
   settingsChanged: boolean;
   previousLastSuccessfulPullAt?: number;
+  isConfigurationCurrent(): boolean;
   changedFeeds: readonly Feed[];
   saveSettings(): Promise<void>;
   verifyPersistedFeeds(feeds: readonly Feed[]): Promise<void>;
@@ -472,7 +473,7 @@ async function commitFreshRssSync(input: {
   } catch (error) {
     if (settingsWriteAttempted) {
       input.settings.feeds = input.originalFeeds;
-      if (input.settings.freshRss) {
+      if (input.settings.freshRss && input.isConfigurationCurrent()) {
         input.settings.freshRss.lastSuccessfulPullAt =
           input.previousLastSuccessfulPullAt;
       }
@@ -493,6 +494,51 @@ async function commitFreshRssSync(input: {
   }
 }
 
+/** A pull may only record state on the configuration it started with. */
+function createConfigurationGuard(
+  settings: RssDashboardSettings,
+  endpoint: string,
+): () => boolean {
+  const credentialReference = settings.freshRss?.credentialReference;
+  return () =>
+    settings.freshRss?.endpoint === endpoint &&
+    settings.freshRss.credentialReference === credentialReference;
+}
+
+/** Copies the stored state so a failed pull leaves the originals untouched. */
+function createSyncAccumulator(
+  settings: RssDashboardSettings,
+  sidecar: FreshRssSidecarFile,
+): FreshRssSyncAccumulator {
+  return {
+    feeds: settings.feeds.map((feed) => ({
+      ...feed,
+      items: [...feed.items],
+    })),
+    feedBindings: sidecar.feedBindings.map((binding) => ({ ...binding })),
+    articleBindings: sidecar.articleBindings.map((binding) => ({
+      ...binding,
+    })),
+    checkpoints: sidecar.checkpoints.map((checkpoint) => ({ ...checkpoint })),
+    continuations: (sidecar.continuations ?? []).map((continuation) => ({
+      ...continuation,
+    })),
+    headMarkers: (sidecar.headMarkers ?? []).map((marker) => ({
+      ...marker,
+    })),
+    createdFeedCount: 0,
+    linkedFeedCount: 0,
+    ambiguousSubscriptionCount: 0,
+    ambiguousArticleCount: 0,
+    failedFeedCount: 0,
+    limitedFeedCount: 0,
+    importedArticleCount: 0,
+    partial: false,
+    settingsChanged: false,
+    changedFeedIds: new Set(),
+  };
+}
+
 export class FreshRssSyncCoordinator {
   constructor(private readonly deps: FreshRssSyncCoordinatorDeps) {}
 
@@ -503,6 +549,10 @@ export class FreshRssSyncCoordinator {
     if (!isFreshRssStorageReady(settings)) {
       return { outcome: "storage-migration-required" };
     }
+    const isConfigurationCurrent = createConfigurationGuard(
+      settings,
+      input.endpoint,
+    );
 
     const authResult = await authenticateFreshRss(
       this.deps.httpClient,
@@ -557,36 +607,9 @@ export class FreshRssSyncCoordinator {
     if (!sidecar) return { outcome: "scope-mismatch" };
 
     const originalFeeds = settings.feeds;
-    const syncState: FreshRssSyncAccumulator = {
-      feeds: settings.feeds.map((feed) => ({
-        ...feed,
-        items: [...feed.items],
-      })),
-      feedBindings: sidecar.feedBindings.map((binding) => ({ ...binding })),
-      articleBindings: sidecar.articleBindings.map((binding) => ({
-        ...binding,
-      })),
-      checkpoints: sidecar.checkpoints.map((checkpoint) => ({ ...checkpoint })),
-      continuations: (sidecar.continuations ?? []).map((continuation) => ({
-        ...continuation,
-      })),
-      headMarkers: (sidecar.headMarkers ?? []).map((marker) => ({
-        ...marker,
-      })),
-      createdFeedCount: 0,
-      linkedFeedCount: 0,
-      ambiguousSubscriptionCount: 0,
-      ambiguousArticleCount: 0,
-      failedFeedCount: 0,
-      limitedFeedCount: 0,
-      importedArticleCount: 0,
-      partial: false,
-      settingsChanged: false,
-      changedFeedIds: new Set(),
-    };
+    const syncState = createSyncAccumulator(settings, sidecar);
     const previousLastSuccessfulPullAt =
       settings.freshRss?.lastSuccessfulPullAt;
-
     for (const subscription of subscriptionsResult.data) {
       owner.throwIfInactive();
       const result = await this.syncSubscription(
@@ -607,7 +630,8 @@ export class FreshRssSyncCoordinator {
       syncState.ambiguousSubscriptionCount === 0 &&
       syncState.ambiguousArticleCount === 0 &&
       syncState.limitedFeedCount === 0 &&
-      settings.freshRss
+      settings.freshRss &&
+      isConfigurationCurrent()
     ) {
       settings.freshRss.lastSuccessfulPullAt = Date.now();
       syncState.settingsChanged = true;
@@ -630,6 +654,7 @@ export class FreshRssSyncCoordinator {
       nextFeeds: syncState.feeds,
       settingsChanged: syncState.settingsChanged,
       previousLastSuccessfulPullAt,
+      isConfigurationCurrent,
       changedFeeds: syncState.feeds.filter(
         (feed) => feed.feedId && syncState.changedFeedIds.has(feed.feedId),
       ),

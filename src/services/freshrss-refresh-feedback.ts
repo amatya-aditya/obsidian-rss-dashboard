@@ -46,7 +46,7 @@ export function getFreshRssRefreshFeedback(
     }
     if (outcome.limitedFeedCount > 0) {
       details.push(
-        `${pluralize(outcome.limitedFeedCount, "feed history page")} reached the 50 article cap`,
+        `${pluralize(outcome.limitedFeedCount, "feed")} reached the per-refresh import limit`,
       );
     }
     const cause =
@@ -66,7 +66,9 @@ export function getFreshRssRefreshFeedback(
       );
     }
     if (outcome.limitedFeedCount > 0) {
-      actions.push("The pull includes up to 50 recent articles per feed.");
+      actions.push(
+        "Refresh again to continue importing the remaining articles.",
+      );
     }
     const retry = actions.join(" ");
     return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported. ${retry} ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
