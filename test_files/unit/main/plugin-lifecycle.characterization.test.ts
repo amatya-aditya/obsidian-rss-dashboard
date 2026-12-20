@@ -108,7 +108,7 @@ function createHarness(store: DataStore, app: MockApp): Harness {
 }
 
 /** What onload asks of Obsidian, in order, with no dashboard open. */
-// Palette commands (#827) register last, after the version status bar command.
+// Palette and podcast timestamp actions register after the version status bar command.
 const PALETTE_COMMAND_LOG = [
   "addCommand:open-settings-general",
   "addCommand:open-settings-storage",
@@ -144,6 +144,13 @@ const PALETTE_COMMAND_LOG = [
   "addCommand:show-keyboard-shortcuts",
   "addCommand:toggle-youtube-focus-mode",
   "addCommand:toggle-podcast-chapter-markers",
+];
+
+const PODCAST_TIMESTAMP_LOG = [
+  "addCommand:capture-podcast-timestamp",
+  "registerDomEvent",
+  "workspace.on:window-open",
+  "registerEvent",
 ];
 
 const STARTUP_SEQUENCE = [
@@ -186,6 +193,7 @@ const STARTUP_SEQUENCE = [
   "addCommand:toggle-sidebar",
   "addCommand:show-version-in-status-bar",
   ...PALETTE_COMMAND_LOG,
+  ...PODCAST_TIMESTAMP_LOG,
 ];
 
 const FEED_URL = "https://example.com/feed.xml";
@@ -701,6 +709,7 @@ describe("onload steps (characterization)", () => {
         "addCommand:toggle-sidebar",
         "addCommand:show-version-in-status-bar",
         ...PALETTE_COMMAND_LOG,
+        ...PODCAST_TIMESTAMP_LOG,
       ]);
     });
 

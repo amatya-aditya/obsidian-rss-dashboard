@@ -77,7 +77,7 @@ describe("ReaderView source footer (#1507)", () => {
         setActiveLeaf: vi.fn(),
         revealLeaf: vi.fn(),
       },
-      vault: { getAbstractFileByPath: vi.fn() },
+      vault: { getAbstractFileByPath: vi.fn(), on: vi.fn(), offref: vi.fn() },
     };
     readerView = new ReaderView(
       new MockLeaf(mockApp) as never,

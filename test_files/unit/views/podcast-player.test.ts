@@ -2566,4 +2566,67 @@ describe("PodcastPlayer", () => {
       expect(removed).toContain("mouseup");
     });
   });
+
+  describe("podcast note markers", () => {
+    it("lets a read-only episode hide and show its existing note markers", async () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const notes = {
+        identity: () => ({ feed: "fixture", guid: "guid-ep1" }),
+        canCapture: () => false,
+        capture: vi.fn(async () => {}),
+        read: vi.fn(async () => ({
+          path: "Episodes/Ep 1.md",
+          markers: [{ start: 20, description: "Key point" }],
+        })),
+      };
+      const player = new PodcastPlayer(
+        container,
+        new App(),
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        true,
+        1,
+        false,
+        undefined,
+        true,
+        true,
+        { notes },
+      );
+      player.loadEpisode(baseEpisode());
+
+      Object.defineProperty(container.querySelector("audio"), "duration", {
+        configurable: true,
+        value: 100,
+      });
+      container
+        .querySelector("audio")
+        ?.dispatchEvent(new Event("loadedmetadata"));
+      await vi.waitFor(() =>
+        expect(container.querySelector(".podcast-note-marker")).not.toBeNull(),
+      );
+
+      const toggle = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "Show note markers",
+      );
+      expect(toggle).toBeDefined();
+      expect(
+        container.querySelector(".podcast-timestamp-actions button")
+          ?.textContent,
+      ).toBe("Show note markers");
+
+      toggle?.click();
+      await vi.waitFor(() =>
+        expect(container.querySelector(".podcast-note-marker")).toBeNull(),
+      );
+      toggle?.click();
+      await vi.waitFor(() =>
+        expect(container.querySelector(".podcast-note-marker")).not.toBeNull(),
+      );
+
+      player.destroy();
+    });
+  });
 });

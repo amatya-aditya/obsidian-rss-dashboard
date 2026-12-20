@@ -18,6 +18,10 @@ import {
   shortenChapterTitle,
   type PodcastChapter,
 } from "../utils/podcast-chapters";
+import type { PodcastTimestampEpisode } from "../utils/podcast-timestamps";
+import { samePodcastEpisode } from "../utils/podcast-timestamps";
+import type { PodcastNotesActions } from "./podcast-notes";
+import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import {
   attachLocalDownloadCaveat,
@@ -104,6 +108,13 @@ export class PodcastPlayer {
   private chapters: PodcastChapter[] = [];
   private currentNotesHtml = "";
   private markerLayer: SeekBarMarkerLayer | null = null;
+  private noteMarkerLayer: SeekBarMarkerLayer | null = null;
+  private noteMarkersVisible = true;
+  private noteMarkersRequest = 0;
+  private notesFilePath: string | null = null;
+  private readonly notes?: PodcastNotesActions;
+  private stopWatchingNotes?: () => void;
+  private pendingTimestampSeek: number | null = null;
   private progressWrapperEl: HTMLElement | null = null;
   private progressAreaEl: HTMLElement | null = null;
   private chapterLabelEl: HTMLElement | null = null;
@@ -201,7 +212,10 @@ export class PodcastPlayer {
     onPlaySpeedChange?: (speed: number) => void,
     chapterMarkersEnabled = true,
     sleepTimerBandEnabled = true,
-    options?: { downloadService?: PodcastDownloadService },
+    options?: {
+      downloadService?: PodcastDownloadService;
+      notes?: PodcastNotesActions;
+    },
   ) {
     this.container = container;
     this.app = app;
@@ -218,6 +232,22 @@ export class PodcastPlayer {
     this.onPlaybackProgress = onPlaybackProgress;
     this.onPlaySpeedChange = onPlaySpeedChange;
     this.downloadService = options?.downloadService;
+    this.notes = options?.notes;
+    if (this.notes) {
+      const modified = this.app.vault.on("modify", (file) => {
+        if (file.path === this.notesFilePath) void this.syncNoteMarkers();
+      });
+      const renamed = this.app.vault.on("rename", (_file, oldPath) => {
+        if (oldPath === this.notesFilePath) void this.syncNoteMarkers();
+      });
+      const deleted = this.app.vault.on("delete", (file) => {
+        if (file.path === this.notesFilePath) void this.syncNoteMarkers();
+      });
+      this.stopWatchingNotes = () => {
+        for (const ref of [modified, renamed, deleted])
+          this.app.vault.offref(ref);
+      };
+    }
     this.unsubscribePodcastDownloads = this.downloadService?.subscribe(
       (item) => {
         if (item) {
@@ -278,6 +308,8 @@ export class PodcastPlayer {
     const resolvedAudioUrl = this.resolveEpisodeAudioUrl(item);
 
     this.currentItem = item;
+    this.pendingTimestampSeek = null;
+    this.notesFilePath = null;
     this.hasAudioForCurrentItem = !!resolvedAudioUrl;
     this.sourceSwitch.reset(item);
     // A new episode starts without the previous one's failure on screen; an
@@ -300,6 +332,7 @@ export class PodcastPlayer {
     this.renderDownloadStatus();
 
     this.syncAudioElementToItem(item, autoplay);
+    void this.syncNoteMarkers();
   }
 
   private resolveEpisodeAudioUrl(item: FeedItem): string | undefined {
@@ -546,8 +579,14 @@ export class PodcastPlayer {
     this.audioElement.onratechange = () => this.updateSleepBand(true);
     this.audioElement.onloadedmetadata = () => {
       this.sourceSwitch.onMetadata();
+      if (this.pendingTimestampSeek !== null) {
+        const seconds = this.pendingTimestampSeek;
+        this.pendingTimestampSeek = null;
+        this.seekTo(seconds);
+      }
       this.updateProgressDisplay();
       this.syncChapterMarkers();
+      void this.syncNoteMarkers();
       this.updateSleepBand(true);
       // A source that reports metadata can be played, so whatever went wrong
       // before this is no longer what the player is looking at.
@@ -886,9 +925,130 @@ export class PodcastPlayer {
       attr: { "aria-live": "polite", "aria-atomic": "true" },
     });
     this.chapterLabelEl.hidden = true;
+    this.renderTimestampControls(progressArea);
 
     this.bindSeekHandlers();
     this.syncChapterMarkers();
+  }
+
+  canCaptureTimestamp(): boolean {
+    return Boolean(
+      this.currentItem &&
+      this.hasAudioForCurrentItem &&
+      this.notes?.canCapture(this.currentItem),
+    );
+  }
+
+  async captureTimestamp(): Promise<void> {
+    const item = this.currentItem;
+    if (!item || !this.notes || !this.canCaptureTimestamp()) return;
+    const seconds = Math.floor(this.sourceSwitch.position());
+    if (!Number.isSafeInteger(seconds) || seconds < 0) return;
+    await this.notes.capture(item, seconds);
+    if (this.currentItem === item) await this.syncNoteMarkers();
+  }
+
+  seekToTimestamp(episode: PodcastTimestampEpisode, seconds: number): boolean {
+    const item = this.currentItem;
+    const identity = item && this.notes?.identity(item);
+    if (
+      !identity ||
+      !samePodcastEpisode(identity, episode) ||
+      !this.hasAudioForCurrentItem
+    ) {
+      return false;
+    }
+    if (this.audioElement?.readyState) this.seekTo(seconds);
+    else this.pendingTimestampSeek = seconds;
+    return true;
+  }
+
+  private renderTimestampControls(progressArea: HTMLElement): void {
+    const item = this.currentItem;
+    if (!item || !this.hasAudioForCurrentItem || !this.notes?.identity(item))
+      return;
+
+    const actions = progressArea.createDiv({
+      cls: "podcast-timestamp-actions",
+    });
+    if (this.canCaptureTimestamp()) {
+      const captureButton = actions.createEl("button", {
+        attr: { type: "button" },
+      });
+      setIcon(
+        captureButton.createSpan({ attr: { "aria-hidden": "true" } }),
+        "clock",
+      );
+      captureButton.createSpan({ text: "Add timestamp" });
+      captureButton.addEventListener(
+        "click",
+        () => void this.captureTimestamp(),
+      );
+
+      this.playerEl?.addEventListener("keydown", (event) => {
+        if (
+          event.key.toLowerCase() !== "m" ||
+          !event.shiftKey ||
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.repeat ||
+          event.isComposing
+        )
+          return;
+        const target = event.target;
+        if (
+          isDomNode(target) &&
+          target.instanceOf(HTMLElement) &&
+          (target.isContentEditable ||
+            target.matches("input:not([type=range]), textarea, select"))
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void this.captureTimestamp();
+      });
+    }
+
+    const toggle = actions.createEl("button", {
+      text: "Show note markers",
+      attr: { type: "button", "aria-pressed": String(this.noteMarkersVisible) },
+    });
+    toggle.addEventListener("click", () => {
+      this.noteMarkersVisible = !this.noteMarkersVisible;
+      toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
+      void this.syncNoteMarkers();
+    });
+  }
+
+  private async syncNoteMarkers(): Promise<void> {
+    const request = ++this.noteMarkersRequest;
+    const item = this.currentItem;
+    const wrapper = this.progressWrapperEl;
+    if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
+      this.noteMarkerLayer?.destroy();
+      return;
+    }
+    const snapshot = await this.notes.read(item);
+    if (request !== this.noteMarkersRequest) return;
+    this.notesFilePath = snapshot?.path ?? null;
+    this.noteMarkerLayer?.destroy();
+    if (!snapshot || snapshot.markers.length === 0) return;
+
+    const layer = new SeekBarMarkerLayer(wrapper, {
+      getDuration: () => this.getFiniteDuration(),
+      onSeek: (seconds) => this.seekTo(seconds),
+      groupLabel: "Note markers",
+      markerClass: "podcast-note-marker",
+    });
+    layer.setMarkers(
+      snapshot.markers.map(({ start, description }) => {
+        const time = formatChapterTime(start);
+        const preview = description ? time + " — " + description : time;
+        return { start, label: "Note marker, " + preview, preview };
+      }),
+    );
+    this.noteMarkerLayer = layer;
   }
 
   /** Seek without changing play or pause state, redrawing the sleep band now. */
@@ -1744,6 +1904,10 @@ export class PodcastPlayer {
     this.sourceSwitch.dispose();
     this.unsubscribePodcastDownloads?.();
     this.unsubscribePodcastDownloads = undefined;
+    this.stopWatchingNotes?.();
+    this.stopWatchingNotes = undefined;
+    this.noteMarkersRequest++;
+    this.noteMarkerLayer?.destroy();
     this.playlistComponent = null;
     this.downloadStatusEl = null;
     this.downloadStatusIconEl = null;

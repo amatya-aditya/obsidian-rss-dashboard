@@ -1,4 +1,9 @@
 import { Notice, type ObsidianProtocolData } from "obsidian";
+import {
+  parsePodcastTimestamp,
+  PODCAST_SEEK_ACTION,
+  type PodcastTimestamp,
+} from "../utils/podcast-timestamps";
 import { isValidUrl } from "../utils/validation";
 
 const URI_ACTION_ADD_FEED = "add-feed";
@@ -19,6 +24,7 @@ export interface UriActionHandlerOptions {
   openAddFeed: (request: AddFeedUriRequest) => Promise<void>;
   /** Read on every call, so a settings reload is seen. */
   getDefaultRssFolder: () => string | undefined;
+  openPodcastTimestamp?: (timestamp: PodcastTimestamp) => Promise<void>;
 }
 
 export class UriActionHandler {
@@ -39,6 +45,15 @@ export class UriActionHandler {
         case URI_ACTION_ADD_FEED:
           await this.handleAddFeedUriAction(params);
           return;
+        case PODCAST_SEEK_ACTION: {
+          const timestamp = parsePodcastTimestamp(params);
+          if (!timestamp || !this.options.openPodcastTimestamp) {
+            new Notice("Invalid podcast timestamp link.");
+            return;
+          }
+          await this.options.openPodcastTimestamp(timestamp);
+          return;
+        }
         default:
           new Notice(`Unsupported RSS Dashboard URI action: ${action}`);
       }

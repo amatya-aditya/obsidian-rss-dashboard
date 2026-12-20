@@ -32,6 +32,8 @@ Full article content fetched and rendered right in Obsidian. No ads, no distract
 
 Podcast episodes whose description lists timestamped chapters get clickable markers on the player's seek bar. Hover or focus one to preview the start time, title, and chapter length, and click or press Enter to jump there. Turn the markers off under **Settings → Media → Podcast player → Show chapter markers on the seek bar**, or run **Toggle podcast chapter markers** from the command palette. Many shows list no timestamps, so most episodes show no markers.
 
+**Podcast timestamp notes.** Select **Add timestamp** below the seek bar or press `Shift+M` with the player focused. Add notes beside clickable timestamps in your saved episode note and show them on the seek bar with **Show note markers**. Switch back to the Reader to return focus to the player.
+
 ## Build Your Reading System
 
 Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Find a feed, folder, or tag fast with [Search the sidebar](docs/user/sidebar-search.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
