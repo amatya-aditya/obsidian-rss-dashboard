@@ -173,7 +173,6 @@ describe("Article saving page definitions", () => {
       "Template precedence",
       "Template actions",
       "Template variables",
-      "Saved templates",
     ]) {
       expect(
         draw(plugin, name).settingEl.querySelector(
@@ -182,6 +181,24 @@ describe("Article saving page definitions", () => {
         name,
       ).not.toBeNull();
     }
+  });
+
+  it("leaves the saved templates list unpadded, because its rows carry their own inset", () => {
+    const plugin = createPlugin();
+
+    const filled = draw(plugin, "Saved templates").settingEl;
+    expect(
+      filled.querySelector(".rss-dashboard-saved-templates"),
+    ).not.toBeNull();
+    expect(
+      filled.querySelector(".rss-dashboard-article-saving-block"),
+    ).toBeNull();
+
+    plugin.settings.articleSaving.savedTemplates = [];
+    const empty = draw(plugin, "Saved templates").settingEl;
+    expect(
+      empty.querySelector(".rss-dashboard-article-saving-block"),
+    ).not.toBeNull();
   });
 
   it("saves nothing from a save path drawn before storage became blocked", () => {

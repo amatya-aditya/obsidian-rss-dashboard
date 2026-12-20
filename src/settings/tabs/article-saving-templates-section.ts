@@ -54,12 +54,17 @@ function getArticleTemplateHint(template: string): string {
     : customTemplateHint;
 }
 
-/** Turns a row into a bare host for a block that is not a preference. */
-function mountBlock(setting: Setting): HTMLElement {
+/**
+ * Turns a row into a bare host for a block that is not a preference. It gets a
+ * preference row's inset unless its content brings its own.
+ */
+function mountBlock(setting: Setting, inset = true): HTMLElement {
   setting.settingEl.empty();
   setting.settingEl.removeClass("setting-item");
   return setting.settingEl.createDiv({
-    cls: "rss-dashboard-settings-reviewed rss-dashboard-article-saving-block",
+    cls: inset
+      ? "rss-dashboard-settings-reviewed rss-dashboard-article-saving-block"
+      : "rss-dashboard-settings-reviewed",
   });
 }
 
@@ -337,8 +342,9 @@ export function mountSavedTemplates(
   refresh: () => void,
   disabled: boolean,
 ): void {
-  const host = mountBlock(setting);
   const savedTemplates = plugin.settings.articleSaving.savedTemplates || [];
+  // The rows are settings of their own and carry the inset; the note does not.
+  const host = mountBlock(setting, savedTemplates.length === 0);
 
   if (savedTemplates.length === 0) {
     host.createEl("p", {

@@ -263,7 +263,7 @@
 
 .rss-dashboard-saved-templates .setting-item {
   border-top: 1px solid var(--background-modifier-border);
-  padding: 8px 10px;
+  padding: 8px var(--size-4-5);
 }
 
 .rss-dashboard-saved-templates .setting-item-control {
