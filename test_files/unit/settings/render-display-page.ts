@@ -13,9 +13,11 @@ import {
 
 export function displayPageGroups(
   plugin: DisplaySettingsPagePlugin,
+  refresh: () => void = () => {},
 ): SettingDefinitionGroup[] {
   const [page] = createDisplaySettingDefinitions({
     plugin,
+    refresh,
     renderLegacySettings: () => {},
   }) as [SettingDefinitionPage];
   return page.items as SettingDefinitionGroup[];
@@ -25,9 +27,10 @@ export function renderDisplayPage(
   containerEl: HTMLElement,
   plugin: unknown,
   onRefresh: () => void = () => {},
-): void {
+): () => void {
   const owner = plugin as DisplaySettingsPagePlugin;
-  for (const group of displayPageGroups(owner)) {
+  const cleanups: Array<() => void> = [];
+  for (const group of displayPageGroups(owner, onRefresh)) {
     new Setting(containerEl).setName(group.heading as string).setHeading();
     for (const item of group.items ?? []) {
       if (!("name" in item)) continue;
@@ -35,7 +38,8 @@ export function renderDisplayPage(
       if (typeof item.desc === "string") setting.setDesc(item.desc);
       if ("render" in item && item.render) {
         const { render } = item;
-        render(setting, {} as Parameters<typeof render>[1]);
+        const cleanup = render(setting, {} as Parameters<typeof render>[1]);
+        if (cleanup) cleanups.push(cleanup);
       }
       if (!("control" in item) || !item.control) continue;
       const control = item.control;
@@ -67,4 +71,5 @@ export function renderDisplayPage(
       if (disabled) setting.setDisabled(true);
     }
   }
+  return () => cleanups.forEach((cleanup) => cleanup());
 }

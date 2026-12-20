@@ -6033,7 +6033,8 @@ export class RssDashboardView extends ItemView {
       scheduleSave: () => this.scheduleInlineReaderFormatSave(),
       flushSave: () => this.flushInlineReaderFormatSave(),
       openReaderDisplaySettings: () => {
-        void this.plugin.openSettingsToTab("Display", "Reader");
+        anchor.focus();
+        this.plugin.openReaderSettingsModal();
       },
       onClosed: () => {
         if (this.inlineReaderFormatPortal === portal) {

@@ -264,8 +264,10 @@ function createReaderFormatControls(
       icon: "settings-2",
     },
     () => {
-      openReaderDisplaySettings();
+      // Close first: the modal returns focus to whatever holds it on opening,
+      // and this button is about to be removed.
       close(true);
+      openReaderDisplaySettings();
     },
   );
 

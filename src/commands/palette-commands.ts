@@ -1,8 +1,5 @@
 import type { Plugin as ObsidianPlugin } from "obsidian";
-import {
-  SETTINGS_TAB_NAMES,
-  type SettingsTabName,
-} from "../settings/tab-names";
+import { SETTINGS_TAB_NAMES } from "../settings/tab-names";
 import {
   RSS_DASHBOARD_VIEW_TYPE,
   type RssDashboardView,
@@ -51,7 +48,7 @@ export interface PaletteCommandPlugin {
 }
 
 /** Turns a settings tab name into its command id segment. */
-function slugifyTabName(name: SettingsTabName): string {
+function slugifyTabName(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -59,7 +56,10 @@ function slugifyTabName(name: SettingsTabName): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  for (const tabName of SETTINGS_TAB_NAMES) {
+  // Display is a native page rather than a tab. Its command keeps its id and
+  // opens the plugin's settings, where the page is listed.
+  const [general, storage, ...rest] = SETTINGS_TAB_NAMES;
+  for (const tabName of [general, storage, "Display", ...rest]) {
     plugin.addCommand({
       id: `open-settings-${slugifyTabName(tabName)}`,
       name: `Open settings: ${tabName.toLowerCase()}`,

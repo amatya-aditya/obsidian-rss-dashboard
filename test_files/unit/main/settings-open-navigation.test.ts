@@ -42,14 +42,14 @@ describe("openSettingsToTab()", () => {
       activateTab: vi.fn(),
     } as unknown as TestPlugin["settingTab"];
 
-    await plugin.openSettingsToTab("Display", "Reader");
+    await plugin.openSettingsToTab("Sidebar", "Icons");
 
     expect(setting.open).toHaveBeenCalledTimes(1);
     expect(setting.openTabById).toHaveBeenCalledWith("rss-dashboard");
 
     expect(plugin.settingTab.activateTab).toHaveBeenCalledWith(
-      "Display",
-      "Reader",
+      "Sidebar",
+      "Icons",
     );
   });
 });

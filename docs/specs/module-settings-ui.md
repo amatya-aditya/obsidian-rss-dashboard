@@ -11,7 +11,7 @@ parent: architecture
 ## Responsibility
 
 Render the plugin's settings tab: one `PluginSettingTab` with a manual tab bar
-that switches between per-tab render functions (general, display, sidebar,
+that switches between per-tab render functions (general, sidebar,
 media, tags, highlights, rules, article saving, import/export, storage, about),
 plus the shared row helpers, proxy checks, version status bar, and
 template-variable help.

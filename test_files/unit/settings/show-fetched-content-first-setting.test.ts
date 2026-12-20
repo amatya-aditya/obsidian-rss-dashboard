@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
-import { renderReaderSettings } from "../../../src/settings/tabs/display-settings-sections";
+import { renderDisplayPage } from "./render-display-page";
 import { loadAndNormalizeSettings } from "../../../src/utils/settings-normalization";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
@@ -48,15 +48,11 @@ describe("Show fetched content first setting", () => {
     document.body.appendChild(containerEl);
     const settings = cloneSettings();
     const saveSettings = vi.fn(async () => {});
-    renderReaderSettings(
-      containerEl,
-      { settings, saveSettings } as unknown as Parameters<
-        typeof renderReaderSettings
-      >[1],
-      vi.fn(),
-      undefined,
-      vi.fn(async () => {}),
-    );
+    renderDisplayPage(containerEl, {
+      app: { loadLocalStorage: () => null },
+      settings,
+      saveSettings,
+    });
 
     const row = Array.from(
       containerEl.querySelectorAll<HTMLElement>(".setting-item"),
