@@ -160,8 +160,6 @@
   min-width: 0;
 }
 
-/* Hidden until the rule is turned on. A settings row is `display: flex` from
- * the host theme, so the `hidden` attribute alone would not hide it. */
 /* The list sits in one row of the native Media page, which pads nothing once it
  * stops being a setting item. */
 .rss-dashboard-media-downloads {
@@ -188,35 +186,6 @@
 .setting-item.rss-dashboard-media-folder-row input[type="text"] {
   flex: 1 1 15rem;
   min-width: 0;
-}
-
-.rss-dashboard-downloads-name-text {
-  color: var(--text-muted);
-}
-
-.rss-dashboard-downloads-checkbox {
-  justify-self: center;
-  margin: 0;
-}
-
-.rss-dashboard-downloads-checkbox:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 2px;
-}
-
-/* The countdown suffix is a child of the name cell, so the cell must not clip
- * it: the title span carries the truncation, not the row. */
-.rss-dashboard-downloads-name {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-/* Hidden until the rule is turned on. A settings row is `display: flex` from
- * the host theme, so the `hidden` attribute alone would not hide it. */
-.rss-dashboard-downloads-days[hidden] {
-  display: none;
 }
 
 .rss-dashboard-downloads-name-text {
