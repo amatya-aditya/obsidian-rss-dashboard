@@ -83,4 +83,62 @@ describe("FreshRSS connection setup orchestration", () => {
     expect(activate).not.toHaveBeenCalled();
     expect(settings.status).toBe("test-required");
   });
+
+  describe("local storage failures after successful authentication", () => {
+    const scope = {
+      endpoint: "https://reader.example.test/greader.php",
+      remoteUserId: "user-1",
+    };
+    function run(overrides: {
+      ensureSidecarFolder?: () => Promise<void>;
+      activate?: () => Promise<{ outcome: "activated" | "sidecar-invalid" }>;
+    }) {
+      const settings = {
+        endpoint: scope.endpoint,
+        credentialReference: "managed-secret-id",
+        status: "test-required" as const,
+      };
+      return testFreshRssConnection({
+        settings,
+        secretStorage: {
+          getSecret: () => '{"username":"u","apiPassword":"p"}',
+        },
+        connectionService: {
+          testConnection: vi
+            .fn()
+            .mockResolvedValue({ outcome: "connected", scope }),
+        },
+        getScopeRepository: () => ({
+          activate:
+            overrides.activate ??
+            vi.fn().mockResolvedValue({
+              outcome: "activated",
+            }),
+        }),
+        ensureSidecarFolder:
+          overrides.ensureSidecarFolder ?? vi.fn().mockResolvedValue(undefined),
+        saveSettings: vi.fn().mockResolvedValue(undefined),
+      });
+    }
+
+    it("reports storage-failed when the sidecar folder cannot be created", async () => {
+      await expect(
+        run({ ensureSidecarFolder: () => Promise.reject(new Error("disk")) }),
+      ).resolves.toBe("storage-failed");
+    });
+
+    it("reports storage-failed when scope activation throws", async () => {
+      await expect(
+        run({ activate: () => Promise.reject(new Error("disk")) }),
+      ).resolves.toBe("storage-failed");
+    });
+
+    it("reports storage-failed when the sidecar cannot be activated", async () => {
+      await expect(
+        run({
+          activate: () => Promise.resolve({ outcome: "sidecar-invalid" }),
+        }),
+      ).resolves.toBe("storage-failed");
+    });
+  });
 });

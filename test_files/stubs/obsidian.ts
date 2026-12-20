@@ -3074,6 +3074,25 @@ export type MenuItem = ObsidianApi.MenuItem;
 export const MenuItem = MenuItemStub as unknown as typeof ObsidianApi.MenuItem;
 export type Setting = ObsidianApi.Setting;
 export const Setting = SettingStub as unknown as typeof ObsidianApi.Setting;
+class SecretComponentStub {
+  private readonly inputEl: HTMLInputElement;
+  constructor(_app: ObsidianApi.App, containerEl: HTMLElement) {
+    this.inputEl = containerEl.createEl("input", { type: "text" });
+  }
+  setValue(value: string): this {
+    this.inputEl.value = value;
+    return this;
+  }
+  onChange(callback: (value: string | null) => unknown): this {
+    this.inputEl.addEventListener("input", () =>
+      callback(this.inputEl.value || null),
+    );
+    return this;
+  }
+}
+export type SecretComponent = ObsidianApi.SecretComponent;
+export const SecretComponent =
+  SecretComponentStub as unknown as typeof ObsidianApi.SecretComponent;
 export type DropdownComponent = ObsidianApi.DropdownComponent;
 export type TextComponent = ObsidianApi.TextComponent;
 export const TextComponent =

@@ -777,7 +777,9 @@ export type FreshRssConnectionStatus =
   | "secret-read-error"
   | "test-required"
   | "credentials-rejected"
+  | "secret-invalid"
   | "server-unavailable"
+  | "storage-failed"
   | "connected";
 
 export interface FreshRssSettings {

@@ -43,9 +43,15 @@ const FRESH_RSS_STATUSES: readonly FreshRssConnectionStatus[] = [
   "secret-read-error",
   "test-required",
   "credentials-rejected",
+  "secret-invalid",
   "server-unavailable",
+  "storage-failed",
   "connected",
 ];
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
 
 function normalizeFreshRssSettings(
   raw: DeepPartial<FreshRssSettings> | null,
@@ -61,7 +67,7 @@ function normalizeFreshRssSettings(
   const credentialReference =
     typeof raw?.credentialReference === "string" ? raw.credentialReference : "";
   const status = FRESH_RSS_STATUSES.find((entry) => entry === raw?.status);
-  return {
+  const normalized: FreshRssSettings = {
     endpoint,
     credentialReference,
     status: credentialReference
@@ -70,6 +76,13 @@ function normalizeFreshRssSettings(
         : "test-required"
       : "credentials-unconfigured",
   };
+  if (isFiniteNumber(raw?.lastPullAttemptAt)) {
+    normalized.lastPullAttemptAt = raw.lastPullAttemptAt;
+  }
+  if (isFiniteNumber(raw?.lastSuccessfulPullAt)) {
+    normalized.lastSuccessfulPullAt = raw.lastSuccessfulPullAt;
+  }
+  return normalized;
 }
 
 const DEFAULT_FEED_KEYWORD_RULES = {

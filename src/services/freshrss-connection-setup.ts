@@ -9,7 +9,10 @@ import {
   ensureMetadataFolderExists,
   getMetadataPath,
 } from "./metadata-location";
-import { testFreshRssConnection } from "./freshrss-connection-manager";
+import {
+  canPullFreshRss,
+  testFreshRssConnection,
+} from "./freshrss-connection-manager";
 import {
   canonicalizeFreshRssEndpoint,
   parseCredentialBundle,
@@ -52,7 +55,7 @@ export class FreshRssConnectionSetup {
       : "";
     const settings = this.getSettings();
     const previous = settings.freshRss;
-    settings.freshRss = {
+    const next: FreshRssSettings = {
       endpoint: normalizedEndpoint,
       credentialReference,
       status:
@@ -63,8 +66,17 @@ export class FreshRssConnectionSetup {
             ? "test-required"
             : "credentials-unconfigured",
     };
+    settings.freshRss = next;
     this.generation += 1;
-    await this.saveSettings();
+    try {
+      await this.saveSettings();
+    } catch (error) {
+      if (settings.freshRss === next) {
+        if (previous) settings.freshRss = previous;
+        else delete settings.freshRss;
+      }
+      throw error;
+    }
   }
 
   public async testConnection(): Promise<FreshRssConnectionStatus> {
@@ -137,8 +149,11 @@ export class FreshRssConnectionSetup {
     if (!isStorageReady || !metadataPath) {
       return { outcome: "storage-migration-required" };
     }
-    if (!settings?.endpoint || settings.status !== "connected") {
-      return { outcome: "connection-required" };
+    if (!settings?.endpoint) return { outcome: "connection-required" };
+    if (!canPullFreshRss(settings.status)) {
+      return settings.credentialReference
+        ? { outcome: "test-required" }
+        : { outcome: "connection-required" };
     }
     if (!settings.credentialReference) {
       return { outcome: "credentials-unavailable" };
@@ -183,7 +198,7 @@ export class FreshRssConnectionSetup {
       return { outcome: "storage-failed" };
     }
     owner.throwIfInactive();
-    if (!scope) return { outcome: "connection-required" };
+    if (!scope) return { outcome: "test-required" };
     if (scope.endpoint !== settings.endpoint) {
       return { outcome: "scope-mismatch" };
     }

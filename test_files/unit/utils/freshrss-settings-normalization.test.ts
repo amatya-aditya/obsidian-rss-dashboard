@@ -20,6 +20,46 @@ describe("FreshRSS settings normalization", () => {
     });
   });
 
+  it("preserves finite pull timestamps across a load", () => {
+    const freshRss = {
+      endpoint: "https://reader.example.test/api/greader.php",
+      credentialReference: "my-secret",
+      status: "connected" as const,
+      lastPullAttemptAt: 2000,
+      lastSuccessfulPullAt: 1000,
+    };
+    expect(loadAndNormalizeSettings({ freshRss }).freshRss).toEqual(freshRss);
+  });
+
+  it("omits pull timestamps that are not finite numbers", () => {
+    const freshRss = {
+      endpoint: "https://reader.example.test/api/greader.php",
+      credentialReference: "my-secret",
+      status: "connected" as const,
+      lastPullAttemptAt: "yesterday",
+      lastSuccessfulPullAt: Number.NaN,
+    };
+    const normalized = loadAndNormalizeSettings({
+      freshRss: freshRss as never,
+    }).freshRss;
+    expect(normalized).not.toHaveProperty("lastPullAttemptAt");
+    expect(normalized).not.toHaveProperty("lastSuccessfulPullAt");
+  });
+
+  it.each(["secret-invalid", "storage-failed"] as const)(
+    "restores the %s status",
+    (status) => {
+      const freshRss = {
+        endpoint: "https://reader.example.test/api/greader.php",
+        credentialReference: "my-secret",
+        status,
+      };
+      expect(loadAndNormalizeSettings({ freshRss }).freshRss?.status).toBe(
+        status,
+      );
+    },
+  );
+
   it("drops endpoints with embedded credentials and requires a fresh test", () => {
     const freshRss = {
       endpoint: "https://user:placeholder@reader.example.test/api/greader.php",

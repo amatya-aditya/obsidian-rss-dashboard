@@ -207,6 +207,36 @@ describe("FreshRSS normal refresh routing", () => {
     },
   );
 
+  it("pulls on a scheduled refresh while the server was last unavailable", async () => {
+    const linked = createFeed("linked-feed");
+    const settings = createSettings([linked]);
+    settings.freshRss!.status = "server-unavailable";
+    const harness = createSubject({
+      settings,
+      linkedFeedIds: new Set(["linked-feed"]),
+    });
+
+    await harness.subject.prepare(undefined, "scheduled");
+
+    expect(harness.syncNow).toHaveBeenCalledOnce();
+  });
+
+  it("does not offer a linked feed for direct fetching when the pull is refused", async () => {
+    const linked = createFeed("linked-feed", true);
+    const direct = createFeed("direct-feed");
+    const settings = createSettings([linked, direct]);
+    settings.freshRss!.status = "server-unavailable";
+    const harness = createSubject({
+      settings,
+      linkedFeedIds: new Set(["linked-feed"]),
+      syncNow: async () => ({ outcome: "test-required" }),
+    });
+
+    await expect(
+      harness.subject.prepare(undefined, undefined),
+    ).resolves.toEqual([direct]);
+  });
+
   it("leaves a linked feed with no automatic due time, so the scheduler does not re-fire", async () => {
     const linked = createFeed("linked-feed");
     linked.scanInterval = 5;
