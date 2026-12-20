@@ -31,6 +31,7 @@ export interface SeekBarMarkerLayerOptions {
   onSeek: (start: number) => void;
   /** Accessible name for the marker group. Defaults to "Markers". */
   groupLabel?: string;
+  markerClass?: string;
 }
 
 interface RenderedMarker {
@@ -78,7 +79,9 @@ export class SeekBarMarkerLayer {
       )
       .map((marker) => {
         const button = root.createEl("button", {
-          cls: "seek-bar-marker",
+          cls: ["seek-bar-marker", this.options.markerClass ?? ""].filter(
+            Boolean,
+          ),
           attr: { type: "button", "aria-label": marker.label },
         });
         const percent = (marker.start / duration) * 100;

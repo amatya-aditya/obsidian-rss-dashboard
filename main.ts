@@ -158,6 +158,11 @@ import {
 import { applyAutomaticArticleTags } from "./src/utils/tag-utils";
 import { ProxyCheckStore } from "./src/utils/proxy-check";
 import { registerPaletteCommands } from "./src/commands/palette-commands";
+import {
+  openPodcastTimestamp,
+  registerPodcastTimestampCommand,
+  registerPodcastTimestampLinks,
+} from "./src/commands/podcast-timestamp-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
 import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
 import { PodcastDownloadService } from "./src/services/podcast-download-service";
@@ -362,11 +367,7 @@ export default class RssDashboardPlugin extends Plugin {
         }
       },
     });
-    this.uriActionHandler = new UriActionHandler({
-      pluginId: manifest.id,
-      openAddFeed: (request) => this.openAddFeedFromUri(request),
-      getDefaultRssFolder: () => this.settings.media.defaultRssFolder,
-    });
+    this.uriActionHandler = this.createUriActionHandler(manifest.id);
     this.feedOperationTracker = new FeedOperationTracker(app, {
       activeRefreshState: this.activeRefreshState,
       renderStatus: () => this.notifyRefreshStatusChanged(),
@@ -1261,6 +1262,16 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  private createUriActionHandler(pluginId: string): UriActionHandler {
+    return new UriActionHandler({
+      pluginId,
+      openAddFeed: (request) => this.openAddFeedFromUri(request),
+      getDefaultRssFolder: () => this.settings.media.defaultRssFolder,
+      openPodcastTimestamp: (timestamp) =>
+        openPodcastTimestamp(this.app, this.settings.feeds, timestamp),
+    });
+  }
+
   private registerProtocolHandler(): void {
     this.registerObsidianProtocolHandler(
       this.manifest.id,
@@ -1433,6 +1444,10 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.versionStatusBar?.registerCommand();
     registerPaletteCommands(this);
+    registerPodcastTimestampCommand(this);
+    registerPodcastTimestampLinks(this, (timestamp) =>
+      openPodcastTimestamp(this.app, this.settings.feeds, timestamp),
+    );
   }
 
   private scheduleStartupMediaProgressMigration(): void {

@@ -11,6 +11,7 @@
 // The real API's types, for checking the stub against them (#362). Type-only:
 // importing it also brings in Obsidian's global DOM helper declarations.
 import type * as ObsidianApi from "obsidian-api";
+import { StateField } from "@codemirror/state";
 import { renderIconMarkup } from "./lucide-icons";
 
 // =============================================================================
@@ -1905,6 +1906,10 @@ class PluginStub extends ComponentStub {
 
   addSettingTab(_tab: ObsidianApi.PluginSettingTab): void {}
 
+  registerEditorExtension(
+    _extension: Parameters<ObsidianApi.Plugin["registerEditorExtension"]>[0],
+  ): void {}
+
   registerObsidianProtocolHandler(
     _action: string,
     _handler: ObsidianApi.ObsidianProtocolHandler,
@@ -2033,6 +2038,8 @@ class ItemViewStub extends ComponentStub {
     return Promise.resolve();
   }
 }
+
+class MarkdownViewStub extends ItemViewStub {}
 
 // Menu extends Component in the API typings.
 class MenuStub extends ComponentStub {
@@ -3065,6 +3072,15 @@ export const Component =
   ComponentStub as unknown as typeof ObsidianApi.Component;
 export type ItemView = ObsidianApi.ItemView;
 export const ItemView = ItemViewStub as unknown as typeof ObsidianApi.ItemView;
+export type MarkdownView = ObsidianApi.MarkdownView;
+export const MarkdownView =
+  MarkdownViewStub as unknown as typeof ObsidianApi.MarkdownView;
+export const editorInfoField = StateField.define<
+  Pick<ObsidianApi.MarkdownFileInfo, "file">
+>({
+  create: () => ({ file: null }),
+  update: (info) => info,
+});
 export type Menu = ObsidianApi.Menu;
 export const Menu = MenuStub as unknown as typeof ObsidianApi.Menu & {
   /** Test-only: the items added to the most recently created menu. */

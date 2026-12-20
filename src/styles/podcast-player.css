@@ -694,6 +694,35 @@
   outline-offset: 1px;
 }
 
+.rss-reader-podcast-container .podcast-timestamp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-top: var(--size-4-3);
+}
+
+.rss-reader-podcast-container .podcast-timestamp-actions button {
+  display: inline-flex;
+  gap: var(--size-4-1);
+}
+
+.rss-reader-podcast-container .podcast-timestamp-actions [aria-pressed="true"] {
+  color: var(--text-accent);
+}
+
+.rss-reader-podcast-container .seek-bar-marker.podcast-note-marker {
+  top: calc(50% - 17px);
+  color: var(--text-accent);
+}
+
+.rss-reader-podcast-container .seek-bar-marker.podcast-note-marker::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
 .seek-bar-marker-preview {
   position: absolute;
   bottom: calc(100% + 12px);

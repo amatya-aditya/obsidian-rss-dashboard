@@ -57,6 +57,8 @@
     "node": "^24.15.0 || ^26.0.0"
   },
   "devDependencies": {
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.43.13",
     "@electron/asar": "^4.3.4",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
