@@ -19,6 +19,7 @@ import {
 export interface StartupFiltersPlugin {
   app: App;
   settings: RssDashboardSettings;
+  isStorageWriteBlocked?: boolean;
   saveSettings(): Promise<void>;
   notifyFiltersUpdated(payload: { source: string; timestamp: number }): void;
   getActiveDashboardView(): Promise<{
@@ -74,25 +75,22 @@ const formatStartupFiltersButton = (
   });
 };
 
-export function renderStartupFiltersSetting(
-  containerEl: HTMLElement,
+export function addStartupFiltersButton(
+  setting: Setting,
   plugin: StartupFiltersPlugin,
+  disabled: boolean,
 ): void {
-  new Setting(containerEl)
-    .setName("Startup filters")
-    .setDesc(
-      "Choose which status and tag filters to apply when opening the dashboard. With and, an article must match every selected filter; with or, matching any one is enough. Applying also resets the default filter to all.",
-    )
-    .addButton((btn) => {
-      btn.buttonEl.addClass("rss-dashboard-startup-filters-button");
-      const initial = formatStartupFiltersButton(plugin);
-      btn.setButtonText(initial.text);
-      if (initial.tooltip) {
-        setTooltip(btn.buttonEl, initial.tooltip);
-      }
+  setting.addButton((btn) => {
+    btn.buttonEl.addClass("rss-dashboard-startup-filters-button");
+    const initial = formatStartupFiltersButton(plugin);
+    btn.setButtonText(initial.text);
+    if (initial.tooltip) {
+      setTooltip(btn.buttonEl, initial.tooltip);
+    }
 
-      btn.onClick(() => openStartupFiltersMenu(plugin, btn));
-    });
+    btn.setDisabled(disabled);
+    btn.onClick(() => openStartupFiltersMenu(plugin, btn));
+  });
 }
 
 function createMenuPositioning(ctx: MenuContext): {
@@ -515,6 +513,12 @@ async function applyStartupFilters(
   const { plugin, btn, state } = ctx;
   const previousFilters = plugin.settings.dashboardMultiFilters;
   const previousDefaultFilter = plugin.settings.display.defaultFilter;
+
+  // Storage can become blocked after the menu opened.
+  if (plugin.isStorageWriteBlocked) {
+    cleanup();
+    return;
+  }
 
   try {
     plugin.settings.dashboardMultiFilters = {

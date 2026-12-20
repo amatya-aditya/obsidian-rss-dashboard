@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
@@ -35,7 +35,7 @@ function createPlugin(overrides: Record<string, unknown> = {}) {
 
 function renderTab(plugin: RssDashboardPlugin): HTMLButtonElement {
   const containerEl = document.body.appendChild(createDiv());
-  renderDisplaySettingsTab(containerEl, plugin, () => {});
+  renderDisplayPage(containerEl, plugin, () => {});
   const setting = Array.from(
     containerEl.querySelectorAll(".setting-item"),
   ).find(

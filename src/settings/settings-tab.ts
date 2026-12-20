@@ -43,7 +43,6 @@ import {
   getInitialTab,
 } from "./tab-names";
 import {
-  DISPLAY_SEARCH_KEYS,
   createDisplaySettingDefinitions,
   readDisplaySettingValue,
   writeDisplaySettingValue,
@@ -96,12 +95,22 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     if (isValidSettingsTab(tabName)) {
       this.currentTab = tabName;
       this.pendingSection = sectionName ?? null;
-      this.refresh();
+      this.showLegacySettings();
     }
   }
 
-  /** Refresh the supported legacy settings renderer. */
+  /** Redraw what is on screen after settings or storage state change. */
   public refresh(): void {
+    // No legacy surface means a native page may be open: redraw its
+    // definitions rather than painting the legacy view over it.
+    if (!this.legacySurfaceEl && typeof this.update === "function") {
+      this.update();
+      return;
+    }
+    this.showLegacySettings();
+  }
+
+  private showLegacySettings(): void {
     if (this.legacySurfaceEl) {
       this.renderLegacySurface(this.legacySurfaceEl);
       return;
@@ -121,23 +130,14 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getControlValue(key: string): unknown {
-    return readDisplaySettingValue(this.plugin.settings, key);
+    return readDisplaySettingValue(this.plugin, key);
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
-    if (this.plugin.isStagedArrivalReadOnly) return;
-    writeDisplaySettingValue(this.plugin.settings, key, value);
-    await this.plugin.saveSettings();
-    if (key === DISPLAY_SEARCH_KEYS.showSummary) {
-      await this.rerenderActiveDashboard();
+    // Rebuilds the definitions so dependent rows pick up their new state.
+    if (await writeDisplaySettingValue(this.plugin, key, value)) {
+      this.update?.();
     }
-  }
-
-  private async rerenderActiveDashboard(): Promise<void> {
-    const view = await this.plugin.getActiveDashboardView();
-    if (!view) return;
-    await this.plugin.app.workspace.revealLeaf(view.leaf);
-    view.render();
   }
 
   private mountLegacySettings(setting: Setting): () => void {
@@ -237,7 +237,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
           this.plugin,
           onRefresh,
           this.pendingSection ?? undefined,
-          { omitPilotRows: true },
         );
         this.pendingSection = null;
         break;

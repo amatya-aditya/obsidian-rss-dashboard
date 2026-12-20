@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { getToggleLabel, isToggleOn, setToggle } from "../test-toggle-helpers";
 
@@ -59,7 +59,7 @@ describe("Display tab: Show fetch all covers button (#1702)", () => {
       getActiveDashboardView: vi.fn(async () => ({ leaf: {}, render })),
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
-    renderDisplaySettingsTab(containerEl, plugin, onRefresh);
+    renderDisplayPage(containerEl, plugin, onRefresh);
     return { containerEl, plugin, settings, render, onRefresh };
   }
 

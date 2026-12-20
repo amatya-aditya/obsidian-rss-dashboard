@@ -5,7 +5,7 @@ import {
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 
 type ObsidianHTMLElement = HTMLElement & {
   empty: () => void;
@@ -59,7 +59,7 @@ describe("Startup filters settings popover positioning (integration)", () => {
       app: { workspace: { revealLeaf: vi.fn(async () => {}) } },
     };
 
-    renderDisplaySettingsTab(
+    renderDisplayPage(
       container,
       plugin as unknown as RssDashboardPlugin,
       () => {},
@@ -169,7 +169,7 @@ describe("Startup filters settings popover positioning (integration)", () => {
       app: { workspace: { revealLeaf: vi.fn(async () => {}) } },
     };
 
-    renderDisplaySettingsTab(
+    renderDisplayPage(
       container,
       plugin as unknown as RssDashboardPlugin,
       () => {},

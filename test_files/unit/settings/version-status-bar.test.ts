@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { VersionStatusBarFeature } from "../../../src/settings/version-status-bar";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
@@ -67,7 +67,7 @@ describe("version status bar setting and command", () => {
     } as unknown as RssDashboardPlugin;
     const containerEl = document.body.createDiv();
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin, () => {});
 
     const control = getSetting(containerEl, "Show version in status bar");
     const toggle = control.querySelector("input") as HTMLInputElement;
@@ -118,7 +118,6 @@ describe("version status bar setting and command", () => {
       },
     });
 
-    feature.renderSetting(document.body.createDiv());
     feature.registerCommand();
     command?.callback?.();
     await Promise.resolve();
