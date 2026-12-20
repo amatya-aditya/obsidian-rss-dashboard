@@ -83,17 +83,27 @@ function normalizedLower(path: string): string {
   return normalizeFolderPath(path).toLowerCase();
 }
 
+/**
+ * An empty setting is not an unused one: an empty feed storage folder defaults
+ * to `.rss-dashboard-data/feeds`, and an empty Metadata location keeps the
+ * live `user-state.json` in `.rss-dashboard-data`.
+ */
 function usesLegacyFolder(
   settings: ReturnType<CleanupSource["getSettings"]>,
 ): boolean {
   const legacy = LEGACY_DATA_FOLDER.toLowerCase();
-  return [settings.storageFolder, settings.metadataStorageFolder].some(
-    (folder) => {
-      if (!folder.trim()) return false;
-      const value = normalizedLower(folder);
-      return value === legacy || value.startsWith(`${legacy}/`);
-    },
-  );
+  const folders = [
+    settings.storageFolder.trim()
+      ? settings.storageFolder
+      : LEGACY_FEEDS_FOLDER,
+    settings.metadataStorageFolder.trim()
+      ? settings.metadataStorageFolder
+      : LEGACY_DATA_FOLDER,
+  ];
+  return folders.some((folder) => {
+    const value = normalizedLower(folder);
+    return value === legacy || value.startsWith(`${legacy}/`);
+  });
 }
 
 function matchedPaths(source: CleanupSource): Set<string> {

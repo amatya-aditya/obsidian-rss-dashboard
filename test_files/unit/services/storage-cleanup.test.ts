@@ -112,7 +112,7 @@ function setup(
     ),
     getSettings: () => ({
       storageFolder: options.storageFolder ?? FOLDER,
-      metadataStorageFolder: options.metadataStorageFolder ?? "",
+      metadataStorageFolder: options.metadataStorageFolder ?? "RSS/meta",
       feeds: options.feeds ?? [feed(MATCHED)],
     }),
     getBlockReason: options.block ?? (() => null),
@@ -342,6 +342,26 @@ describe("legacy .rss-dashboard-data cleanup", () => {
     }
   });
 
+  it("is not offered when a setting is empty, because the default folder is then live", async () => {
+    // An empty Metadata location keeps user-state.json in .rss-dashboard-data,
+    // and an empty feed storage folder defaults to .rss-dashboard-data/feeds.
+    for (const settings of [
+      { metadataStorageFolder: "" },
+      { metadataStorageFolder: "  " },
+      { storageFolder: "" },
+    ]) {
+      const { source, trashed } = setup({
+        files,
+        folders: [LEGACY, `${LEGACY}/feeds`],
+        ...settings,
+      });
+      expect(await planLegacyCleanup(source)).toMatchObject({
+        kind: "blocked",
+      });
+      expect(trashed).toEqual([]);
+    }
+  });
+
   it("offers only data.json, user-state.json and generated-style shards", async () => {
     const { source } = setup({ files, folders: [LEGACY, `${LEGACY}/feeds`] });
     const result = await planLegacyCleanup(source);
@@ -392,7 +412,7 @@ describe("legacy .rss-dashboard-data cleanup", () => {
     if (result.kind !== "plan") throw new Error(result.reason);
     source.getSettings = () => ({
       storageFolder: `${LEGACY}/feeds`,
-      metadataStorageFolder: "",
+      metadataStorageFolder: "RSS/meta",
       feeds: [feed(MATCHED)],
     });
     expect(await runLegacyCleanup(source, result.plan)).toMatchObject({
