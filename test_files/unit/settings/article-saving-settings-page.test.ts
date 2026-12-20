@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import { DEFAULT_SETTINGS, type SavedTemplate } from "../../../src/types/types";
-import { renderArticleSavingSettingsTab } from "../../../src/settings/tabs/article-saving-settings-tab";
+import { renderArticleSavingPage } from "./render-article-saving-page";
 import {
   ConfirmActionModal,
   SavedTemplateEditorModal,
@@ -102,12 +102,12 @@ afterEach(() => {
   obsidian.__resetObsidianVersion();
 });
 
-describe("renderArticleSavingSettingsTab()", () => {
+describe("renderArticleSavingPage()", () => {
   it("shows the template variable reference expanded by default", () => {
     const containerEl = createDiv();
     const plugin = createPlugin();
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
 
     const details = containerEl.querySelector(
       ".rss-dashboard-template-variables",
@@ -129,7 +129,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     });
     stubConfirm(true);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
 
     const templateSetting = getSettingByName(
       containerEl,
@@ -197,7 +197,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const onRefresh = vi.fn<() => void>();
 
     // Keep the shared Obsidian stub: normalizePath("") returns "/".
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const settingEl = getSettingByName(containerEl, "Save path");
     const input = settingEl.querySelector(
@@ -214,7 +214,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     expect(plugin.mocks.saveSettings).toHaveBeenCalledTimes(1);
 
     const reopenedEl = createDiv();
-    renderArticleSavingSettingsTab(reopenedEl, plugin, onRefresh);
+    renderArticleSavingPage(reopenedEl, plugin, onRefresh);
     expect(
       getSettingByName(reopenedEl, "Save path").querySelector<HTMLInputElement>(
         'input[type="text"]',
@@ -226,7 +226,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const containerEl = createDiv();
     const plugin = createPlugin({ defaultFolder: "Old" });
     const onRefresh = vi.fn<() => void>();
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const settingEl = getSettingByName(containerEl, "Save path");
     const clearButton = settingEl.querySelector<HTMLButtonElement>(
@@ -243,7 +243,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     expect(plugin.mocks.saveSettings).toHaveBeenCalledTimes(1);
 
     const reopenedEl = createDiv();
-    renderArticleSavingSettingsTab(reopenedEl, plugin, onRefresh);
+    renderArticleSavingPage(reopenedEl, plugin, onRefresh);
     expect(
       getSettingByName(reopenedEl, "Save path").querySelector<HTMLInputElement>(
         'input[type="text"]',
@@ -256,7 +256,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const plugin = createPlugin({ addSavedTag: false, saveVersion: "rss" });
     const onRefresh = vi.fn<() => void>();
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const savedTagSetting = getSettingByName(containerEl, "Add saved tag");
     const savedTagToggle = savedTagSetting.querySelector(
@@ -301,7 +301,7 @@ describe("renderArticleSavingSettingsTab()", () => {
 
   it("names the Default save version in the template precedence note", () => {
     const containerEl = createDiv();
-    renderArticleSavingSettingsTab(containerEl, createPlugin(), vi.fn());
+    renderArticleSavingPage(containerEl, createPlugin(), vi.fn());
 
     expect(containerEl.textContent).toContain(
       "The saved tag remains a global option; a saved template can set its own save version.",
@@ -313,7 +313,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const plugin = createPlugin({ fetchTimeout: undefined });
     const onRefresh = vi.fn<() => void>();
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const settingEl = getSettingByName(containerEl, "Fetch timeout");
     const slider = settingEl.querySelector(
@@ -343,7 +343,7 @@ describe("renderArticleSavingSettingsTab()", () => {
 
     const logSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const textarea = containerEl.querySelector(
       ".rss-dashboard-template-input",
@@ -405,7 +405,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     });
     vi.spyOn(Date, "now").mockReturnValue(111);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     expect(
       containerEl.querySelector(".rss-dashboard-no-saved-templates")
@@ -461,7 +461,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       makeGlobalDefault: false,
     });
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
     const saveAsButton = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),
     ).find((button) => button.textContent === "Save as template");
@@ -493,7 +493,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const logSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
     stubConfirm(true);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const editorOpen = vi
       .spyOn(SavedTemplateEditorModal.prototype, "open")
@@ -533,7 +533,8 @@ describe("renderArticleSavingSettingsTab()", () => {
     ).toBeUndefined();
     expect(plugin.mocks.saveSettings).toHaveBeenCalledOnce();
 
-    const deleteSetting = getSettingByName(containerEl, "One");
+    // The page redraws after the edit, so the row carries its new name.
+    const deleteSetting = getSettingByName(containerEl, "Renamed");
     const deleteButton = findIconButton(
       deleteSetting,
       "trash-2",
@@ -571,7 +572,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       saveVersion: "fetched",
     });
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
     const saveAsBtn = Array.from(containerEl.querySelectorAll("button")).find(
       (button) => button.textContent === "Save as template",
     ) as HTMLButtonElement;
@@ -605,7 +606,7 @@ describe("renderArticleSavingSettingsTab()", () => {
       "waitForClose",
     );
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
     const editButton = Array.from(
       getSettingByName(containerEl, "One").querySelectorAll("button"),
     ).find((button) => button.textContent === "Edit") as HTMLButtonElement;
@@ -655,7 +656,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const onRefresh = vi.fn<() => void>();
     stubConfirm(true);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const deleteButton = findIconButton(
       getSettingByName(containerEl, "One"),
@@ -687,7 +688,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const onRefresh = vi.fn<() => void>();
     stubConfirm(false);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
 
     const deleteButton = findIconButton(
       getSettingByName(containerEl, "One"),
@@ -708,7 +709,7 @@ describe("renderArticleSavingSettingsTab()", () => {
     const plugin = createPlugin({ defaultTemplate: "CUSTOM" });
     stubConfirm(false);
 
-    renderArticleSavingSettingsTab(containerEl, plugin, vi.fn<() => void>());
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
 
     const resetBtn = Array.from(containerEl.querySelectorAll("button")).find(
       (b) => b.textContent === "Reset",
@@ -728,11 +729,7 @@ describe("renderArticleSavingSettingsTab()", () => {
 describe("Article Saving settings help text", () => {
   it("renders the grouped variable help through the shared renderer", () => {
     const containerEl = createDiv();
-    renderArticleSavingSettingsTab(
-      containerEl,
-      createPlugin(),
-      vi.fn<() => void>(),
-    );
+    renderArticleSavingPage(containerEl, createPlugin(), vi.fn<() => void>());
 
     const help = containerEl.querySelector(".rss-dashboard-template-help");
     expect(help).not.toBeNull();
@@ -744,11 +741,7 @@ describe("Article Saving settings help text", () => {
 
   it("places the template buttons above the variable help", () => {
     const containerEl = createDiv();
-    renderArticleSavingSettingsTab(
-      containerEl,
-      createPlugin(),
-      vi.fn<() => void>(),
-    );
+    renderArticleSavingPage(containerEl, createPlugin(), vi.fn<() => void>());
 
     const buttons = containerEl.querySelector(
       ".rss-dashboard-template-btn-row",
@@ -772,7 +765,7 @@ describe("Default article template actions (#1037)", () => {
     const containerEl = createDiv();
     const plugin = createPlugin(overrides);
     const onRefresh = vi.fn<() => void>();
-    renderArticleSavingSettingsTab(containerEl, plugin, onRefresh);
+    renderArticleSavingPage(containerEl, plugin, onRefresh);
     return { containerEl, plugin, onRefresh };
   }
 
@@ -940,7 +933,7 @@ describe("Default article template actions (#1037)", () => {
     expect(plugin.settings.articleSaving.globalDefaultTemplateId).toBeDefined();
     expect(onRefresh).toHaveBeenCalledTimes(1);
     const rebuiltEl = createDiv();
-    renderArticleSavingSettingsTab(rebuiltEl, plugin, onRefresh);
+    renderArticleSavingPage(rebuiltEl, plugin, onRefresh);
     const rebuiltBtn = getButton(rebuiltEl, "Use as default");
     expect(rebuiltBtn.classList.contains("is-default")).toBe(false);
     expect(rebuiltBtn.hasAttribute("aria-disabled")).toBe(false);

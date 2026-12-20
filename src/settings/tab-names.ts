@@ -10,7 +10,6 @@ export const SETTINGS_TAB_NAMES = [
   "General",
   "Storage",
   "Sidebar",
-  "Article saving",
   "Rules",
   "Highlights",
   "Import/Export",

@@ -275,6 +275,39 @@
   font-size: 12px;
 }
 
+/* Native Article saving page: the save path, timeout slider and template box
+ * need the pane's whole width, with the control beneath the name. */
+.setting-item.rss-dashboard-article-saving-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--size-4-2);
+}
+
+.setting-item.rss-dashboard-article-saving-row .setting-item-control {
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.setting-item.rss-dashboard-article-saving-row
+  :is(.rss-input-clear-wrap, .rss-input-clear-wrap > input) {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.setting-item.rss-dashboard-article-saving-row input[type="range"] {
+  flex: 1 1 112px;
+  min-width: min(100%, 112px);
+  width: auto;
+}
+
+.setting-item.rss-dashboard-article-saving-row
+  .rss-dashboard-settings-slider-reset {
+  flex: 0 0 auto;
+}
+
 /* ============================================
  * 4. Shared Settings Rows
  * ============================================ */
