@@ -554,6 +554,10 @@ _Avoid_: Storage (unqualified), article storage
 Where the plugin's `data.json` (settings, feed definitions, folder organization, cleanup rules) is persisted: either the plugin's own directory or a user-chosen vault folder. Configured independently of feed storage. Shard storage v2 uses the plugin folder by default, and a vault folder is the supported setup for sync.
 _Avoid_: Storage (unqualified), config storage
 
+**Plugin-folder storage**:
+Feed shards, `user-state.json` and the full `data.json` kept in a `data/` folder inside the plugin's own folder, the default for new installs so uninstalling removes them. It is single-device storage: Obsidian Sync carries only a plugin folder's top-level `manifest.json`, `main.js`, `styles.css` and `data.json`, never a subfolder. A user who syncs moves to a visible vault folder. A plugin-folder path names this device's plugin folder, so an import that brings one from a device with another config folder name is translated to the receiver's own.
+_Avoid_: Plugin-default storage (that is the metadata mode), hidden storage
+
 **Own write**:
 A change to a watched file (`data.json` or `user-state.json` in [[Metadata storage]], or a feed shard in [[Shard storage]] v2) whose comparable content matches what this device last wrote or loaded there. Comparable content ignores key order, `_syncNonce` and `_syncPad`. The plugin skips reloading an own write and reloads every other change. It is recognized by content, never by timing. One record, keyed by normalized path, holds them all; the plugin's own `saveData`/`loadData` baseline stays separate.
 _Avoid_: Suppression window, echo
