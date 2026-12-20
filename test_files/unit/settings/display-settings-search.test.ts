@@ -599,3 +599,34 @@ describe("native pages when storage becomes blocked after drawing", () => {
     },
   );
 });
+
+// Obsidian's update() leaves a row alone while its control has focus.
+describe("redrawing a native page under a focused control", () => {
+  it.each([
+    [
+      "a settings command",
+      (tab: RssDashboardSettingTab) => Promise.resolve(tab.refresh()),
+    ],
+    [
+      "a change that redraws other rows",
+      (tab: RssDashboardSettingTab) =>
+        tab.setControlValue("display.showCoverImage", false),
+    ],
+  ])("releases focus for %s, then returns it", async (_name, redraw) => {
+    const { tab } = createPlugin();
+    const row = document.body.appendChild(createDiv({ cls: "setting-item" }));
+    const toggle = row.appendChild(
+      createDiv({ cls: "checkbox-container", attr: { tabindex: "0" } }),
+    );
+    toggle.focus();
+    let focusedDuringUpdate: Element | null = toggle;
+    tab.update = () => {
+      focusedDuringUpdate = document.activeElement;
+    };
+
+    await redraw(tab);
+
+    expect(focusedDuringUpdate).not.toBe(toggle);
+    expect(document.activeElement).toBe(toggle);
+  });
+});

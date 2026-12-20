@@ -108,10 +108,25 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     // No legacy surface means a native page may be open: redraw its
     // definitions rather than painting the legacy view over it.
     if (!this.legacySurfaceEl && typeof this.update === "function") {
-      this.update();
+      this.redrawDefinitions();
       return;
     }
     this.showLegacySettings();
+  }
+
+  /**
+   * Obsidian's update() leaves a row alone while its control has focus, so it
+   * would keep showing the old value. Release the control around the redraw.
+   */
+  private redrawDefinitions(): void {
+    const active = this.containerEl.ownerDocument
+      .activeElement as HTMLElement | null;
+    const row = active?.matches(".checkbox-container, select")
+      ? active.closest(".setting-item")
+      : null;
+    if (row) active?.blur();
+    this.update?.();
+    row?.querySelector<HTMLElement>(".checkbox-container, select")?.focus();
   }
 
   private showLegacySettings(): void {
@@ -150,7 +165,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       : writeDisplaySettingValue;
     const redraws = await write(this.plugin, key, value);
     // A refused write leaves the control showing the new value until redrawn.
-    if (redraws || this.plugin.isStorageWriteBlocked) this.update?.();
+    if (redraws || this.plugin.isStorageWriteBlocked) this.redrawDefinitions();
   }
 
   private mountLegacySettings(setting: Setting): () => void {
