@@ -25,6 +25,8 @@ export function dropInvalidShardItems(items: unknown[]): FeedItem[] {
   );
 }
 
+export const V2_MIGRATION_MARKER = ".rss-dashboard-v2-migration.json";
+
 export function normalizeFolderPath(path: string): string {
   const trimmed = path.trim().replace(/\\/g, "/");
   if (!trimmed) return ".rss-dashboard-data/feeds";

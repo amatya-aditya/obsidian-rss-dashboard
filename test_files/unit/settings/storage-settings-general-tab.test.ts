@@ -61,6 +61,10 @@ function createPlugin() {
     getActiveDashboardView: vi.fn(async () => null),
     getOrphanedUserStatePath: vi.fn(async () => null),
     getMetadataFilePath: vi.fn(() => "rss-dashboard-data/data.json"),
+    checkStorageHealth: vi.fn(async () => ({
+      kind: "unavailable" as const,
+      reason: "Not exercised here.",
+    })),
     getStorageStatus: vi.fn((): FeedStorageStatus => ({
       mode: "vault-shards-v2" as const,
       folder: ".rss-dashboard-data/feeds",

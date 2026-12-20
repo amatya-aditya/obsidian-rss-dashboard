@@ -24,10 +24,14 @@ import {
   type RepairPreview,
   type RepairResult,
 } from "../../services/feed-storage-repository";
+import {
+  renderStorageHealthSection,
+  type StorageHealthPlugin,
+} from "./storage-health-section";
 import { addInputClearButton } from "../../utils/input-clear-button";
 import { renderStorageReadOnlyBanner } from "../../components/storage-read-only-banner";
 
-export interface StorageSettingsPlugin {
+export interface StorageSettingsPlugin extends StorageHealthPlugin {
   app: App;
   settingTab: { display(): void } | null;
   settings: RssDashboardSettings;
@@ -124,7 +128,10 @@ function renderStorageStatus(plugin: StorageSettingsPlugin): string {
     `Folder: ${status.folder}`,
     `Metadata: ${plugin.getMetadataFilePath()}`,
     `Feeds: ${status.feedCount}`,
-    `Shards: ${status.shardCount}`,
+    // v2 reports what is on disk in the health check below (#318).
+    ...(status.mode === "vault-shards-v2"
+      ? []
+      : [`Shards: ${status.shardCount}`]),
     migrationState,
     status.lastRepairResult,
   ].join(" • ");
@@ -269,6 +276,9 @@ function renderModeAndFolderSettings(
   new Setting(containerEl)
     .setName("Storage status")
     .setDesc(renderStorageStatus(plugin));
+  if (plugin.settings.storageMode === "vault-shards-v2") {
+    renderStorageHealthSection(containerEl, plugin);
+  }
 
   const leftoverStateSetting = new Setting(containerEl).setName(
     "Leftover article state file",
@@ -359,6 +369,7 @@ async function applyStorageSettings(
     await plugin.repairVaultStorage();
     state.pendingStorageFolder = plugin.settings.storageFolder;
     noticeHiddenUserState(plugin);
+    plugin.settingTab?.display();
     new Notice(`Storage folder updated to "${state.pendingStorageFolder}".`);
   } catch (error) {
     storageError("Storage folder apply failed", error, {

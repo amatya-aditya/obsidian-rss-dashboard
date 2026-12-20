@@ -39,6 +39,10 @@ function createPlugin(overrides: Partial<HintSettings> = {}) {
     getActiveDashboardView: vi.fn(async () => null),
     getOrphanedUserStatePath: vi.fn(async () => null),
     getMetadataFilePath: vi.fn(() => "data.json"),
+    checkStorageHealth: vi.fn(async () => ({
+      kind: "unavailable" as const,
+      reason: "Not exercised here.",
+    })),
     getStorageStatus: vi.fn(() => ({
       mode: settings.storageMode,
       folder: settings.storageFolder,
@@ -210,5 +214,19 @@ describe("renderStorageSettingsTab() - metadata location hint", () => {
     const containerEl = document.body.appendChild(createDiv());
     renderStorageSettingsTab(containerEl, createPlugin() as never);
     expect(metadataInput(containerEl).placeholder).toBe(".rss-dashboard-data");
+  });
+});
+
+describe("storage health check section", () => {
+  it.each([
+    ["vault-shards-v2", 1],
+    ["vault-shards", 0],
+    ["legacy-json", 0],
+  ] as const)("in %s mode runs the check %i time(s)", (storageMode, times) => {
+    const plugin = createPlugin({ storageMode });
+
+    renderStorageSettingsTab(document.body, plugin as never);
+
+    expect(plugin.checkStorageHealth).toHaveBeenCalledTimes(times);
   });
 });

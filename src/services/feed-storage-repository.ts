@@ -36,6 +36,7 @@ import {
   createFeedShard,
   dropInvalidShardItems,
   getFeedShardPath,
+  V2_MIGRATION_MARKER,
   isHiddenFromSync,
   normalizeFolderPath,
 } from "./feed-storage-shard";
@@ -143,8 +144,6 @@ interface V2MigrationMarker {
   metadataFolder: string;
   storageFolder: string;
 }
-
-const V2_MIGRATION_MARKER = ".rss-dashboard-v2-migration.json";
 
 function migrationMarkerMatches(
   value: unknown,

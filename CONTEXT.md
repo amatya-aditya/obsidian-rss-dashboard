@@ -603,8 +603,12 @@ A vault whose feed storage is a [[deprecated storage mode]] on a release carryin
 _Avoid_: Read-only mode (that names a [[deprecated storage mode]], not a vault), frozen vault, locked vault
 
 **Orphan shard**:
-A shard file on disk for a feed that the device's feed list no longer contains. When this device last wrote or read that exact file, the next save after the removing feed list arrives deletes it (**removal-arrival cleanup**). Any other orphan shard, for example one changed by another device or left over from before a restart, is kept and is the subject of the storage health check (#318). Distinct from a missing shard, which is a feed in the list whose file is gone.
+A shard file on disk for a feed that the device's feed list no longer contains. When this device last wrote or read that exact file, the next save after the removing feed list arrives deletes it (**removal-arrival cleanup**). Any other orphan shard, for example one changed by another device or left over from before a restart, is kept and is listed by the [[storage health check]] as a possible orphan shard. Distinct from a missing shard, which is a feed in the list whose file is gone.
 _Avoid_: stray shard, leftover shard
+
+**Storage health check**:
+The read-only comparison of the shard folder's filenames with the configured feeds, shown in Settings → Storage for Shard storage v2. It reports matched feeds, missing shards, possible orphan shards and other unrecognized files, and changes nothing. See [ADR 0055](docs/adr/0055-report-shard-mismatches-without-cleanup.md).
+_Avoid_: Storage repair (that rewrites shards), cleanup
 
 **Feed content**:
 The article or episode data (title, body, media, publish date) written into a feed's shard file under Shard storage v2. Distinct from that feed's article state, which v2 stores separately.
