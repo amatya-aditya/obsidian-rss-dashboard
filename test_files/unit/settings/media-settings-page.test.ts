@@ -5,7 +5,7 @@ import {
   type PodcastTheme,
   DEFAULT_SETTINGS,
 } from "../../../src/types/types";
-import { renderMediaSettingsTab } from "../../../src/settings/tabs/media-settings-tab";
+import { renderMediaPage } from "./render-media-page";
 import { ConfirmActionModal } from "../../../src/settings/modals/settings-modals";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("renderMediaSettingsTab()", () => {
+describe("renderMediaPage()", () => {
   it("renders playback settings first and does not show folder defaults", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const settings = cloneSettings();
@@ -59,7 +59,7 @@ describe("renderMediaSettingsTab()", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const names = Array.from(
       containerEl.querySelectorAll(".setting-item-name"),
@@ -98,7 +98,7 @@ describe("renderMediaSettingsTab()", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const clearSetting = getSettingByName(
       containerEl,
@@ -124,7 +124,7 @@ describe("renderMediaSettingsTab()", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const clearSetting = getSettingByName(
       containerEl,
@@ -150,7 +150,7 @@ describe("renderMediaSettingsTab()", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const toggle = getSettingByName(
       containerEl,
@@ -179,7 +179,7 @@ describe("renderMediaSettingsTab()", () => {
       getActiveReaderView: vi.fn(async () => ({ updatePodcastTheme })),
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const themeSetting = getSettingByName(containerEl, "Player theme");
     const select = themeSetting.querySelector("select") as HTMLSelectElement;
@@ -206,7 +206,7 @@ describe("renderMediaSettingsTab()", () => {
         getActiveReaderView: vi.fn(async () => null),
       } as unknown as RssDashboardPlugin;
 
-      renderMediaSettingsTab(containerEl, plugin);
+      renderMediaPage(containerEl, plugin);
 
       const speedSetting = getSettingByName(containerEl, "Default play speed");
       expect(speedSetting).not.toBeNull();
@@ -237,7 +237,7 @@ describe("renderMediaSettingsTab()", () => {
       applyPodcastChapterMarkers,
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const setting = getSettingByName(
       containerEl,
@@ -275,7 +275,7 @@ describe("renderMediaSettingsTab()", () => {
       applyPodcastSleepTimerBand,
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const setting = getSettingByName(
       containerEl,
@@ -311,7 +311,7 @@ describe("renderMediaSettingsTab()", () => {
       applyVideoFocusMode,
     } as unknown as RssDashboardPlugin;
 
-    renderMediaSettingsTab(containerEl, plugin);
+    renderMediaPage(containerEl, plugin);
 
     const toggle = getSettingByName(
       containerEl,

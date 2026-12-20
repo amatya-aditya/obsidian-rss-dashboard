@@ -1,9 +1,9 @@
 /**
  * The podcast downloads area in Media settings (#1912).
  *
- * Two sections sit next to the podcast player: **Podcast downloads**, which
- * owns the folder and says what changing it does, and **Downloaded podcasts**,
- * which lists the audio actually present in that folder on this device. The
+ * The folder and retention controls for the **Podcast downloads** rows, and the
+ * **Downloaded podcasts** list of the audio actually present in that folder on
+ * this device. The
  * rows are built like the starred-import preview list — a flat grid per row,
  * a bold group row with its own collapse control, and a checkbox on every row
  * so several files can be cleared at once (ADR 0048).
@@ -25,6 +25,7 @@ import type { PodcastDownloadRetention } from "../../services/podcast-download-r
 import {
   PODCAST_RETENTION_MAX_DAYS,
   PODCAST_RETENTION_MIN_DAYS,
+  clampPodcastRetentionDays,
   parsePodcastRetentionDays,
 } from "../../utils/podcast-retention-days";
 import {
@@ -37,7 +38,6 @@ import {
 } from "../../services/podcast-download-inventory";
 import { normalizedPodcastAudioFolder } from "../../services/podcast-download-paths";
 import { describePodcastAudioAction } from "../../components/podcast-audio-state";
-import { createSettingsGroup } from "../settings-layout";
 import { formatBytes } from "../../utils/format-bytes";
 import { PodcastFolderPickerModal } from "../modals/podcast-folder-picker-modal";
 import { ConfirmActionModal } from "../modals/settings-modals";
@@ -58,6 +58,10 @@ const EMPTY_FOLDER_TEXT = "No podcast audio in this folder yet.";
 const MISSING_FOLDER_TEXT =
   "This folder does not exist yet. A download will create it.";
 
+/** The list's controls that keep or delete a file. */
+const DOWNLOAD_CHANGE_CONTROLS =
+  "[data-downloads-keep], [data-downloads-path], [data-downloads-delete-selected]";
+
 /** The hooks a row's controls carry, in the order focus falls back through. */
 const ROW_FOCUS_HOOKS = [
   "data-downloads-path",
@@ -68,24 +72,12 @@ const ROW_FOCUS_HOOKS = [
 export interface DownloadedPodcastsPlugin {
   app: App;
   settings: { feeds?: Feed[]; media: MediaSettings };
-  isReadOnlyStorage?: boolean;
+  isStorageWriteBlocked?: boolean;
   saveSettings?(): Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
   podcastDownloadRecords?: PodcastDownloadRecordStore;
   podcastDownloadRetention?: PodcastDownloadRetention;
 }
-
-export interface DownloadedPodcastsSection {
-  /** Re-lists the folder, e.g. after the folder setting was committed. */
-  refresh(): void;
-  /** Stops following the download service when the tab is torn down. */
-  cleanup(): void;
-}
-
-const INERT_SECTION: DownloadedPodcastsSection = {
-  refresh: () => {},
-  cleanup: () => {},
-};
 
 function formatSize(bytes: number): string {
   return bytes > 0 ? formatBytes(bytes) : "0 B";
@@ -553,6 +545,8 @@ class DownloadedPodcastsView {
     });
     confirm.open();
     if (!(await confirm.waitForClose())) return;
+    // Storage can become blocked while the confirmation is open.
+    if (this.plugin.isStorageWriteBlocked) return;
 
     this.selected.clear();
     this.service.queueDeletePaths(paths);
@@ -613,38 +607,21 @@ class DownloadedPodcastsView {
 }
 
 /**
- * Renders the folder setting and, when the plugin can actually read downloads,
- * the downloaded-podcasts list. The folder field is rendered either way: it
- * configures the feature, so a host without the service still shows it rather
- * than silently losing a setting.
+ * Draws the downloaded-podcasts list into `host` and keeps it in step with the
+ * download service until `cleanup` runs.
  */
-export function renderPodcastDownloadsSettings(
-  containerEl: HTMLElement,
+export function mountDownloadedPodcasts(
+  host: HTMLElement,
   plugin: DownloadedPodcastsPlugin,
-): DownloadedPodcastsSection {
-  // The folder field is rendered first but refreshes the list rendered after
-  // it, so both reach the view through this holder.
-  let refreshList: () => void = () => {};
-
-  const folderSection = createSettingsGroup(containerEl);
-  new Setting(folderSection).setName("Podcast downloads").setHeading();
-  renderFolderSetting(folderSection, plugin, () => refreshList());
-  renderRetentionSettings(folderSection, plugin, () => refreshList());
-
-  const service = plugin.podcastDownloadService;
-  if (!service) return INERT_SECTION;
-
-  const listSection = createSettingsGroup(containerEl);
-  listSection.addClass("rss-dashboard-downloads-section");
-  new Setting(listSection).setName("Downloaded podcasts").setHeading();
-
+  service: PodcastDownloadService,
+): { refresh(): void; cleanup(): void } {
   // The note is one surface and one list: the vault statement, what Keep
   // exempts from, and why the sync caveat is true read as the remarks the list
   // below them carries. Keep lives here rather than in a line of its own under
   // the heading because a kept row's countdown goes quiet and nothing else on
   // screen would say why (#1961); it is offered on every row, including while
   // automatic deletion is off, because a mark outlives the toggle (ADR 0050).
-  const note = listSection.createDiv({ cls: "rss-dashboard-downloads-note" });
+  const note = host.createDiv({ cls: "rss-dashboard-downloads-note" });
   const remarks = note.createEl("ul", {
     cls: "rss-dashboard-downloads-remarks",
   });
@@ -677,49 +654,58 @@ export function renderPodcastDownloadsSettings(
   // a rule about it, so it is the list's own line under the note instead of a
   // fourth remark (#1961). It is a status region because it changes on a
   // download, a delete or a folder commit, and nothing else would announce that.
-  const statusSlot = listSection.createDiv({
+  const statusSlot = host.createDiv({
     cls: "rss-dashboard-downloads-status",
     attr: { role: "status" },
   });
 
   const view = new DownloadedPodcastsView(
     plugin,
-    listSection.createDiv({ cls: "rss-dashboard-downloads" }),
+    host.createDiv({ cls: "rss-dashboard-downloads" }),
     service,
     statusSlot,
   );
-  refreshList = () => view.render();
+  // A list drawn before storage became blocked must not act on a click.
+  const guard = (event: Event): void => {
+    if (!plugin.isStorageWriteBlocked) return;
+    // Collapsing, revealing and the Sync plans link change nothing.
+    if (!(event.target as Element).closest(DOWNLOAD_CHANGE_CONTROLS)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  host.addEventListener("click", guard, true);
   const unsubscribe = service.subscribe(() => view.render());
   view.render();
 
   return {
     refresh: () => view.render(),
     cleanup: () => {
+      host.removeEventListener("click", guard, true);
       unsubscribe();
     },
   };
 }
 
-function renderFolderSetting(
-  containerEl: HTMLElement,
+/** The folder field and its **Choose folder** button. */
+export function addPodcastFolderControls(
+  setting: Setting,
   plugin: DownloadedPodcastsPlugin,
+  disabled: boolean,
   refreshList: () => void,
 ): void {
+  const stored = (): string =>
+    plugin.settings.media.podcastAudioFolder ?? "RSS Dashboard/Saved podcasts";
   let input: HTMLInputElement | null = null;
-  new Setting(containerEl)
-    .setName("Podcast audio folder")
-    // A folder path is a free-text field, so the row takes the pane's whole
-    // control width and the button wraps beneath it instead of sharing a line
-    // that leaves the field its ~166px content width (#1937).
-    .setClass("rss-dashboard-settings-full-width")
-    .setDesc(DOWNLOADED_PODCASTS_HELPER)
+  setting
     .addText((text) => {
       text
-        .setValue(
-          plugin.settings.media.podcastAudioFolder ??
-            "RSS Dashboard/Saved podcasts",
-        )
+        .setValue(stored())
+        .setDisabled(disabled)
         .onChange(async (value) => {
+          if (plugin.isStorageWriteBlocked) {
+            text.setValue(stored());
+            return;
+          }
           plugin.settings.media.podcastAudioFolder = value;
           await plugin.saveSettings?.();
         });
@@ -730,86 +716,58 @@ function renderFolderSetting(
       text.inputEl.addEventListener("change", refreshList);
     })
     .addButton((button) =>
-      button.setButtonText("Choose folder").onClick(() => {
-        new PodcastFolderPickerModal(plugin.app, (folder) => {
-          plugin.settings.media.podcastAudioFolder = folder.path;
-          if (input) input.value = folder.path;
-          void plugin.saveSettings?.();
-          refreshList();
-        }).open();
-      }),
+      button
+        .setButtonText("Choose folder")
+        .setDisabled(disabled)
+        .onClick(() => {
+          new PodcastFolderPickerModal(plugin.app, (folder) => {
+            if (plugin.isStorageWriteBlocked) return;
+            plugin.settings.media.podcastAudioFolder = folder.path;
+            if (input) input.value = folder.path;
+            void plugin.saveSettings?.();
+            refreshList();
+          }).open();
+        }),
     );
 }
 
 /**
- * The retention rule's two settings, beneath the folder they apply to (#1915).
- *
- * The toggle is the only way to disable the rule — there is no "0 days" — and
- * the days field is revealed while it is on, which is what keeps a 324px pane
- * short. The field commits on blur or Enter, not per keystroke: an emptied or
- * unreadable entry restores the stored window instead of writing one.
+ * The retention window. It commits on blur or Enter, not per keystroke: an
+ * emptied or unreadable entry restores the stored window instead of writing one.
  */
-function renderRetentionSettings(
-  containerEl: HTMLElement,
+export function addRetentionDaysField(
+  setting: Setting,
   plugin: DownloadedPodcastsPlugin,
+  disabled: boolean,
   refreshList: () => void,
 ): void {
-  const retention = plugin.podcastDownloadRetention;
-  if (!retention) return;
-
-  let daysSetting: Setting | null = null;
-  const commit = (): void => {
-    // Turning the rule on has to expire what is already old without a restart,
-    // and a new window re-letters every countdown in the list below.
-    retention.sweep();
-    refreshList();
-  };
-
-  new Setting(containerEl)
-    .setName("Automatically delete downloads")
-    .setDesc(
-      "Delete podcast audio automatically once it has been on this device longer than the days below. Only audio this device recorded a download for is aged, and an episode you keep is never deleted automatically.",
-    )
-    .addToggle((toggle) =>
-      toggle.setValue(retention.enabled).onChange(async (value) => {
-        if (plugin.isReadOnlyStorage) {
-          toggle.setValue(retention.enabled);
-          return;
-        }
-        plugin.settings.media.podcastDownloadAutoDelete = value;
-        await plugin.saveSettings?.();
-        if (daysSetting) daysSetting.settingEl.hidden = !value;
-        commit();
-      }),
+  const stored = (): number =>
+    clampPodcastRetentionDays(
+      plugin.settings.media.podcastDownloadRetentionDays,
     );
-
-  daysSetting = new Setting(containerEl)
-    .setName("Days to keep downloads")
-    .setDesc(
-      "Audio older than this many days moves to the trash when Obsidian closes. Between 1 and 365 days.",
-    )
-    .addText((text) => {
-      text.setValue(String(retention.days));
-      text.inputEl.type = "number";
-      text.inputEl.min = String(PODCAST_RETENTION_MIN_DAYS);
-      text.inputEl.max = String(PODCAST_RETENTION_MAX_DAYS);
-      text.onChange(async (value) => {
-        if (plugin.isReadOnlyStorage) {
-          text.setValue(String(retention.days));
-          return;
-        }
-        const days = parsePodcastRetentionDays(value);
-        if (days === null) return;
-        plugin.settings.media.podcastDownloadRetentionDays = days;
-        await plugin.saveSettings?.();
-      });
-      text.inputEl.addEventListener("change", () => {
-        const days = parsePodcastRetentionDays(text.inputEl.value);
-        // A blank or unreadable entry restores the window that is stored.
-        text.setValue(String(days ?? retention.days));
-        if (days !== null) commit();
-      });
+  setting.addText((text) => {
+    text.setValue(String(stored())).setDisabled(disabled);
+    text.inputEl.type = "number";
+    text.inputEl.min = String(PODCAST_RETENTION_MIN_DAYS);
+    text.inputEl.max = String(PODCAST_RETENTION_MAX_DAYS);
+    text.onChange(async (value) => {
+      if (plugin.isStorageWriteBlocked) {
+        text.setValue(String(stored()));
+        return;
+      }
+      const days = parsePodcastRetentionDays(value);
+      if (days === null) return;
+      plugin.settings.media.podcastDownloadRetentionDays = days;
+      await plugin.saveSettings?.();
     });
-  daysSetting.settingEl.addClass("rss-dashboard-downloads-days");
-  daysSetting.settingEl.hidden = !retention.enabled;
+    text.inputEl.addEventListener("change", () => {
+      const days = parsePodcastRetentionDays(text.inputEl.value);
+      // A blank or unreadable entry restores the window that is stored.
+      text.setValue(String(days ?? stored()));
+      if (days === null || plugin.isStorageWriteBlocked) return;
+      // A new window expires what is now old and re-letters every countdown.
+      plugin.podcastDownloadRetention?.sweep();
+      refreshList();
+    });
+  });
 }

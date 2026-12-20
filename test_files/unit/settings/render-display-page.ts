@@ -3,7 +3,7 @@
  * row per definition, declarative controls bound through the store bindings.
  */
 import { Setting } from "obsidian";
-import type { SettingDefinitionGroup, SettingDefinitionPage } from "obsidian";
+import type { SettingDefinitionGroup } from "obsidian";
 import {
   createDisplaySettingDefinitions,
   readDisplaySettingValue,
@@ -19,18 +19,22 @@ export function displayPageGroups(
     plugin,
     refresh,
     renderLegacySettings: () => {},
-  }) as [SettingDefinitionPage];
+  });
   return page.items as SettingDefinitionGroup[];
 }
 
-export function renderDisplayPage(
+/** Draws definition groups the way Obsidian does; returns the rows' cleanup. */
+export function renderDefinitionGroups(
   containerEl: HTMLElement,
-  plugin: unknown,
+  groups: SettingDefinitionGroup[],
+  store: {
+    read: (key: string) => unknown;
+    write: (key: string, value: unknown) => Promise<boolean>;
+  },
   onRefresh: () => void = () => {},
 ): () => void {
-  const owner = plugin as DisplaySettingsPagePlugin;
   const cleanups: Array<() => void> = [];
-  for (const group of displayPageGroups(owner, onRefresh)) {
+  for (const group of groups) {
     new Setting(containerEl).setName(group.heading as string).setHeading();
     for (const item of group.items ?? []) {
       if (!("name" in item)) continue;
@@ -45,14 +49,14 @@ export function renderDisplayPage(
       const control = item.control;
       const disabled = control.disabled === true;
       const change = async (value: unknown): Promise<void> => {
-        if (await writeDisplaySettingValue(owner, control.key, value)) {
+        if (await store.write(control.key, value)) {
           onRefresh();
         }
       };
       if (control.type === "toggle") {
         setting.addToggle((toggle) =>
           toggle
-            .setValue(readDisplaySettingValue(owner, control.key) as boolean)
+            .setValue(store.read(control.key) as boolean)
             .setDisabled(disabled)
             .onChange(change),
         );
@@ -62,7 +66,7 @@ export function renderDisplayPage(
             dropdown.addOption(value, label);
           }
           dropdown
-            .setValue(readDisplaySettingValue(owner, control.key) as string)
+            .setValue(store.read(control.key) as string)
             .setDisabled(disabled)
             .onChange(change);
         });
@@ -72,4 +76,21 @@ export function renderDisplayPage(
     }
   }
   return () => cleanups.forEach((cleanup) => cleanup());
+}
+
+export function renderDisplayPage(
+  containerEl: HTMLElement,
+  plugin: unknown,
+  onRefresh: () => void = () => {},
+): () => void {
+  const owner = plugin as DisplaySettingsPagePlugin;
+  return renderDefinitionGroups(
+    containerEl,
+    displayPageGroups(owner, onRefresh),
+    {
+      read: (key) => readDisplaySettingValue(owner, key),
+      write: (key, value) => writeDisplaySettingValue(owner, key, value),
+    },
+    onRefresh,
+  );
 }

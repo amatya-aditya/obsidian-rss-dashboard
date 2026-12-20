@@ -1,9 +1,8 @@
 /** Native Display settings page: every Display preference, searchable. */
 import type {
   Setting,
-  SettingDefinition,
   SettingDefinitionGroup,
-  SettingDefinitionItem,
+  SettingDefinitionPage,
 } from "obsidian";
 import { DEFAULT_SETTINGS } from "../types/types";
 import type { RssDashboardSettings } from "../types/types";
@@ -26,6 +25,12 @@ import {
   addStartupFiltersButton,
   type StartupFiltersPlugin,
 } from "./tabs/display-startup-filters-menu";
+import {
+  createRowBuilders,
+  writeBoundValue,
+  type Binding as SharedBinding,
+  type RowBuilders,
+} from "./setting-rows";
 
 export type DisplaySettingsPagePlugin = DisplaySectionsPlugin &
   StartupFiltersPlugin & {
@@ -42,20 +47,13 @@ export interface DisplaySettingDefinitionOptions {
 }
 
 const LEGACY_SETTINGS_HEADING = "All settings";
-const READ_ONLY_REASON = "Unavailable while vault storage is read-only.";
-const FILES_ARRIVING_REASON = "Unavailable while synced files are arriving.";
 
 /** A sample of the absolute article date format, so the example cannot drift from it. */
 const ABSOLUTE_DATE_EXAMPLE = formatDateWithRelative(
   new Date(2026, 4, 9, 11, 39),
 ).title;
 
-interface Binding {
-  read(plugin: DisplaySettingsPagePlugin): unknown;
-  write(plugin: DisplaySettingsPagePlugin, value: unknown): Promise<void>;
-  /** Other rows' disabled state depends on this value. */
-  updatesRows?: boolean;
-}
+type Binding = SharedBinding<DisplaySettingsPagePlugin>;
 
 async function rerenderDashboard(
   plugin: DisplaySettingsPagePlugin,
@@ -194,70 +192,11 @@ export async function writeDisplaySettingValue(
   key: string,
   value: unknown,
 ): Promise<boolean> {
-  const binding = BINDINGS[key];
-  if (!binding) throw new Error(`Unknown settings path: ${key}`);
-  if (plugin.isStorageWriteBlocked) return false;
-  await binding.write(plugin, value);
-  return binding.updatesRows ?? false;
+  return writeBoundValue(BINDINGS, plugin, key, value);
 }
 
 function percentOptions(values: number[]): Record<string, string> {
   return Object.fromEntries(values.map((n) => [String(n), `${n}%`]));
-}
-
-type RowBuilders = ReturnType<typeof createRowBuilders>;
-
-/** Row factories that share the page's read-only state. */
-function createRowBuilders(plugin: DisplaySettingsPagePlugin) {
-  const blocked = plugin.isStorageWriteBlocked;
-  const blockedReason = plugin.isReadOnlyStorage
-    ? READ_ONLY_REASON
-    : FILES_ARRIVING_REASON;
-  const describe = (desc: string, reason?: string): string => {
-    const why = blocked ? blockedReason : reason;
-    return why ? `${desc.replace(/\.?$/, ".")} ${why}` : desc;
-  };
-
-  const toggle = (
-    name: string,
-    desc: string,
-    key: string,
-    reason?: string,
-  ): SettingDefinition => ({
-    name,
-    desc: describe(desc, reason),
-    control: {
-      type: "toggle",
-      key,
-      disabled: blocked || reason !== undefined,
-    },
-  });
-  const dropdown = (
-    name: string,
-    desc: string,
-    key: string,
-    options: Record<string, string>,
-  ): SettingDefinition => ({
-    name,
-    desc: describe(desc),
-    control: { type: "dropdown", key, options, disabled: blocked },
-  });
-  const custom = (
-    name: string,
-    desc: string,
-    add: (setting: Setting, disabled: boolean) => void | (() => void),
-    reason?: string,
-  ): SettingDefinition => ({
-    name,
-    desc: describe(desc, reason),
-    render: (setting) => {
-      // Named first: the slider labels its inputs from the row name.
-      setting.setName(name).setDesc(describe(desc, reason));
-      return add(setting, blocked || reason !== undefined);
-    },
-  });
-
-  return { toggle, dropdown, custom };
 }
 
 function createDashboardGroup(
@@ -520,7 +459,7 @@ function createDisplayPageGroups(
 
 export function createDisplaySettingDefinitions(
   options: DisplaySettingDefinitionOptions,
-): SettingDefinitionItem[] {
+): [SettingDefinitionPage, SettingDefinitionGroup] {
   const { plugin, refresh, renderLegacySettings } = options;
   return [
     {

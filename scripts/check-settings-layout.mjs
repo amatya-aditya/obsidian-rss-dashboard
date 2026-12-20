@@ -35,9 +35,7 @@ import { setTimeout } from "node:timers";
 /** The tabs reviewed in #1819; Rules and About keep their own layout. */
 const REVIEWED_TABS = [
   "General",
-  "Display",
   "Sidebar",
-  "Media",
   "Article saving",
   "Highlights",
   "Import/Export",

@@ -6,7 +6,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { renderMediaSettingsTab } from "../../../src/settings/tabs/media-settings-tab";
+import { renderMediaPage } from "./render-media-page";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import { PodcastDownloadRecordStore } from "../../../src/services/podcast-download-records";
 import {
@@ -68,6 +68,9 @@ function createPlugin(
     isReadOnlyStorage:
       settings.storageMode === "legacy-json" ||
       settings.storageMode === "vault-shards",
+    isStorageWriteBlocked:
+      settings.storageMode === "legacy-json" ||
+      settings.storageMode === "vault-shards",
     saveSettings: vi.fn(async () => {}),
     clearPlaybackProgress: vi.fn(async () => 0),
     applyVideoFocusMode: vi.fn(async () => {}),
@@ -116,7 +119,7 @@ async function renderTab(
     now: clock,
   });
   const plugin = createPlugin(app, settings, service, records, retention);
-  const cleanup = renderMediaSettingsTab(container, plugin as never);
+  const cleanup = renderMediaPage(container, plugin as never);
   return {
     container,
     settings,
@@ -256,7 +259,9 @@ describe("podcast downloads section", () => {
 
     const listHeading = heading(container, "Downloaded podcasts");
     expect(listHeading).not.toBeNull();
-    const note = listHeading?.nextElementSibling;
+    const note = container.querySelector(
+      ".rss-dashboard-downloads-section",
+    )?.firstElementChild;
     expect(note?.className).toContain("rss-dashboard-downloads-note");
     // One list, three remarks: a listener meets Keep where the other statements
     // about the list are, not on a line of its own above them (#1961).
@@ -795,7 +800,7 @@ function recordDownload(app: App, path: string, at: number): void {
 }
 
 describe("podcast download retention settings", () => {
-  it("offers automatic deletion off by default, with the days field hidden", async () => {
+  it("offers automatic deletion off by default, with the days field disabled", async () => {
     const app = App.createMock();
     const { container, settings } = await renderTab(
       app,
@@ -811,13 +816,16 @@ describe("podcast download retention settings", () => {
     expect(settings.media.podcastDownloadAutoDelete).toBe(false);
     // Off is the only way to disable the rule, so the window is still stored.
     expect(settings.media.podcastDownloadRetentionDays).toBe(30);
-    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(true);
+    expect(daysField(container)?.disabled).toBe(true);
+    expect(
+      settingRow(container, "Days to keep downloads")?.textContent,
+    ).toContain("Automatically delete downloads is off.");
     expect(
       settingRow(container, "Automatically delete downloads")?.textContent,
     ).toContain("never deleted automatically");
   });
 
-  it("keeps retention controls visible and silently ignores changes while read-only", async () => {
+  it("disables retention controls and ignores changes while read-only", async () => {
     const app = App.createMock();
     const path = expectedPodcastAudioPath(folder, episode);
     await addAudio(app, path);
@@ -829,8 +837,8 @@ describe("podcast download retention settings", () => {
       "legacy-json",
     );
 
-    expect(retentionToggle(container)?.disabled).toBe(false);
-    expect(daysField(container)?.disabled).toBe(false);
+    expect(retentionToggle(container)?.closest(".is-disabled")).not.toBeNull();
+    expect(daysField(container)?.disabled).toBe(true);
     expect(keepFor(container, path)?.disabled).toBe(false);
 
     switchToggle(retentionToggle(container)!, true);
@@ -843,7 +851,7 @@ describe("podcast download retention settings", () => {
     expect(new PodcastKeptDownloadsStore(app).isKept(path)).toBe(false);
   });
 
-  it("reveals the days field once the rule is on, keeping the stored window", async () => {
+  it("enables the days field once the rule is on, keeping the stored window", async () => {
     const app = App.createMock();
     const { container, settings } = await renderTab(
       app,
@@ -855,14 +863,14 @@ describe("podcast download retention settings", () => {
     await settle();
 
     expect(settings.media.podcastDownloadAutoDelete).toBe(true);
-    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(false);
+    expect(daysField(container)?.disabled).toBe(false);
     expect(daysField(container)?.value).toBe("30");
 
     switchToggle(retentionToggle(container)!, false);
     await settle();
 
     expect(settings.media.podcastDownloadAutoDelete).toBe(false);
-    expect(settingRow(container, "Days to keep downloads")?.hidden).toBe(true);
+    expect(daysField(container)?.disabled).toBe(true);
   });
 
   it("clamps the window to 1-365 days and restores a blank or unreadable entry", async () => {
