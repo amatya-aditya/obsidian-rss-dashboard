@@ -618,15 +618,19 @@ describe("redrawing a native page under a focused control", () => {
     const toggle = row.appendChild(
       createDiv({ cls: "checkbox-container", attr: { tabindex: "0" } }),
     );
-    toggle.focus();
-    let focusedDuringUpdate: Element | null = toggle;
+    // A mouse click focuses the input inside the toggle.
+    const input = toggle.appendChild(
+      createEl("input", { attr: { type: "checkbox" } }),
+    );
+    input.focus();
+    let focusedDuringUpdate: Element | null = input;
     tab.update = () => {
       focusedDuringUpdate = document.activeElement;
     };
 
     await redraw(tab);
 
-    expect(focusedDuringUpdate).not.toBe(toggle);
+    expect(toggle.contains(focusedDuringUpdate)).toBe(false);
     expect(document.activeElement).toBe(toggle);
   });
 });

@@ -121,7 +121,9 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   private redrawDefinitions(): void {
     const active = this.containerEl.ownerDocument
       .activeElement as HTMLElement | null;
-    const row = active?.matches(".checkbox-container, select")
+    const row = active?.matches(
+      '.checkbox-container, input[type="checkbox"], select',
+    )
       ? active.closest(".setting-item")
       : null;
     if (row) active?.blur();
