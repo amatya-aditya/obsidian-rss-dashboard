@@ -1,5 +1,5 @@
 /**
- * Startup filters setting and its popover menu for the Display settings tab.
+ * Startup filters setting and its popover menu for the native Display page.
  *
  * Extracted from display-settings-tab.ts (#1251, umbrella #1094). The menu is
  * split along its original blocks; each block is moved verbatim except where

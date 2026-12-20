@@ -1,6 +1,6 @@
 /**
- * Display settings controls that are built imperatively: the legacy Reader
- * section and cache action, and the sliders used by the native Display page.
+ * Display settings controls that are built imperatively: the cache action and
+ * the sliders used by the native Display page.
  */
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
@@ -17,7 +17,7 @@ import type { RssDashboardSettings } from "../../types/types";
 import { addSettingsSlider } from "../settings-slider";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 
-/** The slice of the plugin the Display tab sections read and call. */
+/** The slice of the plugin the Display page controls read and call. */
 export interface DisplaySectionsPlugin {
   app: App;
   settings: RssDashboardSettings;
@@ -78,6 +78,10 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1_024 * 1_024)).toFixed(1)} MB`;
 }
 
+export function describeImageCacheSize(plugin: DisplaySectionsPlugin): string {
+  return `Cached image storage: ${formatByteSize(plugin.getImageCacheSizeBytes?.() ?? 0)}.`;
+}
+
 export function addImageCacheLimitSlider(
   setting: Setting,
   plugin: DisplaySectionsPlugin,
@@ -101,32 +105,26 @@ export function addImageCacheLimitSlider(
   });
 }
 
-export function renderClearImageCacheSetting(
-  containerEl: HTMLElement,
+/** Returns a disposer for the cache-size listener. */
+export function addClearImageCacheButton(
+  setting: Setting,
   plugin: DisplaySectionsPlugin,
   onRefresh: () => void,
 ): () => void {
-  const clearImageCacheSetting = new Setting(containerEl)
-    .setName("Clear image cache")
-    .setDesc(
-      `Cached image storage: ${formatByteSize(plugin.getImageCacheSizeBytes?.() ?? 0)}.`,
-    );
-  const cacheSizeDescriptionEl = clearImageCacheSetting.descEl;
-  const settingsWindow = containerEl.ownerDocument.defaultView;
+  setting.setDesc(describeImageCacheSize(plugin));
+  const settingsWindow = setting.settingEl.ownerDocument.defaultView;
   let cacheSizeUpdateTimer: number | null = null;
   const refreshCacheSize = (): void => {
     if (!settingsWindow || cacheSizeUpdateTimer !== null) return;
     cacheSizeUpdateTimer = settingsWindow.setTimeout(() => {
       cacheSizeUpdateTimer = null;
-      cacheSizeDescriptionEl.setText(
-        `Cached image storage: ${formatByteSize(plugin.getImageCacheSizeBytes?.() ?? 0)}.`,
-      );
+      setting.descEl.setText(describeImageCacheSize(plugin));
     }, 250);
   };
   const unregisterImageCacheChange =
     plugin.onImageCacheChanged?.(refreshCacheSize) ?? (() => {});
 
-  clearImageCacheSetting.addButton((button) =>
+  setting.addButton((button) =>
     button.setButtonText("Clear image cache").onClick(async () => {
       const modal = new ClearImageCacheConfirmModal(plugin.app);
       const confirmation = modal.waitForClose();
@@ -219,147 +217,4 @@ export function addArticleTitleSizeSlider(
     format: (value) => `${value}%`,
     disabled,
   });
-}
-
-export function renderReaderSettings(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-  onRefresh: () => void,
-  targetSection: string | undefined,
-  persistReaderFormat: () => Promise<void>,
-): void {
-  // ── Reader ───────────────────────────────────────────────────────────────
-  const readerHeading = new Setting(containerEl).setName("Reader").setHeading();
-  readerHeading.settingEl.dataset.rssSettingsSection = "reader";
-  if (targetSection === "Reader") {
-    window.setTimeout(() => {
-      readerHeading.settingEl.scrollIntoView({
-        block: "center",
-        behavior: "auto",
-      });
-    }, 0);
-  }
-
-  new Setting(containerEl)
-    .setName("Show fetched content first")
-    .setDesc(
-      "Open articles on the fetched page instead of the RSS content once it loads. An article you have already started reading stays on the RSS content. A feed can override this in its feed options.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.showFetchedContentFirst)
-        .onChange(async (value) => {
-          plugin.settings.display.showFetchedContentFirst = value;
-          await plugin.saveSettings();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Font size")
-    .setDesc("Choose the reader body font size preset")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("80", "80%")
-        .addOption("90", "90%")
-        .addOption("100", "100%")
-        .addOption("110", "110%")
-        .addOption("120", "120%")
-        .addOption("130", "130%")
-        .addOption("150", "150%")
-        .addOption("175", "175%")
-        .addOption("200", "200%")
-        .setValue(String(plugin.settings.readerFormat.fontScalePct))
-        .onChange(async (value: string) => {
-          plugin.settings.readerFormat.fontScalePct = Number.parseInt(
-            value,
-            10,
-          );
-          await persistReaderFormat();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Line height")
-    .setDesc("Choose the reader line height preset")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("100", "100%")
-        .addOption("110", "110%")
-        .addOption("120", "120%")
-        .addOption("130", "130%")
-        .addOption("140", "140%")
-        .addOption("150", "150%")
-        .addOption("160", "160%")
-        .addOption("180", "180%")
-        .addOption("200", "200%")
-        .setValue(String(plugin.settings.readerFormat.lineHeightPct))
-        .onChange(async (value: string) => {
-          plugin.settings.readerFormat.lineHeightPct = Number.parseInt(
-            value,
-            10,
-          );
-          await persistReaderFormat();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Font")
-    .setDesc("Choose the reader font family")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("default", "Theme default")
-        .addOption("serif", "Serif")
-        .addOption("sans", "Sans")
-        .addOption("mono", "Mono")
-        .setValue(plugin.settings.readerFormat.fontFamily)
-        .onChange(async (value: string) => {
-          plugin.settings.readerFormat.fontFamily = value as
-            "default" | "serif" | "sans" | "mono";
-          await persistReaderFormat();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Alignment")
-    .setDesc("Choose how reader paragraphs align")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("justify", "Justify")
-        .addOption("left", "Left")
-        .setValue(plugin.settings.readerFormat.textAlign)
-        .onChange(async (value: string) => {
-          plugin.settings.readerFormat.textAlign = value as "justify" | "left";
-          await persistReaderFormat();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Paragraph spacing")
-    .setDesc("Choose the spacing between reader paragraphs")
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("default", "Theme default")
-        .addOption("tight", "Tight")
-        .addOption("normal", "Normal")
-        .addOption("loose", "Loose")
-        .setValue(plugin.settings.readerFormat.paragraphSpacing)
-        .onChange(async (value: string) => {
-          plugin.settings.readerFormat.paragraphSpacing = value as
-            "default" | "tight" | "normal" | "loose";
-          await persistReaderFormat();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Reset reader format")
-    .setDesc("Restore the reader format defaults")
-    .addButton((btn) =>
-      btn.setButtonText("Reset").onClick(() => {
-        void (async () => {
-          plugin.settings.readerFormat = { ...DEFAULT_SETTINGS.readerFormat };
-          await persistReaderFormat();
-          onRefresh();
-        })();
-      }),
-    );
 }

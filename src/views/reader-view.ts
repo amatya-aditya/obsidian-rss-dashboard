@@ -191,6 +191,7 @@ export class ReaderView extends ItemView {
   private persistSettings: () => Promise<void>;
   /** Settles queued article state before the Reader closes (#1380). */
   private flushPendingWrites?: () => Promise<void>;
+  private openReaderSettings?: () => void;
   private readonly onPodcastPlaySpeedChange = (speed: number): void => {
     // Remember the speed the user picked in the player so later players, and
     // the Settings → Media control, start from it (#1269).
@@ -427,6 +428,7 @@ export class ReaderView extends ItemView {
         flush?: boolean,
       ) => void;
       podcastDownloadService?: PodcastDownloadService;
+      openReaderSettings?: () => void;
     },
   ) {
     super(leaf);
@@ -437,6 +439,7 @@ export class ReaderView extends ItemView {
     this.onArticleSave = onArticleSave;
     this.persistSettings = options?.saveSettings ?? (() => Promise.resolve());
     this.flushPendingWrites = options?.flushPendingWrites;
+    this.openReaderSettings = options?.openReaderSettings;
     this.onArticleUpdate = onArticleUpdate;
     this.onPlaybackProgress = options?.onPlaybackProgress;
     this.podcastDownloadService = options?.podcastDownloadService;
@@ -3008,7 +3011,8 @@ export class ReaderView extends ItemView {
       scheduleSave: () => this.scheduleReaderFormatSave(),
       flushSave: () => this.flushReaderFormatSave(),
       openReaderDisplaySettings: () => {
-        void this.openRssDashboardDisplaySettings();
+        anchor.focus();
+        this.openReaderSettings?.();
       },
       onClosed: () => {
         if (this.readerFormatPortal === portal) {
@@ -3092,42 +3096,6 @@ export class ReaderView extends ItemView {
     }
 
     return null;
-  }
-
-  private async openRssDashboardDisplaySettings(): Promise<void> {
-    const appWithPlugins = this.app as unknown as {
-      plugins?: {
-        getPlugin?: (id: string) => unknown;
-        plugins?: Record<string, unknown>;
-      };
-      setting?: {
-        open?: () => void;
-        openTabById?: (id: string) => void;
-      };
-    };
-
-    type SettingsPlugin = {
-      openSettingsToTab?: (
-        tabName: string,
-        sectionName?: string,
-      ) => Promise<void> | void;
-    };
-    const plugins = appWithPlugins.plugins;
-    const pluginByGetter =
-      typeof plugins?.getPlugin === "function"
-        ? (plugins.getPlugin("rss-dashboard") as SettingsPlugin | null)
-        : null;
-    const pluginByRegistry = plugins?.plugins?.["rss-dashboard"] as
-      SettingsPlugin | undefined;
-
-    const plugin = pluginByGetter || pluginByRegistry;
-    if (typeof plugin?.openSettingsToTab === "function") {
-      await plugin.openSettingsToTab("Display", "Reader");
-      return;
-    }
-
-    appWithPlugins.setting?.open?.();
-    appWithPlugins.setting?.openTabById?.("rss-dashboard");
   }
 
   private async flushReaderFormatSave(): Promise<void> {

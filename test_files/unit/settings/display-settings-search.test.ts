@@ -2,8 +2,8 @@
  * Native Display settings page (#1982 pilot, #2022 full Display slice).
  *
  * Covers the inventory-to-definition contract, the store bindings and their
- * side effects, disabled states, read-only storage, and the legacy view the
- * Reader shortcuts still open.
+ * side effects, disabled states, read-only storage, and the legacy view that no
+ * longer carries Display settings.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -216,13 +216,6 @@ function renderDefinition(
   return { settingEl: setting.settingEl, cleanup };
 }
 
-function settingNames(containerEl: HTMLElement): string[] {
-  return Array.from(
-    containerEl.querySelectorAll(".setting-item-name"),
-    (el) => el.textContent ?? "",
-  );
-}
-
 function tabButton(surface: HTMLElement, label: string): HTMLButtonElement {
   const button = Array.from(
     surface.querySelectorAll<HTMLButtonElement>(
@@ -231,13 +224,6 @@ function tabButton(surface: HTMLElement, label: string): HTMLButtonElement {
   ).find((candidate) => candidate.textContent === label);
   if (!button) throw new Error(`Missing settings tab button: ${label}`);
   return button;
-}
-
-function selectedTabLabel(surface: HTMLElement): string | null {
-  const selected = surface.querySelector<HTMLButtonElement>(
-    '.rss-dashboard-settings-tab-btn[aria-selected="true"]',
-  );
-  return selected?.textContent ?? null;
 }
 
 function legacySurface(settingEl: HTMLElement): HTMLElement {
@@ -267,11 +253,14 @@ describe("Display page definitions", () => {
     const actual = Object.fromEntries(
       ((page.items ?? []) as SettingDefinitionGroup[]).map((group) => [
         group.heading,
-        ((group.items ?? []) as SettingDefinitionRender[]).map((item) => {
-          expect(item.searchable).toBeUndefined();
-          expect(item.desc).toBeTruthy();
-          return item.name;
-        }),
+        ((group.items ?? []) as SettingDefinitionRender[])
+          // The two actions are not preferences and are left out of search.
+          .filter((item) => item.searchable !== false)
+          .map((item) => {
+            expect(item.searchable).toBeUndefined();
+            expect(item.desc).toBeTruthy();
+            return item.name;
+          }),
       ]),
     );
 
@@ -406,6 +395,8 @@ describe("Display page disabled states", () => {
 
       const hostEl = document.body.appendChild(createDiv());
       for (const item of pageRows(displayPage(tab.getSettingDefinitions()))) {
+        // Clearing the cache changes no preference, so it stays usable.
+        if (item.name === "Clear image cache") continue;
         const { control, desc } = item as {
           control?: { disabled?: boolean };
           desc?: string;
@@ -450,31 +441,30 @@ describe("Display page disabled states", () => {
     expect(raw.setImageCacheLimit).not.toHaveBeenCalled();
   });
 
-  it("locks the legacy Reader rows but not Clear image cache", () => {
+  it("locks Reset reader format but not Clear image cache", () => {
     const { tab, raw } = createPlugin();
     Object.assign(raw, {
       isStorageWriteBlocked: true,
       isReadOnlyStorage: true,
     });
-    const legacyRow = (allSettingsGroup(tab.getSettingDefinitions()).items ??
-      [])[0] as SettingDefinitionRender;
     const hostEl = document.body.appendChild(createDiv());
-    const surface = legacySurface(
-      renderDefinition(legacyRow, hostEl).settingEl,
-    );
-    tabButton(surface, "Display").click();
-
-    const inertAncestor = (name: string): boolean => {
-      let el: HTMLElement | null =
-        Array.from(
-          surface.querySelectorAll<HTMLElement>(".setting-item-name"),
-        ).find((candidate) => candidate.textContent === name) ?? null;
-      while (el && !el.inert) el = el.parentElement;
-      return el !== null;
+    const buttonOf = (name: string): HTMLButtonElement => {
+      const { settingEl } = renderDefinition(
+        row(tab, name) as unknown as SettingDefinitionRender,
+        hostEl,
+      );
+      return settingEl.querySelector("button") as HTMLButtonElement;
     };
-    expect(inertAncestor("Reset reader format")).toBe(true);
-    expect(inertAncestor("Font size")).toBe(true);
-    expect(inertAncestor("Clear image cache")).toBe(false);
+
+    expect(buttonOf("Reset reader format").disabled).toBe(true);
+    expect(buttonOf("Clear image cache").disabled).toBe(false);
+  });
+
+  it("leaves the two action rows out of Settings search", () => {
+    const { tab } = createPlugin();
+
+    expect(row(tab, "Clear image cache").searchable).toBe(false);
+    expect(row(tab, "Reset reader format").searchable).toBe(false);
   });
 
   it("redraws an open native page instead of painting the legacy view over it", () => {
@@ -552,41 +542,13 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(11);
+    ).toHaveLength(10);
 
-    tabButton(surface, "Display").click();
-    const content = surface.querySelector<HTMLElement>(
-      ".rss-dashboard-settings-tab-content",
-    );
-    if (!content) throw new Error("Missing legacy settings content");
-
-    const names = settingNames(content);
-    expect(names).toContain("Font size");
-    expect(names).toContain("Clear image cache");
-    expect(names).not.toContain("Cards per row");
-    expect(names).not.toContain("Show summary");
-    expect(names).not.toContain("Article title size");
-  });
-
-  it("lands an existing shortcut on Display → Reader without rebuilding the tab bar", () => {
-    const { tab } = createPlugin();
-    const group = allSettingsGroup(tab.getSettingDefinitions());
-    const legacyRow = (group.items ?? [])[0] as SettingDefinitionRender;
-    const hostEl = document.body.appendChild(createDiv());
-    const { settingEl } = renderDefinition(legacyRow, hostEl);
-    const surface = legacySurface(settingEl);
-
-    tab.activateTab("Display", "Reader");
-
-    expect(selectedTabLabel(surface)).toBe("Display");
     expect(
-      surface.querySelector('[data-rss-settings-section="reader"]'),
-    ).toBeTruthy();
-    expect(
-      surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(11);
-    expect(settingNames(surface)).not.toContain("Show summary");
-    expect(settingNames(surface)).not.toContain("Article title size");
+      Array.from(surface.querySelectorAll('[role="tab"]')).map(
+        (tabEl) => tabEl.textContent,
+      ),
+    ).not.toContain("Display");
   });
 
   it("shows externally updated settings after refreshing the mounted legacy surface", () => {

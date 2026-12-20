@@ -1,7 +1,7 @@
 /**
- * Characterization tests for renderDisplaySettingsTab (#1251, umbrella #1094).
+ * Characterization tests for the Display page (#1251, umbrella #1094).
  *
- * Pin the current behavior of the Display tab before it is split: the order
+ * Pin the behavior of the Display settings: the order
  * of its settings, the startup filters menu, the synced slider/text controls,
  * and the returned disposer. Read-only during the extraction.
  */
@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
 import { renderDisplayPage } from "./render-display-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -46,8 +45,7 @@ function createPlugin(overrides: Record<string, unknown> = {}) {
 
 function renderTab(plugin: RssDashboardPlugin) {
   const containerEl = document.body.appendChild(createDiv());
-  const dispose = renderDisplaySettingsTab(containerEl, plugin, () => {});
-  renderDisplayPage(containerEl, plugin);
+  const dispose = renderDisplayPage(containerEl, plugin);
   return { containerEl, dispose };
 }
 
@@ -117,7 +115,7 @@ afterEach(() => {
   __resetObsidianVersion();
 });
 
-describe("renderDisplaySettingsTab() characterization", () => {
+describe("Display page() characterization", () => {
   it("renders its settings and headings in a fixed order", () => {
     const { plugin } = createPlugin();
     const { containerEl } = renderTab(plugin);
@@ -127,24 +125,13 @@ describe("renderDisplaySettingsTab() characterization", () => {
     ).map((el) => el.textContent);
 
     expect(names).toEqual([
-      // Legacy view: the Reader shortcut target and the two actions.
-      "Dashboard",
-      "Clear image cache",
-      "Reader",
-      "Show fetched content first",
-      "Font size",
-      "Line height",
-      "Font",
-      "Alignment",
-      "Paragraph spacing",
-      "Reset reader format",
-      // Native Display page.
       "Dashboard",
       "Show cover images",
       "Show fetch all covers button",
       "Allow image caching",
       "Image cache limit",
       "No cache size limit",
+      "Clear image cache",
       "Show summary",
       "Cards per row",
       "Card spacing",
@@ -164,37 +151,12 @@ describe("renderDisplaySettingsTab() characterization", () => {
       "Font",
       "Alignment",
       "Paragraph spacing",
+      "Reset reader format",
       "Mobile toolbar",
       "Show toolbar in card view (mobile)",
       "Show toolbar in list view",
       "List toolbar style",
     ]);
-  });
-
-  it("tags the Reader heading for deep links", () => {
-    const { plugin } = createPlugin();
-    const { containerEl } = renderTab(plugin);
-
-    expect(
-      getSettingByName(containerEl, "Reader").dataset.rssSettingsSection,
-    ).toBe("reader");
-  });
-
-  it("scrolls the targeted section heading into view on the next tick", () => {
-    const { plugin } = createPlugin();
-    const containerEl = document.body.appendChild(createDiv());
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-
-    renderDisplaySettingsTab(containerEl, plugin, () => {}, "Reader");
-    expect(scrollIntoView).not.toHaveBeenCalled();
-    vi.runAllTimers();
-
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      block: "center",
-      behavior: "auto",
-    });
   });
 
   it("syncs the Cards per row text input with clamping and ignores non-numbers", async () => {
@@ -295,7 +257,7 @@ describe("renderDisplaySettingsTab() characterization", () => {
   });
 });
 
-describe("renderDisplaySettingsTab() startup filters menu characterization", () => {
+describe("Display page() startup filters menu characterization", () => {
   it("shows All on the button when no filters are stored", () => {
     const { plugin } = createPlugin();
     const { containerEl } = renderTab(plugin);

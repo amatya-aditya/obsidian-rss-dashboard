@@ -17,7 +17,9 @@ import {
   addArticleTitleSizeSlider,
   addCardSpacingSlider,
   addCardsPerRowSlider,
+  addClearImageCacheButton,
   addImageCacheLimitSlider,
+  describeImageCacheSize,
   type DisplaySectionsPlugin,
 } from "./tabs/display-settings-sections";
 import {
@@ -34,6 +36,8 @@ export type DisplaySettingsPagePlugin = DisplaySectionsPlugin &
 
 export interface DisplaySettingDefinitionOptions {
   plugin: DisplaySettingsPagePlugin;
+  /** Redraws the page after an action changes what it shows. */
+  refresh: () => void;
   renderLegacySettings: (setting: Setting) => void | (() => void);
 }
 
@@ -241,7 +245,7 @@ function createRowBuilders(plugin: DisplaySettingsPagePlugin) {
   const custom = (
     name: string,
     desc: string,
-    add: (setting: Setting, disabled: boolean) => void,
+    add: (setting: Setting, disabled: boolean) => void | (() => void),
     reason?: string,
   ): SettingDefinition => ({
     name,
@@ -249,7 +253,7 @@ function createRowBuilders(plugin: DisplaySettingsPagePlugin) {
     render: (setting) => {
       // Named first: the slider labels its inputs from the row name.
       setting.setName(name).setDesc(describe(desc, reason));
-      add(setting, blocked || reason !== undefined);
+      return add(setting, blocked || reason !== undefined);
     },
   });
 
@@ -259,6 +263,7 @@ function createRowBuilders(plugin: DisplaySettingsPagePlugin) {
 function createDashboardGroup(
   plugin: DisplaySettingsPagePlugin,
   rows: RowBuilders,
+  refresh: () => void,
 ): SettingDefinitionGroup {
   const { toggle, dropdown, custom } = rows;
   const display = plugin.settings.display;
@@ -296,6 +301,16 @@ function createDashboardGroup(
         "Do not limit total image-cache storage. The one-megabyte limit for each image still applies.",
         "display.imageCacheUnlimited",
       ),
+      // An action, not a preference: unsearchable, and usable while read-only.
+      {
+        name: "Clear image cache",
+        desc: describeImageCacheSize(plugin),
+        searchable: false,
+        render: (setting) => {
+          setting.setName("Clear image cache");
+          return addClearImageCacheButton(setting, plugin, refresh);
+        },
+      },
       toggle(
         "Show summary",
         "Display the content summary in card view and feed view",
@@ -370,8 +385,35 @@ function createDashboardGroup(
   };
 }
 
-function createReaderGroup(rows: RowBuilders): SettingDefinitionGroup {
-  const { toggle, dropdown } = rows;
+function addResetReaderFormatButton(
+  setting: Setting,
+  plugin: DisplaySettingsPagePlugin,
+  refresh: () => void,
+  disabled: boolean,
+): void {
+  setting.addButton((button) =>
+    button
+      .setButtonText("Reset")
+      .setDisabled(disabled)
+      .onClick(async () => {
+        // Storage can become blocked while the row is on screen.
+        if (!plugin.isStorageWriteBlocked) {
+          plugin.settings.readerFormat = { ...DEFAULT_SETTINGS.readerFormat };
+          await plugin.saveSettings();
+          await plugin.applyReaderFormatToOpenViews();
+        }
+        refresh();
+      }),
+  );
+}
+
+/** The Reader rows, shared by the native page and the Reader settings modal. */
+export function createReaderGroup(
+  plugin: DisplaySettingsPagePlugin,
+  refresh: () => void,
+  rows: RowBuilders = createRowBuilders(plugin),
+): SettingDefinitionGroup {
+  const { toggle, dropdown, custom } = rows;
   return {
     type: "group",
     heading: "Reader",
@@ -421,6 +463,15 @@ function createReaderGroup(rows: RowBuilders): SettingDefinitionGroup {
           loose: "Loose",
         },
       ),
+      {
+        ...custom(
+          "Reset reader format",
+          "Restore the reader format defaults",
+          (setting, disabled) =>
+            addResetReaderFormatButton(setting, plugin, refresh, disabled),
+        ),
+        searchable: false,
+      },
     ],
   };
 }
@@ -457,11 +508,12 @@ function createMobileToolbarGroup(rows: RowBuilders): SettingDefinitionGroup {
 
 function createDisplayPageGroups(
   plugin: DisplaySettingsPagePlugin,
+  refresh: () => void,
 ): SettingDefinitionGroup[] {
   const rows = createRowBuilders(plugin);
   return [
-    createDashboardGroup(plugin, rows),
-    createReaderGroup(rows),
+    createDashboardGroup(plugin, rows, refresh),
+    createReaderGroup(plugin, refresh, rows),
     createMobileToolbarGroup(rows),
   ];
 }
@@ -469,12 +521,12 @@ function createDisplayPageGroups(
 export function createDisplaySettingDefinitions(
   options: DisplaySettingDefinitionOptions,
 ): SettingDefinitionItem[] {
-  const { plugin, renderLegacySettings } = options;
+  const { plugin, refresh, renderLegacySettings } = options;
   return [
     {
       type: "page",
       name: "Display",
-      items: createDisplayPageGroups(plugin),
+      items: createDisplayPageGroups(plugin, refresh),
     },
     {
       type: "group",

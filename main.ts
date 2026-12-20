@@ -128,6 +128,7 @@ import {
 } from "./src/modals/auto-read-rule-confirm-modal";
 import { WhatsNewModal } from "./src/modals/whats-new-modal";
 import { ShortcutHelpModal } from "./src/modals/shortcut-help-modal";
+import { ReaderSettingsModal } from "./src/modals/reader-settings-modal";
 import { isDeprecatedStorageMode } from "./src/utils/storage-deprecation-prompt";
 import { cloneJson } from "./src/services/storage-json";
 import { decideWhatsNew } from "./src/utils/whats-new";
@@ -1119,6 +1120,11 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  /** The Reader preferences, reached from the Dashboard reader and Reader view. */
+  public openReaderSettingsModal(): void {
+    new ReaderSettingsModal(this).open();
+  }
+
   /**
    * Opens the keyboard shortcut reference modal. Reached from the command
    * palette, the Settings → General row, the dashboard header menu, and `?`.
@@ -1302,6 +1308,7 @@ export default class RssDashboardPlugin extends Plugin {
               );
             },
             podcastDownloadService: this.podcastDownloadService,
+            openReaderSettings: () => this.openReaderSettingsModal(),
           },
         ),
     );

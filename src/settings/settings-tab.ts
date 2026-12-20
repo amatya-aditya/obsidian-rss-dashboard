@@ -26,7 +26,6 @@ export type { SettingsTabName } from "./tab-names";
 // Tab renderer imports
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
-import { renderDisplaySettingsTab } from "./tabs/display-settings-tab";
 import { renderSidebarSettingsTab } from "./tabs/sidebar-settings-tab";
 import { renderMediaSettingsTab } from "./tabs/media-settings-tab";
 import { renderArticleSavingSettingsTab } from "./tabs/article-saving-settings-tab";
@@ -123,6 +122,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     return [
       ...createDisplaySettingDefinitions({
         plugin: this.plugin,
+        refresh: () => this.update?.(),
         renderLegacySettings: (setting) => this.mountLegacySettings(setting),
       }),
       createFreshRssSettingsPage(this.plugin),
@@ -229,15 +229,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
       case "Storage":
         renderStorageSettingsTab(tabContent, this.plugin);
-        this.pendingSection = null;
-        break;
-      case "Display":
-        this.displaySettingsCleanup = renderDisplaySettingsTab(
-          tabContent,
-          this.plugin,
-          onRefresh,
-          this.pendingSection ?? undefined,
-        );
         this.pendingSection = null;
         break;
       case "Sidebar":

@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
 import { renderDisplayPage } from "./render-display-page";
 import { LEFT_HANDED_LAYOUT_STORAGE_KEY } from "../../../src/utils/left-handed-layout";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -42,7 +41,7 @@ afterEach(() => {
   __resetObsidianVersion();
 });
 
-describe("renderDisplaySettingsTab() reader section", () => {
+describe("native Display page controls", () => {
   it("shows formatted values for dashboard layout sliders", () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = {
@@ -54,7 +53,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     expect(
@@ -87,7 +85,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const cacheSetting = getSettingByName(containerEl, "Allow image caching");
@@ -121,7 +118,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const limitSetting = getSettingByName(containerEl, "Image cache limit");
@@ -188,7 +184,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const coverImages = getSettingByName(containerEl, "Show cover images");
@@ -226,11 +221,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
-
-    const readerHeading = getSettingByName(containerEl, "Reader");
-    expect(readerHeading.dataset.rssSettingsSection).toBe("reader");
 
     expect(() => getSettingByName(containerEl, "Font size")).not.toThrow();
     expect(() => getSettingByName(containerEl, "Line height")).not.toThrow();
@@ -258,7 +249,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const fontSetting = getSettingByName(containerEl, "Font");
@@ -285,7 +275,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const alignmentSetting = getSettingByName(containerEl, "Alignment");
@@ -320,7 +309,6 @@ describe("renderDisplaySettingsTab() reader section", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const resetSetting = getSettingByName(containerEl, "Reset reader format");
@@ -335,7 +323,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
   });
 });
 
-describe("renderDisplaySettingsTab() left-handed layout", () => {
+describe("Display page left-handed layout", () => {
   /** In-memory vault-local storage so the toggle never touches the settings file. */
   function createAppWithStorage(): {
     app: {
@@ -373,7 +361,6 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const names = Array.from(
@@ -403,7 +390,6 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const toggle = getSettingByName(
@@ -428,7 +414,6 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
       getActiveReaderView: vi.fn(async () => null),
     } as unknown as RssDashboardPlugin;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {});
     renderDisplayPage(containerEl, plugin);
 
     const toggle = getSettingByName(
