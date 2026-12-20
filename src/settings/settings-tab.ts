@@ -58,6 +58,20 @@ import {
 } from "./article-saving-search-definitions";
 import { createFreshRssSettingsPage } from "./freshrss-settings";
 
+/** Native pages that own their keys by prefix; Display takes the rest. */
+const NATIVE_STORES = [
+  {
+    owns: isMediaSettingKey,
+    read: readMediaSettingValue,
+    write: writeMediaSettingValue,
+  },
+  {
+    owns: isArticleSavingSettingKey,
+    read: readArticleSavingSettingValue,
+    write: writeArticleSavingSettingValue,
+  },
+];
+
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
 function decorateResponsiveSettingRows(container: HTMLElement): void {
@@ -163,21 +177,18 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getControlValue(key: string): unknown {
-    if (isMediaSettingKey(key)) return readMediaSettingValue(this.plugin, key);
-    if (isArticleSavingSettingKey(key)) {
-      return readArticleSavingSettingValue(this.plugin, key);
-    }
-    return readDisplaySettingValue(this.plugin, key);
+    const store = NATIVE_STORES.find((candidate) => candidate.owns(key));
+    return store
+      ? store.read(this.plugin, key)
+      : readDisplaySettingValue(this.plugin, key);
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     // Rebuilds the definitions so dependent rows pick up their new state.
-    const write = isMediaSettingKey(key)
-      ? writeMediaSettingValue
-      : isArticleSavingSettingKey(key)
-        ? writeArticleSavingSettingValue
-        : writeDisplaySettingValue;
-    const redraws = await write(this.plugin, key, value);
+    const store = NATIVE_STORES.find((candidate) => candidate.owns(key));
+    const redraws = store
+      ? await store.write(this.plugin, key, value)
+      : await writeDisplaySettingValue(this.plugin, key, value);
     // A refused write leaves the control showing the new value until redrawn.
     if (redraws || this.plugin.isStorageWriteBlocked) this.redrawDefinitions();
   }

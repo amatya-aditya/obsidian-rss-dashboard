@@ -48,6 +48,11 @@ function createPlugin(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Lets the click handlers' promise chains finish; none of them uses a timer. */
+async function settle(): Promise<void> {
+  for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+}
+
 // A flat view of the row union: the assertions read whichever fields exist.
 interface Row {
   name: string;
@@ -109,17 +114,14 @@ describe("Article saving page definitions", () => {
   });
 
   it("accounts for every stored Article saving value, so a new one needs a row", () => {
+    // Equality, so a value in neither list fails and a stale entry fails too.
     expect(
       [
         ...INVENTORY.map(([, , key]) => key),
         ...EDITED_BY_THE_LIST,
         ...NEVER_HAD_A_CONTROL,
       ].sort(),
-    ).toEqual(
-      expect.arrayContaining(
-        Object.keys(DEFAULT_SETTINGS.articleSaving).sort(),
-      ),
-    );
+    ).toEqual(Object.keys(DEFAULT_SETTINGS.articleSaving).sort());
   });
 
   it("keeps the notes, buttons, variables and list out of Settings search", () => {
@@ -192,7 +194,7 @@ describe("Article saving page definitions", () => {
     actions.settingEl
       .querySelectorAll("button")
       .forEach((button) => button.click());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
 
     expect(plugin.saveSettings).not.toHaveBeenCalled();
     expect(plugin.settings.articleSaving.defaultTemplate).toBe(stored);
@@ -207,7 +209,7 @@ describe("Article saving page definitions", () => {
     list.settingEl
       .querySelectorAll("button")
       .forEach((button) => button.click());
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await settle();
 
     expect(plugin.saveSettings).not.toHaveBeenCalled();
     expect(plugin.settings.articleSaving.savedTemplates).toHaveLength(1);
