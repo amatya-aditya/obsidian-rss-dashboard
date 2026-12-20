@@ -1,6 +1,6 @@
 /**
  * Moves possible orphan shards, and the old `.rss-dashboard-data` leftovers,
- * to the trash (#319, ADR 0055). It only ever offers what the storage health
+ * to the trash (#319, ADR 0056). It only ever offers what the storage health
  * check calls a possible orphan, never "other unrecognized files", re-runs the
  * check before moving anything, and re-checks each file just before moving it.
  */
@@ -185,9 +185,13 @@ export async function planOrphanCleanup(
 
 async function trashFile(adapter: Adapter, path: string): Promise<void> {
   // Always a trash folder, whatever the "Deleted files" preference says.
-  if (!(await adapter.trashSystem(path))) {
-    await adapter.trashLocal(path);
+  let trashed = false;
+  try {
+    trashed = await adapter.trashSystem(path);
+  } catch {
+    // An untested platform may throw instead of returning false.
   }
+  if (!trashed) await adapter.trashLocal(path);
 }
 
 /**

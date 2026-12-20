@@ -81,7 +81,7 @@ export function createCleanupRows(
     if (plan.files.length === 0) {
       new Notice(
         plan.skipped.length > 0
-          ? `Nothing to move: ${count(plan.skipped.length, "file was", "files were")} modified in the last 7 days.`
+          ? `Nothing to move yet: ${count(plan.skipped.length, "file was", "files were")} modified in the last 7 days, or couldn't be read. Try again once they are older than 7 days.`
           : "Nothing to move.",
       );
       return;

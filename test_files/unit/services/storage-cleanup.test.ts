@@ -255,12 +255,26 @@ describe("runOrphanCleanup()", () => {
     });
   });
 
+  it("falls back to the vault trash when trashSystem throws", async () => {
+    const { source, trashed } = setup({
+      trashSystem: async () => {
+        throw new Error("unsupported");
+      },
+    });
+    const outcome = await runOrphanCleanup(source, await plan(source));
+    expect(outcome).toMatchObject({ kind: "done", failed: [] });
+    expect(trashed).toEqual([
+      `local:${path(ORPHAN_A)}`,
+      `local:${path(ORPHAN_B)}`,
+    ]);
+  });
+
   it("continues past a failure and reports it", async () => {
     const { source, trashed } = setup({
-      trashSystem: async (p) => {
-        if (p === path(ORPHAN_A)) throw new Error("locked");
-        return true;
-      },
+      trashSystem: async (p) => p !== path(ORPHAN_A),
+    });
+    source.adapter.trashLocal = vi.fn(async () => {
+      throw new Error("locked");
     });
     const outcome = await runOrphanCleanup(source, await plan(source));
     expect(outcome).toMatchObject({
