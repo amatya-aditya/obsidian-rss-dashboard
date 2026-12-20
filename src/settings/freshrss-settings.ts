@@ -110,6 +110,15 @@ async function runConnectionTest(
   }
 }
 
+/** Such a message needs no override: the row follows later status changes. */
+function isSavedStatusMessage(
+  owner: FreshRssSettingsOwner,
+  message: string,
+): boolean {
+  const status = owner.settings.freshRss?.status;
+  return status !== undefined && CONNECTION_MESSAGES[status] === message;
+}
+
 /** Keeps a row's description current while it is on screen. */
 function keepDescriptionCurrent(
   setting: Setting,
@@ -240,6 +249,7 @@ export function createFreshRssSettingsPage(
       if (revision !== testedRevision) return;
       if (outcome.tested) edited = false;
       setMessage(outcome.message);
+      if (isSavedStatusMessage(owner, outcome.message)) notice = null;
     } finally {
       setBusy(false);
     }

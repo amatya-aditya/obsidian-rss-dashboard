@@ -12,6 +12,15 @@ export interface FreshRssConnectionSettings {
   status: FreshRssConnectionStatus;
 }
 
+/**
+ * Whether a normal pull may start from this status. After "server-unavailable"
+ * the pull re-authenticates and checks the account against the stored scope
+ * before it writes anything, so it can verify a recovered server itself.
+ */
+export function canPullFreshRss(status?: FreshRssConnectionStatus): boolean {
+  return status === "connected" || status === "server-unavailable";
+}
+
 /** Resolve a user-managed reference and test the account only when explicitly invoked. */
 export async function testFreshRssConnection(input: {
   settings: FreshRssConnectionSettings;

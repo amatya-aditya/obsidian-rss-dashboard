@@ -1,6 +1,7 @@
 import type { Feed, RssDashboardSettings } from "../types/types";
 import type { FeedRefreshIntent } from "./feed-refresh-runner";
 import type { FreshRssSyncOutcome } from "./freshrss-sync-coordinator";
+import { canPullFreshRss } from "./freshrss-connection-manager";
 import { getFreshRssRefreshFeedback } from "./freshrss-refresh-feedback";
 
 export interface FreshRssNormalRefreshDeps {
@@ -33,7 +34,7 @@ export class FreshRssNormalRefresh {
       intent === "due" ||
       intent === "failed" ||
       intent === "scheduled-direct" ||
-      (intent === "scheduled" && freshRss.status !== "connected")
+      (intent === "scheduled" && !canPullFreshRss(freshRss.status))
     ) {
       return this.withholdLinkedFeeds(selectedFeeds, linkedFeedIds);
     }

@@ -9,7 +9,10 @@ import {
   ensureMetadataFolderExists,
   getMetadataPath,
 } from "./metadata-location";
-import { testFreshRssConnection } from "./freshrss-connection-manager";
+import {
+  canPullFreshRss,
+  testFreshRssConnection,
+} from "./freshrss-connection-manager";
 import {
   canonicalizeFreshRssEndpoint,
   parseCredentialBundle,
@@ -146,8 +149,11 @@ export class FreshRssConnectionSetup {
     if (!isStorageReady || !metadataPath) {
       return { outcome: "storage-migration-required" };
     }
-    if (!settings?.endpoint || settings.status !== "connected") {
-      return { outcome: "connection-required" };
+    if (!settings?.endpoint) return { outcome: "connection-required" };
+    if (!canPullFreshRss(settings.status)) {
+      return settings.credentialReference
+        ? { outcome: "test-required" }
+        : { outcome: "connection-required" };
     }
     if (!settings.credentialReference) {
       return { outcome: "credentials-unavailable" };
@@ -192,7 +198,7 @@ export class FreshRssConnectionSetup {
       return { outcome: "storage-failed" };
     }
     owner.throwIfInactive();
-    if (!scope) return { outcome: "connection-required" };
+    if (!scope) return { outcome: "test-required" };
     if (scope.endpoint !== settings.endpoint) {
       return { outcome: "scope-mismatch" };
     }

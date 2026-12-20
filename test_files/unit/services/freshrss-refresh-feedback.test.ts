@@ -21,4 +21,24 @@ describe("FreshRSS refresh feedback", () => {
       "Refresh again to continue importing the remaining articles.",
     );
   });
+
+  it("tells the user to test the connection when it is already configured", () => {
+    expect(getFreshRssRefreshFeedback({ outcome: "test-required" }, 0)).toMatch(
+      /^FreshRSS pull failed\. Open FreshRSS settings and test the connection, then refresh again\. Last successful pull: /,
+    );
+  });
+
+  it("keeps the configure wording for a missing endpoint or credential", () => {
+    expect(
+      getFreshRssRefreshFeedback({ outcome: "connection-required" }, 0),
+    ).toContain(
+      "Configure a FreshRSS endpoint and credential reference, then test the connection.",
+    );
+  });
+
+  it("keeps the server notice for a server that is still down", () => {
+    expect(
+      getFreshRssRefreshFeedback({ outcome: "server-unavailable" }, 0),
+    ).toContain("Check the FreshRSS endpoint and server, then refresh again.");
+  });
 });

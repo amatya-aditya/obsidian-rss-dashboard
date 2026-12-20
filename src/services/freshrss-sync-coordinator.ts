@@ -1,5 +1,10 @@
 import { clearFeedImportState } from "../utils/feed-import-status";
-import type { Feed, FeedItem, RssDashboardSettings } from "../types/types";
+import type {
+  Feed,
+  FeedItem,
+  FreshRssConnectionStatus,
+  RssDashboardSettings,
+} from "../types/types";
 import { normalizeUrlForComparison } from "../utils/url-utils";
 import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
 import {
@@ -56,6 +61,7 @@ export type FreshRssSyncOutcome =
   | { outcome: "server-unavailable" }
   | { outcome: "storage-migration-required" }
   | { outcome: "connection-required" }
+  | { outcome: "test-required" }
   | { outcome: "credentials-unavailable" }
   | { outcome: "secret-read-error" }
   | { outcome: "storage-failed" }
@@ -447,6 +453,7 @@ async function commitFreshRssSync(input: {
   nextFeeds: Feed[];
   settingsChanged: boolean;
   previousLastSuccessfulPullAt?: number;
+  previousStatus?: FreshRssConnectionStatus;
   isConfigurationCurrent(): boolean;
   changedFeeds: readonly Feed[];
   saveSettings(): Promise<void>;
@@ -476,6 +483,12 @@ async function commitFreshRssSync(input: {
       if (input.settings.freshRss && input.isConfigurationCurrent()) {
         input.settings.freshRss.lastSuccessfulPullAt =
           input.previousLastSuccessfulPullAt;
+        if (
+          input.previousStatus &&
+          input.settings.freshRss.status === "connected"
+        ) {
+          input.settings.freshRss.status = input.previousStatus;
+        }
       }
       try {
         await input.saveSettings();
@@ -503,6 +516,24 @@ function createConfigurationGuard(
   return () =>
     settings.freshRss?.endpoint === endpoint &&
     settings.freshRss.credentialReference === credentialReference;
+}
+
+/**
+ * A pull that authenticated, matched the stored account and listed the
+ * subscriptions proves the server is reachable again, so a saved
+ * "server-unavailable" no longer holds. Returns the status to restore if the
+ * commit fails, or undefined when nothing was changed.
+ */
+function recoverUnavailableStatus(
+  settings: RssDashboardSettings,
+  isConfigurationCurrent: () => boolean,
+): FreshRssConnectionStatus | undefined {
+  const freshRss = settings.freshRss;
+  if (freshRss?.status !== "server-unavailable" || !isConfigurationCurrent()) {
+    return undefined;
+  }
+  freshRss.status = "connected";
+  return "server-unavailable";
 }
 
 /** Copies the stored state so a failed pull leaves the originals untouched. */
@@ -637,6 +668,12 @@ export class FreshRssSyncCoordinator {
       syncState.settingsChanged = true;
     }
 
+    const previousStatus = recoverUnavailableStatus(
+      settings,
+      isConfigurationCurrent,
+    );
+    if (previousStatus) syncState.settingsChanged = true;
+
     owner.throwIfInactive();
     await commitFreshRssSync({
       settings,
@@ -654,6 +691,7 @@ export class FreshRssSyncCoordinator {
       nextFeeds: syncState.feeds,
       settingsChanged: syncState.settingsChanged,
       previousLastSuccessfulPullAt,
+      previousStatus,
       isConfigurationCurrent,
       changedFeeds: syncState.feeds.filter(
         (feed) => feed.feedId && syncState.changedFeedIds.has(feed.feedId),

@@ -109,6 +109,7 @@ import {
   UriActionHandler,
   type AddFeedUriRequest,
 } from "./src/services/uri-action-handler";
+import { canPullFreshRss } from "./src/services/freshrss-connection-manager";
 import { FreshRssConnectionSetup } from "./src/services/freshrss-connection-setup";
 import { FreshRssNormalRefresh } from "./src/services/freshrss-normal-refresh";
 import type {
@@ -685,7 +686,7 @@ export default class RssDashboardPlugin extends Plugin {
         getLastFreshRssPullAttemptAt: () =>
           this.settings.freshRss?.lastPullAttemptAt ?? 0,
         hasConnectedFreshRss: () =>
-          this.settings.freshRss?.status === "connected",
+          canPullFreshRss(this.settings.freshRss?.status),
         isBatchRunning: () => this.feedOperationTracker.isRunning,
         requestGlobalRefresh: async (feeds, pollFreshRss) =>
           await this.refreshFeeds(

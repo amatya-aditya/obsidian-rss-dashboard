@@ -69,6 +69,27 @@ function createSetup(
   return { setup, app, adapter, files, saveSettings };
 }
 
+function makeOwner() {
+  return {
+    signal: new AbortController().signal,
+    beginCommit: vi.fn(),
+    throwIfInactive: vi.fn(),
+  };
+}
+
+function sidecarFor(remoteUserId: string, linkedFeedId?: string): string {
+  return JSON.stringify({
+    version: 2,
+    scope: { endpoint, remoteUserId },
+    pendingFacetMutations: [],
+    feedBindings: linkedFeedId
+      ? [{ feedId: linkedFeedId, remoteSubscriptionId: "feed/6" }]
+      : [],
+    articleBindings: [],
+    checkpoints: [],
+  });
+}
+
 describe("FreshRSS connection setup integration", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -386,21 +407,259 @@ describe("FreshRSS connection setup integration", () => {
     });
   });
 
-  it.each(["secret-invalid", "storage-failed"] as const)(
+  it.each([
+    "test-required",
+    "credentials-rejected",
+    "secret-unavailable",
+    "secret-read-error",
+    "secret-invalid",
+    "storage-failed",
+    "storage-migration-required",
+  ] as const)(
     "does not pull while the connection status is %s",
     async (status) => {
+      const requests: string[] = [];
+      setRequestUrlHandler(async (request) => {
+        requests.push(request.url);
+        return { status: 200, text: "" };
+      });
       const settings = settingsForSetup();
       settings.freshRss!.status = status;
-      const { setup } = createSetup(settings);
-      const owner = {
-        signal: new AbortController().signal,
-        beginCommit: vi.fn(),
-        throwIfInactive: vi.fn(),
-      };
+      const { setup, files, saveSettings } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
 
-      await expect(setup.syncNow(owner)).resolves.toEqual({
-        outcome: "connection-required",
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "test-required",
       });
+      expect(requests).toEqual([]);
+      expect(saveSettings).not.toHaveBeenCalled();
+      expect(settings.freshRss?.status).toBe(status);
     },
   );
+
+  it("asks for configuration when the credential reference is missing", async () => {
+    const settings = settingsForSetup();
+    settings.freshRss = {
+      endpoint,
+      credentialReference: "",
+      status: "credentials-unconfigured",
+    };
+    const { setup } = createSetup(settings);
+
+    await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+      outcome: "connection-required",
+    });
+  });
+
+  describe("recovering from server-unavailable", () => {
+    function unavailableSettings() {
+      const settings = settingsForSetup();
+      settings.freshRss!.status = "server-unavailable";
+      return settings;
+    }
+
+    function serveAccount(
+      userId: string,
+      requests: string[] = [],
+      subscriptionTitle = "Imported feed",
+    ) {
+      setRequestUrlHandler(async (request) => {
+        requests.push(request.url);
+        if (request.url.endsWith("ClientLogin"))
+          return { status: 200, text: "Auth=session" };
+        if (request.url.endsWith("user-info?output=json"))
+          return { status: 200, text: JSON.stringify({ userId }) };
+        if (request.url.endsWith("subscription/list?output=json"))
+          return {
+            status: 200,
+            text: JSON.stringify({
+              subscriptions: [
+                {
+                  id: "feed/6",
+                  title: subscriptionTitle,
+                  url: "https://feed.example.test/rss.xml",
+                },
+              ],
+            }),
+          };
+        if (request.url.includes("stream/items/ids"))
+          return { status: 200, text: JSON.stringify({ itemRefs: [] }) };
+        return { status: 200, text: "{}" };
+      });
+    }
+
+    it("pulls once the server is back and records the connection as connected", async () => {
+      serveAccount("remote-user");
+      const settings = unavailableSettings();
+      const { setup, files, saveSettings } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+
+      await expect(setup.syncNow(makeOwner())).resolves.toMatchObject({
+        outcome: "synced",
+      });
+
+      expect(settings.freshRss?.status).toBe("connected");
+      expect(settings.feeds).toHaveLength(1);
+      expect(saveSettings).toHaveBeenCalled();
+    });
+
+    it("keeps cached articles and the status while the server is still down", async () => {
+      setRequestUrlHandler(async () => {
+        throw new Error("connect ECONNREFUSED");
+      });
+      const settings = unavailableSettings();
+      const cached = {
+        feedId: "linked-feed",
+        title: "Linked",
+        url: "https://feed.example.test/rss.xml",
+        folder: "RSS",
+        lastUpdated: 1,
+        excludeFromRefresh: true,
+        items: [
+          {
+            title: "Cached",
+            link: "https://feed.example.test/a",
+            description: "",
+            pubDate: "2026-01-01T00:00:00.000Z",
+            guid: "guid-a",
+            read: false,
+            feedTitle: "Linked",
+            feedUrl: "https://feed.example.test/rss.xml",
+            coverImage: "",
+          },
+        ],
+      };
+      settings.feeds = [structuredClone(cached)];
+      const { setup, files } = createSetup(settings);
+      const sidecar = sidecarFor("remote-user");
+      files.set("metadata/freshrss-state.json", sidecar);
+
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "server-unavailable",
+      });
+
+      expect(settings.freshRss?.status).toBe("server-unavailable");
+      expect(settings.feeds).toEqual([cached]);
+      expect(files.get("metadata/freshrss-state.json")).toBe(sidecar);
+    });
+
+    it("rolls the status back when the pull cannot be saved", async () => {
+      serveAccount("remote-user");
+      const settings = unavailableSettings();
+      const { setup, files, saveSettings } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+      saveSettings
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error("disk full"));
+
+      await expect(setup.syncNow(makeOwner())).rejects.toThrow("disk full");
+
+      expect(settings.freshRss?.status).toBe("server-unavailable");
+      expect(settings.feeds).toEqual([]);
+    });
+
+    it("does not mark a configuration saved during the pull as connected", async () => {
+      serveAccount("remote-user");
+      const settings = unavailableSettings();
+      const { setup, files } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+      const pending = setup.syncNow(makeOwner());
+      await setup.saveConfiguration(endpoint, "newer-ref");
+
+      await pending;
+
+      expect(settings.freshRss).toMatchObject({
+        credentialReference: "newer-ref",
+        status: "test-required",
+      });
+    });
+
+    it("never pulls when the first test never verified an account", async () => {
+      const requests: string[] = [];
+      serveAccount("remote-user", requests);
+      const settings = unavailableSettings();
+      const { setup } = createSetup(settings);
+
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "test-required",
+      });
+      expect(requests).toEqual([]);
+      expect(settings.freshRss?.status).toBe("server-unavailable");
+    });
+
+    it("never pulls from an endpoint other than the verified one", async () => {
+      const requests: string[] = [];
+      serveAccount("remote-user", requests);
+      const settings = unavailableSettings();
+      settings.freshRss!.endpoint = "https://other.example.test/greader.php";
+      const { setup, files } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "scope-mismatch",
+      });
+      expect(requests).toEqual([]);
+      expect(settings.freshRss?.status).toBe("server-unavailable");
+    });
+
+    it("never imports a different remote user's articles after a secret change", async () => {
+      const settings = unavailableSettings();
+      settings.feeds = [
+        {
+          feedId: "linked-feed",
+          title: "Linked",
+          url: "https://feed.example.test/rss.xml",
+          folder: "RSS",
+          lastUpdated: 1,
+          excludeFromRefresh: true,
+          items: [],
+        },
+      ];
+      serveAccount("someone-else");
+      const { setup, files, saveSettings } = createSetup(settings);
+      const sidecar = sidecarFor("remote-user", "linked-feed");
+      files.set("metadata/freshrss-state.json", sidecar);
+
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "scope-mismatch",
+      });
+
+      expect(settings.freshRss?.status).toBe("server-unavailable");
+      expect(settings.feeds[0]?.items).toEqual([]);
+      expect(files.get("metadata/freshrss-state.json")).toBe(sidecar);
+      expect(saveSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("accepts a changed secret that identifies as the verified user", async () => {
+      serveAccount("remote-user");
+      const settings = unavailableSettings();
+      settings.freshRss!.credentialReference = "rotated-ref";
+      const { setup, files } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+
+      await expect(setup.syncNow(makeOwner())).resolves.toMatchObject({
+        outcome: "synced",
+      });
+      expect(settings.freshRss?.status).toBe("connected");
+    });
+
+    it("needs a new test after the endpoint is changed away and back", async () => {
+      const requests: string[] = [];
+      serveAccount("remote-user", requests);
+      const settings = unavailableSettings();
+      const { setup, files } = createSetup(settings);
+      files.set("metadata/freshrss-state.json", sidecarFor("remote-user"));
+      await setup.saveConfiguration(
+        "https://other.example.test/greader.php",
+        "managed-ref",
+      );
+      settings.freshRss!.status = "server-unavailable";
+      await setup.saveConfiguration(endpoint, "managed-ref");
+
+      await expect(setup.syncNow(makeOwner())).resolves.toEqual({
+        outcome: "test-required",
+      });
+      expect(requests).toEqual([]);
+    });
+  });
 });

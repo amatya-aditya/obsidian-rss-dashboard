@@ -202,6 +202,33 @@ describe("FreshRSS settings", () => {
     }
   });
 
+  it("shows a recovered connection after a failed test while the page stays open", async () => {
+    vi.useFakeTimers();
+    try {
+      const freshRss: FreshRssSettings = {
+        endpoint: "https://example.test/api/greader.php",
+        credentialReference: "test-reference",
+        status: "connected",
+      };
+      const f = fixture(freshRss);
+      f.plugin.testFreshRssConnection.mockImplementationOnce(async () => {
+        freshRss.status = "server-unavailable";
+        return freshRss.status;
+      });
+      f.button.click();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.host.textContent).toContain("FreshRSS could not be reached");
+
+      freshRss.status = "connected";
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(f.host.textContent).not.toContain("FreshRSS could not be reached");
+      expect(f.host.textContent).toContain("Connected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows an actionable result when a selected secret is unavailable", async () => {
     const f = fixture();
     f.plugin.testFreshRssConnection.mockResolvedValueOnce("secret-unavailable");

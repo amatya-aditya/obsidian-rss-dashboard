@@ -85,6 +85,8 @@ export function getFreshRssRefreshFeedback(
       "Upgrade the vault to Shard v2 with vault-location metadata before pulling FreshRSS.",
     "connection-required":
       "Configure a FreshRSS endpoint and credential reference, then test the connection.",
+    "test-required":
+      "Open FreshRSS settings and test the connection, then refresh again.",
     "credentials-unavailable":
       "Select a SecretStorage credential reference before refreshing FreshRSS.",
     "secret-read-error":
