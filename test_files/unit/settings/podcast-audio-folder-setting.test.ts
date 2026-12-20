@@ -5,7 +5,7 @@ import {
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import { loadAndNormalizeSettings } from "../../../src/utils/settings-normalization";
-import { renderMediaSettingsTab } from "../../../src/settings/tabs/media-settings-tab";
+import { renderMediaPage } from "./render-media-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 function cloneSettings(): RssDashboardSettings {
@@ -66,7 +66,7 @@ describe("podcast audio folder setting", () => {
       applyPodcastChapterMarkers: vi.fn(async () => {}),
       applyPodcastSleepTimerBand: vi.fn(async () => {}),
     };
-    renderMediaSettingsTab(container, plugin as never);
+    renderMediaPage(container, plugin as never);
 
     const setting = getSetting(container, "Podcast audio folder");
     const pathInput = setting.querySelector(
@@ -114,7 +114,7 @@ describe("podcast audio folder setting", () => {
       applyPodcastChapterMarkers: vi.fn(async () => {}),
       applyPodcastSleepTimerBand: vi.fn(async () => {}),
     };
-    renderMediaSettingsTab(container, plugin as never);
+    renderMediaPage(container, plugin as never);
 
     const setting = getSetting(container, "Podcast audio folder");
     const control = setting.querySelector(":scope > .setting-item-control");
@@ -123,7 +123,7 @@ describe("podcast audio folder setting", () => {
     // The stylesheet gives a full-width row's text field the control's width and
     // wraps what follows it, so the field must be a direct child and come before
     // the button.
-    expect(setting.classList).toContain("rss-dashboard-settings-full-width");
+    expect(setting.classList).toContain("rss-dashboard-media-folder-row");
     expect(children[0]?.tagName).toBe("INPUT");
     expect(children[0]?.getAttribute("type")).toBe("text");
     expect(children[1]?.tagName).toBe("BUTTON");

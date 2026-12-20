@@ -56,10 +56,11 @@ function slugifyTabName(name: string): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  // Display is a native page rather than a tab. Its command keeps its id and
-  // opens the plugin's settings, where the page is listed.
-  const [general, storage, ...rest] = SETTINGS_TAB_NAMES;
-  for (const tabName of [general, storage, "Display", ...rest]) {
+  // Display and Media are native pages rather than tabs. Their commands keep
+  // their ids and open the plugin's settings, where the pages are listed.
+  const [general, storage, sidebar, ...rest] = SETTINGS_TAB_NAMES;
+  const names = [general, storage, "Display", sidebar, "Media", ...rest];
+  for (const tabName of names) {
     plugin.addCommand({
       id: `open-settings-${slugifyTabName(tabName)}`,
       name: `Open settings: ${tabName.toLowerCase()}`,

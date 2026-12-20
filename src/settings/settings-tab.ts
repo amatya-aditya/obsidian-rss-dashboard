@@ -27,7 +27,6 @@ export type { SettingsTabName } from "./tab-names";
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
 import { renderSidebarSettingsTab } from "./tabs/sidebar-settings-tab";
-import { renderMediaSettingsTab } from "./tabs/media-settings-tab";
 import { renderArticleSavingSettingsTab } from "./tabs/article-saving-settings-tab";
 import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
 import { renderHighlightsSettingsTab } from "./tabs/highlights-settings-tab";
@@ -46,6 +45,12 @@ import {
   readDisplaySettingValue,
   writeDisplaySettingValue,
 } from "./display-search-definitions";
+import {
+  createMediaSettingsPage,
+  isMediaSettingKey,
+  readMediaSettingValue,
+  writeMediaSettingValue,
+} from "./media-search-definitions";
 import { createFreshRssSettingsPage } from "./freshrss-settings";
 
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
@@ -103,10 +108,27 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     // No legacy surface means a native page may be open: redraw its
     // definitions rather than painting the legacy view over it.
     if (!this.legacySurfaceEl && typeof this.update === "function") {
-      this.update();
+      this.redrawDefinitions();
       return;
     }
     this.showLegacySettings();
+  }
+
+  /**
+   * Obsidian's update() leaves a row alone while its control has focus, so it
+   * would keep showing the old value. Release the control around the redraw.
+   */
+  private redrawDefinitions(): void {
+    const active = this.containerEl.ownerDocument
+      .activeElement as HTMLElement | null;
+    const row = active?.matches(
+      '.checkbox-container, input[type="checkbox"], select',
+    )
+      ? active.closest(".setting-item")
+      : null;
+    if (row) active?.blur();
+    this.update?.();
+    row?.querySelector<HTMLElement>(".checkbox-container, select")?.focus();
   }
 
   private showLegacySettings(): void {
@@ -119,25 +141,33 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
+    const [display, legacy] = createDisplaySettingDefinitions({
+      plugin: this.plugin,
+      refresh: () => this.update?.(),
+      renderLegacySettings: (setting) => this.mountLegacySettings(setting),
+    });
     return [
-      ...createDisplaySettingDefinitions({
-        plugin: this.plugin,
-        refresh: () => this.update?.(),
-        renderLegacySettings: (setting) => this.mountLegacySettings(setting),
-      }),
+      display,
+      createMediaSettingsPage(this.plugin),
+      legacy,
       createFreshRssSettingsPage(this.plugin),
     ];
   }
 
   getControlValue(key: string): unknown {
-    return readDisplaySettingValue(this.plugin, key);
+    return isMediaSettingKey(key)
+      ? readMediaSettingValue(this.plugin, key)
+      : readDisplaySettingValue(this.plugin, key);
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     // Rebuilds the definitions so dependent rows pick up their new state.
-    if (await writeDisplaySettingValue(this.plugin, key, value)) {
-      this.update?.();
-    }
+    const write = isMediaSettingKey(key)
+      ? writeMediaSettingValue
+      : writeDisplaySettingValue;
+    const redraws = await write(this.plugin, key, value);
+    // A refused write leaves the control showing the new value until redrawn.
+    if (redraws || this.plugin.isStorageWriteBlocked) this.redrawDefinitions();
   }
 
   private mountLegacySettings(setting: Setting): () => void {
@@ -238,11 +268,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
           onRefresh,
           this.pendingSection ?? undefined,
         );
-        this.pendingSection = null;
-        break;
-      case "Media":
-        this.displaySettingsCleanup =
-          renderMediaSettingsTab(tabContent, this.plugin) ?? null;
         this.pendingSection = null;
         break;
       case "Article saving":

@@ -10,9 +10,6 @@ vi.mock("../../../src/settings/tabs/general-settings-tab", () => ({
 vi.mock("../../../src/settings/tabs/storage-settings-tab", () => ({
   renderStorageSettingsTab: vi.fn(),
 }));
-vi.mock("../../../src/settings/tabs/media-settings-tab", () => ({
-  renderMediaSettingsTab: vi.fn(),
-}));
 vi.mock("../../../src/settings/tabs/article-saving-settings-tab", () => ({
   renderArticleSavingSettingsTab: vi.fn(),
 }));
@@ -133,7 +130,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(10);
+    expect(tabButtons).toHaveLength(9);
     expect(tabButtons[0].textContent).toBe("General");
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(

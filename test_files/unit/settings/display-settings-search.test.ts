@@ -542,7 +542,7 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(10);
+    ).toHaveLength(9);
 
     expect(
       Array.from(surface.querySelectorAll('[role="tab"]')).map(
@@ -580,5 +580,57 @@ describe("legacy All settings block", () => {
 
     expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(true);
     expect(legacySurface(settingEl)).toBe(surface);
+  });
+});
+
+describe("native pages when storage becomes blocked after drawing", () => {
+  it.each(["media.enableApplePodcastsOpen", "display.showSummary"])(
+    "redraws so a refused %s control shows the stored value again",
+    async (key) => {
+      const { tab, raw } = createPlugin();
+      const update = vi.fn();
+      tab.update = update;
+      Object.assign(raw, { isStorageWriteBlocked: true });
+
+      await tab.setControlValue(key, true);
+
+      expect(raw.saveSettings).not.toHaveBeenCalled();
+      expect(update).toHaveBeenCalled();
+    },
+  );
+});
+
+// Obsidian's update() leaves a row alone while its control has focus.
+describe("redrawing a native page under a focused control", () => {
+  it.each([
+    [
+      "a settings command",
+      (tab: RssDashboardSettingTab) => Promise.resolve(tab.refresh()),
+    ],
+    [
+      "a change that redraws other rows",
+      (tab: RssDashboardSettingTab) =>
+        tab.setControlValue("display.showCoverImage", false),
+    ],
+  ])("releases focus for %s, then returns it", async (_name, redraw) => {
+    const { tab } = createPlugin();
+    const row = document.body.appendChild(createDiv({ cls: "setting-item" }));
+    const toggle = row.appendChild(
+      createDiv({ cls: "checkbox-container", attr: { tabindex: "0" } }),
+    );
+    // A mouse click focuses the input inside the toggle.
+    const input = toggle.appendChild(
+      createEl("input", { attr: { type: "checkbox" } }),
+    );
+    input.focus();
+    let focusedDuringUpdate: Element | null = input;
+    tab.update = () => {
+      focusedDuringUpdate = document.activeElement;
+    };
+
+    await redraw(tab);
+
+    expect(toggle.contains(focusedDuringUpdate)).toBe(false);
+    expect(document.activeElement).toBe(toggle);
   });
 });
