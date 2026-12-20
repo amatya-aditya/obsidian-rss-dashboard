@@ -1,11 +1,7 @@
 /**
- * Section renderers for the Display settings tab.
- *
- * Extracted from display-settings-tab.ts (#1251, umbrella #1094). Each
- * renderer is a verbatim slice of the old `renderDisplaySettingsTab` body,
- * in the same order.
+ * Display settings controls that are built imperatively: the legacy Reader
+ * section and cache action, and the sliders used by the native Display page.
  */
-import { createSettingsGroup } from "../settings-layout";
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
 import { AccessibleModal } from "../../utils/accessible-modal";
@@ -18,12 +14,6 @@ import {
   IMAGE_CACHE_LIMIT_MIN_MIB,
 } from "../../types/types";
 import type { RssDashboardSettings } from "../../types/types";
-import {
-  loadLeftHandedLayout,
-  saveLeftHandedLayout,
-} from "../../utils/left-handed-layout";
-import { formatDateWithRelative } from "../../utils/platform-utils";
-import { prefersReducedMotion } from "../../utils/motion-preference";
 import { addSettingsSlider } from "../settings-slider";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 
@@ -31,34 +21,20 @@ import { settingsUiCompatibility } from "../settings-ui-compat";
 export interface DisplaySectionsPlugin {
   app: App;
   settings: RssDashboardSettings;
+  isStorageWriteBlocked?: boolean;
   saveSettings(): Promise<void>;
   setImageCachingEnabled(enabled: boolean): Promise<void>;
   setImageCacheLimit(value: number, unlimited: boolean): Promise<void>;
   clearImageCache(): Promise<{ cleared: number; failed: number }>;
   getImageCacheSizeBytes?(): number;
   onImageCacheChanged?(listener: () => void): () => void;
-  versionStatusBar?: { renderSetting(containerEl: HTMLElement): void } | null;
+  versionStatusBar?: { setEnabled(enabled: boolean): Promise<void> } | null;
   getActiveDashboardView(): Promise<{
     leaf: import("obsidian").WorkspaceLeaf;
     render(): void;
     refreshCardPressAnimation?(): void;
   } | null>;
 }
-
-export const SHOW_SUMMARY_ROW = {
-  name: "Show summary",
-  desc: "Display the content summary in card view and feed view",
-} as const;
-
-export const ARTICLE_TITLE_SIZE_ROW = {
-  name: "Article title size",
-  desc: "Scale the title text in the dashboard article list (card, list, and feed views)",
-} as const;
-
-/** A sample of the absolute article date format, so the example cannot drift from it. */
-const ABSOLUTE_DATE_EXAMPLE = formatDateWithRelative(
-  new Date(2026, 4, 9, 11, 39),
-).title;
 
 class ClearImageCacheConfirmModal extends AccessibleModal {
   private confirmed = false;
@@ -102,75 +78,11 @@ function formatByteSize(bytes: number): string {
   return `${(bytes / (1_024 * 1_024)).toFixed(1)} MB`;
 }
 
-export function renderImageCachingSettings(
-  containerEl: HTMLElement,
+export function addImageCacheLimitSlider(
+  setting: Setting,
   plugin: DisplaySectionsPlugin,
-  onRefresh: () => void,
-  rerenderActiveDashboardView: () => Promise<void>,
-): HTMLElement {
-  const covers = createSettingsGroup(containerEl);
-  new Setting(covers)
-    .setName("Show cover images")
-    .setDesc(
-      "Display cover-image previews in dashboard card and feed views. Turning this off reduces remote image loading and can improve browsing performance.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.showCoverImage)
-        .onChange(async (value) => {
-          plugin.settings.display.showCoverImage = value;
-          await plugin.saveSettings();
-          await rerenderActiveDashboardView();
-          // The fetch-all button's toggle follows this one, so redraw the tab.
-          onRefresh();
-        }),
-    );
-
-  new Setting(covers)
-    .setName("Show fetch all covers button")
-    .setDesc(
-      "Show a button in the dashboard header that fetches cover images for every card on the page. It needs cover images to be shown.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.showFetchAllCoversButton)
-        .onChange(async (value) => {
-          plugin.settings.display.showFetchAllCoversButton = value;
-          await plugin.saveSettings();
-          await rerenderActiveDashboardView();
-        }),
-    )
-    // After the toggle: setDisabled only reaches components already added.
-    .setDisabled(!plugin.settings.display.showCoverImage);
-
-  const cache = createSettingsGroup(containerEl);
-  new Setting(cache)
-    .setName("Allow image caching")
-    .setDesc(
-      "Store card and feed preview images locally to improve browsing performance. Each image is limited to one megabyte and uses additional vault storage. RSS Dashboard does not include this cache in feed or settings sync, but a sync tool that copies plugin files may copy it.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.allowImageCaching)
-        .onChange(async (value) => {
-          await plugin.setImageCachingEnabled(value);
-          await rerenderActiveDashboardView();
-          onRefresh();
-        }),
-    );
-  return cache;
-}
-
-export function renderImageCacheLimitSettings(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-  onRefresh: () => void,
+  disabled: boolean,
 ): void {
-  const setting = new Setting(containerEl)
-    .setName("Image cache limit")
-    .setDesc(
-      "Maximum storage for cached dashboard preview images, in MiB. Lowering this limit removes least-recently-used cached images immediately.",
-    );
   addSettingsSlider(setting, {
     value: plugin.settings.display.imageCacheLimitMiB,
     defaultValue: DEFAULT_SETTINGS.display.imageCacheLimitMiB,
@@ -179,27 +91,14 @@ export function renderImageCacheLimitSettings(
     exactInput: {
       getSavedValue: () => plugin.settings.display.imageCacheLimitMiB,
     },
-    disabled: plugin.settings.display.imageCacheUnlimited,
+    disabled,
     format: (value) => `${value} MiB`,
-    apply: (value) => plugin.setImageCacheLimit(value, false),
+    // Storage can become blocked while the row is on screen.
+    apply: async (value) => {
+      if (plugin.isStorageWriteBlocked) return;
+      await plugin.setImageCacheLimit(value, false);
+    },
   });
-
-  new Setting(containerEl)
-    .setName("No cache size limit")
-    .setDesc(
-      "Do not limit total image-cache storage. The one-megabyte limit for each image still applies.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.imageCacheUnlimited)
-        .onChange(async (value) => {
-          await plugin.setImageCacheLimit(
-            plugin.settings.display.imageCacheLimitMiB,
-            value,
-          );
-          onRefresh();
-        }),
-    );
 }
 
 export function renderClearImageCacheSetting(
@@ -252,32 +151,13 @@ export function renderClearImageCacheSetting(
   };
 }
 
-export function renderShowSummarySetting(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-  rerenderActiveDashboardView: () => Promise<void>,
-): void {
-  new Setting(containerEl)
-    .setName(SHOW_SUMMARY_ROW.name)
-    .setDesc(SHOW_SUMMARY_ROW.desc)
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.showSummary)
-        .onChange(async (value) => {
-          plugin.settings.display.showSummary = value;
-          await plugin.saveSettings();
-          await rerenderActiveDashboardView();
-        }),
-    );
-}
-
 function renderDashboardSlider(
   setting: Setting,
   plugin: DisplaySectionsPlugin,
   key: "cardColumnsPerRow" | "cardSpacing" | "articleTitleScale",
   options: Pick<
     Parameters<typeof addSettingsSlider>[1],
-    "min" | "max" | "step" | "format" | "exactInput"
+    "min" | "max" | "step" | "format" | "exactInput" | "disabled"
   >,
 ): void {
   const defaultValue = DEFAULT_SETTINGS.display[key];
@@ -286,6 +166,7 @@ function renderDashboardSlider(
     defaultValue,
     ...options,
     apply: async (value) => {
+      if (plugin.isStorageWriteBlocked) return;
       plugin.settings.display[key] = value;
       await plugin.saveSettings();
       const view = await plugin.getActiveDashboardView();
@@ -297,180 +178,47 @@ function renderDashboardSlider(
   });
 }
 
-export function renderCardsPerRowSetting(
-  containerEl: HTMLElement,
+export function addCardsPerRowSlider(
+  setting: Setting,
   plugin: DisplaySectionsPlugin,
+  disabled: boolean,
 ): void {
-  const setting = new Setting(containerEl)
-    .setName("Cards per row")
-    .setDesc("Set card columns in dashboard card view (0 = auto)");
   renderDashboardSlider(setting, plugin, "cardColumnsPerRow", {
     min: 0,
     max: 6,
     format: (value) =>
       value === 0 ? "Auto" : `${value} ${value === 1 ? "column" : "columns"}`,
     exactInput: "clamp",
+    disabled,
   });
 }
 
-export function renderCardSpacingSetting(
-  containerEl: HTMLElement,
+export function addCardSpacingSlider(
+  setting: Setting,
   plugin: DisplaySectionsPlugin,
+  disabled: boolean,
 ): void {
-  const setting = new Setting(containerEl)
-    .setName("Card spacing")
-    .setDesc("Adjust the spacing between cards in dashboard card view");
   renderDashboardSlider(setting, plugin, "cardSpacing", {
     min: 0,
     max: 40,
     format: (value) => `${value}px`,
     exactInput: "clamp",
+    disabled,
   });
-}
-
-export function renderArticleTitleSizeSetting(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-): void {
-  const setting = new Setting(containerEl)
-    .setName(ARTICLE_TITLE_SIZE_ROW.name)
-    .setDesc(ARTICLE_TITLE_SIZE_ROW.desc);
-  addArticleTitleSizeSlider(setting, plugin);
 }
 
 export function addArticleTitleSizeSlider(
   setting: Setting,
   plugin: DisplaySectionsPlugin,
+  disabled: boolean,
 ): void {
   renderDashboardSlider(setting, plugin, "articleTitleScale", {
     min: ARTICLE_TITLE_SCALE_MIN,
     max: ARTICLE_TITLE_SCALE_MAX,
     step: ARTICLE_TITLE_SCALE_STEP,
     format: (value) => `${value}%`,
+    disabled,
   });
-}
-
-export function renderCardPressAnimationSetting(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-): void {
-  const description = "Cards shrink slightly while pressed on touch devices";
-  new Setting(containerEl)
-    .setName("Card press animation")
-    .setDesc(
-      prefersReducedMotion(containerEl.win)
-        ? `${description}. Off while your system reduces motion`
-        : description,
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.cardPressAnimation ?? true)
-        .onChange(async (value) => {
-          plugin.settings.display.cardPressAnimation = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          view?.refreshCardPressAnimation?.();
-        }),
-    );
-}
-
-export function renderDashboardBehaviorSettings(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-  rerenderActiveDashboardView: () => Promise<void>,
-): void {
-  new Setting(containerEl)
-    .setName("Show filter status bar")
-    .setDesc(
-      "Show the dashboard status bar with retrieved and filtered article counts",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.showFilterStatusBar ?? true)
-        .onChange(async (value) => {
-          plugin.settings.display.showFilterStatusBar = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-
-  plugin.versionStatusBar?.renderSetting(containerEl);
-
-  new Setting(containerEl)
-    .setName("Pagination position")
-    .setDesc(
-      "Choose whether dashboard pagination appears above or below the articles",
-    )
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("bottom", "Bottom")
-        .addOption("top", "Top")
-        .setValue(plugin.settings.display.paginationPosition ?? "bottom")
-        .onChange(async (value) => {
-          plugin.settings.display.paginationPosition = value as
-            "top" | "bottom";
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName('Automatically mark article "read" upon opening')
-    .setDesc(
-      "When an article is opened, it will be automatically marked as read",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!!plugin.settings.display.autoMarkReadOnOpen)
-        .onChange(async (value) => {
-          plugin.settings.display.autoMarkReadOnOpen = value;
-          await plugin.saveSettings();
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Article date display")
-    .setDesc(
-      `Choose whether article dates are shown as relative ('2 days ago') or absolute ('${ABSOLUTE_DATE_EXAMPLE}').`,
-    )
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("relative", "Relative (e.g. '2 days ago')")
-        .addOption("absolute", `Absolute (e.g. '${ABSOLUTE_DATE_EXAMPLE}')`)
-        .setValue(plugin.settings.display.articleDateStyle ?? "relative")
-        .onChange(async (value: string) => {
-          plugin.settings.display.articleDateStyle = value as
-            "relative" | "absolute";
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Left-handed layout")
-    .setDesc(
-      "Mirror the article footer in card and feed view so the read action sits within left-thumb reach on the right. This setting is per device. Turning it on here does not change your other devices.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(loadLeftHandedLayout(plugin.app))
-        .onChange(async (value) => {
-          saveLeftHandedLayout(plugin.app, value);
-          await rerenderActiveDashboardView();
-        }),
-    );
 }
 
 export function renderReaderSettings(
@@ -614,84 +362,4 @@ export function renderReaderSettings(
         })();
       }),
     );
-}
-
-export function renderMobileToolbarSettings(
-  containerEl: HTMLElement,
-  plugin: DisplaySectionsPlugin,
-  targetSection: string | undefined,
-): void {
-  // ── Mobile toolbar ────────────────────────────────────────────────────────
-  const mobileHeading = new Setting(containerEl)
-    .setName("Mobile toolbar")
-    .setHeading();
-  mobileHeading.settingEl.dataset.rssSettingsSection = "mobile-toolbar";
-  if (targetSection === "Mobile toolbar") {
-    window.setTimeout(() => {
-      mobileHeading.settingEl.scrollIntoView({
-        block: "center",
-        behavior: "auto",
-      });
-    }, 0);
-  }
-
-  new Setting(containerEl)
-    .setName("Show toolbar in card view (mobile)")
-    .setDesc("Show per-article action buttons in card view on mobile")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!!plugin.settings.display.mobileShowCardToolbar)
-        .onChange(async (value) => {
-          plugin.settings.display.mobileShowCardToolbar = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-
-  new Setting(containerEl)
-    .setName("Show toolbar in list view")
-    .setDesc("Show per-article action buttons in list view")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!!plugin.settings.display.mobileShowListToolbar)
-        .onChange(async (value) => {
-          plugin.settings.display.mobileShowListToolbar = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-
-  const mobileListToolbarStyleSetting = new Setting(containerEl)
-    .setName("List toolbar style")
-    .setDesc(
-      "Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header.",
-    )
-    .addDropdown((dropdown) =>
-      dropdown
-        .addOption("left-grid", "Left grid (2x2)")
-        .addOption("bottom-row", "Bottom row")
-        .addOption("minimal", "Minimal (read/unread only)")
-        .setValue(plugin.settings.display.mobileListToolbarStyle || "minimal")
-        .onChange(async (value: string) => {
-          plugin.settings.display.mobileListToolbarStyle = value as
-            "left-grid" | "bottom-row" | "minimal";
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.render();
-          }
-        }),
-    );
-  mobileListToolbarStyleSetting.settingEl.addClass(
-    "rss-dashboard-settings-two-row",
-  );
 }

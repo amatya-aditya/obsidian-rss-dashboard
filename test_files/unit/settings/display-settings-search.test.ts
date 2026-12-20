@@ -1,11 +1,9 @@
 /**
- * Native Settings search pilot (#1982) — the agreed pilot contract.
+ * Native Display settings page (#1982 pilot, #2022 full Display slice).
  *
- * Covers the declarative tab shape (native Display page with the two pilot
- * rows plus a non-searchable legacy "All settings" block), the dotted-key
- * binding through the plugin settings store and Dashboard refresh, the shared
- * Article title size slider (percentage, reset), and the settings shortcut
- * routes landing on the legacy surface without losing the tab bar.
+ * Covers the inventory-to-definition contract, the store bindings and their
+ * side effects, disabled states, read-only storage, and the legacy view the
+ * Reader shortcuts still open.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -27,10 +25,91 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
 
-const DISPLAY_SEARCH_INVENTORY = [
-  { name: "Show summary", key: "display.showSummary" },
-  { name: "Article title size", key: "display.articleTitleScale" },
-] as const;
+/**
+ * Every Display preference by group: row name, and the stored key it edits
+ * (null when it is stored outside display and readerFormat). Actions and
+ * informational rows are left out. Another tab gets its own inventory.
+ */
+const DISPLAY_INVENTORY: Record<string, [string, string | null][]> = {
+  Dashboard: [
+    ["Show cover images", "display.showCoverImage"],
+    ["Show fetch all covers button", "display.showFetchAllCoversButton"],
+    ["Allow image caching", "display.allowImageCaching"],
+    ["Image cache limit", "display.imageCacheLimitMiB"],
+    ["No cache size limit", "display.imageCacheUnlimited"],
+    ["Show summary", "display.showSummary"],
+    ["Cards per row", "display.cardColumnsPerRow"],
+    ["Card spacing", "display.cardSpacing"],
+    ["Article title size", "display.articleTitleScale"],
+    ["Card press animation", "display.cardPressAnimation"],
+    ["Show filter status bar", "display.showFilterStatusBar"],
+    ["Show version in status bar", "display.showVersionInStatusBar"],
+    ["Pagination position", "display.paginationPosition"],
+    [
+      'Automatically mark article "read" upon opening',
+      "display.autoMarkReadOnOpen",
+    ],
+    ["Article date display", "display.articleDateStyle"],
+    ["Left-handed layout", null],
+    ["Startup filters", null],
+  ],
+  Reader: [
+    ["Show fetched content first", "display.showFetchedContentFirst"],
+    ["Font size", "readerFormat.fontScalePct"],
+    ["Line height", "readerFormat.lineHeightPct"],
+    ["Font", "readerFormat.fontFamily"],
+    ["Alignment", "readerFormat.textAlign"],
+    ["Paragraph spacing", "readerFormat.paragraphSpacing"],
+  ],
+  "Mobile toolbar": [
+    ["Show toolbar in card view (mobile)", "display.mobileShowCardToolbar"],
+    ["Show toolbar in list view", "display.mobileShowListToolbar"],
+    ["List toolbar style", "display.mobileListToolbarStyle"],
+  ],
+};
+
+/** Stored values that are not preferences on the Display page. */
+const NOT_ON_DISPLAY_PAGE: string[] = [
+  "display.showAllFeedsUnreadBadges",
+  "display.showFolderUnreadBadges",
+  "display.showFeedUnreadBadges",
+  "display.allFeedsUnreadBadgeColor",
+  "display.folderUnreadBadgeColor",
+  "display.feedUnreadBadgeColor",
+  "display.allFeedsUnreadBadgeDefaultColor",
+  "display.folderUnreadBadgeDefaultColor",
+  "display.feedUnreadBadgeDefaultColor",
+  "display.filterDisplayStyle",
+  "display.swipeBetweenPanels",
+  "display.defaultFilter",
+  "display.hiddenFilters",
+  "display.useDomainIconsPodcast",
+  "display.useDomainIconsMastodon",
+  "display.useDomainIconsRss",
+  "display.hideDefaultRssIcon",
+  "display.sidebarRowSpacing",
+  "display.sidebarRowIndentation",
+  "display.sidebarItemPaddingLeft",
+  "display.sidebarItemPaddingRight",
+  "display.hideEmptyFeeds",
+  "display.hideFeedFetchErrorBadges",
+  "display.hideIconDashboard",
+  "display.hideIconDiscover",
+  "display.hideIconAddFeed",
+  "display.hideIconManageFeeds",
+  "display.hideIconSearch",
+  "display.hideIconTags",
+  "display.hideIconAddFolder",
+  "display.hideIconSort",
+  "display.hideIconCollapseAll",
+  "display.hideIconSettings",
+  "display.hideIconDivider",
+  "display.hideToolbarEntirely",
+  "display.iconOrder",
+  "display.tagChipRadius",
+  // Set from the Reader view itself, not from Settings.
+  "readerFormat.paragraphWidth",
+];
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
   return JSON.parse(
@@ -64,6 +143,10 @@ function createPlugin(display: Record<string, unknown> = {}) {
     applyFeedLimitsToAllFeeds: vi.fn(async () => {}),
     refreshFeeds: vi.fn(async () => {}),
     settingTab: null,
+    isStorageWriteBlocked: false,
+    isReadOnlyStorage: false,
+    applyReaderFormatToOpenViews: vi.fn(async () => {}),
+    versionStatusBar: { setEnabled: vi.fn(async () => {}) },
   };
   const tab = new RssDashboardSettingTab(
     { workspace: { revealLeaf } } as unknown as ConstructorParameters<
@@ -104,17 +187,24 @@ function allSettingsGroup(
   return group;
 }
 
-function pageGroup(page: SettingDefinitionPage): SettingDefinitionGroup {
-  const group = (page.items ?? []).find(
-    (item): item is SettingDefinitionGroup =>
-      "type" in item && item.type === "group" && item.heading === "Dashboard",
+function pageRows(page: SettingDefinitionPage) {
+  return ((page.items ?? []) as SettingDefinitionGroup[]).flatMap(
+    (group) => (group.items ?? []) as SettingDefinitionRender[],
   );
-  if (!group) throw new Error("Missing Dashboard group");
-  return group;
 }
 
-function pilotRows(page: SettingDefinitionPage): SettingDefinitionItem[] {
-  return pageGroup(page).items ?? [];
+function row(tab: RssDashboardSettingTab, name: string) {
+  const found = pageRows(displayPage(tab.getSettingDefinitions())).find(
+    (item) => item.name === name,
+  );
+  if (!found) throw new Error(`Missing row: ${name}`);
+  return found as unknown as {
+    name: string;
+    desc?: string;
+    searchable?: unknown;
+    control?: { key: string; disabled?: boolean };
+    render?: SettingDefinitionRender["render"];
+  };
 }
 
 function renderDefinition(
@@ -170,66 +260,69 @@ afterEach(() => {
   document.body.empty();
 });
 
-describe("pilot settings definitions", () => {
-  it("declares the native Display page with the two pilot rows under a Dashboard group", () => {
+describe("Display page definitions", () => {
+  it("has a searchable native definition for every Display preference, once, in its group", () => {
     const { tab } = createPlugin();
-    const definitions = tab.getSettingDefinitions();
-    const page = displayPage(definitions);
-    const rows = pilotRows(page);
-
-    expect(rows).toHaveLength(2);
-    expect(rows.map((row) => ("name" in row ? row.name : undefined))).toEqual(
-      DISPLAY_SEARCH_INVENTORY.map((entry) => entry.name),
+    const page = displayPage(tab.getSettingDefinitions());
+    const actual = Object.fromEntries(
+      ((page.items ?? []) as SettingDefinitionGroup[]).map((group) => [
+        group.heading,
+        ((group.items ?? []) as SettingDefinitionRender[]).map((item) => {
+          expect(item.searchable).toBeUndefined();
+          expect(item.desc).toBeTruthy();
+          return item.name;
+        }),
+      ]),
     );
 
-    const [toggleRow, sliderRow] = rows as [
-      SettingDefinitionItem & {
-        name: string;
-        desc?: string;
-        control?: { type: string; key: string };
-        aliases?: string[];
-      },
-      SettingDefinitionRender,
-    ];
-
-    expect(toggleRow.name).toBe(DISPLAY_SEARCH_INVENTORY[0].name);
-    expect(toggleRow.desc).toBe(
-      "Display the content summary in card view and feed view",
+    expect(actual).toEqual(
+      Object.fromEntries(
+        Object.entries(DISPLAY_INVENTORY).map(([group, rows]) => [
+          group,
+          rows.map(([name]) => name),
+        ]),
+      ),
     );
-    expect(toggleRow.control).toEqual({
-      type: "toggle",
-      key: DISPLAY_SEARCH_INVENTORY[0].key,
-    });
-    expect(toggleRow.aliases).toBeUndefined();
-
-    expect(sliderRow.name).toBe(DISPLAY_SEARCH_INVENTORY[1].name);
-    expect(sliderRow.desc).toBe(
-      "Scale the title text in the dashboard article list (card, list, and feed views)",
-    );
-    expect(typeof sliderRow.render).toBe("function");
-    expect(sliderRow.aliases).toBeUndefined();
   });
 
-  it("keeps the remaining settings in one non-searchable All settings block", () => {
+  it("accounts for every stored display and reader value, so a new one needs a row", () => {
+    const stored = (["display", "readerFormat"] as const).flatMap((area) =>
+      Object.keys(DEFAULT_SETTINGS[area]).map((key) => `${area}.${key}`),
+    );
+    const covered = new Set([
+      ...Object.values(DISPLAY_INVENTORY).flatMap((rows) =>
+        rows.map(([, key]) => key),
+      ),
+      ...NOT_ON_DISPLAY_PAGE,
+    ]);
+
+    expect(stored.filter((key) => !covered.has(key))).toEqual([]);
+  });
+
+  it("binds every declarative control to a stored value", () => {
     const { tab } = createPlugin();
-    const definitions = tab.getSettingDefinitions();
-    const group = allSettingsGroup(definitions);
-    const items = group.items ?? [];
+    for (const item of pageRows(displayPage(tab.getSettingDefinitions()))) {
+      const control = (item as { control?: { key: string } }).control;
+      if (control) expect(tab.getControlValue(control.key)).not.toBeUndefined();
+    }
+  });
+
+  it("keeps the legacy view in one non-searchable All settings block", () => {
+    const { tab } = createPlugin();
+    const items = allSettingsGroup(tab.getSettingDefinitions()).items ?? [];
 
     expect(items).toHaveLength(1);
     const legacyRow = items[0] as SettingDefinitionRender;
     expect(legacyRow.name).toBe("All settings");
     expect(legacyRow.searchable).toBe(false);
-    expect(typeof legacyRow.render).toBe("function");
   });
 });
 
-describe("pilot store binding", () => {
-  it("reads and writes display.showSummary through the plugin settings store and refreshes the Dashboard", async () => {
+describe("Display page store bindings", () => {
+  it("saves a toggle and redraws the Dashboard", async () => {
     const { tab, raw, view } = createPlugin({ showSummary: false });
 
     expect(tab.getControlValue("display.showSummary")).toBe(false);
-
     await tab.setControlValue("display.showSummary", true);
 
     expect(raw.settings.display.showSummary).toBe(true);
@@ -247,23 +340,164 @@ describe("pilot store binding", () => {
     );
   });
 
-  it("writes Article title size through the same store path", async () => {
+  it("stores reader percentages as numbers and applies them to open readers", async () => {
     const { tab, raw } = createPlugin();
 
-    await tab.setControlValue("display.articleTitleScale", 135);
+    await tab.setControlValue("readerFormat.fontScalePct", "130");
 
-    expect(raw.settings.display.articleTitleScale).toBe(135);
-    expect(raw.saveSettings).toHaveBeenCalled();
+    expect(raw.settings.readerFormat.fontScalePct).toBe(130);
+    expect(tab.getControlValue("readerFormat.fontScalePct")).toBe("130");
+    expect(raw.applyReaderFormatToOpenViews).toHaveBeenCalled();
+  });
+
+  it("routes the version toggle and image cache settings through their owners", async () => {
+    const { tab, raw } = createPlugin();
+
+    await tab.setControlValue("display.showVersionInStatusBar", true);
+    await tab.setControlValue("display.imageCacheUnlimited", true);
+    await tab.setControlValue("display.allowImageCaching", true);
+
+    expect(raw.versionStatusBar.setEnabled).toHaveBeenCalledWith(true);
+    expect(raw.setImageCacheLimit).toHaveBeenCalledWith(
+      DEFAULT_SETTINGS.display.imageCacheLimitMiB,
+      true,
+    );
+    expect(raw.setImageCachingEnabled).toHaveBeenCalledWith(true);
+  });
+
+  it("rejects a key it does not own", async () => {
+    const { tab } = createPlugin();
+
+    await expect(tab.setControlValue("display.nope", true)).rejects.toThrow(
+      "Unknown settings path",
+    );
   });
 });
 
-describe("pilot Article title size slider row", () => {
+describe("Display page disabled states", () => {
+  it("disables dependent rows with a reason and redraws when the source changes", async () => {
+    const { tab, raw } = createPlugin({ showCoverImage: true });
+    const update = vi.fn();
+    tab.update = update;
+    expect(row(tab, "Show fetch all covers button").control?.disabled).toBe(
+      false,
+    );
+
+    await tab.setControlValue("display.showCoverImage", false);
+    expect(update).toHaveBeenCalledTimes(1);
+    const fetchRow = row(tab, "Show fetch all covers button");
+    expect(fetchRow.control?.disabled).toBe(true);
+    expect(fetchRow.desc).toContain("Show cover images is off.");
+
+    raw.settings.display.imageCacheUnlimited = true;
+    expect(row(tab, "Image cache limit").desc).toContain(
+      "No cache size limit is on.",
+    );
+  });
+
+  it.each([
+    [true, "vault storage is read-only"],
+    [false, "synced files are arriving"],
+  ])(
+    "locks every row and accepts no change while storage is blocked (read-only: %s)",
+    async (isReadOnlyStorage, reason) => {
+      const { tab, raw } = createPlugin({ showSummary: false });
+      Object.assign(raw, { isStorageWriteBlocked: true, isReadOnlyStorage });
+
+      const hostEl = document.body.appendChild(createDiv());
+      for (const item of pageRows(displayPage(tab.getSettingDefinitions()))) {
+        const { control, desc } = item as {
+          control?: { disabled?: boolean };
+          desc?: string;
+        };
+        expect(desc).toContain(reason);
+        if (control) {
+          expect(control.disabled).toBe(true);
+        } else {
+          renderDefinition(item, hostEl);
+        }
+      }
+      const inputs = hostEl.querySelectorAll<HTMLInputElement>("input, button");
+      expect(inputs.length).toBeGreaterThan(0);
+      inputs.forEach((input) => expect(input.disabled).toBe(true));
+
+      await tab.setControlValue("display.showSummary", true);
+      expect(raw.settings.display.showSummary).toBe(false);
+      expect(raw.saveSettings).not.toHaveBeenCalled();
+    },
+  );
+
+  it("writes nothing from a slider drawn before storage became blocked", async () => {
+    const { tab, raw } = createPlugin();
+    const hostEl = document.body.appendChild(createDiv());
+    for (const name of ["Cards per row", "Image cache limit"]) {
+      renderDefinition(
+        row(tab, name) as unknown as SettingDefinitionRender,
+        hostEl,
+      );
+    }
+    Object.assign(raw, { isStorageWriteBlocked: true });
+
+    hostEl
+      .querySelectorAll<HTMLInputElement>('input[type="range"]')
+      .forEach((range) => {
+        range.value = String(Number(range.value) + 1);
+        range.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await flushPromises();
+
+    expect(raw.saveSettings).not.toHaveBeenCalled();
+    expect(raw.setImageCacheLimit).not.toHaveBeenCalled();
+  });
+
+  it("locks the legacy Reader rows but not Clear image cache", () => {
+    const { tab, raw } = createPlugin();
+    Object.assign(raw, {
+      isStorageWriteBlocked: true,
+      isReadOnlyStorage: true,
+    });
+    const legacyRow = (allSettingsGroup(tab.getSettingDefinitions()).items ??
+      [])[0] as SettingDefinitionRender;
+    const hostEl = document.body.appendChild(createDiv());
+    const surface = legacySurface(
+      renderDefinition(legacyRow, hostEl).settingEl,
+    );
+    tabButton(surface, "Display").click();
+
+    const inertAncestor = (name: string): boolean => {
+      let el: HTMLElement | null =
+        Array.from(
+          surface.querySelectorAll<HTMLElement>(".setting-item-name"),
+        ).find((candidate) => candidate.textContent === name) ?? null;
+      while (el && !el.inert) el = el.parentElement;
+      return el !== null;
+    };
+    expect(inertAncestor("Reset reader format")).toBe(true);
+    expect(inertAncestor("Font size")).toBe(true);
+    expect(inertAncestor("Clear image cache")).toBe(false);
+  });
+
+  it("redraws an open native page instead of painting the legacy view over it", () => {
+    const { tab } = createPlugin();
+    const update = vi.fn();
+    tab.update = update;
+
+    tab.refresh();
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(
+      tab.containerEl.querySelector(".rss-dashboard-settings-tab-bar"),
+    ).toBeNull();
+  });
+});
+
+describe("Article title size slider row", () => {
   it("keeps the percentage display and reset button, and applies through the existing Dashboard refresh", async () => {
     const { tab, raw, view } = createPlugin();
-    const definitions = tab.getSettingDefinitions();
-    const sliderRow = pilotRows(
-      displayPage(definitions),
-    )[1] as SettingDefinitionRender;
+    const sliderRow = row(
+      tab,
+      "Article title size",
+    ) as unknown as SettingDefinitionRender;
     const hostEl = document.body.appendChild(createDiv());
 
     renderDefinition(sliderRow, hostEl);
@@ -306,8 +540,8 @@ describe("pilot Article title size slider row", () => {
   });
 });
 
-describe("pilot legacy All settings block", () => {
-  it("mounts the legacy surface without host row chrome and without the two pilot rows", () => {
+describe("legacy All settings block", () => {
+  it("mounts the legacy surface without host row chrome or native preferences", () => {
     const { tab } = createPlugin();
     const group = allSettingsGroup(tab.getSettingDefinitions());
     const legacyRow = (group.items ?? [])[0] as SettingDefinitionRender;
@@ -327,7 +561,9 @@ describe("pilot legacy All settings block", () => {
     if (!content) throw new Error("Missing legacy settings content");
 
     const names = settingNames(content);
-    expect(names).toContain("Cards per row");
+    expect(names).toContain("Font size");
+    expect(names).toContain("Clear image cache");
+    expect(names).not.toContain("Cards per row");
     expect(names).not.toContain("Show summary");
     expect(names).not.toContain("Article title size");
   });

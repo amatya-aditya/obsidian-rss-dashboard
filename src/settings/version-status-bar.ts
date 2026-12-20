@@ -1,4 +1,4 @@
-import { Setting, type Plugin as ObsidianPlugin } from "obsidian";
+import type { Plugin as ObsidianPlugin } from "obsidian";
 import { formatBuildLabel, getBuildInfo } from "../utils/build-info";
 
 type Command = Parameters<ObsidianPlugin["addCommand"]>[0];
@@ -23,19 +23,6 @@ export class VersionStatusBarFeature {
     this.options = options;
     this.enabled = options.enabled;
     this.renderStatusItem();
-  }
-
-  renderSetting(containerEl: HTMLElement): void {
-    new Setting(containerEl)
-      .setName("Show version in status bar")
-      .setDesc(
-        "Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.",
-      )
-      .addToggle((toggle) =>
-        toggle.setValue(this.enabled).onChange((enabled) => {
-          void this.setEnabled(enabled);
-        }),
-      );
   }
 
   registerCommand(): void {

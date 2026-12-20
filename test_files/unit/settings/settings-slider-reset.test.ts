@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Setting } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
-  renderArticleTitleSizeSetting,
-  renderCardsPerRowSetting,
-  renderCardSpacingSetting,
-  renderImageCacheLimitSettings,
+  addArticleTitleSizeSlider,
+  addCardsPerRowSlider,
+  addCardSpacingSlider,
+  addImageCacheLimitSlider,
 } from "../../../src/settings/tabs/display-settings-sections";
 import { renderSidebarSettingsSections } from "../../../src/settings/tabs/sidebar-settings-sections";
 import { renderArticleSavingSettingsTab } from "../../../src/settings/tabs/article-saving-settings-tab";
@@ -56,12 +57,16 @@ describe("settings slider resets", () => {
     const settingsRoot = document.body.createDiv();
     const plugin = fixture();
     const display = plugin as unknown as Parameters<
-      typeof renderImageCacheLimitSettings
+      typeof addImageCacheLimitSlider
     >[1];
-    renderImageCacheLimitSettings(settingsRoot, display, vi.fn());
-    renderCardsPerRowSetting(settingsRoot, display);
-    renderCardSpacingSetting(settingsRoot, display);
-    renderArticleTitleSizeSetting(settingsRoot, display);
+    for (const [label, add] of [
+      ["Image cache limit", addImageCacheLimitSlider],
+      ["Cards per row", addCardsPerRowSlider],
+      ["Card spacing", addCardSpacingSlider],
+      ["Article title size", addArticleTitleSizeSlider],
+    ] as const) {
+      add(new Setting(settingsRoot).setName(label), display, false);
+    }
     for (const [label, edited, expected] of [
       ["Image cache limit", 110, 100],
       ["Cards per row", 2, 0],
@@ -95,10 +100,10 @@ describe("settings slider resets", () => {
     const plugin = fixture();
     plugin.settings.display.imageCacheUnlimited = true;
     plugin.settings.display.imageCacheLimitMiB = 110;
-    renderImageCacheLimitSettings(
-      settingsRoot,
-      plugin as unknown as Parameters<typeof renderImageCacheLimitSettings>[1],
-      vi.fn(),
+    addImageCacheLimitSlider(
+      new Setting(settingsRoot).setName("Image cache limit"),
+      plugin as unknown as Parameters<typeof addImageCacheLimitSlider>[1],
+      true,
     );
     const row = settingsRow(settingsRoot, "Image cache limit");
     expect(

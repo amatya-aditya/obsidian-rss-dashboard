@@ -3,6 +3,7 @@ import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
 import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { LEFT_HANDED_LAYOUT_STORAGE_KEY } from "../../../src/utils/left-handed-layout";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
@@ -54,6 +55,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     expect(
       getSettingByName(containerEl, "Cards per row").querySelector(
@@ -86,6 +88,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const cacheSetting = getSettingByName(containerEl, "Allow image caching");
     expect(
@@ -119,6 +122,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const limitSetting = getSettingByName(containerEl, "Image cache limit");
     const limitInput = limitSetting.querySelector(
@@ -185,6 +189,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const coverImages = getSettingByName(containerEl, "Show cover images");
     expect(
@@ -222,6 +227,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const readerHeading = getSettingByName(containerEl, "Reader");
     expect(readerHeading.dataset.rssSettingsSection).toBe("reader");
@@ -253,6 +259,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const fontSetting = getSettingByName(containerEl, "Font");
     const fontSelect = fontSetting.querySelector("select") as HTMLSelectElement;
@@ -279,6 +286,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const alignmentSetting = getSettingByName(containerEl, "Alignment");
     const alignmentSelect = alignmentSetting.querySelector(
@@ -313,6 +321,7 @@ describe("renderDisplaySettingsTab() reader section", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const resetSetting = getSettingByName(containerEl, "Reset reader format");
     const resetButton = resetSetting.querySelector(
@@ -365,6 +374,7 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const names = Array.from(
       containerEl.querySelectorAll(".setting-item-name"),
@@ -394,6 +404,7 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const toggle = getSettingByName(
       containerEl,
@@ -418,6 +429,7 @@ describe("renderDisplaySettingsTab() left-handed layout", () => {
     } as unknown as RssDashboardPlugin;
 
     renderDisplaySettingsTab(containerEl, plugin, () => {});
+    renderDisplayPage(containerEl, plugin);
 
     const toggle = getSettingByName(
       containerEl,

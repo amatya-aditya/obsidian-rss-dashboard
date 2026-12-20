@@ -1,37 +1,20 @@
 /**
- * Display Settings Tab renderer.
- *
- * Extracted from the monolithic settings-tab.ts.
- * Exports:
- *   - renderDisplaySettingsTab(containerEl, plugin, onRefresh) — main render fn
+ * Legacy Display tab. Preferences live on the native Display page
+ * (display-search-definitions.ts); this view keeps the Reader section that the
+ * Dashboard and Reader shortcuts open, and the two maintenance actions.
  */
 import { createSettingsGroup } from "../settings-layout";
 import { Setting } from "obsidian";
 import RssDashboardPlugin from "../../../main";
-import { renderStartupFiltersSetting } from "./display-startup-filters-menu";
 import {
-  renderArticleTitleSizeSetting,
-  renderCardPressAnimationSetting,
-  renderCardSpacingSetting,
-  renderCardsPerRowSetting,
   renderClearImageCacheSetting,
-  renderDashboardBehaviorSettings,
-  renderImageCacheLimitSettings,
-  renderImageCachingSettings,
-  renderMobileToolbarSettings,
   renderReaderSettings,
-  renderShowSummarySetting,
 } from "./display-settings-sections";
 
 // Re-export pure helpers from sidebar-settings-tab for backward compatibility
 export { moveIconOrder, normalizeHexColor } from "./sidebar-settings-tab";
 
 // ── Tab renderer ──────────────────────────────────────────────────────────────
-
-export interface DisplaySettingsRenderOptions {
-  /** The first native Settings search rows are omitted from the legacy view. */
-  omitPilotRows?: boolean;
-}
 
 /**
  * @param onRefresh  Callback that re-renders the full settings panel.
@@ -43,73 +26,31 @@ export function renderDisplaySettingsTab(
   plugin: RssDashboardPlugin,
   onRefresh: () => void,
   targetSection?: string,
-  options: DisplaySettingsRenderOptions = {},
 ): () => void {
   const persistReaderFormat = async (): Promise<void> => {
     await plugin.saveSettings();
     await plugin.applyReaderFormatToOpenViews();
   };
 
-  const rerenderActiveDashboardView = async (): Promise<void> => {
-    const view = await plugin.getActiveDashboardView();
-    if (!view) {
-      return;
-    }
-
-    await plugin.app.workspace.revealLeaf(view.leaf);
-    view.render();
-  };
-
   new Setting(containerEl).setName("Dashboard").setHeading();
 
-  const cache = renderImageCachingSettings(
-    containerEl,
-    plugin,
-    onRefresh,
-    rerenderActiveDashboardView,
-  );
-  renderImageCacheLimitSettings(cache, plugin, onRefresh);
   const disposeClearImageCache = renderClearImageCacheSetting(
-    cache,
+    createSettingsGroup(containerEl),
     plugin,
     onRefresh,
-  );
-  const cards = createSettingsGroup(containerEl);
-  if (!options.omitPilotRows) {
-    renderShowSummarySetting(cards, plugin, rerenderActiveDashboardView);
-  }
-  renderCardsPerRowSetting(cards, plugin);
-  renderCardSpacingSetting(cards, plugin);
-  if (!options.omitPilotRows) {
-    renderArticleTitleSizeSetting(cards, plugin);
-  }
-  renderCardPressAnimationSetting(cards, plugin);
-  const dashboard = createSettingsGroup(containerEl);
-  renderDashboardBehaviorSettings(
-    dashboard,
-    plugin,
-    rerenderActiveDashboardView,
   );
 
-  renderStartupFiltersSetting(dashboard, plugin);
+  // Read-only storage locks the preferences; clearing the cache changes none.
+  const reader = createSettingsGroup(containerEl);
+  reader.inert = Boolean(plugin.isStorageWriteBlocked);
 
   renderReaderSettings(
-    createSettingsGroup(containerEl),
+    reader,
     plugin,
     onRefresh,
     targetSection,
     persistReaderFormat,
   );
-
-  containerEl.createEl("hr", { cls: "rss-dashboard-settings-separator" });
-
-  renderMobileToolbarSettings(
-    createSettingsGroup(containerEl),
-    plugin,
-    targetSection,
-  );
-
-  containerEl.createEl("hr", { cls: "rss-dashboard-settings-separator" });
 
   return disposeClearImageCache;
 }

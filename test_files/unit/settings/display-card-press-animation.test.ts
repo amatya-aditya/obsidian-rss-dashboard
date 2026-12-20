@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
-import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 const SETTING_NAME = "Card press animation";
@@ -37,7 +37,7 @@ function createPlugin(display: Record<string, unknown> = {}) {
 
 function renderTab(plugin: RssDashboardPlugin) {
   const containerEl = document.body.appendChild(createDiv());
-  renderDisplaySettingsTab(containerEl, plugin, () => {});
+  renderDisplayPage(containerEl, plugin, () => {});
   return containerEl;
 }
 

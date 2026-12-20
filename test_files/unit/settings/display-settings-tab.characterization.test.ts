@@ -10,6 +10,7 @@ import { __resetObsidianVersion, __setObsidianVersion } from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
 import { renderDisplaySettingsTab } from "../../../src/settings/tabs/display-settings-tab";
+import { renderDisplayPage } from "./render-display-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {
@@ -46,6 +47,7 @@ function createPlugin(overrides: Record<string, unknown> = {}) {
 function renderTab(plugin: RssDashboardPlugin) {
   const containerEl = document.body.appendChild(createDiv());
   const dispose = renderDisplaySettingsTab(containerEl, plugin, () => {});
+  renderDisplayPage(containerEl, plugin);
   return { containerEl, dispose };
 }
 
@@ -125,19 +127,31 @@ describe("renderDisplaySettingsTab() characterization", () => {
     ).map((el) => el.textContent);
 
     expect(names).toEqual([
+      // Legacy view: the Reader shortcut target and the two actions.
+      "Dashboard",
+      "Clear image cache",
+      "Reader",
+      "Show fetched content first",
+      "Font size",
+      "Line height",
+      "Font",
+      "Alignment",
+      "Paragraph spacing",
+      "Reset reader format",
+      // Native Display page.
       "Dashboard",
       "Show cover images",
       "Show fetch all covers button",
       "Allow image caching",
       "Image cache limit",
       "No cache size limit",
-      "Clear image cache",
       "Show summary",
       "Cards per row",
       "Card spacing",
       "Article title size",
       "Card press animation",
       "Show filter status bar",
+      "Show version in status bar",
       "Pagination position",
       'Automatically mark article "read" upon opening',
       "Article date display",
@@ -150,26 +164,20 @@ describe("renderDisplaySettingsTab() characterization", () => {
       "Font",
       "Alignment",
       "Paragraph spacing",
-      "Reset reader format",
       "Mobile toolbar",
       "Show toolbar in card view (mobile)",
       "Show toolbar in list view",
       "List toolbar style",
     ]);
-    expect(containerEl.querySelectorAll("hr")).toHaveLength(2);
   });
 
-  it("tags the Reader and Mobile toolbar headings for deep links", () => {
+  it("tags the Reader heading for deep links", () => {
     const { plugin } = createPlugin();
     const { containerEl } = renderTab(plugin);
 
     expect(
       getSettingByName(containerEl, "Reader").dataset.rssSettingsSection,
     ).toBe("reader");
-    expect(
-      getSettingByName(containerEl, "Mobile toolbar").dataset
-        .rssSettingsSection,
-    ).toBe("mobile-toolbar");
   });
 
   it("scrolls the targeted section heading into view on the next tick", () => {
@@ -178,7 +186,7 @@ describe("renderDisplaySettingsTab() characterization", () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
-    renderDisplaySettingsTab(containerEl, plugin, () => {}, "Mobile toolbar");
+    renderDisplaySettingsTab(containerEl, plugin, () => {}, "Reader");
     expect(scrollIntoView).not.toHaveBeenCalled();
     vi.runAllTimers();
 
