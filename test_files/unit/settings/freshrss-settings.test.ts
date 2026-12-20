@@ -77,6 +77,7 @@ describe("FreshRSS settings", () => {
     expect(
       (f.page.items ?? []).map((row) => ("name" in row ? row.name : "")),
     ).toEqual([
+      "FreshRSS setup guide",
       "FreshRSS endpoint",
       "SecretStorage reference",
       "Test connection",
@@ -84,6 +85,15 @@ describe("FreshRSS settings", () => {
     ]);
     expect(f.host.textContent).toContain("Last successful pull: none recorded");
     expect(f.host.textContent).not.toContain("Pull now");
+  });
+
+  it("links to the setup guide, even while the connection is locked", () => {
+    const f = fixture(undefined, { isStorageWriteBlocked: true });
+    const link = f.host.querySelector("a");
+    expect(link?.textContent).toBe("Open the guide");
+    expect(link?.getAttribute("href")).toBe(
+      "https://github.com/amatya-aditya/obsidian-rss-dashboard/blob/master/docs/user/freshrss-guide.md",
+    );
   });
 
   it("asks for a URL keyboard without autocorrect on the endpoint input", () => {

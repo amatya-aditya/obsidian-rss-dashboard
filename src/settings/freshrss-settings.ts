@@ -55,6 +55,24 @@ const INVALID_ENDPOINT_MESSAGE =
 const SAVE_FAILED_MESSAGE =
   "The connection settings could not be saved. Check vault storage and test again.";
 
+const GUIDE_URL =
+  "https://github.com/amatya-aditya/obsidian-rss-dashboard/blob/master/docs/user/freshrss-guide.md";
+const GUIDE_DESCRIPTION =
+  "How to prepare your server, create the secret and connect.";
+const GUIDE_ROW = {
+  name: "FreshRSS setup guide",
+  desc: GUIDE_DESCRIPTION,
+  render: renderGuideLink,
+};
+
+function renderGuideLink(setting: Setting): void {
+  setting.setName("FreshRSS setup guide").setDesc(GUIDE_DESCRIPTION);
+  setting.controlEl.createEl("a", {
+    text: "Open the guide",
+    href: GUIDE_URL,
+  });
+}
+
 function formatPullTime(value?: number): string {
   return typeof value === "number" && Number.isFinite(value)
     ? new Date(value).toLocaleString()
@@ -259,6 +277,7 @@ export function createFreshRssSettingsPage(
     name: "FreshRSS",
     desc: "Configure a one-way FreshRSS connection",
     items: [
+      GUIDE_ROW,
       {
         name: "FreshRSS endpoint",
         desc: "Enter your API endpoint. Changes apply when you test the connection.",
