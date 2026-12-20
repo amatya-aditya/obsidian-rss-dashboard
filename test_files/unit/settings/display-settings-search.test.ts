@@ -582,3 +582,20 @@ describe("legacy All settings block", () => {
     expect(legacySurface(settingEl)).toBe(surface);
   });
 });
+
+describe("native pages when storage becomes blocked after drawing", () => {
+  it.each(["media.enableApplePodcastsOpen", "display.showSummary"])(
+    "redraws so a refused %s control shows the stored value again",
+    async (key) => {
+      const { tab, raw } = createPlugin();
+      const update = vi.fn();
+      tab.update = update;
+      Object.assign(raw, { isStorageWriteBlocked: true });
+
+      await tab.setControlValue(key, true);
+
+      expect(raw.saveSettings).not.toHaveBeenCalled();
+      expect(update).toHaveBeenCalled();
+    },
+  );
+});

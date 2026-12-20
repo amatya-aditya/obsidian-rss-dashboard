@@ -148,9 +148,9 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     const write = isMediaSettingKey(key)
       ? writeMediaSettingValue
       : writeDisplaySettingValue;
-    if (await write(this.plugin, key, value)) {
-      this.update?.();
-    }
+    const redraws = await write(this.plugin, key, value);
+    // A refused write leaves the control showing the new value until redrawn.
+    if (redraws || this.plugin.isStorageWriteBlocked) this.update?.();
   }
 
   private mountLegacySettings(setting: Setting): () => void {
