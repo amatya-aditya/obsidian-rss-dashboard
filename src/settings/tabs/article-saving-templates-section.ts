@@ -59,7 +59,7 @@ function mountBlock(setting: Setting): HTMLElement {
   setting.settingEl.empty();
   setting.settingEl.removeClass("setting-item");
   return setting.settingEl.createDiv({
-    cls: "rss-dashboard-settings-reviewed",
+    cls: "rss-dashboard-settings-reviewed rss-dashboard-article-saving-block",
   });
 }
 

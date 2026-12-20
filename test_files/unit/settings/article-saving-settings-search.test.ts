@@ -166,6 +166,24 @@ describe("Article saving page definitions", () => {
     },
   );
 
+  it("insets every block row like a preference row, so its text lines up with theirs", () => {
+    const plugin = createPlugin();
+
+    for (const name of [
+      "Template precedence",
+      "Template actions",
+      "Template variables",
+      "Saved templates",
+    ]) {
+      expect(
+        draw(plugin, name).settingEl.querySelector(
+          ".rss-dashboard-article-saving-block",
+        ),
+        name,
+      ).not.toBeNull();
+    }
+  });
+
   it("saves nothing from a save path drawn before storage became blocked", () => {
     const plugin = createPlugin({ app: { vault: {} } });
     const setting = draw(plugin, "Save path");

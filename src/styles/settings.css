@@ -275,6 +275,20 @@
   font-size: 12px;
 }
 
+/* A block row has no setting-item padding of its own; give it a preference
+ * row's inset so its text lines up with the rows around it. */
+.rss-dashboard-article-saving-block {
+  padding: var(--size-4-5);
+}
+
+.rss-dashboard-article-saving-block > .rss-dashboard-settings-note {
+  margin: 0;
+}
+
+.rss-dashboard-article-saving-block .rss-dashboard-template-btn-row {
+  margin: var(--size-4-3) 0 0;
+}
+
 /* Native Article saving page: the save path, timeout slider and template box
  * need the pane's whole width, with the control beneath the name. */
 .setting-item.rss-dashboard-article-saving-row {
