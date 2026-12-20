@@ -90,6 +90,8 @@ describe("checkShardStorage()", () => {
             "user-state.json",
             "user-state.json.tmp",
             ".rss-dashboard-v2-migration.json",
+            "freshrss-state.json",
+            "freshrss-state.quarantine-1700000000000-2.json",
             "readme.md",
           ],
         ],

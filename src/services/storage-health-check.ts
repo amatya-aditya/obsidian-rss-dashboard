@@ -6,7 +6,11 @@
  */
 import type { DataAdapter } from "obsidian";
 import type { RssDashboardSettings } from "../types/types";
-import { getFeedShardPath, normalizeFolderPath } from "./feed-storage-shard";
+import {
+  getFeedShardPath,
+  normalizeFolderPath,
+  V2_MIGRATION_MARKER,
+} from "./feed-storage-shard";
 
 export interface StorageHealthMissingShard {
   feedName: string;
@@ -47,8 +51,11 @@ const RECHECK_DELAY_MS = 2000;
 const KNOWN_METADATA_FILES = new Set([
   "data.json",
   "user-state.json",
-  ".rss-dashboard-v2-migration.json",
+  "freshrss-state.json",
+  V2_MIGRATION_MARKER,
 ]);
+
+const FRESHRSS_QUARANTINE_FILE = /^freshrss-state\.quarantine-\d+-\d+\.json$/;
 
 const GENERATED_FEED_ID =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|feed-\d+-[0-9a-z]+)\.json$/i;
@@ -74,7 +81,10 @@ async function compare(
     files
       .map(fileName)
       .filter(
-        (name) => name.endsWith(".json") && !KNOWN_METADATA_FILES.has(name),
+        (name) =>
+          name.endsWith(".json") &&
+          !KNOWN_METADATA_FILES.has(name) &&
+          !FRESHRSS_QUARANTINE_FILE.test(name),
       ),
   );
 
@@ -109,7 +119,7 @@ async function compare(
   };
 }
 
-function hasMismatch(report: StorageHealthReport): boolean {
+export function hasMismatch(report: StorageHealthReport): boolean {
   return (
     report.folderMissing ||
     report.missing.length > 0 ||

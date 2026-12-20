@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderStorageHealthSection } from "../../../src/settings/tabs/storage-health-section";
 import type { StorageHealthResult } from "../../../src/services/storage-health-check";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -32,6 +32,10 @@ beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
   vi.restoreAllMocks();
+});
+
+afterEach(() => {
+  Reflect.deleteProperty(navigator, "clipboard");
 });
 
 describe("renderStorageHealthSection()", () => {

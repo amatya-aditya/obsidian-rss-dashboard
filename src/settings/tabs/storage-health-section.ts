@@ -1,8 +1,9 @@
 /** Settings → Storage report of the storage health check (#318). */
 import { Notice, Setting } from "obsidian";
-import type {
-  StorageHealthReport,
-  StorageHealthResult,
+import {
+  hasMismatch,
+  type StorageHealthReport,
+  type StorageHealthResult,
 } from "../../services/storage-health-check";
 
 export interface StorageHealthPlugin {
@@ -12,7 +13,7 @@ export interface StorageHealthPlugin {
 const ORPHAN_NOTE =
   "These don't affect loading. Don't delete them while another device is still syncing.";
 const MISSING_NOTE =
-  "Use Repair/rebuild storage above to rewrite shards for feeds with articles loaded on this device.";
+  "Use Repair/rebuild storage under Storage actions to rewrite shards for feeds with articles loaded on this device.";
 const SYNC_NOTE = "This check can't tell whether remote sync has finished.";
 
 interface ReportGroup {
@@ -36,10 +37,8 @@ function summarize(report: StorageHealthReport): string {
   const folder = report.folderMissing
     ? ` The shard folder ${report.folder} is missing.`
     : "";
-  const mismatch =
-    report.missing.length + report.orphans.length + report.other.length > 0;
   return `${counts}. Checked at ${time}.${folder}${
-    mismatch ? ` ${SYNC_NOTE}` : ""
+    hasMismatch(report) ? ` ${SYNC_NOTE}` : ""
   }`;
 }
 
