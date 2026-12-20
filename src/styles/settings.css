@@ -1236,3 +1236,8 @@
     flex: 1 1 auto;
   }
 }
+
+.rss-dashboard-storage-health {
+  user-select: text;
+  overflow-wrap: anywhere;
+}

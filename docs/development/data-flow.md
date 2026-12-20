@@ -105,6 +105,11 @@ freezes `legacy-json` and `vault-shards` as read-only in 3.0 while keeping a
 one-way importer to v2. Until that lands, all three modes are live and a
 change to persistence behavior must hold in every mode.
 
+The storage health check (`src/services/storage-health-check.ts`, v2 only) lists
+`storageFolder` once, compares filenames with every configured feed and, on a
+mismatch, lists it again after about two seconds. It never opens or writes a file
+([ADR 0055](../adr/0055-report-shard-mismatches-without-cleanup.md)).
+
 Not stored: raw RSS/XML documents. There is no hidden local XML archive.
 
 - On startup: the stored state is loaded into memory, shards hydrated per

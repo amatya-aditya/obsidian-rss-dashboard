@@ -104,6 +104,10 @@ import { FeedSubscriptionService } from "./src/services/feed-subscription-servic
 import { KeywordAutoReadService } from "./src/services/keyword-auto-read-service";
 import { SettingsImportApplier } from "./src/services/settings-import-applier";
 import { SettingsStore } from "./src/services/settings-store";
+import {
+  checkShardStorage,
+  type StorageHealthResult,
+} from "./src/services/storage-health-check";
 import { TagChipRadiusSync } from "./src/services/tag-chip-radius-sync";
 import {
   UriActionHandler,
@@ -2374,6 +2378,20 @@ export default class RssDashboardPlugin extends Plugin {
 
   public getStorageStatus(): FeedStorageStatus {
     return this.feedStorageRepository.getStatus(this.settings);
+  }
+
+  /** Read-only comparison of shard files with the feed list (#318). */
+  public checkStorageHealth(): Promise<StorageHealthResult> {
+    return checkShardStorage({
+      adapter: this.app.vault.adapter,
+      getSettings: () => this.settings,
+      getUnavailableReason: () => {
+        if (this.settingsLoadFailed) return "Settings failed to load.";
+        return this.isStagedArrivalReadOnly
+          ? "Storage recovery is waiting for synced files."
+          : null;
+      },
+    });
   }
 
   /** Vault-relative path of the data.json that metadata is actually written to. */

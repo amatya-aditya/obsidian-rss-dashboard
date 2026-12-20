@@ -44,6 +44,17 @@ Use Migrate from a deprecated mode in 3.0. The importer writes to a separate des
 
 Repair is available for writable Shard v2 vaults. It rebuilds shard files from articles already loaded on this device. It cannot recover articles that were never loaded. Before writing, the repair preview identifies readable shards that would contain fewer articles after repair; it cannot compare article counts for missing or unreadable shards. If the preview shows a reduction, cancel and let sync finish or restore the missing data before proceeding. Restore a missing or corrupt shard from a trusted copy before repair. Repair is unavailable while the v2 receiver is in staged recovery or while a deprecated vault is read-only.
 
+### Check storage health
+
+In Shard storage v2, **Settings → Storage → Storage health check** compares the files in the feed storage folder with your feed list. It runs when the tab opens, after Repair or a folder change, and when you select **Check now**. It only lists the folder: it never opens, changes or deletes a shard file.
+
+- **Matched:** a feed and its shard file.
+- **Missing shards:** a feed with no file. Use Repair to rewrite it from articles loaded on this device.
+- **Possible orphan shards:** a file named like a feed ID that no feed in the list uses, for example one left by a removal before 2.7.0. These don't affect loading. Don't delete them while another device is still syncing.
+- **Other unrecognized files:** any other JSON file, such as a sync conflict copy or a file of your own.
+
+The check can't tell whether remote sync has finished. It shows **Check unavailable** during staged recovery, after settings fail to load, or when the folder can't be listed. **Copy report** puts the result on the clipboard, including feed names and file paths.
+
 ### Export a portable bundle
 
 Export is explicit. In a read-only deprecated vault, it exports the last-saved source state. If source files are unreadable, the bundle identifies the export as incomplete. Older bundles remain importable into a writable v2 vault; the receiving vault keeps its v2 storage destinations.
