@@ -137,7 +137,7 @@ describe("checkShardStorage()", () => {
 
   it("is unavailable with the reason when the listing fails", async () => {
     const input = source([], [[]]);
-    input.adapter.list.mockRejectedValue(new Error("EPERM"));
+    vi.mocked(input.adapter.list).mockRejectedValue(new Error("EPERM"));
 
     await expect(checkShardStorage(input)).resolves.toEqual({
       kind: "unavailable",

@@ -4,7 +4,7 @@
  * deletes a file. #319 re-runs it before moving anything, and must never offer
  * `other` files for cleanup.
  */
-import type { DataAdapter } from "obsidian";
+import type { App } from "obsidian";
 import type { RssDashboardSettings } from "../types/types";
 import {
   getFeedShardPath,
@@ -35,7 +35,7 @@ export type StorageHealthResult =
   StorageHealthReport | { kind: "unavailable"; reason: string };
 
 export interface StorageHealthSource {
-  adapter: Pick<DataAdapter, "exists" | "list">;
+  adapter: Pick<App["vault"]["adapter"], "exists" | "list">;
   /** Read on each comparison, so a reload between them is seen. */
   getSettings(): Pick<
     RssDashboardSettings,
