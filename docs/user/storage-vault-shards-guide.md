@@ -46,7 +46,7 @@ Repair is available for writable Shard v2 vaults. It rebuilds shard files from a
 
 ### Check storage health
 
-In Shard storage v2, **Settings → Storage → Storage health check** compares the files in the feed storage folder with your feed list. It runs when the tab opens, after Repair or a folder change, and when you select **Check now**. It only lists the folder: it never opens, changes or deletes a shard file.
+In Shard storage v2, **Settings → Storage → Storage health check** compares the files in the feed storage folder with your feed list. It runs when the tab opens, after Repair or a folder change, and when you select **Check now**. It only lists the folder: it never opens, changes or deletes a shard file. To move orphans to the trash, see [Clean up orphan shards](#clean-up-orphan-shards).
 
 - **Matched:** a feed and its shard file.
 - **Missing shards:** a feed with no file. Use Repair to rewrite it from articles loaded on this device.
@@ -54,6 +54,22 @@ In Shard storage v2, **Settings → Storage → Storage health check** compares 
 - **Other unrecognized files:** any other JSON file, such as a sync conflict copy or a file of your own.
 
 The check can't tell whether remote sync has finished. It shows **Check unavailable** during staged recovery, after settings fail to load, or when the folder can't be listed. **Copy report** puts the result on the clipboard, including feed names and file paths.
+
+### Clean up orphan shards
+
+When the health check lists **Possible orphan shards**, **Clean up possible orphan shards** moves them to the trash. It asks once for the whole set and shows the file count, total size, destination, how many files were skipped and the list of paths.
+
+- Only possible orphan shards are offered. **Other unrecognized files** are never moved.
+- Files modified in the last 7 days are skipped, because their feed may still be syncing in.
+- Cleanup is blocked while the feed list is empty. If orphans outnumber matched shards, the confirmation asks whether your feed list looks complete.
+- It is unavailable while the check is unavailable, or while a refresh, import, migration or repair is running.
+- The check runs again before anything moves, and each file is re-checked just before it moves. A file that has since become matched, or has changed, stays.
+- If this folder syncs, the files will also be removed from your other devices.
+- If a file can't be moved, the rest still move. The report lists the failures; select **Clean up** again to retry.
+
+**Restore a file.** Files go to the system trash where Obsidian can use it, otherwise to the vault's `.trash` folder, even if Obsidian's **Deleted files** setting is permanent deletion. Move the file back to the feed storage folder from there (on Android, from `.trash` in your file manager), then select **Check now**.
+
+**Old default folder.** If neither the feed storage nor the metadata location uses `.rss-dashboard-data`, a separate **Old default storage folder** row appears when it still holds files. It may be a recovery copy kept after migration. Its button moves only `data.json`, `user-state.json` and shard files with generated names; anything else stays. The `feeds` folder and `.rss-dashboard-data` itself are removed only if they end up empty.
 
 ### Export a portable bundle
 

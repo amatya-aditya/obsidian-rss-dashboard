@@ -1,5 +1,9 @@
 /** Settings → Storage report of the storage health check (#318). */
-import { Notice, Setting } from "obsidian";
+import { Notice, Setting, type App } from "obsidian";
+import {
+  createCleanupRows,
+  type StorageCleanupApi,
+} from "./storage-cleanup-section";
 import {
   hasMismatch,
   type StorageHealthReport,
@@ -7,6 +11,8 @@ import {
 } from "../../services/storage-health-check";
 
 export interface StorageHealthPlugin {
+  app?: App;
+  storageCleanup?: StorageCleanupApi;
   checkStorageHealth(): Promise<StorageHealthResult>;
 }
 
@@ -84,6 +90,7 @@ export function renderStorageHealthSection(
   let latest: StorageHealthReport | null = null;
   let running = false;
   let copyButton: HTMLButtonElement | null = null;
+  const cleanupRows = createCleanupRows(detailsEl, plugin, () => run());
 
   const run = async (): Promise<void> => {
     if (running) return;
@@ -114,6 +121,7 @@ export function renderStorageHealthSection(
         listEl.createEl("li", { text: line });
       }
     }
+    await cleanupRows.render(result);
   };
 
   const copy = async (): Promise<void> => {

@@ -1243,3 +1243,11 @@
   user-select: text;
   overflow-wrap: anywhere;
 }
+
+.rss-dashboard-storage-cleanup-warning {
+  color: var(--text-warning);
+}
+
+.rss-dashboard-storage-cleanup-result {
+  margin-block: var(--size-4-2);
+}

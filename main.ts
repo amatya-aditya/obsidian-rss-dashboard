@@ -105,6 +105,13 @@ import { KeywordAutoReadService } from "./src/services/keyword-auto-read-service
 import { SettingsImportApplier } from "./src/services/settings-import-applier";
 import { SettingsStore } from "./src/services/settings-store";
 import {
+  planLegacyCleanup,
+  planOrphanCleanup,
+  runLegacyCleanup,
+  runOrphanCleanup,
+  type CleanupSource,
+} from "./src/services/storage-cleanup";
+import {
   checkShardStorage,
   type StorageHealthResult,
 } from "./src/services/storage-health-check";
@@ -254,6 +261,8 @@ export default class RssDashboardPlugin extends Plugin {
   private importExportService!: ImportExportService;
   private backgroundImportService!: BackgroundImportService;
   public activeRefreshState = new Map<string, FeedRefreshState>();
+  /** Storage-changing operations in flight (import, migration, repair). */
+  private storageOperationDepth = 0;
   public settingTab: RssDashboardSettingTab | null = null;
   public versionStatusBar: VersionStatusBarFeature | null = null;
   /**
@@ -2293,8 +2302,9 @@ export default class RssDashboardPlugin extends Plugin {
     file: File,
   ): Promise<ImportResult> {
     if (this.isStorageWriteBlocked) return "canceled";
-    const result =
-      await this.importExportService.importPortableDataBundleFromFile(file);
+    const result = await this.runStorageOperation(() =>
+      this.importExportService.importPortableDataBundleFromFile(file),
+    );
     if (result === "committed") {
       new Notice("Portable data bundle imported");
     } else {
@@ -2311,8 +2321,9 @@ export default class RssDashboardPlugin extends Plugin {
 
   public async importFeedBundleFromFile(file: File): Promise<ImportResult> {
     if (this.isStorageWriteBlocked) return "canceled";
-    const result =
-      await this.importExportService.importFeedBundleFromFile(file);
+    const result = await this.runStorageOperation(() =>
+      this.importExportService.importFeedBundleFromFile(file),
+    );
     if (result === "committed") {
       new Notice("Feed bundle imported");
     } else {
@@ -2328,8 +2339,9 @@ export default class RssDashboardPlugin extends Plugin {
 
   public async importSettingsBundleFromFile(file: File): Promise<ImportResult> {
     if (this.isStorageWriteBlocked) return "canceled";
-    const result =
-      await this.importExportService.importSettingsBundleFromFile(file);
+    const result = await this.runStorageOperation(() =>
+      this.importExportService.importSettingsBundleFromFile(file),
+    );
     if (result === "committed") {
       new Notice("Settings bundle imported");
     } else {
@@ -2401,6 +2413,48 @@ export default class RssDashboardPlugin extends Plugin {
     });
   }
 
+  private async runStorageOperation<T>(run: () => Promise<T>): Promise<T> {
+    this.storageOperationDepth += 1;
+    try {
+      return await run();
+    } finally {
+      this.storageOperationDepth -= 1;
+    }
+  }
+
+  /** Why shard cleanup must not run now, or null. */
+  public getStorageCleanupBlockReason(): string | null {
+    if (this.settingsLoadFailed) return "Settings failed to load.";
+    if (this.isStorageWriteBlocked) {
+      return "Storage is read-only or waiting for synced files.";
+    }
+    if (this.storageOperationDepth > 0) {
+      return "An import, migration or repair is running.";
+    }
+    if (this.feedOperationTracker.isRunning) return "A refresh is running.";
+    return null;
+  }
+
+  private storageCleanupSource(): CleanupSource {
+    return {
+      adapter: this.app.vault.adapter,
+      checkHealth: () => this.checkStorageHealth(),
+      getSettings: () => this.settings,
+      getBlockReason: () => this.getStorageCleanupBlockReason(),
+    };
+  }
+
+  /** Moves possible orphan shards and old-folder leftovers to the trash (#319). */
+  public readonly storageCleanup = {
+    getBlockReason: () => this.getStorageCleanupBlockReason(),
+    planOrphans: () => planOrphanCleanup(this.storageCleanupSource()),
+    runOrphans: (plan: Parameters<typeof runOrphanCleanup>[1]) =>
+      runOrphanCleanup(this.storageCleanupSource(), plan),
+    planLegacy: () => planLegacyCleanup(this.storageCleanupSource()),
+    runLegacy: (plan: Parameters<typeof runLegacyCleanup>[1]) =>
+      runLegacyCleanup(this.storageCleanupSource(), plan),
+  };
+
   /** Vault-relative path of the data.json that metadata is actually written to. */
   public getMetadataFilePath(): string {
     const metadataFolder =
@@ -2470,7 +2524,11 @@ export default class RssDashboardPlugin extends Plugin {
     return pathModule.join(basePath, targetPath);
   }
 
-  public async migrateToVaultShardsV2(): Promise<void> {
+  public migrateToVaultShardsV2(): Promise<void> {
+    return this.runStorageOperation(() => this.runMigrateToVaultShardsV2());
+  }
+
+  private async runMigrateToVaultShardsV2(): Promise<void> {
     if (this.settingsLoadFailed) return;
     await this.flushPendingWrites();
     storageLog("Plugin migration v2 requested", {
@@ -2658,7 +2716,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   /** Alias required by StorageSettingsPlugin interface. Delegates to repairVaultShards(). */
   public async repairVaultStorage(): Promise<RepairResult> {
-    return this.repairVaultShards();
+    return this.runStorageOperation(() => this.repairVaultShards());
   }
 
   // ✅ ImportExportService extracted — all 875 tests passing
