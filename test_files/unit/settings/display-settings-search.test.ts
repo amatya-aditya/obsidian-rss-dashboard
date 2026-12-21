@@ -542,7 +542,7 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(7);
+    ).toHaveLength(6);
 
     expect(
       Array.from(surface.querySelectorAll('[role="tab"]')).map(
@@ -558,27 +558,27 @@ describe("legacy All settings block", () => {
     const hostEl = document.body.appendChild(createDiv());
     const { settingEl } = renderDefinition(legacyRow, hostEl);
     const surface = legacySurface(settingEl);
-    tabButton(surface, "Sidebar").click();
+    tabButton(surface, "General").click();
 
     const getHideIconToggle = (): HTMLElement | null => {
-      const sidebarContent = surface.querySelector<HTMLElement>(
+      const generalContent = surface.querySelector<HTMLElement>(
         ".rss-dashboard-settings-tab-content",
       );
       const row = Array.from(
-        sidebarContent?.querySelectorAll<HTMLElement>(".setting-item") ?? [],
+        generalContent?.querySelectorAll<HTMLElement>(".setting-item") ?? [],
       ).find(
         (candidate) =>
           candidate.querySelector(".setting-item-name")?.textContent ===
-          "Hide default RSS icon",
+          "Use web viewer",
       );
       return row?.querySelector<HTMLElement>(".checkbox-container") ?? null;
     };
 
-    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(false);
-    raw.settings.display.hideDefaultRssIcon = true;
+    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(true);
+    raw.settings.useWebViewer = false;
     tab.refresh();
 
-    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(true);
+    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(false);
     expect(legacySurface(settingEl)).toBe(surface);
   });
 });

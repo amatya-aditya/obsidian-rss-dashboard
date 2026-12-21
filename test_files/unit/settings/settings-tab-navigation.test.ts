@@ -18,15 +18,14 @@ import {
 // ── SETTINGS_TAB_NAMES ───────────────────────────────────────────────────────
 
 describe("SETTINGS_TAB_NAMES", () => {
-  it("contains exactly 7 tabs", () => {
-    expect(SETTINGS_TAB_NAMES).toHaveLength(7);
+  it("contains exactly 6 tabs", () => {
+    expect(SETTINGS_TAB_NAMES).toHaveLength(6);
   });
 
   it("includes all expected tab names", () => {
     const expected = [
       "General",
       "Storage",
-      "Sidebar",
       "Rules",
       "Import/Export",
       "Tags",

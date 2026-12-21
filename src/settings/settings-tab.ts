@@ -26,7 +26,6 @@ export type { SettingsTabName } from "./tab-names";
 // Tab renderer imports
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
-import { renderSidebarSettingsTab } from "./tabs/sidebar-settings-tab";
 import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
 import { renderTagsSettingsTab } from "./tabs/tags-settings-tab";
@@ -62,6 +61,12 @@ import {
   readHighlightsSettingValue,
   writeHighlightsSettingValue,
 } from "./highlights-search-definitions";
+import {
+  createSidebarSettingsPage,
+  isSidebarSettingKey,
+  readSidebarSettingValue,
+  writeSidebarSettingValue,
+} from "./sidebar-search-definitions";
 
 /** Native pages that own their keys by prefix; Display takes the rest. */
 const NATIVE_STORES = [
@@ -79,6 +84,11 @@ const NATIVE_STORES = [
     owns: isHighlightsSettingKey,
     read: readHighlightsSettingValue,
     write: writeHighlightsSettingValue,
+  },
+  {
+    owns: isSidebarSettingKey,
+    read: readSidebarSettingValue,
+    write: writeSidebarSettingValue,
   },
 ];
 
@@ -177,6 +187,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     });
     return [
       display,
+      createSidebarSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createMediaSettingsPage(this.plugin),
       createArticleSavingSettingsPage(this.plugin, () =>
         this.redrawDefinitions(),
@@ -293,15 +304,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
       case "Storage":
         renderStorageSettingsTab(tabContent, this.plugin);
-        this.pendingSection = null;
-        break;
-      case "Sidebar":
-        renderSidebarSettingsTab(
-          tabContent,
-          this.plugin,
-          onRefresh,
-          this.pendingSection ?? undefined,
-        );
         this.pendingSection = null;
         break;
       case "Rules":
