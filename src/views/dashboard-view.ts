@@ -48,6 +48,7 @@ import {
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
 import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
+import { isInsidePluginFolder } from "../utils/plugin-folder";
 import { renderSettingsLoadFailedBanner } from "../components/settings-load-failed-banner";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
@@ -2307,6 +2308,25 @@ export class RssDashboardView extends ItemView {
     });
   }
 
+  /**
+   * Every shard is missing here. A plugin-folder path gets its own text: the
+   * folder is not hidden by mistake, Obsidian Sync never carries it, and the
+   * way out is a visible vault folder (#2028).
+   */
+  private getHiddenStorageAlertText(): string {
+    const folder = this.settings.storageFolder;
+    if (
+      isInsidePluginFolder(
+        folder,
+        this.plugin.manifest,
+        this.app.vault.configDir,
+      )
+    ) {
+      return `No feed articles have reached this device because they are stored in the plugin folder ("${folder}"), which Obsidian Sync does not carry. Do not run Repair here. On the device where your articles appear, move storage to a visible vault folder: in Settings > Storage, set the feed storage folder and then the metadata data.json location to folders without a leading ".". Then let sync finish and reload the plugin here.`;
+    }
+    return `No feed articles have reached this device because they are stored in the hidden folder "${folder}", which Obsidian sync and most sync tools skip. Do not run Repair here. On the device where your articles appear, change the storage folder and the metadata data.json location in Settings > Storage to folders without a leading ".", then let sync finish and reload the plugin here. If you renamed or moved the folder yourself, update the storage folder in Settings > Storage to match.`;
+  }
+
   private renderFilterSubheader(
     container: HTMLElement,
     searchMatchCount?: number,
@@ -2348,9 +2368,7 @@ export class RssDashboardView extends ItemView {
         attr: { role: "alert" },
       });
       setIcon(alertEl.createSpan(), "alert-triangle");
-      alertEl.createSpan({
-        text: `No feed articles have reached this device because they are stored in the hidden folder "${this.settings.storageFolder}", which Obsidian sync and most sync tools skip. Do not run Repair here. On the device where your articles appear, change the storage folder and the metadata data.json location in Settings > Storage to folders without a leading ".", then let sync finish and reload the plugin here. If you renamed or moved the folder yourself, update the storage folder in Settings > Storage to match.`,
-      });
+      alertEl.createSpan({ text: this.getHiddenStorageAlertText() });
     }
     if (statusBarHidden) {
       return;

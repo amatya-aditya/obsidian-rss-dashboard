@@ -363,7 +363,7 @@ describe("settings store (issue #563)", () => {
       });
 
       it("matches a pointer written under another config folder name", async () => {
-        createPlugin(pointer("my-config/plugins/rss-dashboard/data"));
+        createPlugin(pointer(".my-config/plugins/rss-dashboard/data"));
 
         await plugin.loadSettings();
 
@@ -401,6 +401,54 @@ describe("settings store (issue #563)", () => {
         await plugin.loadSettings();
 
         expect(plugin.isPluginFolderDataMissing).toBe(false);
+      });
+    });
+
+    describe("when a path names another config folder's plugin folder (#2028)", () => {
+      const OTHER = ".other-config/plugins/rss-dashboard";
+
+      it("reads the data from this device's plugin folder and writes nothing", async () => {
+        await writeVaultSettings(
+          `${PLUGIN_DIR}/data`,
+          savedSettings({
+            ...pointer(`${OTHER}/data`),
+            storageFolder: `${OTHER}/data/feeds`,
+            refreshInterval: 45,
+          } as Partial<RssDashboardSettings>),
+        );
+        createPlugin(pointer(`${OTHER}/data`));
+        const writeSpy = vi.spyOn(adapter(), "write");
+
+        await plugin.loadSettings();
+
+        expect(plugin.settings.refreshInterval).toBe(45);
+        expect(plugin.settings.metadataStorageFolder).toBe(
+          `${PLUGIN_DIR}/data`,
+        );
+        expect(plugin.settings.storageFolder).toBe(`${PLUGIN_DIR}/data/feeds`);
+        expect(saveData).not.toHaveBeenCalled();
+        expect(
+          writeSpy.mock.calls.filter(([path]) =>
+            String(path).endsWith("data.json"),
+          ),
+        ).toEqual([]);
+      });
+
+      it("never rewrites a vault folder the user chose that contains plugins/rss-dashboard", async () => {
+        const chosen = "Notes/plugins/rss-dashboard";
+        await writeVaultSettings(
+          chosen,
+          savedSettings({
+            ...pointer(chosen),
+            storageFolder: `${chosen}/feeds`,
+          } as Partial<RssDashboardSettings>),
+        );
+        createPlugin(pointer(chosen));
+
+        await plugin.loadSettings();
+
+        expect(plugin.settings.metadataStorageFolder).toBe(chosen);
+        expect(plugin.settings.storageFolder).toBe(`${chosen}/feeds`);
       });
     });
 

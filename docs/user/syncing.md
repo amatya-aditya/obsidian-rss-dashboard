@@ -31,6 +31,11 @@ To sync, move to a visible vault folder on your existing device, in Settings →
 1. Set **Feed storage folder** to a folder without a leading `.`, such as `rss-dashboard-data/feeds`, and apply it.
 2. Set **Metadata data.json location** to a folder without a leading `.`, such as `rss-dashboard-data`, and apply it.
 
+If you copy a config folder to make another profile (for example `.obsidian` to
+`.obsidian-mobile`), or import a bundle made on a device with a different config folder
+name, a path under that folder's `plugins/rss-dashboard` is read as this device's own plugin
+folder. A folder you chose yourself is never changed.
+
 Then follow the steps below to set up your other devices.
 
 ## How to Set Up a New Device

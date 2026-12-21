@@ -1354,6 +1354,79 @@ describe("FeedStorageRepository", () => {
     });
   });
 
+  describe("a bundle from a device with another config folder (#2028)", () => {
+    const OWN = ".obsidian/plugins/rss-dashboard";
+    const OTHER = ".obsidian-mobile/plugins/rss-dashboard";
+
+    function receiver(): RssDashboardSettings {
+      const receiving = cloneSettings();
+      receiving.storageMode = "vault-shards-v2";
+      receiving.storageFolder = `${OWN}/data/feeds`;
+      receiving.metadataStorageMode = "vault-location";
+      receiving.metadataStorageFolder = `${OWN}/data`;
+      receiving.autoBackup = { ...BACKUP_NONE };
+      return receiving;
+    }
+
+    function sender(storage: string, metadata: string): RssDashboardSettings {
+      const source = cloneSettings();
+      source.storageMode = "vault-shards-v2";
+      source.storageFolder = storage;
+      source.metadataStorageMode = "vault-location";
+      source.metadataStorageFolder = metadata;
+      source.feeds = [makeFeed({ feedId: "feed-1" })];
+      return source;
+    }
+
+    beforeEach(() => {
+      repository.configureDeviceLocalJournal({
+        pluginDir: OWN,
+        isPersistenceSuppressed: () => false,
+        getStorageMode: () => "vault-shards-v2",
+      });
+    });
+
+    it("lands a portable data bundle in this device's plugin folder", async () => {
+      const bundle = repository.buildPortableDataBundle(
+        sender(`${OTHER}/data/feeds`, `${OTHER}/data`),
+      );
+      const receiving = receiver();
+
+      await repository.importPortableDataBundle(bundle, receiving, saveData);
+
+      expect(receiving.storageFolder).toBe(`${OWN}/data/feeds`);
+      expect(receiving.metadataStorageFolder).toBe(`${OWN}/data`);
+      expect(
+        await vaultAdapter(app).read(`${OWN}/data/feeds/feed-1.json`),
+      ).toContain('"feedId": "feed-1"');
+    });
+
+    it("lands a settings bundle in this device's plugin folder", async () => {
+      const bundle = repository.buildSettingsBundle(
+        sender(`${OTHER}/data/feeds`, `${OTHER}/data`),
+      );
+      const receiving = receiver();
+
+      await repository.importSettingsBundle(bundle, receiving, saveData);
+
+      expect(receiving.storageFolder).toBe(`${OWN}/data/feeds`);
+      expect(receiving.metadataStorageFolder).toBe(`${OWN}/data`);
+    });
+
+    it("keeps a vault folder the sender chose, even when it contains plugins/rss-dashboard", async () => {
+      const chosen = "Notes/plugins/rss-dashboard";
+      const bundle = repository.buildSettingsBundle(
+        sender(`${chosen}/feeds`, chosen),
+      );
+      const receiving = receiver();
+
+      await repository.importSettingsBundle(bundle, receiving, saveData);
+
+      expect(receiving.storageFolder).toBe(`${chosen}/feeds`);
+      expect(receiving.metadataStorageFolder).toBe(chosen);
+    });
+  });
+
   describe("importSettingsBundle", () => {
     it("keeps receiving v2 locations when importing Legacy JSON settings", async () => {
       const sourceSettings = cloneSettings();

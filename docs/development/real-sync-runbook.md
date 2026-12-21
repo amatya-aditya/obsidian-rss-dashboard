@@ -294,6 +294,26 @@ Record results in the probe ledger, with the Obsidian version and the date. A
 result that contradicts a stub or preset is fed back as a change to it. A bug a
 pass reveals gets its own `bug` issue.
 
+### Scenario: a plugin folder's `data/` subfolder (#2028)
+
+[ADR 0056](../adr/0056-keep-plugin-folder-storage-single-device.md) rests on the
+reading that Obsidian Sync carries only a plugin folder's top-level
+`manifest.json`, `main.js`, `styles.css` and `data.json`. Run this once to confirm it
+against real Sync, with the usual approval and dry run:
+
+1. On the real vault, create `<config folder>/plugins/rss-dashboard/data/probe-2028.json`
+   with a few bytes of text, and a second file `probe-2028.txt` in the plugin folder's
+   top level.
+2. Let both sides read "Fully synced", with the event logger installed on Device B.
+3. On Device B, check whether each file exists, and what the event logger saw.
+4. Delete both probe files on the real vault, let Sync finish, and confirm they are
+   gone on Device B.
+
+Expected: the `data/` file never reaches Device B. The top-level file is the control: if
+it doesn't arrive either, the run proves nothing. Record the Obsidian version, the OS,
+the date and what each side saw as the next "Real Sync pass" entry in the probe ledger.
+If the `data/` file does arrive, reopen ADR 0056.
+
 ## The never-list
 
 These hold on every run, whatever the approval says:

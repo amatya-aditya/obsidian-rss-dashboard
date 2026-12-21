@@ -11,7 +11,6 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
-import { resolveStorageImportTarget } from "./feed-storage-repository";
 import type { ImportKind } from "./import-export-service";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
@@ -76,10 +75,11 @@ export class SettingsImportApplier {
 
     if (kind === "replacing") {
       const { folders, availableTags } = this.settings;
-      const storageTarget = resolveStorageImportTarget(
-        this.settings,
-        parsedWithCollections,
-      );
+      const storageTarget =
+        this.feedStorageRepository.resolveImportStorageTarget(
+          this.settings,
+          parsedWithCollections,
+        );
       this.options.setSettings({
         ...Object.assign(
           {},
@@ -176,7 +176,7 @@ export class SettingsImportApplier {
     void _folders;
     void _availableTags;
 
-    const storageTarget = resolveStorageImportTarget(
+    const storageTarget = this.feedStorageRepository.resolveImportStorageTarget(
       this.settings,
       settingsOnly,
     );

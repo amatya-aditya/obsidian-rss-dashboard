@@ -33,7 +33,10 @@ import {
   getMetadataPath,
   loadMetadata,
 } from "./metadata-location";
-import { resolvePluginDir } from "../utils/plugin-folder";
+import {
+  resolveDevicePluginPath,
+  resolvePluginDir,
+} from "../utils/plugin-folder";
 import { comparableSnapshotJson } from "./storage-json";
 import { ownWriteKey, type OwnWriteRecord } from "./own-write-record";
 import {
@@ -265,11 +268,27 @@ export class SettingsStore {
   ): Promise<boolean> {
     const folder = getMetadataPath(pointer);
     if (folder === undefined) return false;
-    const normalized = normalizePath(folder).toLowerCase();
+    const resolved = resolveDevicePluginPath(folder, this.resolvePluginDir());
     const own = normalizePath(`${this.resolvePluginDir()}/data`).toLowerCase();
-    const tail = `/plugins/${this.options.manifest.id}/data`.toLowerCase();
-    if (normalized !== own && !normalized.endsWith(tail)) return false;
-    return this.isDataFileAbsent(folder);
+    if (normalizePath(resolved).toLowerCase() !== own) return false;
+    return this.isDataFileAbsent(resolved);
+  }
+
+  /**
+   * Points the storage folder and the data.json location at this device's
+   * plugin folder when they name another config folder's (a synced pointer or
+   * a copied config folder). It changes the loaded copy only; the file keeps
+   * its old text until the next normal save (#2028).
+   */
+  private resolveDeviceStoragePaths(settings: RssDashboardSettings | null) {
+    if (!isRecord(settings)) return;
+    const own = this.resolvePluginDir();
+    for (const key of ["storageFolder", "metadataStorageFolder"] as const) {
+      const value = settings[key];
+      if (typeof value === "string") {
+        settings[key] = resolveDevicePluginPath(value, own);
+      }
+    }
   }
 
   /** Whether `folder` has no data.json. An existence check that fails is not absent. */
@@ -448,6 +467,7 @@ export class SettingsStore {
     this.lastLoadedFile = this.pluginDataBaselineData;
     let vaultMetadataUnreadable = false;
     let keepCurrentSettings = false;
+    this.resolveDeviceStoragePaths(data);
     // Step 2: load full settings from the vault path named by the pointer
     if (data?.metadataStorageMode === "vault-location") {
       const vaultData = await loadMetadata(
@@ -469,6 +489,7 @@ export class SettingsStore {
           );
           this.lastLoadedFile = loadedFile;
         }
+        this.resolveDeviceStoragePaths(vaultData);
         data = vaultData;
         storageLog("Metadata loaded from vault location", {
           folder: data.metadataStorageFolder,
