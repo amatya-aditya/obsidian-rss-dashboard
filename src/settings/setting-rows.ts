@@ -31,6 +31,16 @@ export async function writeBoundValue<P extends SettingsWriteState>(
   return binding.updatesRows ?? false;
 }
 
+/** A page drawn before storage became blocked snaps back instead of saving. */
+export function refuseWhileBlocked(
+  plugin: SettingsWriteState,
+  refresh: () => void,
+): boolean {
+  if (!plugin.isStorageWriteBlocked) return false;
+  refresh();
+  return true;
+}
+
 export type RowBuilders = ReturnType<typeof createRowBuilders>;
 
 /** Row factories that share the page's read-only state. */

@@ -5,9 +5,14 @@
  * Exports:
  *   - renderTagsSettingsTab(containerEl, plugin, onRefresh)
  */
-import { createSettingsGroup } from "../settings-layout";
-import { type ButtonComponent, Notice, Setting, setIcon } from "obsidian";
-import RssDashboardPlugin from "../../../main";
+import { refuseWhileBlocked, type SettingsWriteState } from "../setting-rows";
+import {
+  type App,
+  type ButtonComponent,
+  Notice,
+  Setting,
+  setIcon,
+} from "obsidian";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 import { addAutoTagControl } from "../auto-tag-setting";
 import {
@@ -39,6 +44,13 @@ import { addInputClearButton } from "../../utils/input-clear-button";
 import { addTagOpacityControl } from "../../components/tag-opacity-control";
 import { colorRgb } from "../../utils/tag-colors";
 
+/** The slice of the plugin the Tags page reads and writes. */
+export interface TagsSettingsPlugin extends SettingsWriteState {
+  app: App;
+  settings: RssDashboardSettings;
+  saveSettings(): Promise<void>;
+  refreshOpenTagColorViews(): Promise<void>;
+}
 interface AutoTagSettingConfig {
   name: string;
   description: string;
@@ -182,7 +194,7 @@ function renderDefaultsChangePreview(
 
 function refreshRenderedTagChips(
   containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
+  plugin: TagsSettingsPlugin,
 ): void {
   for (const chip of containerEl.querySelectorAll<HTMLElement>(
     ".rss-dashboard-settings-tag-chip",
@@ -198,7 +210,7 @@ function refreshRenderedTagChips(
 
 function updatePristineAddTagColorInputs(
   containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
+  plugin: TagsSettingsPlugin,
 ): void {
   const defaults = [
     {
@@ -303,10 +315,12 @@ function renderResetPreview(
  */
 async function applyDraftDefaults(
   containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
+  plugin: TagsSettingsPlugin,
   draft: TagDefaults,
   onApplied: () => void,
+  refresh: () => void,
 ): Promise<void> {
+  if (refuseWhileBlocked(plugin, refresh)) return;
   const before = savedTagDefaults(plugin.settings);
   const after = { ...draft };
   const confirm = new ApplyTagDefaultsModal(plugin.app, {
@@ -316,7 +330,7 @@ async function applyDraftDefaults(
   confirm.open();
   const choice = await confirm.waitForClose();
   if (choice === "cancel") return;
-
+  if (refuseWhileBlocked(plugin, refresh)) return;
   if (choice === "future") {
     pinInheritedDefaults(plugin.settings, {
       color: sameTagColor(before.background, after.background)
@@ -342,18 +356,58 @@ async function applyDraftDefaults(
   );
 }
 
-function renderTagAppearanceDefaults(
-  containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
-): void {
-  const appearance = createSettingsGroup(containerEl);
-  new Setting(appearance).setName("Tag appearance defaults").setHeading();
-  refreshRenderedTagChips(containerEl, plugin);
-
+/** What a row of the Tags page needs from the page that draws it. */
+export interface TagsRowContext {
+  plugin: TagsSettingsPlugin;
+  /** Redraws the page, so a row drawn before storage was blocked snaps back. */
+  refresh: () => void;
+  /** Storage was blocked when the page was drawn: draw the controls off. */
+  disabled: boolean;
+}
+/** The topmost ancestor of a row: where the page's tag chips and samples live. */
+function pageRootOf(el: HTMLElement): HTMLElement {
+  let top = el;
+  while (top.parentElement) top = top.parentElement;
+  return top;
+}
+/**
+ * Obsidian draws a row again on the same element, keeping what a mount appended
+ * to it. Drop those blocks first so a redraw does not stack a second copy.
+ */
+function dropEarlierExtras(setting: Setting): void {
+  Array.from(setting.settingEl.children).forEach((child) => {
+    if (
+      !child.classList.contains("setting-item-info") &&
+      !child.classList.contains("setting-item-control")
+    ) {
+      child.remove();
+    }
+  });
+}
+function disableRowControls(setting: Setting): void {
+  setting.setDisabled(true);
+  setting.settingEl
+    .querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
+      "button, input, select",
+    )
+    .forEach((control) => {
+      control.disabled = true;
+    });
+}
+/** The draft colors the Background, Text, Preview and Apply rows share. */
+export interface TagDefaultsSession {
+  draft: TagDefaults;
+  sync: () => void;
+  setPreview: (chip: HTMLElement) => void;
+  setApply: (button: ButtonComponent) => void;
+}
+export function createTagDefaultsSession(
+  plugin: TagsSettingsPlugin,
+): TagDefaultsSession {
   const draft = savedTagDefaults(plugin.settings);
   let previewChip: HTMLElement | undefined;
   let applyButton: ButtonComponent | undefined;
-  const syncDraft = (): void => {
+  const sync = (): void => {
     if (previewChip) styleAsDefaultTag(previewChip, draft);
     const saved = savedTagDefaults(plugin.settings);
     applyButton?.setDisabled(
@@ -361,145 +415,138 @@ function renderTagAppearanceDefaults(
         sameTagColor(draft.text, saved.text),
     );
   };
-
-  const backgroundSetting = new Setting(appearance).setName("Background");
-  backgroundSetting.settingEl.addClass(
-    "rss-dashboard-tag-default-color-setting",
-    "rss-dashboard-tag-color-setting",
-  );
-  backgroundSetting.addColorPicker((colorPicker) => {
-    colorPicker.setValue(colorRgb(draft.background));
-    colorPicker.onChange((color) => {
-      backgroundOpacity.setColor(color);
-      draft.background = backgroundOpacity.value();
-      syncDraft();
-    });
-  });
-  backgroundSetting.controlEl
-    .querySelector("input")
-    ?.addClass("rss-dashboard-tag-default-background");
-  const backgroundInput =
-    backgroundSetting.controlEl.querySelector<HTMLInputElement>(
-      'input[type="color"]',
-    );
-  if (backgroundInput) {
-    addTagColorPaletteControl({
-      container: backgroundSetting.controlEl,
-      input: backgroundInput,
-      fieldName: "Background",
-      showFieldLabels: false,
-      showValueReadout: false,
-    });
-    addRandomizeColorButton({ input: backgroundInput });
-  }
-  const backgroundOpacity = addDefaultOpacityRow(
-    backgroundSetting.settingEl,
-    draft.background,
-    "Default background opacity",
-    () =>
-      updateDefaultOpacityDraft(
-        draft,
-        "background",
-        backgroundOpacity,
-        syncDraft,
-      ),
-  );
-  syncDefaultColorInput(
-    backgroundInput,
-    backgroundOpacity,
+  return {
     draft,
-    "background",
-    syncDraft,
-  );
-
-  const textSetting = new Setting(appearance).setName("Text");
-  textSetting.settingEl.addClass(
+    sync,
+    setPreview: (chip) => {
+      previewChip = chip;
+      sync();
+    },
+    setApply: (button) => {
+      applyButton = button;
+      sync();
+    },
+  };
+}
+const DEFAULT_COLOR_ROWS = {
+  background: {
+    fieldName: "Background",
+    inputClass: "rss-dashboard-tag-default-background",
+    opacityLabel: "Default background opacity",
+  },
+  text: {
+    fieldName: "Text",
+    inputClass: "rss-dashboard-tag-default-text",
+    opacityLabel: "Default text opacity",
+  },
+} as const;
+export function mountDefaultColorRow(
+  setting: Setting,
+  ctx: TagsRowContext,
+  session: TagDefaultsSession,
+  key: keyof TagDefaults,
+): void {
+  dropEarlierExtras(setting);
+  const row = DEFAULT_COLOR_ROWS[key];
+  const { draft, sync } = session;
+  setting.settingEl.addClass(
     "rss-dashboard-tag-default-color-setting",
     "rss-dashboard-tag-color-setting",
   );
-  textSetting.addColorPicker((colorPicker) => {
-    colorPicker.setValue(colorRgb(draft.text));
+  let opacity: ReturnType<typeof addTagOpacityControl> | undefined;
+  setting.addColorPicker((colorPicker) => {
+    colorPicker.setValue(colorRgb(draft[key]));
     colorPicker.onChange((color) => {
-      textOpacity.setColor(color);
-      draft.text = textOpacity.value();
-      syncDraft();
+      opacity?.setColor(color);
+      draft[key] = opacity?.value() ?? draft[key];
+      sync();
     });
   });
-  textSetting.controlEl
-    .querySelector("input")
-    ?.addClass("rss-dashboard-tag-default-text");
-  const textInput = textSetting.controlEl.querySelector<HTMLInputElement>(
+  setting.controlEl.querySelector("input")?.addClass(row.inputClass);
+  const input = setting.controlEl.querySelector<HTMLInputElement>(
     'input[type="color"]',
   );
-  if (textInput) {
+  if (input) {
     addTagColorPaletteControl({
-      container: textSetting.controlEl,
-      input: textInput,
-      fieldName: "Text",
+      container: setting.controlEl,
+      input,
+      fieldName: row.fieldName,
       showFieldLabels: false,
       showValueReadout: false,
     });
-    addRandomizeColorButton({ input: textInput });
+    addRandomizeColorButton({ input });
   }
-  const textOpacity = addDefaultOpacityRow(
-    textSetting.settingEl,
-    draft.text,
-    "Default text opacity",
-    () => updateDefaultOpacityDraft(draft, "text", textOpacity, syncDraft),
+  opacity = addDefaultOpacityRow(
+    setting.settingEl,
+    draft[key],
+    row.opacityLabel,
+    () => updateDefaultOpacityDraft(draft, key, opacity!, sync),
   );
-  syncDefaultColorInput(textInput, textOpacity, draft, "text", syncDraft);
-
-  const previewSetting = new Setting(appearance)
-    .setName("Preview")
-    .setDesc("Preview the new defaults here. Nothing changes until you apply.");
-  previewSetting.settingEl.addClass("rss-dashboard-tag-defaults-preview-card");
-  previewChip = previewSetting.controlEl.createSpan({
-    cls: "rss-dashboard-tag-badge rss-dashboard-tag-defaults-preview",
-    text: "Preview",
-  });
-
-  const applySetting = new Setting(appearance)
-    .setName("Apply tag defaults")
-    .setDesc("Choose whether existing tags change too, or only new ones.");
-  applySetting.settingEl.addClass("rss-dashboard-tag-apply-defaults");
-  applySetting.addButton((button) => {
-    applyButton = button;
+  syncDefaultColorInput(input, opacity, draft, key, sync);
+  if (ctx.disabled) disableRowControls(setting);
+}
+export function mountDefaultsPreview(
+  setting: Setting,
+  session: TagDefaultsSession,
+): void {
+  setting.settingEl.addClass("rss-dashboard-tag-defaults-preview-card");
+  session.setPreview(
+    setting.controlEl.createSpan({
+      cls: "rss-dashboard-tag-badge rss-dashboard-tag-defaults-preview",
+      text: "Preview",
+    }),
+  );
+}
+export function mountApplyDefaults(
+  setting: Setting,
+  ctx: TagsRowContext,
+  session: TagDefaultsSession,
+): void {
+  setting.settingEl.addClass("rss-dashboard-tag-apply-defaults");
+  setting.addButton((button) => {
+    session.setApply(button);
     button
       .setButtonText("Apply")
       .setCta()
       .onClick(() => {
-        void applyDraftDefaults(containerEl, plugin, draft, syncDraft);
+        void applyDraftDefaults(
+          pageRootOf(setting.settingEl),
+          ctx.plugin,
+          session.draft,
+          session.sync,
+          ctx.refresh,
+        );
       });
   });
-  syncDraft();
-
-  new Setting(appearance)
-    .setName("Reset all tags to defaults")
-    .setDesc("Clear every tag's background and text overrides.")
-    .addButton((button) =>
-      button.setButtonText("Reset all tags to defaults").onClick(() => {
-        void (async () => {
-          const confirm = new ConfirmActionModal(plugin.app, {
-            title: "Reset all tags to defaults?",
-            message: "All tag background and text overrides will be cleared.",
-            confirmLabel: "Reset",
-            renderPreview: (previewEl) =>
-              renderResetPreview(previewEl, plugin.settings),
-          });
-          confirm.open();
-          if (!(await confirm.waitForClose())) return;
-
-          resetAllTagAppearance(plugin.settings);
-          refreshRenderedTagChips(containerEl, plugin);
-          await plugin.saveSettings();
-          await plugin.refreshOpenTagColorViews();
-          plugin.app.workspace.trigger("rss-dashboard:tags-mutated");
-          new Notice("All tags now use the global appearance defaults.");
-        })();
-      }),
-    );
+  if (ctx.disabled) disableRowControls(setting);
 }
-
+export function mountResetAllTags(setting: Setting, ctx: TagsRowContext): void {
+  const { plugin, refresh } = ctx;
+  setting.addButton((button) =>
+    button.setButtonText("Reset all tags to defaults").onClick(() => {
+      void (async () => {
+        if (refuseWhileBlocked(plugin, refresh)) return;
+        const confirm = new ConfirmActionModal(plugin.app, {
+          title: "Reset all tags to defaults?",
+          message: "All tag background and text overrides will be cleared.",
+          confirmLabel: "Reset",
+          renderPreview: (previewEl) =>
+            renderResetPreview(previewEl, plugin.settings),
+        });
+        confirm.open();
+        if (!(await confirm.waitForClose())) return;
+        if (refuseWhileBlocked(plugin, refresh)) return;
+        resetAllTagAppearance(plugin.settings);
+        refreshRenderedTagChips(pageRootOf(setting.settingEl), plugin);
+        await plugin.saveSettings();
+        await plugin.refreshOpenTagColorViews();
+        plugin.app.workspace.trigger("rss-dashboard:tags-mutated");
+        new Notice("All tags now use the global appearance defaults.");
+      })();
+    }),
+  );
+  if (ctx.disabled) disableRowControls(setting);
+}
 /**
  * After the tab re-renders, returns focus to the edited row's pencil. The
  * refresh replaces the button that opened the dialog, so the modal's usual
@@ -524,7 +571,7 @@ function focusTagRowEditor(ownerDocument: Document, tagName: string): void {
  */
 function renderTagSettingsRow(
   parent: HTMLElement,
-  plugin: RssDashboardPlugin,
+  plugin: TagsSettingsPlugin,
   tag: Tag,
   onRefresh: () => void,
 ): void {
@@ -541,11 +588,13 @@ function renderTagSettingsRow(
         .setIcon("pencil")
         .setTooltip("Edit tag")
         .onClick(() => {
+          if (refuseWhileBlocked(plugin, onRefresh)) return;
           showEditTagModal({
             app: plugin.app,
             settings: plugin.settings,
             tag,
             onSave: async (updatedTag) => {
+              if (refuseWhileBlocked(plugin, onRefresh)) return;
               const ownerDocument = parent.ownerDocument;
               await plugin.saveSettings();
               await plugin.refreshOpenTagColorViews();
@@ -563,6 +612,7 @@ function renderTagSettingsRow(
         .setTooltip("Delete tag")
         .onClick(() => {
           void (async () => {
+            if (refuseWhileBlocked(plugin, onRefresh)) return;
             const confirm = new ConfirmActionModal(plugin.app, {
               title: "Delete tag?",
               message: `"${tag.name}" will be removed from your tags and from every article using it.`,
@@ -571,6 +621,7 @@ function renderTagSettingsRow(
             confirm.open();
             const shouldDelete = await confirm.waitForClose();
             if (!shouldDelete) return;
+            if (refuseWhileBlocked(plugin, onRefresh)) return;
             deleteTagFromSettings(plugin.settings, tag.name);
             await plugin.saveSettings();
             await plugin.refreshOpenTagColorViews();
@@ -612,7 +663,7 @@ function createAddTagColorSetting(
 
 function renderAddTagSection(
   containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
+  plugin: TagsSettingsPlugin,
   onRefresh: () => void,
 ): void {
   new Setting(containerEl).setName("Add new tag").setHeading();
@@ -705,6 +756,7 @@ function renderAddTagSection(
     button.setButtonText("Add tag").onClick(() => {
       void (async () => {
         if (!nameInput) return;
+        if (refuseWhileBlocked(plugin, onRefresh)) return;
         const name = nameInput.inputEl.value.trim();
 
         if (!name) {
@@ -745,16 +797,11 @@ function renderAddTagSection(
   );
 }
 
-export function renderTagsSettingsTab(
-  containerEl: HTMLElement,
-  plugin: RssDashboardPlugin,
-  onRefresh: () => void,
-): void {
-  // Auto Tagging settings
-  const autoTags = createSettingsGroup(containerEl);
-  new Setting(autoTags).setName("Auto tagging").setHeading();
-
-  const autoTagSettings: AutoTagSettingConfig[] = [
+/** The six default-tag pickers; each picks from the tags on the page. */
+export function getAutoTagSettings(
+  plugin: TagsSettingsPlugin,
+): AutoTagSettingConfig[] {
+  return [
     {
       name: "Tag for video articles",
       description:
@@ -813,60 +860,81 @@ export function renderTagsSettingsTab(
       },
     },
   ];
-
-  for (const autoTagSetting of autoTagSettings) {
-    const setting = new Setting(autoTags)
-      .setName(autoTagSetting.name)
-      .setDesc(autoTagSetting.description);
-
-    addAutoTagControl(setting, {
-      app: plugin.app,
-      appearance: plugin.settings,
-      selectedNames: autoTagSetting.getSelectedTagNames(),
-      pickerTitle: autoTagSetting.menuTitle,
-      onApply: async (selected) => {
-        autoTagSetting.setSelectedTagNames(selected);
-        await plugin.saveSettings();
-      },
+}
+export function mountAutoTagRow(
+  setting: Setting,
+  ctx: TagsRowContext,
+  config: AutoTagSettingConfig,
+): void {
+  const { plugin } = ctx;
+  addAutoTagControl(setting, {
+    app: plugin.app,
+    appearance: plugin.settings,
+    selectedNames: config.getSelectedTagNames(),
+    pickerTitle: config.menuTitle,
+    onApply: async (selected) => {
+      if (refuseWhileBlocked(plugin, ctx.refresh)) return;
+      config.setSelectedTagNames(selected);
+      await plugin.saveSettings();
+    },
+  });
+  if (ctx.disabled) disableRowControls(setting);
+}
+export function mountResetTagNames(
+  setting: Setting,
+  ctx: TagsRowContext,
+): void {
+  const { plugin, refresh } = ctx;
+  setting.addButton((button) => {
+    button.setButtonText("Reset tag names").onClick(async () => {
+      if (refuseWhileBlocked(plugin, refresh)) return;
+      const d = DEFAULT_SETTINGS.media;
+      plugin.settings.media.defaultVideoTag = d.defaultVideoTag;
+      plugin.settings.media.defaultVideoTags = d.defaultVideoTags;
+      plugin.settings.media.defaultYouTubeTag = d.defaultYouTubeTag;
+      plugin.settings.media.defaultYouTubeTags = d.defaultYouTubeTags;
+      plugin.settings.media.defaultPodcastTags = d.defaultPodcastTags;
+      plugin.settings.media.defaultRssTag = d.defaultRssTag;
+      plugin.settings.media.defaultRssTags = d.defaultRssTags;
+      plugin.settings.media.defaultSmallwebTag = d.defaultSmallwebTag;
+      plugin.settings.media.defaultSmallwebTags = d.defaultSmallwebTags;
+      plugin.settings.media.defaultMastodonTag = d.defaultMastodonTag;
+      plugin.settings.media.defaultMastodonTags = d.defaultMastodonTags;
+      await plugin.saveSettings();
+      new Notice("Tag names restored to defaults.");
+      refresh();
     });
-  }
-
-  new Setting(autoTags)
-    .setName("Reset tag names")
-    .setDesc("Restore all tag names to their out-of-the-box defaults.")
-    .addButton((button) => {
-      button.setButtonText("Reset tag names").onClick(async () => {
-        const d = DEFAULT_SETTINGS.media;
-        plugin.settings.media.defaultVideoTag = d.defaultVideoTag;
-        plugin.settings.media.defaultVideoTags = d.defaultVideoTags;
-        plugin.settings.media.defaultYouTubeTag = d.defaultYouTubeTag;
-        plugin.settings.media.defaultYouTubeTags = d.defaultYouTubeTags;
-        plugin.settings.media.defaultPodcastTags = d.defaultPodcastTags;
-        plugin.settings.media.defaultRssTag = d.defaultRssTag;
-        plugin.settings.media.defaultRssTags = d.defaultRssTags;
-        plugin.settings.media.defaultSmallwebTag = d.defaultSmallwebTag;
-        plugin.settings.media.defaultSmallwebTags = d.defaultSmallwebTags;
-        plugin.settings.media.defaultMastodonTag = d.defaultMastodonTag;
-        plugin.settings.media.defaultMastodonTags = d.defaultMastodonTags;
-        await plugin.saveSettings();
-        new Notice("Tag names restored to defaults.");
-        onRefresh();
-      });
-    });
-
-  renderTagShapeControl(createSettingsGroup(containerEl), plugin);
-
-  renderTagAppearanceDefaults(containerEl, plugin);
-
-  const tagsContainer = containerEl.createDiv({
+  });
+  if (ctx.disabled) disableRowControls(setting);
+}
+/** The Tag shape row: the shape presets, drawn inside the row. */
+export function mountTagShape(setting: Setting, ctx: TagsRowContext): void {
+  dropEarlierExtras(setting);
+  setting.settingEl.addClass("rss-dashboard-tag-shape-row");
+  renderTagShapeControl(setting.settingEl, ctx.plugin, {
+    embedded: true,
+    onBlocked: ctx.refresh,
+  });
+  if (ctx.disabled) disableRowControls(setting);
+}
+/** The Tags editor row: the tag list and the Add new tag form, inside the row. */
+export function mountTagsEditor(setting: Setting, ctx: TagsRowContext): void {
+  const { plugin, refresh } = ctx;
+  dropEarlierExtras(setting);
+  setting.settingEl.addClass("rss-dashboard-tags-editor-row");
+  const editor = setting.settingEl.createDiv({
+    cls: "rss-dashboard-tags-editor",
+  });
+  const tagsContainer = editor.createDiv({
     cls: "rss-dashboard-tags-container rss-dashboard-settings-group",
   });
-
-  for (let i = 0; i < plugin.settings.availableTags.length; i++) {
-    const tag = plugin.settings.availableTags[i];
-    if (!tag) continue;
-    renderTagSettingsRow(tagsContainer, plugin, tag, onRefresh);
+  for (const tag of plugin.settings.availableTags) {
+    renderTagSettingsRow(tagsContainer, plugin, tag, refresh);
   }
-
-  renderAddTagSection(createSettingsGroup(containerEl), plugin, onRefresh);
+  renderAddTagSection(
+    editor.createDiv({ cls: "rss-dashboard-settings-group" }),
+    plugin,
+    refresh,
+  );
+  if (ctx.disabled) disableRowControls(setting);
 }

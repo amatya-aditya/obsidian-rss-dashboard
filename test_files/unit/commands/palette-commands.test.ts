@@ -31,8 +31,8 @@ const EXPECTED_SETTINGS_IDS = [
   "open-settings-article-saving",
   "open-settings-highlights",
   "open-settings-rules",
-  "open-settings-import-export",
   "open-settings-tags",
+  "open-settings-import-export",
   "open-settings-about",
 ];
 
@@ -175,8 +175,8 @@ describe("palette command registration", () => {
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    // Every legacy tab plus the seven native pages with settings commands.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 7);
+    // Every legacy tab plus the eight native pages with settings commands.
+    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 8);
   });
 });
 
@@ -194,6 +194,7 @@ describe("settings commands", () => {
       "Article saving",
       "Highlights",
       "Rules",
+      "Tags",
       "Import/Export",
       ...rest,
     ];

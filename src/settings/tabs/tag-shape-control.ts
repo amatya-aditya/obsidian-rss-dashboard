@@ -24,6 +24,14 @@ export interface TagShapeControlHost {
   settings: TagShapeColorSettings & { display: { tagChipRadius: string } };
   app: { workspace: { trigger: (name: string) => void } };
   saveSettings: () => Promise<void>;
+  /** True while storage refuses writes; a preset click then changes nothing. */
+  isStorageWriteBlocked?: boolean;
+}
+interface TagShapeControlOptions {
+  /** Drawn inside a settings row that already shows the name and help text. */
+  embedded?: boolean;
+  /** Called instead of saving when storage became blocked after drawing. */
+  onBlocked?: () => void;
 }
 
 /** The global defaults the sample chips inherit. */
@@ -62,14 +70,17 @@ function createSampleChip(parent: HTMLElement, label: string): HTMLElement {
 export function renderTagShapeControl(
   containerEl: HTMLElement,
   plugin: TagShapeControlHost,
+  options: TagShapeControlOptions = {},
 ): void {
-  new Setting(containerEl).setName("Tag shape").setHeading();
-
+  if (!options.embedded)
+    new Setting(containerEl).setName("Tag shape").setHeading();
   const root = containerEl.createDiv({ cls: "rss-dashboard-tag-shape" });
-  root.createDiv({
-    cls: "setting-item-description rss-dashboard-tag-shape-help",
-    text: "Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views.",
-  });
+  if (!options.embedded) {
+    root.createDiv({
+      cls: "setting-item-description rss-dashboard-tag-shape-help",
+      text: "Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views.",
+    });
+  }
 
   const group = root.createDiv({
     cls: "rss-dashboard-tag-shape-options",
@@ -106,7 +117,12 @@ export function renderTagShapeControl(
   };
 
   const choose = (value: string): void => {
-    if (value !== currentRadius) commit(value);
+    if (value === currentRadius) return;
+    if (plugin.isStorageWriteBlocked) {
+      options.onBlocked?.();
+      return;
+    }
+    commit(value);
   };
 
   const presets = TAG_CHIP_RADIUS_PRESETS;

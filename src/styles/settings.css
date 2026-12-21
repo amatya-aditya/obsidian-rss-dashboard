@@ -933,6 +933,34 @@
   }
 }
 
+/* The Tags page draws the shape presets and the tag editor inside their own
+ * rows, so those rows wrap and the block takes the full width below the label.
+ * The colour rows' narrow-window layout is in tag-color-palette.css. */
+.setting-item.rss-dashboard-tag-shape-row,
+.setting-item.rss-dashboard-tags-editor-row {
+  flex-wrap: wrap;
+}
+
+.rss-dashboard-tag-shape-row > .rss-dashboard-tag-shape,
+.rss-dashboard-tags-editor-row > .rss-dashboard-tags-editor {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 850px) {
+  .rss-dashboard-tags-editor .rss-dashboard-settings-group {
+    margin: 0;
+    padding: 0;
+  }
+
+  .rss-dashboard-tags-editor .setting-item {
+    padding-inline: 0;
+    min-width: 0;
+  }
+}
+
 /* Purpose-based settings layout for the tabs reviewed in #1819. */
 .rss-dashboard-settings-reviewed {
   container: rss-dashboard-settings / inline-size;
@@ -1241,16 +1269,14 @@
   min-width: 0;
 }
 
-.rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-setting.setting-item {
+.rss-dashboard-auto-tag-setting.setting-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
   gap: 8px 14px;
   align-items: start;
 }
 
-.rss-dashboard-settings-reviewed
-  .rss-dashboard-auto-tag-setting
-  .setting-item-control {
+.rss-dashboard-auto-tag-setting .setting-item-control {
   max-width: 100%;
   width: 100%;
   margin-inline-start: 0;
@@ -1320,7 +1346,7 @@
  * matches every other Settings tab on the same device - a card painted with the
  * page colour made the grouping vanish on mobile. */
 @media (hover: none) and (pointer: coarse) {
-  .rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-add {
+  .rss-dashboard-auto-tag-add {
     min-height: 44px;
   }
 }
@@ -1350,8 +1376,7 @@
     flex: 1 1 auto;
   }
 
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-auto-tag-setting.setting-item {
+  .rss-dashboard-auto-tag-setting.setting-item {
     grid-template-columns: minmax(0, 1fr);
   }
 

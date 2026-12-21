@@ -32,9 +32,6 @@ import { basename, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers";
 
-/** The legacy tabs reviewed in #1819. */
-const REVIEWED_TABS = ["General", "Tags"];
-
 /**
  * Window widths that put the settings pane either side of the 400px row rule and
  * the 560px palette rule. The pane is core's setting-group column: a 600px window
@@ -59,7 +56,7 @@ Options:
                          the vault window and check a phone pane. Implies --touch
                          and defaults --widths to ${MOBILE_WIDTHS.join(",")}.
   --widths <list>        Comma-separated window widths. Default: ${DEFAULT_WIDTHS.join(",")}.
-  --tag-opacity          Open and measure tag opacity controls in the Tags tab.
+  --tag-opacity          Open and measure tag opacity controls on the Tags page.
   --port <n>             Debug port, when the profile has no DevToolsActivePort.
   --help                 Print this text.
 `;
@@ -373,7 +370,7 @@ async function prepareMobileSettings(pages, options) {
         try {
           const readyExpression =
             "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 4); })()";
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 3); })()";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {
@@ -567,35 +564,21 @@ async function runSweep(connection, options) {
       continue;
     }
 
-    for (const tab of REVIEWED_TABS) {
-      checks += 1;
-      const clicked = await clickTab(connection, tab);
-      if (clicked.value === "missing") {
-        failures.push(
-          `${width}px ${tab}: no tab button — is the plugin settings tab open?`,
-        );
-        continue;
-      }
+    checks += 1;
+    const generalTab = await clickTab(connection, "General");
+    if (generalTab.value === "missing") {
+      failures.push(`${width}px General: no tab button`);
+    } else {
       await delay(350);
       const result = await evaluate(connection, auditExpression());
       const audit = JSON.parse(result.value);
       if (audit.missing) {
-        failures.push(`${width}px ${tab}: settings pane not rendered`);
-        continue;
-      }
-      for (const issue of audit.issues)
-        failures.push(`${width}px ${tab}: ${issue}`);
-      if (options.tagOpacity && tab === "Tags") {
-        const opacity = await evaluate(
-          connection,
-          `JSON.stringify((${auditTagOpacity.toString()})(document.querySelector('.rss-dashboard-settings-tab-content')))`,
-        );
-        for (const issue of JSON.parse(opacity.value)) {
-          failures.push(`${width}px ${tab}: ${issue}`);
-        }
-      }
-      for (const note of audit.truncations) {
-        truncationNotes.add(`${width}px ${tab}: ${note}`);
+        failures.push(`${width}px General: settings pane not rendered`);
+      } else {
+        for (const issue of audit.issues)
+          failures.push(`${width}px General: ${issue}`);
+        for (const note of audit.truncations)
+          truncationNotes.add(`${width}px General: ${note}`);
       }
     }
 
@@ -639,6 +622,26 @@ async function runSweep(connection, options) {
       "document.querySelector('.setting-page-back-button')?.click()",
     );
     await delay(350);
+    if (options.tagOpacity) {
+      checks += 1;
+      const tagsPage = await clickSettingsPage(connection, "Tags");
+      if (tagsPage.value === "missing") {
+        failures.push(`${width}px Tags: native page navigation item missing`);
+      } else {
+        await delay(350);
+        const opacity = await evaluate(
+          connection,
+          `JSON.stringify((${auditTagOpacity.toString()})(document.querySelector('.setting-page-content')))`,
+        );
+        for (const issue of JSON.parse(opacity.value))
+          failures.push(`${width}px Tags: ${issue}`);
+        await evaluate(
+          connection,
+          "document.querySelector('.setting-page-back-button')?.click()",
+        );
+        await delay(350);
+      }
+    }
   }
 
   return { failures, truncationNotes, checks };

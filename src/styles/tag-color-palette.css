@@ -414,3 +414,47 @@ body .rss-dashboard-tag-color-picker:focus-visible,
     width: 36px;
   }
 }
+
+/* The native Tags page has no settings container, so the same stacked layout
+ * applies to windows under 850px (a pane under about 560px). */
+@media (max-width: 850px) {
+  .rss-dashboard-tag-color-setting.setting-item {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .rss-dashboard-tag-color-setting.setting-item > .setting-item-control {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    grid-column: auto;
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control {
+    display: grid;
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+    flex: 1 1 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .rss-dashboard-tag-color-setting
+    .rss-dashboard-tag-color-palette-control-selected-label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .rss-dashboard-tag-color-setting
+    :is(input[type="color"], .rss-dashboard-tag-color-randomize) {
+    flex: 0 0 auto;
+    width: 36px;
+  }
+}
