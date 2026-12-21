@@ -8,6 +8,12 @@ import type { App } from "obsidian";
 import type { RssDashboardSettings } from "../types/types";
 import { getFeedShardPath, normalizeFolderPath } from "./feed-storage-shard";
 import {
+  DEFAULT_FEED_STORAGE_FOLDER,
+  DEFAULT_METADATA_FOLDER,
+  resolveFeedStorageFolder,
+  resolveMetadataFolder,
+} from "./storage-defaults";
+import {
   GENERATED_FEED_ID,
   type StorageHealthResult,
 } from "./storage-health-check";
@@ -15,8 +21,8 @@ import {
 /** A file changed this recently may still be syncing in from another device. */
 export const ORPHAN_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const LEGACY_DATA_FOLDER = ".rss-dashboard-data";
-const LEGACY_FEEDS_FOLDER = `${LEGACY_DATA_FOLDER}/feeds`;
+export const LEGACY_DATA_FOLDER = DEFAULT_METADATA_FOLDER;
+const LEGACY_FEEDS_FOLDER = DEFAULT_FEED_STORAGE_FOLDER;
 const LEGACY_FILES = new Set([
   `${LEGACY_DATA_FOLDER}/data.json`,
   `${LEGACY_DATA_FOLDER}/user-state.json`,
@@ -92,15 +98,10 @@ function usesLegacyFolder(
   settings: ReturnType<CleanupSource["getSettings"]>,
 ): boolean {
   const legacy = LEGACY_DATA_FOLDER.toLowerCase();
-  const folders = [
-    settings.storageFolder.trim()
-      ? settings.storageFolder
-      : LEGACY_FEEDS_FOLDER,
-    settings.metadataStorageFolder.trim()
-      ? settings.metadataStorageFolder
-      : LEGACY_DATA_FOLDER,
-  ];
-  return folders.some((folder) => {
+  return [
+    resolveFeedStorageFolder(settings.storageFolder),
+    resolveMetadataFolder(settings.metadataStorageFolder),
+  ].some((folder) => {
     const value = normalizedLower(folder);
     return value === legacy || value.startsWith(`${legacy}/`);
   });

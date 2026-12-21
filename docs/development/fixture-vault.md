@@ -234,6 +234,31 @@ answer with 403 (#1109, #1162).
 
 ## Driving the vault over CDP
 
+### Quick start
+
+```sh
+npm run build
+npm run fixture:vault
+npm run fixture:drive -- --profile <dir>   # launch, open the vault, enable the plugin, clear the window
+```
+
+It prints the harness prefix: `node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> <command>`. Use `open-settings rss-dashboard` for the plugin's Settings window, then a repl script. The step on its own line runs when the next `@` line starts, and a multi-line body returns its last expression:
+
+```text
+@settings
+@eval
+const tab = Array.from(document.querySelectorAll('.vertical-tab-nav-item, [role=tab]')).find(e => /^\s*Storage\s*$/.test(e.textContent)); tab.click(); await new Promise(r => setTimeout(r, 3000)); 'storage tab'
+@eval
+Array.from(document.querySelectorAll('button')).find(e => e.textContent === 'Check now').click(); 'clicked'
+@wait 2500
+@vault
+@eval
+document.querySelector('.modal') ? document.querySelector('.modal').innerText : 'no modal'
+@shot out.png
+```
+
+A modal opened from the Settings window renders in the vault window, so switch with `@vault` to read it. A checklist that names Android is not finished until it has run on the emulator: see [Android WebView](#android-webview).
+
 The developer console needs a human at the keyboard. For agent or headless
 verification, drive the same running app over the Chrome DevTools Protocol with
 `scripts/obsidian-cdp.mjs`, a dependency-free Node helper (Node 24 or 26; see

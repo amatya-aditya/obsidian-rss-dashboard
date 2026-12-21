@@ -1,4 +1,5 @@
 import { normalizePath } from "obsidian";
+import { DEFAULT_FEED_STORAGE_FOLDER } from "./storage-defaults";
 import type {
   Feed,
   FeedItem,
@@ -29,7 +30,7 @@ export const V2_MIGRATION_MARKER = ".rss-dashboard-v2-migration.json";
 
 export function normalizeFolderPath(path: string): string {
   const trimmed = path.trim().replace(/\\/g, "/");
-  if (!trimmed) return ".rss-dashboard-data/feeds";
+  if (!trimmed) return DEFAULT_FEED_STORAGE_FOLDER;
 
   return normalizePath(trimSurroundingSlashes(trimmed));
 }

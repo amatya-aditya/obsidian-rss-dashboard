@@ -1,4 +1,5 @@
 import { App, Notice, normalizePath } from "obsidian";
+import { resolveMetadataFolder } from "./storage-defaults";
 import type {
   FeedItem,
   Feed,
@@ -319,9 +320,7 @@ export class UserStateStore {
   }
 
   private getMetadataFolder(settings: RssDashboardSettings): string {
-    const folder =
-      settings.metadataStorageFolder.trim() || ".rss-dashboard-data";
-    return folder.replace(/^\/+|\/+$/g, "");
+    return resolveMetadataFolder(settings.metadataStorageFolder);
   }
 
   private getUserStatePath(settings: RssDashboardSettings): string {
