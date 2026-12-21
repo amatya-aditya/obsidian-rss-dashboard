@@ -75,6 +75,10 @@
   border-radius: var(--radius-m);
 }
 
+.rss-dashboard-import-export-native .rss-dashboard-settings-group {
+  padding-block-start: var(--size-4-3);
+}
+
 .is-mobile .rss-dashboard-import-export-native .rss-dashboard-settings-group {
   background-color: color-mix(
     in srgb,
