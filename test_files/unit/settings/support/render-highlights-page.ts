@@ -1,16 +1,16 @@
-/** Legacy test renderer retained to characterize the native page behavior. */
+/** Test-only renderer: draws the native Highlights page as plain rows so tests can exercise the word list and add form. */
 import { Setting } from "obsidian";
 import type { SettingDefinition, SettingDefinitionGroup } from "obsidian";
-import RssDashboardPlugin from "../../../main";
+import type RssDashboardPlugin from "../../../../main";
 import {
   createHighlightsSettingsPage,
   readHighlightsSettingValue,
   writeHighlightsSettingValue,
-} from "../highlights-search-definitions";
+} from "../../../../src/settings/highlights-search-definitions";
 import {
   buildDefaultHighlights,
   isHighlightWordDuplicate,
-} from "./highlights-settings-sections";
+} from "../../../../src/settings/tabs/highlights-settings-sections";
 
 export { buildDefaultHighlights, isHighlightWordDuplicate };
 

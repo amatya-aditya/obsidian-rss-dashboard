@@ -4,8 +4,8 @@ import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   buildDefaultHighlights,
   isHighlightWordDuplicate,
-  renderHighlightsSettingsTab,
-} from "../../../src/settings/tabs/highlights-settings-tab";
+} from "../../../src/settings/tabs/highlights-settings-sections";
+import { renderHighlightsSettingsTab } from "./support/render-highlights-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
 import type RssDashboardPlugin from "../../../main";

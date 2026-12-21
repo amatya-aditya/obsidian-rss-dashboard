@@ -13,7 +13,7 @@ import { describe, it, expect } from "vitest";
 import {
   isHighlightWordDuplicate,
   buildDefaultHighlights,
-} from "../../../src/settings/tabs/highlights-settings-tab";
+} from "../../../src/settings/tabs/highlights-settings-sections";
 
 // ── Fixture factory ──────────────────────────────────────────────────────────
 
