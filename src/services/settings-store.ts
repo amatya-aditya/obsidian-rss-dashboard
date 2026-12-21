@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   type FeedItem,
   type RssDashboardSettings,
+  type SettingsLoadIssue,
 } from "../types/types";
 import {
   dedupeAndNormalizeFeedItems,
@@ -160,6 +161,7 @@ export class SettingsStore {
   private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
   private pluginFolderDataMissing = false;
+  private settingsLoadIssueState: SettingsLoadIssue | null = null;
   private settingsLoadGeneration = 0;
   /**
    * Whether a load has started already. A later load keeps the settings
@@ -269,6 +271,11 @@ export class SettingsStore {
     const own = normalizePath(`${this.resolvePluginDir()}/data`).toLowerCase();
     const tail = `/plugins/${this.options.manifest.id}/data`.toLowerCase();
     if (normalized !== own && !normalized.endsWith(tail)) return false;
+    return this.isDataFileAbsent(folder);
+  }
+
+  /** Whether `folder` has no data.json. An existence check that fails is not absent. */
+  private async isDataFileAbsent(folder: string): Promise<boolean> {
     try {
       return !(await this.app.vault.adapter.exists(`${folder}/data.json`));
     } catch {
@@ -355,6 +362,15 @@ export class SettingsStore {
    */
   public get isPluginFolderDataMissing(): boolean {
     return this.pluginFolderDataMissing;
+  }
+
+  /**
+   * Why the last finished load failed, or null when it succeeded. Unlike
+   * `settingsLoadFailed` it is not true while a load is still running, so the
+   * dashboard can show it without flashing on every reload (#2042).
+   */
+  public get settingsLoadIssue(): SettingsLoadIssue | null {
+    return this.settingsLoadIssueState;
   }
 
   public get stagedArrivalRecoveryIssues(): string[] {
@@ -470,6 +486,16 @@ export class SettingsStore {
           this.pluginFolderDataMissing =
             await this.isPluginDataFileAbsent(data);
         }
+        const unreadableFolder = getMetadataPath(data);
+        this.settingsLoadIssueState =
+          unreadableFolder === undefined
+            ? { reason: "error" }
+            : {
+                reason: (await this.isDataFileAbsent(unreadableFolder))
+                  ? "absent"
+                  : "unreadable",
+                folder: unreadableFolder,
+              };
         // The file no longer holds what was recorded, so a later copy of that
         // old content must reload (#1413).
         const unreadablePath = getMetadataPath(data);
@@ -746,6 +772,7 @@ export class SettingsStore {
       if (!vaultMetadataUnreadable) {
         this.hasNotifiedVaultMetadataFailure = false;
         this.pluginFolderDataMissing = false;
+        this.settingsLoadIssueState = null;
       }
       this.settingsLoadFailed = vaultMetadataUnreadable;
       // The gate is open again, so the load can drop the journal records the
@@ -805,6 +832,7 @@ export class SettingsStore {
         this.options.bindSettingsBackedServices();
       }
       this.settingsLoadFailed = true;
+      this.settingsLoadIssueState = { reason: "error" };
       // Drop the checkpoint the failed load may have remembered without
       // truncating anything: its gate is closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();

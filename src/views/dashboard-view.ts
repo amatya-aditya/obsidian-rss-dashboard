@@ -48,6 +48,7 @@ import {
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
 import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
+import { renderSettingsLoadFailedBanner } from "../components/settings-load-failed-banner";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { openFilterMenuFrom } from "../components/article-filter-menu";
@@ -1451,6 +1452,13 @@ export class RssDashboardView extends ItemView {
       });
       renderPluginFolderDataMissingBanner(contentContainer, {
         isMissing: this.plugin.isPluginFolderDataMissing,
+      });
+      renderSettingsLoadFailedBanner(contentContainer, {
+        issue: this.plugin.settingsLoadIssue,
+        moreSpecificAlertShown:
+          this.plugin.isPluginFolderDataMissing ||
+          this.plugin.isUserStateUnreadable ||
+          this.plugin.isShardFolderHiddenFromSync,
       });
       renderStorageReadOnlyBanner(contentContainer, {
         isReadOnly: this.plugin.isReadOnlyStorage,

@@ -8,6 +8,7 @@ import {
 // Static import: vi.mock calls are hoisted above it, and loading the view's
 // large module graph here keeps it out of the first test's 5 s timeout.
 import { RssDashboardView } from "../../../src/views/dashboard-view";
+import { renderSettingsLoadFailedBanner } from "../../../src/components/settings-load-failed-banner";
 
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
@@ -195,5 +196,64 @@ describe("Dashboard hidden storage folder alert", () => {
     expect(
       container.querySelector(".rss-dashboard-hidden-storage-alert"),
     ).toBeNull();
+  });
+});
+
+describe("Dashboard failed settings load alert (#2042)", () => {
+  beforeEach(() => {
+    installObsidianDomPolyfills();
+    document.body.empty();
+  });
+
+  function render(
+    issue: Parameters<typeof renderSettingsLoadFailedBanner>[1]["issue"],
+    moreSpecificAlertShown = false,
+  ): HTMLElement | null {
+    return renderSettingsLoadFailedBanner(document.body.createDiv(), {
+      issue,
+      moreSpecificAlertShown,
+    });
+  }
+
+  it("renders nothing when settings loaded", () => {
+    expect(render(null)).toBeNull();
+  });
+
+  it("tells the user to wait for sync when the file is absent, naming the folder", () => {
+    const alert = render({ reason: "absent", folder: "Synced/RSS" });
+
+    expect(alert?.getAttribute("role")).toBe("alert");
+    expect(alert?.textContent).toContain("Synced/RSS");
+    expect(alert?.textContent).toContain("wait");
+    expect(alert?.textContent).toContain("Nothing is being saved");
+  });
+
+  it("tells the user to check the folder or restore a backup when the file is unreadable", () => {
+    const alert = render({ reason: "unreadable", folder: "Synced/RSS" });
+
+    expect(alert?.textContent).toContain("Synced/RSS");
+    expect(alert?.textContent).toContain("restore a backup");
+    expect(alert?.textContent).toContain("Nothing is being saved");
+  });
+
+  it("points a load that threw to the storage settings without naming a folder", () => {
+    const alert = render({ reason: "error" });
+
+    expect(alert?.textContent).toContain("Settings > Storage");
+    expect(alert?.textContent).toContain("restore a backup");
+  });
+
+  it("never suggests Repair", () => {
+    for (const issue of [
+      { reason: "absent", folder: "A" },
+      { reason: "unreadable", folder: "A" },
+      { reason: "error" },
+    ] as const) {
+      expect(render(issue)?.textContent ?? "").not.toMatch(/repair/i);
+    }
+  });
+
+  it("yields to a more specific alert instead of doubling it", () => {
+    expect(render({ reason: "absent", folder: "A" }, true)).toBeNull();
   });
 });
