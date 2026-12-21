@@ -159,6 +159,7 @@ export class SettingsStore {
   private hasDeferredStagedArrivalSave = false;
   private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
+  private pluginFolderDataMissing = false;
   private settingsLoadGeneration = 0;
   /**
    * Whether a load has started already. A later load keeps the settings
@@ -252,6 +253,29 @@ export class SettingsStore {
     );
   }
 
+  /**
+   * Whether the pointer names a plugin folder's `data/` folder and that
+   * folder has no `data.json`. The pointer carries the config folder name of
+   * the device that wrote it, so it matches by its `plugins/<id>/data` tail
+   * as well as by this device's own plugin folder. A file that exists but
+   * cannot be read is not absent.
+   */
+  private async isPluginDataFileAbsent(
+    pointer: RssDashboardSettings,
+  ): Promise<boolean> {
+    const folder = getMetadataPath(pointer);
+    if (folder === undefined) return false;
+    const normalized = normalizePath(folder).toLowerCase();
+    const own = normalizePath(`${this.resolvePluginDir()}/data`).toLowerCase();
+    const tail = `/plugins/${this.options.manifest.id}/data`.toLowerCase();
+    if (normalized !== own && !normalized.endsWith(tail)) return false;
+    try {
+      return !(await this.app.vault.adapter.exists(`${folder}/data.json`));
+    } catch {
+      return false;
+    }
+  }
+
   private get settings(): RssDashboardSettings {
     return this.options.getSettings();
   }
@@ -320,6 +344,17 @@ export class SettingsStore {
       this.externalV2ValidationGeneration >
         this.validatedExternalV2ValidationGeneration
     );
+  }
+
+  /**
+   * True while the pointer names this device's own plugin-folder `data/`
+   * folder and that folder holds no `data.json`. Obsidian Sync carries only the
+   * plugin folder's top-level files, so a second device of a new install gets
+   * the pointer and nothing else (#2034, ADR 0056). Writes stay suppressed by
+   * `settingsLoadFailed` while this holds.
+   */
+  public get isPluginFolderDataMissing(): boolean {
+    return this.pluginFolderDataMissing;
   }
 
   public get stagedArrivalRecoveryIssues(): string[] {
@@ -431,6 +466,10 @@ export class SettingsStore {
         // defaults that would then be saved over the synced copy.
         vaultMetadataUnreadable = true;
         keepCurrentSettings = !isInitialLoad;
+        if (isInitialLoad) {
+          this.pluginFolderDataMissing =
+            await this.isPluginDataFileAbsent(data);
+        }
         // The file no longer holds what was recorded, so a later copy of that
         // old content must reload (#1413).
         const unreadablePath = getMetadataPath(data);
@@ -704,8 +743,10 @@ export class SettingsStore {
           vaultMetadataUnreadable,
           hydrated.userStateLoaded,
         );
-      if (!vaultMetadataUnreadable)
+      if (!vaultMetadataUnreadable) {
         this.hasNotifiedVaultMetadataFailure = false;
+        this.pluginFolderDataMissing = false;
+      }
       this.settingsLoadFailed = vaultMetadataUnreadable;
       // The gate is open again, so the load can drop the journal records the
       // snapshot it read at the start already covers. Hydration could not do it

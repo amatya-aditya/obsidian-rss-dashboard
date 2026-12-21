@@ -332,6 +332,78 @@ describe("settings store (issue #563)", () => {
       expect(persist).toHaveBeenCalledTimes(1);
     });
 
+    describe("when a second device holds only the pointer to the plugin folder's data (#2034)", () => {
+      it("flags the missing plugin-folder data and writes nothing", async () => {
+        createPlugin(pointer(`${PLUGIN_DIR}/data`));
+        const writeSpy = vi.spyOn(adapter(), "write");
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(true);
+        expect(saveData).not.toHaveBeenCalled();
+        expect(writeSpy).not.toHaveBeenCalled();
+      });
+
+      it("does not flag a missing user-chosen vault folder", async () => {
+        createPlugin(pointer());
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(false);
+      });
+
+      it("does not flag a data.json that exists but cannot be read", async () => {
+        createPlugin(pointer(`${PLUGIN_DIR}/data`));
+        await adapter().mkdir(`${PLUGIN_DIR}/data`);
+        await adapter().write(`${PLUGIN_DIR}/data/data.json`, "{ not json");
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(false);
+      });
+
+      it("matches a pointer written under another config folder name", async () => {
+        createPlugin(pointer("my-config/plugins/rss-dashboard/data"));
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(true);
+      });
+
+      it("does not flag a reload that keeps the feeds already shown", async () => {
+        await writeVaultSettings(
+          `${PLUGIN_DIR}/data`,
+          savedSettings({
+            ...pointer(`${PLUGIN_DIR}/data`),
+            feeds: [feed("kept", "RSS")],
+          } as Partial<RssDashboardSettings>),
+        );
+        createPlugin(pointer(`${PLUGIN_DIR}/data`));
+        await plugin.loadSettings();
+        await adapter().remove(`${PLUGIN_DIR}/data/data.json`);
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(false);
+        expect(plugin.settings.feeds.map((f) => f.title)).toEqual(["kept"]);
+      });
+
+      it("clears the flag once the data arrives", async () => {
+        createPlugin(pointer(`${PLUGIN_DIR}/data`));
+        await plugin.loadSettings();
+        await writeVaultSettings(
+          `${PLUGIN_DIR}/data`,
+          savedSettings(
+            pointer(`${PLUGIN_DIR}/data`) as Partial<RssDashboardSettings>,
+          ),
+        );
+
+        await plugin.loadSettings();
+
+        expect(plugin.isPluginFolderDataMissing).toBe(false);
+      });
+    });
+
     describe("when the vault metadata the pointer names can't be read", () => {
       beforeEach(() => {
         createPlugin(pointer());

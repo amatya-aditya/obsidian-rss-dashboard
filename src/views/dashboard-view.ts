@@ -47,6 +47,7 @@ import {
 } from "../utils/article-list-focus";
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
+import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { openFilterMenuFrom } from "../components/article-filter-menu";
@@ -1447,6 +1448,9 @@ export class RssDashboardView extends ItemView {
       renderStagedStorageRecoveryStatus(contentContainer, {
         issues: this.plugin.stagedArrivalRecoveryIssues,
         onRetry: () => void this.plugin.retryStagedStorageRecovery(),
+      });
+      renderPluginFolderDataMissingBanner(contentContainer, {
+        isMissing: this.plugin.isPluginFolderDataMissing,
       });
       renderStorageReadOnlyBanner(contentContainer, {
         isReadOnly: this.plugin.isReadOnlyStorage,

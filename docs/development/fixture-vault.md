@@ -86,7 +86,7 @@ the dashboard after every reset.
 
 Turning the plugin off and on again under **Settings** → **Community plugins**
 is not an alternative: it re-runs `onload` on the instance already in memory, so
-the previous `main.js` stays loaded. The plugin version does not change between
+the previous `main.js` stays loaded. `--plugin-only` prints the same turn-it-off-and-on advice; ignore it. To load a build, run **Reload app without saving**, or stop your own instance and relaunch it through `doctor --launch` and `vault-open`. The plugin version does not change between
 local builds, so confirm the code — for example, that a method the change added
 or removed is present or gone on `app.plugins.plugins['rss-dashboard']` — not
 the version.
@@ -497,6 +497,16 @@ adb](../../test_files/stubs/obsidian-console-probes.md#mobile-android-setup-over
 API. It is evaluated in REPL mode, so a bare top-level `await` works and a
 later step can redeclare a `const` or `let` from an earlier one — the harness
 waits for the returned promise.
+
+A command that opens a view, such as `app.commands.executeCommandById("rss-dashboard:open-dashboard")`, can leave `eval` waiting until it times out after 30 s (seen on Obsidian 1.15.1, with or without `await`). Start it from a timer and return at once, then read the result in a second `eval`:
+
+```js
+setTimeout(
+  () => app.commands.executeCommandById("rss-dashboard:open-dashboard"),
+  50,
+);
+1;
+```
 
 A `repl` script (alias `batch`) runs every step over one connection, so nothing
 drifts between them. Each step starts with `@`: `@eval` (an inline expression,
