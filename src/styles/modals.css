@@ -1686,6 +1686,15 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
   background: var(--background-secondary);
 }
 
+.rss-plugin-folder-data-missing-banner {
+  padding: 10px 12px;
+  margin: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
 .rss-storage-read-only-message {
   flex: 1 1 20rem;
   min-width: 0;

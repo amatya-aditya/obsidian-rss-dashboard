@@ -2869,6 +2869,10 @@ export default class RssDashboardPlugin extends Plugin {
     await this.enqueueAutoReadProcessing();
   }
 
+  public get isPluginFolderDataMissing(): boolean {
+    return this.settingsStore.isPluginFolderDataMissing;
+  }
+
   public get isStagedArrivalReadOnly(): boolean {
     return this.settingsStore.isStagedArrivalReadOnly;
   }
