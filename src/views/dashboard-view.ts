@@ -2378,6 +2378,8 @@ export class RssDashboardView extends ItemView {
       setIcon(highlightEditBtn, "pencil");
       highlightEditBtn.addEventListener("click", (e) => {
         e.stopPropagation();
+        // Highlights is a native page, not a tab: this opens the plugin settings,
+        // where the Highlights page is listed first, as its command does.
         void this.plugin.openSettingsToTab("Highlights");
       });
 

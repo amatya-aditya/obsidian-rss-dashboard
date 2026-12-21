@@ -52,4 +52,20 @@ describe("openSettingsToTab()", () => {
       "Icons",
     );
   });
+
+  it("opens the plugin settings root for a native page name such as Highlights", async () => {
+    const app = (App as unknown as { createMock: () => TestApp }).createMock();
+    const setting = { open: vi.fn(), openTabById: vi.fn() };
+    app.setting = setting;
+
+    const plugin = new RssDashboardPlugin(app, createManifest());
+    const settingTab = plugin.settingTab as unknown as {
+      activateTab?: unknown;
+    };
+    expect(settingTab ?? {}).not.toHaveProperty("currentTab", "Highlights");
+
+    await plugin.openSettingsToTab("Highlights");
+
+    expect(setting.openTabById).toHaveBeenCalledWith("rss-dashboard");
+  });
 });
