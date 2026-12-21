@@ -363,7 +363,7 @@ describe("settings store (issue #563)", () => {
       });
 
       it("matches a pointer written under another config folder name", async () => {
-        createPlugin(pointer("my-config/plugins/rss-dashboard/data"));
+        createPlugin(pointer(".my-config/plugins/rss-dashboard/data"));
 
         await plugin.loadSettings();
 

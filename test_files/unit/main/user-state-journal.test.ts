@@ -728,6 +728,7 @@ describe("device-local user-state journal (#1386)", () => {
       },
     });
     repositoryApi.configureDeviceLocalJournal({
+      pluginId: "rss-dashboard",
       pluginDir: PLUGIN_DIR,
       isPersistenceSuppressed: () => false,
       getStorageMode: () => "vault-shards-v2",

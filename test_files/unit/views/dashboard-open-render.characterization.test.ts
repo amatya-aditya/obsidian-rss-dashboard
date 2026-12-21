@@ -246,6 +246,7 @@ function createHarness(
   const plugin: PluginSpies & Record<string, unknown> = {
     app,
     settings,
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     isUserStateUnreadable: options.userStateUnreadable ?? false,
     isShardFolderHiddenFromSync: options.shardFolderHiddenFromSync ?? false,
     saveSettings: vi.fn().mockResolvedValue(undefined),

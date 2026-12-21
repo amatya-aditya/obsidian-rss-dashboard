@@ -61,6 +61,7 @@ interface ViewWithSubheader {
 
 async function renderSubheader(options: {
   userStateUnreadable: boolean;
+  storageFolder?: string;
   shardFolderHiddenFromSync?: boolean;
   showFilterStatusBar?: boolean;
 }): Promise<HTMLElement> {
@@ -68,8 +69,12 @@ async function renderSubheader(options: {
   if (options.showFilterStatusBar !== undefined) {
     settings.display.showFilterStatusBar = options.showFilterStatusBar;
   }
+  if (options.storageFolder !== undefined) {
+    settings.storageFolder = options.storageFolder;
+  }
   const plugin = {
     settings,
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     saveSettings: vi.fn(async () => {}),
     isUserStateUnreadable: options.userStateUnreadable,
     isShardFolderHiddenFromSync: options.shardFolderHiddenFromSync ?? false,
@@ -176,6 +181,36 @@ describe("Dashboard hidden storage folder alert", () => {
     expect(
       alert?.closest(".rss-dashboard-filter-subheader-content"),
     ).toBeNull();
+  });
+
+  it("names the plugin folder and the move to a visible folder, and does not offer Repair", async () => {
+    const container = await renderSubheader({
+      userStateUnreadable: false,
+      shardFolderHiddenFromSync: true,
+      storageFolder: ".obsidian/plugins/rss-dashboard/data/feeds",
+    });
+
+    const text = container.querySelector(
+      ".rss-dashboard-hidden-storage-alert",
+    )?.textContent;
+    expect(text).toContain("plugin folder");
+    expect(text).toContain(".obsidian/plugins/rss-dashboard/data/feeds");
+    expect(text).toContain("visible vault folder");
+    expect(text).toContain("Do not run Repair here");
+    expect(text).not.toContain("renamed or moved the folder yourself");
+  });
+
+  it("keeps the hidden-folder text for a vault folder that merely contains plugins/rss-dashboard", async () => {
+    const container = await renderSubheader({
+      userStateUnreadable: false,
+      shardFolderHiddenFromSync: true,
+      storageFolder: ".notes/archive/plugins/rss-dashboard/feeds",
+    });
+
+    expect(
+      container.querySelector(".rss-dashboard-hidden-storage-alert")
+        ?.textContent,
+    ).toContain("hidden folder");
   });
 
   it("still shows the alert when the user has turned the filter status bar off", async () => {

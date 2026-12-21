@@ -23,6 +23,7 @@ import type {
   SettingsBundle,
 } from "../../../src/types/types";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
+import { resolveStorageImportTarget } from "../../../src/services/feed-storage-repository";
 
 vi.mock("../../../src/utils/export-utils", () => ({
   exportBlob: vi.fn().mockResolvedValue("downloaded"),
@@ -99,6 +100,7 @@ describe("ImportExportService", () => {
       const importSettingsBundle = vi.fn().mockResolvedValue(undefined);
       const importUserPreferences = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings({ storageMode: "legacy-json" }),
         isMobile: false,
         confirmImport,
@@ -127,6 +129,7 @@ describe("ImportExportService", () => {
 
   it("never shows a Notice directly — services are infrastructure, callers notify", async () => {
     const svc = new ImportExportService({
+      resolveStorageTarget: resolveStorageImportTarget,
       settings: makeSettings(),
       isMobile: false,
     });
@@ -142,6 +145,7 @@ describe("ImportExportService", () => {
   describe("getUserSettingsJson", () => {
     it("omits feeds, folders, and availableTags from output", () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -157,6 +161,7 @@ describe("ImportExportService", () => {
 
     it("produces valid JSON", () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -167,6 +172,7 @@ describe("ImportExportService", () => {
 
     it("omits removed settings and round-trips through JSON", () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: { ...DEFAULT_SETTINGS },
         isMobile: false,
       });
@@ -188,6 +194,7 @@ describe("ImportExportService", () => {
   describe("exportOpml", () => {
     it("calls exportBlob with a text/xml blob and returns its result", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -207,6 +214,7 @@ describe("ImportExportService", () => {
   describe("copyDataJsonToClipboard", () => {
     it("returns the clipboard copy result without showing a Notice", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -222,6 +230,7 @@ describe("ImportExportService", () => {
   describe("exportUserSettingsJson", () => {
     it("calls exportBlob with rss-dashboard-user-preferences.json as the filename", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -237,6 +246,7 @@ describe("ImportExportService", () => {
   describe("copyUserSettingsJsonToClipboard", () => {
     it("returns the clipboard copy result without showing a Notice", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -252,7 +262,11 @@ describe("ImportExportService", () => {
   describe("exportDataJson", () => {
     it("calls exportBlob with an application/json blob containing full settings", async () => {
       const settings = makeSettings();
-      const svc = new ImportExportService({ settings, isMobile: false });
+      const svc = new ImportExportService({
+        settings,
+        isMobile: false,
+        resolveStorageTarget: resolveStorageImportTarget,
+      });
       await svc.exportDataJson();
       expect(exportBlob).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -276,6 +290,7 @@ describe("ImportExportService", () => {
     it("exports a portable bundle JSON payload when a provider is supplied", async () => {
       const settings = makeSettings();
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings,
         isMobile: false,
         getPortableDataBundle: () => {
@@ -321,7 +336,11 @@ describe("ImportExportService", () => {
           affectedFeedTitles: ["Unreadable feed"],
         },
       } as unknown as PortableDataBundle;
-      const svc = new ImportExportService({ settings, isMobile: false });
+      const svc = new ImportExportService({
+        settings,
+        isMobile: false,
+        resolveStorageTarget: resolveStorageImportTarget,
+      });
 
       await svc.exportPortableDataBundle(bundle);
 
@@ -346,6 +365,7 @@ describe("ImportExportService", () => {
     it("copies the portable bundle JSON when a provider is supplied", async () => {
       const settings = makeSettings();
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings,
         isMobile: false,
         getPortableDataBundle: () => {
@@ -366,6 +386,7 @@ describe("ImportExportService", () => {
 
     it("falls back to a settings-only payload when no provider is supplied", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -379,6 +400,7 @@ describe("ImportExportService", () => {
     it("previews a Legacy JSON bundle at the receiving v2 locations", async () => {
       const confirmImport = vi.fn().mockResolvedValue("cancel");
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings({
           storageMode: "vault-shards-v2",
           storageFolder: "Receiving Data/Feeds",
@@ -422,6 +444,7 @@ describe("ImportExportService", () => {
     it("carries incomplete source details into the replacement confirmation", async () => {
       const confirmImport = vi.fn().mockResolvedValue("cancel");
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         confirmImport,
@@ -459,6 +482,7 @@ describe("ImportExportService", () => {
     it("parses bundle JSON and passes it to the import callback", async () => {
       const importPortableDataBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importPortableDataBundle,
@@ -496,6 +520,7 @@ describe("ImportExportService", () => {
 
     it("throws a helpful error when bundle JSON is invalid", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importPortableDataBundle: vi.fn().mockResolvedValue(undefined),
@@ -515,6 +540,7 @@ describe("ImportExportService", () => {
     it("exports a feed bundle JSON payload when a provider is supplied", async () => {
       const settings = makeSettings();
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings,
         isMobile: false,
         getFeedBundle: () => {
@@ -548,6 +574,7 @@ describe("ImportExportService", () => {
 
     it("throws when no Feed bundle provider is available, instead of exporting a corrupt file", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -562,6 +589,7 @@ describe("ImportExportService", () => {
   describe("copyFeedBundleToClipboard", () => {
     it("copies the feed bundle JSON when a provider is supplied", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         getFeedBundle: () => {
@@ -582,6 +610,7 @@ describe("ImportExportService", () => {
 
     it("throws when no Feed bundle provider is available, instead of copying a corrupt payload", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -596,6 +625,7 @@ describe("ImportExportService", () => {
     it("exports a settings bundle JSON payload when a provider is supplied", async () => {
       const settings = makeSettings();
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings,
         isMobile: false,
         getSettingsBundle: () => {
@@ -626,6 +656,7 @@ describe("ImportExportService", () => {
 
     it("throws when no Settings bundle provider is available, instead of exporting a corrupt file", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -640,6 +671,7 @@ describe("ImportExportService", () => {
   describe("copySettingsBundleToClipboard", () => {
     it("copies the settings bundle JSON when a provider is supplied", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         getSettingsBundle: () => {
@@ -657,6 +689,7 @@ describe("ImportExportService", () => {
 
     it("throws when no Settings bundle provider is available, instead of copying a corrupt payload", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -671,6 +704,7 @@ describe("ImportExportService", () => {
     it("parses bundle JSON and passes it to the import callback", async () => {
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importFeedBundle,
@@ -701,6 +735,7 @@ describe("ImportExportService", () => {
 
     it("throws a helpful error when bundle JSON is invalid", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importFeedBundle: vi.fn().mockResolvedValue(undefined),
@@ -717,6 +752,7 @@ describe("ImportExportService", () => {
 
     it("throws when no import handler is available", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });
@@ -735,6 +771,7 @@ describe("ImportExportService", () => {
     it("previews a Legacy JSON settings bundle at the receiving v2 locations", async () => {
       const confirmImport = vi.fn().mockResolvedValue("cancel");
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings({
           storageMode: "vault-shards-v2",
           storageFolder: "Receiving Data/Feeds",
@@ -774,6 +811,7 @@ describe("ImportExportService", () => {
     it("parses bundle JSON and passes it to the import callback", async () => {
       const importSettingsBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importSettingsBundle,
@@ -801,6 +839,7 @@ describe("ImportExportService", () => {
 
     it("throws a helpful error when bundle JSON is invalid", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
         importSettingsBundle: vi.fn().mockResolvedValue(undefined),
@@ -817,6 +856,7 @@ describe("ImportExportService", () => {
 
     it("throws when no import handler is available", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: makeSettings(),
         isMobile: false,
       });

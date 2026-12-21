@@ -23,7 +23,7 @@ import {
 } from "./import-confirmation-model";
 import {
   normalizeFolderPath,
-  resolveStorageImportTarget,
+  type StorageImportTarget,
 } from "./feed-storage-repository";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import {
@@ -60,6 +60,10 @@ export class ImportExportService {
     confirmation: ImportConfirmation,
   ) => Promise<ImportDecision>;
   private getUnloadedFeedCount: () => number;
+  private resolveStorageTarget: (
+    current: StorageImportTarget,
+    incoming: Partial<StorageImportTarget>,
+  ) => StorageImportTarget;
 
   /**
    * Creates a new ImportExportService instance
@@ -75,6 +79,7 @@ export class ImportExportService {
    * @param {Function} [options.importUserPreferences] Optional function to apply a user preferences file, as a Replacing or Overwriting import
    * @param {Function} [options.confirmImport] Asks the user to confirm a Replacing or Overwriting import; without it, imports commit unasked
    * @param {Function} [options.getUnloadedFeedCount] Number of feeds whose articles this device has not loaded
+   * @param {Function} options.resolveStorageTarget Maps an import's storage fields to this device, as the apply step does
    */
   constructor(options: {
     settings: RssDashboardSettings;
@@ -93,6 +98,10 @@ export class ImportExportService {
       confirmation: ImportConfirmation,
     ) => Promise<ImportDecision>;
     getUnloadedFeedCount?: () => number;
+    resolveStorageTarget: (
+      current: StorageImportTarget,
+      incoming: Partial<StorageImportTarget>,
+    ) => StorageImportTarget;
   }) {
     this.settings = options.settings;
     this.isMobile = options.isMobile;
@@ -106,6 +115,7 @@ export class ImportExportService {
     this.confirmImport =
       options.confirmImport ?? (() => Promise.resolve("confirm"));
     this.getUnloadedFeedCount = options.getUnloadedFeedCount ?? (() => 0);
+    this.resolveStorageTarget = options.resolveStorageTarget;
   }
 
   /**
@@ -247,7 +257,7 @@ export class ImportExportService {
     }
     Object.assign(
       incoming,
-      resolveStorageImportTarget(this.settings, {
+      this.resolveStorageTarget(this.settings, {
         storageMode: bundle.storageMode ?? bundle.metadata.storageMode,
         storageFolder: bundle.metadata.storageFolder,
         metadataStorageMode: bundle.metadataStorageMode,
@@ -426,7 +436,7 @@ export class ImportExportService {
     }
     Object.assign(
       incoming,
-      resolveStorageImportTarget(this.settings, {
+      this.resolveStorageTarget(this.settings, {
         storageMode: bundle.settings.storageMode,
         storageFolder: bundle.settings.storageFolder,
         metadataStorageMode:
@@ -499,7 +509,7 @@ export class ImportExportService {
     }
     Object.assign(
       incoming,
-      resolveStorageImportTarget(this.settings, preferences),
+      this.resolveStorageTarget(this.settings, preferences),
     );
 
     const decision = await this.confirmImport({

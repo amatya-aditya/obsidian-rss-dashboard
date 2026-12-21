@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { resolveStorageImportTarget } from "../../../src/services/feed-storage-repository";
 import type { App } from "obsidian";
 import {
   LEFT_HANDED_LAYOUT_STORAGE_KEY,
@@ -49,6 +50,7 @@ describe("left-handed layout per-device value", () => {
     );
 
     const service = new ImportExportService({
+      resolveStorageTarget: resolveStorageImportTarget,
       settings: DEFAULT_SETTINGS,
       isMobile: false,
     });

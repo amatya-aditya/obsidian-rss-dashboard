@@ -6,6 +6,7 @@
  * the user confirms. Cancelling writes nothing.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveStorageImportTarget } from "../../../src/services/feed-storage-repository";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -118,6 +119,7 @@ describe("Import confirmation", () => {
     it("writes nothing and reports a canceled import when the user cancels", async () => {
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -137,6 +139,7 @@ describe("Import confirmation", () => {
       confirmImport.mockResolvedValue("confirm");
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -154,6 +157,7 @@ describe("Import confirmation", () => {
 
     it("compares current and incoming feed data, naming the file", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle: vi.fn().mockResolvedValue(undefined),
@@ -182,6 +186,7 @@ describe("Import confirmation", () => {
     it("rejects an invalid bundle with its validation error before asking", async () => {
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -198,6 +203,7 @@ describe("Import confirmation", () => {
 
     it("rejects malformed JSON before asking", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle: vi.fn().mockResolvedValue(undefined),
@@ -230,6 +236,7 @@ describe("Import confirmation", () => {
 
     function service(importSettingsBundle = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importSettingsBundle: importSettingsBundle.mockResolvedValue(undefined),
@@ -280,6 +287,40 @@ describe("Import confirmation", () => {
           preferences: expect.objectContaining({ changedCount: 2 }),
           storageLocationChange: null,
         }),
+      );
+    });
+
+    it("previews a path under another config folder as this device's own plugin folder (#2028)", async () => {
+      const own = ".obsidian/plugins/rss-dashboard";
+      const device = { pluginDir: own, pluginId: "rss-dashboard" };
+      const receiving = {
+        ...currentSettings(),
+        storageFolder: `${own}/data/feeds`,
+        metadataStorageMode: "vault-location" as const,
+        metadataStorageFolder: `${own}/data`,
+      };
+      const svc = new ImportExportService({
+        settings: receiving,
+        isMobile: false,
+        importSettingsBundle: vi.fn().mockResolvedValue(undefined),
+        confirmImport,
+        getUnloadedFeedCount: () => 0,
+        resolveStorageTarget: (current, incoming) =>
+          resolveStorageImportTarget(current, incoming, device),
+      });
+      const other = ".obsidian-mobile/plugins/rss-dashboard";
+      const bundle = {
+        ...settingsBundle({
+          storageFolder: `${other}/data/feeds`,
+        }),
+        metadataStorageMode: "vault-location",
+        metadataStorageFolder: `${other}/data`,
+      };
+
+      await svc.importSettingsBundleFromFile(jsonFile(bundle, "settings.json"));
+
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({ storageLocationChange: null }),
       );
     });
 
@@ -423,6 +464,7 @@ describe("Import confirmation", () => {
 
     function service(importPortableDataBundle = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importPortableDataBundle:
@@ -493,6 +535,7 @@ describe("Import confirmation", () => {
   describe("User preferences", () => {
     function service(importUserPreferences = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importUserPreferences:

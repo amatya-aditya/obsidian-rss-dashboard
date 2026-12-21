@@ -28,6 +28,7 @@ import {
 } from "./storage-bundle-parsers";
 import { UserStateStore } from "./user-state-store";
 import type { UserStateJournalChange } from "./user-state-journal";
+import { resolveDevicePluginPath } from "../utils/plugin-folder";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import { normalizeUrlForComparison } from "../utils/url-utils";
@@ -63,8 +64,38 @@ export type StorageImportTarget = Pick<
   | "metadataStorageFolder"
 >;
 
+/** This device's plugin folder and the plugin id its path names. */
+export interface DevicePlugin {
+  pluginDir: string;
+  pluginId: string;
+}
+
 /** Resolve bundle storage fields against the receiving vault's active target. */
 export function resolveStorageImportTarget(
+  current: StorageImportTarget,
+  incoming: Partial<StorageImportTarget>,
+  device?: DevicePlugin,
+): StorageImportTarget {
+  const target = resolveImportedStorageFields(current, incoming);
+  if (device === undefined) return target;
+  // A bundle from another device names that device's config folder; its
+  // plugin-folder paths mean this device's plugin folder (#2028).
+  return {
+    ...target,
+    storageFolder: resolveDevicePluginPath(
+      target.storageFolder,
+      device.pluginDir,
+      device.pluginId,
+    ),
+    metadataStorageFolder: resolveDevicePluginPath(
+      target.metadataStorageFolder,
+      device.pluginDir,
+      device.pluginId,
+    ),
+  };
+}
+
+function resolveImportedStorageFields(
   current: StorageImportTarget,
   incoming: Partial<StorageImportTarget>,
 ): StorageImportTarget {
@@ -285,6 +316,8 @@ export class FeedStorageRepository {
   private app: App;
   private readonly runnerHost: FeedStorageRunnerHost;
   private isPersistenceSuppressed: (() => boolean) | null = null;
+  /** This device's plugin folder, set by the settings store. */
+  private devicePlugin: DevicePlugin | null = null;
 
   constructor(
     app: App,
@@ -361,11 +394,28 @@ export class FeedStorageRepository {
    */
   public configureDeviceLocalJournal(options: {
     pluginDir: string;
+    pluginId: string;
     isPersistenceSuppressed: () => boolean;
     getStorageMode: () => RssDashboardSettings["storageMode"];
   }): void {
     this.isPersistenceSuppressed = options.isPersistenceSuppressed;
+    this.devicePlugin = {
+      pluginDir: options.pluginDir,
+      pluginId: options.pluginId,
+    };
     this.userState.configureDeviceLocalJournal(options);
+  }
+
+  /** An import's storage fields, with another device's plugin folder mapped to this one's. */
+  public resolveImportStorageTarget(
+    current: StorageImportTarget,
+    incoming: Partial<StorageImportTarget>,
+  ): StorageImportTarget {
+    return resolveStorageImportTarget(
+      current,
+      incoming,
+      this.devicePlugin ?? undefined,
+    );
   }
 
   /**
@@ -1191,7 +1241,7 @@ export class FeedStorageRepository {
           items: Array.isArray(feedItems) ? feedItems : [],
         };
       });
-      const storageTarget = resolveStorageImportTarget(settings, {
+      const storageTarget = this.resolveImportStorageTarget(settings, {
         storageMode: bundle.storageMode ?? importedMetadata.storageMode,
         storageFolder: importedMetadata.storageFolder,
         metadataStorageMode: bundle.metadataStorageMode,
@@ -1379,7 +1429,7 @@ export class FeedStorageRepository {
     });
 
     try {
-      const storageTarget = resolveStorageImportTarget(settings, {
+      const storageTarget = this.resolveImportStorageTarget(settings, {
         storageMode: bundle.settings.storageMode,
         storageFolder: bundle.settings.storageFolder,
         metadataStorageMode:
