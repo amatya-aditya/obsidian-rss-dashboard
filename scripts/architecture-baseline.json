@@ -20,7 +20,6 @@
       "src/settings/settings-tab.ts",
       "src/settings/tabs/about-settings-tab.ts",
       "src/settings/tabs/import-export-settings-tab.ts",
-      "src/settings/tabs/tags-settings-tab.ts",
       "src/views/dashboard-view.ts",
       "src/views/discover-view.ts",
       "src/views/kagi-smallweb-view.ts"
@@ -30,8 +29,7 @@
       [
         "main.ts",
         "src/settings/settings-tab.ts",
-        "src/settings/tabs/about-settings-tab.ts",
-        "src/settings/tabs/tags-settings-tab.ts"
+        "src/settings/tabs/about-settings-tab.ts"
       ]
     ]
   }

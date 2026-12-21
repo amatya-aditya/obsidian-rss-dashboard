@@ -10,7 +10,6 @@ export const SETTINGS_TAB_NAMES = [
   "General",
   "Storage",
   "Import/Export",
-  "Tags",
   "About",
 ] as const;
 

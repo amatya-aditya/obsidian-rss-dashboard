@@ -33,7 +33,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers";
 
 /** The tabs reviewed in #1819; About keeps its own layout. */
-const REVIEWED_TABS = ["General", "Import/Export", "Tags"];
+const REVIEWED_TABS = ["General", "Import/Export"];
 
 /**
  * Window widths that put the settings pane either side of the 400px row rule and
@@ -349,7 +349,7 @@ async function prepareMobileSettings(pages, options) {
         try {
           const readyExpression =
             "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 5); })()";
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 4); })()";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {

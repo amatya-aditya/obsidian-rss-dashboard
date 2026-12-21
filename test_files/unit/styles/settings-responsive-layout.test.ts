@@ -381,7 +381,7 @@ describe("responsive settings row layout", () => {
     expect(
       hasCssDeclarations(
         "settings.css",
-        ".rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-setting.setting-item",
+        ".rss-dashboard-auto-tag-setting.setting-item",
         [["grid-template-columns", "minmax(0, 1fr) minmax(0, 58%)"]],
       ),
     ).toBe(true);

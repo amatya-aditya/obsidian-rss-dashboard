@@ -27,7 +27,7 @@ export type { SettingsTabName } from "./tab-names";
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
-import { renderTagsSettingsTab } from "./tabs/tags-settings-tab";
+import { createTagsSettingsPage } from "./tags-search-definitions";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { renderAboutTab } from "./tabs/about-settings-tab";
 import {
@@ -194,6 +194,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       ),
       createHighlightsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createRulesSettingsPage(this.plugin),
+      createTagsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       legacy,
       createFreshRssSettingsPage(this.plugin),
     ];
@@ -309,10 +310,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
       case "Import/Export":
         renderImportExportSettingsTab(tabContent, this.plugin);
-        this.pendingSection = null;
-        break;
-      case "Tags":
-        renderTagsSettingsTab(tabContent, this.plugin, onRefresh);
         this.pendingSection = null;
         break;
       case "About":

@@ -13,9 +13,6 @@ vi.mock("../../../src/settings/tabs/storage-settings-tab", () => ({
 vi.mock("../../../src/settings/tabs/import-export-settings-tab", () => ({
   renderImportExportSettingsTab: vi.fn(),
 }));
-vi.mock("../../../src/settings/tabs/tags-settings-tab", () => ({
-  renderTagsSettingsTab: vi.fn(),
-}));
 vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
   renderAboutTab: vi.fn(),
 }));
@@ -118,7 +115,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(5);
+    expect(tabButtons).toHaveLength(4);
     expect(tabButtons[0].textContent).toBe("General");
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
@@ -174,9 +171,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     expect(selectedLabels()).toEqual(["About"]);
     expect(activeLabels()).toEqual(["About"]);
 
-    tab.activateTab("Tags");
-    expect(selectedLabels()).toEqual(["Tags"]);
-    expect(activeLabels()).toEqual(["Tags"]);
+    tab.activateTab("Import/Export");
+    expect(selectedLabels()).toEqual(["Import/Export"]);
+    expect(activeLabels()).toEqual(["Import/Export"]);
   });
 
   describe("focus after selecting a tab", () => {
@@ -210,9 +207,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     it("moves focus to the clicked tab even when another element had focus", async () => {
       const { button } = await setup();
 
-      button("Tags").click();
+      button("Import/Export").click();
 
-      expect(activeDocument.activeElement).toBe(button("Tags"));
+      expect(activeDocument.activeElement).toBe(button("Import/Export"));
     });
 
     it("does not move focus for activateTab(), refresh() or rss-settings-refresh", async () => {
@@ -220,23 +217,24 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
       const outside = document.body.appendChild(createEl("input"));
       outside.focus();
 
-      tab.activateTab("Tags");
-      expect(activeDocument.activeElement).not.toBe(button("Tags"));
+      tab.activateTab("Import/Export");
+      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
 
       tab.refresh();
-      expect(activeDocument.activeElement).not.toBe(button("Tags"));
+      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
 
       tab.containerEl
         .querySelector(".rss-dashboard-settings-tab-content")
         ?.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-      expect(activeDocument.activeElement).not.toBe(button("Tags"));
+      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
     });
   });
 
   it("switches tabs on button click and via activateTab()", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
-    const tags = await import("../../../src/settings/tabs/tags-settings-tab");
+    const tags =
+      await import("../../../src/settings/tabs/import-export-settings-tab");
     const about = await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
@@ -252,13 +250,17 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     aboutBtn.click();
     expect(vi.mocked(about.renderAboutTab)).toHaveBeenCalledTimes(1);
 
-    tab.activateTab("Tags");
-    expect(vi.mocked(tags.renderTagsSettingsTab)).toHaveBeenCalledTimes(1);
+    tab.activateTab("Import/Export");
+    expect(vi.mocked(tags.renderImportExportSettingsTab)).toHaveBeenCalledTimes(
+      1,
+    );
 
     // Invalid tab name is ignored
-    vi.mocked(tags.renderTagsSettingsTab).mockClear();
+    vi.mocked(tags.renderImportExportSettingsTab).mockClear();
     tab.activateTab("Nope");
-    expect(vi.mocked(tags.renderTagsSettingsTab)).toHaveBeenCalledTimes(0);
+    expect(vi.mocked(tags.renderImportExportSettingsTab)).toHaveBeenCalledTimes(
+      0,
+    );
   });
 
   it("responds to 'rss-settings-refresh' event by re-rendering", async () => {
