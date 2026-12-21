@@ -41,6 +41,7 @@ export interface StorageSettingsPlugin extends StorageHealthPlugin {
   app: App;
   settingTab: { display(): void } | null;
   settings: RssDashboardSettings;
+  manifest?: { id: string; dir?: string };
   isReadOnlyStorage: boolean;
   openStorageMigrationModal(): void;
   saveSettings(): Promise<void>;
@@ -116,6 +117,46 @@ export function getHiddenUserStateHint(
     return null;
   }
   return `Your feeds sync, but read, starred, and tag state (user-state.json) stays in the hidden folder ${metadataFolder}, which sync tools skip. To sync it too, set Metadata data.json location to a folder without a leading '.'.`;
+}
+
+export const PLUGIN_FOLDER_NO_SYNC_NOTE =
+  "This folder is inside the plugin's own folder. It stays on this device and does not sync. To sync, move it to a visible vault folder.";
+
+/**
+ * Whether a folder sits inside the plugin's own folder. A path under another
+ * config folder name (a copied or imported config) counts too, matching the
+ * `/plugins/<id>/` tail check in the settings store.
+ */
+export function isInsidePluginFolder(
+  folder: string,
+  plugin: Pick<StorageSettingsPlugin, "app" | "manifest">,
+): boolean {
+  const id = plugin.manifest?.id;
+  if (!id) {
+    return false;
+  }
+  const pluginDir = (
+    plugin.manifest?.dir ??
+    `${plugin.app?.vault?.configDir ?? ""}/plugins/${id}`
+  ).toLowerCase();
+  const path = normalizePath(folder).toLowerCase();
+  const own = normalizePath(pluginDir);
+  return (
+    path === own ||
+    path.startsWith(`${own}/`) ||
+    path.includes(`/plugins/${id.toLowerCase()}/`) ||
+    path.endsWith(`/plugins/${id.toLowerCase()}`)
+  );
+}
+
+function withPluginFolderNote(
+  description: string,
+  folder: string,
+  plugin: StorageSettingsPlugin,
+): string {
+  return isInsidePluginFolder(folder, plugin)
+    ? `${description} ${PLUGIN_FOLDER_NO_SYNC_NOTE}`
+    : description;
 }
 
 function renderStorageStatus(plugin: StorageSettingsPlugin): string {
@@ -258,7 +299,11 @@ function renderModeAndFolderSettings(
   const storageFolderSetting = new Setting(containerEl)
     .setName("Feed storage folder")
     .setDesc(
-      "Vault folder for per-feed shard files. A change takes effect only after you apply it. Adding a '.' prefix to the path will hide the folder. The '.' must be removed for Obsidian sync to work properly.",
+      withPluginFolderNote(
+        "Vault folder for per-feed shard files. A change takes effect only after you apply it. Adding a '.' prefix to the path will hide the folder. The '.' must be removed for Obsidian sync to work properly.",
+        plugin.settings.storageFolder,
+        plugin,
+      ),
     )
     .addText((text) => {
       text
@@ -588,7 +633,11 @@ function renderMetadataSettings(
   const metadataStorageFolderSetting = new Setting(containerEl)
     .setName("Metadata data.json location")
     .setDesc(
-      "Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync.",
+      withPluginFolderNote(
+        "Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync.",
+        plugin.getMetadataFilePath().replace(/\/data\.json$/, ""),
+        plugin,
+      ),
     )
     .addText((text) => {
       text
