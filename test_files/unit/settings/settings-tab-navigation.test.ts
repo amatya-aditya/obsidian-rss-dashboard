@@ -18,8 +18,8 @@ import {
 // ── SETTINGS_TAB_NAMES ───────────────────────────────────────────────────────
 
 describe("SETTINGS_TAB_NAMES", () => {
-  it("contains exactly 8 tabs", () => {
-    expect(SETTINGS_TAB_NAMES).toHaveLength(8);
+  it("contains exactly 7 tabs", () => {
+    expect(SETTINGS_TAB_NAMES).toHaveLength(7);
   });
 
   it("includes all expected tab names", () => {
@@ -28,7 +28,6 @@ describe("SETTINGS_TAB_NAMES", () => {
       "Storage",
       "Sidebar",
       "Rules",
-      "Highlights",
       "Import/Export",
       "Tags",
       "About",

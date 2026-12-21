@@ -4,8 +4,8 @@ import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   buildDefaultHighlights,
   isHighlightWordDuplicate,
-  renderHighlightsSettingsTab,
-} from "../../../src/settings/tabs/highlights-settings-tab";
+} from "../../../src/settings/tabs/highlights-settings-sections";
+import { renderHighlightsSettingsTab } from "./support/render-highlights-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { isToggleOn, setToggle } from "../test-toggle-helpers";
 import type RssDashboardPlugin from "../../../main";
@@ -114,6 +114,8 @@ function createFixture(options: FixtureOptions = {}) {
     app,
     settings,
     saveSettings,
+    isStorageWriteBlocked: false,
+    isReadOnlyStorage: false,
     getActiveDashboardView: vi.fn(async () =>
       options.hasDashboard === false ? null : dashboard,
     ),
@@ -240,13 +242,16 @@ describe("Highlights settings tab characterization: layout", () => {
     renderHighlightsSettingsTab(containerEl, plugin, onRefresh);
 
     expect(settingNames(containerEl)).toEqual([
+      "Highlighting",
       "Enable word highlighting",
       "Highlight locations",
       "Highlight in titles",
       "Highlight in summaries",
       "Highlight in content",
       "Highlight words",
+      "Highlight word list",
       "Add new word",
+      "New word",
       "Word or phrase",
       "Whole word only",
       "Case sensitive",
@@ -259,10 +264,6 @@ describe("Highlights settings tab characterization: layout", () => {
     expect(paragraphs).toEqual([
       [
         "Choose where to apply highlights:",
-        "rss-dashboard-settings-description",
-      ],
-      [
-        "Words and phrases to highlight in articles:",
         "rss-dashboard-settings-description",
       ],
       [
@@ -691,6 +692,27 @@ describe("Highlights settings tab characterization: editing a word", () => {
     const { saveSettings } = await edit("pencil");
     expect(saveSettings).toHaveBeenCalledTimes(1);
   });
+
+  it("does not accept an edit after storage becomes blocked while the modal is open", async () => {
+    modalAnswers.edit = "gamma";
+    const fixture = createFixture({ words: [makeWord("alpha")] });
+    renderHighlightsSettingsTab(
+      fixture.containerEl,
+      fixture.plugin,
+      fixture.onRefresh,
+    );
+    wordAction(
+      getWordRow(fixture.containerEl, "alpha"),
+      'Edit "alpha"',
+    ).click();
+    (
+      fixture.plugin as unknown as { isStorageWriteBlocked: boolean }
+    ).isStorageWriteBlocked = true;
+    await flushPromises();
+
+    expect(fixture.settings.highlights.words[0]?.text).toBe("alpha");
+    expect(fixture.saveSettings).not.toHaveBeenCalled();
+  });
 });
 
 describe("Highlights settings tab characterization: deleting a word", () => {
@@ -726,16 +748,62 @@ describe("Highlights settings tab characterization: deleting a word", () => {
     expect(calls).toEqual([]);
   });
 
-  it("removes the word, notifies, rebuilds the tab and refreshes only the status bar", async () => {
-    const { settings, notice, calls, dashboard } = await remove(true);
+  it("does not delete a word after storage becomes blocked during confirmation", async () => {
+    modalAnswers.confirm = true;
+    const fixture = createFixture({ words: [makeWord("alpha")] });
+    renderHighlightsSettingsTab(
+      fixture.containerEl,
+      fixture.plugin,
+      fixture.onRefresh,
+    );
+    wordAction(
+      getWordRow(fixture.containerEl, "alpha"),
+      'Delete "alpha"',
+    ).click();
+    (
+      fixture.plugin as unknown as { isStorageWriteBlocked: boolean }
+    ).isStorageWriteBlocked = true;
+    await flushPromises();
+
+    expect(fixture.settings.highlights.words.map((word) => word.text)).toEqual([
+      "alpha",
+    ]);
+    expect(fixture.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("removes the word, notifies, and refreshes the dashboard and reader", async () => {
+    modalAnswers.confirm = true;
+    const fixture = createFixture({
+      words: [makeWord("alpha"), makeWord("beta")],
+      reader: "ready",
+    });
+    const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
+    renderHighlightsSettingsTab(
+      fixture.containerEl,
+      fixture.plugin,
+      fixture.onRefresh,
+    );
+    wordAction(
+      getWordRow(fixture.containerEl, "alpha"),
+      'Delete "alpha"',
+    ).click();
+    await flushPromises();
+    const { settings, calls, dashboard } = fixture;
 
     expect(settings.highlights.words.map((w) => w.text)).toEqual(["beta"]);
     expect(notice).toHaveBeenCalledWith(
       "[Stub Notice]",
-      'Deleted highlight word "alpha". Refresh the dashboard to apply highlight changes.',
+      'Deleted highlight word "alpha"',
     );
-    expect(calls).toEqual(["save", "onRefresh", "statusBar"]);
-    expect(dashboard.render).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      "save",
+      "onRefresh",
+      "statusBar",
+      "revealLeaf",
+      "dashboard.render",
+      "reader.displayItem",
+    ]);
+    expect(dashboard.render).toHaveBeenCalledOnce();
   });
 
   it("ignores the status bar refresh when no dashboard is open", async () => {
@@ -831,8 +899,14 @@ describe("Highlights settings tab characterization: adding a word", () => {
         createdAt: now,
       },
     ]);
-    expect(calls).toEqual(["save", "onRefresh", "statusBar"]);
-    expect(dashboard.render).not.toHaveBeenCalled();
+    expect(calls).toEqual([
+      "save",
+      "onRefresh",
+      "statusBar",
+      "revealLeaf",
+      "dashboard.render",
+    ]);
+    expect(dashboard.render).toHaveBeenCalledOnce();
   });
 
   it("uses the default color and creates highlights settings when missing", async () => {

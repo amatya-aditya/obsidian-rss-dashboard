@@ -19,7 +19,6 @@
       "src/modals/storage-migration-modal.ts",
       "src/settings/settings-tab.ts",
       "src/settings/tabs/about-settings-tab.ts",
-      "src/settings/tabs/highlights-settings-tab.ts",
       "src/settings/tabs/import-export-settings-tab.ts",
       "src/settings/tabs/rules-settings-tab.ts",
       "src/settings/tabs/sidebar-settings-tab.ts",
@@ -34,7 +33,6 @@
         "main.ts",
         "src/settings/settings-tab.ts",
         "src/settings/tabs/about-settings-tab.ts",
-        "src/settings/tabs/highlights-settings-tab.ts",
         "src/settings/tabs/rules-settings-tab.ts",
         "src/settings/tabs/sidebar-settings-tab.ts",
         "src/settings/tabs/tags-settings-tab.ts"

@@ -1,8 +1,9 @@
 /** The plugin surface the Highlights tab sections read and write. */
 import type { App, WorkspaceLeaf } from "obsidian";
 import type { RssDashboardSettings } from "../../types/types";
+import type { SettingsWriteState } from "../setting-rows";
 
-export interface HighlightsSettingsPlugin {
+export interface HighlightsSettingsPlugin extends SettingsWriteState {
   app: App;
   settings: RssDashboardSettings;
   saveSettings(): Promise<void>;
