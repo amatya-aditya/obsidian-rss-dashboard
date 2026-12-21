@@ -10,7 +10,7 @@
 // It only reads the running app; it never writes to a vault, and the probe
 // output is not committed. Requires Obsidian started with a debug port on a
 // disposable profile and a throwaway vault open (see "Driving the vault over
-// CDP" in docs/development/fixture-vault.md).
+// CDP" in docs/development/fixture-vault.md and docs/development/fixture-vault/).
 
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
@@ -35,7 +35,8 @@ Any options (for example --port 9333) are passed to the harness for every
 driver. Diff the output against test_files/stubs/obsidian-console-probes.md.
 
 See "Re-running these probes (drift check)" in that ledger, and
-"Driving the vault over CDP" in docs/development/fixture-vault.md.`;
+"Driving the vault over CDP" in docs/development/fixture-vault.md
+and docs/development/fixture-vault/cdp-launch.md.`;
 
 /** Every probe driver, the version guard first, then the rest by name. */
 export function listProbeFiles(dir = PROBES_DIR) {

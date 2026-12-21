@@ -22,8 +22,8 @@ settings, so a bug found here can be reproduced by anyone.
 Everything displays offline. Preview images and media need a network
 connection, and a manual refresh fetches the real feeds.
 
-The full scenario table is in `docs/development/fixture-vault.md` in the
-repository.
+The full scenario table is in `docs/development/fixture-vault/seeded-scenarios.md` in
+the repository.
 
 ## Other notes
 

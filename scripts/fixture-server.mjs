@@ -3,8 +3,7 @@
 // tracking counter, can point at a file owned by this repository instead of an
 // off-repo server. It also answers one synthesized feed whose request headers
 // it prints, so a tester can see what the plugin claims to be when it fetches.
-// See "Fixture pages and the fixture server" in
-// docs/development/fixture-vault.md.
+// See docs/development/fixture-vault/fixture-server.md.
 //
 //   npm run fixture:serve
 //   node scripts/fixture-server.mjs [--port <port>] [--host <host>]

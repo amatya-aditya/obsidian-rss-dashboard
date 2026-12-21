@@ -2,7 +2,8 @@
 // (test_files/fixture-vault): the Shard storage v2 files, the plugin's
 // bootstrap data.json, and the JSON import fixtures. Output is deterministic,
 // so re-running it on an unchanged script leaves the committed files as they
-// are. See docs/development/fixture-vault.md.
+// are. See docs/development/fixture-vault.md and
+// docs/development/fixture-vault/seeded-scenarios.md.
 //
 // Every article is placeholder text built from the word list below. Links and
 // media point at example.com (reserved for documentation, RFC 2606) except
@@ -61,8 +62,8 @@ export const OG_IMAGE_BODY_FILE = "og-image-body.png";
 export const OG_IMAGE_BODY_URL = `${FIXTURE_SERVER_ORIGIN}/${OG_IMAGE_BODY_FILE}`;
 // The one address the fixture server answers with a synthesized feed instead of
 // a page from the folder, printing the request's identity headers as it does.
-// The seeded feed below points at it. See "Checking the outbound User-Agent" in
-// docs/development/fixture-vault.md.
+// The seeded feed below points at it. See
+// docs/development/fixture-vault/fixture-server.md.
 export const FIXTURE_FEED_PATH = "/user-agent-feed.xml";
 export const FIXTURE_FEED_URL = `${FIXTURE_SERVER_ORIGIN}${FIXTURE_FEED_PATH}`;
 // #1201: a page that is not a feed but advertises the synthesized feed above, so
@@ -73,8 +74,8 @@ export const FEED_ADVERTISING_PAGE = "feed-advertising-page.html";
 // The seeded podcast's audio (#1929). The fixture server synthesizes the tone
 // rather than committing a binary, answers it with byte ranges so a media
 // element can seek, and trickles it so a download is still in flight after
-// playback starts. See "Podcast audio and the fixture server" in
-// docs/development/fixture-vault.md.
+// playback starts. See
+// docs/development/fixture-vault/fixture-server.md.
 export const PODCAST_AUDIO_PATH = "/podcast-audio.wav";
 export const PODCAST_AUDIO_SECONDS = 600;
 export const PODCAST_AUDIO_SAMPLE_RATE = 8000;

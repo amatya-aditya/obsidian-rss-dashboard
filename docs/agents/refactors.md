@@ -27,6 +27,6 @@ mechanics, beside the suppression, ratchet, and characterization-test rules.
 9. Preserve `onload` order, `this` binding for callbacks, and
    async/debounce/watcher-suppression timing exactly.
 10. Report the raw `vitest` summary line and `git diff --stat`.
-11. Test manually in the fixture vault, following **Testing a refactor** in
-    `docs/development/fixture-vault.md`. Run the ticket's scoped checklist,
+11. Test manually in the fixture vault, following
+    `docs/development/fixture-vault/testing-a-refactor.md`. Run the ticket's scoped checklist,
     including its extra checks, and verify the files on disk as well as the UI.

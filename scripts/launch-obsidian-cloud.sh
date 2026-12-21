@@ -6,7 +6,7 @@
 #   scripts/launch-obsidian-cloud.sh stop    # stop only the instance this script started
 #
 # Run `npm run build` first so the plugin build exists. Details and the CDP
-# harness are in docs/development/fixture-vault.md ("Headless Obsidian in a
+# harness are in docs/development/fixture-vault/headless-linux.md ("Headless Obsidian in a
 # Linux container").
 set -euo pipefail
 
