@@ -152,6 +152,11 @@
   margin-top: 8px;
 }
 
+/* On the native Rules page the editor sits in a row control, which ends its text. */
+.rss-dashboard-settings-custom-block .rss-keyword-filter-editor {
+  text-align: start;
+}
+
 .rss-keyword-filter-editor-controls {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr);

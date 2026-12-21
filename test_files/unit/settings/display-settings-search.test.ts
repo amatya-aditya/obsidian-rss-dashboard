@@ -542,7 +542,7 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(6);
+    ).toHaveLength(5);
 
     expect(
       Array.from(surface.querySelectorAll('[role="tab"]')).map(

@@ -32,7 +32,7 @@ import { basename, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers";
 
-/** The tabs reviewed in #1819; Rules and About keep their own layout. */
+/** The tabs reviewed in #1819; About keeps its own layout. */
 const REVIEWED_TABS = ["General", "Import/Export", "Tags"];
 
 /**
@@ -349,7 +349,7 @@ async function prepareMobileSettings(pages, options) {
         try {
           const readyExpression =
             "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 6); })()";
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 5); })()";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {
