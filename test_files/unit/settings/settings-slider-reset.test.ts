@@ -8,7 +8,7 @@ import {
   addImageCacheLimitSlider,
 } from "../../../src/settings/tabs/display-settings-sections";
 import { renderSidebarSettingsSections } from "../../../src/settings/tabs/sidebar-settings-sections";
-import { renderArticleSavingSettingsTab } from "../../../src/settings/tabs/article-saving-settings-tab";
+import { renderArticleSavingPage } from "./render-article-saving-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 function settingsRow(parent: HTMLElement, label: string): HTMLElement {
@@ -126,11 +126,7 @@ describe("settings slider resets", () => {
       plugin as unknown as Parameters<typeof renderSidebarSettingsSections>[1],
       vi.fn(),
     );
-    renderArticleSavingSettingsTab(
-      settingsRoot,
-      plugin as unknown as Parameters<typeof renderArticleSavingSettingsTab>[1],
-      vi.fn(),
-    );
+    renderArticleSavingPage(settingsRoot.createDiv(), plugin, vi.fn());
     for (const [label, expected] of [
       ["Left padding", 2],
       ["Right padding", 2],

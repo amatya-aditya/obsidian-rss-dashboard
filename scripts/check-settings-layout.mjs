@@ -36,7 +36,6 @@ import { setTimeout } from "node:timers";
 const REVIEWED_TABS = [
   "General",
   "Sidebar",
-  "Article saving",
   "Highlights",
   "Import/Export",
   "Tags",

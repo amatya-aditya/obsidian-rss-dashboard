@@ -27,7 +27,6 @@ export type { SettingsTabName } from "./tab-names";
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
 import { renderSidebarSettingsTab } from "./tabs/sidebar-settings-tab";
-import { renderArticleSavingSettingsTab } from "./tabs/article-saving-settings-tab";
 import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
 import { renderHighlightsSettingsTab } from "./tabs/highlights-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
@@ -51,7 +50,27 @@ import {
   readMediaSettingValue,
   writeMediaSettingValue,
 } from "./media-search-definitions";
+import {
+  createArticleSavingSettingsPage,
+  isArticleSavingSettingKey,
+  readArticleSavingSettingValue,
+  writeArticleSavingSettingValue,
+} from "./article-saving-search-definitions";
 import { createFreshRssSettingsPage } from "./freshrss-settings";
+
+/** Native pages that own their keys by prefix; Display takes the rest. */
+const NATIVE_STORES = [
+  {
+    owns: isMediaSettingKey,
+    read: readMediaSettingValue,
+    write: writeMediaSettingValue,
+  },
+  {
+    owns: isArticleSavingSettingKey,
+    read: readArticleSavingSettingValue,
+    write: writeArticleSavingSettingValue,
+  },
+];
 
 const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
 
@@ -149,23 +168,27 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     return [
       display,
       createMediaSettingsPage(this.plugin),
+      createArticleSavingSettingsPage(this.plugin, () =>
+        this.redrawDefinitions(),
+      ),
       legacy,
       createFreshRssSettingsPage(this.plugin),
     ];
   }
 
   getControlValue(key: string): unknown {
-    return isMediaSettingKey(key)
-      ? readMediaSettingValue(this.plugin, key)
+    const store = NATIVE_STORES.find((candidate) => candidate.owns(key));
+    return store
+      ? store.read(this.plugin, key)
       : readDisplaySettingValue(this.plugin, key);
   }
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     // Rebuilds the definitions so dependent rows pick up their new state.
-    const write = isMediaSettingKey(key)
-      ? writeMediaSettingValue
-      : writeDisplaySettingValue;
-    const redraws = await write(this.plugin, key, value);
+    const store = NATIVE_STORES.find((candidate) => candidate.owns(key));
+    const redraws = store
+      ? await store.write(this.plugin, key, value)
+      : await writeDisplaySettingValue(this.plugin, key, value);
     // A refused write leaves the control showing the new value until redrawn.
     if (redraws || this.plugin.isStorageWriteBlocked) this.redrawDefinitions();
   }
@@ -268,10 +291,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
           onRefresh,
           this.pendingSection ?? undefined,
         );
-        this.pendingSection = null;
-        break;
-      case "Article saving":
-        renderArticleSavingSettingsTab(tabContent, this.plugin, onRefresh);
         this.pendingSection = null;
         break;
       case "Rules":

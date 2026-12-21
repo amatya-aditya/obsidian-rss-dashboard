@@ -175,8 +175,8 @@ describe("palette command registration", () => {
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    // Every tab, plus the native Display and Media pages.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 2);
+    // Every tab, plus the native Display, Media and Article saving pages.
+    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 3);
   });
 });
 
@@ -185,7 +185,15 @@ describe("settings commands", () => {
     const { run, plugin } = setup();
 
     const [general, storage, sidebar, ...rest] = SETTINGS_TAB_NAMES;
-    const pageNames = [general, storage, "Display", sidebar, "Media", ...rest];
+    const pageNames = [
+      general,
+      storage,
+      "Display",
+      sidebar,
+      "Media",
+      "Article saving",
+      ...rest,
+    ];
     for (const [index, tabName] of pageNames.entries()) {
       await run(EXPECTED_SETTINGS_IDS[index] ?? "");
       expect(plugin.openSettingsToTab).toHaveBeenLastCalledWith(tabName);
