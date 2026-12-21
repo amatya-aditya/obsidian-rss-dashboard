@@ -1,11 +1,46 @@
 import { describe, expect, it } from "vitest";
 import {
+  packageManifestAffectsTests,
   planStagedChecks,
   formatProgressHeartbeat,
   formatProgressStart,
   summarizeStep,
   vitestFileSummary,
 } from "../../scripts/run-staged-checks.mjs";
+
+describe("packageManifestAffectsTests", () => {
+  const manifest = (extra: Record<string, unknown>) =>
+    JSON.stringify({ name: "x", scripts: { a: "1" }, ...extra });
+
+  it("ignores a change to scripts alone", () => {
+    expect(
+      packageManifestAffectsTests(
+        manifest({}),
+        JSON.stringify({ name: "x", scripts: { a: "1", b: "2" } }),
+      ),
+    ).toBe(false);
+  });
+
+  it("counts a dependency, version, or other field change", () => {
+    expect(
+      packageManifestAffectsTests(
+        manifest({}),
+        manifest({ devDependencies: { vitest: "5" } }),
+      ),
+    ).toBe(true);
+    expect(
+      packageManifestAffectsTests(
+        manifest({ version: "1" }),
+        manifest({ version: "2" }),
+      ),
+    ).toBe(true);
+  });
+
+  it("assumes it matters when either side cannot be read", () => {
+    expect(packageManifestAffectsTests("", manifest({}))).toBe(true);
+    expect(packageManifestAffectsTests(manifest({}), "{not json")).toBe(true);
+  });
+});
 
 describe("planStagedChecks", () => {
   it("skips linting and tests when only prose changed", () => {
@@ -80,6 +115,23 @@ describe("planStagedChecks", () => {
       mode: "all",
       files: [],
     });
+  });
+
+  it("runs only related tests when package.json changes nothing a test can see", () => {
+    const plan = planStagedChecks(
+      ["package.json", "scripts/simulate-plugin-folder-sync.mjs"],
+      { packageJsonAffectsTests: false },
+    );
+    expect(plan.tests.mode).toBe("related");
+    expect(plan.lint).toContain("package.json");
+  });
+
+  it("still runs the full suite for a lockfile change, whatever package.json did", () => {
+    expect(
+      planStagedChecks(["package.json", "package-lock.json"], {
+        packageJsonAffectsTests: false,
+      }).tests.mode,
+    ).toBe("all");
   });
 
   it("lints the staged package manifest for banned dependencies", () => {

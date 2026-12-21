@@ -30,12 +30,33 @@ const WHOLE_SUITE_TRIGGERS = [
 // command line that Windows may truncate.
 const MAX_EXPLICIT_LINT_FILES = 150;
 
-export function planStagedChecks(stagedPaths) {
+/**
+ * Whether a package.json edit can change a test's outcome. Adding or editing a
+ * script cannot; a dependency, version, or other field can. An unreadable side
+ * counts as affecting, so the safe full suite runs.
+ */
+export function packageManifestAffectsTests(before, after) {
+  try {
+    const { scripts: _before, ...rest } = JSON.parse(before);
+    const { scripts: _after, ...next } = JSON.parse(after);
+    return JSON.stringify(rest) !== JSON.stringify(next);
+  } catch {
+    return true;
+  }
+}
+
+export function planStagedChecks(
+  stagedPaths,
+  { packageJsonAffectsTests = true } = {},
+) {
   const paths = stagedPaths.map((p) => p.replace(/\\/g, "/"));
 
   const lint = paths.filter((p) => LINTABLE.test(p) || p === "package.json");
 
-  if (paths.some((p) => WHOLE_SUITE_TRIGGERS.some((re) => re.test(p)))) {
+  const triggersWholeSuite = (p) =>
+    WHOLE_SUITE_TRIGGERS.some((re) => re.test(p)) &&
+    !(p === "package.json" && !packageJsonAffectsTests);
+  if (paths.some(triggersWholeSuite)) {
     return { lint, tests: { mode: "all", files: [] } };
   }
 
@@ -58,6 +79,14 @@ export function planStagedChecks(stagedPaths) {
         ? { mode: "related", files }
         : { mode: "none", files: [] },
   };
+}
+
+function gitShow(spec) {
+  const result = spawnSync("git", ["show", spec], {
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return result.status === 0 ? result.stdout : "";
 }
 
 function stagedPaths() {
@@ -232,7 +261,15 @@ async function runNodeWithProgress(
 }
 
 async function main() {
-  const plan = planStagedChecks(stagedPaths());
+  const staged = stagedPaths();
+  const plan = planStagedChecks(staged, {
+    packageJsonAffectsTests:
+      !staged.includes("package.json") ||
+      packageManifestAffectsTests(
+        gitShow("HEAD:package.json"),
+        gitShow(":package.json"),
+      ),
+  });
 
   if (plan.lint.length > 0) {
     const targets =
