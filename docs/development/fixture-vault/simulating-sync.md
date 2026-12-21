@@ -94,6 +94,8 @@ held as failed while the pointer names a `data/` folder that holds no
 `data.json`. On the first launch of a fresh profile, the dashboard once showed "Storage
 recovery in progress" (`user-state.json` is missing) instead, with default
 settings in memory; **Reload app without saving** then showed the banner above.
-The cause was not established, so read the result after a reload. The fix for a
+The cause was not established
+([#2055](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2055)),
+so read the result after a reload. The fix for a
 user is the one ADR 0056 gives: move to a visible vault
 folder on the first device.
