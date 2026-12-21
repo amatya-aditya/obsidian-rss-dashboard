@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveStorageImportTarget } from "../../../src/services/feed-storage-repository";
 
 import { OpmlManager } from "../../../src/services/opml-manager";
 import {
@@ -66,6 +67,7 @@ function importService(settings: RssDashboardSettings) {
     kind: ImportKind;
   }> = [];
   const service = new ImportExportService({
+    resolveStorageTarget: resolveStorageImportTarget,
     settings,
     isMobile: false,
     importUserPreferences: async (preferences, kind) => {

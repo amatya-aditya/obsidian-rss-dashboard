@@ -1379,6 +1379,8 @@ describe("FeedStorageRepository", () => {
     }
 
     beforeEach(() => {
+      // The repository learns this device's plugin folder from the settings
+      // store through this call; an import maps paths only after it.
       repository.configureDeviceLocalJournal({
         pluginDir: OWN,
         pluginId: "rss-dashboard",

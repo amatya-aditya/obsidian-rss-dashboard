@@ -23,7 +23,6 @@ import {
 } from "./import-confirmation-model";
 import {
   normalizeFolderPath,
-  resolveStorageImportTarget,
   type StorageImportTarget,
 } from "./feed-storage-repository";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
@@ -80,7 +79,7 @@ export class ImportExportService {
    * @param {Function} [options.importUserPreferences] Optional function to apply a user preferences file, as a Replacing or Overwriting import
    * @param {Function} [options.confirmImport] Asks the user to confirm a Replacing or Overwriting import; without it, imports commit unasked
    * @param {Function} [options.getUnloadedFeedCount] Number of feeds whose articles this device has not loaded
-   * @param {Function} [options.resolveStorageTarget] Maps an import's storage fields to this device, as the apply step does
+   * @param {Function} options.resolveStorageTarget Maps an import's storage fields to this device, as the apply step does
    */
   constructor(options: {
     settings: RssDashboardSettings;
@@ -99,7 +98,7 @@ export class ImportExportService {
       confirmation: ImportConfirmation,
     ) => Promise<ImportDecision>;
     getUnloadedFeedCount?: () => number;
-    resolveStorageTarget?: (
+    resolveStorageTarget: (
       current: StorageImportTarget,
       incoming: Partial<StorageImportTarget>,
     ) => StorageImportTarget;
@@ -116,8 +115,7 @@ export class ImportExportService {
     this.confirmImport =
       options.confirmImport ?? (() => Promise.resolve("confirm"));
     this.getUnloadedFeedCount = options.getUnloadedFeedCount ?? (() => 0);
-    this.resolveStorageTarget =
-      options.resolveStorageTarget ?? resolveStorageImportTarget;
+    this.resolveStorageTarget = options.resolveStorageTarget;
   }
 
   /**

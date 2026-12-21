@@ -119,6 +119,7 @@ describe("Import confirmation", () => {
     it("writes nothing and reports a canceled import when the user cancels", async () => {
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -138,6 +139,7 @@ describe("Import confirmation", () => {
       confirmImport.mockResolvedValue("confirm");
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -155,6 +157,7 @@ describe("Import confirmation", () => {
 
     it("compares current and incoming feed data, naming the file", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle: vi.fn().mockResolvedValue(undefined),
@@ -183,6 +186,7 @@ describe("Import confirmation", () => {
     it("rejects an invalid bundle with its validation error before asking", async () => {
       const importFeedBundle = vi.fn().mockResolvedValue(undefined);
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle,
@@ -199,6 +203,7 @@ describe("Import confirmation", () => {
 
     it("rejects malformed JSON before asking", async () => {
       const svc = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importFeedBundle: vi.fn().mockResolvedValue(undefined),
@@ -231,6 +236,7 @@ describe("Import confirmation", () => {
 
     function service(importSettingsBundle = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importSettingsBundle: importSettingsBundle.mockResolvedValue(undefined),
@@ -306,8 +312,6 @@ describe("Import confirmation", () => {
       const bundle = {
         ...settingsBundle({
           storageFolder: `${other}/data/feeds`,
-          metadataStorageMode: "vault-location",
-          metadataStorageFolder: `${other}/data`,
         }),
         metadataStorageMode: "vault-location",
         metadataStorageFolder: `${other}/data`,
@@ -460,6 +464,7 @@ describe("Import confirmation", () => {
 
     function service(importPortableDataBundle = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importPortableDataBundle:
@@ -530,6 +535,7 @@ describe("Import confirmation", () => {
   describe("User preferences", () => {
     function service(importUserPreferences = vi.fn()) {
       return new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
         settings: currentSettings(),
         isMobile: false,
         importUserPreferences:

@@ -33,8 +33,8 @@ To sync, move to a visible vault folder on your existing device, in Settings →
 
 If you copy a config folder to make another profile (for example `.obsidian` to
 `.obsidian-mobile`), or import a bundle made on a device with a different config folder
-name, a path under that folder's `plugins/rss-dashboard` is read as this device's own plugin
-folder. A folder you chose yourself is never changed.
+name, a path that starts with that config folder and then `plugins/rss-dashboard` is read as
+this device's own plugin folder. Any other folder is left as you set it.
 
 Then follow the steps below to set up your other devices.
 

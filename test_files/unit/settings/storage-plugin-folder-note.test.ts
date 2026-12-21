@@ -116,6 +116,22 @@ describe("Storage tab plugin-folder sync note", () => {
     );
   });
 
+  it("omits the note for a vault folder that merely contains the plugin folder's name", () => {
+    const el = render(
+      {
+        storageFolder: "Notes/plugins/rss-dashboard/feeds",
+        metadataStorageFolder: "Notes/.obsidian/plugins/rss-dashboard",
+      },
+      "Notes/.obsidian/plugins/rss-dashboard/data.json",
+    );
+    expect(settingDescription(el, "Feed storage folder")).not.toContain(
+      PLUGIN_FOLDER_NO_SYNC_NOTE,
+    );
+    expect(settingDescription(el, "Metadata data.json location")).not.toContain(
+      PLUGIN_FOLDER_NO_SYNC_NOTE,
+    );
+  });
+
   it("omits the note for visible vault folders", () => {
     const el = render(
       {
