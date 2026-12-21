@@ -114,7 +114,9 @@ describe("simulate-plugin-folder-sync", () => {
       first,
       second,
       dryRun: true,
-      log: (line: string) => lines.push(line),
+      log: (line: string) => {
+        lines.push(line);
+      },
     });
 
     expect(existsSync(second)).toBe(false);
@@ -194,7 +196,9 @@ describe("simulate-plugin-folder-sync", () => {
     simulatePluginFolderSync({
       first,
       second,
-      log: (line: string) => lines.push(line),
+      log: (line: string) => {
+        lines.push(line);
+      },
     });
 
     const output = lines.join("\n");
