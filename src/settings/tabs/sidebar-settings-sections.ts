@@ -217,19 +217,16 @@ export function iconDescription(icon: SidebarIconConfig): string {
   return `Show the ${icon.label} icon in the sidebar header`;
 }
 
-function isToolbarHidden(context: IconRowsContext): boolean {
-  return context.plugin.settings.display.hideToolbarEntirely ?? false;
-}
-
-function currentIconOrder(plugin: SidebarSettingsPlugin): string[] {
-  return plugin.settings.display.iconOrder?.length
-    ? plugin.settings.display.iconOrder
-    : [...SIDEBAR_ICON_IDS];
+/** Whether the toolbar is hidden, which disables the icon rows. */
+export function isToolbarHidden(plugin: SidebarSettingsPlugin): boolean {
+  return plugin.settings.display.hideToolbarEntirely ?? false;
 }
 
 /** The icon ids in their stored order. */
-export function orderedIconIds(plugin: SidebarSettingsPlugin): string[] {
-  return currentIconOrder(plugin);
+export function currentIconOrder(plugin: SidebarSettingsPlugin): string[] {
+  return plugin.settings.display.iconOrder?.length
+    ? plugin.settings.display.iconOrder
+    : [...SIDEBAR_ICON_IDS];
 }
 
 function clearIconRowDragState(
@@ -338,7 +335,7 @@ function createMoveButton(
   button.setAttribute("aria-label", `Move ${icon.label} ${direction}`);
   button.textContent = direction === "up" ? "↑" : "↓";
   button.addEventListener("click", () => {
-    if (isToolbarHidden(context)) return;
+    if (isToolbarHidden(context.plugin)) return;
     const currentOrder = currentIconOrder(plugin);
     const idx = currentOrder.indexOf(id);
     const swapIdx = direction === "up" ? idx - 1 : idx + 1;
@@ -365,7 +362,7 @@ function attachIconRowDragHandlers(
   const rowsEl = (): ParentNode | null => rowEl.parentElement;
 
   dragHandle.addEventListener("dragstart", (e: DragEvent) => {
-    if (isToolbarHidden(context)) {
+    if (isToolbarHidden(context.plugin)) {
       e.preventDefault();
       return;
     }
@@ -381,7 +378,7 @@ function attachIconRowDragHandlers(
 
   rowEl.addEventListener("dragover", (e: DragEvent) => {
     if (
-      isToolbarHidden(context) ||
+      isToolbarHidden(context.plugin) ||
       !context.draggedIconId ||
       context.draggedIconId === id
     )
@@ -421,7 +418,7 @@ function attachIconRowDragHandlers(
 
   rowEl.addEventListener("drop", (e: DragEvent) => {
     e.preventDefault();
-    if (isToolbarHidden(context)) {
+    if (isToolbarHidden(context.plugin)) {
       clearIconRowDragState(context, rowsEl());
       return;
     }

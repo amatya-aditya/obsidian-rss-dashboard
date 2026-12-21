@@ -92,6 +92,13 @@ export const DOMAIN_ICON_TOGGLES: DomainIconToggle[] = [
   },
 ];
 
+function isWriteBlocked(plugin: SidebarSettingsPlugin): boolean {
+  return (
+    (plugin as { isStorageWriteBlocked?: boolean }).isStorageWriteBlocked ===
+    true
+  );
+}
+
 /**
  * Applies a feed icon toggle: turning it on looks up the icons in the
  * background, and turning it off asks first, then clears the cached ones.
@@ -183,11 +190,13 @@ export async function applyDomainIconToggle(
       cancelLabel: "Cancel",
       confirmLabel,
       onConfirm() {
+        if (isWriteBlocked(plugin)) return;
         clearIconOnDisable(entries as { feed: Feed; needsRefresh: boolean }[]);
       },
     });
 
-    if (confirmed) {
+    // The prompt can stay open while storage turns read-only or starts syncing.
+    if (confirmed && !isWriteBlocked(plugin)) {
       plugin.settings.display[settingKey] = false;
       await plugin.saveSettings();
       const view = await plugin.getActiveDashboardView();

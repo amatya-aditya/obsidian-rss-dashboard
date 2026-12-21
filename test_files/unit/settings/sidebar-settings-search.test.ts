@@ -108,7 +108,7 @@ const EXCLUDED = [
 
 /** Which stored display values belong to the Sidebar area. */
 const SIDEBAR_STORED_KEY =
-  /^(sidebar[A-Z]|hide(DefaultRssIcon|EmptyFeeds|FeedFetchErrorBadges|ToolbarEntirely|Icon[A-Z])|(allFeeds|folder|feed)UnreadBadge|show(AllFeeds|Folder|Feed)UnreadBadges|useDomainIcons|iconOrder)/;
+  /^(?!mobile)(.*)(sidebar|badge|icon|toolbar|emptyfeeds|fetcherror)/i;
 
 function createPlugin(overrides: Record<string, unknown> = {}) {
   return {
@@ -350,6 +350,61 @@ describe("Sidebar page definitions", () => {
     expect(plugin.settings.display.sidebarItemPaddingLeft).toBe(2);
     expect(plugin.settings.display.showFeedUnreadBadges).toBe(true);
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it("saves no badge color from the hex box or picker once storage is blocked", async () => {
+    const refresh = vi.fn();
+    const plugin = createPlugin();
+    const setting = draw(plugin, "Folders badge", refresh);
+    const text = setting.settingEl.querySelector<HTMLInputElement>(
+      'input[aria-label="Folders badge hex color"]',
+    )!;
+    const picker = setting.settingEl.querySelector<HTMLInputElement>(
+      'input[type="color"]',
+    )!;
+
+    plugin.isStorageWriteBlocked = true;
+    text.value = "#123456";
+    text.dispatchEvent(new Event("input"));
+    picker.value = "#654321";
+    picker.dispatchEvent(new Event("input"));
+    picker.dispatchEvent(new Event("change"));
+    await settle();
+
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+    expect(plugin.settings.display.folderUnreadBadgeColor).not.toBe("#123456");
+    expect(plugin.settings.display.folderUnreadBadgeColor).not.toBe("#654321");
+  });
+
+  it("keeps a feed icon on when storage becomes blocked during its clearing prompt", async () => {
+    const plugin = createPlugin();
+    plugin.settings.display.useDomainIconsRss = true;
+    vi.mocked(showDomainIconToggleConfirm).mockImplementation(async () => {
+      plugin.isStorageWriteBlocked = true;
+      return true;
+    });
+
+    await writeSidebarSettingValue(
+      asPagePlugin(plugin),
+      "sidebar.useDomainIconsRss",
+      false,
+    );
+
+    expect(plugin.settings.display.useDomainIconsRss).toBe(true);
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("gives a row with no description just the read-only reason", () => {
+    const plugin = createPlugin({
+      isStorageWriteBlocked: true,
+      isReadOnlyStorage: true,
+    });
+    const reset = rows(plugin).find(
+      ([, item]) => item.name === "Reset icon order & visibility",
+    )![1];
+
+    expect(reset.desc).toMatch(/^[^\s.]/);
+    expect(reset.desc).not.toMatch(/^\.|^\s/);
   });
 
   it("disables the icon rows while the toolbar is hidden", () => {

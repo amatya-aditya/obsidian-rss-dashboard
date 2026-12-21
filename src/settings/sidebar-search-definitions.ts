@@ -25,7 +25,8 @@ import {
   mountIconRow,
   mountResetIconsButton,
   mountSpacingSetting,
-  orderedIconIds,
+  currentIconOrder,
+  isToolbarHidden,
   refreshSidebar,
   type IconRowsContext,
   type SpacingKey,
@@ -61,9 +62,13 @@ function domainIconToggle(key: DomainIconKey): Binding<Plugin> {
   };
 }
 
+const HIDE_DEFAULT_RSS_ICON = "sidebar.hideDefaultRssIcon";
+const HIDE_EMPTY_FEEDS = "sidebar.hideEmptyFeeds";
+const domainIconRowKey = (key: DomainIconKey) => `sidebar.${key}`;
+
 const BINDINGS: Record<string, Binding<Plugin>> = {
-  "sidebar.hideDefaultRssIcon": displayToggle("hideDefaultRssIcon"),
-  "sidebar.hideEmptyFeeds": displayToggle("hideEmptyFeeds"),
+  [HIDE_DEFAULT_RSS_ICON]: displayToggle("hideDefaultRssIcon"),
+  [HIDE_EMPTY_FEEDS]: displayToggle("hideEmptyFeeds"),
   // Stored inverted: the page shows "show", the setting records "hide".
   "sidebar.showFeedFetchErrorBadges": {
     read: (plugin) => !plugin.settings.display.hideFeedFetchErrorBadges,
@@ -77,7 +82,7 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
   "sidebar.hideToolbarEntirely": displayToggle("hideToolbarEntirely", true),
   ...Object.fromEntries(
     DOMAIN_ICON_TOGGLES.map(({ settingKey }) => [
-      `sidebar.${settingKey}`,
+      domainIconRowKey(settingKey),
       domainIconToggle(settingKey),
     ]),
   ),
@@ -116,12 +121,12 @@ function createSidebarGroup(rows: RowBuilders): SettingDefinitionGroup {
       rows.toggle(
         "Hide default RSS icon",
         "Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds.",
-        "sidebar.hideDefaultRssIcon",
+        HIDE_DEFAULT_RSS_ICON,
       ),
       rows.toggle(
         "Hide empty feeds/no unread articles",
         "Hide feeds in the sidebar if they have zero articles or zero unread articles",
-        "sidebar.hideEmptyFeeds",
+        HIDE_EMPTY_FEEDS,
       ),
       rows.toggle(
         "Show feed fetch error badges",
@@ -154,7 +159,7 @@ function createIconVisibilityGroup(
   refresh: () => void,
 ): SettingDefinitionGroup {
   const context: IconRowsContext = { plugin, refresh, draggedIconId: null };
-  const order = orderedIconIds(plugin);
+  const order = currentIconOrder(plugin);
   const icons = order.flatMap((id) => getIconById(id) ?? []);
   return {
     type: "group",
@@ -177,7 +182,7 @@ function createIconVisibilityGroup(
             context,
             icon,
             { index, count: icons.length },
-            disabled || (plugin.settings.display.hideToolbarEntirely ?? false),
+            disabled || isToolbarHidden(plugin),
           ),
         ),
       ),
@@ -205,7 +210,7 @@ function createFeedIconsGroup(rows: RowBuilders): SettingDefinitionGroup {
         "YouTube RSS feeds do not provide channel profile images. Videos will always use the default video play icon.",
       ),
       ...DOMAIN_ICON_TOGGLES.map(({ settingName, settingDesc, settingKey }) =>
-        rows.toggle(settingName, settingDesc, `sidebar.${settingKey}`),
+        rows.toggle(settingName, settingDesc, domainIconRowKey(settingKey)),
       ),
     ],
   };
