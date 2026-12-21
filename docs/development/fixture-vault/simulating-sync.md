@@ -54,3 +54,42 @@ Two guards keep it off real data:
 Only the supported setup is simulated: Shard storage v2 with visible storage and
 metadata folders, which is what the default fixture vault uses. Legacy JSON,
 Shard storage v1 and the fresh-install dot-folder layout are out of scope.
+
+## A second device with plugin-folder storage
+
+New installs keep their data in the plugin's own `data/` folder, which Obsidian
+1.15.1's Sync filter never carries: only the plugin folder's top-level
+`manifest.json`, `main.js`, `styles.css` and `data.json` arrive
+([ADR 0056](../../adr/0056-keep-plugin-folder-storage-single-device.md)).
+`scripts/simulate-plugin-folder-sync.mjs` builds that second device from outside
+Obsidian:
+
+```sh
+npm run fixture:vault -- --storage plugin-folder                  # the first device
+npm run fixture:sync-plugin-folder -- <second-vault> --dry-run    # list the files, write nothing
+npm run fixture:sync-plugin-folder -- <second-vault>              # copy them
+```
+
+`<second-vault>` is a new or empty folder, or a vault you made for this. The
+script copies exactly the four files into its plugin folder, overwriting them on a
+rerun, and nothing from `data/`. It also adds `.obsidian/app.json` and
+`community-plugins.json` when the second vault lacks them, so the plugin runs
+there; the dry run marks those as vault setup, not synced. The first device is
+`.fixture-vault/` unless you pass `--vault <folder>`. The list of four files is
+one constant, `PLUGIN_FOLDER_SYNC_FILES`, so a later Obsidian change is a
+one-line edit.
+
+Guards: the first vault must carry the fixture marker and plugin-folder storage,
+the second vault may not overlap it or hold other files in its plugin folder, and
+a non-empty folder that is not already a vault needs `--force`.
+
+Open the second vault in its own profile and port
+([cdp-launch.md](./cdp-launch.md)), and read it with `--expect-vault <second-vault>`.
+
+**Expected on the second device.** The dashboard shows the banner "This device
+has no feed data. This vault keeps its data in the plugin folder, which is not
+synced between devices…" (`src/components/plugin-folder-data-missing-banner.ts`)
+and no feeds or articles. Nothing is saved there, because the settings load is
+held as failed while the pointer names a `data/` folder that holds no
+`data.json`. The fix for a user is the one ADR 0056 gives: move to a visible vault
+folder on the first device.

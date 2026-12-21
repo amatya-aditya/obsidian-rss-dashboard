@@ -13,16 +13,17 @@ storage migration can damage, and its state can't be shared or reset.
 This page covers setup and the CDP quick start. Everything else is one file in
 [`fixture-vault/`](./fixture-vault/), each under 200 lines.
 
-| I need to…                                                            | Read                                                           |
-| --------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Launch Obsidian on a profile, set the window size, close the picker   | [cdp-launch.md](./fixture-vault/cdp-launch.md)                 |
-| Attach safely, run `eval`/`repl`/`shot`, send keys, read Notices      | [cdp-drive.md](./fixture-vault/cdp-drive.md)                   |
-| Capture the podcast player, drive Settings, test phone width, Android | [cdp-recipes.md](./fixture-vault/cdp-recipes.md)               |
-| Replay a Sync arrival order into the vault                            | [simulating-sync.md](./fixture-vault/simulating-sync.md)       |
-| Run Obsidian headless in a Linux container                            | [headless-linux.md](./fixture-vault/headless-linux.md)         |
-| Check a refactor before and after                                     | [testing-a-refactor.md](./fixture-vault/testing-a-refactor.md) |
-| Serve fixture pages, podcast audio, or check the User-Agent           | [fixture-server.md](./fixture-vault/fixture-server.md)         |
-| Find a seeded scenario, an import fixture, or change the seed         | [seeded-scenarios.md](./fixture-vault/seeded-scenarios.md)     |
+| I need to…                                                            | Read                                                                                                |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Launch Obsidian on a profile, set the window size, close the picker   | [cdp-launch.md](./fixture-vault/cdp-launch.md)                                                      |
+| Attach safely, run `eval`/`repl`/`shot`, send keys, read Notices      | [cdp-drive.md](./fixture-vault/cdp-drive.md)                                                        |
+| Capture the podcast player, drive Settings, test phone width, Android | [cdp-recipes.md](./fixture-vault/cdp-recipes.md)                                                    |
+| Replay a Sync arrival order into the vault                            | [simulating-sync.md](./fixture-vault/simulating-sync.md)                                            |
+| Test a second device that gets only the plugin-folder sync files      | [simulating-sync.md](./fixture-vault/simulating-sync.md#a-second-device-with-plugin-folder-storage) |
+| Run Obsidian headless in a Linux container                            | [headless-linux.md](./fixture-vault/headless-linux.md)                                              |
+| Check a refactor before and after                                     | [testing-a-refactor.md](./fixture-vault/testing-a-refactor.md)                                      |
+| Serve fixture pages, podcast audio, or check the User-Agent           | [fixture-server.md](./fixture-vault/fixture-server.md)                                              |
+| Find a seeded scenario, an import fixture, or change the seed         | [seeded-scenarios.md](./fixture-vault/seeded-scenarios.md)                                          |
 
 ## Layout
 
@@ -64,14 +65,15 @@ Run `npm run fixture:vault` again to reset the working copy to the template.
 Close the vault in Obsidian first: Obsidian keeps files open and would write its
 workspace back into the new copy. Options go after `--`:
 
-| Option                  | Effect                                                                   |
-| ----------------------- | ------------------------------------------------------------------------ |
-| `<folder>`              | Create or reset the vault in another folder.                             |
-| `--plugin-only`         | Copy a new build into the existing vault without resetting its data.     |
-| `--storage legacy-json` | Seed the same content in deprecated Legacy JSON storage.                 |
-| `--storage shard-v1`    | Seed the same content in deprecated Shard storage v1.                    |
-| `--show-whats-new`      | Leave the last shown version unset, so What's New opens on first launch. |
-| `--help`                | Print the usage.                                                         |
+| Option                    | Effect                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `<folder>`                | Create or reset the vault in another folder.                                         |
+| `--plugin-only`           | Copy a new build into the existing vault without resetting its data.                 |
+| `--storage legacy-json`   | Seed the same content in deprecated Legacy JSON storage.                             |
+| `--storage shard-v1`      | Seed the same content in deprecated Shard storage v1.                                |
+| `--storage plugin-folder` | Seed the same content in the plugin's own `data/` folder, as a new install keeps it. |
+| `--show-whats-new`        | Leave the last shown version unset, so What's New opens on first launch.             |
+| `--help`                  | Print the usage.                                                                     |
 
 The script replaces a folder only when it is empty or carries the
 `.rss-dashboard-fixture-vault.json` marker it writes, and it refuses folders

@@ -16,6 +16,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -39,8 +40,15 @@ const ROOT_DIR = join(import.meta.dirname, "..");
 export const DEFAULT_TARGET = ".fixture-vault";
 export const MARKER_FILE = ".rss-dashboard-fixture-vault.json";
 export const BUILD_FILES = ["main.js", "manifest.json", "styles.css"];
-export const STORAGE_VARIANTS = ["shard-v2", "shard-v1", "legacy-json"];
+export const STORAGE_VARIANTS = [
+  "shard-v2",
+  "shard-v1",
+  "legacy-json",
+  "plugin-folder",
+];
 export const PLUGIN_DIR = `.obsidian/plugins/${PLUGIN_ID}`;
+/** Where plugin-folder storage keeps the feed data, inside the plugin folder (ADR 0056). */
+export const PLUGIN_FOLDER_DATA = `${PLUGIN_DIR}/data`;
 
 const USAGE = `Usage: npm run fixture:vault -- [folder] [options]
 
@@ -52,9 +60,11 @@ copies the current build (main.js, manifest.json, styles.css) into it.
                          replaced if this script created it.
 
 Options:
-  --storage <variant>    shard-v2 (default), shard-v1, or legacy-json. The
-                         deprecated variants seed the same content for
-                         testing the storage migration prompt.
+  --storage <variant>    shard-v2 (default), shard-v1, legacy-json, or
+                         plugin-folder. The deprecated variants seed the same
+                         content for testing the storage migration prompt;
+                         plugin-folder keeps the data in the plugin's own
+                         data/ folder, as a new install does.
   --plugin-only          Copy a new build into an existing fixture vault
                          without resetting its data.
   --show-whats-new       Leave "last shown version" unset so the What's New
@@ -187,6 +197,30 @@ function hydrateFeeds(vaultDir, metadata) {
 }
 
 /**
+ * Moves the Shard storage v2 data into the plugin folder's `data/` folder and
+ * points the bootstrap data.json and the moved settings at it, the layout a
+ * new install uses (ADR 0056).
+ */
+function movePluginFolderStorage(vaultDir) {
+  const dataFolder = vaultPath(vaultDir, PLUGIN_FOLDER_DATA);
+  mkdirSync(join(dataFolder, ".."), { recursive: true });
+  renameSync(vaultPath(vaultDir, METADATA_FOLDER), dataFolder);
+
+  const reroute = {
+    metadataStorageFolder: PLUGIN_FOLDER_DATA,
+    storageFolder: `${PLUGIN_FOLDER_DATA}/feeds`,
+  };
+  for (const path of [PLUGIN_DATA_PATH, `${PLUGIN_FOLDER_DATA}/data.json`]) {
+    const file = vaultPath(vaultDir, path);
+    const settings = readJson(file);
+    for (const [key, value] of Object.entries(reroute)) {
+      if (key in settings) settings[key] = value;
+    }
+    writeJson(file, settings);
+  }
+}
+
+/**
  * Rewrites a freshly copied Shard storage v2 vault into a deprecated storage
  * layout holding the same feeds, articles, and article state.
  *
@@ -198,6 +232,10 @@ export function convertStorage(vaultDir, storage) {
   if (storage === "shard-v2") return;
   if (!STORAGE_VARIANTS.includes(storage)) {
     throw new FixtureVaultError(`Unknown storage variant "${storage}".`);
+  }
+  if (storage === "plugin-folder") {
+    movePluginFolderStorage(vaultDir);
+    return;
   }
 
   const metadata = readJson(vaultPath(vaultDir, METADATA_PATH));
@@ -229,6 +267,9 @@ export function convertStorage(vaultDir, storage) {
 
 /** The data.json that holds the vault's full settings for this variant. */
 function settingsFilePath(vaultDir, storage) {
+  if (storage === "plugin-folder") {
+    return vaultPath(vaultDir, `${PLUGIN_FOLDER_DATA}/data.json`);
+  }
   return storage === "shard-v2"
     ? vaultPath(vaultDir, METADATA_PATH)
     : vaultPath(vaultDir, PLUGIN_DATA_PATH);

@@ -244,6 +244,35 @@ describe("setup-fixture-vault", () => {
       false,
     );
   });
+
+  it("seeds plugin-folder storage: the data moves into the plugin folder and the pointer follows", () => {
+    const target = join(temporaryDirectory(), "vault");
+
+    setupFixtureVault({
+      repoRoot: fakeBuild(),
+      target,
+      storage: "plugin-folder",
+    });
+
+    const dataFolder = ".obsidian/plugins/rss-dashboard/data";
+    const pointer = readJson(target, ...PLUGIN_DIR, "data.json");
+    const settings = readJson(target, ...PLUGIN_DIR, "data", "data.json");
+    expect(pointer.metadataStorageFolder).toBe(dataFolder);
+    expect(settings.metadataStorageFolder).toBe(dataFolder);
+    expect(settings.storageFolder).toBe(`${dataFolder}/feeds`);
+    expect(settings.lastShownVersion).toBe("9.9.9");
+    expect(pointer.lastShownVersion).toBeUndefined();
+    expect(
+      existsSync(join(target, ...PLUGIN_DIR, "data", "user-state.json")),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(target, ...PLUGIN_DIR, "data", "feeds", "fx-rss-tech.json"),
+      ),
+    ).toBe(true);
+    expect(existsSync(join(target, "rss-dashboard-data"))).toBe(false);
+    expect(readJson(target, MARKER_FILE).storage).toBe("plugin-folder");
+  });
 });
 
 describe("setup-fixture-vault arguments", () => {
