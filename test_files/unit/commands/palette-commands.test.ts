@@ -175,9 +175,9 @@ describe("palette command registration", () => {
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    // Every tab, plus the native Display, Sidebar, Media, Article saving and
-    // Highlights pages.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 5);
+    // Every tab, plus the native Display, Sidebar, Media, Article saving,
+    // Highlights and Rules pages.
+    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 6);
   });
 });
 
@@ -194,6 +194,7 @@ describe("settings commands", () => {
       "Media",
       "Article saving",
       "Highlights",
+      "Rules",
       ...rest,
     ];
     for (const [index, tabName] of pageNames.entries()) {
