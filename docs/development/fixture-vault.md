@@ -365,7 +365,8 @@ plugin stays disabled after `vault-open` until
 turns them on, clicks a `Trust author` prompt if one is showing, and waits for
 `rss-dashboard` (30 s unless `--wait` sets another budget; leave it off). If the
 plugin has not loaded a few seconds after the click, it runs the enable sequence
-itself, and a timeout names any error that sequence raised. It leaves the
+itself; if that sequence is rejected, the command fails at once and names the
+error. It leaves the
 Settings window open for `prepare-vault` below.
 
 `--user-data-dir` is Chromium-only, so Obsidian still reads `%APPDATA%` for
@@ -415,6 +416,8 @@ array) and clears the buffer. The observer must exist before the action that
 raises the Notice, so `npm run fixture:drive` installs it at launch; the first
 call on any other session prints a note that earlier Notices were missed. A
 window reload drops the buffer and the observer: call `notices` again after one.
+It watches the main vault window only, not popout windows, and it records a
+Notice as it appears, so a later `setMessage` change to its text is not seen.
 
 ### Set the canvas
 

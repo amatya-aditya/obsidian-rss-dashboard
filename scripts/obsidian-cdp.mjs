@@ -186,7 +186,8 @@ Commands:
                      "time  text" line each, and clear them. The first call
                      installs the observer and only sees later Notices, so run
                      it before the action that raises one. A window reload
-                     drops the buffer. Use --json for a machine-readable list.
+                     drops the buffer. Watches the main vault window only,
+                     not popouts. Use --json for a machine-readable list.
                      Needs --profile and --expect-vault.
   version            Print the running Obsidian version, read from the renderer.
                      Use --json for a machine-readable record. This is the
@@ -1224,13 +1225,20 @@ export function buildPrepareScript({
 /**
  * The enable sequence, as page script. A rejection is kept on
  * window.__rssCdpEnableError so a later probe can name it; evaluate does not
- * await a promise in repl mode, so nothing else could report it.
+ * await a promise in repl mode, so nothing else could report it. The running
+ * flag lets the follow-up sequence see this one is still in flight.
  */
-const ENABLE_SEQUENCE_JS = `Promise.resolve(app.plugins.setEnable(true))
+const ENABLE_SEQUENCE_JS = `window.__rssCdpEnableError = undefined;
+    window.__rssCdpEnableRunning = true;
+    Promise.resolve()
+      .then(() => app.plugins.setEnable(true))
       .then(() => app.plugins.loadManifests())
       .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
       .catch((error) => {
         window.__rssCdpEnableError = String(error);
+      })
+      .finally(() => {
+        window.__rssCdpEnableRunning = false;
       });`;
 
 /**
@@ -1282,6 +1290,7 @@ export function buildEnableSequenceScript() {
     }
   };
   if (enabled()) return { enabled: true };
+  if (window.__rssCdpEnableRunning) return { enabled: false, running: true };
   try {
     ${ENABLE_SEQUENCE_JS}
   } catch (error) {
@@ -1328,10 +1337,13 @@ export function buildNoticesScript() {
     const state = { buffer: [] };
     const record = (node) => {
       if (!node || node.nodeType !== 1) return;
-      const el = node.matches?.(".notice") ? node : node.querySelector?.(".notice");
-      if (!el) return;
-      state.buffer.push({ t: new Date().toISOString(), text: el.textContent ?? "" });
-      if (state.buffer.length > ${NOTICE_BUFFER_LIMIT}) state.buffer.shift();
+      const found = node.matches?.(".notice")
+        ? [node]
+        : [...(node.querySelectorAll?.(".notice") ?? [])];
+      for (const el of found) {
+        state.buffer.push({ t: new Date().toISOString(), text: el.textContent ?? "" });
+        if (state.buffer.length > ${NOTICE_BUFFER_LIMIT}) state.buffer.shift();
+      }
     };
     new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -2601,7 +2613,14 @@ async function prepareVault(options, connection) {
  * plugin a drive had deliberately disabled. The Settings window that enabling
  * opens is left to prepare-vault, which runs next.
  */
-async function enablePlugin(options, connection) {
+export async function enablePlugin(
+  options,
+  connection,
+  {
+    graceMs: trustGraceMs = ENABLE_TRUST_GRACE_MS,
+    intervalMs = DEFAULT_POLL_INTERVAL_MS,
+  } = {},
+) {
   const budgetMs = options.waitMs || DEFAULT_PLUGIN_WAIT_MS;
   const probe = async () => {
     try {
@@ -2618,6 +2637,7 @@ async function enablePlugin(options, connection) {
       return value?.ready ? value : undefined;
     },
     budgetMs,
+    intervalMs,
     onTimeout: () =>
       new CdpError(
         `rss-dashboard could not become ready within ${budgetMs}ms. Confirm the vault was ` +
@@ -2631,38 +2651,37 @@ async function enablePlugin(options, connection) {
       throw new CdpError(`Could not start rss-dashboard: ${kickoff.error}`);
     }
     let lastProbe;
+    // A rejected enable sequence will not recover, so fail on it at once
+    // instead of waiting out the budget.
     const loaded = async () => {
       lastProbe = await probe();
+      if (lastProbe?.error) {
+        throw new CdpError(`Could not start rss-dashboard: ${lastProbe.error}`);
+      }
       return lastProbe?.enabled ? lastProbe : undefined;
     };
     if (!kickoff?.enabled && kickoff?.trustClicked) {
       // The trust button enables the vault's plugins itself. Give it a moment,
-      // then enable the plugin directly if it still has not loaded.
-      const graceMs = Math.min(ENABLE_TRUST_GRACE_MS, budgetMs);
-      const deadline = Date.now() + graceMs;
+      // then enable the plugin directly if it still has not loaded. A probe
+      // that failed (the window can be reloading) says nothing, so only a
+      // successful probe that finds the plugin absent triggers the follow-up.
+      const deadline = Date.now() + Math.min(trustGraceMs, budgetMs);
       while (!(await loaded()) && Date.now() < deadline) {
-        await delay(DEFAULT_POLL_INTERVAL_MS);
+        await delay(intervalMs);
       }
-      if (!lastProbe?.enabled) {
-        const follow = (await evaluate(connection, buildEnableSequenceScript()))
-          .value;
-        if (follow?.error) {
-          throw new CdpError(`Could not start rss-dashboard: ${follow.error}`);
-        }
+      if (lastProbe?.ready && !lastProbe.enabled) {
+        await evaluate(connection, buildEnableSequenceScript());
       }
     }
     if (!kickoff?.enabled && !lastProbe?.enabled) {
       await pollUntilReady({
         attempt: loaded,
         budgetMs,
+        intervalMs,
         onTimeout: () =>
           new CdpError(
-            `rss-dashboard did not load within ${budgetMs}ms` +
-              (lastProbe?.error
-                ? ` (enable sequence failed: ${lastProbe.error})`
-                : "") +
-              `. Confirm the vault was opened with the IPC vault-open call, ` +
-              `and see its obsidian.log.`,
+            `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
+              `opened with the IPC vault-open call, and see its obsidian.log.`,
           ),
       });
     }
@@ -2672,16 +2691,17 @@ async function enablePlugin(options, connection) {
   );
 }
 
-async function readNotices(options, connection) {
+export async function readNotices(options, connection) {
   const result = (await evaluate(connection, buildNoticesScript())).value;
-  if (options.json) {
-    console.log(JSON.stringify(result.notices, null, 2));
-    return;
-  }
+  // stderr, so it never corrupts the --json output on stdout.
   if (!result.installed) {
     console.error(
       "notices: observer installed just now; Notices raised earlier were not captured.",
     );
+  }
+  if (options.json) {
+    console.log(JSON.stringify(result.notices, null, 2));
+    return;
   }
   if (result.notices.length > 0) {
     console.log(formatNotices(result.notices));

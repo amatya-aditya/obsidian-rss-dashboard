@@ -25,6 +25,8 @@ import {
   buildEnableSequenceScript,
   buildNoticesScript,
   buildPluginEnabledProbeScript,
+  enablePlugin,
+  readNotices,
   formatNotices,
   buildPluginBuildScript,
   buildPrepareScript,
@@ -1029,6 +1031,41 @@ describe("obsidian-cdp enable-plugin", () => {
     expect(app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
   });
 
+  it("follow-up sequence waits while this harness's own sequence is running", async () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: { __rssCdpEnableRunning: true },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+  });
+
+  it("clears a stale sequence error before running again", async () => {
+    const window: Record<string, unknown> = { __rssCdpEnableError: "old" };
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnableSequenceScript(), { app, window });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(window.__rssCdpEnableError).toBeUndefined();
+    expect(window.__rssCdpEnableRunning).toBe(false);
+  });
+
   it("probe reports the stored sequence error", () => {
     const app = {
       plugins: {
@@ -1053,8 +1090,15 @@ describe("obsidian-cdp notices", () => {
     return {
       nodeType: 1,
       matches: (selector: string) => selector === ".notice",
-      querySelector: () => null,
+      querySelectorAll: () => [],
       textContent: text,
+    };
+  }
+  function container(...texts: string[]) {
+    return {
+      nodeType: 1,
+      matches: () => false,
+      querySelectorAll: () => texts.map(notice),
     };
   }
   function vaultWindow() {
@@ -1075,6 +1119,8 @@ describe("obsidian-cdp notices", () => {
       run: () => runInContext(buildNoticesScript(), context),
       raise: (text: string) =>
         callback([{ addedNodes: [notice(text), { nodeType: 3 }] }]),
+      raiseTogether: (...texts: string[]) =>
+        callback([{ addedNodes: [container(...texts)] }]),
       observe,
     };
   }
@@ -1115,6 +1161,35 @@ describe("obsidian-cdp notices", () => {
     expect(notices).toHaveLength(200);
     expect(notices[0].text).toBe("n5");
     expect(notices[199].text).toBe("n204");
+  });
+
+  it("keeps every Notice added inside one container", () => {
+    const win = vaultWindow();
+    win.run();
+    win.raiseTogether("first", "second");
+
+    expect(win.run().notices.map((n: { text: string }) => n.text)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("says the observer was only just installed, with or without --json", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const connection = {
+      send: async () => ({
+        result: { value: { installed: false, notices: [] } },
+      }),
+    };
+
+    await readNotices({ json: true }, connection);
+    await readNotices({ json: false }, connection);
+
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(error.mock.calls[0][0]).toMatch(/earlier were not captured/);
+    expect(log).toHaveBeenCalledWith("[]");
+    vi.restoreAllMocks();
   });
 
   it("formats one time-stamped line per notice", () => {
@@ -2086,6 +2161,7 @@ const context = {
     vault: { adapter: { getBasePath: () => process.env.RSS_CDP_TEST_VAULT_PATH } },
   },
   document: { querySelectorAll: () => [] },
+  window: {},
   setTimeout,
 };
 globalThis.WebSocket = class FakeWebSocket {
@@ -2414,5 +2490,160 @@ describe("obsidian-cdp waits for a ready vault on a pinned profile", () => {
         server.close((error) => (error ? reject(error) : done())),
       );
     }
+  });
+});
+
+describe("obsidian-cdp enablePlugin control flow", () => {
+  type Fake = {
+    connection: {
+      send: (
+        method: string,
+        params: { expression: string },
+      ) => Promise<unknown>;
+    };
+    app: {
+      plugins: {
+        plugins: Record<string, unknown>;
+        setEnable: ReturnType<typeof vi.fn>;
+        loadManifests: ReturnType<typeof vi.fn>;
+        enablePluginAndSave: ReturnType<typeof vi.fn>;
+      };
+    };
+    failProbes: { until: number };
+  };
+
+  /**
+   * A vault window the real page scripts run in. `onTrust` decides what the
+   * Trust button does; `trustPrompt` says whether one is showing.
+   */
+  function fakeVault(options: {
+    trustPrompt: boolean;
+    onTrust?: (app: Fake["app"]) => void;
+    enable?: (app: Fake["app"]) => Promise<void>;
+  }): Fake {
+    const app: Fake["app"] = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(async () => {
+          await options.enable?.(app);
+        }),
+      },
+    };
+    const trust = {
+      textContent: "Trust author and enable plugins",
+      click: () => options.onTrust?.(app),
+    };
+    const context = createContext({
+      app,
+      window: {},
+      document: {
+        querySelectorAll: () => (options.trustPrompt ? [trust] : []),
+      },
+    });
+    const failProbes = { until: 0 };
+    return {
+      app,
+      failProbes,
+      connection: {
+        send: async (_method, { expression }) => {
+          if (
+            expression.includes("const ready") &&
+            Date.now() < failProbes.until
+          ) {
+            throw new Error("window is reloading");
+          }
+          return { result: { value: runInContext(expression, context) } };
+        },
+      },
+    };
+  }
+
+  const quiet = () => vi.spyOn(console, "log").mockImplementation(() => {});
+  const fast = { graceMs: 60, intervalMs: 10 };
+  const options = { waitMs: 1000, expectVault: "vault" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("leaves a trust click that loads the plugin alone", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: true,
+      onTrust: (app) => {
+        setTimeout(() => {
+          app.plugins.plugins["rss-dashboard"] = {};
+        }, 20);
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(vault.app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("enables the plugin itself when a trust click does not load it", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: true,
+      enable: async (app) => {
+        app.plugins.plugins["rss-dashboard"] = {};
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.enablePluginAndSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not act on a probe that failed while the window was reloading", async () => {
+    quiet();
+    const holder: { vault?: Fake } = {};
+    holder.vault = fakeVault({
+      trustPrompt: true,
+      onTrust: (app) => {
+        // Probes fail across the end of the grace period; the load lands later.
+        holder.vault!.failProbes.until = Date.now() + 100;
+        setTimeout(() => {
+          app.plugins.plugins["rss-dashboard"] = {};
+        }, 110);
+      },
+    });
+
+    await enablePlugin(options, holder.vault.connection, fast);
+
+    expect(holder.vault.app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("enables the plugin directly when no trust prompt is showing", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: false,
+      enable: async (app) => {
+        app.plugins.plugins["rss-dashboard"] = {};
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.setEnable).toHaveBeenCalledWith(true);
+    expect(vault.app.plugins.enablePluginAndSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails at once, naming the error, when the enable sequence rejects", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: false,
+      enable: async () => {
+        throw new Error("manifest boom");
+      },
+    });
+
+    await expect(enablePlugin(options, vault.connection, fast)).rejects.toThrow(
+      /manifest boom/,
+    );
   });
 });
