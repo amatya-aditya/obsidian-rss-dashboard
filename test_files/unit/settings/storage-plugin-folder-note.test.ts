@@ -4,7 +4,7 @@ import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { renderStorageSettingsTab } from "../../../src/settings/tabs/storage-settings-tab";
+import { renderStoragePage } from "./support/render-storage-page";
 import { PLUGIN_FOLDER_NO_SYNC_NOTE } from "../../../src/settings/tabs/storage-settings-sections";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type RssDashboardPlugin from "../../../main";
@@ -53,7 +53,7 @@ function render(
   } as unknown as RssDashboardPlugin;
   const containerEl = document.createElement("div");
   document.body.appendChild(containerEl);
-  renderStorageSettingsTab(containerEl, plugin);
+  renderStoragePage(containerEl, plugin);
   return containerEl;
 }
 

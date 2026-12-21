@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
-import { renderStorageSettingsTab } from "../../../src/settings/tabs/storage-settings-tab";
+import { renderStoragePage } from "./support/render-storage-page";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -78,7 +78,7 @@ describe("Storage settings characterization", () => {
     installObsidianDomPolyfills();
     const containerEl = createContainer();
     const plugin = createPlugin();
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     getButton(containerEl, "Import feed bundle").click();
     const input = document.querySelector(
@@ -96,7 +96,7 @@ describe("Storage settings characterization", () => {
     const containerEl = createContainer();
     const plugin = createPlugin();
     const debug = vi.spyOn(console, "debug");
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     getButton(containerEl, "Import feed bundle").click();
     const input = document.querySelector(

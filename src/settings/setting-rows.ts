@@ -17,6 +17,10 @@ export interface Binding<P> {
   updatesRows?: boolean;
 }
 
+export function blockedWriteReason(plugin: SettingsWriteState): string {
+  return plugin.isReadOnlyStorage ? READ_ONLY_REASON : FILES_ARRIVING_REASON;
+}
+
 /** Writes one bound value unless storage is blocked. True: redraw other rows. */
 export async function writeBoundValue<P extends SettingsWriteState>(
   bindings: Record<string, Binding<P>>,
@@ -46,9 +50,7 @@ export type RowBuilders = ReturnType<typeof createRowBuilders>;
 /** Row factories that share the page's read-only state. */
 export function createRowBuilders(plugin: SettingsWriteState) {
   const blocked = plugin.isStorageWriteBlocked;
-  const blockedReason = plugin.isReadOnlyStorage
-    ? READ_ONLY_REASON
-    : FILES_ARRIVING_REASON;
+  const blockedReason = blockedWriteReason(plugin);
   const describe = (desc: string, reason?: string): string => {
     const why = blocked ? blockedReason : reason;
     if (!why) return desc;

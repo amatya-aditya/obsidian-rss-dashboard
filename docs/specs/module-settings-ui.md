@@ -11,15 +11,15 @@ parent: architecture
 ## Responsibility
 
 Render the plugin's settings tab: one `PluginSettingTab` with a manual tab bar
-that switches between per-tab render functions (general, sidebar,
-media, tags, highlights, rules, article saving, import/export, storage, about),
-plus the shared row helpers, proxy checks, version status bar, and
+that switches between per-tab render functions (general,
+import/export, about), native pages found by Settings search (display, sidebar,
+media, article saving, highlights, rules, tags, storage, in `*-search-definitions.ts`), plus the shared row helpers, proxy checks, version status bar, and
 template-variable help.
 
 Entry points: `RssDashboardSettingTab` and the `render*SettingsTab` functions
 in `tabs/`, each taking a narrow `*SettingsPlugin` interface; `tab-names.ts`
 as the tab catalog; `settings-ui-compat.ts` for Obsidian version shims;
-`storage-settings-sections` for the storage controls.
+`storage-settings-sections` for the Storage page's rows and actions.
 
 ## Boundary
 
@@ -41,5 +41,5 @@ recorded in [the utils spec](./module-utils.md).
   headings through `setHeading`, no "settings" in a heading, sentence case.
 - **Narrow interfaces over the plugin class** — a tab that needs a new plugin
   member widens its own interface, not the ratchet.
-- **Storage controls reflect the active mode**; they never offer an action the
-  current mode cannot perform.
+- **Storage controls reflect the active mode and write state**; an action that
+  cannot run is not offered, or is disabled with a visible reason.

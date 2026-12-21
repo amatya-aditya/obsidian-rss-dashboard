@@ -127,7 +127,8 @@ function createPlugin(display: Record<string, unknown> = {}) {
   Object.assign(settings.display, display);
   const revealLeaf = vi.fn(async () => {});
   const plugin = {
-    app: { workspace: { revealLeaf } },
+    app: { workspace: { revealLeaf }, vault: { configDir: ".obsidian" } },
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     settings,
     saveSettings: vi.fn(async () => {}),
     notifyFiltersUpdated: vi.fn(),
@@ -542,7 +543,7 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(4);
+    ).toHaveLength(3);
 
     expect(
       Array.from(surface.querySelectorAll('[role="tab"]')).map(

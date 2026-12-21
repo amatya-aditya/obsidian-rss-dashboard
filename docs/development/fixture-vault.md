@@ -135,7 +135,7 @@ returns its last expression:
 ```text
 @settings
 @eval
-const tab = Array.from(document.querySelectorAll('.vertical-tab-nav-item, [role=tab]')).find(e => /^\s*Storage\s*$/.test(e.textContent)); tab.click(); await new Promise(r => setTimeout(r, 3000)); 'storage tab'
+const row = Array.from(document.querySelectorAll('.setting-item-name')).find(e => e.textContent === 'Storage'); row.closest('.setting-item').click(); await new Promise(r => setTimeout(r, 3000)); 'storage page'
 @eval
 Array.from(document.querySelectorAll('button')).find(e => e.textContent === 'Check now').click(); 'clicked'
 @wait 2500

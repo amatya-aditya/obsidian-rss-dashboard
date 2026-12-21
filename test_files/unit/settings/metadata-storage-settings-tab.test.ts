@@ -6,7 +6,7 @@ import {
   type Folder,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { renderStorageSettingsTab } from "../../../src/settings/tabs/storage-settings-tab";
+import { renderStoragePage } from "./support/render-storage-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type RssDashboardPlugin from "../../../main";
 
@@ -87,12 +87,12 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-describe("renderStorageSettingsTab() - default folders and metadata", () => {
+describe("renderStoragePage() - default folders and metadata", () => {
   it("renders the storage section headings in the dedicated Storage tab", () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
 
     const names = Array.from(
       containerEl.querySelectorAll(".setting-item-name"),
@@ -107,7 +107,7 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
 
     const folderNames = [
       "Default Mastodon folder",
@@ -140,7 +140,7 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
       (value: string) => `norm:${value}`,
     );
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
 
     const youtubeInput = getSettingByName(
       containerEl,
@@ -180,7 +180,7 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
       settings,
     } as unknown as RssDashboardPlugin;
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
 
     const youtubeInput = getSettingByName(
       containerEl,
@@ -216,7 +216,7 @@ describe("renderStorageSettingsTab() - default folders and metadata", () => {
       settings,
     } as unknown as RssDashboardPlugin;
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
 
     const resetSetting = getSettingByName(containerEl, "Reset folder names");
     const resetButton = resetSetting.querySelector(
@@ -255,10 +255,12 @@ async function applyMetadataLocation(
   ).querySelector('input[type="text"]') as HTMLInputElement;
   input.value = folder;
   input.dispatchEvent(new Event("input"));
-  const applyButton = getSettingByName(
-    containerEl,
-    "Metadata actions",
-  ).querySelector("button") as HTMLButtonElement;
+  const applyButton = Array.from(
+    getSettingByName(
+      containerEl,
+      "Metadata data.json location",
+    ).querySelectorAll("button"),
+  ).find((button) => button.textContent === "Apply metadata location")!;
   applyButton.click();
   await flushPromises();
 }
@@ -282,7 +284,7 @@ function clickDialogButton(dialog: HTMLElement, text: string): void {
 
 const CLEAR_LOCATION_HEADING = "Move metadata data.json to the trash?";
 
-describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
+describe("renderStoragePage() - previous metadata copy cleanup", () => {
   function findCleanupModal(): HTMLElement | null {
     const heading = Array.from(document.querySelectorAll(".modal h2")).find(
       (el) => el.textContent === "Delete previous metadata copy?",
@@ -315,7 +317,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await vault.create(".rss-meta/data.json", "{}");
     await vault.create(".rss-meta/user-state.json", "{}");
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta2");
 
     const modal = findCleanupModal();
@@ -327,6 +329,23 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     expect(await vault.adapter.exists(".rss-meta/user-state.json")).toBe(false);
   });
 
+  it("keeps the previous copy when storage becomes blocked while the offer is open", async () => {
+    const containerEl = document.body.appendChild(createDiv());
+    const plugin = createVaultLocationPlugin("rss-meta");
+    const { vault } = plugin.app;
+    await vault.createFolder("rss-meta");
+    await vault.create("rss-meta/data.json", "{}");
+
+    renderStoragePage(containerEl, plugin);
+    await applyMetadataLocation(containerEl, "rss-meta2");
+
+    Object.assign(plugin, { isStorageWriteBlocked: true });
+    clickModalButton(findCleanupModal()!, "Delete previous copy");
+    await flushPromises();
+
+    expect(await vault.adapter.exists("rss-meta/data.json")).toBe(true);
+  });
+
   it("offers to delete the previous copy in a visible vault folder", async () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createVaultLocationPlugin("rss-meta");
@@ -335,7 +354,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await vault.create("rss-meta/data.json", "{}");
     await vault.create("rss-meta/user-state.json", "{}");
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta2");
 
     const modal = findCleanupModal();
@@ -356,7 +375,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await vault.create("rss-meta/data.json", "{}");
     await vault.create("rss-meta/user-state.json", "{}");
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta2");
 
     const modal = findCleanupModal();
@@ -384,7 +403,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
       },
     );
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "");
     clickDialogButton(
       findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
@@ -410,7 +429,7 @@ describe("renderStorageSettingsTab() - previous metadata copy cleanup", () => {
     await vault.adapter.mkdir(pluginDir);
     await vault.adapter.write(bootstrapPath, "{}");
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta");
 
     expect(findCleanupModal()).toBeNull();
@@ -422,7 +441,7 @@ function findCleanupModal(): HTMLElement | null {
   return findDialogByHeading("Delete previous metadata copy?");
 }
 
-describe("renderStorageSettingsTab() - metadata folder changes", () => {
+describe("renderStoragePage() - metadata folder changes", () => {
   // The Notice stub reports each notice through console.debug.
   function spyOnNotices() {
     const spy = vi.spyOn(console, "debug").mockImplementation(() => {});
@@ -436,7 +455,7 @@ describe("renderStorageSettingsTab() - metadata folder changes", () => {
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "rss-meta");
 
     expect(vi.mocked(plugin.migrateMetadataToVaultLocation)).toHaveBeenCalled();
@@ -449,7 +468,7 @@ describe("renderStorageSettingsTab() - metadata folder changes", () => {
     plugin.settings.metadataStorageMode = "vault-location";
     plugin.settings.metadataStorageFolder = "rss-meta";
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "");
     clickDialogButton(
       findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
@@ -469,7 +488,7 @@ describe("renderStorageSettingsTab() - metadata folder changes", () => {
     plugin.settings.metadataStorageMode = "vault-location";
     plugin.settings.metadataStorageFolder = "rss-meta";
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "");
 
     const dialog = findDialogByHeading(CLEAR_LOCATION_HEADING);
@@ -490,7 +509,7 @@ describe("renderStorageSettingsTab() - metadata folder changes", () => {
     await vault.createFolder("rss-meta");
     await vault.create("rss-meta/data.json", "{}");
 
-    renderStorageSettingsTab(containerEl, plugin);
+    renderStoragePage(containerEl, plugin);
     await applyMetadataLocation(containerEl, "");
     clickDialogButton(
       findDialogByHeading(CLEAR_LOCATION_HEADING) as HTMLElement,
@@ -518,7 +537,7 @@ describe("renderStorageSettingsTab() - metadata folder changes", () => {
     process.on("unhandledRejection", ignoreRejection);
 
     try {
-      renderStorageSettingsTab(containerEl, plugin);
+      renderStoragePage(containerEl, plugin);
       await applyMetadataLocation(containerEl, "rss-meta");
       await flushPromises();
     } finally {
