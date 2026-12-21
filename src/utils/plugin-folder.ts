@@ -57,11 +57,10 @@ export function isInsidePluginFolder(
 export function resolveDevicePluginPath(
   path: string,
   ownPluginDir: string,
+  pluginId: string,
 ): string {
-  const own = normalizePath(ownPluginDir);
-  const pluginId = own.slice(own.lastIndexOf("/") + 1);
-  const normalized = normalizePath(path);
+  const normalized = normalizePath(path.replace(/^(\.\/)+/, ""));
   const prefix = pluginFolderPrefix(pluginId);
   if (!prefix.test(normalized)) return path;
-  return `${own}${normalized.replace(prefix, "")}`;
+  return `${normalizePath(ownPluginDir)}${normalized.replace(prefix, "")}`;
 }

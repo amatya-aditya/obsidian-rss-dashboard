@@ -1381,6 +1381,7 @@ describe("FeedStorageRepository", () => {
     beforeEach(() => {
       repository.configureDeviceLocalJournal({
         pluginDir: OWN,
+        pluginId: "rss-dashboard",
         isPersistenceSuppressed: () => false,
         getStorageMode: () => "vault-shards-v2",
       });

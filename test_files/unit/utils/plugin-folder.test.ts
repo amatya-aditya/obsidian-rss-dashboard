@@ -60,9 +60,13 @@ describe("isInsidePluginFolder", () => {
 });
 
 describe("resolveDevicePluginPath", () => {
+  function resolve(path: string, ownDir = OWN, id = "rss-dashboard"): string {
+    return resolveDevicePluginPath(path, ownDir, id);
+  }
+
   it("maps another config folder's plugin folder to this device's", () => {
     expect(
-      resolveDevicePluginPath(
+      resolve(
         ".obsidian-mobile/plugins/rss-dashboard/data/feeds",
         ".config2/plugins/rss-dashboard",
       ),
@@ -70,16 +74,11 @@ describe("resolveDevicePluginPath", () => {
   });
 
   it("maps the plugin folder itself", () => {
-    expect(
-      resolveDevicePluginPath(
-        ".obsidian-mobile/plugins/rss-dashboard",
-        ".obsidian/plugins/rss-dashboard",
-      ),
-    ).toBe(".obsidian/plugins/rss-dashboard");
+    expect(resolve(".obsidian-mobile/plugins/rss-dashboard")).toBe(OWN);
   });
 
   it("leaves this device's own path unchanged", () => {
-    expect(resolveDevicePluginPath(`${OWN}/data`, OWN)).toBe(`${OWN}/data`);
+    expect(resolve(`${OWN}/data`)).toBe(`${OWN}/data`);
   });
 
   it("never rewrites a path the user chose", () => {
@@ -90,25 +89,33 @@ describe("resolveDevicePluginPath", () => {
       ".obsidian/plugins/rss-dashboard-extra",
       "",
     ]) {
-      expect(resolveDevicePluginPath(path, OWN)).toBe(path);
+      expect(resolve(path)).toBe(path);
     }
   });
 
   it("matches the folder name without regard to case and keeps the rest", () => {
-    expect(
-      resolveDevicePluginPath(
-        ".Obsidian-Mobile/Plugins/RSS-Dashboard/Data",
-        OWN,
-      ),
-    ).toBe(`${OWN}/Data`);
+    expect(resolve(".Obsidian-Mobile/Plugins/RSS-Dashboard/Data")).toBe(
+      `${OWN}/Data`,
+    );
   });
 
-  it("tolerates a trailing or doubled slash", () => {
+  it("tolerates a trailing slash and a leading ./ or /", () => {
+    for (const path of [
+      ".obsidian-mobile/plugins/rss-dashboard/data/",
+      "./.obsidian-mobile/plugins/rss-dashboard/data",
+      "/.obsidian-mobile/plugins/rss-dashboard/data",
+    ]) {
+      expect(resolve(path)).toBe(`${OWN}/data`);
+    }
+  });
+
+  it("takes the plugin id it is given, not the last segment of the plugin folder", () => {
+    const custom = ".obsidian/plugins/renamed-folder";
     expect(
-      resolveDevicePluginPath(
-        ".obsidian-mobile/plugins/rss-dashboard/data/",
-        OWN,
-      ),
-    ).toBe(`${OWN}/data`);
+      resolve(".other/plugins/rss-dashboard/data", custom, "rss-dashboard"),
+    ).toBe(`${custom}/data`);
+    expect(resolve(".other/plugins/renamed-folder/data", custom)).toBe(
+      ".other/plugins/renamed-folder/data",
+    );
   });
 });

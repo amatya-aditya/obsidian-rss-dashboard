@@ -247,6 +247,7 @@ export class SettingsStore {
     // the store that owns the plugin folder and the gate configures it.
     this.options.feedStorageRepository.configureDeviceLocalJournal({
       pluginDir: this.resolvePluginDir(),
+      pluginId: this.options.manifest.id,
       isPersistenceSuppressed: () => this.isPersistenceSuppressed(),
       getStorageMode: () => this.settings.storageMode,
     });
@@ -268,7 +269,11 @@ export class SettingsStore {
   ): Promise<boolean> {
     const folder = getMetadataPath(pointer);
     if (folder === undefined) return false;
-    const resolved = resolveDevicePluginPath(folder, this.resolvePluginDir());
+    const resolved = resolveDevicePluginPath(
+      folder,
+      this.resolvePluginDir(),
+      this.options.manifest.id,
+    );
     const own = normalizePath(`${this.resolvePluginDir()}/data`).toLowerCase();
     if (normalizePath(resolved).toLowerCase() !== own) return false;
     return this.isDataFileAbsent(resolved);
@@ -286,7 +291,11 @@ export class SettingsStore {
     for (const key of ["storageFolder", "metadataStorageFolder"] as const) {
       const value = settings[key];
       if (typeof value === "string") {
-        settings[key] = resolveDevicePluginPath(value, own);
+        settings[key] = resolveDevicePluginPath(
+          value,
+          own,
+          this.options.manifest.id,
+        );
       }
     }
   }

@@ -578,6 +578,11 @@ export default class RssDashboardPlugin extends Plugin {
         ),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
+      resolveStorageTarget: (current, incoming) =>
+        this.feedStorageRepository.resolveImportStorageTarget(
+          current,
+          incoming,
+        ),
     });
     this.backupService = new BackupService({
       settings: this.settings,
