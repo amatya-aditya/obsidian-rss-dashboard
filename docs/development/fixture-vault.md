@@ -419,6 +419,23 @@ window reload drops the buffer and the observer: call `notices` again after one.
 It watches the main vault window only, not popout windows, and it records a
 Notice as it appears, so a later `setMessage` change to its text is not seen.
 
+### Renderer behaviour to know
+
+Facts about Obsidian 1.15.1 that only a live window shows. Check them before
+building a probe on the opposite assumption:
+
+- On a fresh profile `app.plugins.enabledPlugins` already lists `rss-dashboard`
+  (from the vault's `community-plugins.json`) while the trust prompt is still
+  showing and nothing is loaded. It cannot tell you a load is in flight; only
+  `app.plugins.plugins["rss-dashboard"]` says the plugin loaded.
+- The full manual sequence (`setEnable(true)`, `loadManifests()`,
+  `enablePluginAndSave`) calls `app.plugins.loadPlugin` twice for the plugin.
+  That is Obsidian's own behaviour, not a double load: the ribbon shows one
+  "RSS Dashboard" icon afterwards.
+- A new Notice can add `.notice-container` and `.notice` in one mutation
+  batch, so an observer sees the same element as a container child and as
+  itself. Record elements once.
+
 ### Set the canvas
 
 Window size is part of the test, not an accident of launch. A drive that inherits
