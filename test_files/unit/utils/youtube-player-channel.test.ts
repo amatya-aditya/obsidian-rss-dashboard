@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   connectYouTubePlayerChannel,
   parseYouTubePlayerMessage,
+  seekYouTubePlayer,
 } from "../../../src/utils/youtube-player-channel";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -220,6 +221,38 @@ describe("connectYouTubePlayerChannel", () => {
   });
 });
 
+describe("seekYouTubePlayer", () => {
+  it("sends a seek command to the nested YouTube player without a play command", () => {
+    const { iframe, host, player } = hostIframe();
+
+    expect(seekYouTubePlayer(iframe, 42)).toBe(true);
+
+    expect(player.postMessage).toHaveBeenCalledWith(
+      JSON.stringify({
+        event: "command",
+        func: "seekTo",
+        args: [42, true],
+        id: "yt-player-test",
+        channel: "widget",
+      }),
+      NOCOOKIE,
+    );
+    expect(host.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid positions and a missing player frame", () => {
+    const { iframe } = hostIframe();
+    expect(seekYouTubePlayer(iframe, -1)).toBe(false);
+    expect(seekYouTubePlayer(iframe, Number.NaN)).toBe(false);
+
+    const withoutPlayer = document.body.createEl("iframe");
+    Object.defineProperty(withoutPlayer, "contentWindow", {
+      value: null,
+    });
+    expect(seekYouTubePlayer(withoutPlayer, 42)).toBe(false);
+  });
+});
+
 describe("parseYouTubePlayerMessage", () => {
   it("reads a state change", () => {
     expect(
@@ -239,6 +272,17 @@ describe("parseYouTubePlayerMessage", () => {
       ),
     ).toEqual(
       expect.objectContaining({ videoId: "jNQXAC9IVRw", currentTime: 0 }),
+    );
+  });
+
+  it("reports YouTube live metadata when present", () => {
+    expect(
+      parseYouTubePlayerMessage({
+        event: "infoDelivery",
+        info: { videoData: { video_id: "jNQXAC9IVRw", isLive: true } },
+      }),
+    ).toEqual(
+      expect.objectContaining({ videoId: "jNQXAC9IVRw", isLive: true }),
     );
   });
 

@@ -153,6 +153,13 @@ const PODCAST_TIMESTAMP_LOG = [
   "registerEvent",
 ];
 
+const YOUTUBE_TIMESTAMP_LOG = [
+  "addCommand:add-youtube-timestamp",
+  "registerDomEvent",
+  "workspace.on:window-open",
+  "registerEvent",
+];
+
 const STARTUP_SEQUENCE = [
   "workspace.on:rss-dashboard:import-announcement",
   "registerEvent",
@@ -194,6 +201,7 @@ const STARTUP_SEQUENCE = [
   "addCommand:show-version-in-status-bar",
   ...PALETTE_COMMAND_LOG,
   ...PODCAST_TIMESTAMP_LOG,
+  ...YOUTUBE_TIMESTAMP_LOG,
 ];
 
 const FEED_URL = "https://example.com/feed.xml";
@@ -710,6 +718,7 @@ describe("onload steps (characterization)", () => {
         "addCommand:show-version-in-status-bar",
         ...PALETTE_COMMAND_LOG,
         ...PODCAST_TIMESTAMP_LOG,
+        ...YOUTUBE_TIMESTAMP_LOG,
       ]);
     });
 

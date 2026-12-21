@@ -3,6 +3,8 @@ import { VideoPlayer } from "../../../src/views/video-player";
 import { youTubeWatchUrl } from "../../../src/utils/youtube-embed";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type { FeedItem, Tag } from "../../../src/types/types";
+import type { YouTubeNotesActions } from "../../../src/views/youtube-notes";
+import type { App, TFile } from "obsidian";
 
 const VIDEO_ID = "abcdefghijk";
 
@@ -43,6 +45,26 @@ describe("VideoPlayer", () => {
       videoId: VIDEO_ID,
       ...overrides,
     };
+  }
+
+  function playerFrame(iframe: HTMLIFrameElement) {
+    const player = { postMessage: vi.fn(), frames: { length: 0 } };
+    const host = { postMessage: vi.fn(), frames: { 0: player, length: 1 } };
+    Object.defineProperty(iframe, "contentWindow", { value: host });
+    return player;
+  }
+
+  function report(
+    player: { postMessage: ReturnType<typeof vi.fn> },
+    info: Record<string, unknown>,
+  ) {
+    const event = new Event("message");
+    Object.defineProperties(event, {
+      source: { value: player },
+      origin: { value: "https://www.youtube-nocookie.com" },
+      data: { value: JSON.stringify({ event: "infoDelivery", info }) },
+    });
+    window.dispatchEvent(event);
   }
 
   it("emits a Notice and does not render when videoId is missing", () => {
@@ -107,6 +129,458 @@ describe("VideoPlayer", () => {
 
     const iframe = container.querySelector<HTMLIFrameElement>("iframe");
     expect(iframe?.getAttribute("src")).not.toContain("start=");
+  });
+
+  it("captures a confirmed zero when progress saving is disabled", async () => {
+    const container = createContainer();
+    const item = baseItem();
+    const capture = vi.fn(async () => {});
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, feed: "feed", guid: item.guid }),
+      canCapture: () => true,
+      capture,
+      read: async () => null,
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    expect(iframe).not.toBeNull();
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 0.8,
+      duration: 300,
+      playerState: 2,
+    });
+    expect(player.canCaptureTimestamp()).toBe(true);
+    await player.captureTimestamp();
+
+    expect(capture).toHaveBeenCalledWith(item, 0);
+    player.destroy();
+  });
+
+  it("does not capture or show markers for a live stream duration", async () => {
+    const container = createContainer();
+    const item = baseItem();
+    const capture = vi.fn(async () => {});
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, guid: item.guid }),
+      canCapture: () => true,
+      capture,
+      read: async () => ({
+        path: "Videos/Fixture.md",
+        markers: [{ start: 40, description: "Live marker" }],
+      }),
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID, isLive: true },
+      currentTime: 40,
+      duration: 120,
+      playerState: 2,
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    expect(player.canCaptureTimestamp()).toBe(false);
+    await player.captureTimestamp();
+    expect(capture).not.toHaveBeenCalled();
+    expect(container.querySelector(".seek-bar-note-marker")).toBeNull();
+    expect(container.textContent).toContain(
+      "Live streams do not have a stable timestamp timeline.",
+    );
+    player.destroy();
+  });
+
+  it("rejects a different video and seeks without changing the paused state", () => {
+    const container = createContainer();
+    const item = baseItem();
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, feed: "feed", guid: item.guid }),
+      canCapture: () => true,
+      capture: async () => {},
+      read: async () => null,
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 2,
+      duration: 300,
+      playerState: 2,
+    });
+
+    expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 42 })).toBe(true);
+    const [command, origin] = frame.postMessage.mock.calls[0] ?? [];
+    expect(JSON.parse(String(command))).toMatchObject({
+      event: "command",
+      func: "seekTo",
+      args: [42, true],
+      id: expect.any(String),
+      channel: "widget",
+    });
+    expect(origin).toBe("https://www.youtube-nocookie.com");
+    expect(
+      frame.postMessage.mock.calls.some(([message]) =>
+        String(message).includes("playVideo"),
+      ),
+    ).toBe(false);
+
+    report(frame, {
+      videoData: { video_id: "dQw4w9WgXcQ" },
+      currentTime: 42,
+      duration: 300,
+      playerState: 2,
+    });
+    expect(player.canCaptureTimestamp()).toBe(false);
+    expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 60 })).toBe(
+      false,
+    );
+    expect(frame.postMessage).toHaveBeenCalledTimes(1);
+    player.destroy();
+  });
+
+  it("explains a known out-of-range timestamp without issuing a seek", () => {
+    const container = createContainer();
+    const player = new VideoPlayer(container);
+    player.loadVideo(baseItem());
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+
+    expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 300 })).toBe(
+      false,
+    );
+    player.showTimestampFallback(300);
+
+    expect(container.textContent).toContain(
+      "Timestamp 300 seconds is outside the known video duration.",
+    );
+    expect(frame.postMessage).not.toHaveBeenCalled();
+    player.destroy();
+  });
+
+  it("renders note markers below the iframe and seeks to them without playing", async () => {
+    const container = createContainer();
+    const item = baseItem();
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, guid: item.guid }),
+      canCapture: () => false,
+      capture: async () => {},
+      read: async () => ({
+        path: "Videos/Fixture.md",
+        markers: [{ start: 40, description: "The turning point" }],
+      }),
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
+
+    const marker = container.querySelector<HTMLButtonElement>(
+      ".seek-bar-note-marker",
+    );
+    expect(marker?.getAttribute("aria-label")).toContain("The turning point");
+    marker?.click();
+    const [command] = frame.postMessage.mock.calls[0] ?? [];
+    expect(JSON.parse(String(command))).toMatchObject({
+      event: "command",
+      func: "seekTo",
+      args: [40, true],
+    });
+    const markerWrapper = container.querySelector(
+      ".youtube-note-marker-wrapper",
+    );
+    if (!iframe || !markerWrapper) {
+      throw new Error("Expected the iframe and note marker wrapper to render");
+    }
+    expect(
+      iframe.compareDocumentPosition(markerWrapper) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    player.destroy();
+  });
+
+  it("refreshes note markers after edits, renames, and removal", async () => {
+    const container = createContainer();
+    const item = baseItem();
+    let path = "Videos/Fixture.md";
+    let markers = [{ start: 40, description: "First" }];
+    const handlers = new Map<string, (...args: unknown[]) => void>();
+    const noteVault = {
+      on: (event: string, handler: (...args: unknown[]) => void) => {
+        handlers.set(event, handler);
+        return { event };
+      },
+      offref: vi.fn(),
+    } as unknown as App["vault"];
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, guid: item.guid }),
+      canCapture: () => false,
+      capture: async () => {},
+      read: async () => ({ path, markers }),
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      {
+        notes,
+        noteVault,
+      },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+    const settle = () =>
+      new Promise((resolve) => window.setTimeout(resolve, 0));
+    await settle();
+    expect(container.querySelectorAll(".seek-bar-note-marker")).toHaveLength(1);
+
+    markers = [
+      { start: 80, description: "Edited" },
+      { start: 100, description: "Added" },
+    ];
+    handlers.get("modify")?.({ path } as TFile);
+    await settle();
+    expect(container.querySelectorAll(".seek-bar-note-marker")).toHaveLength(2);
+
+    path = "Videos/Renamed.md";
+    handlers.get("rename")?.({ path } as TFile, "Videos/Fixture.md");
+    await settle();
+    expect(container.querySelectorAll(".seek-bar-note-marker")).toHaveLength(2);
+
+    markers = [];
+    handlers.get("delete")?.({ path } as TFile);
+    await settle();
+    expect(container.querySelectorAll(".seek-bar-note-marker")).toHaveLength(0);
+    player.destroy();
+    expect(noteVault.offref).toHaveBeenCalledTimes(3);
+  });
+
+  it("offers reopen and YouTube fallbacks when a seek is not confirmed by a later report", () => {
+    vi.useFakeTimers();
+    const container = createContainer();
+    const item = baseItem();
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, guid: item.guid }),
+      canCapture: () => true,
+      capture: async () => {},
+      read: async () => null,
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+
+    expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 80 })).toBe(true);
+    vi.advanceTimersByTime(4000);
+
+    expect(container.textContent).toContain("Reopen at timestamp");
+    expect(container.textContent).toContain("Open on YouTube at timestamp");
+    player.destroy();
+    vi.useRealTimers();
+  });
+
+  it("clears a pending seek only after a later matching player report", () => {
+    vi.useFakeTimers();
+    const container = createContainer();
+    const player = new VideoPlayer(container);
+    player.loadVideo(baseItem());
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+    expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 80 })).toBe(true);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 80,
+      duration: 300,
+      playerState: 2,
+    });
+    vi.advanceTimersByTime(4000);
+
+    expect(container.querySelector(".youtube-timestamp-fallback")).toBeNull();
+    player.destroy();
+    vi.useRealTimers();
+  });
+
+  it("keeps timestamp actions hidden and ineligible in video focus mode", async () => {
+    const container = createContainer();
+    const item = baseItem();
+    const capture = vi.fn(async () => {});
+    const notes: YouTubeNotesActions = {
+      identity: () => ({ video: VIDEO_ID, guid: item.guid }),
+      canCapture: () => true,
+      capture,
+      read: async () => null,
+    };
+    const player = new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      { notes },
+    );
+    player.loadVideo(item);
+    const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+    const frame = playerFrame(iframe as HTMLIFrameElement);
+    report(frame, {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    });
+
+    player.setFocusMode(true);
+
+    expect(container.querySelector(".youtube-timestamp-actions")).toBeNull();
+    expect(player.canCaptureTimestamp()).toBe(false);
+    await player.captureTimestamp();
+    expect(capture).not.toHaveBeenCalled();
+    player.destroy();
+  });
+
+  it("cues at an explicit timestamp without autoplay or remembered resume", () => {
+    const container = createContainer();
+    const player = new VideoPlayer(container, undefined, undefined, true);
+    player.loadVideo(
+      baseItem({
+        playbackProgress: { position: 90, duration: 300, lastUpdated: 0 },
+      }),
+      { startSeconds: 42, autoplay: false },
+    );
+    const src = container.querySelector("iframe")?.getAttribute("src") ?? "";
+    expect(src).toContain("start=42");
+    expect(src).not.toContain("autoplay=1");
+  });
+
+  describe("a cue without autoplay", () => {
+    function cued() {
+      vi.useFakeTimers();
+      const container = createContainer();
+      const player = new VideoPlayer(container);
+      player.loadVideo(baseItem(), { startSeconds: 42, autoplay: false });
+      const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+      return {
+        container,
+        player,
+        frame: playerFrame(iframe as HTMLIFrameElement),
+      };
+    }
+
+    it("shows no fallback while YouTube has reported nothing yet", () => {
+      const { container, player } = cued();
+      vi.advanceTimersByTime(30000);
+      expect(container.querySelector(".youtube-timestamp-fallback")).toBeNull();
+      player.destroy();
+      vi.useRealTimers();
+    });
+
+    it("accepts the first report from the started player at the cue", () => {
+      const { container, player, frame } = cued();
+      vi.advanceTimersByTime(30000);
+      report(frame, {
+        videoData: { video_id: VIDEO_ID },
+        currentTime: 44,
+        duration: 300,
+        playerState: 1,
+      });
+      expect(container.querySelector(".youtube-timestamp-fallback")).toBeNull();
+      player.destroy();
+      vi.useRealTimers();
+    });
+
+    it("offers the fallback when the started player is elsewhere", () => {
+      const { container, player, frame } = cued();
+      report(frame, {
+        videoData: { video_id: VIDEO_ID },
+        currentTime: 90,
+        duration: 300,
+        playerState: 1,
+      });
+      expect(container.textContent).toContain("Reopen at timestamp");
+      player.destroy();
+      vi.useRealTimers();
+    });
   });
 
   it("renders title, channel, and date metadata", () => {

@@ -638,10 +638,9 @@
 /* The 32 px hit area is deliberately invisible: only the tick shows. Obsidian's
    global `button` styling paints a background and shadow here, so this scoped
    selector out-specifies it without !important (#1374 v1, WCAG trade-off
-   accepted). The keyboard focus outline still marks the target when focused. */
-.rss-reader-podcast-container
-  .podcast-progress-bar-wrapper
-  .seek-bar-marker[type="button"] {
+   accepted). The keyboard focus outline still marks the target when focused.
+   Scoped to the shared layer, not a player, so every host gets the bare tick. */
+.seek-bar-marker-layer .seek-bar-marker[type="button"] {
   appearance: none;
   background: transparent;
   box-shadow: none;
@@ -711,16 +710,13 @@
   color: var(--text-accent);
 }
 
-.rss-reader-podcast-container .seek-bar-marker.podcast-note-marker {
-  top: calc(50% - 17px);
+/* A note marker is the shared tick in the accent colour, in every player. */
+.seek-bar-marker.seek-bar-note-marker {
   color: var(--text-accent);
 }
 
-.rss-reader-podcast-container .seek-bar-marker.podcast-note-marker::before {
-  width: 7px;
-  height: 7px;
-  border-radius: 0;
-  transform: rotate(45deg);
+.rss-reader-podcast-container .seek-bar-marker.seek-bar-note-marker {
+  top: calc(50% - 17px);
 }
 
 .seek-bar-marker-preview {

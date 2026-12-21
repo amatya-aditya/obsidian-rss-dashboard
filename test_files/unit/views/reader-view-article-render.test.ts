@@ -341,6 +341,20 @@ describe("ReaderView article rendering (characterization)", () => {
       expect(fetchMock()).not.toHaveBeenCalled();
     });
 
+    it("cues a video opened from a YouTube timestamp without autoplay", async () => {
+      const item = makeItem({ mediaType: "video", videoId: "abcdefghijk" });
+
+      await view.displayYouTubeTimestamp(item, {
+        video: "abcdefghijk",
+        seconds: 42,
+      } as Parameters<typeof view.displayYouTubeTimestamp>[1]);
+
+      expect(players.videos[0]?.loadVideo).toHaveBeenCalledWith(item, {
+        startSeconds: 42,
+        autoplay: false,
+      });
+    });
+
     // The old player holds the last position it heard and a live handshake
     // timer; only destroy() saves the one and stops the other (#1236).
     it("tears down the previous video player when another video is displayed", async () => {

@@ -12,10 +12,11 @@ The shortcut reference opens in several ways:
 These command-palette commands are always listed. Assign a hotkey in
 **Settings → Hotkeys** if you want one.
 
-| Command                        | Action                                       |
-| ------------------------------ | -------------------------------------------- |
-| Toggle video focus mode        | Show only the video, hiding its description  |
-| Toggle podcast chapter markers | Show or hide chapter markers on the seek bar |
+| Command                        | Action                                             |
+| ------------------------------ | -------------------------------------------------- |
+| Toggle video focus mode        | Show only the video, hiding its description        |
+| Toggle podcast chapter markers | Show or hide chapter markers on the seek bar       |
+| Add YouTube timestamp          | Add the current YouTube position to its saved note |
 
 ## General Navigation
 

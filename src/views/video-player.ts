@@ -1,4 +1,4 @@
-import { Notice, Setting, setIcon } from "obsidian";
+import { Notice, Setting, setIcon, type App } from "obsidian";
 import { renderReaderTagChips } from "../utils/reader-tag-chips";
 import type { TagAppearanceSettings } from "../utils/tag-colors";
 import { FeedItem, Tag } from "../types/types";
@@ -10,6 +10,7 @@ import {
 } from "../utils/youtube-player-source";
 import {
   connectYouTubePlayerChannel,
+  seekYouTubePlayer,
   YouTubePlayerUpdate,
 } from "../utils/youtube-player-channel";
 import {
@@ -22,6 +23,20 @@ import {
 import { resolveVideoSource, type VideoSource } from "../utils/video-source";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { moveFocusIfRemoved } from "../utils/focus-utils";
+import { isDomNode } from "../utils/dom-node";
+import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
+import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
+import type { YouTubeNotesActions } from "./youtube-notes";
+
+const FRESH_PLAYING_REPORT_MS = 10000;
+const SEEK_CONFIRMATION_TOLERANCE_SECONDS = 8;
+
+interface VideoPlayerOptions {
+  notes?: YouTubeNotesActions;
+  noteVault?: App["vault"];
+  startSeconds?: number;
+  autoplay?: boolean;
+}
 
 export class VideoPlayer {
   private container: HTMLElement;
@@ -36,6 +51,7 @@ export class VideoPlayer {
   private lastSavedPosition: number | null = null;
   /** The video the player last said it is on, and its last state. */
   private playerVideoId: string | null = null;
+  private isLiveVideo: boolean | null = null;
   private playerState: number | null = null;
   private progressTrackingEnabled: boolean;
   private onVideoSelect?: (item: FeedItem) => void;
@@ -56,6 +72,29 @@ export class VideoPlayer {
   private tagAppearanceSettings?: TagAppearanceSettings;
   private detailsEl: HTMLElement | null = null;
   private descriptionEl: HTMLElement | null = null;
+  private notes?: YouTubeNotesActions;
+  private noteMarkersVisible = true;
+  private noteMarkersRequest = 0;
+  private notesFilePath: string | null = null;
+  private noteMarkerLayer: SeekBarMarkerLayer | null = null;
+  private noteMarkerWrapper: HTMLElement | null = null;
+  private timestampActionsEl: HTMLElement | null = null;
+  private captureStatusEl: HTMLElement | null = null;
+  private captureButtonEl: HTMLButtonElement | null = null;
+  private lastPositionReportAt: number | null = null;
+  private pendingSeek: {
+    seconds: number;
+    timer: number;
+    reportSequence: number;
+  } | null = null;
+  private positionReportSequence = 0;
+  /** A cue with no autoplay: YouTube reports nothing until the first play. */
+  private cuedSeconds: number | null = null;
+  private stopWatchingNotes?: () => void;
+  private noteVault?: App["vault"];
+  private timestampHotkeyAttached = false;
+  private startAtSeconds?: number;
+  private autoplay = true;
 
   constructor(
     container: HTMLElement,
@@ -69,6 +108,7 @@ export class VideoPlayer {
     progressTrackingEnabled = true,
     useFirstSeenDateFallback = false,
     focusMode = false,
+    options?: VideoPlayerOptions,
   ) {
     this.container = container;
     this.onVideoSelect = onVideoSelect;
@@ -76,6 +116,11 @@ export class VideoPlayer {
     this.progressTrackingEnabled = progressTrackingEnabled;
     this.useFirstSeenDateFallback = useFirstSeenDateFallback;
     this.focusMode = focusMode;
+    this.notes = options?.notes;
+    this.noteVault = options?.noteVault;
+    this.startAtSeconds = options?.startSeconds;
+    this.autoplay = options?.autoplay ?? true;
+    if (this.notes) this.watchNoteChanges();
   }
 
   private formatVideoDate(item: FeedItem): string {
@@ -83,7 +128,10 @@ export class VideoPlayer {
     return displayDate ? displayDate.toLocaleDateString() : "Unknown date";
   }
 
-  loadVideo(item: FeedItem): void {
+  loadVideo(
+    item: FeedItem,
+    options?: Pick<VideoPlayerOptions, "startSeconds" | "autoplay">,
+  ): void {
     if (!resolveVideoSource(item)) {
       new Notice("No video ID provided");
       return;
@@ -98,9 +146,23 @@ export class VideoPlayer {
       this.reportedPosition = null;
       this.videoDuration = null;
       this.playerVideoId = null;
+      this.isLiveVideo = null;
       this.playerState = null;
+      this.lastPositionReportAt = null;
+      this.clearPendingSeek();
+      this.cuedSeconds = null;
+      this.startAtSeconds = options?.startSeconds;
+      this.autoplay = options?.autoplay ?? true;
+      this.notesFilePath = null;
       this.lastSavedPosition = item.playbackProgress?.position ?? null;
       this.render();
+      if (options?.startSeconds !== undefined) {
+        if (options.autoplay === false) {
+          this.cuedSeconds = options.startSeconds;
+        } else {
+          this.beginSeekConfirmation(options.startSeconds);
+        }
+      }
     } catch (error) {
       const msg = `Error loading video: ${error instanceof Error ? error.message : "Unknown error"}`;
       new Notice(msg);
@@ -112,6 +174,13 @@ export class VideoPlayer {
     if (!this.currentItem || !source) return;
 
     this.container.empty();
+    this.timestampHotkeyAttached = false;
+    this.timestampActionsEl = null;
+    this.captureButtonEl = null;
+    this.captureStatusEl = null;
+    this.noteMarkerWrapper = null;
+    this.noteMarkerLayer?.destroy();
+    this.noteMarkerLayer = null;
     this.playerEl = this.container.createDiv({ cls: "rss-video-player" });
 
     const videoContainer = this.playerEl.createDiv({
@@ -125,6 +194,13 @@ export class VideoPlayer {
     this.iframeEl = iframe;
 
     videoContainer.appendChild(iframe);
+    if (
+      source.kind === "youtube" &&
+      !this.focusMode &&
+      this.notes?.identity(this.currentItem)
+    ) {
+      this.renderTimestampControls(this.playerEl);
+    }
     if (!this.focusMode) {
       this.renderWatchLink(source);
     }
@@ -147,8 +223,8 @@ export class VideoPlayer {
     // otherwise. The host is what makes desktop and iOS play; a direct embed
     // from Obsidian's `app://` origin is refused by YouTube (#1173, #1178).
     iframe.src = youTubePlayerSourceUrl(videoId, {
-      autoplay: true,
-      startSeconds: this.resumeSeconds(),
+      autoplay: this.autoplay,
+      startSeconds: this.startAtSeconds ?? this.resumeSeconds(),
     });
     iframe.setAttribute("allow", YOUTUBE_PLAYER_ALLOW);
     iframe.setAttribute("referrerpolicy", YOUTUBE_PLAYER_REFERRER_POLICY);
@@ -235,6 +311,14 @@ export class VideoPlayer {
     if (this.focusMode === enabled) return;
     this.focusMode = enabled;
     if (this.focusMode) {
+      this.noteMarkerLayer?.destroy();
+      this.noteMarkerLayer = null;
+      this.timestampActionsEl?.remove();
+      this.timestampActionsEl = null;
+      this.captureButtonEl = null;
+      this.captureStatusEl = null;
+      this.noteMarkerWrapper?.remove();
+      this.noteMarkerWrapper = null;
       if (this.watchLinkEl) {
         moveFocusIfRemoved(this.watchLinkEl, focusFallback);
         this.watchLinkEl.remove();
@@ -242,6 +326,14 @@ export class VideoPlayer {
       }
     } else {
       this.renderWatchLink();
+      if (
+        this.playerEl &&
+        this.currentItem?.videoId &&
+        this.notes?.identity(this.currentItem)
+      ) {
+        this.renderTimestampControls(this.playerEl);
+        void this.syncNoteMarkers();
+      }
     }
     this.renderDetails();
     this.renderRelatedVideos();
@@ -318,7 +410,6 @@ export class VideoPlayer {
    * until the player reports, nothing is saved.
    */
   private connectPlayer(iframe: HTMLIFrameElement): void {
-    if (!this.progressTrackingEnabled || !this.onPlaybackProgress) return;
     this.disconnectPlayer = connectYouTubePlayerChannel(iframe, (update) =>
       this.handlePlayerUpdate(update),
     );
@@ -331,6 +422,7 @@ export class VideoPlayer {
 
   private handlePlayerUpdate(update: YouTubePlayerUpdate): void {
     if (update.videoId !== undefined) this.playerVideoId = update.videoId;
+    if (update.isLive !== undefined) this.isLiveVideo = update.isLive;
     // Another video picked inside the player (an end-screen suggestion) must
     // not overwrite this item's position. The first report from the new video
     // carries its id, so nothing from it gets through.
@@ -340,6 +432,9 @@ export class VideoPlayer {
     ) {
       this.stopTracking();
       this.playerState = null;
+      this.refreshTimestampControls(
+        "The player switched videos. Reload this Reader item before capturing a timestamp.",
+      );
       return;
     }
     if (update.duration !== undefined && update.duration > 0) {
@@ -347,9 +442,22 @@ export class VideoPlayer {
     }
     if (update.currentTime !== undefined) {
       this.reportedPosition = update.currentTime;
+      this.lastPositionReportAt = Date.now();
+      this.positionReportSequence += 1;
+      this.noteMarkerLayer?.setActiveTime(update.currentTime);
+      this.confirmPendingSeek(update.currentTime);
     }
     if (update.playerState !== undefined) {
       this.handleStateChange(update.playerState);
+    }
+    this.confirmCue();
+    this.refreshTimestampControls();
+    if (
+      update.duration !== undefined ||
+      update.videoId !== undefined ||
+      update.isLive !== undefined
+    ) {
+      void this.syncNoteMarkers();
     }
   }
 
@@ -371,6 +479,7 @@ export class VideoPlayer {
   }
 
   private startTracking(): void {
+    if (!this.progressTrackingEnabled || !this.onPlaybackProgress) return;
     if (this.progressInterval) return;
     this.progressInterval = window.setInterval(() => {
       this.saveProgress();
@@ -407,6 +516,341 @@ export class VideoPlayer {
     } catch {
       // A failed save must not stop the next video from loading.
     }
+  }
+
+  canCaptureTimestamp(): boolean {
+    const item = this.currentItem;
+    if (this.focusMode || !item?.videoId || !this.notes?.canCapture(item)) {
+      return false;
+    }
+    if (this.playerVideoId !== item.videoId || !this.hasKnownTimeline())
+      return false;
+    if (this.reportedPosition === null || this.lastPositionReportAt === null) {
+      return false;
+    }
+    return (
+      this.playerState === 2 ||
+      (this.playerState === 1 &&
+        Date.now() - this.lastPositionReportAt <= FRESH_PLAYING_REPORT_MS)
+    );
+  }
+
+  async captureTimestamp(): Promise<void> {
+    const item = this.currentItem;
+    if (!item || !this.notes || !this.canCaptureTimestamp()) {
+      this.refreshTimestampControls(
+        this.isLiveVideo === true
+          ? "Live streams do not have a stable timestamp timeline."
+          : "YouTube has not confirmed a current position for this video yet.",
+      );
+      return;
+    }
+    const seconds = Math.floor(this.reportedPosition ?? Number.NaN);
+    if (!Number.isSafeInteger(seconds) || seconds < 0) return;
+    await this.notes.capture(item, seconds);
+    if (this.currentItem === item) await this.syncNoteMarkers();
+  }
+
+  seekToTimestamp(timestamp: YouTubeTimestamp): boolean {
+    const item = this.currentItem;
+    if (!this.matchesTimestamp(timestamp) || !item?.videoId || !this.iframeEl)
+      return false;
+    return this.seekTo(timestamp.seconds);
+  }
+
+  matchesTimestamp(timestamp: YouTubeTimestamp): boolean {
+    const item = this.currentItem;
+    if (!item?.videoId || item.videoId !== timestamp.video) return false;
+    const identity = this.notes?.identity(item);
+    return (
+      (!timestamp.feed || timestamp.feed === identity?.feed) &&
+      (!timestamp.guid || timestamp.guid === item.guid)
+    );
+  }
+
+  isPlaying(): boolean {
+    return this.playerState === 1;
+  }
+
+  showTimestampFallback(seconds: number): void {
+    if (this.hasKnownTimeline() && seconds >= (this.videoDuration ?? 0)) {
+      this.renderTimestampRangeError(seconds);
+      return;
+    }
+    this.renderSeekFallback(seconds);
+  }
+
+  private renderTimestampRangeError(seconds: number): void {
+    const item = this.currentItem;
+    if (!item?.videoId || !this.playerEl) return;
+    this.playerEl.querySelector(".youtube-timestamp-fallback")?.remove();
+    const message = this.playerEl.createDiv({
+      cls: "youtube-timestamp-fallback",
+      text: `Timestamp ${seconds} seconds is outside the known video duration.`,
+      attr: { role: "status" },
+    });
+    const open = message.createEl("a", {
+      text: "Open on YouTube at timestamp",
+      href: `${youTubeWatchUrl(item.videoId)}&t=${seconds}s`,
+    });
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+  }
+
+  private seekTo(seconds: number): boolean {
+    if (
+      !this.iframeEl ||
+      (this.playerVideoId !== null &&
+        this.playerVideoId !== this.currentItem?.videoId) ||
+      !this.hasKnownTimeline() ||
+      seconds >= (this.videoDuration ?? 0)
+    ) {
+      return false;
+    }
+    if (!seekYouTubePlayer(this.iframeEl, seconds)) return false;
+    this.beginSeekConfirmation(seconds);
+    return true;
+  }
+
+  private beginSeekConfirmation(seconds: number): void {
+    this.clearPendingSeek();
+    this.cuedSeconds = null;
+    const timer = window.setTimeout(() => {
+      this.pendingSeek = null;
+      this.renderSeekFallback(seconds);
+    }, 4000);
+    this.pendingSeek = {
+      seconds,
+      timer,
+      reportSequence: this.positionReportSequence,
+    };
+  }
+
+  private hasKnownTimeline(): boolean {
+    return (
+      this.isLiveVideo !== true &&
+      this.videoDuration !== null &&
+      Number.isFinite(this.videoDuration) &&
+      this.videoDuration > 0
+    );
+  }
+
+  private confirmPendingSeek(actual: number): void {
+    if (
+      !this.pendingSeek ||
+      this.positionReportSequence <= this.pendingSeek.reportSequence ||
+      Math.abs(actual - this.pendingSeek.seconds) >
+        SEEK_CONFIRMATION_TOLERANCE_SECONDS
+    ) {
+      return;
+    }
+    this.clearPendingSeek();
+    this.playerEl?.querySelector(".youtube-timestamp-fallback")?.remove();
+  }
+
+  /** Judge a no-autoplay cue by the first report from a started player. */
+  private confirmCue(): void {
+    if (
+      this.cuedSeconds === null ||
+      this.reportedPosition === null ||
+      (this.playerState !== 1 && this.playerState !== 2)
+    ) {
+      return;
+    }
+    const cued = this.cuedSeconds;
+    this.cuedSeconds = null;
+    if (
+      Math.abs(this.reportedPosition - cued) <=
+      SEEK_CONFIRMATION_TOLERANCE_SECONDS
+    ) {
+      return;
+    }
+    this.renderSeekFallback(cued);
+  }
+
+  private clearPendingSeek(): void {
+    if (!this.pendingSeek) return;
+    window.clearTimeout(this.pendingSeek.timer);
+    this.pendingSeek = null;
+  }
+
+  private renderSeekFallback(seconds: number): void {
+    const item = this.currentItem;
+    if (!this.playerEl || !item?.videoId) return;
+    if (this.hasKnownTimeline() && seconds >= (this.videoDuration ?? 0)) {
+      this.renderTimestampRangeError(seconds);
+      return;
+    }
+    this.playerEl.querySelector(".youtube-timestamp-fallback")?.remove();
+    const fallback = this.playerEl.createDiv({
+      cls: "youtube-timestamp-fallback",
+    });
+    fallback.createSpan({ text: "YouTube did not confirm that seek." });
+    const reopen = fallback.createEl("button", {
+      text: "Reopen at timestamp",
+      attr: { type: "button" },
+    });
+    reopen.addEventListener("click", () =>
+      this.loadVideo(item, {
+        startSeconds: seconds,
+        autoplay: this.playerState === 1,
+      }),
+    );
+    const open = fallback.createEl("a", {
+      text: "Open on YouTube at timestamp",
+      href: `${youTubeWatchUrl(item.videoId)}&t=${seconds}s`,
+    });
+    open.target = "_blank";
+    open.rel = "noopener noreferrer";
+  }
+
+  private renderTimestampControls(videoContainer: HTMLElement): void {
+    this.noteMarkerWrapper = videoContainer.createDiv({
+      cls: "youtube-note-marker-wrapper",
+    });
+    this.timestampActionsEl = videoContainer.createDiv({
+      cls: "youtube-timestamp-actions",
+    });
+    const actions = this.timestampActionsEl;
+    const item = this.currentItem;
+    if (item && this.notes?.canCapture(item)) {
+      this.captureButtonEl = actions.createEl("button", {
+        text: "Add timestamp",
+        attr: { type: "button" },
+      });
+      this.captureButtonEl.addEventListener("click", () => {
+        void this.captureTimestamp();
+      });
+      this.captureStatusEl = actions.createDiv({
+        cls: "youtube-timestamp-status",
+        attr: { role: "status" },
+      });
+      this.refreshTimestampControls();
+    }
+    const toggle = actions.createEl("button", {
+      text: "Hide note markers",
+      attr: { type: "button", "aria-pressed": "true" },
+    });
+    toggle.addEventListener("click", () => {
+      this.noteMarkersVisible = !this.noteMarkersVisible;
+      toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
+      toggle.textContent = this.noteMarkersVisible
+        ? "Hide note markers"
+        : "Show note markers";
+      void this.syncNoteMarkers();
+    });
+    if (this.playerEl && !this.timestampHotkeyAttached) {
+      this.playerEl.addEventListener("keydown", (event) => {
+        if (
+          event.key.toLowerCase() !== "m" ||
+          !event.shiftKey ||
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.repeat ||
+          event.isComposing
+        ) {
+          return;
+        }
+        const target = event.target;
+        if (
+          isDomNode(target) &&
+          target.instanceOf(HTMLElement) &&
+          (target.isContentEditable ||
+            target.matches("input:not([type=range]), textarea, select"))
+        ) {
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        void this.captureTimestamp();
+      });
+      this.timestampHotkeyAttached = true;
+    }
+  }
+
+  private refreshTimestampControls(message?: string): void {
+    const button = this.captureButtonEl;
+    const status = this.captureStatusEl;
+    if (!button || !status) return;
+    const item = this.currentItem;
+    const matching = Boolean(
+      item?.videoId && this.playerVideoId === item.videoId,
+    );
+    const canCapture = this.canCaptureTimestamp();
+    button.disabled = !canCapture;
+    status.textContent =
+      message ??
+      (!matching
+        ? "Waiting for the current YouTube video to load."
+        : this.isLiveVideo === true
+          ? "Live streams do not have a stable timestamp timeline."
+          : !this.hasKnownTimeline()
+            ? "Waiting for YouTube to confirm this video's timeline."
+            : this.playerState === 3
+              ? "YouTube is buffering; the current position is not confirmed."
+              : canCapture
+                ? ""
+                : "Play or pause after the player reports a position to capture it.");
+  }
+
+  private watchNoteChanges(): void {
+    const vault = this.noteVault;
+    if (!vault || typeof vault.on !== "function") return;
+    const modified = vault.on("modify", (file) => {
+      if (file.path === this.notesFilePath) void this.syncNoteMarkers();
+    });
+    const renamed = vault.on("rename", (file, oldPath) => {
+      if (oldPath !== this.notesFilePath) return;
+      this.notesFilePath = file.path;
+      void this.syncNoteMarkers();
+    });
+    const deleted = vault.on("delete", (file) => {
+      if (file.path !== this.notesFilePath) return;
+      this.notesFilePath = null;
+      void this.syncNoteMarkers();
+    });
+    this.stopWatchingNotes = () => {
+      for (const ref of [modified, renamed, deleted]) vault.offref(ref);
+    };
+  }
+
+  private async syncNoteMarkers(): Promise<void> {
+    const request = ++this.noteMarkersRequest;
+    const item = this.currentItem;
+    const wrapper = this.noteMarkerWrapper;
+    if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
+      this.noteMarkerLayer?.destroy();
+      return;
+    }
+    const snapshot = await this.notes.read(item);
+    if (request !== this.noteMarkersRequest) return;
+    this.notesFilePath = snapshot?.path ?? null;
+    this.noteMarkerLayer?.destroy();
+    if (
+      !snapshot ||
+      snapshot.markers.length === 0 ||
+      !this.hasKnownTimeline()
+    ) {
+      return;
+    }
+    const layer = new SeekBarMarkerLayer(wrapper, {
+      getDuration: () => this.videoDuration,
+      onSeek: (seconds) => {
+        this.seekTo(seconds);
+      },
+      groupLabel: "Note markers",
+      markerClass: "seek-bar-note-marker",
+    });
+    layer.setMarkers(
+      snapshot.markers.map(({ start, description }) => ({
+        start,
+        label: `Note marker, ${start} seconds${description ? `, ${description}` : ""}`,
+        preview: `${start} seconds${description ? ` — ${description}` : ""}`,
+      })),
+    );
+    layer.setActiveTime(this.reportedPosition ?? 0);
+    this.noteMarkerLayer = layer;
   }
 
   setRelatedVideos(videos: FeedItem[]): void {
@@ -493,6 +937,11 @@ export class VideoPlayer {
   destroy(): void {
     this.stopTracking();
     this.disconnect();
+    this.stopWatchingNotes?.();
+    this.stopWatchingNotes = undefined;
+    this.noteMarkerLayer?.destroy();
+    this.noteMarkerLayer = null;
+    this.clearPendingSeek();
     this.saveProgress(true);
     if (this.iframeEl) {
       this.iframeEl.remove();

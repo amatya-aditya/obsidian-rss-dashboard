@@ -5,6 +5,11 @@ import {
   type PodcastTimestamp,
 } from "../utils/podcast-timestamps";
 import { isValidUrl } from "../utils/validation";
+import {
+  parseYouTubeTimestamp,
+  YOUTUBE_SEEK_ACTION,
+  type YouTubeTimestamp,
+} from "../utils/youtube-timestamps";
 
 const URI_ACTION_ADD_FEED = "add-feed";
 
@@ -25,6 +30,7 @@ export interface UriActionHandlerOptions {
   /** Read on every call, so a settings reload is seen. */
   getDefaultRssFolder: () => string | undefined;
   openPodcastTimestamp?: (timestamp: PodcastTimestamp) => Promise<void>;
+  openYouTubeTimestamp?: (timestamp: YouTubeTimestamp) => Promise<void>;
 }
 
 export class UriActionHandler {
@@ -52,6 +58,15 @@ export class UriActionHandler {
             return;
           }
           await this.options.openPodcastTimestamp(timestamp);
+          return;
+        }
+        case YOUTUBE_SEEK_ACTION: {
+          const timestamp = parseYouTubeTimestamp(params);
+          if (!timestamp || !this.options.openYouTubeTimestamp) {
+            new Notice("Invalid YouTube timestamp link.");
+            return;
+          }
+          await this.options.openYouTubeTimestamp(timestamp);
           return;
         }
         default:
