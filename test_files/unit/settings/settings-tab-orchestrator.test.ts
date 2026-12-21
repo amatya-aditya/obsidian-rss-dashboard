@@ -118,8 +118,17 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(5);
+    expect(tabButtons).toHaveLength(4);
     expect(tabButtons[0].textContent).toBe("General");
+
+    tab.activateTab("Import/Export");
+    expect(
+      tab.containerEl.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+    ).toBe("General");
+    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
+      1,
+    );
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
       1,

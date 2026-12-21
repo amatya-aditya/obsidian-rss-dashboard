@@ -477,6 +477,29 @@ describe("ImportOpmlModal", () => {
     );
   });
 
+  it("refuses a prepared OPML import when storage becomes blocked", async () => {
+    const app = createMockApp();
+    const plugin = {
+      settings: cloneSettings(),
+      isStorageWriteBlocked: false,
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      ingestFeedsForBackgroundImport: vi.fn(),
+    };
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    ) as unknown as TestModal;
+    modal.open();
+    await modal.handleFileSelection(
+      new File([readFixture("nested-folders.opml")], "nested-folders.opml"),
+    );
+    plugin.isStorageWriteBlocked = true;
+    await modal.executeImport();
+    expect(plugin.ingestFeedsForBackgroundImport).not.toHaveBeenCalled();
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+  });
+
   it("uses overwrite mode when replacing feeds", async () => {
     const app = createMockApp();
     const plugin: TestPlugin = {

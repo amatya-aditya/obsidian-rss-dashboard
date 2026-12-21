@@ -69,6 +69,7 @@ function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
     "Article saving",
     "Highlights",
     "Rules",
+    "Import/Export",
     ...rest,
   ];
   for (const tabName of names) {

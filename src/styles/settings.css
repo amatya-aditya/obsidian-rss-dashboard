@@ -68,10 +68,19 @@
   margin-top: 12px;
 }
 
-/* Keep the legacy settings groups visibly separated inside the native page. */
-.rss-dashboard-settings-tab-content .rss-dashboard-settings-group {
+/* Keep custom settings sections visibly separated. */
+.rss-dashboard-settings-tab-content .rss-dashboard-settings-group,
+.rss-dashboard-import-export-native .rss-dashboard-settings-group {
   background-color: var(--background-secondary);
   border-radius: var(--radius-m);
+}
+
+.is-mobile .rss-dashboard-import-export-native .rss-dashboard-settings-group {
+  background-color: color-mix(
+    in srgb,
+    var(--background-secondary),
+    var(--text-normal) 6%
+  );
 }
 
 /* ============================================

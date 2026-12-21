@@ -32,8 +32,8 @@ import { basename, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers";
 
-/** The tabs reviewed in #1819; About keeps its own layout. */
-const REVIEWED_TABS = ["General", "Import/Export", "Tags"];
+/** The legacy tabs reviewed in #1819. */
+const REVIEWED_TABS = ["General", "Tags"];
 
 /**
  * Window widths that put the settings pane either side of the 400px row rule and
@@ -130,7 +130,7 @@ function vaultWindow(pages, expectedVault) {
   return page;
 }
 
-function settingsWindow(pages, expectedVault) {
+function settingsWindow(pages, expectedVault, allowInline = false) {
   const name = vaultNameOf(expectedVault);
   const [page] = pages.filter(
     (entry) =>
@@ -138,6 +138,7 @@ function settingsWindow(pages, expectedVault) {
       entry.title.startsWith("Settings - ") &&
       (!name || entry.title.includes(` - ${name} - Obsidian `)),
   );
+  if (!page && allowInline) return vaultWindow(pages, expectedVault);
   if (!page) {
     throw new Error(
       "No Settings window is open on the expected vault. Run `node scripts/obsidian-cdp.mjs " +
@@ -151,12 +152,21 @@ function settingsWindow(pages, expectedVault) {
  * Runs inside the page. Returns the failures for one tab at one viewport, plus
  * the truncations a human should look at even though the layout still holds.
  */
-const AUDIT_EXPRESSION = String.raw`(() => {
-  const REVIEWED = '.rss-dashboard-settings-tab-content';
-  const pane = document.querySelector(REVIEWED);
+function auditExpression(native = false) {
+  return String.raw`(() => {
+  const marker = document.querySelector('.rss-dashboard-import-export-native');
+  const pane = ${native}
+    ? marker?.closest('.setting-page-content')
+    : document.querySelector('.rss-dashboard-settings-tab-content');
   if (!pane) return JSON.stringify({ missing: true });
   const issues = [];
   const truncations = [];
+  if (${native}) {
+    if (pane.querySelectorAll('.checkbox-container').length !== 3)
+      issues.push('expected three backup toggles');
+    if (!marker.querySelector('.rss-dashboard-settings-export-pair'))
+      issues.push('expected a multi-button action row');
+  }
   const overflow = (el) => el.scrollWidth - el.clientWidth;
   const describe = (el) => {
     const row = el.closest('.setting-item');
@@ -199,7 +209,7 @@ const AUDIT_EXPRESSION = String.raw`(() => {
     const control = row.querySelector(':scope > .setting-item-control');
     if (!control || control.children.length === 0) continue;
     const rowColor = getComputedStyle(row).backgroundColor;
-    const group = row.closest('.rss-dashboard-settings-group');
+    const group = row.closest('.rss-dashboard-settings-group, .setting-items');
     const groupColor = group ? getComputedStyle(group).backgroundColor : null;
     if (transparent(rowColor) && (!groupColor || transparent(groupColor))) {
       issues.push(describe(row) + ': no row or group background');
@@ -211,6 +221,7 @@ const AUDIT_EXPRESSION = String.raw`(() => {
 
   return JSON.stringify({ pane: paneWidth, issues, truncations });
 })()`;
+}
 
 async function clickTab(connection, tab) {
   return evaluate(
@@ -222,6 +233,19 @@ async function clickTab(connection, tab) {
       `  button.click();\n` +
       `  return 'clicked';\n` +
       `})()`,
+  );
+}
+
+async function clickSettingsPage(connection, name) {
+  return evaluate(
+    connection,
+    `(() => {
+      const candidates = [...document.querySelectorAll('.setting-item.mod-navigable')];
+      const page = candidates.find((candidate) => candidate.textContent.trim() === ${JSON.stringify(name)});
+      if (!page) return 'missing';
+      page.click();
+      return 'clicked';
+    })()`,
   );
 }
 
@@ -349,7 +373,7 @@ async function prepareMobileSettings(pages, options) {
         try {
           const readyExpression =
             "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 5); })()";
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 4); })()";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {
@@ -553,7 +577,7 @@ async function runSweep(connection, options) {
         continue;
       }
       await delay(350);
-      const result = await evaluate(connection, AUDIT_EXPRESSION);
+      const result = await evaluate(connection, auditExpression());
       const audit = JSON.parse(result.value);
       if (audit.missing) {
         failures.push(`${width}px ${tab}: settings pane not rendered`);
@@ -591,6 +615,30 @@ async function runSweep(connection, options) {
         }
       }
     }
+    checks += 1;
+    const nativePage = await clickSettingsPage(connection, "Import/Export");
+    if (nativePage.value === "missing") {
+      failures.push(
+        `${width}px Import/Export: native page navigation item missing`,
+      );
+    } else {
+      await delay(350);
+      const result = await evaluate(connection, auditExpression(true));
+      const audit = JSON.parse(result.value);
+      if (audit.missing) {
+        failures.push(`${width}px Import/Export: native page not rendered`);
+      } else {
+        for (const issue of audit.issues)
+          failures.push(`${width}px Import/Export: ${issue}`);
+        for (const note of audit.truncations)
+          truncationNotes.add(`${width}px Import/Export: ${note}`);
+      }
+    }
+    await evaluate(
+      connection,
+      "document.querySelector('.setting-page-back-button')?.click()",
+    );
+    await delay(350);
   }
 
   return { failures, truncationNotes, checks };
@@ -609,7 +657,7 @@ async function main() {
   const connections = options.mobile
     ? await prepareMobileSettings(pages, options)
     : await (async () => {
-        const page = settingsWindow(pages, options.expectVault);
+        const page = settingsWindow(pages, options.expectVault, true);
         const opened = connect(page.webSocketDebuggerUrl);
         await opened.opened;
         return { connection: opened, mobileConnection: null };

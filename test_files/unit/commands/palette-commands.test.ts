@@ -175,9 +175,8 @@ describe("palette command registration", () => {
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    // Every tab, plus the native Display, Sidebar, Media, Article saving,
-    // Highlights and Rules pages.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 6);
+    // Every legacy tab plus the seven native pages with settings commands.
+    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 7);
   });
 });
 
@@ -195,6 +194,7 @@ describe("settings commands", () => {
       "Article saving",
       "Highlights",
       "Rules",
+      "Import/Export",
       ...rest,
     ];
     for (const [index, tabName] of pageNames.entries()) {

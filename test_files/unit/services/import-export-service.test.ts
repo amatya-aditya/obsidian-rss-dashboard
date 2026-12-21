@@ -441,6 +441,42 @@ describe("ImportExportService", () => {
       );
     });
 
+    it("cancels a portable restore if storage becomes blocked during confirmation", async () => {
+      let blocked = false;
+      const apply = vi.fn().mockResolvedValue(undefined);
+      const confirmImport = vi.fn(async () => {
+        blocked = true;
+        return "confirm" as const;
+      });
+      const service = new ImportExportService({
+        resolveStorageTarget: resolveStorageImportTarget,
+        settings: makeSettings(),
+        isMobile: false,
+        confirmImport,
+        importPortableDataBundle: apply,
+        isStorageWriteBlocked: () => blocked,
+      });
+      const file = new File(
+        [
+          JSON.stringify({
+            version: 1,
+            exportedAt: 123,
+            storageMode: "vault-shards",
+            metadata: { feeds: [] },
+            shards: [],
+            markdownMirrorFallbackPlanned: true,
+          }),
+        ],
+        "portable.json",
+        { type: "application/json" },
+      );
+      await expect(
+        service.importPortableDataBundleFromFile(file),
+      ).resolves.toBe("canceled");
+      expect(confirmImport).toHaveBeenCalledOnce();
+      expect(apply).not.toHaveBeenCalled();
+    });
+
     it("carries incomplete source details into the replacement confirmation", async () => {
       const confirmImport = vi.fn().mockResolvedValue("cancel");
       const svc = new ImportExportService({

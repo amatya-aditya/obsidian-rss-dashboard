@@ -89,13 +89,16 @@ function renderLegacyDataSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import legacy data.json")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
           });
           input.onchange = () => {
             void (async () => {
+              if (plugin.isStorageWriteBlocked) return;
               const file = input.files?.[0];
               if (!file) return;
               const text = await file.text();
@@ -103,6 +106,7 @@ function renderLegacyDataSection(
                 const data = JSON.parse(
                   text,
                 ) as DeepPartial<RssDashboardSettings>;
+                if (plugin.isStorageWriteBlocked) return;
                 plugin.settings = Object.assign({}, plugin.settings, data);
                 // The imported file replaces the feed list, so feeds it lacks
                 // keep their article state rather than counting as removed
@@ -128,16 +132,20 @@ function renderLegacyDataSection(
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export legacy data.json")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.exportDataJson();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy legacy data.json to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copyDataJsonToClipboard();
         }),
     );
@@ -164,15 +172,17 @@ function renderPortableBundleSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import portable data bundle")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
           });
           input.onchange = () => {
             void (async () => {
               const file = input.files?.[0];
-              if (!file) return;
+              if (!file || plugin.isStorageWriteBlocked) return;
               try {
                 const result =
                   await plugin.importPortableDataBundleFromFile(file);
@@ -194,16 +204,20 @@ function renderPortableBundleSection(
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export portable data bundle")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.exportPortableDataBundle();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy portable data bundle to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copyPortableDataBundleToClipboard();
         }),
     );
@@ -228,15 +242,17 @@ function renderFeedBundleSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import feed bundle")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
           });
           input.onchange = () => {
             void (async () => {
               const file = input.files?.[0];
-              if (!file) return;
+              if (!file || plugin.isStorageWriteBlocked) return;
               try {
                 const result = await plugin.importFeedBundleFromFile(file);
                 if (result !== "committed") return;
@@ -257,16 +273,20 @@ function renderFeedBundleSection(
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export feed bundle")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.exportFeedBundle();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy feed bundle to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copyFeedBundleToClipboard();
         }),
     );
@@ -293,15 +313,17 @@ function renderSettingsBundleSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import settings bundle")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
           });
           input.onchange = () => {
             void (async () => {
               const file = input.files?.[0];
-              if (!file) return;
+              if (!file || plugin.isStorageWriteBlocked) return;
               try {
                 const result = await plugin.importSettingsBundleFromFile(file);
                 if (result !== "committed") return;
@@ -322,16 +344,20 @@ function renderSettingsBundleSection(
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export settings bundle")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.exportSettingsBundle();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy settings bundle to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copySettingsBundleToClipboard();
         }),
     );
@@ -356,15 +382,17 @@ function renderUserPreferencesSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import user preferences")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           const input = activeDocument.body.createEl("input", {
             attr: { type: "file", accept: ".json,.backup,application/json" },
           });
           input.onchange = () => {
             void (async () => {
               const file = input.files?.[0];
-              if (!file) return;
+              if (!file || plugin.isStorageWriteBlocked) return;
               try {
                 const result =
                   await plugin.importUserSettingsJsonFromFile(file);
@@ -386,16 +414,20 @@ function renderUserPreferencesSection(
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export user preferences")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.exportUserSettingsJson();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy user preferences to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copyUserSettingsJsonToClipboard();
         }),
     );
@@ -420,22 +452,30 @@ function renderOpmlSection(
     .addButton((button) =>
       button
         .setIcon("upload")
+        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
         .setButtonText("Import OPML/XML")
         .onClick(() => {
+          if (plugin.isStorageWriteBlocked) return;
           new ImportOpmlModal(plugin.app, plugin).open();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("download")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setButtonText("Export OPML")
-        .onClick(() => plugin.exportOpml()),
+        .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
+          plugin.exportOpml();
+        }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
+        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
         .setTooltip("Copy feeds.opml to clipboard")
         .onClick(() => {
+          if (plugin.isStagedArrivalReadOnly) return;
           void plugin.copyOpmlToClipboard();
         }),
     );
@@ -461,8 +501,10 @@ function renderStarredSection(
   starredActionsSetting.addButton((button) =>
     button
       .setIcon("star")
+      .setDisabled(Boolean(plugin.isStorageWriteBlocked))
       .setButtonText("Import starred articles")
       .onClick(() => {
+        if (plugin.isStorageWriteBlocked) return;
         new ImportStarredModal(plugin.app, plugin).open();
       }),
   );
@@ -542,12 +584,14 @@ function renderFactoryResetSection(
   factoryResetActions.addButton((button) => {
     button.setIcon("rotate-ccw").setButtonText("Factory reset");
     settingsUiCompatibility.markDestructive(button);
+    button.setDisabled(Boolean(plugin.isStorageWriteBlocked));
     button.onClick(() => {
+      if (plugin.isStorageWriteBlocked) return;
       void (async () => {
         const confirmModal = new FactoryResetConfirmModal(plugin.app);
         confirmModal.open();
         const shouldReset = await confirmModal.waitForClose();
-        if (!shouldReset) {
+        if (!shouldReset || plugin.isStorageWriteBlocked) {
           return;
         }
 
@@ -560,6 +604,7 @@ function renderFactoryResetSection(
 export function renderImportExportSettingsSections(
   containerEl: HTMLElement,
   plugin: ImportExportSettingsPlugin & ImportModalPlugin,
+  includeAutomaticBackups = true,
 ): void {
   renderLegacyDataSection(containerEl, plugin);
   renderPortableBundleSection(containerEl, plugin);
@@ -568,7 +613,7 @@ export function renderImportExportSettingsSections(
   renderUserPreferencesSection(containerEl, plugin);
   renderOpmlSection(containerEl, plugin);
   renderStarredSection(containerEl, plugin);
-  renderAutoBackupSection(containerEl, plugin);
+  if (includeAutomaticBackups) renderAutoBackupSection(containerEl, plugin);
   renderFactoryResetSection(containerEl, plugin);
   for (const controls of containerEl.querySelectorAll<HTMLElement>(
     ".rss-dashboard-import-export-actions .setting-item-control",
