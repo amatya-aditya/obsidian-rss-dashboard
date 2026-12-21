@@ -28,7 +28,6 @@ import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
 import { renderSidebarSettingsTab } from "./tabs/sidebar-settings-tab";
 import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
-import { renderHighlightsSettingsTab } from "./tabs/highlights-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
 import { renderTagsSettingsTab } from "./tabs/tags-settings-tab";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
@@ -57,6 +56,12 @@ import {
   writeArticleSavingSettingValue,
 } from "./article-saving-search-definitions";
 import { createFreshRssSettingsPage } from "./freshrss-settings";
+import {
+  createHighlightsSettingsPage,
+  isHighlightsSettingKey,
+  readHighlightsSettingValue,
+  writeHighlightsSettingValue,
+} from "./highlights-search-definitions";
 
 /** Native pages that own their keys by prefix; Display takes the rest. */
 const NATIVE_STORES = [
@@ -69,6 +74,11 @@ const NATIVE_STORES = [
     owns: isArticleSavingSettingKey,
     read: readArticleSavingSettingValue,
     write: writeArticleSavingSettingValue,
+  },
+  {
+    owns: isHighlightsSettingKey,
+    read: readHighlightsSettingValue,
+    write: writeHighlightsSettingValue,
   },
 ];
 
@@ -171,6 +181,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       createArticleSavingSettingsPage(this.plugin, () =>
         this.redrawDefinitions(),
       ),
+      createHighlightsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       legacy,
       createFreshRssSettingsPage(this.plugin),
     ];
@@ -295,10 +306,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
       case "Rules":
         renderRulesSettingsTab(tabContent, this.plugin, onRefresh);
-        this.pendingSection = null;
-        break;
-      case "Highlights":
-        renderHighlightsSettingsTab(tabContent, this.plugin, onRefresh);
         this.pendingSection = null;
         break;
       case "Import/Export":

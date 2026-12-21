@@ -1,5 +1,4 @@
-/** Focused renderers and helpers for the Highlights settings tab. */
-import { createSettingsGroup } from "../settings-layout";
+/** Custom word-list and add-form rows for the native Highlights page. */
 import { Notice, Setting, setTooltip } from "obsidian";
 import {
   HighlightWordEditModal,
@@ -77,7 +76,7 @@ function ensureHighlights(plugin: HighlightsSettingsPlugin): HighlightsConfig {
 
 // ── Shared view-refresh helpers ───────────────────────────────────────────
 
-function createHighlightViewRefreshers(
+export function createHighlightViewRefreshers(
   plugin: HighlightsSettingsPlugin,
 ): HighlightViewRefreshers {
   const refreshHighlightStatusBarOnly = async (): Promise<void> => {
@@ -122,80 +121,6 @@ function createHighlightViewRefreshers(
   return { refreshHighlightStatusBarOnly, rerenderHighlightViews };
 }
 
-// ── Main toggle ───────────────────────────────────────────────────────────
-
-function renderMainToggle(
-  containerEl: HTMLElement,
-  plugin: HighlightsSettingsPlugin,
-  { rerenderHighlightViews }: HighlightViewRefreshers,
-): void {
-  new Setting(containerEl)
-    .setName("Enable word highlighting")
-    .setDesc(
-      "Highlight specified words in article titles, summaries, and content",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.highlights?.enabled ?? false)
-        .onChange(async (value) => {
-          const h = ensureHighlights(plugin);
-          h.enabled = value;
-          await plugin.saveSettings();
-          await rerenderHighlightViews();
-        }),
-    );
-}
-
-// ── Highlight locations ───────────────────────────────────────────────────
-
-function renderLocationSection(
-  containerEl: HTMLElement,
-  plugin: HighlightsSettingsPlugin,
-  { rerenderHighlightViews }: HighlightViewRefreshers,
-): void {
-  new Setting(containerEl).setName("Highlight locations").setHeading();
-  containerEl.createEl("p", {
-    text: "Choose where to apply highlights:",
-    cls: "rss-dashboard-settings-description",
-  });
-
-  const renderLocationToggle = (
-    name: string,
-    desc: string,
-    key: "highlightInTitles" | "highlightInSummaries" | "highlightInContent",
-  ) => {
-    new Setting(containerEl)
-      .setName(name)
-      .setDesc(desc)
-      .addToggle((toggle) =>
-        toggle
-          .setValue(plugin.settings.highlights?.[key] ?? true)
-          .onChange(async (value) => {
-            const h = ensureHighlights(plugin);
-            h[key] = value;
-            await plugin.saveSettings();
-            await rerenderHighlightViews();
-          }),
-      );
-  };
-
-  renderLocationToggle(
-    "Highlight in titles",
-    "Apply highlights to article titles in the list/card view",
-    "highlightInTitles",
-  );
-  renderLocationToggle(
-    "Highlight in summaries",
-    "Apply highlights to article summaries in card view and feed view",
-    "highlightInSummaries",
-  );
-  renderLocationToggle(
-    "Highlight in content",
-    "Apply highlights to article content in reader view",
-    "highlightInContent",
-  );
-}
-
 // ── Existing words list ───────────────────────────────────────────────────
 
 function editHighlightWord(
@@ -209,7 +134,7 @@ function editHighlightWord(
     const modal = new HighlightWordEditModal(plugin.app, word.text);
     modal.open();
     const nextTextRaw = await modal.waitForClose();
-    if (nextTextRaw === null) return;
+    if (nextTextRaw === null || plugin.isStorageWriteBlocked) return;
     const nextText = nextTextRaw.trim();
     if (!nextText) {
       new Notice("Please enter a word to highlight");
@@ -240,20 +165,22 @@ async function deleteHighlightWord(
   word: StoredHighlightWord,
   index: number,
   onRefresh: () => void,
-  { refreshHighlightStatusBarOnly }: HighlightViewRefreshers,
+  {
+    refreshHighlightStatusBarOnly,
+    rerenderHighlightViews,
+  }: HighlightViewRefreshers,
 ): Promise<void> {
   const confirmModal = new ConfirmDeleteModal(plugin.app, word.text);
   confirmModal.open();
   const shouldDelete = await confirmModal.waitForClose();
-  if (!shouldDelete) return;
+  if (!shouldDelete || plugin.isStorageWriteBlocked) return;
   const h = ensureHighlights(plugin);
   h.words.splice(index, 1);
   await plugin.saveSettings();
-  new Notice(
-    `Deleted highlight word "${word.text}". Refresh the dashboard to apply highlight changes.`,
-  );
+  new Notice(`Deleted highlight word "${word.text}"`);
   onRefresh();
   await refreshHighlightStatusBarOnly();
+  await rerenderHighlightViews();
 }
 
 function renderHighlightWordRow(
@@ -263,6 +190,7 @@ function renderHighlightWordRow(
   index: number,
   onRefresh: () => void,
   refreshers: HighlightViewRefreshers,
+  disabled: boolean,
 ): void {
   const { rerenderHighlightViews } = refreshers;
   const matchMode = word.wholeWord ? "Whole word" : "Partial match";
@@ -280,10 +208,12 @@ function renderHighlightWordRow(
     .setDesc(statusParts.join(" | "))
     .addColorPicker((colorPicker) =>
       colorPicker
+        .setDisabled(disabled)
         .setValue(
           word.color || plugin.settings.highlights?.defaultColor || "#ffd700",
         )
         .onChange(async (value) => {
+          if (plugin.isStorageWriteBlocked) return;
           const h = ensureHighlights(plugin);
           const highlightWord = h.words[index];
           if (!highlightWord) return;
@@ -293,21 +223,27 @@ function renderHighlightWordRow(
         }),
     )
     .addToggle((toggle) =>
-      toggle.setValue(word.enabled).onChange(async (value) => {
-        const h = ensureHighlights(plugin);
-        const highlightWord = h.words[index];
-        if (!highlightWord) return;
-        highlightWord.enabled = value;
-        await plugin.saveSettings();
-        onRefresh();
-        await rerenderHighlightViews();
-      }),
+      toggle
+        .setValue(word.enabled)
+        .setDisabled(disabled)
+        .onChange(async (value) => {
+          if (plugin.isStorageWriteBlocked) return;
+          const h = ensureHighlights(plugin);
+          const highlightWord = h.words[index];
+          if (!highlightWord) return;
+          highlightWord.enabled = value;
+          await plugin.saveSettings();
+          onRefresh();
+          await rerenderHighlightViews();
+        }),
     )
     .addButton((button) =>
       button
         .setButtonText(word.wholeWord ? "Whole word" : "Partial")
+        .setDisabled(disabled)
         .setTooltip("Toggle whole-word matching")
         .onClick(async () => {
+          if (plugin.isStorageWriteBlocked) return;
           const h = ensureHighlights(plugin);
           const highlightWord = h.words[index];
           if (!highlightWord) return;
@@ -320,6 +256,7 @@ function renderHighlightWordRow(
     .addButton((button) => {
       button
         .setButtonText(word.caseSensitive ? "Case: on" : "Case: off")
+        .setDisabled(disabled)
         .setTooltip("Toggle case sensitivity");
       button.buttonEl.setAttribute(
         "aria-pressed",
@@ -327,6 +264,7 @@ function renderHighlightWordRow(
       );
       if (word.caseSensitive) button.setCta();
       return button.onClick(async () => {
+        if (plugin.isStorageWriteBlocked) return;
         const h = ensureHighlights(plugin);
         const highlightWord = h.words[index];
         if (!highlightWord) return;
@@ -338,6 +276,7 @@ function renderHighlightWordRow(
     })
     .addButton((button) =>
       button
+        .setDisabled(disabled)
         .setIcon("pencil")
         .setTooltip(`Edit "${word.text}"`)
         .onClick(openEditModal),
@@ -345,9 +284,11 @@ function renderHighlightWordRow(
     .addButton((button) => {
       settingsUiCompatibility.markDestructive(button);
       button
+        .setDisabled(disabled)
         .setIcon("trash")
         .setTooltip(`Delete "${word.text}"`)
         .onClick(async () => {
+          if (plugin.isStorageWriteBlocked) return;
           await deleteHighlightWord(plugin, word, index, onRefresh, refreshers);
         });
     });
@@ -366,18 +307,13 @@ function renderHighlightWordRow(
   wordSetting.nameEl.addEventListener("click", openEditModal);
 }
 
-function renderWordsSection(
+export function renderHighlightWordList(
   containerEl: HTMLElement,
   plugin: HighlightsSettingsPlugin,
   onRefresh: () => void,
   refreshers: HighlightViewRefreshers,
+  disabled: boolean,
 ): void {
-  new Setting(containerEl).setName("Highlight words").setHeading();
-  containerEl.createEl("p", {
-    text: "Words and phrases to highlight in articles:",
-    cls: "rss-dashboard-settings-description",
-  });
-
   const wordsContainer = containerEl.createDiv({
     cls: "rss-dashboard-highlights-words-container",
   });
@@ -397,6 +333,7 @@ function renderWordsSection(
         index,
         onRefresh,
         refreshers,
+        disabled,
       );
     });
   }
@@ -404,111 +341,94 @@ function renderWordsSection(
 
 // ── Add new word ──────────────────────────────────────────────────────────
 
-function renderAddWordSection(
+export function renderNewHighlightWordForm(
   containerEl: HTMLElement,
   plugin: HighlightsSettingsPlugin,
   onRefresh: () => void,
-  { refreshHighlightStatusBarOnly }: HighlightViewRefreshers,
+  {
+    refreshHighlightStatusBarOnly,
+    rerenderHighlightViews,
+  }: HighlightViewRefreshers,
+  disabled: boolean,
 ): void {
-  new Setting(containerEl).setName("Add new word").setHeading();
-
   const newWordContainer = containerEl.createDiv();
 
   const wordInputSetting = new Setting(newWordContainer)
     .setName("Word or phrase")
     .addText((text) => {
-      text.setPlaceholder("Enter word to highlight");
-      addInputClearButton(text.inputEl);
+      text.setPlaceholder("Enter word to highlight").setDisabled(disabled);
+      addInputClearButton(text.inputEl).disabled = disabled;
     });
 
   const wholeWordSetting = new Setting(newWordContainer)
     .setName("Whole word only")
     .setDesc("Only highlight complete words (not partial matches)")
-    .addToggle((toggle) => toggle.setValue(false));
+    .addToggle((toggle) => toggle.setValue(false).setDisabled(disabled));
 
   const caseSensitiveSetting = new Setting(newWordContainer)
     .setName("Case sensitive")
     .setDesc("Only match this word/phrase with exact letter case")
-    .addToggle((toggle) => toggle.setValue(false));
+    .addToggle((toggle) => toggle.setValue(false).setDisabled(disabled));
 
   const colorSetting = new Setting(newWordContainer)
     .setName("Highlight color")
     .addColorPicker((colorPicker) =>
-      colorPicker.setValue(
-        plugin.settings.highlights?.defaultColor ?? "#ffd700",
-      ),
+      colorPicker
+        .setValue(plugin.settings.highlights?.defaultColor ?? "#ffd700")
+        .setDisabled(disabled),
     );
 
   new Setting(newWordContainer).addButton((button) =>
-    button.setButtonText("Add word").onClick(async () => {
-      const textInput = wordInputSetting.components[0] as unknown as {
-        inputEl: HTMLInputElement;
-      };
-      const colorPicker = colorSetting.components[0] as unknown as {
-        getValue: () => string;
-      };
-      const wholeWordToggle = wholeWordSetting.components[0] as unknown as {
-        getValue: () => boolean;
-      };
-      const caseSensitiveToggle = caseSensitiveSetting
-        .components[0] as unknown as {
-        getValue: () => boolean;
-      };
+    button
+      .setButtonText("Add word")
+      .setDisabled(disabled)
+      .onClick(async () => {
+        if (plugin.isStorageWriteBlocked) return;
+        const textInput = wordInputSetting.components[0] as unknown as {
+          inputEl: HTMLInputElement;
+        };
+        const colorPicker = colorSetting.components[0] as unknown as {
+          getValue: () => string;
+        };
+        const wholeWordToggle = wholeWordSetting.components[0] as unknown as {
+          getValue: () => boolean;
+        };
+        const caseSensitiveToggle = caseSensitiveSetting
+          .components[0] as unknown as {
+          getValue: () => boolean;
+        };
 
-      const text = textInput.inputEl.value.trim();
-      const color = colorPicker.getValue();
-      const wholeWord = wholeWordToggle.getValue();
-      const caseSensitive = caseSensitiveToggle.getValue();
+        const text = textInput.inputEl.value.trim();
+        const color = colorPicker.getValue();
+        const wholeWord = wholeWordToggle.getValue();
+        const caseSensitive = caseSensitiveToggle.getValue();
 
-      if (!text) {
-        new Notice("Please enter a word to highlight");
-        return;
-      }
+        if (!text) {
+          new Notice("Please enter a word to highlight");
+          return;
+        }
 
-      const h = ensureHighlights(plugin);
+        const h = ensureHighlights(plugin);
 
-      if (isHighlightWordDuplicate(h.words, text)) {
-        new Notice("This word is already in the list");
-        return;
-      }
+        if (isHighlightWordDuplicate(h.words, text)) {
+          new Notice("This word is already in the list");
+          return;
+        }
 
-      h.words.push({
-        id: `highlight-${Date.now()}`,
-        text,
-        color,
-        enabled: true,
-        wholeWord,
-        caseSensitive,
-        createdAt: Date.now(),
-      });
+        h.words.push({
+          id: `highlight-${Date.now()}`,
+          text,
+          color,
+          enabled: true,
+          wholeWord,
+          caseSensitive,
+          createdAt: Date.now(),
+        });
 
-      await plugin.saveSettings();
-      onRefresh();
-      await refreshHighlightStatusBarOnly();
-    }),
-  );
-}
-
-// ── Section composition ───────────────────────────────────────────────────
-
-export function renderHighlightsSettingsSections(
-  containerEl: HTMLElement,
-  plugin: HighlightsSettingsPlugin,
-  onRefresh: () => void,
-): void {
-  const refreshers = createHighlightViewRefreshers(plugin);
-  renderMainToggle(createSettingsGroup(containerEl), plugin, refreshers);
-  renderLocationSection(createSettingsGroup(containerEl), plugin, refreshers);
-  renderWordsSection(
-    createSettingsGroup(containerEl),
-    plugin,
-    onRefresh,
-    refreshers,
-  );
-  renderAddWordSection(
-    createSettingsGroup(containerEl),
-    plugin,
-    onRefresh,
-    refreshers,
+        await plugin.saveSettings();
+        onRefresh();
+        await refreshHighlightStatusBarOnly();
+        await rerenderHighlightViews();
+      }),
   );
 }
