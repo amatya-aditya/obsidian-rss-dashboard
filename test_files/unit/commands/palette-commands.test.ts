@@ -30,8 +30,8 @@ const EXPECTED_SETTINGS_IDS = [
   "open-settings-media",
   "open-settings-article-saving",
   "open-settings-highlights",
-  "open-settings-tags",
   "open-settings-rules",
+  "open-settings-tags",
   "open-settings-import-export",
   "open-settings-about",
 ];
@@ -176,8 +176,8 @@ describe("palette command registration", () => {
       c.id.startsWith("open-settings-"),
     );
     // Every tab, plus the native Display, Sidebar, Media, Article saving,
-    // Highlights and Tags pages.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 6);
+    // Highlights, Rules and Tags pages.
+    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 7);
   });
 });
 
@@ -194,6 +194,7 @@ describe("settings commands", () => {
       "Media",
       "Article saving",
       "Highlights",
+      "Rules",
       "Tags",
       ...rest,
     ];

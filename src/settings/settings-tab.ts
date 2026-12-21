@@ -26,7 +26,6 @@ export type { SettingsTabName } from "./tab-names";
 // Tab renderer imports
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { renderStorageSettingsTab } from "./tabs/storage-settings-tab";
-import { renderRulesSettingsTab } from "./tabs/rules-settings-tab";
 import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
 import { createTagsSettingsPage } from "./tags-search-definitions";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
@@ -61,6 +60,7 @@ import {
   readHighlightsSettingValue,
   writeHighlightsSettingValue,
 } from "./highlights-search-definitions";
+import { createRulesSettingsPage } from "./rules-search-definitions";
 import {
   createSidebarSettingsPage,
   isSidebarSettingKey,
@@ -92,7 +92,7 @@ const NATIVE_STORES = [
   },
 ];
 
-const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "Rules", "About"]);
+const PRESERVED_TABS = new Set<SettingsTabName>(["Storage", "About"]);
 
 function decorateResponsiveSettingRows(container: HTMLElement): void {
   container.querySelectorAll<HTMLElement>(".setting-item").forEach((item) => {
@@ -193,6 +193,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         this.redrawDefinitions(),
       ),
       createHighlightsSettingsPage(this.plugin, () => this.redrawDefinitions()),
+      createRulesSettingsPage(this.plugin),
       createTagsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       legacy,
       createFreshRssSettingsPage(this.plugin),
@@ -305,10 +306,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
       case "Storage":
         renderStorageSettingsTab(tabContent, this.plugin);
-        this.pendingSection = null;
-        break;
-      case "Rules":
-        renderRulesSettingsTab(tabContent, this.plugin, onRefresh);
         this.pendingSection = null;
         break;
       case "Import/Export":
