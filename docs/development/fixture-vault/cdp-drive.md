@@ -10,11 +10,11 @@ By default the harness attaches to the first Obsidian target it finds, which on 
 shared machine may belong to another session. Add an ownership expectation so it
 refuses, with a non-zero exit, unless the attached window is the vault you meant:
 
-| Option                  | Effect                                                                                                      |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `--expect-vault <path>` | Refuse unless `app.vault.adapter.getBasePath()` matches `<path>` (case-insensitive, separators normalised). |
-| `--profile <dir>`       | Pin the port recorded in `<dir>\DevToolsActivePort`, and refuse any target that is not the expected vault.  |
-| `--wait <ms>`           | Poll `/json/list` for up to `<ms>` until a ready vault target appears; without it, the harness fails fast.  |
+| Option                  | Effect                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--expect-vault <path>` | Refuse unless `app.vault.adapter.getBasePath()` matches `<path>` (case-insensitive, separators normalised).                                            |
+| `--profile <dir>`       | Pin the profile's own recorded port ([cdp-launch.md](./cdp-launch.md#the-profile-and-the-port)), and refuse any target that is not the expected vault. |
+| `--wait <ms>`           | Poll `/json/list` for up to `<ms>` until a ready vault target appears; without it, the harness fails fast.                                             |
 
 A **ready** target is a real vault window (`app://obsidian.md/index.html` with a
 readable `app.vault.adapter.getBasePath()`), not the picker. With `--profile`,
@@ -68,7 +68,7 @@ returned promise.
 
 A command that opens a view, such as
 `app.commands.executeCommandById("rss-dashboard:open-dashboard")`, can leave
-`eval` waiting until it times out after 30 s (seen on Obsidian 1.15.1, with or
+`eval` waiting until it times out after 30 s (seen on the Obsidian build `version` reports, with or
 without `await`). Start it from a timer and return at once, then read the result
 in a second `eval`:
 
@@ -179,7 +179,7 @@ vault window only, not popouts, and records a Notice as it appears, so a later
 
 ## Renderer behaviour to know
 
-Facts about Obsidian 1.15.1 that only a live window shows. Check them before
+Facts about the running build (confirm it with `version`) that only a live window shows. Check them before
 building a probe on the opposite assumption:
 
 - On a fresh profile `app.plugins.enabledPlugins` already lists `rss-dashboard`

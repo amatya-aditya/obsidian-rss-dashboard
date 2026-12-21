@@ -124,7 +124,7 @@ function vaultWindow(pages, expectedVault) {
   );
   if (!page) {
     throw new Error(
-      `No open window for ${expectedVault}. Open the fixture vault first; see docs/development/fixture-vault.md.`,
+      `No open window for ${expectedVault}. Open the fixture vault first; see docs/development/fixture-vault/cdp-launch.md.`,
     );
   }
   return page;

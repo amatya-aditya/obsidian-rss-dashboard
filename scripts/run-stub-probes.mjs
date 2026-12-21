@@ -35,7 +35,8 @@ Any options (for example --port 9333) are passed to the harness for every
 driver. Diff the output against test_files/stubs/obsidian-console-probes.md.
 
 See "Re-running these probes (drift check)" in that ledger, and
-"Driving the vault over CDP" in docs/development/fixture-vault.md.`;
+"Driving the vault over CDP" in docs/development/fixture-vault.md
+and docs/development/fixture-vault/cdp-launch.md.`;
 
 /** Every probe driver, the version guard first, then the rest by name. */
 export function listProbeFiles(dir = PROBES_DIR) {

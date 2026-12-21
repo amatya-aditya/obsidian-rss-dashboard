@@ -22,7 +22,8 @@ For each item choose the cheapest route that exercises the real thing:
   Several sessions can share the machine, so guard against attaching to
   another session's window (**Guard the session you attach to** in
   `docs/development/fixture-vault/cdp-drive.md`): give this run its own port and
-  profile (for example `$env:TEMP\rss-dashboard-cdp-profile-$PID`), and pass
+  profile (the one `npm run fixture:drive` creates, or one named after your
+  worktree), and pass
   `--profile <dir>` and `--expect-vault <path>` on every harness call so it
   refuses, with a non-zero exit, unless the attached window is your vault. A
   refusal means another session owns that window: never attach to it, close
