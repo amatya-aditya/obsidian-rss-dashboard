@@ -4,6 +4,7 @@ import type {
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
+import { DEFAULT_SETTINGS } from "../types/types";
 import { getIconById } from "../utils/sidebar-icon-registry";
 import {
   createRowBuilders,
@@ -226,19 +227,18 @@ function spacingGroup(
     desc: string;
     key: SpacingKey;
     max: number;
-    defaultValue: number;
   }[],
 ): SettingDefinitionGroup {
   return {
     type: "group",
     heading,
-    items: sliders.map(({ name, desc, key, max, defaultValue }) =>
+    items: sliders.map(({ name, desc, key, max }) =>
       custom(name, desc, (setting, disabled) =>
         mountSpacingSetting(
           setting,
           plugin,
           refresh,
-          { key, min: 0, max, defaultValue },
+          { key, min: 0, max, defaultValue: DEFAULT_SETTINGS.display[key] },
           disabled,
         ),
       ),
@@ -265,14 +265,12 @@ export function createSidebarSettingsPage(
           desc: "Adjust left padding for folder and feed rows in the sidebar",
           key: "sidebarItemPaddingLeft",
           max: 40,
-          defaultValue: 2,
         },
         {
           name: "Right padding",
           desc: "Adjust right padding for folder and feed rows in the sidebar",
           key: "sidebarItemPaddingRight",
           max: 40,
-          defaultValue: 2,
         },
       ]),
       spacingGroup("Row spacing", plugin, rows, refresh, [
@@ -281,14 +279,12 @@ export function createSidebarSettingsPage(
           desc: "Adjust the height between folder and feed rows in the sidebar",
           key: "sidebarRowSpacing",
           max: 44,
-          defaultValue: 10,
         },
         {
           name: "Sidebar row indentation",
           desc: "Adjust the indentation of feeds nested inside folders in the sidebar",
           key: "sidebarRowIndentation",
           max: 50,
-          defaultValue: 20,
         },
       ]),
     ],
