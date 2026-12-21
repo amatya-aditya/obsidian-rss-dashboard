@@ -88,7 +88,7 @@ describe("findSevenZip", () => {
   it("returns the first candidate that exists", () => {
     const found = findSevenZip({
       candidates: ["a\\7z.exe", "b\\7z.exe"],
-      exists: (path: string) => path === "b\\7z.exe",
+      exists: (path: unknown) => path === "b\\7z.exe",
     });
     expect(found).toBe("b\\7z.exe");
   });
