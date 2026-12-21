@@ -1119,6 +1119,7 @@ describe("obsidian-cdp notices", () => {
       run: () => runInContext(buildNoticesScript(), context),
       raise: (text: string) =>
         callback([{ addedNodes: [notice(text), { nodeType: 3 }] }]),
+      deliver: (mutations: unknown[]) => callback(mutations),
       raiseTogether: (...texts: string[]) =>
         callback([{ addedNodes: [container(...texts)] }]),
       observe,
@@ -1171,6 +1172,22 @@ describe("obsidian-cdp notices", () => {
     expect(win.run().notices.map((n: { text: string }) => n.text)).toEqual([
       "first",
       "second",
+    ]);
+  });
+
+  it("records one Notice once when its container and its element arrive in the same batch", () => {
+    const win = vaultWindow();
+    win.run();
+    const element = notice("first ever");
+    const wrapper = {
+      nodeType: 1,
+      matches: () => false,
+      querySelectorAll: () => [element],
+    };
+    win.deliver([{ addedNodes: [wrapper] }, { addedNodes: [element] }]);
+
+    expect(win.run().notices.map((n: { text: string }) => n.text)).toEqual([
+      "first ever",
     ]);
   });
 

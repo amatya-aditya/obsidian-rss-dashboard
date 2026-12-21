@@ -1335,12 +1335,16 @@ export function buildNoticesScript() {
   const created = !window[KEY];
   if (created) {
     const state = { buffer: [] };
+    // A new Notice can arrive as its container and as itself in one batch.
+    const seen = new WeakSet();
     const record = (node) => {
       if (!node || node.nodeType !== 1) return;
       const found = node.matches?.(".notice")
         ? [node]
         : [...(node.querySelectorAll?.(".notice") ?? [])];
       for (const el of found) {
+        if (seen.has(el)) continue;
+        seen.add(el);
         state.buffer.push({ t: new Date().toISOString(), text: el.textContent ?? "" });
         if (state.buffer.length > ${NOTICE_BUFFER_LIMIT}) state.buffer.shift();
       }
