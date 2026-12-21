@@ -50,7 +50,7 @@ theme, scenario/state, and capture filenames.
   fine.
 
 Obsidian plugin: capture over CDP with `scripts/obsidian-cdp.mjs` and the
-fixture vault (`docs/development/fixture-vault.md`). Phone viewport =
+fixture vault (`docs/development/fixture-vault.md`, `fixture-vault/cdp-launch.md`). Phone viewport =
 `Emulation.setDeviceMetricsOverride`; desktop = the normal window.
 
 ## 3. Shape

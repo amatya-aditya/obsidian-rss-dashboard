@@ -10,7 +10,7 @@
 // It only reads the running app; it never writes to a vault, and the probe
 // output is not committed. Requires Obsidian started with a debug port on a
 // disposable profile and a throwaway vault open (see "Driving the vault over
-// CDP" in docs/development/fixture-vault.md).
+// CDP" in docs/development/fixture-vault.md and docs/development/fixture-vault/).
 
 import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";

@@ -1,7 +1,7 @@
 // Replays Shard storage v2 arrival orders into a fixture vault from outside
 // Obsidian, the way an Obsidian Sync delivery reaches the plugin: files change
-// on disk behind the vault adapter. See "Simulating Sync" in
-// docs/development/fixture-vault.md.
+// on disk behind the vault adapter. See
+// docs/development/fixture-vault/simulating-sync.md.
 //
 //   npm run fixture:sync -- <preset> [--vault <folder>] [--dry-run]
 //

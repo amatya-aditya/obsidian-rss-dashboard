@@ -32,7 +32,7 @@ import { articleHtmlToMarkdown } from "../../../src/utils/article-markdown";
 const TEMPLATE_CONFIG_DIR = PLUGIN_DATA_PATH.split("/")[0];
 const SHARD_FOLDER = "rss-dashboard-data/feeds";
 
-// The seeded scenario counts documented in docs/development/fixture-vault.md.
+// The seeded scenario counts documented in docs/development/fixture-vault/seeded-scenarios.md.
 const EXPECTED = {
   feeds: 12,
   articles: 168,

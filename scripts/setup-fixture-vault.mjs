@@ -356,7 +356,7 @@ function main() {
     if (options.pluginOnly) {
       console.log(
         `Copied RSS Dashboard ${result.version} into the fixture vault at:\n  ${result.vaultDir}\n` +
-          "Reload the plugin in Obsidian (turn it off and on in Community plugins) to use it.",
+          'Run "Reload app without saving" in Obsidian to load it: turning the plugin off and on keeps the old code.',
       );
       return;
     }

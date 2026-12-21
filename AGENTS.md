@@ -176,7 +176,7 @@ to apply formatting, and run the focused unit tests separately because
 - Before pushing a PR to `dev`, run `npm run check:changelog-pr` separately from `build:validated`. The check requires a changelog fragment or the `changelog: none` label. To reproduce the label exemption locally, set `CHANGELOG_LABELS` to a JSON array containing that label. CI reads labels from the PR and allows generated `CHANGELOG.md` edits on `release/*` PRs targeting `master`.
 - Run ESLint for every changed TypeScript file, or `npm run lint` when practical.
 - Run `npm run check:platform` whenever a `src/` TypeScript file changes.
-- Run `npm run check:settings-layout` (desktop and `--mobile`) for a settings layout change, with the fixture vault open; see [Fixture Vault](./docs/development/fixture-vault.md#checking-the-settings-layout).
+- Run `npm run check:settings-layout` (desktop and `--mobile`) for a settings layout change, with the fixture vault open; see [Fixture Vault](./docs/development/fixture-vault/cdp-recipes.md#checking-the-settings-layout).
 - Run `npm run check:architecture` for meaningful production TypeScript changes.
 - Run the focused unit tests covering the change (`npm exec -- vitest related --run <changed files>` selects them from the import graph); run `npm run test:unit` when the change has broad impact.
 - The pre-commit hook lints only staged files and runs only their related tests. The pre-push hook skips local full checks; GitHub Actions runs `npm run build:validated` and the full unit suite on pull requests and pushes to `dev`, `master`, and `release/**`. See **Git Hooks** in `CONTRIBUTING.md`.
