@@ -1039,7 +1039,7 @@ export class PodcastPlayer {
       getDuration: () => this.getFiniteDuration(),
       onSeek: (seconds) => this.seekTo(seconds),
       groupLabel: "Note markers",
-      markerClass: "podcast-note-marker",
+      markerClass: "seek-bar-note-marker",
     });
     layer.setMarkers(
       snapshot.markers.map(({ start, description }) => {

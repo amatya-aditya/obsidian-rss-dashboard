@@ -21,6 +21,40 @@
   height: 100%;
   border: 0;
 }
+.rss-reader-video-container .youtube-note-marker-wrapper {
+  position: relative;
+  height: 8px;
+  margin: 12px 20px 4px;
+  border-radius: 4px;
+  background: var(--background-modifier-border);
+}
+.rss-reader-video-container .youtube-note-marker-wrapper:empty {
+  display: none;
+}
+.rss-reader-video-container .youtube-timestamp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: 4px 15px;
+}
+.rss-reader-video-container .youtube-timestamp-actions button,
+.rss-reader-video-container .youtube-timestamp-fallback button {
+  min-height: 36px;
+}
+.rss-reader-video-container .youtube-timestamp-status {
+  flex-basis: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+.rss-reader-video-container .youtube-timestamp-fallback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: 8px 15px;
+  color: var(--text-muted);
+}
 .rss-video-watch {
   display: inline-flex;
   align-items: center;

@@ -2605,7 +2605,7 @@ describe("PodcastPlayer", () => {
         .querySelector("audio")
         ?.dispatchEvent(new Event("loadedmetadata"));
       await vi.waitFor(() =>
-        expect(container.querySelector(".podcast-note-marker")).not.toBeNull(),
+        expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),
       );
 
       const toggle = Array.from(container.querySelectorAll("button")).find(
@@ -2619,11 +2619,11 @@ describe("PodcastPlayer", () => {
 
       toggle?.click();
       await vi.waitFor(() =>
-        expect(container.querySelector(".podcast-note-marker")).toBeNull(),
+        expect(container.querySelector(".seek-bar-note-marker")).toBeNull(),
       );
       toggle?.click();
       await vi.waitFor(() =>
-        expect(container.querySelector(".podcast-note-marker")).not.toBeNull(),
+        expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),
       );
 
       player.destroy();

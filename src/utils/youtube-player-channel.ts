@@ -34,6 +34,8 @@ const SLOW_HANDSHAKE_MS = 5000;
 export interface YouTubePlayerUpdate {
   /** The video the player is on, which changes if the viewer picks another. */
   videoId?: string;
+  /** Whether YouTube identifies this video as a live stream. */
+  isLive?: boolean;
   currentTime?: number;
   duration?: number;
   /** The IFrame API state: 1 playing, 2 paused, 0 ended, 3 buffering. */
@@ -54,6 +56,31 @@ function playerWindows(iframe: HTMLIFrameElement): Window[] {
   if (!outer) return [];
   const nested = outer.frames.length > 0 ? outer.frames[0] : null;
   return nested ? [nested, outer] : [outer];
+}
+
+/** Ask the current player to seek without changing its play/pause state. */
+export function seekYouTubePlayer(
+  iframe: HTMLIFrameElement,
+  seconds: number,
+): boolean {
+  if (!Number.isFinite(seconds) || seconds < 0) return false;
+  const player = playerWindows(iframe)[0];
+  if (!player) return false;
+  try {
+    player.postMessage(
+      JSON.stringify({
+        event: "command",
+        func: "seekTo",
+        args: [seconds, true],
+        id: iframe.id || "rss-dashboard-video",
+        channel: "widget",
+      }),
+      PLAYER_TARGET_ORIGIN,
+    );
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function numberOrUndefined(value: unknown): number | undefined {
@@ -89,11 +116,18 @@ export function parseYouTubePlayerMessage(
   ) {
     const info = message.info as Record<string, unknown>;
     const videoData = info.videoData as Record<string, unknown> | undefined;
+    const isLive =
+      typeof videoData?.isLive === "boolean"
+        ? videoData.isLive
+        : typeof videoData?.isLiveContent === "boolean"
+          ? videoData.isLiveContent
+          : undefined;
     const update: YouTubePlayerUpdate = {
       videoId:
         typeof videoData?.video_id === "string" && videoData.video_id
           ? videoData.video_id
           : undefined,
+      isLive,
       currentTime: numberOrUndefined(info.currentTime),
       duration: numberOrUndefined(info.duration),
       playerState: numberOrUndefined(info.playerState),

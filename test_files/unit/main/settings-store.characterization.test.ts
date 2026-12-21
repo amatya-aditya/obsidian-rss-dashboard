@@ -1703,9 +1703,9 @@ describe("settings store (issue #563)", () => {
       await expect(plugin.onload()).resolves.toBeUndefined();
 
       // The import announcer, active-leaf-change handler and the two tag chip
-      // radius listeners (radius changed, window opened), plus the podcast link
-      // listener for new windows.
-      expect(registerEvent).toHaveBeenCalledTimes(5);
+      // radius listeners (radius changed, window opened), plus podcast and
+      // YouTube timestamp link listeners for new windows.
+      expect(registerEvent).toHaveBeenCalledTimes(6);
     });
   });
 
