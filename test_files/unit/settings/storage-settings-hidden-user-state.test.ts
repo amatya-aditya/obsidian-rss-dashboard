@@ -32,6 +32,7 @@ function createPlugin(overrides: Partial<HintSettings> = {}) {
   const isReadOnlyStorage = settings.storageMode !== "vault-shards-v2";
   return {
     app: obsidian.App.createMock(),
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     settingTab: { display: vi.fn() },
     settings,
     isReadOnlyStorage,

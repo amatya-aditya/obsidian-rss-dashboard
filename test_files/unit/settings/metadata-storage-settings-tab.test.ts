@@ -42,6 +42,7 @@ function sampleFolders(): Folder[] {
 function createPlugin() {
   return {
     app: obsidian.App.createMock(),
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     settingTab: { display: vi.fn() },
     settings: cloneSettings(),
     saveSettings: vi.fn(async () => {}),

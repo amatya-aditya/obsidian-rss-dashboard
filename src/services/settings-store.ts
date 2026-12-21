@@ -32,6 +32,7 @@ import {
   getMetadataPath,
   loadMetadata,
 } from "./metadata-location";
+import { resolvePluginDir } from "../utils/plugin-folder";
 import { comparableSnapshotJson } from "./storage-json";
 import { ownWriteKey, type OwnWriteRecord } from "./own-write-record";
 import {
@@ -247,10 +248,7 @@ export class SettingsStore {
   }
 
   private resolvePluginDir(): string {
-    return (
-      this.options.manifest.dir ??
-      `${this.app.vault.configDir}/plugins/${this.options.manifest.id}`
-    );
+    return resolvePluginDir(this.options.manifest, this.app.vault.configDir);
   }
 
   /**
