@@ -41,7 +41,8 @@ export function createRowBuilders(plugin: SettingsWriteState) {
     : FILES_ARRIVING_REASON;
   const describe = (desc: string, reason?: string): string => {
     const why = blocked ? blockedReason : reason;
-    return why ? `${desc.replace(/\.?$/, ".")} ${why}` : desc;
+    if (!why) return desc;
+    return desc ? `${desc.replace(/\.?$/, ".")} ${why}` : why;
   };
 
   const toggle = (

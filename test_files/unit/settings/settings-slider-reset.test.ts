@@ -7,7 +7,7 @@ import {
   addCardSpacingSlider,
   addImageCacheLimitSlider,
 } from "../../../src/settings/tabs/display-settings-sections";
-import { renderSidebarSettingsSections } from "../../../src/settings/tabs/sidebar-settings-sections";
+import { renderSidebarSettingsTab } from "./support/render-sidebar-page";
 import { renderArticleSavingPage } from "./render-article-saving-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -121,9 +121,9 @@ describe("settings slider resets", () => {
   it("resets each Sidebar slider and the Article saving timeout independently", () => {
     const settingsRoot = document.body.createDiv();
     const plugin = fixture();
-    renderSidebarSettingsSections(
+    renderSidebarSettingsTab(
       settingsRoot,
-      plugin as unknown as Parameters<typeof renderSidebarSettingsSections>[1],
+      plugin as unknown as Parameters<typeof renderSidebarSettingsTab>[1],
       vi.fn(),
     );
     renderArticleSavingPage(settingsRoot.createDiv(), plugin, vi.fn());

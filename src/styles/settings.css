@@ -1168,6 +1168,66 @@
   max-width: 100%;
 }
 
+/* The unread badge rows sit straight on the native Sidebar page, outside the
+   reviewed tab surface, so they carry their own grid: info and switch on the
+   first line, color controls on the line below. */
+.setting-item.rss-dashboard-sidebar-badge-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.rss-dashboard-sidebar-badge-setting .setting-item-control {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
+  margin-inline-start: 0;
+  justify-content: flex-start;
+}
+
+.rss-dashboard-sidebar-badge-setting .setting-item-info {
+  grid-column: 1;
+  min-width: 0;
+}
+
+.rss-dashboard-sidebar-badge-setting > .checkbox-container {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.rss-dashboard-sidebar-badge-setting .rss-dashboard-badge-colors {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-colors
+  input[type="color"] {
+  flex: 0 0 auto;
+  width: 36px;
+  max-width: 36px;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-colors
+  .rss-input-clear-wrap {
+  flex: 0 1 7rem;
+  width: 7rem;
+  min-width: 0;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-colors
+  .rss-dashboard-color-hex-input {
+  width: 100%;
+  min-width: 0;
+}
+
 .rss-dashboard-settings-reviewed .rss-dashboard-auto-tag-setting.setting-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 58%);

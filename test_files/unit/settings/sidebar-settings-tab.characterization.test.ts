@@ -5,7 +5,7 @@ import {
   moveIconOrder,
   normalizeHexColor,
   renderSidebarSettingsTab,
-} from "../../../src/settings/tabs/sidebar-settings-tab";
+} from "./support/render-sidebar-page";
 import { SIDEBAR_ICON_IDS } from "../../../src/utils/sidebar-icon-registry";
 import { showDomainIconToggleConfirm } from "../../../src/utils/domain-icon-helpers";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -198,25 +198,27 @@ describe("Sidebar settings tab characterization: layout", () => {
     expect(withoutIconRows).toEqual([
       "Sidebar",
       "Hide default RSS icon",
+      "Hide empty feeds/no unread articles",
+      "Show feed fetch error badges",
+      "Unread badges",
       "All feeds badge",
       "Folders badge",
       "Feeds badge",
-      "Hide empty feeds/no unread articles",
-      "Show feed fetch error badges",
       "Icon visibility",
+      "Toolbar icons",
       "Hide toolbar entirely",
       "Reset icon order & visibility",
+      "Feed icons",
+      "YouTube profile images",
+      "Use site icons/favicons for RSS feeds",
+      "Use album/show artwork for Podcast feeds",
+      "Use profile images for Mastodon feeds",
       "Sidebar padding",
       "Left padding",
       "Right padding",
       "Row spacing",
       "Sidebar row spacing",
       "Sidebar row indentation",
-      "Feed icons",
-      "YouTube profile images",
-      "Use site icons/favicons for RSS feeds",
-      "Use album/show artwork for Podcast feeds",
-      "Use profile images for Mastodon feeds",
     ]);
     expect(
       names.indexOf("Hide toolbar entirely") <
@@ -226,10 +228,6 @@ describe("Sidebar settings tab characterization: layout", () => {
       names.indexOf(iconNames[iconNames.length - 1] ?? "") <
         names.indexOf("Reset icon order & visibility"),
     ).toBe(true);
-    expect(containerEl.lastElementChild?.tagName).toBe("HR");
-    expect(containerEl.lastElementChild?.className).toBe(
-      "rss-dashboard-settings-separator",
-    );
   });
 
   it("appends a note to the hide-RSS-icon description", () => {
@@ -243,46 +241,6 @@ describe("Sidebar settings tab characterization: layout", () => {
     ).toBe(
       "Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds.",
     );
-  });
-
-  it("marks the section headings and scrolls to the requested one", () => {
-    vi.useFakeTimers();
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    for (const [target, key] of [
-      ["Icon visibility", "icon-visibility"],
-      ["Sidebar padding", "sidebar-padding"],
-      ["Row spacing", "row-spacing"],
-    ] as const) {
-      document.body.empty();
-      scrollIntoView.mockClear();
-      const { containerEl, plugin, onRefresh } = createFixture();
-      renderSidebarSettingsTab(containerEl, plugin, onRefresh, target);
-
-      const heading = containerEl.querySelector<HTMLElement>(
-        `[data-rss-settings-section="${key}"]`,
-      );
-      expect(heading?.querySelector(".setting-item-name")?.textContent).toBe(
-        target,
-      );
-      expect(scrollIntoView).not.toHaveBeenCalled();
-      vi.advanceTimersByTime(0);
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
-      expect(scrollIntoView).toHaveBeenCalledWith({
-        block: "center",
-        behavior: "auto",
-      });
-    }
-  });
-
-  it("does not scroll without a matching target section", () => {
-    vi.useFakeTimers();
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    const { containerEl, plugin, onRefresh } = createFixture();
-    renderSidebarSettingsTab(containerEl, plugin, onRefresh, "Unknown");
-    vi.advanceTimersByTime(10);
-    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });
 
@@ -716,7 +674,7 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     ]);
     await flushPromises();
 
-    expect(calls).toEqual(["save", "sidebar.render"]);
+    expect(calls).toEqual(["onRefresh", "save", "sidebar.render"]);
     expect(revealLeaf).not.toHaveBeenCalled();
   });
 
@@ -790,7 +748,14 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
       "search",
     ]);
     await flushPromises();
-    expect(calls).toEqual(["save", "sidebar.render", "save", "sidebar.render"]);
+    expect(calls).toEqual([
+      "onRefresh",
+      "save",
+      "sidebar.render",
+      "onRefresh",
+      "save",
+      "sidebar.render",
+    ]);
   });
 
   it("ignores a drop of a row onto itself or with no source", async () => {
@@ -1188,7 +1153,7 @@ describe("Sidebar settings tab characterization: feed icon toggles", () => {
     );
   });
 
-  it("cancelling reverts the toggle on the next tick without saving", async () => {
+  it("cancelling redraws the page so the toggle shows its stored value, without saving", async () => {
     vi.useFakeTimers();
     const { containerEl, plugin, onRefresh, settings, saveSettings } =
       createFixture((s) => {
@@ -1207,7 +1172,12 @@ describe("Sidebar settings tab characterization: feed icon toggles", () => {
 
     expect(settings.display.useDomainIconsMastodon).toBe(true);
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(isToggleOn(toggle)).toBe(true);
+    expect(toggle.isConnected).toBe(false);
+    expect(
+      isToggleOn(
+        getToggle(containerEl, "Use profile images for Mastodon feeds"),
+      ),
+    ).toBe(true);
   });
 
   it("keeps every feed's icon when the RSS toggle-off confirmation is cancelled", async () => {

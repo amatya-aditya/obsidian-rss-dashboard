@@ -5,7 +5,7 @@ import {
   type Feed,
   DEFAULT_SETTINGS,
 } from "../../../src/types/types";
-import { renderSidebarSettingsTab } from "../../../src/settings/tabs/sidebar-settings-tab";
+import { renderSidebarSettingsTab } from "./support/render-sidebar-page";
 import {
   DomainIconToggleConfirmModal,
   collectDomainFeeds,
@@ -459,26 +459,6 @@ describe("Sidebar display settings - domain icon fields", () => {
 // The icon visibility rows are the plugin's one parent-conditioned
 // `Setting.setDisabled` call, so they pin that the row state is observable.
 describe("renderSidebarSettingsTab() - disabled icon rows", () => {
-  it("marks the icon visibility section heading", () => {
-    const containerEl = document.body.appendChild(createDiv());
-    const plugin = {
-      app: obsidian.App.createMock(),
-      settings: cloneSettings(),
-      saveSettings: vi.fn(async () => {}),
-      clearPlaybackProgress: vi.fn(async () => 0),
-      getActiveDashboardView: vi.fn(async () => null),
-    } as unknown as RssDashboardPlugin;
-
-    renderSidebarSettingsTab(containerEl, plugin, vi.fn());
-
-    const heading = containerEl.querySelector(
-      '.setting-item-heading[data-rss-settings-section="icon-visibility"]',
-    );
-    expect(heading?.querySelector(".setting-item-name")?.textContent).toBe(
-      "Icon visibility",
-    );
-  });
-
   it("disables the icon rows when the toolbar is hidden", async () => {
     const settings = cloneSettings();
     settings.display.hideToolbarEntirely = false;
@@ -509,8 +489,13 @@ describe("renderSidebarSettingsTab() - disabled icon rows", () => {
     setToggle(hideToggle, true);
     await flushPromises();
 
+    // The page redraws after the toggle, so read the rows it drew.
+    const redrawn = Array.from(
+      containerEl.querySelectorAll(".rss-dashboard-icon-visibility-row"),
+    );
+    expect(redrawn).toHaveLength(rows.length);
     expect(
-      rows.every((row) => row.classList.contains("is-disabled")),
+      redrawn.every((row) => row.classList.contains("is-disabled")),
       "every icon row follows the toolbar toggle",
     ).toBe(true);
   });

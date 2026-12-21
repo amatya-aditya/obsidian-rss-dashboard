@@ -21,7 +21,6 @@
       "src/settings/tabs/about-settings-tab.ts",
       "src/settings/tabs/import-export-settings-tab.ts",
       "src/settings/tabs/rules-settings-tab.ts",
-      "src/settings/tabs/sidebar-settings-tab.ts",
       "src/settings/tabs/tags-settings-tab.ts",
       "src/views/dashboard-view.ts",
       "src/views/discover-view.ts",
@@ -34,7 +33,6 @@
         "src/settings/settings-tab.ts",
         "src/settings/tabs/about-settings-tab.ts",
         "src/settings/tabs/rules-settings-tab.ts",
-        "src/settings/tabs/sidebar-settings-tab.ts",
         "src/settings/tabs/tags-settings-tab.ts"
       ]
     ]

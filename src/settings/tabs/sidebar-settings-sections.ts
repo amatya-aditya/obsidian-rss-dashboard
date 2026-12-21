@@ -1,17 +1,18 @@
-/** Focused renderers and helpers for the Sidebar settings tab. */
-import { createSettingsGroup } from "../settings-layout";
-import { Setting, setIcon } from "obsidian";
+/** Row mounters and helpers for the Sidebar settings page. */
+import { setIcon } from "obsidian";
+import type { Setting, TextComponent } from "obsidian";
 import { isDomNode } from "../../utils/dom-node";
 import {
   SIDEBAR_ICON_IDS,
-  getIconById,
   SIDEBAR_ICONS,
 } from "../../utils/sidebar-icon-registry";
 import type { DisplaySettings, SidebarIconConfig } from "../../types/types";
 import { addSettingsSlider } from "../settings-slider";
 import { addInputClearButton } from "../../utils/input-clear-button";
-import { renderFeedIconSettings } from "./sidebar-feed-icon-settings";
+import type { SettingsWriteState } from "../setting-rows";
 import type { SidebarSettingsPlugin } from "./sidebar-settings-plugin";
+
+export type SidebarRowPlugin = SidebarSettingsPlugin & SettingsWriteState;
 
 // ── Pure helpers (exported for unit tests) ────────────────────────────────────
 
@@ -61,134 +62,85 @@ export function normalizeHexColor(value: string): string | null {
   return withHash.toLowerCase();
 }
 
-// ── Tab sections ──────────────────────────────────────────────────────────────
-
-/**
- * @param onRefresh  Callback that re-renders the full settings panel.
- *                   Needed so the Sidebar tab can call display() without
- *                   holding a reference to the parent class.
- */
-export function renderSidebarSettingsSections(
-  containerEl: HTMLElement,
+/** Redraws the open dashboard's sidebar; `reveal` also brings its leaf forward. */
+export async function refreshSidebar(
   plugin: SidebarSettingsPlugin,
-  onRefresh: () => void,
-  targetSection?: string,
-): void {
-  new Setting(containerEl).setName("Sidebar").setHeading();
-
-  renderHideDefaultRssIconSetting(createSettingsGroup(containerEl), plugin);
-  renderUnreadBadgeSettings(createSettingsGroup(containerEl), plugin);
-  renderFeedVisibilitySettings(createSettingsGroup(containerEl), plugin);
-  renderIconVisibilitySettings(
-    createSettingsGroup(containerEl),
-    plugin,
-    onRefresh,
-    targetSection,
-  );
-  renderSidebarPaddingSettings(
-    createSettingsGroup(containerEl),
-    plugin,
-    targetSection,
-  );
-  renderRowSpacingSettings(
-    createSettingsGroup(containerEl),
-    plugin,
-    targetSection,
-  );
-  renderFeedIconSettings(createSettingsGroup(containerEl), plugin);
-
-  containerEl.createEl("hr", { cls: "rss-dashboard-settings-separator" });
+  reveal = true,
+): Promise<void> {
+  const view = await plugin.getActiveDashboardView();
+  if (!view?.sidebar) return;
+  if (reveal) await plugin.app.workspace.revealLeaf(view.leaf);
+  view.sidebar.render();
 }
 
-function renderHideDefaultRssIconSetting(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-): void {
-  const hideRssIconSetting = new Setting(containerEl)
-    .setName("Hide default RSS icon")
-    .setDesc("Hide the default RSS icon for regular feeds in the sidebar.")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!!plugin.settings.display.hideDefaultRssIcon)
-        .onChange(async (value) => {
-          plugin.settings.display.hideDefaultRssIcon = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.sidebar.render();
-          }
-        }),
-    );
-  hideRssIconSetting.descEl.createSpan({
-    text: " This also hides the fallback icon on Mastodon feeds.",
-  });
+/** A page drawn before storage became blocked snaps back instead of saving. */
+function refuseWhileBlocked(
+  plugin: SettingsWriteState,
+  refresh: () => void,
+): boolean {
+  if (!plugin.isStorageWriteBlocked) return false;
+  refresh();
+  return true;
 }
 
 // ── Unread badges ─────────────────────────────────────────────────────────────
 
-function renderUnreadBadgeSettings(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-): void {
-  renderBadgeSetting(
-    containerEl,
-    plugin,
-    "All feeds badge",
-    "showAllFeedsUnreadBadges",
-    "allFeedsUnreadBadgeColor",
-    "#8e44ad",
-    "the All feeds row",
-  );
-  renderBadgeSetting(
-    containerEl,
-    plugin,
-    "Folders badge",
-    "showFolderUnreadBadges",
-    "folderUnreadBadgeColor",
-    "#d85b9f",
-    "folder rows",
-  );
-  renderBadgeSetting(
-    containerEl,
-    plugin,
-    "Feeds badge",
-    "showFeedUnreadBadges",
-    "feedUnreadBadgeColor",
-    "#8e44ad",
-    "feed rows",
-  );
+export interface BadgeRow {
+  label: string;
+  enabledKey: keyof DisplaySettings;
+  colorKey: keyof DisplaySettings;
+  placeholder: string;
+  rowsDesc: string;
 }
 
-// Badge settings helper (reused 3×)
-function renderBadgeSetting(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  label: string,
-  enabledKey: keyof DisplaySettings,
-  colorKey: keyof DisplaySettings,
-  placeholder: string,
-  rowsDesc: string,
+export const BADGE_ROWS: BadgeRow[] = [
+  {
+    label: "All feeds badge",
+    enabledKey: "showAllFeedsUnreadBadges",
+    colorKey: "allFeedsUnreadBadgeColor",
+    placeholder: "#8e44ad",
+    rowsDesc: "the All feeds row",
+  },
+  {
+    label: "Folders badge",
+    enabledKey: "showFolderUnreadBadges",
+    colorKey: "folderUnreadBadgeColor",
+    placeholder: "#d85b9f",
+    rowsDesc: "folder rows",
+  },
+  {
+    label: "Feeds badge",
+    enabledKey: "showFeedUnreadBadges",
+    colorKey: "feedUnreadBadgeColor",
+    placeholder: "#8e44ad",
+    rowsDesc: "feed rows",
+  },
+];
+
+export function badgeDescription(row: BadgeRow): string {
+  return `Show the unread count badge on ${row.rowsDesc}. Use the switch to turn it on or off, then pick its color or type a hex value.`;
+}
+
+/** Adds a badge row's toggle, color picker and hex box to its named row. */
+export function mountBadgeSetting(
+  setting: Setting,
+  plugin: SidebarRowPlugin,
+  row: BadgeRow,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
+  const { label, enabledKey, colorKey, placeholder } = row;
   let isSyncingBadgeColor = false;
   let badgeColorPicker: { setValue: (value: string) => void } | null = null;
-  let badgeColorInput: import("obsidian").TextComponent | null = null;
+  let badgeColorInput: TextComponent | null = null;
 
   const applyBadgeColor = async (value: string): Promise<void> => {
     (plugin.settings.display[colorKey] as string) = value;
     await plugin.saveSettings();
-    const view = await plugin.getActiveDashboardView();
-    if (view?.sidebar) {
-      await plugin.app.workspace.revealLeaf(view.leaf);
-      view.sidebar.render();
-    }
+    await refreshSidebar(plugin);
   };
 
-  const badgeSetting = new Setting(containerEl)
-    .setName(label)
-    .setDesc(
-      `Show the unread count badge on ${rowsDesc}. Use the switch to turn it on or off, then pick its color or type a hex value.`,
-    )
+  setting
     .setClass("rss-dashboard-settings-two-row")
     .setClass("rss-dashboard-sidebar-badge-setting")
     .addToggle((toggle) => {
@@ -196,13 +148,10 @@ function renderBadgeSetting(
       toggle
         .setValue((plugin.settings.display[enabledKey] as boolean) ?? true)
         .onChange(async (value) => {
+          if (refuseWhileBlocked(plugin, refresh)) return;
           (plugin.settings.display[enabledKey] as boolean) = value;
           await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.sidebar.render();
-          }
+          await refreshSidebar(plugin);
         });
     })
     .addColorPicker((colorPicker) => {
@@ -211,6 +160,7 @@ function renderBadgeSetting(
         .setValue(plugin.settings.display[colorKey] as string)
         .onChange(async (value) => {
           if (isSyncingBadgeColor) return;
+          if (refuseWhileBlocked(plugin, refresh)) return;
           isSyncingBadgeColor = true;
           badgeColorInput?.setValue(value);
           isSyncingBadgeColor = false;
@@ -226,6 +176,7 @@ function renderBadgeSetting(
           if (isSyncingBadgeColor) return;
           const normalized = normalizeHexColor(value);
           if (!normalized) return;
+          if (refuseWhileBlocked(plugin, refresh)) return;
           isSyncingBadgeColor = true;
           badgeColorPicker?.setValue(normalized);
           isSyncingBadgeColor = false;
@@ -235,7 +186,7 @@ function renderBadgeSetting(
       addInputClearButton(text.inputEl, { label: "Clear color" });
       text.inputEl.setAttribute("aria-label", `${label} hex color`);
     });
-  const badgeControls = badgeSetting.controlEl;
+  const badgeControls = setting.controlEl;
   const toggle = badgeControls.querySelector(".checkbox-container");
   if (toggle) badgeControls.before(toggle);
   const colorControls = badgeControls.createDiv({
@@ -246,163 +197,45 @@ function renderBadgeSetting(
   }
 
   // The color picker component exposes no element, so name its input here.
-  badgeSetting.controlEl
+  setting.controlEl
     .querySelector('input[type="color"]')
     ?.setAttribute("aria-label", `${label} color`);
+  // After the components exist: Setting.setDisabled only reaches those.
+  if (disabled) setting.setDisabled(true);
 }
 
-function renderFeedVisibilitySettings(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-): void {
-  new Setting(containerEl)
-    .setName("Hide empty feeds/no unread articles")
-    .setDesc(
-      "Hide feeds in the sidebar if they have zero articles or zero unread articles",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.hideEmptyFeeds ?? false)
-        .onChange(async (value) => {
-          plugin.settings.display.hideEmptyFeeds = value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.sidebar.render();
-          }
-        }),
-    );
+// ── Icon visibility & order ───────────────────────────────────────────────────
 
-  new Setting(containerEl)
-    .setName("Show feed fetch error badges")
-    .setDesc(
-      "Show a warning icon in the sidebar for feeds that failed to fetch",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!plugin.settings.display.hideFeedFetchErrorBadges)
-        .onChange(async (value) => {
-          plugin.settings.display.hideFeedFetchErrorBadges = !value;
-          await plugin.saveSettings();
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.sidebar.render();
-          }
-        }),
-    );
-}
-
-// ── Icon Visibility & Order ───────────────────────────────────────────────────
-
-/** Per-render state shared by the icon rows of one Sidebar tab render. */
-interface IconRowsContext {
-  containerEl: HTMLElement;
-  plugin: SidebarSettingsPlugin;
-  iconRowsContainer: HTMLElement;
-  iconToggleSettings: Setting[];
-  // The arrows and drag handle are plain buttons, not Setting components, so
-  // setDisabled does not reach them; each row registers an updater instead.
-  iconOrderControlUpdaters: Array<(hidden: boolean) => void>;
+/** State the icon rows share while one page is drawn. */
+export interface IconRowsContext {
+  plugin: SidebarRowPlugin;
+  refresh: () => void;
   draggedIconId: string | null;
-  isToolbarHidden: () => boolean;
-  clearIconRowDragState: () => void;
-  renderIconRows: () => void;
 }
 
-function renderIconVisibilitySettings(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  onRefresh: () => void,
-  targetSection?: string,
+export function iconDescription(icon: SidebarIconConfig): string {
+  return `Show the ${icon.label} icon in the sidebar header`;
+}
+
+/** Whether the toolbar is hidden, which disables the icon rows. */
+export function isToolbarHidden(plugin: SidebarSettingsPlugin): boolean {
+  return plugin.settings.display.hideToolbarEntirely ?? false;
+}
+
+/** The icon ids in their stored order. */
+export function currentIconOrder(plugin: SidebarSettingsPlugin): string[] {
+  return plugin.settings.display.iconOrder?.length
+    ? plugin.settings.display.iconOrder
+    : [...SIDEBAR_ICON_IDS];
+}
+
+function clearIconRowDragState(
+  context: IconRowsContext,
+  rowsEl: ParentNode | null,
 ): void {
-  const iconHeading = new Setting(containerEl)
-    .setName("Icon visibility")
-    .setDesc(
-      "Choose which icons appear in the sidebar header toolbar and in what order.",
-    )
-    .setHeading();
-  iconHeading.settingEl.dataset.rssSettingsSection = "icon-visibility";
-  if (targetSection === "Icon visibility") {
-    window.setTimeout(() => {
-      iconHeading.settingEl.scrollIntoView({
-        block: "center",
-        behavior: "auto",
-      });
-    }, 0);
-  }
-
-  const iconToggleSettings: Setting[] = [];
-  const iconOrderControlUpdaters: Array<(hidden: boolean) => void> = [];
-  const isToolbarHidden = (): boolean =>
-    plugin.settings.display.hideToolbarEntirely ?? false;
-
-  new Setting(containerEl)
-    .setName("Hide toolbar entirely")
-    .setDesc("Hide all icons in the sidebar header")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.display.hideToolbarEntirely ?? false)
-        .onChange(async (value) => {
-          plugin.settings.display.hideToolbarEntirely = value;
-          await plugin.saveSettings();
-          iconToggleSettings.forEach((s) => {
-            s.setDisabled(value);
-          });
-          iconOrderControlUpdaters.forEach((update) => {
-            update(value);
-          });
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) {
-            await plugin.app.workspace.revealLeaf(view.leaf);
-            view.sidebar.render();
-          }
-        }),
-    );
-
-  const iconRowsContainer = containerEl.createDiv({
-    cls: "rss-dashboard-icon-visibility-rows",
-  });
-
-  const context: IconRowsContext = {
-    containerEl,
-    plugin,
-    iconRowsContainer,
-    iconToggleSettings,
-    iconOrderControlUpdaters,
-    draggedIconId: null,
-    isToolbarHidden,
-    clearIconRowDragState: () => clearIconRowDragState(context),
-    renderIconRows: () => renderIconRows(context),
-  };
-  renderIconRows(context);
-
-  new Setting(containerEl)
-    .setName("Reset icon order & visibility")
-    .addButton((btn) =>
-      btn.setButtonText("Reset").onClick(() => {
-        void (async () => {
-          plugin.settings.display.iconOrder = [...SIDEBAR_ICON_IDS];
-          plugin.settings.display.hideToolbarEntirely = false;
-          SIDEBAR_ICONS.forEach((icon) => {
-            (plugin.settings.display[icon.settingKey] as boolean) = false;
-          });
-
-          await plugin.saveSettings();
-          onRefresh();
-
-          const view = await plugin.getActiveDashboardView();
-          if (view?.sidebar) view.sidebar.render();
-        })();
-      }),
-    );
-}
-
-function clearIconRowDragState(context: IconRowsContext): void {
   context.draggedIconId = null;
-  context.iconRowsContainer
-    .querySelectorAll(
+  rowsEl
+    ?.querySelectorAll(
       ".rss-dashboard-icon-row-dragging, .rss-dashboard-icon-drop-before, .rss-dashboard-icon-drop-after",
     )
     .forEach((el) => {
@@ -414,171 +247,108 @@ function clearIconRowDragState(context: IconRowsContext): void {
     });
 }
 
-function renderIconRows(context: IconRowsContext): void {
-  const { plugin, iconRowsContainer } = context;
-  iconRowsContainer.empty();
-  context.iconToggleSettings.length = 0;
-  context.iconOrderControlUpdaters.length = 0;
-  const order: string[] = plugin.settings.display.iconOrder?.length
-    ? plugin.settings.display.iconOrder
-    : [...SIDEBAR_ICON_IDS];
-  const hideToolbar = plugin.settings.display.hideToolbarEntirely ?? false;
-
-  order.forEach((id, i) => {
-    renderIconRow(context, id, i, order, hideToolbar);
-  });
+/** Stores a new order, redraws the page, then saves and redraws the sidebar. */
+function applyIconOrder(context: IconRowsContext, newOrder: string[]): void {
+  const { plugin } = context;
+  if (refuseWhileBlocked(plugin, context.refresh)) return;
+  plugin.settings.display.iconOrder = newOrder;
+  context.refresh();
+  void (async () => {
+    await plugin.saveSettings();
+    await refreshSidebar(plugin, false);
+  })();
 }
 
-function renderIconRow(
-  context: IconRowsContext,
-  id: string,
-  i: number,
-  order: string[],
-  hideToolbar: boolean,
-): void {
-  const icon = getIconById(id);
-  if (!icon) return;
-
-  const { iconSetting, dragHandle } = createIconVisibilitySetting(
-    context,
-    icon,
-    id,
-    hideToolbar,
-  );
-  const upBtn = createMoveUpButton(context, icon, id);
-  const downBtn = createMoveDownButton(context, icon, id);
-
-  iconSetting.controlEl.prepend(downBtn);
-  iconSetting.controlEl.prepend(upBtn);
-  context.iconToggleSettings.push(iconSetting);
-
-  const applyToolbarHidden = (hidden: boolean): void => {
-    dragHandle.disabled = hidden;
-    dragHandle.setAttribute("draggable", hidden ? "false" : "true");
-    upBtn.disabled = hidden || i === 0;
-    downBtn.disabled = hidden || i === order.length - 1;
-  };
-  applyToolbarHidden(hideToolbar);
-  context.iconOrderControlUpdaters.push(applyToolbarHidden);
-
-  attachIconRowDragHandlers(context, iconSetting, dragHandle, id);
-}
-
-function createIconVisibilitySetting(
+/** Adds an icon's toggle, order arrows and drag handle to its named row. */
+export function mountIconRow(
+  setting: Setting,
   context: IconRowsContext,
   icon: SidebarIconConfig,
-  id: string,
-  hideToolbar: boolean,
-): { iconSetting: Setting; dragHandle: HTMLButtonElement } {
-  const { containerEl, plugin, iconRowsContainer } = context;
+  position: { index: number; count: number },
+  disabled: boolean,
+): void {
+  const { plugin } = context;
+  const { index, count } = position;
   const hideKey = icon.settingKey;
+  const id = icon.id;
 
-  const iconSetting = new Setting(iconRowsContainer)
-    .setName(icon.label)
-    .setDesc(`Show the ${icon.label} icon in the sidebar header`)
-    .addToggle((toggle) =>
-      toggle
-        .setValue(!(plugin.settings.display[hideKey] as boolean))
-        .onChange((value) => {
-          void (async () => {
-            (plugin.settings.display[hideKey] as boolean) = !value;
-            await plugin.saveSettings();
-            const view = await plugin.getActiveDashboardView();
-            if (view?.sidebar) {
-              await plugin.app.workspace.revealLeaf(view.leaf);
-              view.sidebar.render();
-            }
-          })();
-        }),
-    )
-    // After addToggle: Setting.setDisabled only reaches existing components.
-    .setDisabled(hideToolbar);
+  setting.addToggle((toggle) =>
+    toggle
+      .setValue(!(plugin.settings.display[hideKey] as boolean))
+      .onChange((value) => {
+        void (async () => {
+          if (refuseWhileBlocked(plugin, context.refresh)) return;
+          (plugin.settings.display[hideKey] as boolean) = !value;
+          await plugin.saveSettings();
+          await refreshSidebar(plugin);
+        })();
+      }),
+  );
 
-  iconSetting.settingEl.addClass("rss-dashboard-icon-visibility-row");
-  iconSetting.settingEl.setAttribute("data-icon-id", id);
+  setting.settingEl.addClass("rss-dashboard-icon-visibility-row");
+  setting.settingEl.setAttribute("data-icon-id", id);
 
-  const iconPreview = containerEl.win.createSpan();
+  const iconPreview = setting.settingEl.win.createSpan();
   iconPreview.addClass("rss-settings-icon-preview");
   setIcon(iconPreview, icon.lucideIcon);
-  iconSetting.nameEl.prepend(iconPreview);
+  setting.nameEl.prepend(iconPreview);
 
-  const dragHandle = containerEl.win.createEl("button");
+  const dragHandle = setting.settingEl.win.createEl("button");
   dragHandle.type = "button";
   dragHandle.addClass("rss-dashboard-icon-drag-handle");
   dragHandle.setAttribute("draggable", "true");
   dragHandle.setAttribute("aria-label", `Drag to reorder ${icon.label}`);
   setIcon(dragHandle, "grip-vertical");
-  iconSetting.nameEl.prepend(dragHandle);
+  setting.nameEl.prepend(dragHandle);
 
-  return { iconSetting, dragHandle };
+  const upBtn = createMoveButton(setting.settingEl, context, icon, id, "up");
+  const downBtn = createMoveButton(
+    setting.settingEl,
+    context,
+    icon,
+    id,
+    "down",
+  );
+  setting.controlEl.prepend(downBtn);
+  setting.controlEl.prepend(upBtn);
+
+  dragHandle.disabled = disabled;
+  dragHandle.setAttribute("draggable", disabled ? "false" : "true");
+  upBtn.disabled = disabled || index === 0;
+  downBtn.disabled = disabled || index === count - 1;
+
+  attachIconRowDragHandlers(context, setting, dragHandle, id);
+  // After the toggle exists: Setting.setDisabled only reaches existing components.
+  if (disabled) setting.setDisabled(true);
 }
 
-function createMoveUpButton(
+function createMoveButton(
+  host: HTMLElement,
   context: IconRowsContext,
   icon: SidebarIconConfig,
   id: string,
+  direction: "up" | "down",
 ): HTMLButtonElement {
-  const { containerEl, plugin } = context;
-  const upBtn = containerEl.win.createEl("button");
-  upBtn.addClass("rss-dashboard-icon-order-btn");
-  upBtn.setAttribute("aria-label", `Move ${icon.label} up`);
-  upBtn.textContent = "↑";
-  upBtn.addEventListener("click", () => {
-    if (context.isToolbarHidden()) return;
-    const currentOrder = plugin.settings.display.iconOrder || [
-      ...SIDEBAR_ICON_IDS,
-    ];
+  const { plugin } = context;
+  const button = host.win.createEl("button");
+  button.addClass("rss-dashboard-icon-order-btn");
+  button.setAttribute("aria-label", `Move ${icon.label} ${direction}`);
+  button.textContent = direction === "up" ? "↑" : "↓";
+  button.addEventListener("click", () => {
+    if (isToolbarHidden(context.plugin)) return;
+    const currentOrder = currentIconOrder(plugin);
     const idx = currentOrder.indexOf(id);
-    if (idx > 0) {
-      const newOrder = [...currentOrder];
-      const previousId = newOrder[idx - 1];
-      const currentId = newOrder[idx];
-      if (previousId === undefined || currentId === undefined) return;
-      [newOrder[idx - 1], newOrder[idx]] = [currentId, previousId];
-      plugin.settings.display.iconOrder = newOrder;
-      context.renderIconRows();
-      void (async () => {
-        await plugin.saveSettings();
-        const view = await plugin.getActiveDashboardView();
-        if (view?.sidebar) view.sidebar.render();
-      })();
-    }
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= currentOrder.length) return;
+    const newOrder = [...currentOrder];
+    const currentId = newOrder[idx];
+    const otherId = newOrder[swapIdx];
+    if (currentId === undefined || otherId === undefined) return;
+    newOrder[idx] = otherId;
+    newOrder[swapIdx] = currentId;
+    applyIconOrder(context, newOrder);
   });
-  return upBtn;
-}
-
-function createMoveDownButton(
-  context: IconRowsContext,
-  icon: SidebarIconConfig,
-  id: string,
-): HTMLButtonElement {
-  const { containerEl, plugin } = context;
-  const downBtn = containerEl.win.createEl("button");
-  downBtn.addClass("rss-dashboard-icon-order-btn");
-  downBtn.setAttribute("aria-label", `Move ${icon.label} down`);
-  downBtn.textContent = "↓";
-  downBtn.addEventListener("click", () => {
-    if (context.isToolbarHidden()) return;
-    const currentOrder = plugin.settings.display.iconOrder || [
-      ...SIDEBAR_ICON_IDS,
-    ];
-    const idx = currentOrder.indexOf(id);
-    if (idx >= 0 && idx < currentOrder.length - 1) {
-      const newOrder = [...currentOrder];
-      const currentId = newOrder[idx];
-      const nextId = newOrder[idx + 1];
-      if (currentId === undefined || nextId === undefined) return;
-      [newOrder[idx], newOrder[idx + 1]] = [nextId, currentId];
-      plugin.settings.display.iconOrder = newOrder;
-      context.renderIconRows();
-      void (async () => {
-        await plugin.saveSettings();
-        const view = await plugin.getActiveDashboardView();
-        if (view?.sidebar) view.sidebar.render();
-      })();
-    }
-  });
-  return downBtn;
+  return button;
 }
 
 function attachIconRowDragHandlers(
@@ -587,26 +357,28 @@ function attachIconRowDragHandlers(
   dragHandle: HTMLButtonElement,
   id: string,
 ): void {
-  const { plugin, iconRowsContainer } = context;
+  const { plugin } = context;
+  const rowEl = iconSetting.settingEl;
+  const rowsEl = (): ParentNode | null => rowEl.parentElement;
 
   dragHandle.addEventListener("dragstart", (e: DragEvent) => {
-    if (context.isToolbarHidden()) {
+    if (isToolbarHidden(context.plugin)) {
       e.preventDefault();
       return;
     }
-    context.clearIconRowDragState();
+    clearIconRowDragState(context, rowsEl());
     context.draggedIconId = id;
-    iconSetting.settingEl.classList.add("rss-dashboard-icon-row-dragging");
+    rowEl.classList.add("rss-dashboard-icon-row-dragging");
     if (e.dataTransfer) {
       e.dataTransfer.setData("rss-dashboard-icon-id", id);
       e.dataTransfer.effectAllowed = "move";
-      e.dataTransfer.setDragImage(iconSetting.settingEl, 0, 0);
+      e.dataTransfer.setDragImage(rowEl, 0, 0);
     }
   });
 
-  iconSetting.settingEl.addEventListener("dragover", (e: DragEvent) => {
+  rowEl.addEventListener("dragover", (e: DragEvent) => {
     if (
-      context.isToolbarHidden() ||
+      isToolbarHidden(context.plugin) ||
       !context.draggedIconId ||
       context.draggedIconId === id
     )
@@ -614,8 +386,8 @@ function attachIconRowDragHandlers(
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
 
-    iconRowsContainer
-      .querySelectorAll(
+    rowsEl()
+      ?.querySelectorAll(
         ".rss-dashboard-icon-drop-before, .rss-dashboard-icon-drop-after",
       )
       .forEach((el) => {
@@ -625,191 +397,107 @@ function attachIconRowDragHandlers(
         );
       });
 
-    const rect = iconSetting.settingEl.getBoundingClientRect();
+    const rect = rowEl.getBoundingClientRect();
     const insertAfter = e.clientY > rect.top + rect.height / 2;
-    iconSetting.settingEl.classList.toggle(
-      "rss-dashboard-icon-drop-after",
-      insertAfter,
-    );
-    iconSetting.settingEl.classList.toggle(
-      "rss-dashboard-icon-drop-before",
-      !insertAfter,
-    );
+    rowEl.classList.toggle("rss-dashboard-icon-drop-after", insertAfter);
+    rowEl.classList.toggle("rss-dashboard-icon-drop-before", !insertAfter);
   });
 
-  iconSetting.settingEl.addEventListener("dragleave", (e: DragEvent) => {
+  rowEl.addEventListener("dragleave", (e: DragEvent) => {
     const relatedTarget = e.relatedTarget;
     const related =
       isDomNode(relatedTarget) && relatedTarget.instanceOf(HTMLElement)
         ? relatedTarget
         : null;
-    if (related && iconSetting.settingEl.contains(related)) return;
-    iconSetting.settingEl.classList.remove(
+    if (related && rowEl.contains(related)) return;
+    rowEl.classList.remove(
       "rss-dashboard-icon-drop-before",
       "rss-dashboard-icon-drop-after",
     );
   });
 
-  iconSetting.settingEl.addEventListener("drop", (e: DragEvent) => {
+  rowEl.addEventListener("drop", (e: DragEvent) => {
     e.preventDefault();
-    if (context.isToolbarHidden()) {
-      context.clearIconRowDragState();
+    if (isToolbarHidden(context.plugin)) {
+      clearIconRowDragState(context, rowsEl());
       return;
     }
     const fromId =
       context.draggedIconId ?? e.dataTransfer?.getData("rss-dashboard-icon-id");
-    context.clearIconRowDragState();
+    clearIconRowDragState(context, rowsEl());
     if (!fromId || fromId === id) return;
 
-    const rect = iconSetting.settingEl.getBoundingClientRect();
+    const rect = rowEl.getBoundingClientRect();
     const insertAfter = e.clientY > rect.top + rect.height / 2;
-
-    const currentOrder = plugin.settings.display.iconOrder?.length
-      ? plugin.settings.display.iconOrder
-      : [...SIDEBAR_ICON_IDS];
-
-    const newOrder = moveIconOrder(currentOrder, fromId, id, insertAfter);
-    plugin.settings.display.iconOrder = newOrder;
-    context.renderIconRows();
-    void (async () => {
-      await plugin.saveSettings();
-      const view = await plugin.getActiveDashboardView();
-      if (view?.sidebar) view.sidebar.render();
-    })();
+    applyIconOrder(
+      context,
+      moveIconOrder(currentIconOrder(plugin), fromId, id, insertAfter),
+    );
   });
 
   dragHandle.addEventListener("dragend", () => {
-    context.clearIconRowDragState();
+    clearIconRowDragState(context, rowsEl());
   });
 }
 
-// ── Sidebar padding ───────────────────────────────────────────────────────────
-
-function renderSidebarPaddingSettings(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  targetSection?: string,
+/** Adds the reset button to its named row. */
+export function mountResetIconsButton(
+  setting: Setting,
+  plugin: SidebarRowPlugin,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
-  const paddingHeading = new Setting(containerEl)
-    .setName("Sidebar padding")
-    .setHeading();
-  paddingHeading.settingEl.dataset.rssSettingsSection = "sidebar-padding";
-  if (targetSection === "Sidebar padding") {
-    window.setTimeout(() => {
-      paddingHeading.settingEl.scrollIntoView({
-        block: "center",
-        behavior: "auto",
-      });
-    }, 0);
-  }
+  setting.addButton((btn) =>
+    btn
+      .setButtonText("Reset")
+      .setDisabled(disabled)
+      .onClick(() => {
+        void (async () => {
+          if (refuseWhileBlocked(plugin, refresh)) return;
+          plugin.settings.display.iconOrder = [...SIDEBAR_ICON_IDS];
+          plugin.settings.display.hideToolbarEntirely = false;
+          SIDEBAR_ICONS.forEach((icon) => {
+            (plugin.settings.display[icon.settingKey] as boolean) = false;
+          });
 
-  renderPaddingSetting(
-    containerEl,
-    plugin,
-    "Left padding",
-    "Adjust left padding for folder and feed rows in the sidebar",
-    "sidebarItemPaddingLeft",
-    2,
-  );
-  renderPaddingSetting(
-    containerEl,
-    plugin,
-    "Right padding",
-    "Adjust right padding for folder and feed rows in the sidebar",
-    "sidebarItemPaddingRight",
-    2,
+          await plugin.saveSettings();
+          refresh();
+          await refreshSidebar(plugin, false);
+        })();
+      }),
   );
 }
 
-function renderPaddingSetting(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  name: string,
-  desc: string,
-  settingKey: "sidebarItemPaddingLeft" | "sidebarItemPaddingRight",
-  defaultValue: number,
+// ── Padding and row spacing ───────────────────────────────────────────────────
+
+export type SpacingKey =
+  | "sidebarRowSpacing"
+  | "sidebarRowIndentation"
+  | "sidebarItemPaddingLeft"
+  | "sidebarItemPaddingRight";
+
+/** Adds a pixel slider to its named row. */
+export function mountSpacingSetting(
+  setting: Setting,
+  plugin: SidebarRowPlugin,
+  refresh: () => void,
+  options: { key: SpacingKey; min: number; max: number; defaultValue: number },
+  disabled: boolean,
 ): void {
-  renderSpacingSetting(
-    containerEl,
-    plugin,
-    name,
-    desc,
-    settingKey,
-    0,
-    40,
-    defaultValue,
-  );
-}
-
-// ── Row spacing ───────────────────────────────────────────────────────────────
-
-function renderRowSpacingSettings(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  targetSection?: string,
-): void {
-  const spacingHeading = new Setting(containerEl)
-    .setName("Row spacing")
-    .setHeading();
-  spacingHeading.settingEl.dataset.rssSettingsSection = "row-spacing";
-  if (targetSection === "Row spacing") {
-    window.setTimeout(() => {
-      spacingHeading.settingEl.scrollIntoView({
-        block: "center",
-        behavior: "auto",
-      });
-    }, 0);
-  }
-
-  renderSpacingSetting(
-    containerEl,
-    plugin,
-    "Sidebar row spacing",
-    "Adjust the height between folder and feed rows in the sidebar",
-    "sidebarRowSpacing",
-    0,
-    44,
-    10,
-  );
-  renderSpacingSetting(
-    containerEl,
-    plugin,
-    "Sidebar row indentation",
-    "Adjust the indentation of feeds nested inside folders in the sidebar",
-    "sidebarRowIndentation",
-    0,
-    50,
-    20,
-  );
-}
-
-function renderSpacingSetting(
-  containerEl: HTMLElement,
-  plugin: SidebarSettingsPlugin,
-  name: string,
-  desc: string,
-  settingKey:
-    | "sidebarRowSpacing"
-    | "sidebarRowIndentation"
-    | "sidebarItemPaddingLeft"
-    | "sidebarItemPaddingRight",
-  min: number,
-  max: number,
-  defaultValue: number,
-): void {
-  const setting = new Setting(containerEl).setName(name).setDesc(desc);
+  const { key, min, max, defaultValue } = options;
   addSettingsSlider(setting, {
-    value: plugin.settings.display[settingKey] ?? defaultValue,
+    value: plugin.settings.display[key] ?? defaultValue,
     defaultValue,
     min,
     max,
+    disabled,
     exactInput: "clamp",
     format: (value) => `${value}px`,
     apply: async (value) => {
-      plugin.settings.display[settingKey] = value;
+      if (refuseWhileBlocked(plugin, refresh)) return;
+      plugin.settings.display[key] = value;
       await plugin.saveSettings();
-      const view = await plugin.getActiveDashboardView();
-      if (view?.sidebar) view.sidebar.render();
+      await refreshSidebar(plugin, false);
     },
   });
 }
