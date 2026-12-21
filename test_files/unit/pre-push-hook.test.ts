@@ -114,7 +114,9 @@ function runHook(
   };
 }
 
-describe("pre-push protected-branch guard", () => {
+// Each case spawns several git processes and the hook; a loaded full-suite run
+// took more than the default 5 s for one of them.
+describe("pre-push protected-branch guard", { timeout: 30_000 }, () => {
   it("lets a fast-forward to dev through", () => {
     const { dir, older, newer } = repoWithTwoCommits();
 
