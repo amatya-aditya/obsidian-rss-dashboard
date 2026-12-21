@@ -3,7 +3,15 @@
  * device's plugin folder (#2028): at load, and in the import confirmation the
  * running plugin shows. A path the user chose is never touched.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 import { App, type PluginManifest } from "obsidian";
 
 vi.mock("../../../src/modals/whats-new-modal", () => ({
@@ -75,7 +83,7 @@ function pointer(folder: string): Record<string, unknown> {
 describe("storage paths from another config folder (#2028)", () => {
   let app: App;
   let plugin: RssDashboardPlugin;
-  let saveData: ReturnType<typeof vi.fn>;
+  let saveData: Mock<(data: unknown) => Promise<void>>;
 
   function adapter(): VaultAdapterStub {
     return app.vault.adapter as unknown as VaultAdapterStub;

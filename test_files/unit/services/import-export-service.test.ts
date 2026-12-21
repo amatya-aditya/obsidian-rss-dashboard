@@ -262,7 +262,11 @@ describe("ImportExportService", () => {
   describe("exportDataJson", () => {
     it("calls exportBlob with an application/json blob containing full settings", async () => {
       const settings = makeSettings();
-      const svc = new ImportExportService({ settings, isMobile: false });
+      const svc = new ImportExportService({
+        settings,
+        isMobile: false,
+        resolveStorageTarget: resolveStorageImportTarget,
+      });
       await svc.exportDataJson();
       expect(exportBlob).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -332,7 +336,11 @@ describe("ImportExportService", () => {
           affectedFeedTitles: ["Unreadable feed"],
         },
       } as unknown as PortableDataBundle;
-      const svc = new ImportExportService({ settings, isMobile: false });
+      const svc = new ImportExportService({
+        settings,
+        isMobile: false,
+        resolveStorageTarget: resolveStorageImportTarget,
+      });
 
       await svc.exportPortableDataBundle(bundle);
 
