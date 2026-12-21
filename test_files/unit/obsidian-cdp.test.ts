@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,12 @@ import {
   assertClickGuard,
   assertEnablePluginGuard,
   assertPluginBuildGuard,
+  assertNoticesGuard,
   buildEnablePluginScript,
+  buildEnableSequenceScript,
+  buildNoticesScript,
+  buildPluginEnabledProbeScript,
+  formatNotices,
   buildPluginBuildScript,
   buildPrepareScript,
   choosePort,
@@ -958,6 +963,177 @@ describe("obsidian-cdp enable-plugin", () => {
 
   it("leaves the Settings window for prepare-vault to close", () => {
     expect(buildEnablePluginScript()).not.toContain("app.setting.close()");
+  });
+
+  it("records a rejection from the enable sequence instead of swallowing it", async () => {
+    const window: Record<string, unknown> = {};
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn().mockRejectedValue(new Error("manifest boom")),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnablePluginScript(), {
+      app,
+      window,
+      document: { querySelectorAll: () => [] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(window.__rssCdpEnableError).toMatch(/manifest boom/);
+  });
+
+  it("follow-up sequence runs when the plugin is still absent", async () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const result = runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.enabled).toBe(false);
+    expect(app.plugins.setEnable).toHaveBeenCalledWith(true);
+    expect(app.plugins.loadManifests).toHaveBeenCalledOnce();
+    expect(app.plugins.enablePluginAndSave).toHaveBeenCalledWith(
+      "rss-dashboard",
+    );
+  });
+
+  it("follow-up sequence does nothing when the plugin already loaded", async () => {
+    const app = {
+      plugins: {
+        plugins: { "rss-dashboard": {} },
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const result = runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.enabled).toBe(true);
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(app.plugins.loadManifests).not.toHaveBeenCalled();
+    expect(app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("probe reports the stored sequence error", () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: () => {},
+        loadManifests: () => {},
+        enablePluginAndSave: () => {},
+      },
+    };
+    const probe = runInNewContext(buildPluginEnabledProbeScript(), {
+      app,
+      window: { __rssCdpEnableError: "Error: manifest boom" },
+    });
+
+    expect(probe.error).toBe("Error: manifest boom");
+  });
+});
+
+describe("obsidian-cdp notices", () => {
+  type Observed = (mutations: unknown[]) => void;
+  function notice(text: string) {
+    return {
+      nodeType: 1,
+      matches: (selector: string) => selector === ".notice",
+      querySelector: () => null,
+      textContent: text,
+    };
+  }
+  function vaultWindow() {
+    let callback: Observed = () => {};
+    const observe = vi.fn();
+    class FakeObserver {
+      constructor(cb: Observed) {
+        callback = cb;
+      }
+      observe = observe;
+    }
+    const context = createContext({
+      window: {},
+      document: { body: {} },
+      MutationObserver: FakeObserver,
+    });
+    return {
+      run: () => runInContext(buildNoticesScript(), context),
+      raise: (text: string) =>
+        callback([{ addedNodes: [notice(text), { nodeType: 3 }] }]),
+      observe,
+    };
+  }
+
+  it("installs the observer once and reports whether it was already there", () => {
+    const win = vaultWindow();
+
+    expect(win.run().installed).toBe(false);
+    expect(win.run().installed).toBe(true);
+    expect(win.observe).toHaveBeenCalledOnce();
+  });
+
+  it("returns a notice raised after install, with a timestamp, then clears it", () => {
+    const win = vaultWindow();
+    win.run();
+    win.raise("Feed saved");
+
+    const first = win.run();
+    expect(first.notices).toHaveLength(1);
+    expect(first.notices[0].text).toBe("Feed saved");
+    expect(Number.isNaN(Date.parse(first.notices[0].t))).toBe(false);
+    expect(win.run().notices).toEqual([]);
+  });
+
+  it("returns nothing when no notice was raised", () => {
+    const win = vaultWindow();
+    win.run();
+
+    expect(win.run().notices).toEqual([]);
+  });
+
+  it("keeps only the newest 200 notices", () => {
+    const win = vaultWindow();
+    win.run();
+    for (let i = 0; i < 205; i += 1) win.raise(`n${i}`);
+
+    const { notices } = win.run();
+    expect(notices).toHaveLength(200);
+    expect(notices[0].text).toBe("n5");
+    expect(notices[199].text).toBe("n204");
+  });
+
+  it("formats one time-stamped line per notice", () => {
+    expect(
+      formatNotices([{ t: "2026-12-20T10:00:00.000Z", text: "Hello" }]),
+    ).toBe("2026-12-20T10:00:00.000Z  Hello");
+    expect(formatNotices([])).toBe("");
+  });
+
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertNoticesGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertNoticesGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertNoticesGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
   });
 });
 

@@ -75,8 +75,10 @@ node("obsidian-cdp.mjs", [
 ]);
 
 const guard = ["--profile", profile, "--expect-vault", vault];
-node("obsidian-cdp.mjs", [...guard, "--wait", "20000", "enable-plugin"]);
+node("obsidian-cdp.mjs", [...guard, "enable-plugin"]);
 node("obsidian-cdp.mjs", [...guard, "prepare-vault"]);
+// Install the Notice observer now: it only sees Notices raised after this.
+node("obsidian-cdp.mjs", [...guard, "notices"]);
 
 const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split(
   "\n",

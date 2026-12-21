@@ -92,7 +92,7 @@ After that succeeds, include `--expect-vault <absolute fixture path>` on every
 CDP command:
 
 ```sh
-node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin
 node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> eval "Boolean(app.plugins.plugins['rss-dashboard'])"
 ```
 
