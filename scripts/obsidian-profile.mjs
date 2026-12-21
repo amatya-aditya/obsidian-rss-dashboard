@@ -33,6 +33,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join, posix, resolve, win32 } from "node:path";
@@ -64,7 +65,7 @@ const FIXTURE_VAULT = ".fixture-vault";
 /** The line Obsidian writes when it picks the app package to load. */
 const LOADED_APP_LINE = /Loaded (?:main|updated) app (?:package )?(.+)$/gm;
 
-const COMMANDS = ["prime", "version", "doctor", "help"];
+const COMMANDS = ["prime", "version", "doctor", "stop", "help"];
 
 const USAGE = `Check, and make true, which Obsidian build a test drive runs.
 
@@ -79,10 +80,12 @@ Commands:
   doctor             Compare what the profile will load, what the log says
                      loaded, and the fixture build. Older supported versions
                      warn and continue; the plugin's minAppVersion still fails.
+  stop               Stop the Obsidian processes whose --user-data-dir is exactly
+                     <profile>, and no others. Needs --profile.
 
 Options:
-  --profile <dir>        Disposable --user-data-dir. Required by prime; doctor
-                         and version read it when given.
+  --profile <dir>        Disposable --user-data-dir. Required by prime and stop;
+                         doctor and version read it when given.
   --app-data <dir>       Obsidian's real user-data directory, where its
                          downloaded archives live. Default:
                          %APPDATA%\\obsidian.
@@ -106,6 +109,9 @@ Options:
                          when available, start Obsidian, and report what loaded.
                          Without a cached archive, keep the profile/installer
                          build and report the version source.
+  --delete               With stop, delete the profile directory afterwards. It
+                         refuses a directory without obsidian.log or
+                         DevToolsActivePort, and Obsidian's own data directory.
   --json                 Print machine-readable output.
   -h, --help             Show this help.`;
 
@@ -123,6 +129,7 @@ export function parseArgs(argv, env = process.env) {
     fetch: false,
     verify: false,
     launch: false,
+    delete: false,
     json: false,
     help: false,
   };
@@ -158,6 +165,8 @@ export function parseArgs(argv, env = process.env) {
       options.verify = true;
     } else if (flag === "--launch") {
       options.launch = true;
+    } else if (flag === "--delete") {
+      options.delete = true;
     } else if (flag === "--profile") {
       options.profile = value(index, "--profile", inline);
       if (inline === undefined) index += 1;
@@ -203,6 +212,11 @@ export function parseArgs(argv, env = process.env) {
   if (command === "prime" && !options.profile) {
     throw new ObsidianReleaseError(
       "prime needs --profile: the disposable --user-data-dir to prime.",
+    );
+  }
+  if (command === "stop" && !options.profile) {
+    throw new ObsidianReleaseError(
+      "stop needs --profile: the --user-data-dir whose Obsidian to stop.",
     );
   }
   options.command = command;
@@ -1096,6 +1110,17 @@ export async function runCommand(
     return 0;
   }
 
+  if (options.command === "stop") {
+    const result = (dependencies.stopProfile ?? stopProfile)({
+      profile: options.profile,
+      remove: options.delete,
+      appData: options.appData,
+      log: narrative,
+    });
+    if (options.json) log(JSON.stringify(result, null, 2));
+    return 0;
+  }
+
   if (options.command === "prime") {
     const result = await (dependencies.primeProfile ?? primeProfile)({
       profile: options.profile,
@@ -1152,6 +1177,122 @@ export async function runCommand(
     report.identity?.status === "fail"
     ? 1
     : 0;
+}
+
+function comparablePath(value, flavour) {
+  const text = String(value).replace(/\\/g, "/").replace(/\/+$/, "");
+  return flavour === win32 ? text.toLowerCase() : text;
+}
+
+/**
+ * The ids of the processes whose `--user-data-dir` is exactly `profile`.
+ * Equality, not a prefix or substring: a profile named `x` must not claim the
+ * Obsidian of a profile named `x2`, which belongs to another session.
+ * `processes` is `[{ pid, commandLine }]`.
+ */
+export function profileProcessIds(processes, profile) {
+  const flavour = pathFlavour(profile);
+  const wanted = comparablePath(profile, flavour);
+  const flag = /--user-data-dir(?:=|\s+)(?:"([^"]*)"|(\S+))/g;
+  return processes
+    .filter(({ commandLine }) =>
+      [...String(commandLine ?? "").matchAll(flag)].some(
+        (match) => comparablePath(match[1] ?? match[2], flavour) === wanted,
+      ),
+    )
+    .map(({ pid }) => pid);
+}
+
+/** Every process with a command line, as `[{ pid, commandLine }]`. */
+export function listProcesses() {
+  if (process.platform === "win32") {
+    const run = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-Command",
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress",
+      ],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    );
+    const text = run.stdout?.trim();
+    if (!text) return [];
+    const rows = JSON.parse(text);
+    return (Array.isArray(rows) ? rows : [rows]).map((row) => ({
+      pid: row.ProcessId,
+      commandLine: row.CommandLine,
+    }));
+  }
+  const run = spawnSync("ps", ["-eo", "pid=,args="], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return (run.stdout ?? "").split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    return match ? [{ pid: Number(match[1]), commandLine: match[2] }] : [];
+  });
+}
+
+function looksLikeObsidianProfile(profile) {
+  return (
+    existsSync(join(profile, LOG_NAME)) ||
+    existsSync(join(profile, "DevToolsActivePort"))
+  );
+}
+
+/**
+ * Stops this profile's Obsidian and nothing else, the way the test-drive docs
+ * ask. With `remove` it then deletes the profile directory, but only a
+ * directory that looks like an Obsidian profile and is not Obsidian's own.
+ */
+export function stopProfile({
+  profile,
+  remove = false,
+  appData,
+  listProcesses: list = listProcesses,
+  kill = (pid) => {
+    try {
+      process.kill(pid);
+    } catch (error) {
+      if (error?.code !== "ESRCH") throw error;
+    }
+  },
+  removeDir = (directory) =>
+    rmSync(directory, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 300,
+    }),
+  log = console.log,
+} = {}) {
+  if (!profile) {
+    throw new ObsidianReleaseError("stop needs --profile.");
+  }
+  if (remove) {
+    if (appData && resolve(profile) === resolve(appData)) {
+      throw new ObsidianReleaseError(
+        `Refusing to delete ${profile}: it is Obsidian's own data directory.`,
+      );
+    }
+    if (!looksLikeObsidianProfile(profile)) {
+      throw new ObsidianReleaseError(
+        `Refusing to delete ${profile}: it does not look like an Obsidian profile (no ${LOG_NAME} or DevToolsActivePort).`,
+      );
+    }
+  }
+  const stopped = profileProcessIds(list(), profile);
+  for (const pid of stopped) kill(pid);
+  log(
+    stopped.length > 0
+      ? `Stopped ${stopped.length} Obsidian process(es) on ${profile}.`
+      : `No Obsidian is running on ${profile}.`,
+  );
+  if (remove) {
+    removeDir(profile);
+    log(`Deleted ${profile}.`);
+  }
+  return { stopped, removed: remove };
 }
 
 /** Starts the installed app on the primed profile and leaves it running. */

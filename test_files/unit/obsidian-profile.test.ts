@@ -25,9 +25,11 @@ import {
   pathFlavour,
   prepareProfileForLaunch,
   primeProfile,
+  profileProcessIds,
   readPluginFloor,
   runCommand,
   selectExpectedVersion,
+  stopProfile,
   waitForProfileLoad,
 } from "../../scripts/obsidian-profile.mjs";
 
@@ -976,5 +978,136 @@ describe("runCommand", () => {
     );
 
     expect(order).toEqual(["report", "print"]);
+  });
+});
+
+describe("profileProcessIds", () => {
+  const profile = "C:\\Users\\me\\AppData\\Local\\Temp\\rss-td";
+  const proc = (pid: number, commandLine: string) => ({ pid, commandLine });
+
+  it("matches the exact --user-data-dir in both spellings", () => {
+    const found = profileProcessIds(
+      [
+        proc(
+          1,
+          `"C:\\Obsidian.exe" --remote-debugging-port=0 --user-data-dir=${profile}`,
+        ),
+        proc(
+          2,
+          `"C:\\Obsidian.exe" --type=renderer --user-data-dir="${profile}" --lang=en`,
+        ),
+        proc(3, `C:\\Obsidian.exe --user-data-dir ${profile} --x`),
+      ],
+      profile,
+    );
+
+    expect(found).toEqual([1, 2, 3]);
+  });
+
+  it("does not match a profile whose path merely starts with this one", () => {
+    const found = profileProcessIds(
+      [
+        proc(1, `Obsidian.exe --user-data-dir=${profile}2`),
+        proc(2, `Obsidian.exe --user-data-dir=${profile}-b --other`),
+        proc(3, `Obsidian.exe --user-data-dir=${profile}`),
+      ],
+      profile,
+    );
+
+    expect(found).toEqual([3]);
+  });
+
+  it("ignores case and slash direction on a Windows path", () => {
+    const found = profileProcessIds(
+      [
+        proc(
+          1,
+          "Obsidian.exe --user-data-dir=c:/users/ME/appdata/local/temp/RSS-TD/",
+        ),
+      ],
+      profile,
+    );
+
+    expect(found).toEqual([1]);
+  });
+
+  it("matches nothing for a process that only mentions the path elsewhere", () => {
+    const found = profileProcessIds(
+      [proc(1, `node scripts/obsidian-cdp.mjs --profile ${profile} eval x`)],
+      profile,
+    );
+
+    expect(found).toEqual([]);
+  });
+});
+
+describe("stopProfile", () => {
+  it("stops only the processes on this profile and reports their ids", () => {
+    const profile = "C:\\tmp\\rss-a";
+    const killed: number[] = [];
+
+    const result = stopProfile({
+      profile,
+      listProcesses: () => [
+        { pid: 10, commandLine: `Obsidian.exe --user-data-dir=${profile}` },
+        {
+          pid: 11,
+          commandLine: "Obsidian.exe --user-data-dir=C:\\tmp\\rss-ab",
+        },
+      ],
+      kill: (pid: number) => killed.push(pid),
+      log: () => {},
+    });
+
+    expect(killed).toEqual([10]);
+    expect(result.stopped).toEqual([10]);
+  });
+
+  it("deletes a recognisable profile directory only after stopping, when asked", () => {
+    const profile = makeTemporaryDirectory();
+    writeFileSync(join(profile, "obsidian.log"), "x");
+    const order: string[] = [];
+
+    stopProfile({
+      profile,
+      remove: true,
+      listProcesses: () => [
+        { pid: 5, commandLine: `Obsidian.exe --user-data-dir=${profile}` },
+      ],
+      kill: () => order.push("kill"),
+      removeDir: () => order.push("remove"),
+      log: () => {},
+    });
+
+    expect(order).toEqual(["kill", "remove"]);
+  });
+
+  it("refuses to delete a directory that does not look like an Obsidian profile", () => {
+    const profile = makeTemporaryDirectory();
+    let removed = false;
+
+    expect(() =>
+      stopProfile({
+        profile,
+        remove: true,
+        listProcesses: () => [],
+        kill: () => {},
+        removeDir: () => {
+          removed = true;
+        },
+        log: () => {},
+      }),
+    ).toThrow(/does not look like an Obsidian profile/);
+    expect(removed).toBe(false);
+  });
+
+  it("needs a profile", () => {
+    expect(() => parseArgs(["stop"], {})).toThrow(/stop needs --profile/);
+    expect(parseArgs(["--profile", "x", "--delete", "stop"], {})).toMatchObject(
+      {
+        command: "stop",
+        delete: true,
+      },
+    );
   });
 });

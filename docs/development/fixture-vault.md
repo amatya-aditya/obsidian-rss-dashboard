@@ -396,10 +396,16 @@ It needs `--profile` and `--expect-vault`, so it can only touch this session's
 windows. Pass `--keep-settings` when the checklist tests a settings feature, and
 `--keep-left` when an item drives the file explorer.
 
-Kill only your own instance. Match the process command line to your
-`--user-data-dir` and stop that tree (`Get-NetTCPConnection -LocalPort <port>`
-names the owning process); never blanket-kill Obsidian, or other sessions lose
-their sandbox.
+Stop only your own instance:
+
+```sh
+node scripts/obsidian-profile.mjs --profile <dir> --delete stop
+```
+
+It matches the `--user-data-dir` exactly, so a profile named `x` never claims the
+Obsidian of `x2`, and `--delete` removes the profile directory afterwards (it
+refuses a directory without `obsidian.log` or `DevToolsActivePort`). Never
+blanket-kill Obsidian, or other sessions lose their sandbox.
 
 ### Capture Notices
 

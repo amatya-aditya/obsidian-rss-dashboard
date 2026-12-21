@@ -26,8 +26,9 @@ For each item choose the cheapest route that exercises the real thing:
   `--profile <dir>` and `--expect-vault <path>` on every harness call so it
   refuses, with a non-zero exit, unless the attached window is your vault. A
   refusal means another session owns that window: never attach to it, close
-  it, or kill it. Kill only your own instance, matched by its
-  `--user-data-dir`, never Obsidian as a whole.
+  it, or kill it. Stop only your own instance with
+  `node scripts/obsidian-profile.mjs --profile <dir> stop`, which matches its
+  `--user-data-dir` exactly, never Obsidian as a whole.
 - **Computer use**: drags, native chrome, OS dialogs, or pixel-level layout.
   Needs a computer-control capability (Codex `computer`, Claude computer use);
   request `request_access` for every app up front.
