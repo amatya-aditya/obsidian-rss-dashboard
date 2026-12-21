@@ -50,6 +50,13 @@ const SETTINGS_URL = "about:blank";
 const SETTINGS_TITLE = /^Settings - (.+) - Obsidian (\S+)$/;
 /** How long enable-plugin waits for the plugin to appear after enabling it. */
 const DEFAULT_PLUGIN_WAIT_MS = 30_000;
+/**
+ * After enable-plugin clicks Obsidian's trust prompt, how long it waits for the
+ * plugin to load on its own before running the enable sequence itself.
+ */
+const ENABLE_TRUST_GRACE_MS = 3_000;
+/** The notices buffer keeps this many entries, dropping the oldest. */
+const NOTICE_BUFFER_LIMIT = 200;
 
 /** Chromium writes this into --user-data-dir, naming the bound debug port. */
 const DEVTOOLS_ACTIVE_PORT_FILE = "DevToolsActivePort";
@@ -63,6 +70,7 @@ const COMMANDS = [
   "open-settings",
   "prepare-vault",
   "enable-plugin",
+  "notices",
   "version",
   "plugin-build",
   "viewport",
@@ -168,8 +176,18 @@ Commands:
                      attached vault. A fresh profile starts in Restricted mode
                      with them off, so this clicks a "Trust author" prompt when
                      one is shown, loads the manifests, and waits for the plugin
-                     to appear. Leaves the Settings window open; run
-                     prepare-vault next to close it and collapse the panes.
+                     to appear. If the plugin has not loaded a few seconds
+                     after the click, it runs the enable sequence itself.
+                     Waits up to 30 s unless --wait sets another budget.
+                     Leaves the Settings window open; run prepare-vault next
+                     to close it and collapse the panes.
+                     Needs --profile and --expect-vault.
+  notices            Print the Notices raised since the last call, one
+                     "time  text" line each, and clear them. The first call
+                     installs the observer and only sees later Notices, so run
+                     it before the action that raises one. A window reload
+                     drops the buffer. Watches the main vault window only,
+                     not popouts. Use --json for a machine-readable list.
                      Needs --profile and --expect-vault.
   version            Print the running Obsidian version, read from the renderer.
                      Use --json for a machine-readable record. This is the
@@ -234,7 +252,7 @@ Options:
                      instead of app://obsidian.md, for example http://localhost
                      for Obsidian Android's WebView.
   --wait <ms>        Poll for a ready vault target for up to <ms> before failing
-                     (default: 0, fail fast).
+                     (default: 0, fail fast; enable-plugin defaults to 30000).
   --focus <selector>
                      With shot, guarantee the capture shows this element: open
                      any collapsed <details> ancestor, scroll it to the center
@@ -324,6 +342,9 @@ function assertArity(command, args) {
   if (command === "enable-plugin" && args.length > 0) {
     throw new CdpError(`enable-plugin takes no argument, got "${args[0]}".`);
   }
+  if (command === "notices" && args.length > 0) {
+    throw new CdpError(`notices takes no argument, got "${args[0]}".`);
+  }
   if (command === "version" && args.length > 0) {
     throw new CdpError(`version takes no argument, got "${args[0]}".`);
   }
@@ -349,6 +370,7 @@ function assertSettingsFlag(options) {
     options.command === "open-settings" ||
     options.command === "prepare-vault" ||
     options.command === "enable-plugin" ||
+    options.command === "notices" ||
     options.command === "plugin-build" ||
     options.command === "viewport"
   ) {
@@ -1201,6 +1223,25 @@ export function buildPrepareScript({
 }
 
 /**
+ * The enable sequence, as page script. A rejection is kept on
+ * window.__rssCdpEnableError so a later probe can name it; evaluate does not
+ * await a promise in repl mode, so nothing else could report it. The running
+ * flag lets the follow-up sequence see this one is still in flight.
+ */
+const ENABLE_SEQUENCE_JS = `window.__rssCdpEnableError = undefined;
+    window.__rssCdpEnableRunning = true;
+    Promise.resolve()
+      .then(() => app.plugins.setEnable(true))
+      .then(() => app.plugins.loadManifests())
+      .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
+      .catch((error) => {
+        window.__rssCdpEnableError = String(error);
+      })
+      .finally(() => {
+        window.__rssCdpEnableRunning = false;
+      });`;
+
+/**
  * The expression enable-plugin runs in the vault window. When Obsidian's trust
  * prompt is showing, its button enables the vault's plugins itself; do not also
  * run the programmatic enable sequence or the plugin can load twice. Otherwise
@@ -1226,10 +1267,32 @@ export function buildEnablePluginScript() {
       trust.click();
       return { enabled: enabled(), trustClicked: true };
     }
-    Promise.resolve(app.plugins.setEnable(true))
-      .then(() => app.plugins.loadManifests())
-      .then(() => app.plugins.enablePluginAndSave("rss-dashboard"))
-      .catch(() => {});
+    ${ENABLE_SEQUENCE_JS}
+  } catch (error) {
+    return { enabled: enabled(), error: String(error) };
+  }
+  return { enabled: enabled() };
+})()`;
+}
+
+/**
+ * The expression enable-plugin runs after a trust click has had its grace
+ * period: the programmatic enable sequence, but only while the plugin is still
+ * absent, so it cannot load twice. Exported for unit tests.
+ */
+export function buildEnableSequenceScript() {
+  return `(() => {
+  const enabled = () => {
+    try {
+      return Boolean(app.plugins.plugins["rss-dashboard"]);
+    } catch {
+      return false;
+    }
+  };
+  if (enabled()) return { enabled: true };
+  if (window.__rssCdpEnableRunning) return { enabled: false, running: true };
+  try {
+    ${ENABLE_SEQUENCE_JS}
   } catch (error) {
     return { enabled: enabled(), error: String(error) };
   }
@@ -1251,11 +1314,55 @@ export function buildPluginEnabledProbeScript() {
     return {
       ready,
       enabled: ready && Boolean(plugins.plugins["rss-dashboard"]),
+      error:
+        typeof window === "undefined" ? undefined : window.__rssCdpEnableError,
     };
   } catch {
     return { ready: false, enabled: false };
   }
 })()`;
+}
+
+/**
+ * The expression notices runs in the vault window. The first call installs a
+ * MutationObserver that buffers each Notice; every call returns the buffer and
+ * clears it. The buffer lives on window, so it survives CDP connections but
+ * not a window reload. Exported for unit tests.
+ */
+export function buildNoticesScript() {
+  return `(() => {
+  const KEY = "__rssCdpNotices";
+  const created = !window[KEY];
+  if (created) {
+    const state = { buffer: [] };
+    // A new Notice can arrive as its container and as itself in one batch.
+    const seen = new WeakSet();
+    const record = (node) => {
+      if (!node || node.nodeType !== 1) return;
+      const found = node.matches?.(".notice")
+        ? [node]
+        : [...(node.querySelectorAll?.(".notice") ?? [])];
+      for (const el of found) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        state.buffer.push({ t: new Date().toISOString(), text: el.textContent ?? "" });
+        if (state.buffer.length > ${NOTICE_BUFFER_LIMIT}) state.buffer.shift();
+      }
+    };
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) record(node);
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+    window[KEY] = state;
+  }
+  return { installed: !created, notices: window[KEY].buffer.splice(0) };
+})()`;
+}
+
+/** One "time  text" line per notice, for the notices command. */
+export function formatNotices(notices) {
+  return notices.map((notice) => `${notice.t}  ${notice.text}`).join("\n");
 }
 
 /**
@@ -2389,6 +2496,15 @@ export function assertEnablePluginGuard(options, pinnedPort) {
   });
 }
 
+/** Refuses notices unless the observer is installed only in this session's vault. */
+export function assertNoticesGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "notices",
+    expectVault: "so the observer is installed in the vault you meant.",
+    profile: "so the port is pinned to this session's own Obsidian.",
+  });
+}
+
 /** Refuses plugin-build unless the probe can only read this session's vault. */
 export function assertPluginBuildGuard(options, pinnedPort) {
   assertVaultScopedGuard(options, pinnedPort, {
@@ -2501,7 +2617,14 @@ async function prepareVault(options, connection) {
  * plugin a drive had deliberately disabled. The Settings window that enabling
  * opens is left to prepare-vault, which runs next.
  */
-async function enablePlugin(options, connection) {
+export async function enablePlugin(
+  options,
+  connection,
+  {
+    graceMs: trustGraceMs = ENABLE_TRUST_GRACE_MS,
+    intervalMs = DEFAULT_POLL_INTERVAL_MS,
+  } = {},
+) {
   const budgetMs = options.waitMs || DEFAULT_PLUGIN_WAIT_MS;
   const probe = async () => {
     try {
@@ -2518,6 +2641,7 @@ async function enablePlugin(options, connection) {
       return value?.ready ? value : undefined;
     },
     budgetMs,
+    intervalMs,
     onTimeout: () =>
       new CdpError(
         `rss-dashboard could not become ready within ${budgetMs}ms. Confirm the vault was ` +
@@ -2530,13 +2654,34 @@ async function enablePlugin(options, connection) {
     if (kickoff?.error) {
       throw new CdpError(`Could not start rss-dashboard: ${kickoff.error}`);
     }
-    if (!kickoff?.enabled) {
+    let lastProbe;
+    // A rejected enable sequence will not recover, so fail on it at once
+    // instead of waiting out the budget.
+    const loaded = async () => {
+      lastProbe = await probe();
+      if (lastProbe?.error) {
+        throw new CdpError(`Could not start rss-dashboard: ${lastProbe.error}`);
+      }
+      return lastProbe?.enabled ? lastProbe : undefined;
+    };
+    if (!kickoff?.enabled && kickoff?.trustClicked) {
+      // The trust button enables the vault's plugins itself. Give it a moment,
+      // then enable the plugin directly if it still has not loaded. A probe
+      // that failed (the window can be reloading) says nothing, so only a
+      // successful probe that finds the plugin absent triggers the follow-up.
+      const deadline = Date.now() + Math.min(trustGraceMs, budgetMs);
+      while (!(await loaded()) && Date.now() < deadline) {
+        await delay(intervalMs);
+      }
+      if (lastProbe?.ready && !lastProbe.enabled) {
+        await evaluate(connection, buildEnableSequenceScript());
+      }
+    }
+    if (!kickoff?.enabled && !lastProbe?.enabled) {
       await pollUntilReady({
-        attempt: async () => {
-          const value = await probe();
-          return value?.enabled ? value : undefined;
-        },
+        attempt: loaded,
         budgetMs,
+        intervalMs,
         onTimeout: () =>
           new CdpError(
             `rss-dashboard did not load within ${budgetMs}ms. Confirm the vault was ` +
@@ -2548,6 +2693,23 @@ async function enablePlugin(options, connection) {
   console.log(
     `enable-plugin: rss-dashboard is enabled in ${options.expectVault}.`,
   );
+}
+
+export async function readNotices(options, connection) {
+  const result = (await evaluate(connection, buildNoticesScript())).value;
+  // stderr, so it never corrupts the --json output on stdout.
+  if (!result.installed) {
+    console.error(
+      "notices: observer installed just now; Notices raised earlier were not captured.",
+    );
+  }
+  if (options.json) {
+    console.log(JSON.stringify(result.notices, null, 2));
+    return;
+  }
+  if (result.notices.length > 0) {
+    console.log(formatNotices(result.notices));
+  }
 }
 
 async function listTargets(options) {
@@ -2620,6 +2782,9 @@ async function main() {
   if (options.command === "plugin-build") {
     assertPluginBuildGuard(options, pinnedPort);
   }
+  if (options.command === "notices") {
+    assertNoticesGuard(options, pinnedPort);
+  }
   if (
     (options.command === "viewport" ||
       steps.some((step) => step.kind === "viewport")) &&
@@ -2632,7 +2797,11 @@ async function main() {
 
   const { connection } = await openTarget(options.host, ports, options.target, {
     expectVault: options.expectVault,
-    waitMs: options.waitMs,
+    // enable-plugin runs right after vault-open, so the window may still be opening.
+    waitMs:
+      options.command === "enable-plugin"
+        ? options.waitMs || DEFAULT_PLUGIN_WAIT_MS
+        : options.waitMs,
     pinnedPort,
     settings: options.settings,
     urlPrefix: options.urlPrefix,
@@ -2648,6 +2817,10 @@ async function main() {
     }
     if (options.command === "enable-plugin") {
       await enablePlugin(options, connection);
+      return;
+    }
+    if (options.command === "notices") {
+      await readNotices(options, connection);
       return;
     }
     if (options.command === "plugin-build") {

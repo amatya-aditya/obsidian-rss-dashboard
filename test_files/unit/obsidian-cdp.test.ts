@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -20,7 +20,14 @@ import {
   assertClickGuard,
   assertEnablePluginGuard,
   assertPluginBuildGuard,
+  assertNoticesGuard,
   buildEnablePluginScript,
+  buildEnableSequenceScript,
+  buildNoticesScript,
+  buildPluginEnabledProbeScript,
+  enablePlugin,
+  readNotices,
+  formatNotices,
   buildPluginBuildScript,
   buildPrepareScript,
   choosePort,
@@ -959,6 +966,267 @@ describe("obsidian-cdp enable-plugin", () => {
   it("leaves the Settings window for prepare-vault to close", () => {
     expect(buildEnablePluginScript()).not.toContain("app.setting.close()");
   });
+
+  it("records a rejection from the enable sequence instead of swallowing it", async () => {
+    const window: Record<string, unknown> = {};
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn().mockRejectedValue(new Error("manifest boom")),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnablePluginScript(), {
+      app,
+      window,
+      document: { querySelectorAll: () => [] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(window.__rssCdpEnableError).toMatch(/manifest boom/);
+  });
+
+  it("follow-up sequence runs when the plugin is still absent", async () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const result = runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.enabled).toBe(false);
+    expect(app.plugins.setEnable).toHaveBeenCalledWith(true);
+    expect(app.plugins.loadManifests).toHaveBeenCalledOnce();
+    expect(app.plugins.enablePluginAndSave).toHaveBeenCalledWith(
+      "rss-dashboard",
+    );
+  });
+
+  it("follow-up sequence does nothing when the plugin already loaded", async () => {
+    const app = {
+      plugins: {
+        plugins: { "rss-dashboard": {} },
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    const result = runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: {},
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.enabled).toBe(true);
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(app.plugins.loadManifests).not.toHaveBeenCalled();
+    expect(app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("follow-up sequence waits while this harness's own sequence is running", async () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnableSequenceScript(), {
+      app,
+      window: { __rssCdpEnableRunning: true },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(app.plugins.setEnable).not.toHaveBeenCalled();
+  });
+
+  it("clears a stale sequence error before running again", async () => {
+    const window: Record<string, unknown> = { __rssCdpEnableError: "old" };
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(),
+      },
+    };
+    runInNewContext(buildEnableSequenceScript(), { app, window });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(window.__rssCdpEnableError).toBeUndefined();
+    expect(window.__rssCdpEnableRunning).toBe(false);
+  });
+
+  it("probe reports the stored sequence error", () => {
+    const app = {
+      plugins: {
+        plugins: {},
+        setEnable: () => {},
+        loadManifests: () => {},
+        enablePluginAndSave: () => {},
+      },
+    };
+    const probe = runInNewContext(buildPluginEnabledProbeScript(), {
+      app,
+      window: { __rssCdpEnableError: "Error: manifest boom" },
+    });
+
+    expect(probe.error).toBe("Error: manifest boom");
+  });
+});
+
+describe("obsidian-cdp notices", () => {
+  type Observed = (mutations: unknown[]) => void;
+  function notice(text: string) {
+    return {
+      nodeType: 1,
+      matches: (selector: string) => selector === ".notice",
+      querySelectorAll: () => [],
+      textContent: text,
+    };
+  }
+  function container(...texts: string[]) {
+    return {
+      nodeType: 1,
+      matches: () => false,
+      querySelectorAll: () => texts.map(notice),
+    };
+  }
+  function vaultWindow() {
+    let callback: Observed = () => {};
+    const observe = vi.fn();
+    class FakeObserver {
+      constructor(cb: Observed) {
+        callback = cb;
+      }
+      observe = observe;
+    }
+    const context = createContext({
+      window: {},
+      document: { body: {} },
+      MutationObserver: FakeObserver,
+    });
+    return {
+      run: () => runInContext(buildNoticesScript(), context),
+      raise: (text: string) =>
+        callback([{ addedNodes: [notice(text), { nodeType: 3 }] }]),
+      deliver: (mutations: unknown[]) => callback(mutations),
+      raiseTogether: (...texts: string[]) =>
+        callback([{ addedNodes: [container(...texts)] }]),
+      observe,
+    };
+  }
+
+  it("installs the observer once and reports whether it was already there", () => {
+    const win = vaultWindow();
+
+    expect(win.run().installed).toBe(false);
+    expect(win.run().installed).toBe(true);
+    expect(win.observe).toHaveBeenCalledOnce();
+  });
+
+  it("returns a notice raised after install, with a timestamp, then clears it", () => {
+    const win = vaultWindow();
+    win.run();
+    win.raise("Feed saved");
+
+    const first = win.run();
+    expect(first.notices).toHaveLength(1);
+    expect(first.notices[0].text).toBe("Feed saved");
+    expect(Number.isNaN(Date.parse(first.notices[0].t))).toBe(false);
+    expect(win.run().notices).toEqual([]);
+  });
+
+  it("returns nothing when no notice was raised", () => {
+    const win = vaultWindow();
+    win.run();
+
+    expect(win.run().notices).toEqual([]);
+  });
+
+  it("keeps only the newest 200 notices", () => {
+    const win = vaultWindow();
+    win.run();
+    for (let i = 0; i < 205; i += 1) win.raise(`n${i}`);
+
+    const { notices } = win.run();
+    expect(notices).toHaveLength(200);
+    expect(notices[0].text).toBe("n5");
+    expect(notices[199].text).toBe("n204");
+  });
+
+  it("keeps every Notice added inside one container", () => {
+    const win = vaultWindow();
+    win.run();
+    win.raiseTogether("first", "second");
+
+    expect(win.run().notices.map((n: { text: string }) => n.text)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("records one Notice once when its container and its element arrive in the same batch", () => {
+    const win = vaultWindow();
+    win.run();
+    const element = notice("first ever");
+    const wrapper = {
+      nodeType: 1,
+      matches: () => false,
+      querySelectorAll: () => [element],
+    };
+    win.deliver([{ addedNodes: [wrapper] }, { addedNodes: [element] }]);
+
+    expect(win.run().notices.map((n: { text: string }) => n.text)).toEqual([
+      "first ever",
+    ]);
+  });
+
+  it("says the observer was only just installed, with or without --json", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const connection = {
+      send: async () => ({
+        result: { value: { installed: false, notices: [] } },
+      }),
+    };
+
+    await readNotices({ json: true }, connection);
+    await readNotices({ json: false }, connection);
+
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(error.mock.calls[0][0]).toMatch(/earlier were not captured/);
+    expect(log).toHaveBeenCalledWith("[]");
+    vi.restoreAllMocks();
+  });
+
+  it("formats one time-stamped line per notice", () => {
+    expect(
+      formatNotices([{ t: "2026-12-20T10:00:00.000Z", text: "Hello" }]),
+    ).toBe("2026-12-20T10:00:00.000Z  Hello");
+    expect(formatNotices([])).toBe("");
+  });
+
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertNoticesGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/pass --profile/);
+    expect(() => assertNoticesGuard({ expectVault: "" }, true)).toThrow(
+      /pass --expect-vault/,
+    );
+    expect(() =>
+      assertNoticesGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
 });
 
 describe("obsidian-cdp plugin-build", () => {
@@ -1874,17 +2142,22 @@ describe("convergeWindowSize", () => {
   });
 });
 
-describe("obsidian-cdp enable-plugin command", () => {
-  it("enables the plugin with one side effect over the command boundary", async () => {
-    const profile = makeProfile();
-    const expectedVault = join(profile, "vault");
-    const statePath = join(profile, "fake-cdp-state.json");
-    const preloadPath = join(profile, "fake-websocket.mjs");
-    writeFileSync(
-      preloadPath,
-      `import { writeFileSync } from "node:fs";
+/**
+ * Runs `enable-plugin` (no --wait) against a fake CDP target. The vault
+ * window reports no vault path for `lateVaultMs`, like a window that is still
+ * opening right after vault-open.
+ */
+async function runEnablePluginCli({ lateVaultMs }: { lateVaultMs: number }) {
+  const profile = makeProfile();
+  const expectedVault = join(profile, "vault");
+  const statePath = join(profile, "fake-cdp-state.json");
+  const preloadPath = join(profile, "fake-websocket.mjs");
+  writeFileSync(
+    preloadPath,
+    `import { writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const state = { enableCalls: 0 };
+const readyAt = Date.now() + Number(process.env.RSS_CDP_TEST_LATE_MS ?? 0);
 const persist = () => writeFileSync(
   process.env.RSS_CDP_TEST_STATE_PATH,
   JSON.stringify(state),
@@ -1907,9 +2180,10 @@ const plugins = {
 const context = {
   app: {
     plugins,
-    vault: { adapter: { getBasePath: () => process.env.RSS_CDP_TEST_VAULT_PATH } },
+    vault: { adapter: { getBasePath: () => Date.now() < readyAt ? undefined : process.env.RSS_CDP_TEST_VAULT_PATH } },
   },
   document: { querySelectorAll: () => [] },
+  window: {},
   setTimeout,
 };
 globalThis.WebSocket = class FakeWebSocket {
@@ -1939,60 +2213,78 @@ globalThis.WebSocket = class FakeWebSocket {
   close() { this.emit("close"); }
 };
 `,
+  );
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify([
+        page({
+          title: "vault - Obsidian 1.15.1",
+          webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+        }),
+      ]),
     );
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(
-        JSON.stringify([
-          page({
-            title: "vault - Obsidian 1.15.1",
-            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
-          }),
-        ]),
-      );
-    });
-    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
-    writeFileSync(
-      join(profile, "DevToolsActivePort"),
-      `${port}\n/devtools/browser/fake-cdp\n`,
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  writeFileSync(
+    join(profile, "DevToolsActivePort"),
+    `${port}\n/devtools/browser/fake-cdp\n`,
+  );
+
+  try {
+    const nodeOptions = [
+      process.env.NODE_OPTIONS,
+      `--import=${pathToFileURL(preloadPath).href}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const result = await runCli(
+      [
+        "--host",
+        "127.0.0.1",
+        "--profile",
+        profile,
+        "--expect-vault",
+        expectedVault,
+        "enable-plugin",
+      ],
+      {
+        NODE_OPTIONS: nodeOptions,
+        RSS_CDP_TEST_STATE_PATH: statePath,
+        RSS_CDP_TEST_VAULT_PATH: expectedVault,
+        RSS_CDP_TEST_LATE_MS: String(lateVaultMs),
+      },
     );
+    return {
+      result,
+      state: JSON.parse(readFileSync(statePath, "utf8")) as {
+        enableCalls: number;
+      },
+    };
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    );
+  }
+}
 
-    try {
-      const nodeOptions = [
-        process.env.NODE_OPTIONS,
-        `--import=${pathToFileURL(preloadPath).href}`,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const result = await runCli(
-        [
-          "--host",
-          "127.0.0.1",
-          "--profile",
-          profile,
-          "--expect-vault",
-          expectedVault,
-          "enable-plugin",
-        ],
-        {
-          NODE_OPTIONS: nodeOptions,
-          RSS_CDP_TEST_STATE_PATH: statePath,
-          RSS_CDP_TEST_VAULT_PATH: expectedVault,
-        },
-      );
+describe("obsidian-cdp enable-plugin command", () => {
+  it("enables the plugin with one side effect over the command boundary", async () => {
+    const { result, state } = await runEnablePluginCli({ lateVaultMs: 0 });
 
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain("rss-dashboard is enabled");
-      expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({
-        enableCalls: 1,
-      });
-    } finally {
-      await new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done())),
-      );
-    }
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("rss-dashboard is enabled");
+    expect(state.enableCalls).toBe(1);
+  });
+
+  it("waits for a vault window that is still opening when no --wait is given", async () => {
+    const { result, state } = await runEnablePluginCli({ lateVaultMs: 1500 });
+
+    expect(result.stderr).not.toContain("no vault path");
+    expect(result.status).toBe(0);
+    expect(state.enableCalls).toBe(1);
   });
 });
 
@@ -2238,5 +2530,160 @@ describe("obsidian-cdp waits for a ready vault on a pinned profile", () => {
         server.close((error) => (error ? reject(error) : done())),
       );
     }
+  });
+});
+
+describe("obsidian-cdp enablePlugin control flow", () => {
+  type Fake = {
+    connection: {
+      send: (
+        method: string,
+        params: { expression: string },
+      ) => Promise<unknown>;
+    };
+    app: {
+      plugins: {
+        plugins: Record<string, unknown>;
+        setEnable: ReturnType<typeof vi.fn>;
+        loadManifests: ReturnType<typeof vi.fn>;
+        enablePluginAndSave: ReturnType<typeof vi.fn>;
+      };
+    };
+    failProbes: { until: number };
+  };
+
+  /**
+   * A vault window the real page scripts run in. `onTrust` decides what the
+   * Trust button does; `trustPrompt` says whether one is showing.
+   */
+  function fakeVault(options: {
+    trustPrompt: boolean;
+    onTrust?: (app: Fake["app"]) => void;
+    enable?: (app: Fake["app"]) => Promise<void>;
+  }): Fake {
+    const app: Fake["app"] = {
+      plugins: {
+        plugins: {},
+        setEnable: vi.fn(),
+        loadManifests: vi.fn(),
+        enablePluginAndSave: vi.fn(async () => {
+          await options.enable?.(app);
+        }),
+      },
+    };
+    const trust = {
+      textContent: "Trust author and enable plugins",
+      click: () => options.onTrust?.(app),
+    };
+    const context = createContext({
+      app,
+      window: {},
+      document: {
+        querySelectorAll: () => (options.trustPrompt ? [trust] : []),
+      },
+    });
+    const failProbes = { until: 0 };
+    return {
+      app,
+      failProbes,
+      connection: {
+        send: async (_method, { expression }) => {
+          if (
+            expression.includes("const ready") &&
+            Date.now() < failProbes.until
+          ) {
+            throw new Error("window is reloading");
+          }
+          return { result: { value: runInContext(expression, context) } };
+        },
+      },
+    };
+  }
+
+  const quiet = () => vi.spyOn(console, "log").mockImplementation(() => {});
+  const fast = { graceMs: 60, intervalMs: 10 };
+  const options = { waitMs: 1000, expectVault: "vault" };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("leaves a trust click that loads the plugin alone", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: true,
+      onTrust: (app) => {
+        setTimeout(() => {
+          app.plugins.plugins["rss-dashboard"] = {};
+        }, 20);
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.setEnable).not.toHaveBeenCalled();
+    expect(vault.app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("enables the plugin itself when a trust click does not load it", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: true,
+      enable: async (app) => {
+        app.plugins.plugins["rss-dashboard"] = {};
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.enablePluginAndSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not act on a probe that failed while the window was reloading", async () => {
+    quiet();
+    const holder: { vault?: Fake } = {};
+    holder.vault = fakeVault({
+      trustPrompt: true,
+      onTrust: (app) => {
+        // Probes fail across the end of the grace period; the load lands later.
+        holder.vault!.failProbes.until = Date.now() + 100;
+        setTimeout(() => {
+          app.plugins.plugins["rss-dashboard"] = {};
+        }, 110);
+      },
+    });
+
+    await enablePlugin(options, holder.vault.connection, fast);
+
+    expect(holder.vault.app.plugins.enablePluginAndSave).not.toHaveBeenCalled();
+  });
+
+  it("enables the plugin directly when no trust prompt is showing", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: false,
+      enable: async (app) => {
+        app.plugins.plugins["rss-dashboard"] = {};
+      },
+    });
+
+    await enablePlugin(options, vault.connection, fast);
+
+    expect(vault.app.plugins.setEnable).toHaveBeenCalledWith(true);
+    expect(vault.app.plugins.enablePluginAndSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails at once, naming the error, when the enable sequence rejects", async () => {
+    quiet();
+    const vault = fakeVault({
+      trustPrompt: false,
+      enable: async () => {
+        throw new Error("manifest boom");
+      },
+    });
+
+    await expect(enablePlugin(options, vault.connection, fast)).rejects.toThrow(
+      /manifest boom/,
+    );
   });
 });

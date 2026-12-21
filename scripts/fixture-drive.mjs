@@ -7,7 +7,7 @@
 //
 // Stop only the Obsidian whose command line carries your --profile path.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -48,6 +48,23 @@ const profile = resolve(
   ),
 );
 
+// Fail before launching anything, with the command that fixes it.
+const missingBuild = ["main.js", "styles.css"].filter(
+  (name) => !existsSync(join(ROOT_DIR, name)),
+);
+if (missingBuild.length > 0) {
+  console.error(
+    `No plugin build (missing ${missingBuild.join(", ")}). Run \`npm run build\` first, then \`npm run fixture:vault\`.`,
+  );
+  process.exit(1);
+}
+if (!existsSync(vault)) {
+  console.error(
+    `No fixture vault at ${vault}. Run \`npm run fixture:vault\` first.`,
+  );
+  process.exit(1);
+}
+
 node("obsidian-profile.mjs", [
   "doctor",
   "--profile",
@@ -75,8 +92,10 @@ node("obsidian-cdp.mjs", [
 ]);
 
 const guard = ["--profile", profile, "--expect-vault", vault];
-node("obsidian-cdp.mjs", [...guard, "--wait", "20000", "enable-plugin"]);
+node("obsidian-cdp.mjs", [...guard, "enable-plugin"]);
 node("obsidian-cdp.mjs", [...guard, "prepare-vault"]);
+// Install the Notice observer now: it only sees Notices raised after this.
+node("obsidian-cdp.mjs", [...guard, "notices"]);
 
 const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split(
   "\n",
@@ -86,5 +105,5 @@ console.log(
   `Drive it with: node scripts/obsidian-cdp.mjs --profile "${profile}" --expect-vault "${vault}" <command>`,
 );
 console.log(
-  `Stop it by killing only the Obsidian whose command line carries "${profile}".`,
+  `Stop it with: node scripts/obsidian-profile.mjs --profile "${profile}" --delete stop`,
 );

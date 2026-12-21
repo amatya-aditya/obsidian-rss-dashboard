@@ -361,9 +361,13 @@ fixture before it can enable plugins or drive the UI.
 
 **Restricted mode.** A fresh profile starts with community plugins off, so the
 plugin stays disabled after `vault-open` until
-`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> --wait 10000 enable-plugin`
+`node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> enable-plugin`
 turns them on, clicks a `Trust author` prompt if one is showing, and waits for
-`rss-dashboard`. It leaves the Settings window open for `prepare-vault` below.
+`rss-dashboard` (30 s unless `--wait` sets another budget; leave it off). If the
+plugin has not loaded a few seconds after the click, it runs the enable sequence
+itself; if that sequence is rejected, the command fails at once and names the
+error. It leaves the
+Settings window open for `prepare-vault` below.
 
 `--user-data-dir` is Chromium-only, so Obsidian still reads `%APPDATA%` for
 things outside the profile. A disposable profile nonetheless keeps its **own**
@@ -392,10 +396,51 @@ It needs `--profile` and `--expect-vault`, so it can only touch this session's
 windows. Pass `--keep-settings` when the checklist tests a settings feature, and
 `--keep-left` when an item drives the file explorer.
 
-Kill only your own instance. Match the process command line to your
-`--user-data-dir` and stop that tree (`Get-NetTCPConnection -LocalPort <port>`
-names the owning process); never blanket-kill Obsidian, or other sessions lose
-their sandbox.
+Stop only your own instance:
+
+```sh
+node scripts/obsidian-profile.mjs --profile <dir> --delete stop
+```
+
+It matches the `--user-data-dir` exactly, so a profile named `x` never claims the
+Obsidian of `x2`, and `--delete` removes the profile directory afterwards (it
+refuses a directory without `obsidian.log` or `DevToolsActivePort`). Never
+blanket-kill Obsidian, or other sessions lose their sandbox.
+
+### Capture Notices
+
+A Notice disappears within seconds, so a drive cannot read one after the fact.
+`notices` installs a `MutationObserver` in the vault window on its first call
+and buffers every Notice raised after that (the newest 200, with timestamps):
+
+```sh
+node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> notices
+```
+
+Each call prints the buffered Notices as `time  text` lines (`--json` prints an
+array) and clears the buffer. The observer must exist before the action that
+raises the Notice, so `npm run fixture:drive` installs it at launch; the first
+call on any other session prints a note that earlier Notices were missed. A
+window reload drops the buffer and the observer: call `notices` again after one.
+It watches the main vault window only, not popout windows, and it records a
+Notice as it appears, so a later `setMessage` change to its text is not seen.
+
+### Renderer behaviour to know
+
+Facts about Obsidian 1.15.1 that only a live window shows. Check them before
+building a probe on the opposite assumption:
+
+- On a fresh profile `app.plugins.enabledPlugins` already lists `rss-dashboard`
+  (from the vault's `community-plugins.json`) while the trust prompt is still
+  showing and nothing is loaded. It cannot tell you a load is in flight; only
+  `app.plugins.plugins["rss-dashboard"]` says the plugin loaded.
+- The full manual sequence (`setEnable(true)`, `loadManifests()`,
+  `enablePluginAndSave`) calls `app.plugins.loadPlugin` twice for the plugin.
+  That is Obsidian's own behaviour, not a double load: the ribbon shows one
+  "RSS Dashboard" icon afterwards.
+- A new Notice can add `.notice-container` and `.notice` in one mutation
+  batch, so an observer sees the same element as a container child and as
+  itself. Record elements once.
 
 ### Set the canvas
 
