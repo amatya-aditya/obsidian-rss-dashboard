@@ -1453,13 +1453,7 @@ export class RssDashboardView extends ItemView {
       renderPluginFolderDataMissingBanner(contentContainer, {
         isMissing: this.plugin.isPluginFolderDataMissing,
       });
-      renderSettingsLoadFailedBanner(contentContainer, {
-        issue: this.plugin.settingsLoadIssue,
-        moreSpecificAlertShown:
-          this.plugin.isPluginFolderDataMissing ||
-          this.plugin.isUserStateUnreadable ||
-          this.plugin.isShardFolderHiddenFromSync,
-      });
+      this.renderSettingsLoadFailedAlert(contentContainer);
       renderStorageReadOnlyBanner(contentContainer, {
         isReadOnly: this.plugin.isReadOnlyStorage,
         storageMode: this.plugin.settings.storageMode,
@@ -2302,6 +2296,17 @@ export class RssDashboardView extends ItemView {
    *
    * Collapse state persisted in this.isFilterSubheaderCollapsed across renders.
    */
+  /** The generic failed-load alert, which yields to any more specific one (#2042). */
+  private renderSettingsLoadFailedAlert(container: HTMLElement): void {
+    renderSettingsLoadFailedBanner(container, {
+      issue: this.plugin.settingsLoadIssue,
+      moreSpecificAlertShown:
+        this.plugin.isPluginFolderDataMissing ||
+        this.plugin.isUserStateUnreadable ||
+        this.plugin.isShardFolderHiddenFromSync,
+    });
+  }
+
   private renderFilterSubheader(
     container: HTMLElement,
     searchMatchCount?: number,

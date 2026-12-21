@@ -486,19 +486,18 @@ export class SettingsStore {
           this.pluginFolderDataMissing =
             await this.isPluginDataFileAbsent(data);
         }
-        const unreadableFolder = getMetadataPath(data);
+        const unreadablePath = getMetadataPath(data);
         this.settingsLoadIssueState =
-          unreadableFolder === undefined
+          unreadablePath === undefined
             ? { reason: "error" }
             : {
-                reason: (await this.isDataFileAbsent(unreadableFolder))
+                reason: (await this.isDataFileAbsent(unreadablePath))
                   ? "absent"
                   : "unreadable",
-                folder: unreadableFolder,
+                folder: unreadablePath,
               };
         // The file no longer holds what was recorded, so a later copy of that
         // old content must reload (#1413).
-        const unreadablePath = getMetadataPath(data);
         if (unreadablePath) {
           this.ownWrites.forget(`${unreadablePath}/data.json`);
           this.vaultDataBaselines.delete(

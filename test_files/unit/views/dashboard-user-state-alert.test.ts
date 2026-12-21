@@ -256,4 +256,61 @@ describe("Dashboard failed settings load alert (#2042)", () => {
   it("yields to a more specific alert instead of doubling it", () => {
     expect(render({ reason: "absent", folder: "A" }, true)).toBeNull();
   });
+
+  describe("as the dashboard renders it", () => {
+    interface ViewWithAlert {
+      renderSettingsLoadFailedAlert(container: HTMLElement): void;
+    }
+
+    function renderInView(flags: {
+      isPluginFolderDataMissing?: boolean;
+      isUserStateUnreadable?: boolean;
+      isShardFolderHiddenFromSync?: boolean;
+      showFilterStatusBar?: boolean;
+    }): HTMLElement {
+      const settings = cloneSettings();
+      settings.display.showFilterStatusBar = flags.showFilterStatusBar ?? true;
+      const plugin = {
+        settings,
+        settingsLoadIssue: { reason: "unreadable", folder: "Synced/RSS" },
+        isPluginFolderDataMissing: flags.isPluginFolderDataMissing ?? false,
+        isUserStateUnreadable: flags.isUserStateUnreadable ?? false,
+        isShardFolderHiddenFromSync: flags.isShardFolderHiddenFromSync ?? false,
+      };
+      const leaf = {
+        app: new App(),
+      } as unknown as import("obsidian").WorkspaceLeaf;
+      const view = new RssDashboardView(
+        leaf,
+        plugin as never,
+      ) as unknown as ViewWithAlert;
+      const container = document.body.createDiv();
+      view.renderSettingsLoadFailedAlert(container);
+      return container;
+    }
+
+    const bannerSelector = ".rss-settings-load-failed-banner";
+
+    it("shows the alert with no more specific alert active", () => {
+      expect(renderInView({}).querySelector(bannerSelector)).not.toBeNull();
+    });
+
+    it("shows the alert even with the filter status bar off", () => {
+      expect(
+        renderInView({ showFilterStatusBar: false }).querySelector(
+          bannerSelector,
+        ),
+      ).not.toBeNull();
+    });
+
+    it.each([
+      "isPluginFolderDataMissing",
+      "isUserStateUnreadable",
+      "isShardFolderHiddenFromSync",
+    ] as const)("yields when %s is true", (flag) => {
+      expect(
+        renderInView({ [flag]: true }).querySelector(bannerSelector),
+      ).toBeNull();
+    });
+  });
 });
