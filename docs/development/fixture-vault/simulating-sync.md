@@ -91,5 +91,9 @@ has no feed data. This vault keeps its data in the plugin folder, which is not
 synced between devices…" (`src/components/plugin-folder-data-missing-banner.ts`)
 and no feeds or articles. Nothing is saved there, because the settings load is
 held as failed while the pointer names a `data/` folder that holds no
-`data.json`. The fix for a user is the one ADR 0056 gives: move to a visible vault
+`data.json`. On the first launch of a fresh profile, the dashboard once showed "Storage
+recovery in progress" (`user-state.json` is missing) instead, with default
+settings in memory; **Reload app without saving** then showed the banner above.
+The cause was not established, so read the result after a reload. The fix for a
+user is the one ADR 0056 gives: move to a visible vault
 folder on the first device.
