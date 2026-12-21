@@ -649,6 +649,15 @@ export interface FeedRetentionProtections {
   protectUnread?: boolean;
 }
 
+/**
+ * Why the settings load failed, for the dashboard's lasting explanation
+ * (#2042). `absent`: the pointer's folder has no data.json (a sync may still
+ * be running). `unreadable`: it exists but could not be parsed. `error`: the
+ * load threw.
+ */
+export type SettingsLoadIssue =
+  { reason: "absent" | "unreadable"; folder: string } | { reason: "error" };
+
 export interface RssDashboardSettings {
   feeds: Feed[];
   folders: Folder[];

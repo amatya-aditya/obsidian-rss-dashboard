@@ -31,6 +31,7 @@ import {
   ArticleContentFirst,
   FeedEncoding,
   FeedShardHealth,
+  SettingsLoadIssue,
 } from "./src/types/types";
 import { RssDashboardSettingTab } from "./src/settings/settings-tab";
 import {
@@ -2882,6 +2883,10 @@ export default class RssDashboardPlugin extends Plugin {
 
   public get isPluginFolderDataMissing(): boolean {
     return this.settingsStore.isPluginFolderDataMissing;
+  }
+
+  public get settingsLoadIssue(): SettingsLoadIssue | null {
+    return this.settingsStore.settingsLoadIssue;
   }
 
   public get isStagedArrivalReadOnly(): boolean {

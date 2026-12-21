@@ -474,6 +474,79 @@ describe("settings store (issue #563)", () => {
         expect(persist).toHaveBeenCalled();
       });
 
+      describe("the lasting explanation (#2042)", () => {
+        it("reports an absent file in a visible folder as absent, with that folder, and writes nothing", async () => {
+          const writeSpy = vi.spyOn(adapter(), "write");
+
+          await plugin.loadSettings();
+
+          expect(plugin.settingsLoadIssue).toEqual({
+            reason: "absent",
+            folder: VAULT_FOLDER,
+          });
+          expect(saveData).not.toHaveBeenCalled();
+          expect(writeSpy).not.toHaveBeenCalled();
+        });
+
+        it("reports a corrupt file as unreadable, with that folder, and writes nothing", async () => {
+          await adapter().mkdir(VAULT_FOLDER);
+          await adapter().write(`${VAULT_FOLDER}/data.json`, "{ nope");
+          const writeSpy = vi.spyOn(adapter(), "write");
+
+          await plugin.loadSettings();
+
+          expect(plugin.settingsLoadIssue).toEqual({
+            reason: "unreadable",
+            folder: VAULT_FOLDER,
+          });
+          expect(plugin.isPluginFolderDataMissing).toBe(false);
+          expect(saveData).not.toHaveBeenCalled();
+          expect(writeSpy).not.toHaveBeenCalled();
+        });
+
+        it("keeps reporting the issue when a reload cannot read the folder and keeps the live settings", async () => {
+          await writeVaultSettings(
+            VAULT_FOLDER,
+            savedSettings({
+              ...pointer(),
+              feeds: [feed("kept", "RSS")],
+            } as Partial<RssDashboardSettings>),
+          );
+          await plugin.loadSettings();
+          expect(plugin.settingsLoadIssue).toBeNull();
+          await adapter().remove(`${VAULT_FOLDER}/data.json`);
+
+          await plugin.loadSettings();
+
+          expect(plugin.settingsLoadIssue?.reason).toBe("absent");
+          expect(plugin.settings.feeds.map((f) => f.title)).toEqual(["kept"]);
+        });
+
+        it("clears the issue once a later load succeeds", async () => {
+          await plugin.loadSettings();
+          expect(plugin.settingsLoadIssue).not.toBeNull();
+          await writeVaultSettings(
+            VAULT_FOLDER,
+            savedSettings(pointer() as Partial<RssDashboardSettings>),
+          );
+
+          await plugin.loadSettings();
+
+          expect(plugin.settingsLoadIssue).toBeNull();
+        });
+
+        it("reports a load that throws as an error without naming a folder", async () => {
+          vi.spyOn(
+            seams().feedStorageRepository,
+            "hydrateSettings",
+          ).mockRejectedValue(new Error("boom"));
+
+          await plugin.loadSettings();
+
+          expect(plugin.settingsLoadIssue).toEqual({ reason: "error" });
+        });
+      });
+
       it("warns again only after a successful load in between", async () => {
         await plugin.loadSettings();
         await plugin.loadSettings();
