@@ -11,6 +11,8 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { buildOpenScript } from "./fixture-drive-open-script.mjs";
+
 const ROOT_DIR = join(import.meta.dirname, "..");
 const USAGE =
   "usage: npm run fixture:drive -- [--profile <dir>] [--vault <dir>]";
@@ -76,12 +78,7 @@ node("obsidian-profile.mjs", [
 
 const scratch = mkdtempSync(join(tmpdir(), "fixture-drive-"));
 const openScript = join(scratch, "open.js");
-writeFileSync(
-  openScript,
-  `const opened = window.electron.ipcRenderer.sendSync("vault-open", ${JSON.stringify(vault.replace(/\\/g, "/"))}, false);
-if (opened !== true) throw new Error("vault-open failed: " + String(opened));
-opened;`,
-);
+writeFileSync(openScript, buildOpenScript(vault));
 node("obsidian-cdp.mjs", [
   "--profile",
   profile,
