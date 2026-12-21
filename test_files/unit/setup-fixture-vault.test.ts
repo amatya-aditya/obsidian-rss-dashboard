@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -243,6 +244,58 @@ describe("setup-fixture-vault", () => {
     expect(existsSync(join(target, "rss-dashboard-data", "data.json"))).toBe(
       false,
     );
+  });
+
+  it("seeds plugin-folder storage: the data moves into the plugin folder and the pointer follows", () => {
+    const target = join(temporaryDirectory(), "vault");
+
+    setupFixtureVault({
+      repoRoot: fakeBuild(),
+      target,
+      storage: "plugin-folder",
+    });
+
+    const dataFolder = ".obsidian/plugins/rss-dashboard/data";
+    const pointer = readJson(target, ...PLUGIN_DIR, "data.json");
+    const settings = readJson(target, ...PLUGIN_DIR, "data", "data.json");
+    expect(pointer.metadataStorageFolder).toBe(dataFolder);
+    expect(settings.metadataStorageFolder).toBe(dataFolder);
+    expect(settings.storageFolder).toBe(`${dataFolder}/feeds`);
+    expect(settings.lastShownVersion).toBe("9.9.9");
+    expect(pointer.lastShownVersion).toBeUndefined();
+    expect(
+      existsSync(join(target, ...PLUGIN_DIR, "data", "user-state.json")),
+    ).toBe(true);
+    expect(
+      existsSync(
+        join(target, ...PLUGIN_DIR, "data", "feeds", "fx-rss-tech.json"),
+      ),
+    ).toBe(true);
+    expect(existsSync(join(target, "rss-dashboard-data"))).toBe(false);
+    expect(readJson(target, MARKER_FILE).storage).toBe("plugin-folder");
+  });
+});
+
+describe("setup-fixture-vault plugin-folder seed", () => {
+  it("fails loudly when the template no longer has the keys it moves", () => {
+    const template = join(temporaryDirectory(), "template");
+    cpSync(TEMPLATE_DIR, template, { recursive: true });
+    const settingsFile = join(template, "rss-dashboard-data", "data.json");
+    const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    delete settings.storageFolder;
+    writeFileSync(settingsFile, JSON.stringify(settings));
+
+    expect(() =>
+      setupFixtureVault({
+        repoRoot: fakeBuild(),
+        templateDir: template,
+        target: join(temporaryDirectory(), "vault"),
+        storage: "plugin-folder",
+      }),
+    ).toThrow(/has no "storageFolder"/);
   });
 });
 
