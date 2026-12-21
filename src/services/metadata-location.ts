@@ -1,4 +1,5 @@
 import { type App, TFolder } from "obsidian";
+import { resolveMetadataFolder } from "./storage-defaults";
 import { DEFAULT_SETTINGS, type RssDashboardSettings } from "../types/types";
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -16,12 +17,7 @@ export function getMetadataPath(
   }
 
   // Normalize path: remove leading/trailing slashes, default to .rss-dashboard-data if empty
-  let folder = settings.metadataStorageFolder.trim();
-  if (!folder) {
-    folder = ".rss-dashboard-data";
-  }
-  folder = folder.replace(/^\/+|\/+$/g, ""); // Remove leading/trailing slashes
-  return folder;
+  return resolveMetadataFolder(settings.metadataStorageFolder);
 }
 
 /**

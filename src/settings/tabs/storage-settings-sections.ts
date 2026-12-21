@@ -1,5 +1,11 @@
 /** Focused renderers and actions for the Storage settings tab. */
 import {
+  DEFAULT_FEED_STORAGE_FOLDER,
+  DEFAULT_METADATA_FOLDER,
+  resolveFeedStorageFolder,
+  resolveMetadataFolder,
+} from "../../services/storage-defaults";
+import {
   App,
   Notice,
   Setting,
@@ -102,9 +108,7 @@ export function getHiddenUserStateHint(
   if (settings.storageMode !== "vault-shards-v2") {
     return null;
   }
-  const metadataFolder =
-    settings.metadataStorageFolder.trim().replace(/^\/+|\/+$/g, "") ||
-    ".rss-dashboard-data";
+  const metadataFolder = resolveMetadataFolder(settings.metadataStorageFolder);
   if (
     isHiddenFromSync(settings.storageFolder) ||
     !isHiddenFromSync(metadataFolder)
@@ -258,12 +262,11 @@ function renderModeAndFolderSettings(
     )
     .addText((text) => {
       text
-        .setPlaceholder(".rss-dashboard-data/feeds")
+        .setPlaceholder(DEFAULT_FEED_STORAGE_FOLDER)
         .setValue(plugin.settings.storageFolder)
         .setDisabled(plugin.isReadOnlyStorage)
         .onChange((value) => {
-          state.pendingStorageFolder =
-            value.trim() || ".rss-dashboard-data/feeds";
+          state.pendingStorageFolder = resolveFeedStorageFolder(value);
           storageLog("Storage folder staged", {
             previousFolder: plugin.settings.storageFolder,
             pendingStorageFolder: state.pendingStorageFolder,
@@ -590,7 +593,8 @@ function renderMetadataSettings(
     .addText((text) => {
       text
         .setPlaceholder(
-          plugin.settings.metadataStorageFolder.trim() || ".rss-dashboard-data",
+          plugin.settings.metadataStorageFolder.trim() ||
+            DEFAULT_METADATA_FOLDER,
         )
         .setValue(state.lastSavedMetadataStorageFolder)
         .onChange((value) => {
@@ -719,7 +723,7 @@ async function applyMetadataFolder(
       }
       await plugin.revertMetadataToPluginDefault();
     }
-    plugin.settings.metadataStorageFolder = ".rss-dashboard-data";
+    plugin.settings.metadataStorageFolder = DEFAULT_METADATA_FOLDER;
     await plugin.saveSettings();
     state.lastSavedMetadataStorageFolder = "";
     state.pendingMetadataStorageFolder = "";

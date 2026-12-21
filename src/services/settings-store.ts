@@ -7,6 +7,10 @@ import {
   normalizePath,
 } from "obsidian";
 import {
+  DEFAULT_METADATA_FOLDER,
+  resolveMetadataFolder,
+} from "./storage-defaults";
+import {
   DEFAULT_SETTINGS,
   type FeedItem,
   type RssDashboardSettings,
@@ -852,7 +856,7 @@ export class SettingsStore {
     // metadataFolder when available, otherwise fall back to the
     // conventional default folder name so tests behave deterministically.
     const metadataFolder = getMetadataPath(this.settings ?? DEFAULT_SETTINGS);
-    const folders = new Set([metadataFolder ?? ".rss-dashboard-data"]);
+    const folders = new Set([metadataFolder ?? DEFAULT_METADATA_FOLDER]);
     if (this.pendingMetadataFolder) {
       // The new pointer's folder is still watched while the old settings
       // are in memory, so its files arriving later end the recovery.
@@ -981,8 +985,7 @@ export class SettingsStore {
   }
 
   private userStatePath(): string {
-    const folder =
-      this.settings.metadataStorageFolder?.trim() || ".rss-dashboard-data";
+    const folder = resolveMetadataFolder(this.settings.metadataStorageFolder);
     return normalizePath(`${folder}/user-state.json`);
   }
 

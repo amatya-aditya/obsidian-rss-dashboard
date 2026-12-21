@@ -48,6 +48,63 @@ const ATTR_TITLE_SELECTORS = [0, 1, 2].map(
     `Property[key.name='attr'] > ${`${ATTR_VALUE_WRAPPER} > `.repeat(depth)}ObjectExpression > Property:matches([key.name='title'], [key.value='title'])`,
 );
 
+const RESTRICTED_SYNTAX = [
+  {
+    selector:
+      "CallExpression[callee.property.name='createElement'][arguments.0.value='script']",
+    message:
+      "Dynamic <script> element creation is prohibited per Obsidian compliance standards.",
+  },
+  {
+    selector: "TSAsExpression > TSAnyKeyword",
+    message:
+      "Avoid 'as any' casts. Use a specific type, 'as unknown as T', or '@ts-expect-error' with a comment.",
+  },
+  // Tooltips: Obsidian draws its tooltip from aria-label (which is all
+  // setTooltip() sets), so a title attribute adds a second popup.
+  {
+    selector:
+      "CallExpression[callee.property.name=/^(setAttr|setAttribute)$/][arguments.0.value='title']",
+    message: TITLE_TOOLTIP_MESSAGE,
+  },
+  ...ATTR_TITLE_SELECTORS.map((selector) => ({
+    selector,
+    message: TITLE_TOOLTIP_MESSAGE,
+  })),
+  // A variable or a spread of one hides the keys from lint, so require
+  // the attr object to be written inline where its keys can be checked.
+  {
+    selector:
+      "Property[key.name='attr'][value.type='Identifier'], Property[key.name='attr'] > ObjectExpression > SpreadElement[argument.type='Identifier']",
+    message: ATTR_INLINE_MESSAGE,
+  },
+  {
+    selector:
+      "CallExpression[callee.property.name=/^create(El|Div|Span)$/] > ObjectExpression > Property[key.name='title']",
+    message: TITLE_TOOLTIP_MESSAGE,
+  },
+  {
+    selector:
+      "AssignmentExpression[left.property.name='title']:matches([left.object.name=/(El|Button|Btn|Icon|Badge|Chip|Tag|Toggle)$/], [left.object.property.name=/(El|Button|Btn|Icon|Badge|Chip|Tag|Toggle)$/])",
+    message: TITLE_TOOLTIP_MESSAGE,
+  },
+  {
+    selector:
+      "ObjectExpression:has(> Property[key.value='aria-label']):has(> Property[key.name='title'])",
+    message: TITLE_TOOLTIP_MESSAGE,
+  },
+];
+
+// The folder a storage setting falls back to when empty. Resolve it through
+// src/services/storage-defaults.ts, so "is this folder in use?" and "where does
+// the data live?" agree.
+const DEFAULT_FOLDER_SYNTAX = {
+  selector:
+    "Literal[value='.rss-dashboard-data'], Literal[value='.rss-dashboard-data/feeds']",
+  message:
+    "Import DEFAULT_METADATA_FOLDER, DEFAULT_FEED_STORAGE_FOLDER or the resolve* helpers from src/services/storage-defaults.ts instead of repeating the default storage folder.",
+};
+
 export default defineConfig([
   {
     ignores: [
@@ -122,52 +179,17 @@ export default defineConfig([
   {
     files: ["**/*.ts"],
     rules: {
+      "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+    },
+  },
+  {
+    files: ["src/**/*.ts"],
+    ignores: ["src/services/storage-defaults.ts", "src/types/types.ts"],
+    rules: {
       "no-restricted-syntax": [
         "error",
-        {
-          selector:
-            "CallExpression[callee.property.name='createElement'][arguments.0.value='script']",
-          message:
-            "Dynamic <script> element creation is prohibited per Obsidian compliance standards.",
-        },
-        {
-          selector: "TSAsExpression > TSAnyKeyword",
-          message:
-            "Avoid 'as any' casts. Use a specific type, 'as unknown as T', or '@ts-expect-error' with a comment.",
-        },
-        // Tooltips: Obsidian draws its tooltip from aria-label (which is all
-        // setTooltip() sets), so a title attribute adds a second popup.
-        {
-          selector:
-            "CallExpression[callee.property.name=/^(setAttr|setAttribute)$/][arguments.0.value='title']",
-          message: TITLE_TOOLTIP_MESSAGE,
-        },
-        ...ATTR_TITLE_SELECTORS.map((selector) => ({
-          selector,
-          message: TITLE_TOOLTIP_MESSAGE,
-        })),
-        // A variable or a spread of one hides the keys from lint, so require
-        // the attr object to be written inline where its keys can be checked.
-        {
-          selector:
-            "Property[key.name='attr'][value.type='Identifier'], Property[key.name='attr'] > ObjectExpression > SpreadElement[argument.type='Identifier']",
-          message: ATTR_INLINE_MESSAGE,
-        },
-        {
-          selector:
-            "CallExpression[callee.property.name=/^create(El|Div|Span)$/] > ObjectExpression > Property[key.name='title']",
-          message: TITLE_TOOLTIP_MESSAGE,
-        },
-        {
-          selector:
-            "AssignmentExpression[left.property.name='title']:matches([left.object.name=/(El|Button|Btn|Icon|Badge|Chip|Tag|Toggle)$/], [left.object.property.name=/(El|Button|Btn|Icon|Badge|Chip|Tag|Toggle)$/])",
-          message: TITLE_TOOLTIP_MESSAGE,
-        },
-        {
-          selector:
-            "ObjectExpression:has(> Property[key.value='aria-label']):has(> Property[key.name='title'])",
-          message: TITLE_TOOLTIP_MESSAGE,
-        },
+        ...RESTRICTED_SYNTAX,
+        DEFAULT_FOLDER_SYNTAX,
       ],
     },
   },
