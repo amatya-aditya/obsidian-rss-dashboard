@@ -1,4 +1,5 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -272,6 +273,29 @@ describe("setup-fixture-vault", () => {
     ).toBe(true);
     expect(existsSync(join(target, "rss-dashboard-data"))).toBe(false);
     expect(readJson(target, MARKER_FILE).storage).toBe("plugin-folder");
+  });
+});
+
+describe("setup-fixture-vault plugin-folder seed", () => {
+  it("fails loudly when the template no longer has the keys it moves", () => {
+    const template = join(temporaryDirectory(), "template");
+    cpSync(TEMPLATE_DIR, template, { recursive: true });
+    const settingsFile = join(template, "rss-dashboard-data", "data.json");
+    const settings = JSON.parse(readFileSync(settingsFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    delete settings.storageFolder;
+    writeFileSync(settingsFile, JSON.stringify(settings));
+
+    expect(() =>
+      setupFixtureVault({
+        repoRoot: fakeBuild(),
+        templateDir: template,
+        target: join(temporaryDirectory(), "vault"),
+        storage: "plugin-folder",
+      }),
+    ).toThrow(/has no "storageFolder"/);
   });
 });
 

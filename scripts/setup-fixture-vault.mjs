@@ -210,11 +210,21 @@ function movePluginFolderStorage(vaultDir) {
     metadataStorageFolder: PLUGIN_FOLDER_DATA,
     storageFolder: `${PLUGIN_FOLDER_DATA}/feeds`,
   };
-  for (const path of [PLUGIN_DATA_PATH, `${PLUGIN_FOLDER_DATA}/data.json`]) {
+  // The pointer names only the metadata folder; the full settings name both.
+  const files = [
+    [PLUGIN_DATA_PATH, ["metadataStorageFolder"]],
+    [`${PLUGIN_FOLDER_DATA}/data.json`, Object.keys(reroute)],
+  ];
+  for (const [path, keys] of files) {
     const file = vaultPath(vaultDir, path);
     const settings = readJson(file);
-    for (const [key, value] of Object.entries(reroute)) {
-      if (key in settings) settings[key] = value;
+    for (const key of keys) {
+      if (!(key in settings)) {
+        throw new FixtureVaultError(
+          `The fixture template's ${path} has no "${key}", so it cannot be moved into plugin-folder storage.`,
+        );
+      }
+      settings[key] = reroute[key];
     }
     writeJson(file, settings);
   }

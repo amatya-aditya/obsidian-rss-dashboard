@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -97,7 +97,7 @@ describe("simulate-plugin-folder-sync", () => {
       '["other"]',
     );
 
-    simulatePluginFolderSync({ first, second });
+    simulatePluginFolderSync({ first, second, force: true });
 
     expect(
       readFileSync(join(second, ".obsidian", "community-plugins.json"), "utf8"),
@@ -130,7 +130,10 @@ describe("simulate-plugin-folder-sync", () => {
     simulatePluginFolderSync({ first, second });
     writeFileSync(join(second, ...PLUGIN_DIR, "data.json"), "{}");
 
-    simulatePluginFolderSync({ first, second });
+    expect(() => simulatePluginFolderSync({ first, second })).toThrow(
+      /not empty \(pass --force/,
+    );
+    simulatePluginFolderSync({ first, second, force: true });
 
     expect(readFileSync(join(second, ...PLUGIN_DIR, "data.json"), "utf8")).toBe(
       readFileSync(join(first, ...PLUGIN_DIR, "data.json"), "utf8"),
@@ -162,20 +165,43 @@ describe("simulate-plugin-folder-sync", () => {
     );
   });
 
-  it("refuses a non-empty folder that is not a vault, unless forced", () => {
+  it("refuses any non-empty folder, a vault or not, unless forced", () => {
     const first = pluginFolderVault();
     const second = temporaryDirectory();
     writeFileSync(join(second, "notes.txt"), "keep me");
 
     expect(() => simulatePluginFolderSync({ first, second })).toThrow(
-      /not empty and is not a vault/,
+      /not empty \(pass --force/,
     );
+    const openedVault = temporaryDirectory();
+    mkdirSync(join(openedVault, ".obsidian"));
+    expect(() =>
+      simulatePluginFolderSync({ first, second: openedVault }),
+    ).toThrow(/not empty \(pass --force/);
     expect(() => simulatePluginFolderSync({ first, second: first })).toThrow(
       /overlaps the first vault/,
     );
 
     simulatePluginFolderSync({ first, second, force: true });
     expect(readFileSync(join(second, "notes.txt"), "utf8")).toBe("keep me");
+  });
+
+  it("prints a runnable command to open the second vault", () => {
+    const first = pluginFolderVault();
+    const second = join(temporaryDirectory(), "second");
+    const lines: string[] = [];
+
+    simulatePluginFolderSync({
+      first,
+      second,
+      log: (line: string) => lines.push(line),
+    });
+
+    const output = lines.join("\n");
+    expect(output).toContain(
+      `npm run fixture:drive -- --profile <profile> --vault "${resolve(second)}"`,
+    );
+    expect(output).toContain(`--expect-vault "${resolve(second)}"`);
   });
 
   it("names the dashboard banner as the expected result", () => {

@@ -70,7 +70,7 @@ npm run fixture:sync-plugin-folder -- <second-vault> --dry-run    # list the fil
 npm run fixture:sync-plugin-folder -- <second-vault>              # copy them
 ```
 
-`<second-vault>` is a new or empty folder, or a vault you made for this. The
+`<second-vault>` is a new or empty folder. The
 script copies exactly the four files into its plugin folder, overwriting them on a
 rerun, and nothing from `data/`. It also adds `.obsidian/app.json` and
 `community-plugins.json` when the second vault lacks them, so the plugin runs
@@ -81,10 +81,12 @@ one-line edit.
 
 Guards: the first vault must carry the fixture marker and plugin-folder storage,
 the second vault may not overlap it or hold other files in its plugin folder, and
-a non-empty folder that is not already a vault needs `--force`.
+any non-empty folder needs `--force`, which is also how you rerun it on a second
+vault you have already opened.
 
-Open the second vault in its own profile and port
-([cdp-launch.md](./cdp-launch.md)), and read it with `--expect-vault <second-vault>`.
+The script ends by printing the `npm run fixture:drive` command that opens the
+second vault in its own profile and the `--expect-vault` prefix to read it with
+([cdp-launch.md](./cdp-launch.md)).
 
 **Expected on the second device.** The dashboard shows the banner "This device
 has no feed data. This vault keeps its data in the plugin folder, which is not

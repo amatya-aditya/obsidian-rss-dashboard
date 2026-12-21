@@ -56,14 +56,15 @@ plugin-folder-storage fixture vault into a bare second vault: the files
 Obsidian Sync carries, and nothing from the plugin's data/ folder (ADR 0056).
 
   second-vault           Folder for the second device's vault. It is created if
-                         missing. A folder that is not empty and is not already
-                         a vault (no .obsidian) is refused.
+                         missing. A folder that is not empty is refused unless
+                         you pass --force.
 
 Options:
   --vault <folder>       The first device's fixture vault (default:
                          ${DEFAULT_TARGET}/), made with
                          npm run fixture:vault -- --storage plugin-folder.
-  --force                Use a non-empty folder that is not a vault.
+  --force                Use a non-empty folder, such as a second vault you
+                         already opened. Rerun with it to reset that vault.
   --dry-run              List the files that would be copied; write nothing.
   -h, --help             Show this help.`;
 
@@ -147,8 +148,8 @@ function isSameOrInside(child, parent) {
 
 /**
  * Throws unless `secondDir` may receive the files: it is not the first vault,
- * its plugin folder holds nothing beyond the synced files, and it is missing,
- * empty, or already a vault, unless `force`.
+ * its plugin folder holds nothing beyond the synced files, and it is missing or
+ * empty, unless `force`.
  */
 export function assertSecondVault(secondDir, firstDir, { force = false } = {}) {
   const refuse = (reason) => {
@@ -178,9 +179,8 @@ export function assertSecondVault(secondDir, firstDir, { force = false } = {}) {
     }
   }
 
-  const isVault = existsSync(join(secondDir, ".obsidian"));
-  if (!force && !isVault && readdirSync(secondDir).length > 0) {
-    refuse("it is not empty and is not a vault (pass --force to use it)");
+  if (!force && readdirSync(secondDir).length > 0) {
+    refuse("it is not empty (pass --force to use it)");
   }
 }
 
@@ -251,7 +251,7 @@ export function simulatePluginFolderSync({
     copyFileSync(step.from, step.target);
   }
   log(
-    `Open the second vault in its own profile and port, with --expect-vault ${secondDir} (docs/development/fixture-vault/cdp-launch.md).\nExpected: ${EXPECTED_RESULT}`,
+    `Open the second vault in its own profile (docs/development/fixture-vault/cdp-launch.md):\n  npm run fixture:drive -- --profile <profile> --vault "${secondDir}"\nthen drive it with:\n  node scripts/obsidian-cdp.mjs --profile <profile> --expect-vault "${secondDir}"\nExpected: ${EXPECTED_RESULT}`,
   );
   return { firstDir, secondDir, steps, written: steps.map((s) => s.target) };
 }
