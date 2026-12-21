@@ -43,6 +43,8 @@ Once you've added feeds, the dashboard displays all articles from your subscript
    - YouTube embeds use Privacy Enhanced Mode via `youtube-nocookie.com`
    - Each video includes a visible **Watch on YouTube** link
    - A podcast episode whose description lists timestamped chapters gets a clickable marker on the seek bar for each chapter. Hover or focus a marker to preview its start time, title, and length; activate it to jump there without changing play or pause. Control the markers with **Settings → Media → Podcast player → Show chapter markers on the seek bar** (on by default) or the **Toggle podcast chapter markers** command. Many shows list no chapter timestamps, so most episodes show no markers.
+   - Select **Add timestamp** below the podcast seek bar to add a link under **Timestamps** in the episode’s saved note. Press `Shift+M` while the player has focus, or bind **RSS Dashboard: Add podcast timestamp** in Obsidian Hotkeys to capture while editing. The cursor lands after the timestamp, ready to type. Switch back to the Reader to return focus to the player.
+   - Use **Show note markers** below the seek bar to show or hide the diamonds for the current episode. Select a diamond or a timestamp link in the note to jump to that moment. The text beside the link appears when you hover over or focus the diamond.
 4. Track your progress through articles:
    - Mark articles as read
    - Star articles for later

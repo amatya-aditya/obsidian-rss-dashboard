@@ -1,6 +1,6 @@
 /**
  * Moves possible orphan shards, and the old `.rss-dashboard-data` leftovers,
- * to the trash (#319, ADR 0056). It only ever offers what the storage health
+ * to the trash (#319, ADR 0057). It only ever offers what the storage health
  * check calls a possible orphan, never "other unrecognized files", re-runs the
  * check before moving anything, and re-checks each file just before moving it.
  */

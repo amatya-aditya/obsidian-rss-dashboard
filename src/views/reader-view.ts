@@ -146,6 +146,8 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
+import { createPodcastNotesActions } from "./podcast-notes";
+import type { PodcastTimestamp } from "../utils/podcast-timestamps";
 import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { VideoPlayer } from "./video-player";
@@ -918,7 +920,12 @@ export class ReaderView extends ItemView {
       return;
     }
 
-    const displayTitle = this.currentDisplayTitle;
+    await this.saveCurrentArticleNote(item);
+  }
+
+  private async saveCurrentArticleNote(item: FeedItem): Promise<TFile | null> {
+    const displayTitle =
+      this.currentItem === item ? this.currentDisplayTitle : undefined;
     const saveItem = displayTitle ? { ...item, title: displayTitle } : item;
     const savedTemplate = this.getCustomTemplateForArticle(item);
     const file = await this.saveReaderArticle(
@@ -939,6 +946,7 @@ export class ReaderView extends ItemView {
         this.updateSavedLabel(true);
       }
     }
+    return file;
   }
 
   /**
@@ -1845,6 +1853,20 @@ export class ReaderView extends ItemView {
     }
   }
 
+  public canCapturePodcastTimestamp(): boolean {
+    return this.podcastPlayer?.canCaptureTimestamp() ?? false;
+  }
+
+  public capturePodcastTimestamp(): void {
+    void this.podcastPlayer?.captureTimestamp();
+  }
+
+  public seekPodcastTimestamp(timestamp: PodcastTimestamp): boolean {
+    return (
+      this.podcastPlayer?.seekToTimestamp(timestamp, timestamp.seconds) ?? false
+    );
+  }
+
   private async displayPodcast(item: FeedItem): Promise<void> {
     if (this.videoPlayer) {
       this.videoPlayer.destroy();
@@ -1878,6 +1900,20 @@ export class ReaderView extends ItemView {
       void this.syncDashboardSelectionFromPlayer(selectedEpisode);
     };
 
+    const notes = createPodcastNotesActions(this.app, {
+      identity: (episode) => {
+        const feed = this.settings.feeds.find(
+          (candidate) => candidate.url === episode.feedUrl,
+        );
+        return feed?.feedId && episode.guid
+          ? { feed: feed.feedId, guid: episode.guid }
+          : null;
+      },
+      readOnly: () => this.isReadOnlyStorage(),
+      findNote: (episode) => this.articleSaver.findSavedArticleFile(episode),
+      saveNote: (episode) => this.saveCurrentArticleNote(episode),
+    });
+
     if (item.audioUrl) {
       this.podcastPlayer = new PodcastPlayer(
         container,
@@ -1892,7 +1928,7 @@ export class ReaderView extends ItemView {
         this.onPodcastPlaySpeedChange,
         this.settings.media.showPodcastChapterMarkers ?? true,
         this.settings.media.showPodcastSleepTimerBand ?? true,
-        { downloadService: this.podcastDownloadService },
+        { downloadService: this.podcastDownloadService, notes },
       );
       this.podcastPlayer.setTagAppearanceSettings(this.settings);
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
@@ -1917,7 +1953,7 @@ export class ReaderView extends ItemView {
           this.onPodcastPlaySpeedChange,
           this.settings.media.showPodcastChapterMarkers ?? true,
           this.settings.media.showPodcastSleepTimerBand ?? true,
-          { downloadService: this.podcastDownloadService },
+          { downloadService: this.podcastDownloadService, notes },
         );
         this.podcastPlayer.setTagAppearanceSettings(this.settings);
         this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes);

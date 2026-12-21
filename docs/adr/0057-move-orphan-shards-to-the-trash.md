@@ -1,4 +1,4 @@
-# ADR 0056: Move orphan shards to the trash, never delete
+# ADR 0057: Move orphan shards to the trash, never delete
 
 > See the [ADR index](README.md) for other project decisions.
 
