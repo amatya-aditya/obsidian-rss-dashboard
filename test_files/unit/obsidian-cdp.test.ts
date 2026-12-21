@@ -2142,17 +2142,22 @@ describe("convergeWindowSize", () => {
   });
 });
 
-describe("obsidian-cdp enable-plugin command", () => {
-  it("enables the plugin with one side effect over the command boundary", async () => {
-    const profile = makeProfile();
-    const expectedVault = join(profile, "vault");
-    const statePath = join(profile, "fake-cdp-state.json");
-    const preloadPath = join(profile, "fake-websocket.mjs");
-    writeFileSync(
-      preloadPath,
-      `import { writeFileSync } from "node:fs";
+/**
+ * Runs `enable-plugin` (no --wait) against a fake CDP target. The vault
+ * window reports no vault path for `lateVaultMs`, like a window that is still
+ * opening right after vault-open.
+ */
+async function runEnablePluginCli({ lateVaultMs }: { lateVaultMs: number }) {
+  const profile = makeProfile();
+  const expectedVault = join(profile, "vault");
+  const statePath = join(profile, "fake-cdp-state.json");
+  const preloadPath = join(profile, "fake-websocket.mjs");
+  writeFileSync(
+    preloadPath,
+    `import { writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 const state = { enableCalls: 0 };
+const readyAt = Date.now() + Number(process.env.RSS_CDP_TEST_LATE_MS ?? 0);
 const persist = () => writeFileSync(
   process.env.RSS_CDP_TEST_STATE_PATH,
   JSON.stringify(state),
@@ -2175,7 +2180,7 @@ const plugins = {
 const context = {
   app: {
     plugins,
-    vault: { adapter: { getBasePath: () => process.env.RSS_CDP_TEST_VAULT_PATH } },
+    vault: { adapter: { getBasePath: () => Date.now() < readyAt ? undefined : process.env.RSS_CDP_TEST_VAULT_PATH } },
   },
   document: { querySelectorAll: () => [] },
   window: {},
@@ -2208,60 +2213,78 @@ globalThis.WebSocket = class FakeWebSocket {
   close() { this.emit("close"); }
 };
 `,
+  );
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify([
+        page({
+          title: "vault - Obsidian 1.15.1",
+          webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
+        }),
+      ]),
     );
-    const server = createServer((_request, response) => {
-      response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(
-        JSON.stringify([
-          page({
-            title: "vault - Obsidian 1.15.1",
-            webSocketDebuggerUrl: "ws://127.0.0.1:1/devtools/page/page-1",
-          }),
-        ]),
-      );
-    });
-    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
-    writeFileSync(
-      join(profile, "DevToolsActivePort"),
-      `${port}\n/devtools/browser/fake-cdp\n`,
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  writeFileSync(
+    join(profile, "DevToolsActivePort"),
+    `${port}\n/devtools/browser/fake-cdp\n`,
+  );
+
+  try {
+    const nodeOptions = [
+      process.env.NODE_OPTIONS,
+      `--import=${pathToFileURL(preloadPath).href}`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const result = await runCli(
+      [
+        "--host",
+        "127.0.0.1",
+        "--profile",
+        profile,
+        "--expect-vault",
+        expectedVault,
+        "enable-plugin",
+      ],
+      {
+        NODE_OPTIONS: nodeOptions,
+        RSS_CDP_TEST_STATE_PATH: statePath,
+        RSS_CDP_TEST_VAULT_PATH: expectedVault,
+        RSS_CDP_TEST_LATE_MS: String(lateVaultMs),
+      },
     );
+    return {
+      result,
+      state: JSON.parse(readFileSync(statePath, "utf8")) as {
+        enableCalls: number;
+      },
+    };
+  } finally {
+    await new Promise<void>((done, reject) =>
+      server.close((error) => (error ? reject(error) : done())),
+    );
+  }
+}
 
-    try {
-      const nodeOptions = [
-        process.env.NODE_OPTIONS,
-        `--import=${pathToFileURL(preloadPath).href}`,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const result = await runCli(
-        [
-          "--host",
-          "127.0.0.1",
-          "--profile",
-          profile,
-          "--expect-vault",
-          expectedVault,
-          "enable-plugin",
-        ],
-        {
-          NODE_OPTIONS: nodeOptions,
-          RSS_CDP_TEST_STATE_PATH: statePath,
-          RSS_CDP_TEST_VAULT_PATH: expectedVault,
-        },
-      );
+describe("obsidian-cdp enable-plugin command", () => {
+  it("enables the plugin with one side effect over the command boundary", async () => {
+    const { result, state } = await runEnablePluginCli({ lateVaultMs: 0 });
 
-      expect(result.status).toBe(0);
-      expect(result.stdout).toContain("rss-dashboard is enabled");
-      expect(JSON.parse(readFileSync(statePath, "utf8"))).toMatchObject({
-        enableCalls: 1,
-      });
-    } finally {
-      await new Promise<void>((done, reject) =>
-        server.close((error) => (error ? reject(error) : done())),
-      );
-    }
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain("rss-dashboard is enabled");
+    expect(state.enableCalls).toBe(1);
+  });
+
+  it("waits for a vault window that is still opening when no --wait is given", async () => {
+    const { result, state } = await runEnablePluginCli({ lateVaultMs: 1500 });
+
+    expect(result.stderr).not.toContain("no vault path");
+    expect(result.status).toBe(0);
+    expect(state.enableCalls).toBe(1);
   });
 });
 
