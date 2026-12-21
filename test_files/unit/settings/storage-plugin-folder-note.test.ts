@@ -66,7 +66,10 @@ beforeEach(() => {
 describe("Storage tab plugin-folder sync note", () => {
   it("shows the note for storage and metadata paths inside the plugin folder", () => {
     const el = render(
-      { storageFolder: `${PLUGIN_DIR}/data/feeds` },
+      {
+        storageFolder: `${PLUGIN_DIR}/data/feeds`,
+        metadataStorageFolder: `${PLUGIN_DIR}/data`,
+      },
       `${PLUGIN_DIR}/data/data.json`,
     );
     expect(settingDescription(el, "Feed storage folder")).toContain(
@@ -77,15 +80,38 @@ describe("Storage tab plugin-folder sync note", () => {
     );
   });
 
-  it("shows the note on metadata when the location is empty and data.json sits in the plugin folder", () => {
+  it("omits the note when the metadata location is empty, since the top-level data.json syncs", () => {
     const el = render(
-      { storageFolder: "rss-dashboard-data/feeds", metadataStorageFolder: "" },
+      { storageFolder: `${PLUGIN_DIR}/data/feeds`, metadataStorageFolder: "" },
       `${PLUGIN_DIR}/data.json`,
     );
-    expect(settingDescription(el, "Metadata data.json location")).toContain(
+    expect(settingDescription(el, "Metadata data.json location")).not.toContain(
       PLUGIN_FOLDER_NO_SYNC_NOTE,
     );
+    expect(settingDescription(el, "Feed storage folder")).toContain(
+      PLUGIN_FOLDER_NO_SYNC_NOTE,
+    );
+  });
+
+  it("omits the note for the default hidden vault folders", () => {
+    const el = render(
+      {
+        storageFolder: ".rss-dashboard-data/feeds",
+        metadataStorageFolder: "",
+      },
+      `${PLUGIN_DIR}/data.json`,
+    );
     expect(settingDescription(el, "Feed storage folder")).not.toContain(
+      PLUGIN_FOLDER_NO_SYNC_NOTE,
+    );
+  });
+
+  it("matches a plugin-folder path under another config folder name", () => {
+    const el = render(
+      { storageFolder: ".config-b/plugins/rss-dashboard/data/feeds" },
+      "x/data.json",
+    );
+    expect(settingDescription(el, "Feed storage folder")).toContain(
       PLUGIN_FOLDER_NO_SYNC_NOTE,
     );
   });

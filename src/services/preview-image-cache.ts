@@ -8,6 +8,7 @@ import {
 } from "../types/types";
 import { ImageCacheService } from "./image-cache-service";
 import { resolveArticlePreviewImage } from "../utils/article-preview-utils";
+import { resolvePluginDir } from "../utils/plugin-folder";
 
 /** At most this many preview images are fetched at the same time. */
 const MAX_CONCURRENT_WARM_FETCHES = 2;
@@ -81,7 +82,7 @@ export class PreviewImageCache {
     this.service = new ImageCacheService({
       adapter,
       cacheRoot: normalizePath(
-        `${manifest.dir ?? `${this.app.vault.configDir}/plugins/${manifest.id}`}/image-cache`,
+        `${resolvePluginDir(manifest, this.app.vault.configDir)}/image-cache`,
       ),
       fetchImage: async (url) => {
         const response = await requestUrl({ url, method: "GET" });
