@@ -57,7 +57,7 @@ const KNOWN_METADATA_FILES = new Set([
 
 const FRESHRSS_QUARANTINE_FILE = /^freshrss-state\.quarantine-\d+-\d+\.json$/;
 
-const GENERATED_FEED_ID =
+export const GENERATED_FEED_ID =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|feed-\d+-[0-9a-z]+)\.json$/i;
 
 function waitForRecheck(): Promise<void> {

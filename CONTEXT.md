@@ -614,6 +614,10 @@ _Avoid_: stray shard, leftover shard
 The read-only comparison of the shard folder's filenames with the configured feeds, shown in Settings → Storage for Shard storage v2. It reports matched feeds, missing shards, possible orphan shards and other unrecognized files, and changes nothing. See [ADR 0055](docs/adr/0055-report-shard-mismatches-without-cleanup.md).
 _Avoid_: Storage repair (that rewrites shards), cleanup
 
+**Orphan cleanup**:
+The confirmed action in Settings → Storage that moves possible orphan shards (never other unrecognized files) to the trash, skipping files modified in the last 7 days. It re-runs the [[storage health check]] first and re-checks each file before moving it. See [ADR 0057](docs/adr/0057-move-orphan-shards-to-the-trash.md).
+_Avoid_: delete, purge
+
 **Feed content**:
 The article or episode data (title, body, media, publish date) written into a feed's shard file under Shard storage v2. Distinct from that feed's article state, which v2 stores separately.
 _Avoid_: Shard content, feed data
