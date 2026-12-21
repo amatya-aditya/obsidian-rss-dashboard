@@ -7,9 +7,6 @@ import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 vi.mock("../../../src/settings/tabs/general-settings-tab", () => ({
   renderGeneralSettingsTab: vi.fn(),
 }));
-vi.mock("../../../src/settings/tabs/storage-settings-tab", () => ({
-  renderStorageSettingsTab: vi.fn(),
-}));
 vi.mock("../../../src/settings/tabs/import-export-settings-tab", () => ({
   renderImportExportSettingsTab: vi.fn(),
 }));
@@ -115,7 +112,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(4);
+    expect(tabButtons).toHaveLength(3);
     expect(tabButtons[0].textContent).toBe("General");
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(

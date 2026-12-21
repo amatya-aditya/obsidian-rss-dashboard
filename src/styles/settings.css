@@ -93,6 +93,11 @@
   flex-wrap: wrap;
 }
 
+.rss-dashboard-storage-actions-reason {
+  width: 100%;
+  text-align: start;
+}
+
 .rss-dashboard-template-input {
   width: 100%;
 }
@@ -378,30 +383,27 @@
   width: 72px;
 }
 
-.rss-dashboard-settings-tab-content
-  .rss-dashboard-storage-path-setting.setting-item {
+/* Storage path rows: the field and its Apply button under the description. */
+.rss-dashboard-storage-path-setting.setting-item {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
 }
 
-.rss-dashboard-settings-tab-content
-  .rss-dashboard-storage-path-setting
-  .setting-item-info {
+.rss-dashboard-storage-path-setting .setting-item-info {
   width: 100%;
   padding-inline-end: 0;
 }
 
-.rss-dashboard-settings-tab-content
-  .rss-dashboard-storage-path-setting
-  .setting-item-control {
+.rss-dashboard-storage-path-setting .setting-item-control {
+  flex-wrap: wrap;
   width: 100%;
   max-width: 100%;
   margin-inline-start: 0;
+  gap: 8px;
 }
 
-.rss-dashboard-settings-tab-content
-  .rss-dashboard-storage-path-setting
+.rss-dashboard-storage-path-setting
   .setting-item-control
   > .rss-input-clear-wrap {
   display: flex;
@@ -411,15 +413,17 @@
   min-width: 0;
 }
 
-.rss-dashboard-settings-tab-content
-  .rss-dashboard-storage-path-setting
+.rss-dashboard-storage-path-setting
   .setting-item-control
   > .rss-input-clear-wrap
   > input {
   flex: 1 1 auto;
   width: 100%;
-  max-width: 100%;
   min-width: 0;
+}
+
+.rss-dashboard-storage-leftover.setting-item[hidden] {
+  display: none;
 }
 
 .rss-dashboard-startup-filters-button {

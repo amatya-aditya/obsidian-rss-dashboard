@@ -349,7 +349,7 @@ async function prepareMobileSettings(pages, options) {
         try {
           const readyExpression =
             "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 4); })()";
+            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 3); })()";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {
@@ -471,42 +471,6 @@ export function auditTagOpacity(pane) {
   return issues;
 }
 
-/** Checks visible Storage clear buttons stay compact and pinned to the input end. */
-export function auditSettingsClearButtons(pane) {
-  const view = pane.ownerDocument.defaultView;
-  const issues = [];
-  let visibleButtons = 0;
-  for (const wrap of pane.querySelectorAll(".rss-input-clear-wrap")) {
-    const input = wrap.querySelector("input");
-    const button = wrap.querySelector(
-      "button.search-input-clear-button.rss-input-clear-button",
-    );
-    if (!input || !button) continue;
-    if (view.getComputedStyle(button).display === "none") continue;
-
-    visibleButtons += 1;
-    const inputBox = input.getBoundingClientRect();
-    const buttonBox = button.getBoundingClientRect();
-    const label =
-      wrap
-        .closest(".setting-item")
-        ?.querySelector(".setting-item-name")
-        ?.textContent?.trim() || "Storage input";
-    const rtl = view.getComputedStyle(wrap).direction === "rtl";
-    const endOffset = rtl
-      ? Math.abs(buttonBox.left - inputBox.left)
-      : Math.abs(buttonBox.right - inputBox.right);
-    if (buttonBox.width > 32 || endOffset > 2) {
-      issues.push(
-        `${label}: clear button is ${Math.round(buttonBox.width)}px wide with ${Math.round(endOffset)}px end offset (expected at most 32px wide and 2px offset)`,
-      );
-    }
-  }
-  if (visibleButtons === 0)
-    issues.push("expected a visible Storage clear button");
-  return issues;
-}
-
 async function runSweep(connection, options) {
   const failures = [];
   const truncationNotes = new Set();
@@ -572,23 +536,6 @@ async function runSweep(connection, options) {
       }
       for (const note of audit.truncations) {
         truncationNotes.add(`${width}px ${tab}: ${note}`);
-      }
-    }
-
-    if (!options.mobile) {
-      checks += 1;
-      const storageTab = await clickTab(connection, "Storage");
-      if (storageTab.value === "missing") {
-        failures.push(`${width}px Storage: no tab button`);
-      } else {
-        await delay(350);
-        const audit = await evaluate(
-          connection,
-          `JSON.stringify((${auditSettingsClearButtons.toString()})(document.querySelector('.rss-dashboard-settings-tab-content')))`,
-        );
-        for (const issue of JSON.parse(audit.value)) {
-          failures.push(`${width}px Storage: ${issue}`);
-        }
       }
     }
   }

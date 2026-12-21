@@ -399,21 +399,19 @@ describe("responsive settings row layout", () => {
 
   it.each([
     {
-      selector:
-        ".rss-dashboard-settings-tab-content .rss-dashboard-storage-path-setting.setting-item",
+      selector: ".rss-dashboard-storage-path-setting.setting-item",
       declarations: [
         ["flex-direction", "column"],
         ["align-items", "stretch"],
       ],
     },
     {
-      selector:
-        ".rss-dashboard-settings-tab-content .rss-dashboard-storage-path-setting .setting-item-control",
+      selector: ".rss-dashboard-storage-path-setting .setting-item-control",
       declarations: [["width", "100%"]],
     },
     {
       selector:
-        ".rss-dashboard-settings-tab-content .rss-dashboard-storage-path-setting .setting-item-control > .rss-input-clear-wrap",
+        ".rss-dashboard-storage-path-setting .setting-item-control > .rss-input-clear-wrap",
       declarations: [
         ["display", "flex"],
         ["width", "100%"],
@@ -421,7 +419,7 @@ describe("responsive settings row layout", () => {
     },
     {
       selector:
-        ".rss-dashboard-settings-tab-content .rss-dashboard-storage-path-setting .setting-item-control > .rss-input-clear-wrap > input",
+        ".rss-dashboard-storage-path-setting .setting-item-control > .rss-input-clear-wrap > input",
       declarations: [
         ["flex", "1 1 auto"],
         ["width", "100%"],

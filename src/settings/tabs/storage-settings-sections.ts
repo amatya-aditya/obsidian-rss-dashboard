@@ -1,4 +1,4 @@
-/** Focused renderers and actions for the Storage settings tab. */
+/** Row renderers and actions for the native Storage settings page. */
 import {
   DEFAULT_FEED_STORAGE_FOLDER,
   DEFAULT_METADATA_FOLDER,
@@ -7,6 +7,7 @@ import {
 } from "../../services/storage-defaults";
 import {
   App,
+  ButtonComponent,
   Notice,
   Setting,
   normalizePath,
@@ -30,17 +31,14 @@ import {
   type RepairPreview,
   type RepairResult,
 } from "../../services/feed-storage-repository";
-import {
-  renderStorageHealthSection,
-  type StorageHealthPlugin,
-} from "./storage-health-section";
+import { type StorageHealthPlugin } from "./storage-health-section";
+import { blockedWriteReason, type SettingsWriteState } from "../setting-rows";
 import { isInsidePluginFolder } from "../../utils/plugin-folder";
 import { addInputClearButton } from "../../utils/input-clear-button";
-import { renderStorageReadOnlyBanner } from "../../components/storage-read-only-banner";
 
-export interface StorageSettingsPlugin extends StorageHealthPlugin {
+export interface StorageSettingsPlugin
+  extends StorageHealthPlugin, SettingsWriteState {
   app: App;
-  settingTab: { display(): void } | null;
   settings: RssDashboardSettings;
   manifest: { id: string; dir?: string };
   isReadOnlyStorage: boolean;
@@ -73,9 +71,11 @@ type MediaFolderSettingKey =
   | "defaultRssFolder"
   | "defaultSmallwebFolder";
 
-interface StorageSettingsState {
-  pendingStorageMode: RssDashboardSettings["storageMode"];
+interface FolderFieldState {
   pendingStorageFolder: string;
+}
+
+interface MetadataFieldState {
   pendingMetadataStorageFolder: string;
   lastSavedMetadataStorageFolder: string;
 }
@@ -95,6 +95,13 @@ function storageError(
   _error: unknown,
   _details?: unknown,
 ): void {}
+
+/** Stops a write from a page drawn before storage became read-only. */
+function refuseBlockedWrite(plugin: StorageSettingsPlugin): boolean {
+  if (!plugin.isStorageWriteBlocked) return false;
+  new Notice(blockedWriteReason(plugin));
+  return true;
+}
 
 /**
  * Shard storage v2 keeps article state in `user-state.json` inside the
@@ -123,7 +130,7 @@ export function getHiddenUserStateHint(
 export const PLUGIN_FOLDER_NO_SYNC_NOTE =
   "This folder is inside the plugin's own folder. It stays on this device and does not sync. To sync, move it to a visible vault folder.";
 
-function withPluginFolderNote(
+export function withPluginFolderNote(
   description: string,
   folder: string,
   plugin: StorageSettingsPlugin,
@@ -134,7 +141,7 @@ function withPluginFolderNote(
     : description;
 }
 
-function renderStorageStatus(plugin: StorageSettingsPlugin): string {
+export function renderStorageStatus(plugin: StorageSettingsPlugin): string {
   const status = plugin.getStorageStatus();
   const migrationState = status.migrationReady
     ? "Migration ready"
@@ -164,67 +171,65 @@ function noticeHiddenUserState(plugin: StorageSettingsPlugin): void {
   }
 }
 
-function renderFolderSetting(
-  containerEl: HTMLElement,
+export function mountDefaultFolderRow(
+  setting: Setting,
   plugin: StorageSettingsPlugin,
-  name: string,
-  desc: string,
   key: MediaFolderSettingKey,
+  disabled: boolean,
 ): void {
-  new Setting(containerEl)
-    .setName(name)
-    .setDesc(desc)
-    .addText((text) => {
-      text
-        .setValue(plugin.settings.media[key] || DEFAULT_SETTINGS.media[key])
-        .onChange(async (value) => {
-          const nextValue = typeof value === "string" ? value.trim() : "";
-          // normalizePath returns "/" for an empty path; keep "" so a cleared
-          // field means the root, not a feed folder named "/".
-          const normalized = normalizePath(nextValue);
-          plugin.settings.media[key] = normalized === "/" ? "" : normalized;
-          await plugin.saveSettings();
-        });
-      new FolderSuggest(plugin.app, text.inputEl, plugin.settings.folders);
-      addInputClearButton(text.inputEl, { label: "Clear folder" });
-    });
-}
-
-export function renderStorageSettingsSections(
-  containerEl: HTMLElement,
-  plugin: StorageSettingsPlugin,
-): void {
-  const state: StorageSettingsState = {
-    pendingStorageMode: plugin.settings.storageMode,
-    pendingStorageFolder: plugin.settings.storageFolder,
-    pendingMetadataStorageFolder:
-      plugin.settings.metadataStorageMode === "vault-location"
-        ? plugin.settings.metadataStorageFolder
-        : "",
-    lastSavedMetadataStorageFolder:
-      plugin.settings.metadataStorageMode === "vault-location"
-        ? plugin.settings.metadataStorageFolder
-        : "",
-  };
-
-  new Setting(containerEl).setName("Storage").setHeading();
-  renderStorageReadOnlyBanner(containerEl, {
-    isReadOnly: plugin.isReadOnlyStorage,
-    storageMode: plugin.settings.storageMode,
-    onMigrate: () => plugin.openStorageMigrationModal(),
-    onExport: () => void plugin.exportPortableDataBundle(),
+  setting.addText((text) => {
+    text
+      .setValue(plugin.settings.media[key] || DEFAULT_SETTINGS.media[key])
+      .setDisabled(disabled)
+      .onChange(async (value) => {
+        if (plugin.isStorageWriteBlocked) return;
+        const nextValue = typeof value === "string" ? value.trim() : "";
+        // normalizePath returns "/" for an empty path; keep "" so a cleared
+        // field means the root, not a feed folder named "/".
+        const normalized = normalizePath(nextValue);
+        plugin.settings.media[key] = normalized === "/" ? "" : normalized;
+        await plugin.saveSettings();
+      });
+    new FolderSuggest(plugin.app, text.inputEl, plugin.settings.folders);
+    addInputClearButton(text.inputEl, { label: "Clear folder" });
   });
-  renderModeAndFolderSettings(containerEl, plugin, state);
-  renderStorageActionSettings(containerEl, plugin, state);
-  renderMetadataSettings(containerEl, plugin, state);
-  renderDefaultFolderSettings(containerEl, plugin);
 }
 
-function renderModeAndFolderSettings(
-  containerEl: HTMLElement,
+export function mountResetFolderNamesButton(
+  setting: Setting,
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
+  setting.addButton((button) => {
+    button.setButtonText("Default folder names").onClick(async () => {
+      if (refuseBlockedWrite(plugin)) return;
+      const defaults = DEFAULT_SETTINGS.media;
+      plugin.settings.media.defaultMastodonFolder =
+        defaults.defaultMastodonFolder;
+      plugin.settings.media.defaultYouTubeFolder =
+        defaults.defaultYouTubeFolder;
+      plugin.settings.media.defaultPodcastFolder =
+        defaults.defaultPodcastFolder;
+      plugin.settings.media.defaultRssFolder = defaults.defaultRssFolder;
+      plugin.settings.media.defaultSmallwebFolder =
+        defaults.defaultSmallwebFolder;
+      await plugin.saveSettings();
+      new Notice("Folder names restored to defaults.");
+      const view = await plugin.getActiveDashboardView();
+      if (view) view.render();
+      refresh();
+    });
+    button.buttonEl.disabled = disabled;
+  });
+}
+
+/** The mode is fixed; the row explains the three modes. */
+export function mountStorageModeRow(
+  setting: Setting,
+  plugin: StorageSettingsPlugin,
+): void {
+  const containerEl = setting.settingEl;
   const descFragment = containerEl.win.createFragment();
   const legacyDiv = containerEl.win.createDiv();
   setCssProps(legacyDiv, { "margin-bottom": "10px" });
@@ -249,130 +254,166 @@ function renderModeAndFolderSettings(
   );
   descFragment.appendChild(v2Div);
 
-  const storageModeSetting = new Setting(containerEl).setName(
-    "Feed storage mode",
-  );
-  if (plugin.isReadOnlyStorage) {
-    storageModeSetting.setDesc(
-      plugin.settings.storageMode === "legacy-json"
-        ? "Legacy JSON (read-only). Migrate to shard storage v2 to enable writes."
-        : "Shard storage v1 (read-only). Migrate to shard storage v2 to enable writes.",
-    );
-  } else {
-    storageModeSetting.addDropdown((dropdown) =>
+  if (!plugin.isReadOnlyStorage) {
+    setting.addDropdown((dropdown) =>
       dropdown
         .addOption("vault-shards-v2", "Shard storage v2")
         .setValue("vault-shards-v2")
         .setDisabled(true),
     );
-    storageModeSetting.setDesc("Shard storage v2 is the supported mode.");
   }
   // Setting.setDesc routes fragments through a realm-sensitive instanceof.
-  storageModeSetting.descEl.empty();
-  storageModeSetting.descEl.appendChild(descFragment);
+  setting.descEl.empty();
+  setting.descEl.appendChild(descFragment);
+}
 
-  const storageFolderSetting = new Setting(containerEl)
-    .setName("Feed storage folder")
-    .setDesc(
-      withPluginFolderNote(
-        "Vault folder for per-feed shard files. A change takes effect only after you apply it. Adding a '.' prefix to the path will hide the folder. The '.' must be removed for Obsidian sync to work properly.",
-        plugin.settings.storageFolder,
-        plugin,
-      ),
-    )
-    .addText((text) => {
-      text
-        .setPlaceholder(DEFAULT_FEED_STORAGE_FOLDER)
-        .setValue(plugin.settings.storageFolder)
-        .setDisabled(plugin.isReadOnlyStorage)
-        .onChange((value) => {
-          state.pendingStorageFolder = resolveFeedStorageFolder(value);
-          storageLog("Storage folder staged", {
-            previousFolder: plugin.settings.storageFolder,
-            pendingStorageFolder: state.pendingStorageFolder,
-          });
+/** The folder is only staged until Apply. */
+export function mountFeedStorageFolderRow(
+  setting: Setting,
+  plugin: StorageSettingsPlugin,
+  refresh: () => void,
+  disabled: boolean,
+): void {
+  const state = { pendingStorageFolder: plugin.settings.storageFolder };
+  setting.settingEl.addClass("rss-dashboard-storage-path-setting");
+  setting.addText((text) => {
+    text
+      .setPlaceholder(DEFAULT_FEED_STORAGE_FOLDER)
+      .setValue(plugin.settings.storageFolder)
+      .setDisabled(disabled)
+      .onChange((value) => {
+        state.pendingStorageFolder = resolveFeedStorageFolder(value);
+        storageLog("Storage folder staged", {
+          previousFolder: plugin.settings.storageFolder,
+          pendingStorageFolder: state.pendingStorageFolder,
         });
-      addInputClearButton(text.inputEl, { label: "Clear folder" });
+      });
+    addInputClearButton(text.inputEl, { label: "Clear folder" });
+  });
+  addApplyButton(setting, plugin, state, refresh, disabled);
+}
+
+export function mountMetadataFolderRow(
+  setting: Setting,
+  plugin: StorageSettingsPlugin,
+  refresh: () => void,
+  disabled: boolean,
+): void {
+  const saved =
+    plugin.settings.metadataStorageMode === "vault-location"
+      ? (plugin.settings.metadataStorageFolder ?? "")
+      : "";
+  const state: MetadataFieldState = {
+    pendingMetadataStorageFolder: saved,
+    lastSavedMetadataStorageFolder: saved,
+  };
+  setting.settingEl.addClass("rss-dashboard-storage-path-setting");
+  setting.addText((text) => {
+    text
+      .setPlaceholder(
+        plugin.settings.metadataStorageFolder?.trim() ||
+          DEFAULT_METADATA_FOLDER,
+      )
+      .setValue(saved)
+      .setDisabled(disabled)
+      .onChange((value) => {
+        state.pendingMetadataStorageFolder = value;
+      });
+    addInputClearButton(text.inputEl, { label: "Clear folder" });
+  });
+  addMetadataApplyButton(setting, plugin, state, refresh, disabled);
+
+  const hiddenStateHint = getHiddenUserStateHint(plugin.settings);
+  if (hiddenStateHint) {
+    setting.descEl.createDiv({
+      cls: "rss-dashboard-hidden-user-state-hint",
+      text: hiddenStateHint,
     });
-  storageFolderSetting.settingEl.addClass("rss-dashboard-storage-path-setting");
-
-  new Setting(containerEl)
-    .setName("Storage status")
-    .setDesc(renderStorageStatus(plugin));
-  if (plugin.settings.storageMode === "vault-shards-v2") {
-    renderStorageHealthSection(containerEl, plugin);
   }
+}
 
-  const leftoverStateSetting = new Setting(containerEl).setName(
-    "Leftover article state file",
-  );
-  leftoverStateSetting.settingEl.hidden = true;
+export function mountLeftoverStateRow(
+  setting: Setting,
+  plugin: StorageSettingsPlugin,
+): void {
+  // The native page lays rows out with flex, which overrides `hidden`.
+  setting.settingEl.addClass("rss-dashboard-storage-leftover");
+  setting.settingEl.hidden = true;
   void plugin.getOrphanedUserStatePath().then((leftoverPath) => {
     if (!leftoverPath) {
       return;
     }
-    leftoverStateSetting.setDesc(
+    setting.setDesc(
       `A user-state.json from a previous shard storage v2 setup is still at ${leftoverPath}. It is not read in the current storage mode, and is kept as a backup of read, starred, tagged, and saved state. Delete it manually once you no longer need it.`,
     );
-    leftoverStateSetting.settingEl.hidden = false;
+    setting.settingEl.hidden = false;
   });
 }
 
-function renderStorageActionSettings(
-  containerEl: HTMLElement,
+/** Repair and the bundle buttons. Exports stay usable while blocked. */
+export function mountStorageActions(
+  setting: Setting,
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
-  const storageActions = new Setting(containerEl);
-  storageActions.settingEl.addClass("rss-dashboard-storage-actions");
-  storageActions
-    .setName("Storage actions")
-    .setDesc(
-      "Apply the feed storage folder, repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows.",
-    );
-  addApplyButton(storageActions, plugin, state);
-  if (!plugin.isReadOnlyStorage) {
-    addRepairButton(storageActions, plugin);
-  }
-  addBundleButtons(storageActions, plugin);
-
-  const applyButton = Array.from(
-    storageActions.controlEl.querySelectorAll("button"),
-  ).find((button) => button.textContent === "Apply");
-  if (applyButton?.instanceOf(HTMLButtonElement)) {
-    setCssProps(applyButton, {
-      "background-color": "#7c5cff",
-      color: "#ffffff",
-      border: "1px solid #6a4df0",
+  setting.settingEl.addClass("rss-dashboard-storage-actions");
+  addRepairButton(setting, plugin, refresh, disabled);
+  addBundleButtons(setting, plugin, disabled);
+  if (disabled) {
+    setting.controlEl.createDiv({
+      cls: "setting-item-description rss-dashboard-storage-actions-reason",
+      text: blockedWriteReason(plugin),
     });
   }
+}
+
+/** The tooltip repeats the reason shown under the buttons. */
+function disableButton(
+  button: ButtonComponent,
+  plugin: StorageSettingsPlugin,
+  disabled: boolean,
+): void {
+  if (!disabled) return;
+  button.setTooltip(blockedWriteReason(plugin));
+  button.buttonEl.disabled = true;
 }
 
 function addApplyButton(
   setting: Setting,
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  state: FolderFieldState,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
-  setting.addButton((button) =>
+  setting.addButton((button) => {
     button
       .setButtonText("Apply")
       .setCta()
       .setTooltip("Apply the selected storage mode and/or folder location")
       .onClick(() => {
-        void applyStorageSettings(plugin, state);
-      }),
-  );
+        void applyStorageSettings(plugin, state, refresh);
+      });
+    setCssProps(button.buttonEl, {
+      "background-color": "#7c5cff",
+      color: "#ffffff",
+      border: "1px solid #6a4df0",
+    });
+    disableButton(button, plugin, disabled);
+  });
 }
 
 async function applyStorageSettings(
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  state: FolderFieldState,
+  refresh: () => void,
 ): Promise<void> {
   if (plugin.isReadOnlyStorage) {
     new Notice("Migrate to shard storage v2 before changing storage settings.");
     return;
   }
-  if (state.pendingStorageMode !== "vault-shards-v2") {
+  if (refuseBlockedWrite(plugin)) return;
+  if (plugin.settings.storageMode !== "vault-shards-v2") {
     new Notice("Shard storage v2 is the only supported storage mode.");
     return;
   }
@@ -387,12 +428,14 @@ async function applyStorageSettings(
   ) {
     return;
   }
+  // The state can change while the warning is open.
+  if (refuseBlockedWrite(plugin)) return;
   plugin.settings.storageFolder = state.pendingStorageFolder;
   try {
     await plugin.repairVaultStorage();
     state.pendingStorageFolder = plugin.settings.storageFolder;
     noticeHiddenUserState(plugin);
-    plugin.settingTab?.display();
+    refresh();
     new Notice(`Storage folder updated to "${state.pendingStorageFolder}".`);
   } catch (error) {
     storageError("Storage folder apply failed", error, {
@@ -423,15 +466,22 @@ async function confirmStorageFolderChange(
 function addRepairButton(
   setting: Setting,
   plugin: StorageSettingsPlugin,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
-  setting.addButton((button) =>
+  setting.addButton((button) => {
     button.setButtonText("Repair/rebuild storage").onClick(() => {
-      void runRepairAction(plugin);
-    }),
-  );
+      void runRepairAction(plugin, refresh);
+    });
+    disableButton(button, plugin, disabled);
+  });
 }
 
-async function runRepairAction(plugin: StorageSettingsPlugin): Promise<void> {
+async function runRepairAction(
+  plugin: StorageSettingsPlugin,
+  refresh: () => void,
+): Promise<void> {
+  if (refuseBlockedWrite(plugin)) return;
   storageLog("Clicked repair/rebuild storage", {
     currentMode: plugin.settings.storageMode,
     folder: plugin.settings.storageFolder,
@@ -446,10 +496,9 @@ async function runRepairAction(plugin: StorageSettingsPlugin): Promise<void> {
       storageLog("Repair cancelled from preview");
       return;
     }
+    if (refuseBlockedWrite(plugin)) return;
     const { skippedFeedCount } = await plugin.repairVaultStorage();
-    if (plugin.settingTab) {
-      plugin.settingTab.display();
-    }
+    refresh();
     new Notice(
       skippedFeedCount > 0
         ? `Storage repair completed. ${skippedFeedCount} feeds were skipped because this device has no articles loaded to rebuild them from.`
@@ -471,6 +520,7 @@ async function runRepairAction(plugin: StorageSettingsPlugin): Promise<void> {
 function addBundleButtons(
   setting: Setting,
   plugin: StorageSettingsPlugin,
+  disabled: boolean,
 ): void {
   const actions: BundleAction[] = [
     {
@@ -524,7 +574,7 @@ function addBundleButtons(
   ];
   for (const action of actions) {
     if (action.import) {
-      addImportBundleButton(setting, plugin, action);
+      addImportBundleButton(setting, plugin, action, disabled);
     } else {
       addExportBundleButton(setting, plugin, action);
     }
@@ -535,9 +585,11 @@ function addImportBundleButton(
   setting: Setting,
   plugin: StorageSettingsPlugin,
   action: BundleAction,
+  disabled: boolean,
 ): void {
-  setting.addButton((button) =>
+  setting.addButton((button) => {
     button.setButtonText(action.label).onClick(() => {
+      if (refuseBlockedWrite(plugin)) return;
       const input = activeDocument.body.createEl("input", {
         attr: { type: "file", accept: ".json,.backup,application/json" },
       });
@@ -557,8 +609,9 @@ function addImportBundleButton(
         })();
       };
       input.click();
-    }),
-  );
+    });
+    disableButton(button, plugin, disabled);
+  });
 }
 
 function addExportBundleButton(
@@ -599,83 +652,38 @@ function reportBundleFailure(
   );
 }
 
-function renderMetadataSettings(
-  containerEl: HTMLElement,
+function addMetadataApplyButton(
+  setting: Setting,
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  state: MetadataFieldState,
+  refresh: () => void,
+  disabled: boolean,
 ): void {
-  new Setting(containerEl).setName("Metadata storage").setHeading();
-  const metadataStorageFolderSetting = new Setting(containerEl)
-    .setName("Metadata data.json location")
-    .setDesc(
-      withPluginFolderNote(
-        "Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync.",
-        plugin.settings.metadataStorageFolder.trim(),
-        plugin,
-      ),
-    )
-    .addText((text) => {
-      text
-        .setPlaceholder(
-          plugin.settings.metadataStorageFolder.trim() ||
-            DEFAULT_METADATA_FOLDER,
-        )
-        .setValue(state.lastSavedMetadataStorageFolder)
-        .onChange((value) => {
-          state.pendingMetadataStorageFolder = value;
-        });
-      addInputClearButton(text.inputEl, { label: "Clear folder" });
-    });
-  metadataStorageFolderSetting.settingEl.addClass(
-    "rss-dashboard-storage-path-setting",
-  );
-
-  const hiddenStateHint = getHiddenUserStateHint(plugin.settings);
-  if (hiddenStateHint) {
-    containerEl.createDiv({
-      cls: "setting-item-description rss-dashboard-hidden-user-state-hint",
-      text: hiddenStateHint,
-    });
-  }
-
-  addMetadataAction(containerEl, plugin, state);
-}
-
-function addMetadataAction(
-  containerEl: HTMLElement,
-  plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
-): void {
-  new Setting(containerEl)
-    .setName("Metadata actions")
-    .setDesc(
-      "Apply metadata location changes independently from feed storage mode.",
-    )
-    .addButton((button) =>
-      button
-        .setButtonText("Apply metadata location")
-        .setTooltip("Apply metadata data.json location change")
-        .onClick(() => {
-          void (async () => {
-            const metadataChanged =
-              state.pendingMetadataStorageFolder.trim() !==
-              state.lastSavedMetadataStorageFolder;
-            if (!metadataChanged) {
-              new Notice("Metadata location is already active.");
-              return;
-            }
-            await commitMetadataStorageFolder(plugin, state);
-            if (plugin.settingTab) {
-              plugin.settingTab.display();
-            }
-          })();
-        }),
-    );
+  setting.addButton((button) => {
+    button
+      .setButtonText("Apply metadata location")
+      .setTooltip("Apply metadata data.json location change")
+      .onClick(() => {
+        void (async () => {
+          if (refuseBlockedWrite(plugin)) return;
+          const metadataChanged =
+            state.pendingMetadataStorageFolder.trim() !==
+            state.lastSavedMetadataStorageFolder;
+          if (!metadataChanged) {
+            new Notice("Metadata location is already active.");
+            return;
+          }
+          await commitMetadataStorageFolder(plugin, state);
+          refresh();
+        })();
+      });
+    disableButton(button, plugin, disabled);
+  });
 }
 
 async function commitMetadataStorageFolder(
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  state: MetadataFieldState,
 ): Promise<void> {
   const nextFolder = state.pendingMetadataStorageFolder.trim();
   if (nextFolder === state.lastSavedMetadataStorageFolder) {
@@ -729,7 +737,7 @@ async function commitMetadataStorageFolder(
 
 async function applyMetadataFolder(
   plugin: StorageSettingsPlugin,
-  state: StorageSettingsState,
+  state: MetadataFieldState,
   nextFolder: string,
   previousFolder: string,
 ): Promise<boolean> {
@@ -740,7 +748,10 @@ async function applyMetadataFolder(
       });
       const clearClosed = clearModal.waitForClose();
       clearModal.open();
-      if ((await clearClosed) !== "move-to-trash") {
+      if (
+        (await clearClosed) !== "move-to-trash" ||
+        refuseBlockedWrite(plugin)
+      ) {
         state.pendingMetadataStorageFolder =
           state.lastSavedMetadataStorageFolder;
         return false;
@@ -795,7 +806,7 @@ async function maybeOfferMetadataCleanup(
   cleanupModal.open();
   const cleanupAction: MetadataCleanupAction =
     await cleanupModal.waitForClose();
-  if (cleanupAction !== "delete") {
+  if (cleanupAction !== "delete" || refuseBlockedWrite(plugin)) {
     return;
   }
   await deletePreviousMetadataFiles(plugin, existingPaths, pluginDefaultPath);
@@ -822,71 +833,4 @@ async function deletePreviousMetadataFiles(
       ? "Failed to delete one or more previous metadata files."
       : "Previous metadata files deleted.",
   );
-}
-
-function renderDefaultFolderSettings(
-  containerEl: HTMLElement,
-  plugin: StorageSettingsPlugin,
-): void {
-  new Setting(containerEl).setName("Default folders").setHeading();
-  const folders: Array<[string, string, MediaFolderSettingKey]> = [
-    [
-      "Default Mastodon folder",
-      "Folder for new Mastodon feeds. Existing feeds keep their folder. An empty value means the vault root.",
-      "defaultMastodonFolder",
-    ],
-    [
-      "Default YouTube folder",
-      "Folder for new YouTube feeds. Existing feeds keep their folder. An empty value means the vault root.",
-      "defaultYouTubeFolder",
-    ],
-    [
-      "Default podcast folder",
-      "Folder for new podcast feeds. Existing feeds keep their folder. An empty value means the vault root.",
-      "defaultPodcastFolder",
-    ],
-    [
-      "Default RSS folder",
-      "Folder for new RSS feeds. Existing feeds keep their folder. An empty value means the vault root.",
-      "defaultRssFolder",
-    ],
-    [
-      "Default smallweb folder",
-      "Folder for new smallweb feeds. Existing feeds keep their folder. An empty value means the vault root.",
-      "defaultSmallwebFolder",
-    ],
-  ];
-  for (const [name, description, key] of folders) {
-    renderFolderSetting(containerEl, plugin, name, description, key);
-  }
-  addResetFolderNamesButton(containerEl, plugin);
-}
-
-function addResetFolderNamesButton(
-  containerEl: HTMLElement,
-  plugin: StorageSettingsPlugin,
-): void {
-  new Setting(containerEl)
-    .setName("Reset folder names")
-    .setDesc("Restore all folder names to their out-of-the-box defaults.")
-    .addButton((button) => {
-      button.setButtonText("Default folder names").onClick(async () => {
-        const defaults = DEFAULT_SETTINGS.media;
-        plugin.settings.media.defaultMastodonFolder =
-          defaults.defaultMastodonFolder;
-        plugin.settings.media.defaultYouTubeFolder =
-          defaults.defaultYouTubeFolder;
-        plugin.settings.media.defaultPodcastFolder =
-          defaults.defaultPodcastFolder;
-        plugin.settings.media.defaultRssFolder = defaults.defaultRssFolder;
-        plugin.settings.media.defaultSmallwebFolder =
-          defaults.defaultSmallwebFolder;
-        await plugin.saveSettings();
-        new Notice("Folder names restored to defaults.");
-        const view = await plugin.getActiveDashboardView();
-        if (view) view.render();
-        containerEl.empty();
-        renderStorageSettingsSections(containerEl, plugin);
-      });
-    });
 }
