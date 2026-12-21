@@ -1244,6 +1244,16 @@ function looksLikeObsidianProfile(profile) {
  * Stops this profile's Obsidian and nothing else, the way the test-drive docs
  * ask. With `remove` it then deletes the profile directory, but only a
  * directory that looks like an Obsidian profile and is not Obsidian's own.
+ *
+ * @param {{
+ *   profile?: string,
+ *   remove?: boolean,
+ *   appData?: string,
+ *   listProcesses?: () => {pid: number, commandLine: string}[],
+ *   kill?: (pid: number) => void,
+ *   removeDir?: (directory: string) => void,
+ *   log?: (message: string) => void,
+ * }} [options]
  */
 export function stopProfile({
   profile,
