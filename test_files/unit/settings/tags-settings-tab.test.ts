@@ -11,7 +11,7 @@ import {
   type Tag,
   DEFAULT_SETTINGS,
 } from "../../../src/types/types";
-import { renderTagsSettingsTab } from "../../../src/settings/tabs/tags-settings-tab";
+import { renderTagsSettingsTab } from "./support/render-tags-page";
 import {
   ApplyTagDefaultsModal,
   ConfirmActionModal,

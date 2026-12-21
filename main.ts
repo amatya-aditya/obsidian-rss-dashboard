@@ -1109,7 +1109,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   /**
-   * Opens the plugin's settings tab to the "Tags" section.
+   * Opens the plugin's settings, where the native Tags page is listed.
    *
    * Uses an internal Obsidian API (app.setting) as there is no public API for this.
    * If Obsidian adds a public API, migrate this logic to use it.

@@ -920,6 +920,34 @@
   }
 }
 
+/* The Tags page draws the shape presets and the tag editor inside their own
+ * rows, so those rows wrap and the block takes the full width below the label.
+ * The colour rows' narrow-window layout is in tag-color-palette.css. */
+.setting-item.rss-dashboard-tag-shape-row,
+.setting-item.rss-dashboard-tags-editor-row {
+  flex-wrap: wrap;
+}
+
+.rss-dashboard-tag-shape-row > .rss-dashboard-tag-shape,
+.rss-dashboard-tags-editor-row > .rss-dashboard-tags-editor {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+@media (max-width: 850px) {
+  .rss-dashboard-tags-editor .rss-dashboard-settings-group {
+    margin: 0;
+    padding: 0;
+  }
+
+  .rss-dashboard-tags-editor .setting-item {
+    padding-inline: 0;
+    min-width: 0;
+  }
+}
+
 /* Purpose-based settings layout for the tabs reviewed in #1819. */
 .rss-dashboard-settings-reviewed {
   container: rss-dashboard-settings / inline-size;
