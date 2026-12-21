@@ -148,6 +148,8 @@ import {
 import { PodcastPlayer } from "./podcast-player";
 import { createPodcastNotesActions } from "./podcast-notes";
 import type { PodcastTimestamp } from "../utils/podcast-timestamps";
+import { createYouTubeNotesActions } from "./youtube-notes";
+import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
 import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
 import { VideoPlayer } from "./video-player";
@@ -210,6 +212,7 @@ export class ReaderView extends ItemView {
   private webViewerIntegration: WebViewerIntegration | null = null;
   private podcastPlayer: PodcastPlayer | null = null;
   private videoPlayer: VideoPlayer | null = null;
+  private pendingYouTubeTimestamp: YouTubeTimestamp | null = null;
   private relatedItems: FeedItem[] = [];
   private currentFullContent?: string;
   private displayIdentity = {};
@@ -1632,6 +1635,9 @@ export class ReaderView extends ItemView {
     item: FeedItem,
     relatedItems: FeedItem[] = [],
   ): Promise<void> {
+    if (this.pendingYouTubeTimestamp?.video !== item.videoId) {
+      this.pendingYouTubeTimestamp = null;
+    }
     this.invalidateDisplay();
     const identity = this.displayIdentity;
     this.closeTagsDropdown();
@@ -1817,6 +1823,28 @@ export class ReaderView extends ItemView {
       cls: "rss-reader-video-container enhanced",
     });
     if (resolveVideoSource(item)) {
+      const notes = createYouTubeNotesActions(this.app, {
+        identity: (video) => {
+          const feed = this.settings.feeds.find(
+            (candidate) => candidate.url === video.feedUrl,
+          );
+          return video.videoId
+            ? {
+                video: video.videoId,
+                ...(feed?.feedId ? { feed: feed.feedId } : {}),
+                ...(video.guid ? { guid: video.guid } : {}),
+              }
+            : null;
+        },
+        readOnly: () => this.isReadOnlyStorage(),
+        findNote: (video) => this.articleSaver.findSavedArticleFile(video),
+        saveNote: (video) => this.saveCurrentArticleNote(video),
+      });
+      const cue =
+        item.videoId === this.pendingYouTubeTimestamp?.video
+          ? this.pendingYouTubeTimestamp
+          : null;
+      this.pendingYouTubeTimestamp = null;
       this.videoPlayer = new VideoPlayer(
         container,
         (selectedVideo) => {
@@ -1826,8 +1854,19 @@ export class ReaderView extends ItemView {
         this.settings.media.rememberPlaybackProgress,
         this.settings.useFirstSeenDateFallback,
         this.settings.media.youtubeFocusMode,
+        {
+          notes,
+          noteVault: this.app.vault,
+        },
       );
-      this.videoPlayer.loadVideo(item);
+      if (cue) {
+        this.videoPlayer.loadVideo(item, {
+          startSeconds: cue.seconds,
+          autoplay: false,
+        });
+      } else {
+        this.videoPlayer.loadVideo(item);
+      }
       if (this.relatedItems.length > 0) {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
       }
@@ -1855,6 +1894,40 @@ export class ReaderView extends ItemView {
 
   public canCapturePodcastTimestamp(): boolean {
     return this.podcastPlayer?.canCaptureTimestamp() ?? false;
+  }
+
+  public canCaptureYouTubeTimestamp(): boolean {
+    return this.videoPlayer?.canCaptureTimestamp() ?? false;
+  }
+
+  public isYouTubePlaying(): boolean {
+    return this.videoPlayer?.isPlaying() ?? false;
+  }
+
+  public captureYouTubeTimestamp(): void {
+    void this.videoPlayer?.captureTimestamp();
+  }
+
+  public matchesYouTubeTimestamp(timestamp: YouTubeTimestamp): boolean {
+    return this.videoPlayer?.matchesTimestamp(timestamp) ?? false;
+  }
+
+  public seekYouTubeTimestamp(timestamp: YouTubeTimestamp): boolean {
+    return this.videoPlayer?.seekToTimestamp(timestamp) ?? false;
+  }
+
+  public showYouTubeTimestampFallback(timestamp: YouTubeTimestamp): void {
+    this.videoPlayer?.showTimestampFallback(timestamp.seconds);
+  }
+
+  public async displayYouTubeTimestamp(
+    item: FeedItem,
+    timestamp: YouTubeTimestamp,
+    relatedItems: FeedItem[] = [],
+  ): Promise<void> {
+    if (item.videoId !== timestamp.video) return;
+    this.pendingYouTubeTimestamp = timestamp;
+    await this.displayItem(item, relatedItems);
   }
 
   public capturePodcastTimestamp(): void {

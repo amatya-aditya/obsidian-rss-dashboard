@@ -12,7 +12,7 @@ For each item choose the cheapest route that exercises the real thing:
 - **Browser pane**: web UIs and dev servers.
 - **CDP**: a native Electron app already running with a debug port (Obsidian):
   read the DOM and screenshot through the repo's CDP helper
-  (`scripts/obsidian-cdp.mjs`; see `docs/development/fixture-vault.md`). Use its
+  (`scripts/obsidian-cdp.mjs`; see `docs/development/fixture-vault.md` and its `fixture-vault/cdp-*.md` pages). Use its
   `@click [left|middle|right] <selector>` step when a real mouse event is
   needed; it clicks the visible center in CSS viewport pixels. Every batch with
   `@click` must pass both `--profile` and `--expect-vault`, and clicks after
@@ -21,8 +21,9 @@ For each item choose the cheapest route that exercises the real thing:
   `--remote-debugging-port=<port>` and a disposable `--user-data-dir`.
   Several sessions can share the machine, so guard against attaching to
   another session's window (**Guard the session you attach to** in
-  `docs/development/fixture-vault.md`): give this run its own port and
-  profile (for example `$env:TEMP\rss-dashboard-cdp-profile-$PID`), and pass
+  `docs/development/fixture-vault/cdp-drive.md`): give this run its own port and
+  profile (the one `npm run fixture:drive` creates, or one named after your
+  worktree), and pass
   `--profile <dir>` and `--expect-vault <path>` on every harness call so it
   refuses, with a non-zero exit, unless the attached window is your vault. A
   refusal means another session owns that window: never attach to it, close
@@ -36,7 +37,7 @@ For each item choose the cheapest route that exercises the real thing:
   simulated: `SyncSimulator` scenarios in the unit tests, and the
   `npm run fixture:sync` presets (`late-shard`, `user-state-late`, `data-first`,
   `reverse`, `empty-newer-wins`, `dot-folder-skip`) against a live fixture vault
-  (**Simulating Sync** in `docs/development/fixture-vault.md`). Real Obsidian
+  (`docs/development/fixture-vault/simulating-sync.md`). Real Obsidian
   Sync is driven only in an attended **Real Sync pass** under
   `docs/development/real-sync-runbook.md`, never from `/test-drive` or in CI.
   The first pass's observations are in the probe ledger
@@ -126,7 +127,7 @@ captured without it — or captured at a width on a breakpoint edge — is
 incomplete, and review cannot tell which layout it actually exercised.
 
 **Clean the window once the vault is open.** Run `prepare-vault` (see **Prepare
-the window** in `docs/development/fixture-vault.md`) to close the vault picker
+the window** in `docs/development/fixture-vault/cdp-launch.md`) to close the vault picker
 and the Settings window enabling plugins opens, and to collapse the side panes,
 so only the vault shows. Pass `--keep-settings` only when the item under test is
 a settings feature, and `--keep-left` only when it drives the file explorer.

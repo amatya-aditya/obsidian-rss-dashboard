@@ -71,7 +71,7 @@ descriptions or schemas only for shortlisted candidates. Avoid broad discovery
 queries whose generic description matches return unrelated tool definitions.
 
 Manual validation (Obsidian desktop over CDP, the Android emulator, FreshRSS
-gates): read the CDP section of `docs/development/fixture-vault.md` and
+gates): read `docs/development/fixture-vault.md` and its `fixture-vault/cdp-*.md` pages, and
 `docs/development/freshrss-android-validation-runbook.md` first, and drive the
 app with `scripts/obsidian-cdp.mjs` rather than a new helper.
 

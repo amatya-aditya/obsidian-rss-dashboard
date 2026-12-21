@@ -14,6 +14,25 @@ Settings → Storage → Storage Mode **as well as** Metadata storage → Metada
 - **Folder names must match exactly across all devices.** Your shard storage location
   and your data folder must use identical names on every device you sync to.
 
+## New Installs Keep Data in the Plugin's Own Folder
+
+A new install stores its feed files and metadata in a `data` folder inside the plugin's own
+folder (`.obsidian/plugins/rss-dashboard/data`), so uninstalling the plugin removes them too.
+This storage is single-device: it stays on this device and does not sync. Obsidian Sync carries
+only a plugin folder's top-level `manifest.json`, `main.js`, `styles.css` and `data.json`,
+never a subfolder.
+
+A second device that syncs only that pointer shows an alert that it has no feed data, and
+nothing is saved there until you move storage.
+
+To sync, move to a visible vault folder on your existing device, in Settings → RSS Dashboard
+→ Storage:
+
+1. Set **Feed storage folder** to a folder without a leading `.`, such as `rss-dashboard-data/feeds`, and apply it.
+2. Set **Metadata data.json location** to a folder without a leading `.`, such as `rss-dashboard-data`, and apply it.
+
+Then follow the steps below to set up your other devices.
+
 ## How to Set Up a New Device
 
 Let's assume your desktop PC is your **existing device** and your phone or tablet is

@@ -171,6 +171,11 @@ import {
   registerPodcastTimestampCommand,
   registerPodcastTimestampLinks,
 } from "./src/commands/podcast-timestamp-commands";
+import {
+  openYouTubeTimestamp,
+  registerYouTubeTimestampCommand,
+  registerYouTubeTimestampLinks,
+} from "./src/commands/youtube-timestamp-commands";
 import { VersionStatusBarFeature } from "./src/settings/version-status-bar";
 import { SavedArticleAssociationService } from "./src/services/saved-article-association-service";
 import { PodcastDownloadService } from "./src/services/podcast-download-service";
@@ -1279,6 +1284,8 @@ export default class RssDashboardPlugin extends Plugin {
       getDefaultRssFolder: () => this.settings.media.defaultRssFolder,
       openPodcastTimestamp: (timestamp) =>
         openPodcastTimestamp(this.app, this.settings.feeds, timestamp),
+      openYouTubeTimestamp: (timestamp) =>
+        openYouTubeTimestamp(this.app, this.settings.feeds, timestamp),
     });
   }
 
@@ -1457,6 +1464,10 @@ export default class RssDashboardPlugin extends Plugin {
     registerPodcastTimestampCommand(this);
     registerPodcastTimestampLinks(this, (timestamp) =>
       openPodcastTimestamp(this.app, this.settings.feeds, timestamp),
+    );
+    registerYouTubeTimestampCommand(this);
+    registerYouTubeTimestampLinks(this, (timestamp) =>
+      openYouTubeTimestamp(this.app, this.settings.feeds, timestamp),
     );
   }
 

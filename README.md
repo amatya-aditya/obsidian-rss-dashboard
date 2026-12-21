@@ -34,6 +34,8 @@ Podcast episodes whose description lists timestamped chapters get clickable mark
 
 **Podcast timestamp notes.** Select **Add timestamp** below the seek bar or press `Shift+M` with the player focused. Add notes beside clickable timestamps in your saved episode note and show them on the seek bar with **Show note markers**. Switch back to the Reader to return focus to the player.
 
+**YouTube timestamp notes.** Select **Add timestamp** below a YouTube video or press `Shift+M` while its Reader controls have focus. The plugin adds a Reader link and a separate YouTube link to the saved video note. Select the Reader link in Reading View, Ctrl/Cmd-click it in desktop Live Preview, or tap it on mobile to return to that moment. **Show note markers** toggles the note markers below the video independently of YouTube's native scrubber. When note capture opens the editor, switch back to the Reader to continue watching. The command **Add YouTube timestamp** can be bound in Obsidian Hotkeys; the command has no default global hotkey.
+
 ## Build Your Reading System
 
 Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Find a feed, folder, or tag fast with [Search the sidebar](docs/user/sidebar-search.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.

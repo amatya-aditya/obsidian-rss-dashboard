@@ -52,6 +52,7 @@ function createPlugin() {
   settings.storageMode = "vault-shards-v2";
   return {
     app: obsidian.App.createMock() as unknown as obsidian.App,
+    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
     settingTab: {
       display: vi.fn(),
     },

@@ -2,7 +2,7 @@
 // DevTools Protocol, so an agent or maintainer can read the app's DOM, click,
 // and screenshot without a human at the keyboard. Batch scripts can also press
 // real keys and read the accessibility tree. See "Driving the vault over CDP"
-// in docs/development/fixture-vault.md.
+// in docs/development/fixture-vault.md and docs/development/fixture-vault/.
 //
 //   node scripts/obsidian-cdp.mjs targets
 //   node scripts/obsidian-cdp.mjs eval ./probe.js
@@ -1505,7 +1505,7 @@ function noDebuggablePage(host, ports, detail) {
   return new CdpError(
     `No debuggable page found on ${ports.join(", ")} (host ${host}).\n` +
       "Start Obsidian with --remote-debugging-port=<port> and a disposable " +
-      "--user-data-dir, then try again. See docs/development/fixture-vault.md." +
+      "--user-data-dir, then try again. See docs/development/fixture-vault/cdp-launch.md." +
       (detail ? `\n${detail}` : ""),
   );
 }

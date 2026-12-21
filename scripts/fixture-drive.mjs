@@ -1,7 +1,7 @@
 // Launches Obsidian on a disposable profile, opens the fixture vault, enables
 // the plugin and clears the window, so a checklist can be driven over CDP.
-// It runs the steps in docs/development/fixture-vault.md, "Driving the vault
-// over CDP", and prints the harness prefix to reuse.
+// It runs the steps listed in docs/development/fixture-vault/cdp-launch.md,
+// "What the drive script does", and prints the harness prefix to reuse.
 //
 //   npm run fixture:drive -- [--profile <dir>] [--vault <dir>]
 //
