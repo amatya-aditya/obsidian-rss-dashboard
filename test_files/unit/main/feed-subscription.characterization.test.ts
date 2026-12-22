@@ -352,7 +352,10 @@ describe("feed subscription: addFeed duplicates and defaults", () => {
       excludeFromRefresh: true,
       items: [],
     });
-    expect(options).toEqual({ allowEmpty: true, signal: undefined });
+    expect(options).toEqual({
+      allowEmpty: true,
+      signal: expect.any(AbortSignal) as unknown,
+    });
   });
 
   it("treats only literal true as excluding the feed from refresh", async () => {

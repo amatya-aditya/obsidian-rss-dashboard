@@ -76,6 +76,7 @@ import {
   type ImportDecision,
   type ImportResult,
 } from "./src/services/import-export-service";
+import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
@@ -97,7 +98,10 @@ import {
   createPageCoverFetch,
   type PageCoverImageResult,
 } from "./src/services/page-cover-image-service";
-import { FeedOperationTracker } from "./src/services/feed-operation-tracker";
+import {
+  FeedOperationTracker,
+  IMPORT_RUNNING_NOTICE,
+} from "./src/services/feed-operation-tracker";
 import {
   FeedRefreshRunner,
   type FeedRefreshIntent,
@@ -436,6 +440,7 @@ export default class RssDashboardPlugin extends Plugin {
       isSettingsLoadFailed: () => this.settingsLoadFailed,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
+      runExclusiveImport: (run) => this.runExclusiveImport(run),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
@@ -502,7 +507,8 @@ export default class RssDashboardPlugin extends Plugin {
       },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
-      endGlobalOperation: () => this.feedOperationTracker.end(),
+      endGlobalOperation: (signal) => this.feedOperationTracker.end(signal),
+      trackOperation: () => this.feedOperationTracker.trackOperation(),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
       isFreshRssLinkedFeed: (feed) =>
         this.getFreshRssNormalRefresh().isKnownLinked(feed),
@@ -577,6 +583,8 @@ export default class RssDashboardPlugin extends Plugin {
           preferences,
           kind,
         ),
+      importLegacyData: (data) =>
+        this.settingsImportApplier.applyLegacyDataImport(data),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       isStorageWriteBlocked: () => this.isStorageWriteBlocked,
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
@@ -715,7 +723,9 @@ export default class RssDashboardPlugin extends Plugin {
           this.settings.freshRss?.lastPullAttemptAt ?? 0,
         hasConnectedFreshRss: () =>
           canPullFreshRss(this.settings.freshRss?.status),
-        isBatchRunning: () => this.feedOperationTracker.isRunning,
+        isBatchRunning: () =>
+          this.feedOperationTracker.isRunning ||
+          this.feedOperationTracker.isPaused,
         requestGlobalRefresh: async (feeds, pollFreshRss) =>
           await this.refreshFeeds(
             feeds,
@@ -2144,6 +2154,10 @@ export default class RssDashboardPlugin extends Plugin {
    */
   public retryFeedImport(feed: Feed): void {
     if (this.isStorageWriteBlocked) return;
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return;
+    }
     this.backgroundImportService.retryFeedImport(feed);
   }
 
@@ -2151,6 +2165,10 @@ export default class RssDashboardPlugin extends Plugin {
     candidates: FeedIngestionCandidate[],
     options?: FeedIngestionOptions,
   ): Promise<FeedIngestionResult> {
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return { addedCount: 0, skippedCount: 0, queuedFeeds: [], refused: true };
+    }
     return this.backgroundImportService.ingestFeedsForBackgroundImport(
       candidates,
       options,
@@ -2170,7 +2188,10 @@ export default class RssDashboardPlugin extends Plugin {
       if (!file) return;
       void this.importUserSettingsJsonFromFile(file).catch((error) => {
         new Notice(
-          `Invalid rss-dashboard-user-preferences.json file${error instanceof Error ? `: ${error.message}` : ""}`,
+          importFailureNotice(
+            error,
+            "Invalid rss-dashboard-user-preferences.json file",
+          ),
         );
       });
     };
@@ -2187,6 +2208,13 @@ export default class RssDashboardPlugin extends Plugin {
     if (result === "canceled" && !this.isStorageWriteBlocked) {
       this.showImportCanceledNotice();
     }
+    return result;
+  }
+
+  public async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importLegacyDataJsonFromFile(file);
+    if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }
 
@@ -2452,6 +2480,31 @@ export default class RssDashboardPlugin extends Plugin {
     } finally {
       this.storageOperationDepth -= 1;
     }
+  }
+
+  /** Holds off feed updates, cleanup, loads and saves while `run` imports. */
+  private runExclusiveImport<T>(run: () => Promise<T>): Promise<T> {
+    return this.runStorageOperation(async () => {
+      const { idle, resume } = this.feedOperationTracker.pause();
+      try {
+        // First, because a stopped refresh still saves.
+        await idle;
+        return await this.settingsStore.holdStorageForImport(run);
+      } finally {
+        resume();
+      }
+    });
+  }
+
+  /**
+   * Fetches a feed and applies the result, unless unload or an import stops it
+   * first. Returns whether the result was applied.
+   */
+  public runFeedFetch<T>(
+    fetch: (signal: AbortSignal) => Promise<T>,
+    apply: (result: T) => Promise<void>,
+  ): Promise<boolean> {
+    return this.feedOperationTracker.runFetch(fetch, apply);
   }
 
   /** Why shard cleanup must not run now, or null. */
@@ -3123,7 +3176,7 @@ export default class RssDashboardPlugin extends Plugin {
       if (signal.aborted) return { outcome: "cancelled" };
       throw error;
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(signal);
     }
   }
 

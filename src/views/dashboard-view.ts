@@ -5438,19 +5438,24 @@ export class RssDashboardView extends ItemView {
 
       new Notice(`Updating feed "${feed.title}"...`);
 
-      const updatedFeed = await this.plugin.feedParser.parseFeed(
-        feed.url,
-        feed,
+      const finished = await this.plugin.runFeedFetch(
+        () => this.plugin.feedParser.parseFeed(feed.url, feed),
+        async (updatedFeed) => {
+          if (!updatedFeed) return;
+          const feedIndex = this.settings.feeds.findIndex(
+            (f) => f.url === feed.url,
+          );
+          if (feedIndex >= 0) {
+            this.settings.feeds[feedIndex] = updatedFeed;
+            await this.plugin.saveSettings();
+          }
+        },
       );
-
-      if (updatedFeed) {
-        const feedIndex = this.settings.feeds.findIndex(
-          (f) => f.url === feed.url,
+      if (!finished) {
+        new Notice(
+          `Couldn't update "${feed.title}" because an import started.`,
         );
-        if (feedIndex >= 0) {
-          this.settings.feeds[feedIndex] = updatedFeed;
-          await this.plugin.saveSettings();
-        }
+        return;
       }
 
       void this.render();

@@ -113,6 +113,8 @@ export interface UserStateSaveOptions {
   restoresArticlePresence?: boolean;
   /** A confirmed null-load install is creating its first persisted feed data. */
   initializeEmptySnapshot?: boolean;
+  /** Reject instead of skipping the save when the file is unreadable. */
+  requireWrite?: boolean;
 }
 
 /**
@@ -563,6 +565,14 @@ export class UserStateStore {
     return run;
   }
 
+  /** Whether a save would be written, rather than skipped for an unreadable file. */
+  public async isSnapshotWritable(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    await this.settleSaves();
+    return (await this.readUserState(settings)).status !== "unreadable";
+  }
+
   /** Resolves once every save requested so far has finished or failed. */
   public settleSaves(): Promise<void> {
     return this.saveChain;
@@ -580,6 +590,9 @@ export class UserStateStore {
     const existing = await this.readUserState(settings);
     this.recordUserStateHealth(existing.status);
     if (existing.status === "unreadable") {
+      if (options.requireWrite) {
+        throw new Error("user-state.json is unreadable.");
+      }
       return;
     }
     const { states, unattributed } = this.resolvePersistedUserState(

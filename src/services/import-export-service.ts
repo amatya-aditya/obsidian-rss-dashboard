@@ -16,15 +16,18 @@ import {
   compareStorageLocation,
   countFeedData,
   feedsWithBundleItems,
+  ImportSaveError,
   type ImportConfirmation,
   type ImportDecision,
   type ImportKind,
   type ImportResult,
 } from "./import-confirmation-model";
 import {
+  keptStorageFields,
   normalizeFolderPath,
   type StorageImportTarget,
 } from "./feed-storage-repository";
+import { isRecord } from "../utils/settings-record";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import {
   parseFeedBundle,
@@ -38,6 +41,17 @@ export type {
   ImportKind,
   ImportResult,
 } from "./import-confirmation-model";
+
+/** Whether a feed in a data.json file has a URL and, if any, a list of articles. */
+function isImportableFeed(feed: unknown): boolean {
+  if (!isRecord(feed)) return false;
+  const { url, items } = feed;
+  return (
+    typeof url === "string" &&
+    url.trim() !== "" &&
+    (items === undefined || (Array.isArray(items) && items.every(isRecord)))
+  );
+}
 
 /**
  * Service for import/export functionality: JSON settings, OPML feeds, and clipboard operations.
@@ -55,6 +69,9 @@ export class ImportExportService {
   private importUserPreferences?: (
     preferences: DeepPartial<RssDashboardSettings>,
     kind: ImportKind,
+  ) => Promise<void>;
+  private importLegacyData?: (
+    data: DeepPartial<RssDashboardSettings>,
   ) => Promise<void>;
   private confirmImport: (
     confirmation: ImportConfirmation,
@@ -78,6 +95,7 @@ export class ImportExportService {
    * @param {Function} [options.getSettingsBundle] Optional function to retrieve the settings bundle
    * @param {Function} [options.importSettingsBundle] Optional function to import a settings bundle
    * @param {Function} [options.importUserPreferences] Optional function to apply a user preferences file, as a Replacing or Overwriting import
+   * @param {Function} [options.importLegacyData] Optional function to apply a legacy data.json file
    * @param {Function} [options.confirmImport] Asks the user to confirm a Replacing or Overwriting import; without it, imports commit unasked
    * @param {Function} [options.getUnloadedFeedCount] Number of feeds whose articles this device has not loaded
    * @param {Function} options.resolveStorageTarget Maps an import's storage fields to this device, as the apply step does
@@ -94,6 +112,9 @@ export class ImportExportService {
     importUserPreferences?: (
       preferences: DeepPartial<RssDashboardSettings>,
       kind: ImportKind,
+    ) => Promise<void>;
+    importLegacyData?: (
+      data: DeepPartial<RssDashboardSettings>,
     ) => Promise<void>;
     confirmImport?: (
       confirmation: ImportConfirmation,
@@ -114,6 +135,7 @@ export class ImportExportService {
     this.getSettingsBundle = options.getSettingsBundle;
     this.importSettingsBundle = options.importSettingsBundle;
     this.importUserPreferences = options.importUserPreferences;
+    this.importLegacyData = options.importLegacyData;
     this.confirmImport =
       options.confirmImport ?? (() => Promise.resolve("confirm"));
     this.getUnloadedFeedCount = options.getUnloadedFeedCount ?? (() => 0);
@@ -474,6 +496,7 @@ export class ImportExportService {
    * any other file only sets the preferences it carries (an Overwriting one).
    * @param {File} file The preferences file to import
    * @returns {Promise<ImportResult>} Whether the import was committed or canceled
+   * @throws {ImportSaveError} If the confirmed import could not be saved
    * @throws {Error} If the file is not a JSON object or import handler is not available
    */
   async importUserPreferencesFromFile(file: File): Promise<ImportResult> {
@@ -541,10 +564,72 @@ export class ImportExportService {
       preferences: comparePreferences(current, incoming),
       storageLocationChange: compareStorageLocation(current, incoming),
     });
-    if (decision !== "confirm" || this.isStorageWriteBlocked())
-      return "canceled";
+    if (decision !== "confirm") return "canceled";
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
 
     await this.importUserPreferences(preferences, kind);
+    return "committed";
+  }
+
+  /**
+   * Import a full legacy data.json file as a Replacing import, once the user
+   * confirms. The vault keeps its own storage mode and locations, whatever
+   * the file names (issue #2127).
+   * @param {File} file The data.json file to import
+   * @returns {Promise<ImportResult>} Whether the import was committed or canceled
+   * @throws {ImportSaveError} If the confirmed import could not be saved
+   * @throws {Error} If the file is not JSON, or has no feed list
+   */
+  async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    if (!this.importLegacyData) {
+      throw new Error("Legacy data.json import is not available here");
+    }
+    const text = await file.text();
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error("this file is not valid JSON.");
+    }
+    const data = parsed as DeepPartial<RssDashboardSettings> | null;
+    const feeds = data?.feeds;
+    if (!data || !Array.isArray(feeds)) {
+      throw new Error(
+        "this file has no feed list, so it is not a full data.json export.",
+      );
+    }
+    if (!feeds.every(isImportableFeed)) {
+      throw new Error("this file's feed list is damaged.");
+    }
+
+    const { folders, availableTags } = data;
+    const decision = await this.confirmImport({
+      kind: "replacing",
+      bundleType: "legacy-data-json",
+      fileName: file.name,
+      feedData: {
+        current: this.countCurrentFeedData(),
+        incoming: countFeedData(
+          feeds,
+          Array.isArray(folders) ? folders : this.settings.folders,
+          Array.isArray(availableTags)
+            ? availableTags
+            : this.settings.availableTags,
+        ),
+      },
+      unloadedFeedCount: this.getUnloadedFeedCount(),
+      preferences: comparePreferences(this.currentPreferences(), {
+        ...data,
+        ...keptStorageFields(this.settings),
+      }),
+      storageLocationChange: null,
+    });
+    if (decision !== "confirm") return "canceled";
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
+
+    await this.importLegacyData(data);
     return "committed";
   }
 
