@@ -8,12 +8,8 @@
 /** The ordered list of settings tab names. */
 export const SETTINGS_TAB_NAMES = ["General", "About"] as const;
 
-/**
- * Native settings pages, in palette order. They are pages inside the plugin's
- * settings, not tabs; a new page is one entry here.
- */
+/** Pages Obsidian renders natively, by the name each page is declared with. */
 export const NATIVE_PAGE_NAMES = [
-  "Storage",
   "Display",
   "Sidebar",
   "Media",
@@ -21,8 +17,16 @@ export const NATIVE_PAGE_NAMES = [
   "Highlights",
   "Rules",
   "Tags",
+  "Storage",
   "Import/Export",
 ] as const;
+
+export type NativePageName = (typeof NATIVE_PAGE_NAMES)[number];
+
+/** Returns true if @param name is a native settings page name. */
+export function isNativeSettingsPage(name: string): name is NativePageName {
+  return (NATIVE_PAGE_NAMES as readonly string[]).includes(name);
+}
 
 export type SettingsTabName = (typeof SETTINGS_TAB_NAMES)[number];
 

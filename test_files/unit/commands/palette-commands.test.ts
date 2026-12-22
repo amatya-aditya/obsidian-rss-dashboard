@@ -189,7 +189,13 @@ describe("settings commands", () => {
     const { run, plugin } = setup();
 
     const [general, ...rest] = SETTINGS_TAB_NAMES;
-    const pageNames = [general, ...NATIVE_PAGE_NAMES, ...rest];
+    // Storage is listed second, where its tab used to be.
+    const pageNames = [
+      general,
+      "Storage",
+      ...NATIVE_PAGE_NAMES.filter((name) => name !== "Storage"),
+      ...rest,
+    ];
     for (const [index, tabName] of pageNames.entries()) {
       await run(EXPECTED_SETTINGS_IDS[index] ?? "");
       expect(plugin.openSettingsToTab).toHaveBeenLastCalledWith(tabName);

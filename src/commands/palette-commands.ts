@@ -56,10 +56,16 @@ function slugifyTabName(name: string): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  // Native pages sit between the first tab and the rest. Their commands keep
-  // their ids and open the plugin's settings, where the pages are listed.
+  // Storage, Display, Sidebar, Media, Article saving, Highlights, Rules, Tags and
+  // Import/Export are native pages rather than tabs. Their commands keep their ids
+  // and open those pages. Storage is listed second, where its tab used to be.
   const [general, ...rest] = SETTINGS_TAB_NAMES;
-  const names = [general, ...NATIVE_PAGE_NAMES, ...rest];
+  const names = [
+    general,
+    "Storage",
+    ...NATIVE_PAGE_NAMES.filter((name) => name !== "Storage"),
+    ...rest,
+  ];
   for (const tabName of names) {
     plugin.addCommand({
       id: `open-settings-${slugifyTabName(tabName)}`,

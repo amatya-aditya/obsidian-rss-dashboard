@@ -40,7 +40,16 @@ export function ownWriteKey(path: string): string {
  * One recorded file: either its comparable form, or the raw text of a load
  * whose comparable form nothing has asked for yet (#1521).
  */
-type OwnWriteEntry = { comparable: string } | { raw: string };
+type OwnWriteEntry = ({ comparable: string } | { raw: string }) & {
+  /** The file's stamp from just before it was read, when the load took one. */
+  stamp?: FileStamp;
+};
+
+/** What tells one version of a file on disk from another without reading it. */
+export interface FileStamp {
+  mtime: number;
+  size: number;
+}
 
 export class OwnWriteRecord {
   private readonly entries = new Map<string, OwnWriteEntry>();
@@ -60,7 +69,7 @@ export class OwnWriteRecord {
       this.entries.delete(key);
       return undefined;
     }
-    this.entries.set(key, { comparable });
+    this.entries.set(key, { comparable, stamp: entry.stamp });
     return comparable;
   }
 
@@ -72,10 +81,23 @@ export class OwnWriteRecord {
   /**
    * Records what a load read from a watched file, so a later event for the
    * same content is recognized as this device's own. Unparseable text drops
-   * the record, so the next event reloads.
+   * the record, so the next event reloads. `stamp` must be taken before the
+   * read: a write that lands in between then leaves a stamp that no longer
+   * matches the file, never one that vouches for content nobody loaded.
    */
-  recordRead(path: string, text: string): void {
-    this.entries.set(ownWriteKey(path), { raw: text });
+  recordRead(path: string, text: string, stamp?: FileStamp): void {
+    this.entries.set(ownWriteKey(path), { raw: text, stamp });
+  }
+
+  /**
+   * Whether a file still has the modified time and size it had when it was
+   * read, so its content needs no second read (#2076). False never means the
+   * file changed, only that its content has to be compared.
+   */
+  isUnchangedSinceRead(path: string, stamp: FileStamp | undefined): boolean {
+    const recorded = this.entries.get(ownWriteKey(path))?.stamp;
+    if (recorded === undefined || stamp === undefined) return false;
+    return recorded.mtime === stamp.mtime && recorded.size === stamp.size;
   }
 
   /** Records a snapshot object a load already parsed. */
