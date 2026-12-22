@@ -3,10 +3,9 @@ import * as obsidian from "obsidian";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   FactoryResetConfirmModal,
-  renderImportExportSettingsTab,
-} from "../../../src/settings/tabs/import-export-settings-tab";
+  renderImportExportSettingsSections,
+} from "../../../src/settings/tabs/import-export-settings-sections";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
-import { isToggleOn, setToggle } from "../test-toggle-helpers";
 import type RssDashboardPlugin from "../../../main";
 import type { ImportResult } from "../../../src/services/import-confirmation-model";
 
@@ -119,7 +118,7 @@ function createFixture(options: FixtureOptions = {}) {
     copyOpmlToClipboard: method("copyOpmlToClipboard"),
     performFactoryReset: method("performFactoryReset"),
   };
-  renderImportExportSettingsTab(
+  renderImportExportSettingsSections(
     containerEl,
     plugin as unknown as RssDashboardPlugin,
   );
@@ -187,7 +186,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("renderImportExportSettingsTab() layout", () => {
+describe("renderImportExportSettingsSections() layout", () => {
   it("renders the sections in order", () => {
     const { containerEl } = createFixture();
     const names = Array.from(
@@ -203,10 +202,6 @@ describe("renderImportExportSettingsTab() layout", () => {
       "User preferences file",
       "OPML",
       "Starred imports",
-      "Automatic backups",
-      "Back up data.json",
-      "Back up feeds (feeds.opml)",
-      "Back up user preferences",
       "Factory reset",
     ]);
   });
@@ -257,12 +252,6 @@ describe("renderImportExportSettingsTab() layout", () => {
     expect(settingByName(containerEl, "OPML").textContent).toContain(
       "update, which adds new feeds, and replace",
     );
-    expect(
-      settingByName(containerEl, "Automatic backups").textContent,
-    ).toContain("before a storage migration to v2");
-    expect(
-      settingByName(containerEl, "Back up user preferences").textContent,
-    ).toContain("rss-dashboard-user-preferences.json.backup");
   });
 });
 
@@ -508,52 +497,6 @@ describe("OPML and starred imports", () => {
     const { containerEl, plugin, app } = createFixture();
     buttonByText(containerEl, "Import starred articles").click();
     expect(opened.starred).toEqual([[app, plugin], ["open"]]);
-  });
-});
-
-describe("automatic backups", () => {
-  const toggles = [
-    ["Back up data.json", "backupDataJson", false],
-    ["Back up feeds (feeds.opml)", "backupOpml", true],
-    ["Back up user preferences", "backupUserdata", true],
-  ] as const;
-
-  it.each(toggles)("%s starts from the saved value", (name, key, initial) => {
-    const { containerEl, settings } = createFixture();
-    expect(settings.autoBackup[key]).toBe(initial);
-    expect(isToggleOn(settingByName(containerEl, name))).toBe(initial);
-  });
-
-  it.each(toggles)("%s writes the new value and saves", async (name, key) => {
-    const { containerEl, plugin, settings, saved } = createFixture();
-    const input = settingByName(containerEl, name).querySelector(
-      "input",
-    ) as HTMLInputElement;
-    const before = settings.autoBackup[key];
-
-    setToggle(input, !before);
-    await flushPromises();
-
-    expect(plugin.settings.autoBackup[key]).toBe(!before);
-    expect(saved).toHaveLength(1);
-    expect(
-      (saved[0]?.settings as typeof DEFAULT_SETTINGS).autoBackup[key],
-    ).toBe(!before);
-    expect(saved[0]?.args).toEqual([]);
-  });
-
-  it("leaves the other two toggles unchanged", async () => {
-    const { containerEl, settings } = createFixture();
-    const input = settingByName(containerEl, "Back up data.json").querySelector(
-      "input",
-    ) as HTMLInputElement;
-    setToggle(input, true);
-    await flushPromises();
-    expect(settings.autoBackup).toEqual({
-      backupDataJson: true,
-      backupOpml: true,
-      backupUserdata: true,
-    });
   });
 });
 

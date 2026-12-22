@@ -39,15 +39,6 @@ export type DisplaySettingsPagePlugin = DisplaySectionsPlugin &
     applyReaderFormatToOpenViews(): Promise<void>;
   };
 
-export interface DisplaySettingDefinitionOptions {
-  plugin: DisplaySettingsPagePlugin;
-  /** Redraws the page after an action changes what it shows. */
-  refresh: () => void;
-  renderLegacySettings: (setting: Setting) => void | (() => void);
-}
-
-const LEGACY_SETTINGS_HEADING = "All settings";
-
 /** A sample of the absolute article date format, so the example cannot drift from it. */
 const ABSOLUTE_DATE_EXAMPLE = formatDateWithRelative(
   new Date(2026, 4, 9, 11, 39),
@@ -457,26 +448,14 @@ function createDisplayPageGroups(
   ];
 }
 
-export function createDisplaySettingDefinitions(
-  options: DisplaySettingDefinitionOptions,
-): [SettingDefinitionPage, SettingDefinitionGroup] {
-  const { plugin, refresh, renderLegacySettings } = options;
-  return [
-    {
-      type: "page",
-      name: "Display",
-      items: createDisplayPageGroups(plugin, refresh),
-    },
-    {
-      type: "group",
-      heading: LEGACY_SETTINGS_HEADING,
-      items: [
-        {
-          name: LEGACY_SETTINGS_HEADING,
-          searchable: false,
-          render: renderLegacySettings,
-        },
-      ],
-    },
-  ];
+/** `refresh` redraws the page after an action changes what it shows. */
+export function createDisplaySettingsPage(
+  plugin: DisplaySettingsPagePlugin,
+  refresh: () => void,
+): SettingDefinitionPage {
+  return {
+    type: "page",
+    name: "Display",
+    items: createDisplayPageGroups(plugin, refresh),
+  };
 }

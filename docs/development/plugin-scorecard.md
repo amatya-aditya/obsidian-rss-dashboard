@@ -64,7 +64,7 @@ the fifth is a deliberate deferral recorded below.
 | Two cross-window type checks used native `instanceof` in `test_files/unit/test-dom-polyfills.ts`                      | Remediated in [#933](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/933). The polyfill that defines Obsidian's `instanceOf` now walks the prototype chain instead of using the `instanceof` operator, so it no longer trips `obsidianmd/prefer-instanceof`. Production UI checks that reached a DOM node or `UIEvent` were moved to `.instanceOf(...)` at the same time. |
 | `column-gap` in `src/styles/podcast-player.css` was reported as the partially supported "multicolumn" browser feature | Remediated in [#933](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/933). Replaced with the equivalent `gap: 0 8px`.                                                                                                                                                                                                                                                     |
 | Build output did not match the released `main.js` artifact                                                            | Remediated in [#933](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/933). The production bundle no longer embeds the git commit, dirty flag, or build time, so a clean `npm run build` is byte-for-byte reproducible and matches CI and a copy with no `.git` folder. Local dev/watch builds keep the full commit and build-time stamp for #373.                         |
-| `PluginSettingTab` does not implement `getSettingDefinitions()` (Obsidian 1.13.0+)                                    | Deferred. See **Deferred: declarative settings** below.                                                                                                                                                                                                                                                                                                                                  |
+| `PluginSettingTab` does not implement `getSettingDefinitions()` (Obsidian 1.13.0+)                                    | Resolved in 3.0. See **Resolved in 3.0: declarative settings** below.                                                                                                                                                                                                                                                                                                                    |
 
 ### 2.8.0 verification
 
@@ -78,15 +78,13 @@ checks, the podcast-tools `gap`, and the About / status-bar build label were
 exercised by hand in the fixture vault. Ready for the community rescan that
 follows the 2.8.0 release.
 
-### Deferred: declarative settings (1.13.0)
+### Resolved in 3.0: declarative settings (1.13.0)
 
-`src/settings/settings-tab.ts` implements the imperative `display()` settings
-tab. The scanner suggests the declarative `getSettingDefinitions()` API added
-in Obsidian 1.13.0 so the plugin's settings appear in Obsidian's settings
-search. The 3.0 support floor is Obsidian 1.13.4 (#403), but the imperative
-tab remains the supported renderer until the native Settings search migration
-(#1982). Implementing it is out of scope for 2.9, which retains the 1.8.7
-floor.
+The scanner suggests the declarative `getSettingDefinitions()` API added in
+Obsidian 1.13.0 so the plugin's settings appear in Obsidian's settings search.
+In 3.0, whose support floor is Obsidian 1.13.4 (#403), every settings page is
+declared this way in `src/settings/settings-tab.ts` and the imperative tab view
+is gone (#1982, #2089). 2.9 retains the 1.8.7 floor and the imperative tab.
 
 ## Post-2.6.0 remediation status (historical)
 

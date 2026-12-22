@@ -7,7 +7,6 @@ import {
   writeHighlightsSettingValue,
   type HighlightsSettingsPagePlugin,
 } from "../../../src/settings/highlights-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -79,7 +78,6 @@ describe("Highlights settings page definitions", () => {
         plugin as unknown as HighlightsSettingsPagePlugin,
       ).name,
     ).toBe("Highlights");
-    expect(SETTINGS_TAB_NAMES).not.toContain("Highlights");
   });
 
   it("lists every stored Highlights preference once in its existing group", () => {

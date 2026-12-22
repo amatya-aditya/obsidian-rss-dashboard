@@ -1,13 +1,16 @@
 /** Native Storage settings page: every Storage preference, searchable. */
 import type {
-  Setting,
   SettingDefinition,
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
-import { createRowBuilders, type RowBuilders } from "./setting-rows";
+import {
+  asContainer,
+  createRowBuilders,
+  type RowBuilders,
+} from "./setting-rows";
 import { renderStorageHealthSection } from "./tabs/storage-health-section";
 import {
   mountDefaultFolderRow,
@@ -39,13 +42,6 @@ const DEFAULT_FOLDER_ROWS = [
 
 function hidden(definition: SettingDefinition): SettingDefinition {
   return { ...definition, searchable: false };
-}
-
-/** Empties a row so it can hold other content without row styling. */
-function asContainer(setting: Setting): HTMLElement {
-  setting.settingEl.empty();
-  setting.settingEl.removeClass("setting-item");
-  return setting.settingEl;
 }
 
 /** Recovery status and the read-only banner, only when they apply. */

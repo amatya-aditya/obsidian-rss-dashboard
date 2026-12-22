@@ -519,11 +519,11 @@
 }
 
 .rss-dashboard-modal .rss-custom-input.hidden,
-.rss-dashboard-settings-tab-content .rss-custom-input.hidden {
+.setting-item .rss-custom-input.hidden {
   display: none;
 }
 .rss-dashboard-modal .rss-custom-input.visible,
-.rss-dashboard-settings-tab-content .rss-custom-input.visible {
+.setting-item .rss-custom-input.visible {
   display: block;
 }
 .rss-dashboard-modal .rss-custom-input:focus {

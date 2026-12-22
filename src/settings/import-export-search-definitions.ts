@@ -84,7 +84,7 @@ function actionsGroup(plugin: Plugin): SettingDefinitionGroup {
         issues: plugin.stagedArrivalRecoveryIssues,
         onRetry: () => void plugin.retryStagedStorageRecovery(),
       });
-      renderImportExportSettingsSections(setting.settingEl, plugin, false);
+      renderImportExportSettingsSections(setting.settingEl, plugin);
     },
   };
   return {

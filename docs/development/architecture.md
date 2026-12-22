@@ -251,10 +251,10 @@ spans several modules; a module-local gap lives in that module's spec.
   ([ADR 0014](../adr/0014-obsidian-test-stub-fidelity.md),
   [ADR 0035](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md)).
   Coverage thresholds are 55% lines, 45% branches, 50% functions.
-- **The `main.ts` couplings are ratcheted, not gone.** 23 modules may import the
-  plugin class: 7 at runtime (the settings tab and its render tabs), 16 as
-  types. Two runtime cycles are allowed — `dashboard-view ↔ reader-view` and
-  `main ↔ settings-tab ↔ the settings tabs`. The lists may shrink, never grow.
+- **The `main.ts` couplings are ratcheted, not gone.** 16 modules may import the
+  plugin class: 1 at runtime (the settings tab), 15 as types. Two runtime
+  cycles are allowed — `dashboard-view ↔ reader-view` and
+  `main ↔ settings-tab`. The lists may shrink, never grow.
 - **Storage is mid-migration.** `legacy-json`, `vault-shards`, and
   `vault-shards-v2` are all live; ADR 0006 freezes the first two read-only for
   3.0 with a one-way importer. Until then every persistence change has to hold

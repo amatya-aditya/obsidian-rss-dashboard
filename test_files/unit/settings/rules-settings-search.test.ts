@@ -19,7 +19,6 @@ import {
   createRulesSettingsPage,
   type RulesSettingsPagePlugin,
 } from "../../../src/settings/rules-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -114,7 +113,6 @@ describe("Rules settings page definitions", () => {
       createRulesSettingsPage(plugin as unknown as RulesSettingsPagePlugin)
         .name,
     ).toBe("Rules");
-    expect(SETTINGS_TAB_NAMES).not.toContain("Rules");
   });
 
   it("has one searchable entry point to the rules editor", () => {

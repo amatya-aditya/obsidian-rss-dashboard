@@ -9,12 +9,6 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const responsiveSettingsRows = [
   {
     file: "settings.css",
-    selector:
-      ".rss-dashboard-settings-tab-content:where( :not(.rss-dashboard-settings-reviewed) ) .setting-item:not(.setting-item-heading)",
-    maxWidth: 1200,
-  },
-  {
-    file: "settings.css",
     selector: ".rss-dashboard-import-export-actions.setting-item",
     maxWidth: 768,
   },
@@ -304,20 +298,6 @@ describe("responsive settings row layout", () => {
           ["flex", "1 1 18rem"],
         ],
         560,
-      ),
-    ).toBe(true);
-  });
-
-  it("stacks reviewed dropdown rows only at the phone-width pane breakpoint", () => {
-    expect(
-      hasCssDeclarations(
-        "settings.css",
-        ".rss-dashboard-settings-reviewed .setting-item.rss-dashboard-settings-select-row",
-        [
-          ["flex-direction", "column"],
-          ["align-items", "stretch"],
-        ],
-        400,
       ),
     ).toBe(true);
   });

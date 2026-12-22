@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import {
-  buildDefaultAutoBackupSettings,
   FactoryResetConfirmModal,
-  getBackupFilename,
-  renderImportExportSettingsTab,
-} from "../../../src/settings/tabs/import-export-settings-tab";
+  renderImportExportSettingsSections,
+} from "../../../src/settings/tabs/import-export-settings-sections";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   FACTORY_RESET_LOCAL_STORAGE_KEYS,
@@ -91,50 +89,7 @@ beforeEach(() => {
   vi.useRealTimers();
 });
 
-describe("Auto Backup Helpers", () => {
-  describe("buildDefaultAutoBackupSettings()", () => {
-    it("returns the expected default values (OPML/Userdata true, DataJson false)", () => {
-      const defaults = buildDefaultAutoBackupSettings();
-      expect(defaults).toEqual({
-        backupDataJson: false,
-        backupOpml: true,
-        backupUserdata: true,
-      });
-    });
-
-    it("returns a fresh object on each call", () => {
-      const a = buildDefaultAutoBackupSettings();
-      const b = buildDefaultAutoBackupSettings();
-      expect(a).not.toBe(b);
-
-      // Mutate a, b should be unchanged
-      a.backupDataJson = true;
-      expect(b.backupDataJson).toBe(false);
-    });
-  });
-
-  describe("getBackupFilename()", () => {
-    it("appends .backup to standard filenames", () => {
-      expect(getBackupFilename("data.json")).toBe("data.json.backup");
-      expect(getBackupFilename("feeds.opml")).toBe("feeds.opml.backup");
-      expect(getBackupFilename("userdata.json")).toBe("userdata.json.backup");
-    });
-
-    it("handles filenames without extensions", () => {
-      expect(getBackupFilename("myfile")).toBe("myfile.backup");
-    });
-
-    it("handles empty string", () => {
-      expect(getBackupFilename("")).toBe(".backup");
-    });
-
-    it("appends .backup even if it already ends in .backup", () => {
-      expect(getBackupFilename("data.json.backup")).toBe(
-        "data.json.backup.backup",
-      );
-    });
-  });
-
+describe("Import/Export sections", () => {
   describe("Factory reset helpers", () => {
     it("returns the expected plugin-managed local storage keys", () => {
       expect(FACTORY_RESET_LOCAL_STORAGE_KEYS).toEqual([
@@ -173,7 +128,7 @@ describe("Auto Backup Helpers", () => {
     });
   });
 
-  describe("renderImportExportSettingsTab() factory reset section", () => {
+  describe("renderImportExportSettingsSections() factory reset section", () => {
     it("leaves settings intact if storage blocks during a legacy file read", async () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
@@ -182,7 +137,7 @@ describe("Auto Backup Helpers", () => {
       const read = new Promise<string>((resolve) => {
         finishRead = resolve;
       });
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -218,7 +173,7 @@ describe("Auto Backup Helpers", () => {
       const wait = vi
         .spyOn(FactoryResetConfirmModal.prototype, "waitForClose")
         .mockReturnValue(confirmation);
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -236,7 +191,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -258,7 +213,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -277,7 +232,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -295,7 +250,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -317,7 +272,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -335,7 +290,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -354,7 +309,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -384,7 +339,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -402,7 +357,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -421,7 +376,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -445,7 +400,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -497,7 +452,7 @@ describe("Auto Backup Helpers", () => {
           const containerEl = createContainerEl();
           const plugin = createPlugin();
           plugin[method].mockResolvedValue("canceled");
-          renderImportExportSettingsTab(
+          renderImportExportSettingsSections(
             containerEl,
             plugin as unknown as RssDashboardPlugin,
           );
@@ -515,7 +470,7 @@ describe("Auto Backup Helpers", () => {
           const containerEl = createContainerEl();
           const plugin = createPlugin();
           plugin[method].mockResolvedValue("committed");
-          renderImportExportSettingsTab(
+          renderImportExportSettingsSections(
             containerEl,
             plugin as unknown as RssDashboardPlugin,
           );
@@ -531,7 +486,7 @@ describe("Auto Backup Helpers", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -556,11 +511,11 @@ describe("Auto Backup Helpers", () => {
       );
     });
 
-    it("renders Factory Reset after the Automatic backups section", () => {
+    it("renders Factory Reset after the import and export sections", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -569,10 +524,7 @@ describe("Auto Backup Helpers", () => {
         containerEl.querySelectorAll<HTMLElement>(".setting-item-name"),
       ).map((el) => el.textContent?.trim());
 
-      expect(settingNames.indexOf("Automatic backups")).toBeGreaterThan(-1);
-      expect(settingNames.indexOf("Factory reset")).toBeGreaterThan(
-        settingNames.indexOf("Automatic backups"),
-      );
+      expect(settingNames.filter(Boolean).at(-1)).toBe("Factory reset");
 
       const resetSetting = getSettingByName(containerEl, "Factory reset");
       expect(resetSetting.textContent).toContain(
@@ -592,7 +544,7 @@ describe("Auto Backup Helpers", () => {
         "waitForClose",
       ).mockResolvedValue(false);
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );
@@ -623,7 +575,7 @@ describe("Auto Backup Helpers", () => {
         "waitForClose",
       ).mockResolvedValue(true);
 
-      renderImportExportSettingsTab(
+      renderImportExportSettingsSections(
         containerEl,
         plugin as unknown as RssDashboardPlugin,
       );

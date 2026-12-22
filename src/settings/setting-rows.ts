@@ -45,6 +45,13 @@ export function refuseWhileBlocked(
   return true;
 }
 
+/** Empties a row so it can hold other content without row styling. */
+export function asContainer(setting: Setting): HTMLElement {
+  setting.settingEl.empty();
+  setting.settingEl.removeClass("setting-item");
+  return setting.settingEl;
+}
+
 export type RowBuilders = ReturnType<typeof createRowBuilders>;
 
 /** Row factories that share the page's read-only state. */

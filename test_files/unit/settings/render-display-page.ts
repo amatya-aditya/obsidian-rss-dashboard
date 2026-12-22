@@ -5,7 +5,7 @@
 import { Setting } from "obsidian";
 import type { SettingDefinitionGroup } from "obsidian";
 import {
-  createDisplaySettingDefinitions,
+  createDisplaySettingsPage,
   readDisplaySettingValue,
   writeDisplaySettingValue,
   type DisplaySettingsPagePlugin,
@@ -15,12 +15,8 @@ export function displayPageGroups(
   plugin: DisplaySettingsPagePlugin,
   refresh: () => void = () => {},
 ): SettingDefinitionGroup[] {
-  const [page] = createDisplaySettingDefinitions({
-    plugin,
-    refresh,
-    renderLegacySettings: () => {},
-  });
-  return page.items as SettingDefinitionGroup[];
+  return createDisplaySettingsPage(plugin, refresh)
+    .items as SettingDefinitionGroup[];
 }
 
 /** Draws definition groups the way Obsidian does; returns the rows' cleanup. */

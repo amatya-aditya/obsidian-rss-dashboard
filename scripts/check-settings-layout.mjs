@@ -8,7 +8,7 @@
 // mobile token set (`--settings-background` collapses onto
 // `--background-secondary`), which a desktop-touch render cannot show.
 //
-// Desktop pass — needs the Settings window open on the plugin tab:
+// Desktop pass — needs the Settings window open on the plugin's settings root:
 //   node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> \
 //     open-settings rss-dashboard
 //   node scripts/check-settings-layout.mjs --profile <dir> --expect-vault <vault>
@@ -16,7 +16,7 @@
 // Phone pass — drives the vault window instead, so no Settings window is needed:
 //   node scripts/check-settings-layout.mjs --profile <dir> --expect-vault <vault> --mobile
 //
-// Exits 0 when every row passes, 1 with a per-tab list otherwise. `--touch`
+// Exits 0 when every row passes, 1 with a per-page list otherwise. `--touch`
 // turns on touch emulation (`hover: none`, `pointer: coarse`) on the Settings
 // popout; `--mobile` also switches Obsidian to its mobile platform. Use a
 // disposable profile: `app.emulateMobile` persists in it.
@@ -40,6 +40,9 @@ import { setTimeout } from "node:timers";
 const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
 const MOBILE_SETTINGS_READY_TIMEOUT_MS = 10_000;
+
+/** Pages the sweep opens; #2070 tracks covering the rest. */
+const AUDITED_PAGES = ["General", "Import/Export", "About"];
 
 const HOST = "localhost";
 
@@ -146,19 +149,19 @@ function settingsWindow(pages, expectedVault, allowInline = false) {
 }
 
 /**
- * Runs inside the page. Returns the failures for one tab at one viewport, plus
- * the truncations a human should look at even though the layout still holds.
+ * Runs inside the page. Returns the failures for the open settings page at one
+ * viewport, plus the truncations a human should look at even though the layout
+ * still holds.
  */
-function auditExpression(native = false) {
+function auditExpression(name) {
+  const importExport = name === "Import/Export";
   return String.raw`(() => {
   const marker = document.querySelector('.rss-dashboard-import-export-native');
-  const pane = ${native}
-    ? marker?.closest('.setting-page-content')
-    : document.querySelector('.rss-dashboard-settings-tab-content');
-  if (!pane) return JSON.stringify({ missing: true });
+  const pane = document.querySelector('.setting-page-content');
+  if (!pane || (${importExport} && !pane.contains(marker))) return JSON.stringify({ missing: true });
   const issues = [];
   const truncations = [];
-  if (${native}) {
+  if (${importExport}) {
     if (pane.querySelectorAll('.checkbox-container').length !== 3)
       issues.push('expected three backup toggles');
     if (!marker.querySelector('.rss-dashboard-settings-export-pair'))
@@ -218,19 +221,6 @@ function auditExpression(native = false) {
 
   return JSON.stringify({ pane: paneWidth, issues, truncations });
 })()`;
-}
-
-async function clickTab(connection, tab) {
-  return evaluate(
-    connection,
-    `(() => {\n` +
-      `  const button = [...document.querySelectorAll('.rss-dashboard-settings-tab-btn')]\n` +
-      `    .find((candidate) => candidate.textContent.trim() === ${JSON.stringify(tab)});\n` +
-      `  if (!button) return 'missing';\n` +
-      `  button.click();\n` +
-      `  return 'clicked';\n` +
-      `})()`,
-  );
 }
 
 async function clickSettingsPage(connection, name) {
@@ -365,12 +355,12 @@ async function prepareMobileSettings(pages, options) {
       },
     });
     await waitForMobileSettingsReadiness({
-      phase: "plugin settings pane and tab controls",
+      phase: "plugin settings page list",
       attempt: async () => {
         try {
           const readyExpression =
-            "(() => { const pane = document.querySelector('.rss-dashboard-settings-tab-content'); " +
-            "return Boolean(pane && document.querySelectorAll('.rss-dashboard-settings-tab-btn').length >= 1); })()";
+            "[...document.querySelectorAll('.setting-item.mod-navigable')]" +
+            ".some((row) => row.textContent.trim() === 'About')";
           if (
             (await evaluate(settingsConnection, readyExpression)).value === true
           ) {
@@ -528,47 +518,32 @@ async function runSweep(connection, options) {
       continue;
     }
 
-    checks += 1;
-    const generalTab = await clickTab(connection, "General");
-    if (generalTab.value === "missing") {
-      failures.push(`${width}px General: no tab button`);
-    } else {
+    for (const name of AUDITED_PAGES) {
+      checks += 1;
+      const page = await clickSettingsPage(connection, name);
+      if (page.value === "missing") {
+        failures.push(
+          `${width}px ${name}: native page navigation item missing`,
+        );
+        continue;
+      }
       await delay(350);
-      const result = await evaluate(connection, auditExpression());
+      const result = await evaluate(connection, auditExpression(name));
       const audit = JSON.parse(result.value);
       if (audit.missing) {
-        failures.push(`${width}px General: settings pane not rendered`);
+        failures.push(`${width}px ${name}: native page not rendered`);
       } else {
         for (const issue of audit.issues)
-          failures.push(`${width}px General: ${issue}`);
+          failures.push(`${width}px ${name}: ${issue}`);
         for (const note of audit.truncations)
-          truncationNotes.add(`${width}px General: ${note}`);
+          truncationNotes.add(`${width}px ${name}: ${note}`);
       }
-    }
-    checks += 1;
-    const nativePage = await clickSettingsPage(connection, "Import/Export");
-    if (nativePage.value === "missing") {
-      failures.push(
-        `${width}px Import/Export: native page navigation item missing`,
+      await evaluate(
+        connection,
+        "document.querySelector('.setting-page-back-button')?.click()",
       );
-    } else {
       await delay(350);
-      const result = await evaluate(connection, auditExpression(true));
-      const audit = JSON.parse(result.value);
-      if (audit.missing) {
-        failures.push(`${width}px Import/Export: native page not rendered`);
-      } else {
-        for (const issue of audit.issues)
-          failures.push(`${width}px Import/Export: ${issue}`);
-        for (const note of audit.truncations)
-          truncationNotes.add(`${width}px Import/Export: ${note}`);
-      }
     }
-    await evaluate(
-      connection,
-      "document.querySelector('.setting-page-back-button')?.click()",
-    );
-    await delay(350);
     if (options.tagOpacity) {
       checks += 1;
       const tagsPage = await clickSettingsPage(connection, "Tags");
@@ -638,12 +613,14 @@ async function main() {
     console.log(`truncated (not a failure): ${note}`);
   }
   if (sweep.failures.length > 0) {
-    console.error(`settings layout check failed (${sweep.checks} tab checks):`);
+    console.error(
+      `settings layout check failed (${sweep.checks} page checks):`,
+    );
     for (const failure of sweep.failures) console.error(`- ${failure}`);
     return 1;
   }
   console.log(
-    `settings layout check passed: ${sweep.checks} tab checks across ` +
+    `settings layout check passed: ${sweep.checks} page checks across ` +
       `${options.widths.join(", ")}px${options.mobile ? " (mobile)" : options.touch ? " (touch)" : ""}.`,
   );
   return 0;

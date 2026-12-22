@@ -42,7 +42,7 @@ narrow structural interface instead — `registerPaletteCommands` over
   progress redraws throttle on the leading edge with no trailing redraw. The
   soft refresh timeout is never cleared.
 - An allowed runtime cycle is a closed set: `dashboard-view ↔ reader-view` and
-  `main ↔ settings-tab ↔ the settings tabs`. Everything else fails the gate.
+  `main ↔ settings-tab`. Everything else fails the gate.
 - Cancelling the pending startup refresh delay must not leave automatic
   refresh off for the session: the scheduler is re-armed from the cancel path.
   #450 shipped the opposite bug and this is its regression guard.

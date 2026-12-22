@@ -1,5 +1,5 @@
 import type { Plugin as ObsidianPlugin } from "obsidian";
-import { NATIVE_PAGE_NAMES, SETTINGS_TAB_NAMES } from "../settings/tab-names";
+import { NATIVE_PAGE_NAMES, type NativePageName } from "../settings/tab-names";
 import {
   RSS_DASHBOARD_VIEW_TYPE,
   type RssDashboardView,
@@ -41,14 +41,14 @@ export interface PaletteCommandPlugin {
   addCommand: (command: Command) => unknown;
   getActiveDashboardView: () => Promise<DashboardCommandTarget | null>;
   getActiveReaderView: () => Promise<ReaderCommandTarget | null>;
-  openSettingsToTab: (tabName: string) => Promise<void>;
+  openSettingsToTab: (pageName: NativePageName) => Promise<void>;
   openShortcutHelp: () => void;
   toggleVideoFocusMode: () => void;
   togglePodcastChapterMarkers: () => void;
 }
 
-/** Turns a settings tab name into its command id segment. */
-function slugifyTabName(name: string): string {
+/** Turns a settings page name into its command id segment. */
+function slugifyPageName(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -56,24 +56,21 @@ function slugifyTabName(name: string): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  // General, Storage, Display, Sidebar, Media, Article saving, Highlights, Rules,
-  // Tags and Import/Export are native pages rather than tabs. Their commands keep
-  // their ids and open those pages. General and Storage are listed first, where
-  // their tabs used to be.
-  const names = [
+  // Command ids are a contract, so they keep their old "tab" ids and order:
+  // General and Storage first, then the pages as Settings lists them.
+  const names: NativePageName[] = [
     "General",
     "Storage",
     ...NATIVE_PAGE_NAMES.filter(
       (name) => name !== "General" && name !== "Storage",
     ),
-    ...SETTINGS_TAB_NAMES,
   ];
-  for (const tabName of names) {
+  for (const pageName of names) {
     plugin.addCommand({
-      id: `open-settings-${slugifyTabName(tabName)}`,
-      name: `Open settings: ${tabName.toLowerCase()}`,
+      id: `open-settings-${slugifyPageName(pageName)}`,
+      name: `Open settings: ${pageName.toLowerCase()}`,
       callback: () => {
-        void plugin.openSettingsToTab(tabName);
+        void plugin.openSettingsToTab(pageName);
       },
     });
   }

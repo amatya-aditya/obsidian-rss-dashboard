@@ -10,7 +10,6 @@ import {
   type GeneralSettingsPagePlugin,
 } from "../../../src/settings/general-search-definitions";
 import { RetentionChangeConfirmModal } from "../../../src/settings/modals/settings-modals";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type { RssDashboardSettings } from "../../../src/types/types";
 import { ProxyCheckStore } from "../../../src/utils/proxy-check";
@@ -163,7 +162,6 @@ describe("General page definitions", () => {
     const page = createGeneralSettingsPage(asPage(createPlugin()));
 
     expect(page.name).toBe("General");
-    expect(SETTINGS_TAB_NAMES).not.toContain("General");
   });
 
   it("lists each preference once, in its group", () => {

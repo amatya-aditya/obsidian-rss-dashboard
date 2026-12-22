@@ -150,7 +150,7 @@ const formatToggle: Formatter = (value) => (value ? "On" : "Off");
 const formatDays: Formatter = (value) =>
   typeof value === "number" && value > 0 ? `${value} days` : "Off";
 
-/** Retention preferences, labelled as on the General settings tab. */
+/** Retention preferences, labelled as on the General settings page. */
 const RETENTION_PREFERENCES: ReadonlyArray<[string, string, Formatter]> = [
   ["maxItems", "Max item limit", formatNumber],
   ["defaultAutoDeleteDuration", "Default auto delete duration", formatDays],
@@ -165,7 +165,7 @@ const RETENTION_PREFERENCES: ReadonlyArray<[string, string, Formatter]> = [
   ],
 ];
 
-/** Auto-backup toggles, labelled as on the Import/Export settings tab. */
+/** Auto-backup toggles, labelled as on the Import/Export settings page. */
 const AUTO_BACKUP_PREFERENCES: ReadonlyArray<[string, string]> = [
   ["backupDataJson", "Back up data.json"],
   ["backupOpml", "Back up feeds"],

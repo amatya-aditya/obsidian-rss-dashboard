@@ -73,7 +73,7 @@ be shared when their scope is explicit.
 | Stylesheet                     | Owner and scope                                        |
 | ------------------------------ | ------------------------------------------------------ |
 | `settings.css`                 | Shared settings tab and settings control presentation. |
-| `settings-about-support.css`   | About and support settings content.                    |
+| `settings-about-support.css`   | About page description and link rows.                  |
 | `settings-keyword-filters.css` | Keyword-filter settings.                               |
 | `settings-icon-proxy.css`      | Icon proxy settings.                                   |
 

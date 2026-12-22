@@ -1,305 +1,100 @@
+/** The settings root: its pages, the storage recovery notice, and refreshes. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import * as obsidian from "obsidian";
+import { App, Setting } from "obsidian";
+import type {
+  SettingDefinitionGroup,
+  SettingDefinitionItem,
+  SettingDefinitionPage,
+  SettingDefinitionRender,
+} from "obsidian";
+import RssDashboardPlugin from "../../../main";
+import { RssDashboardSettingTab } from "../../../src/settings/settings-tab";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
-import type RssDashboardPlugin from "../../../main";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 
-// The General page is covered on its own; the orchestrator only lists it.
-vi.mock("../../../src/settings/general-search-definitions", () => ({
-  createGeneralSettingsPage: vi.fn(() => ({
-    type: "page",
-    name: "General",
-    items: [],
-  })),
-  isGeneralSettingKey: vi.fn(() => false),
-  readGeneralSettingValue: vi.fn(),
-  writeGeneralSettingValue: vi.fn(),
-}));
-vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
-  renderAboutTab: vi.fn(),
-}));
+type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
+
+function createTab(issues: string[] = []) {
+  const app = App.createMock();
+  const plugin = new RssDashboardPlugin(app, {
+    id: "rss-dashboard",
+    name: "RSS Dashboard",
+    version: "1.0.0",
+    dir: ".",
+    author: "",
+    description: "",
+    minAppVersion: "1.13.4",
+  });
+  plugin.settings = structuredClone(DEFAULT_SETTINGS);
+  const retry = vi.fn(async () => {});
+  Object.defineProperties(plugin, {
+    stagedArrivalRecoveryIssues: { get: () => issues },
+    retryStagedStorageRecovery: { value: retry },
+  });
+  const tab = new RssDashboardSettingTab(app, plugin);
+  tab.containerEl = document.body.appendChild(createDiv());
+  return { tab, retry };
+}
+
+function isPage(item: SettingDefinitionItem): item is SettingDefinitionPage {
+  return "type" in item && item.type === "page";
+}
 
 beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
   vi.restoreAllMocks();
-  vi.clearAllMocks();
 });
 
-describe("RssDashboardSettingTab (orchestrator)", () => {
-  it("keeps the recovery status persistent and disables settings until retry succeeds", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const app = obsidian.App.createMock();
-    const retry = vi.fn();
-    const plugin = {
-      app,
-      isStagedArrivalReadOnly: true,
-      stagedArrivalRecoveryIssues: ["user-state.json is missing"],
-      retryStagedStorageRecovery: retry,
-    } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-    tab.refresh();
+describe("settings root", () => {
+  it("lists only native pages, with About last", () => {
+    const definitions = createTab().tab.getSettingDefinitions();
 
-    const status = tab.containerEl.querySelector(
-      ".rss-staged-storage-recovery-status",
-    );
-    const content = tab.containerEl.querySelector<HTMLElement>(
-      ".rss-dashboard-settings-tab-content",
-    );
+    expect(definitions.every(isPage)).toBe(true);
+    expect(definitions.filter(isPage).map((page) => page.name)).toEqual([
+      "Display",
+      "General",
+      "Sidebar",
+      "Media",
+      "Article saving",
+      "Highlights",
+      "Rules",
+      "Tags",
+      "Storage",
+      "Import/Export",
+      "FreshRSS",
+      "About",
+    ]);
+  });
+
+  it("shows the recovery notice above the pages only while there is a problem", () => {
+    const { tab, retry } = createTab(["user-state.json is missing"]);
+    const [notice, ...pages] = tab.getSettingDefinitions();
+
+    expect(pages.every(isPage)).toBe(true);
+    const [row] = (notice as SettingDefinitionGroup)
+      .items as SettingDefinitionRender[];
+    expect(row.searchable).toBe(false);
+
+    const setting = new Setting(tab.containerEl);
+    row.render(setting, {} as RenderGroup);
+    expect(setting.settingEl.classList.contains("setting-item")).toBe(false);
+    const status = setting.settingEl.querySelector('[role="alert"]');
     expect(status?.textContent).toContain("user-state.json is missing");
-    expect(content?.inert).toBe(true);
+    // The notice's styles are scoped to this class.
+    expect(status?.closest(".rss-dashboard-settings-surface")).not.toBeNull();
     status?.querySelector("button")?.click();
     expect(retry).toHaveBeenCalledOnce();
   });
 
-  it("marks checkbox-only, select, and button-only rows for responsive styling", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const general =
-      await import("../../../src/settings/tabs/about-settings-tab");
-    vi.mocked(general.renderAboutTab).mockImplementation((container) => {
-      const checkboxRow = container.createDiv({ cls: "setting-item" });
-      checkboxRow
-        .createDiv({ cls: "setting-item-control" })
-        .createDiv({ cls: "checkbox-container" });
-      const selectRow = container.createDiv({ cls: "setting-item" });
-      selectRow.createDiv({ cls: "setting-item-control" }).createEl("select");
-      const buttonRow = container.createDiv({ cls: "setting-item" });
-      buttonRow.createDiv({ cls: "setting-item-control" }).createEl("button");
-      return undefined;
-    });
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-    tab.refresh();
-
-    const rows = tab.containerEl.querySelectorAll<HTMLElement>(".setting-item");
-    expect(
-      rows[0].classList.contains("rss-dashboard-settings-checkbox-row"),
-    ).toBe(true);
-    expect(
-      rows[0]
-        .querySelector(".setting-item-control")
-        ?.classList.contains("rss-dashboard-settings-checkbox-only"),
-    ).toBe(true);
-    expect(
-      rows[1].classList.contains("rss-dashboard-settings-select-row"),
-    ).toBe(true);
-    expect(
-      rows[2].classList.contains("rss-dashboard-settings-button-row"),
-    ).toBe(true);
-    expect(
-      rows[2]
-        .querySelector(".setting-item-control")
-        ?.classList.contains("rss-dashboard-settings-button-only"),
-    ).toBe(true);
-  });
-
-  it("renders tab bar + default About tab renderer", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const general =
-      await import("../../../src/settings/tabs/about-settings-tab");
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-
-    tab.containerEl = document.body.appendChild(createDiv());
-    tab.refresh();
-
-    const tabButtons = Array.from(
-      tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    );
-    expect(tabButtons).toHaveLength(SETTINGS_TAB_NAMES.length);
-    expect(tabButtons[0].textContent).toBe("About");
-    expect(
-      tab.containerEl.querySelector('[role="tab"][aria-selected="true"]')
-        ?.textContent,
-    ).toBe("About");
-
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(1);
-  });
-
-  it("exposes the tab strip as a tablist and marks only the current tab as selected", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-
-    const tabButtons = () =>
-      Array.from(tab.containerEl.querySelectorAll('[role="tab"]'));
-    const selectedLabels = () =>
-      tabButtons()
-        .filter((btn) => btn.getAttribute("aria-selected") === "true")
-        .map((btn) => btn.textContent);
-    const activeLabels = () =>
-      tabButtons()
-        .filter((btn) => btn.classList.contains("active"))
-        .map((btn) => btn.textContent);
+  it("refreshes by redrawing the native definitions", () => {
+    const { tab } = createTab();
+    const update = vi.fn();
+    tab.update = update;
 
     tab.refresh();
 
-    const bar = tab.containerEl.querySelector(
-      ".rss-dashboard-settings-tab-bar",
-    );
-    expect(bar?.getAttribute("role")).toBe("tablist");
-
-    // Every tab button is a tab, and the rest report aria-selected="false"
-    expect(tabButtons().map((btn) => btn.textContent)).toEqual([
-      ...SETTINGS_TAB_NAMES,
-    ]);
-    expect(
-      tab.containerEl.querySelectorAll(
-        '.rss-dashboard-settings-tab-btn[aria-selected="false"]',
-      ),
-    ).toHaveLength(SETTINGS_TAB_NAMES.length - 1);
-    expect(selectedLabels()).toEqual(["About"]);
-    expect(activeLabels()).toEqual(["About"]);
-
-    // Selecting the tab again re-renders the strip with it still selected
-    (
-      Array.from(tab.containerEl.querySelectorAll("button")).find(
-        (btn) => btn.textContent === "About",
-      ) as HTMLButtonElement
-    ).click();
-    expect(selectedLabels()).toEqual(["About"]);
-    expect(activeLabels()).toEqual(["About"]);
-
-    tab.activateTab("About");
-    expect(selectedLabels()).toEqual(["About"]);
-    expect(activeLabels()).toEqual(["About"]);
-  });
-
-  describe("focus after selecting a tab", () => {
-    const setup = async () => {
-      const { RssDashboardSettingTab } =
-        await import("../../../src/settings/settings-tab");
-      const app = obsidian.App.createMock();
-      const plugin = { app } as unknown as RssDashboardPlugin;
-      const tab = new RssDashboardSettingTab(app, plugin);
-      tab.containerEl = document.body.appendChild(createDiv());
-      tab.refresh();
-      const button = (label: string) =>
-        Array.from(tab.containerEl.querySelectorAll("button")).find(
-          (btn) => btn.textContent === label,
-        ) as HTMLButtonElement;
-      return { tab, button };
-    };
-
-    it("keeps focus on the selected tab button after a click", async () => {
-      const { button } = await setup();
-
-      button("About").focus();
-      button("About").click();
-
-      expect(activeDocument.activeElement).toBe(button("About"));
-      expect(activeDocument.activeElement?.getAttribute("aria-selected")).toBe(
-        "true",
-      );
-    });
-
-    it("moves focus to the clicked tab even when another element had focus", async () => {
-      const { button } = await setup();
-
-      button("About").click();
-
-      expect(activeDocument.activeElement).toBe(button("About"));
-    });
-
-    it("does not move focus for activateTab(), refresh() or rss-settings-refresh", async () => {
-      const { tab, button } = await setup();
-      const outside = document.body.appendChild(createEl("input"));
-      outside.focus();
-
-      tab.activateTab("About");
-      expect(activeDocument.activeElement).not.toBe(button("About"));
-
-      tab.refresh();
-      expect(activeDocument.activeElement).not.toBe(button("About"));
-
-      tab.containerEl
-        .querySelector(".rss-dashboard-settings-tab-content")
-        ?.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-      expect(activeDocument.activeElement).not.toBe(button("About"));
-    });
-  });
-
-  it("switches tabs on button click and via activateTab()", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const general =
-      await import("../../../src/settings/tabs/about-settings-tab");
-    const about = await import("../../../src/settings/tabs/about-settings-tab");
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-
-    tab.refresh();
-    // About is the only tab, so the first refresh already drew it.
-    vi.mocked(about.renderAboutTab).mockClear();
-
-    const aboutBtn = Array.from(
-      tab.containerEl.querySelectorAll("button"),
-    ).find((b) => b.textContent === "About") as HTMLButtonElement;
-    aboutBtn.click();
-    expect(vi.mocked(about.renderAboutTab)).toHaveBeenCalledTimes(1);
-
-    tab.activateTab("About");
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
-
-    // Invalid tab name is ignored
-    vi.mocked(general.renderAboutTab).mockClear();
-    tab.activateTab("Nope");
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(0);
-  });
-
-  it("responds to 'rss-settings-refresh' event by re-rendering", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const general =
-      await import("../../../src/settings/tabs/about-settings-tab");
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-
-    tab.refresh();
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(1);
-
-    const contentEl = tab.containerEl.querySelector(
-      ".rss-dashboard-settings-tab-content",
-    ) as HTMLDivElement;
-    expect(contentEl).toBeTruthy();
-
-    contentEl.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
-  });
-
-  it("refreshes the legacy settings renderer through its compatibility bridge", async () => {
-    const { RssDashboardSettingTab } =
-      await import("../../../src/settings/settings-tab");
-    const general =
-      await import("../../../src/settings/tabs/about-settings-tab");
-
-    const app = obsidian.App.createMock();
-    const plugin = { app } as unknown as RssDashboardPlugin;
-    const tab = new RssDashboardSettingTab(app, plugin);
-    tab.containerEl = document.body.appendChild(createDiv());
-
-    tab.refresh();
-    tab.refresh();
-
-    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledOnce();
+    expect(tab.containerEl.childElementCount).toBe(0);
   });
 });
