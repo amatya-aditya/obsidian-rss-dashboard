@@ -600,7 +600,7 @@ export interface UserStateFile {
    * replay only when `record.seq <= checkpointByDevice[record.deviceId]`, so
    * one device's checkpoint never suppresses another device's pending records.
    * Absent on v3/v4 snapshots, which are read best-effort by treating
-   * `checkpointSequence` as this device's own checkpoint.
+   * `checkpointSequence` as the checkpoint of this device's path-derived ID.
    */
   checkpointByDevice?: Record<string, number>;
   /**
