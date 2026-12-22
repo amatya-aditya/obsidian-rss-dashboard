@@ -155,13 +155,19 @@ async function writeJournal(
   await adapter(app).write(JOURNAL_PATH, `${lines.join("\n")}\n`);
 }
 
-async function journalDeviceIds(app: App): Promise<string[]> {
+async function journalRecords(
+  app: App,
+): Promise<{ seq: number; deviceId: string }[]> {
   if (!(await adapter(app).exists(JOURNAL_PATH))) return [];
   const raw = await adapter(app).read(JOURNAL_PATH);
   return raw
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { deviceId: string }).deviceId);
+    .map((line) => JSON.parse(line) as { seq: number; deviceId: string });
+}
+
+async function journalDeviceIds(app: App): Promise<string[]> {
+  return (await journalRecords(app)).map((record) => record.deviceId);
 }
 
 async function startPlugin(app: App): Promise<RssDashboardPlugin> {
@@ -421,6 +427,8 @@ describe("journal cleanup with another device's records (#2129)", () => {
 
     expect(article(plugin, GUID).starred).toBe(true);
     // Only the record the state file does not cover yet is left.
-    expect(await journalDeviceIds(device)).toEqual([PATH_HASH_DEVICE_ID]);
+    expect(await journalRecords(device)).toMatchObject([
+      { seq: 2, deviceId: PATH_HASH_DEVICE_ID },
+    ]);
   });
 });

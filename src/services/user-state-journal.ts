@@ -635,12 +635,12 @@ export class UserStateJournal {
    * Drops every record its own device's checkpoint has already folded into the
    * shared snapshot. Each device numbers its own records, so one device's
    * checkpoint never drops another's (#2129). Keeps the sequence floor above
-   * this device's checkpoint so records appended later are replayed. The rewrite goes through a temporary
-   * file plus rename so a crash leaves either the old journal or the new one,
-   * never a half-written file; an absent journal stays valid and only raises
-   * the floor (#1387, #1380).
+   * this device's checkpoint so records appended later are replayed. The
+   * rewrite goes through a temporary file plus rename so a crash leaves either
+   * the old journal or the new one, never a half-written file; an absent
+   * journal stays valid and only raises the floor (#1387, #1380).
    */
-  public async truncateThrough(
+  public async dropCoveredRecords(
     checkpointByDevice: Readonly<Record<string, number>>,
   ): Promise<void> {
     if (Object.keys(checkpointByDevice).length === 0) return;
