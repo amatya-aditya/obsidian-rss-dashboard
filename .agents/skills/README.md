@@ -7,6 +7,15 @@ bundle `references/`, `templates/`, or `scripts/` alongside it.
 remain authoritative for repository policy. These skills describe how to do the
 work, not what the rules are.
 
+## Installed copies
+
+Skills installed from claude.ai do not update with the repository, so
+[work-on-rss-dashboard-change](../plugins/work-on-rss-dashboard-change/skills/work-on-rss-dashboard-change/SKILL.md)
+and [pr-screenshots](../plugins/pr-screenshots/skills/pr-screenshots/SKILL.md)
+are published as pointers that read the `SKILL.md` here. Editing a skill here
+needs no republish. Changing its `description` does: copy it to the pointer and
+its `plugin.json`, then save that plugin folder to claude.ai again.
+
 ## Change workflow
 
 - **[work-on-rss-dashboard-change](./work-on-rss-dashboard-change/SKILL.md)** —
