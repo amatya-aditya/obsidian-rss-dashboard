@@ -144,7 +144,7 @@ export class SearchExplanationModal extends AccessibleModal {
         body,
         "How plain search works",
         description.surface === "dashboard"
-          ? "Every search term must appear in the article title."
+          ? "The whole query must appear in the article title, as typed apart from case."
           : "The Sidebar's name, path, and tag matching rules are applied to the values listed below.",
       );
     }
