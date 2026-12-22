@@ -25,6 +25,7 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
+import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
@@ -1716,7 +1717,10 @@ export class SettingsStore {
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
     await this.loadUnseenChangesBeforeSave();
-    if (this.isPersistenceSuppressed()) return;
+    if (this.isPersistenceSuppressed()) {
+      if (options.requireWrite) throw new StorageWriteBlockedError();
+      return;
+    }
     // Any queued change must be on disk before this write folds the journal
     // into the snapshot and advances its checkpoint (#1387).
     await this.settleJournalAppends();

@@ -76,6 +76,7 @@ import {
   type ImportDecision,
   type ImportResult,
 } from "./src/services/import-export-service";
+import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
@@ -577,6 +578,8 @@ export default class RssDashboardPlugin extends Plugin {
           preferences,
           kind,
         ),
+      importLegacyData: (data) =>
+        this.settingsImportApplier.applyLegacyDataImport(data),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       isStorageWriteBlocked: () => this.isStorageWriteBlocked,
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
@@ -2170,7 +2173,10 @@ export default class RssDashboardPlugin extends Plugin {
       if (!file) return;
       void this.importUserSettingsJsonFromFile(file).catch((error) => {
         new Notice(
-          `Invalid rss-dashboard-user-preferences.json file${error instanceof Error ? `: ${error.message}` : ""}`,
+          importFailureNotice(
+            error,
+            "Invalid rss-dashboard-user-preferences.json file",
+          ),
         );
       });
     };
@@ -2187,6 +2193,13 @@ export default class RssDashboardPlugin extends Plugin {
     if (result === "canceled" && !this.isStorageWriteBlocked) {
       this.showImportCanceledNotice();
     }
+    return result;
+  }
+
+  public async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importLegacyDataJsonFromFile(file);
+    if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }
 

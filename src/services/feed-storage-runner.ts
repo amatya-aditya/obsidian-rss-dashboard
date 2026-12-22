@@ -57,6 +57,19 @@ export interface PersistSettingsOptions {
   restoresArticlePresence?: boolean;
   /** A confirmed null-load install is creating its first Shard v2 feed data. */
   initializeEmptyUserState?: boolean;
+  /**
+   * Reject with a `StorageWriteBlockedError` when storage is read-only, instead
+   * of skipping the write silently (issue #2127).
+   */
+  requireWrite?: boolean;
+}
+
+/** A save with `requireWrite` was refused before it wrote anything. */
+export class StorageWriteBlockedError extends Error {
+  constructor() {
+    super("Storage is read-only or waiting for synced files.");
+    this.name = "StorageWriteBlockedError";
+  }
 }
 
 export interface FeedStorageHydrationResult {

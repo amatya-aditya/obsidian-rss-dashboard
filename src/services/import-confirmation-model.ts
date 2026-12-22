@@ -11,7 +11,8 @@ export type ImportBundleType =
   | "portable-data-bundle"
   | "feed-bundle"
   | "settings-bundle"
-  | "user-preferences";
+  | "user-preferences"
+  | "legacy-data-json";
 
 /** Feed data a Replacing import discards or brings in. */
 export interface FeedDataCounts {
@@ -73,6 +74,30 @@ export type ImportDecision = "confirm" | "cancel";
 
 /** Whether a file import was written or the user backed out before any write. */
 export type ImportResult = "committed" | "canceled";
+
+/**
+ * A confirmed import whose data could not be saved. The message is the whole
+ * notice text, unlike the reason a file was rejected.
+ */
+export class ImportSaveError extends Error {
+  constructor(previousDataRestored: boolean) {
+    super(
+      previousDataRestored
+        ? "Import failed: your data could not be saved. Nothing was changed."
+        : "Import failed, and your previous data could not be fully restored. Restart Obsidian and check your feeds.",
+    );
+    this.name = "ImportSaveError";
+  }
+}
+
+/** The notice for a failed import; `rejectedPrefix` leads a rejected file's reason. */
+export function importFailureNotice(
+  error: unknown,
+  rejectedPrefix = "Import failed",
+): string {
+  if (error instanceof ImportSaveError) return error.message;
+  return `${rejectedPrefix}: ${error instanceof Error ? error.message : "invalid file"}`;
+}
 
 interface CountableFeed {
   items?: ReadonlyArray<{ starred?: boolean }>;

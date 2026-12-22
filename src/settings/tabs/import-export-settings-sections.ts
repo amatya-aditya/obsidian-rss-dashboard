@@ -5,8 +5,7 @@ import { AccessibleModal } from "../../utils/accessible-modal";
 import { ImportOpmlModal } from "../../modals/import-opml-modal";
 import { ImportStarredModal } from "../../modals/import-starred-modal";
 import { ImportSuccessModal } from "../../modals/import-success-modal";
-import type { RssDashboardSettings } from "../../types/types";
-import type { DeepPartial } from "../../types/deep-partial";
+import { importFailureNotice } from "../../services/import-confirmation-model";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 import type {
   ImportExportSettingsPlugin,
@@ -101,28 +100,17 @@ function renderLegacyDataSection(
               if (plugin.isStorageWriteBlocked) return;
               const file = input.files?.[0];
               if (!file) return;
-              const text = await file.text();
               try {
-                const data = JSON.parse(
-                  text,
-                ) as DeepPartial<RssDashboardSettings>;
-                if (plugin.isStorageWriteBlocked) return;
-                plugin.settings = Object.assign({}, plugin.settings, data);
-                // The imported file replaces the feed list, so feeds it lacks
-                // keep their article state rather than counting as removed
-                // (issue #374).
-                await plugin.saveSettings({ replacesFeedList: true });
+                const result = await plugin.importLegacyDataJsonFromFile(file);
+                if (result !== "committed") return;
                 const view = await plugin.getActiveDashboardView();
-                if (view) {
-                  await plugin.app.workspace.revealLeaf(view.leaf);
-                  view.render();
-                }
+                if (view) await plugin.app.workspace.revealLeaf(view.leaf);
                 new ImportSuccessModal(
                   plugin.app,
                   "Data imported successfully! Your dashboard has been updated.",
                 ).open();
-              } catch {
-                new Notice("Import failed: invalid or corrupted data file.");
+              } catch (e) {
+                new Notice(importFailureNotice(e));
               }
             })();
           };
@@ -402,9 +390,7 @@ function renderUserPreferencesSection(
                   "User preferences imported successfully!",
                 ).open();
               } catch (e) {
-                new Notice(
-                  `Import failed: ${e instanceof Error ? e.message : "invalid file"}`,
-                );
+                new Notice(importFailureNotice(e));
               }
             })();
           };

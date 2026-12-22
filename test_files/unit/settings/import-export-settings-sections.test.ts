@@ -129,37 +129,6 @@ describe("Import/Export sections", () => {
   });
 
   describe("renderImportExportSettingsSections() factory reset section", () => {
-    it("leaves settings intact if storage blocks during a legacy file read", async () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-      const settingsBefore = plugin.settings;
-      let finishRead!: (value: string) => void;
-      const read = new Promise<string>((resolve) => {
-        finishRead = resolve;
-      });
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-      const button = [...containerEl.querySelectorAll("button")].find(
-        (candidate) => candidate.textContent === "Import legacy data.json",
-      );
-      expect(button).toBeDefined();
-      button?.click();
-      const input =
-        document.body.querySelector<HTMLInputElement>('input[type="file"]');
-      expect(input).not.toBeNull();
-      const text = vi.fn(() => read);
-      Object.defineProperty(input, "files", { value: [{ text }] });
-      input?.dispatchEvent(new Event("change"));
-      expect(text).toHaveBeenCalledOnce();
-      plugin.isStorageWriteBlocked = true;
-      finishRead('{"feeds":[]}');
-      await flushPromises();
-      expect(plugin.settings).toBe(settingsBefore);
-      expect(plugin.saveSettings).not.toHaveBeenCalled();
-    });
-
     it("refuses Factory reset if storage blocks while confirmation is open", async () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();

@@ -64,6 +64,25 @@ export type StorageImportTarget = Pick<
   | "metadataStorageFolder"
 >;
 
+/**
+ * The storage fields a legacy data.json import never changes: the vault's own
+ * mode and locations, and the schema version that belongs to them.
+ */
+export function keptStorageFields(
+  settings: RssDashboardSettings,
+): StorageImportTarget &
+  Pick<RssDashboardSettings, "metadataStorageSchemaVersion"> {
+  return {
+    storageMode: settings.storageMode,
+    storageFolder: normalizeFolderPath(settings.storageFolder ?? ""),
+    metadataStorageMode: settings.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      settings.metadataStorageFolder ?? "",
+    ),
+    metadataStorageSchemaVersion: settings.metadataStorageSchemaVersion,
+  };
+}
+
 /** This device's plugin folder and the plugin id its path names. */
 export interface DevicePlugin {
   pluginDir: string;

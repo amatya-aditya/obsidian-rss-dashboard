@@ -282,6 +282,7 @@ describe("metadata and feed-state imports (issues #374 and #474)", () => {
     );
     Object.defineProperty(fileInput, "files", { value: [file] });
     fileInput?.dispatchEvent(new Event("change"));
+    (await findDialogButton("Replace")).click();
     await vi.waitFor(() =>
       expect(plugin.settings.feeds.map((feed) => feed.feedId)).toEqual([
         "feed-kept",
