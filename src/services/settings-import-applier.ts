@@ -41,6 +41,8 @@ export interface SettingsImportApplierOptions {
   /** Read on every call. */
   getFeedStorageRepository: () => FeedStorageRepository;
   getMetadataSaveCallback: () => (data: unknown) => Promise<void>;
+  /** Brings memory up to date with synced article state not loaded yet. */
+  loadUnseenChanges: () => Promise<void>;
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
   initializeSettingsBackedServices: () => void;
@@ -69,12 +71,7 @@ export class SettingsImportApplier {
     parsed: DeepPartial<RssDashboardSettings>,
     kind: ImportKind,
   ): Promise<void> {
-    if (
-      this.options.isSettingsLoadFailed() ||
-      isDeprecatedStorageMode(this.settings.storageMode)
-    ) {
-      throw new ImportSaveError(true);
-    }
+    this.assertStorageWritable();
     if (kind === "replacing") {
       const parsedWithCollections = parsed as ReplacingImport;
       const replacesFeedList = Array.isArray(parsedWithCollections.feeds);
@@ -112,11 +109,7 @@ export class SettingsImportApplier {
       folders: _folders,
       availableTags: _availableTags,
       ...settingsOnly
-    } = parsed as DeepPartial<RssDashboardSettings> & {
-      feeds?: Feed[];
-      folders?: Folder[];
-      availableTags?: Tag[];
-    };
+    } = parsed as ReplacingImport;
     void _feeds;
     void _folders;
     void _availableTags;
@@ -151,6 +144,7 @@ export class SettingsImportApplier {
   public async applyLegacyDataImport(
     data: DeepPartial<RssDashboardSettings>,
   ): Promise<void> {
+    this.assertStorageWritable();
     await this.saveOrRestore(
       {
         replacesFeedList: true,
@@ -165,6 +159,16 @@ export class SettingsImportApplier {
     );
   }
 
+  /** Refuses an import before it changes the live settings (ADR 0024). */
+  private assertStorageWritable(): void {
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      throw ImportSaveError.nothingChanged();
+    }
+  }
+
   /**
    * Applies an import in memory, saves it and redraws the views. When the save
    * is refused or fails, puts the previous settings back, along with whatever
@@ -174,6 +178,9 @@ export class SettingsImportApplier {
     persistOptions: PersistSettingsOptions,
     applyInMemory: () => void,
   ): Promise<void> {
+    // Before the snapshot and the import, so that restoring keeps synced
+    // changes and the save does not load them over the imported data.
+    await this.options.loadUnseenChanges();
     const previous = cloneJson(this.settings);
     let failure: ImportSaveError | null = null;
     try {
@@ -185,10 +192,17 @@ export class SettingsImportApplier {
       });
     } catch (error) {
       storageError("Import save failed; restoring previous state", error);
-      failure = new ImportSaveError(await this.restore(previous, error));
+      failure = (await this.restore(previous, error))
+        ? ImportSaveError.nothingChanged()
+        : ImportSaveError.notRestored();
     }
-    await this.options.refreshDashboardViews();
-    await this.options.renderDiscoverView();
+    // The outcome is settled, so a view that cannot redraw must not hide it.
+    try {
+      await this.options.refreshDashboardViews();
+      await this.options.renderDiscoverView();
+    } catch (error) {
+      console.error("[RSS Dashboard] Redraw after import failed:", error);
+    }
     if (failure) throw failure;
   }
 

@@ -45,6 +45,7 @@ import {
   createLoadedShardBaseline,
   hydrateFeedStorage,
   persistFeedStorage,
+  StorageWriteBlockedError,
   type FeedStorageHydrationResult,
   type FeedStoragePersistResult,
   type FeedStorageRunnerHost,
@@ -647,9 +648,7 @@ export class FeedStorageRepository {
     options: PersistSettingsOptions = {},
   ): Promise<FeedStoragePersistResult> {
     if (this.isPersistenceSuppressed?.()) {
-      throw new Error(
-        "Settings persistence is blocked while storage is read-only or settings are unavailable.",
-      );
+      throw new StorageWriteBlockedError();
     }
     return persistFeedStorage(settings, saveData, options, this.runnerHost);
   }

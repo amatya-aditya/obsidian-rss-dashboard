@@ -80,13 +80,23 @@ export type ImportResult = "committed" | "canceled";
  * notice text, unlike the reason a file was rejected.
  */
 export class ImportSaveError extends Error {
-  constructor(previousDataRestored: boolean) {
-    super(
-      previousDataRestored
-        ? "Import failed: your data could not be saved. Nothing was changed."
-        : "Import failed, and your previous data could not be fully restored. Restart Obsidian and check your feeds.",
-    );
+  private constructor(message: string) {
+    super(message);
     this.name = "ImportSaveError";
+  }
+
+  /** Nothing was written, or the previous data is fully back. */
+  static nothingChanged(): ImportSaveError {
+    return new ImportSaveError(
+      "Import failed: your data could not be saved. Nothing was changed.",
+    );
+  }
+
+  /** Part of the import was written and could not be undone. */
+  static notRestored(): ImportSaveError {
+    return new ImportSaveError(
+      "Import failed, and your previous data could not be fully restored. Restart Obsidian and check your feeds.",
+    );
   }
 }
 

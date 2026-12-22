@@ -663,7 +663,7 @@ An export containing app preferences, including storage settings (display, reten
 _Avoid_: usersettings bundle, preferences export
 
 **Replacing import**:
-An import that discards the current feeds, folders, tags, articles, and article state and puts the file's in their place: a [[Portable data bundle]], a [[Feed bundle]], or a user preferences file that carries feeds, folders, or tags. An OPML import in **Replace** mode is also a Replacing import: it replaces every feed and folder with the file's, though it brings no articles or article state. What the user had before and did not export is gone once it completes. Its preferences still merge rather than replace: each preference the file carries is applied and every [[Omitted key]] keeps its current value, exactly as for an [[Overwriting import]].
+An import that discards the current feeds, folders, tags, articles, and article state and puts the file's in their place: a [[Portable data bundle]], a [[Feed bundle]], a legacy `data.json` file, or a user preferences file that carries feeds, folders, or tags. A legacy `data.json` import always keeps the vault's own storage mode and locations. An OPML import in **Replace** mode is also a Replacing import: it replaces every feed and folder with the file's, though it brings no articles or article state. What the user had before and did not export is gone once it completes. Its preferences still merge rather than replace: each preference the file carries is applied and every [[Omitted key]] keeps its current value, exactly as for an [[Overwriting import]].
 _Avoid_: Restore, overwrite (reserved for [[Overwriting import]])
 
 **Overwriting import**:

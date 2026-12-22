@@ -27,6 +27,7 @@ import {
   normalizeFolderPath,
   type StorageImportTarget,
 } from "./feed-storage-repository";
+import { isRecord } from "../utils/settings-record";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import {
   parseFeedBundle,
@@ -40,6 +41,17 @@ export type {
   ImportKind,
   ImportResult,
 } from "./import-confirmation-model";
+
+/** Whether a feed in a data.json file has a URL and, if any, a list of articles. */
+function isImportableFeed(feed: unknown): boolean {
+  if (!isRecord(feed)) return false;
+  const { url, items } = feed;
+  return (
+    typeof url === "string" &&
+    url.trim() !== "" &&
+    (items === undefined || (Array.isArray(items) && items.every(isRecord)))
+  );
+}
 
 /**
  * Service for import/export functionality: JSON settings, OPML feeds, and clipboard operations.
@@ -552,7 +564,7 @@ export class ImportExportService {
       storageLocationChange: compareStorageLocation(current, incoming),
     });
     if (decision !== "confirm") return "canceled";
-    if (this.isStorageWriteBlocked()) throw new ImportSaveError(true);
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
 
     await this.importUserPreferences(preferences, kind);
     return "committed";
@@ -572,7 +584,7 @@ export class ImportExportService {
       throw new Error("Legacy data.json import is not available here");
     }
     const text = await file.text();
-    if (this.isStorageWriteBlocked()) throw new ImportSaveError(true);
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
 
     let parsed: unknown;
     try {
@@ -586,6 +598,9 @@ export class ImportExportService {
       throw new Error(
         "this file has no feed list, so it is not a full data.json export.",
       );
+    }
+    if (!feeds.every(isImportableFeed)) {
+      throw new Error("this file's feed list is damaged.");
     }
 
     const { folders, availableTags } = data;
@@ -611,7 +626,7 @@ export class ImportExportService {
       storageLocationChange: null,
     });
     if (decision !== "confirm") return "canceled";
-    if (this.isStorageWriteBlocked()) throw new ImportSaveError(true);
+    if (this.isStorageWriteBlocked()) throw ImportSaveError.nothingChanged();
 
     await this.importLegacyData(data);
     return "committed";

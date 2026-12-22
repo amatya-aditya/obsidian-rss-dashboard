@@ -69,6 +69,18 @@ export class FactoryResetConfirmModal extends AccessibleModal {
 
 // ── Section renderers ─────────────────────────────────────────────────────────
 
+/** Brings an open dashboard forward; the import has succeeded either way. */
+async function revealDashboard(
+  plugin: ImportExportSettingsPlugin,
+): Promise<void> {
+  try {
+    const view = await plugin.getActiveDashboardView();
+    if (view) await plugin.app.workspace.revealLeaf(view.leaf);
+  } catch (error) {
+    console.error("[RSS Dashboard] Could not show the dashboard:", error);
+  }
+}
+
 function renderLegacyDataSection(
   containerEl: HTMLElement,
   plugin: ImportExportSettingsPlugin,
@@ -103,8 +115,7 @@ function renderLegacyDataSection(
               try {
                 const result = await plugin.importLegacyDataJsonFromFile(file);
                 if (result !== "committed") return;
-                const view = await plugin.getActiveDashboardView();
-                if (view) await plugin.app.workspace.revealLeaf(view.leaf);
+                await revealDashboard(plugin);
                 new ImportSuccessModal(
                   plugin.app,
                   "Data imported successfully! Your dashboard has been updated.",

@@ -322,6 +322,19 @@ describe("importing a legacy data.json (issue #2127)", () => {
     expect(feedIds()).toEqual(["feed-a", "feed-b"]);
   });
 
+  it.each([
+    ["an empty entry", [null]],
+    ["a text entry", ["feed"]],
+    ["a feed without a URL", [{}]],
+    ["items that are not a list", [{ ...persistedFeed("x"), items: {} }]],
+    ["an empty article", [{ ...persistedFeed("x"), items: [null] }]],
+  ])("rejects a feed list with %s without asking", async (_label, feeds) => {
+    pick({ feeds });
+    await expectNotice("Import failed: this file's feed list is damaged.");
+    expect(document.body.textContent).not.toContain("Replace your feeds?");
+    expect(feedIds()).toEqual(["feed-a", "feed-b"]);
+  });
+
   it("accepts an export of an empty dashboard", async () => {
     pick({ feeds: [] });
     const replace = await dialogButton("Replace");
@@ -416,6 +429,135 @@ describe("importing a legacy data.json (issue #2127)", () => {
       ).find((candidate) => candidate.textContent === label);
       expect(button?.disabled).toBe(true);
     }
+  });
+
+  describe("when another device's article state syncs in while the dialog is open", () => {
+    async function syncUserState(): Promise<void> {
+      await adapter().write(
+        userStatePath,
+        JSON.stringify({
+          version: 3,
+          states: {
+            "feed-a:feed-a-guid": { starred: true, read: false },
+            "feed-b:feed-b-guid": { starred: false, read: true },
+          },
+        }),
+      );
+    }
+
+    it("still applies the file's article state", async () => {
+      pick({
+        feeds: [
+          {
+            ...persistedFeed("feed-a"),
+            items: [article("feed-a", { starred: false, read: true })],
+          },
+        ],
+      });
+      const replace = await dialogButton("Replace");
+      await syncUserState();
+      replace.click();
+      await expectSuccess();
+
+      await loadPlugin();
+      const item = plugin.settings.feeds[0]?.items[0];
+      expect(Boolean(item?.starred)).toBe(false);
+      expect(item?.read).toBe(true);
+    });
+
+    it("keeps the synced state when the save fails", async () => {
+      failMetadataWrites("once");
+      pick({ feeds: [] });
+      const replace = await dialogButton("Replace");
+      await syncUserState();
+      replace.click();
+      await expectNotice(NOT_SAVED);
+
+      await loadPlugin();
+      const item = plugin.settings.feeds[1]?.items[0];
+      expect(Boolean(item?.starred)).toBe(false);
+      expect(item?.read).toBe(true);
+    });
+  });
+
+  it("changes nothing when user-state.json became unreadable", async () => {
+    const before = await adapter().read(dataJsonPath);
+    pick({ feeds: [] });
+    const replace = await dialogButton("Replace");
+    await adapter().write(userStatePath, '{"version":3,"states":{');
+    replace.click();
+    await expectNotice(NOT_SAVED);
+    expect(feedIds()).toEqual(["feed-a", "feed-b"]);
+    expect(await adapter().read(dataJsonPath)).toBe(before);
+    expect(await app.vault.adapter.exists(shardPath("feed-a"))).toBe(true);
+  });
+
+  it("reports storage that became read-only partway through the save", async () => {
+    const { settingsStore } = plugin as unknown as {
+      settingsStore: { isStagedArrivalReadOnly: boolean };
+    };
+    pick({
+      feeds: [{ ...persistedFeed("feed-new"), items: [article("feed-new")] }],
+    });
+    const replace = await dialogButton("Replace");
+    const write = adapter().write.bind(adapter());
+    vi.spyOn(adapter(), "write").mockImplementation(async (path, content) => {
+      await write(path, content);
+      if (path === shardPath("feed-new")) {
+        vi.spyOn(
+          settingsStore,
+          "isStagedArrivalReadOnly",
+          "get",
+        ).mockReturnValue(true);
+      }
+    });
+    replace.click();
+    await expectNotice(NOT_RESTORED);
+  });
+
+  it("restores memory only when storage blocks just before the first write", async () => {
+    const { settingsStore } = plugin as unknown as {
+      settingsStore: {
+        isStagedArrivalReadOnly: boolean;
+        settleJournalAppends(): Promise<void>;
+      };
+    };
+    pick({ feeds: [] });
+    const replace = await dialogButton("Replace");
+    vi.spyOn(settingsStore, "settleJournalAppends").mockImplementation(
+      async () => {
+        vi.spyOn(
+          settingsStore,
+          "isStagedArrivalReadOnly",
+          "get",
+        ).mockReturnValue(true);
+      },
+    );
+    replace.click();
+    await expectNotice(NOT_SAVED);
+    expect(feedIds()).toEqual(["feed-a", "feed-b"]);
+  });
+
+  it("reports success when only the redraw fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(plugin, "refreshDashboardViews").mockRejectedValue(
+      new Error("redraw boom"),
+    );
+    pick({ feeds: [] });
+    (await dialogButton("Replace")).click();
+    await expectSuccess();
+    expect(notices()).toEqual([]);
+  });
+
+  it("reports the failed save even when the redraw fails too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(plugin, "refreshDashboardViews").mockRejectedValue(
+      new Error("redraw boom"),
+    );
+    failMetadataWrites("once");
+    pick({ feeds: [] });
+    (await dialogButton("Replace")).click();
+    await expectNotice(NOT_SAVED);
   });
 
   it("says so when the previous data cannot be restored either", async () => {

@@ -298,6 +298,15 @@ describe("legacy data.json", () => {
     expect(document.body.textContent).toContain("Import successful");
   });
 
+  it("still confirms when the dashboard cannot be revealed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { containerEl, app } = createFixture();
+    vi.mocked(app.workspace.revealLeaf).mockRejectedValue(new Error("boom"));
+    const input = clickImport(containerEl, "Import legacy data.json");
+    await pickFile(input, '{"feeds":[]}');
+    expect(document.body.textContent).toContain("Import successful");
+  });
+
   it("shows no success window for a canceled import", async () => {
     const { containerEl, plugin, calls } = createFixture();
     plugin.importLegacyDataJsonFromFile.mockResolvedValue("canceled");

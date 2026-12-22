@@ -58,16 +58,21 @@ export interface PersistSettingsOptions {
   /** A confirmed null-load install is creating its first Shard v2 feed data. */
   initializeEmptyUserState?: boolean;
   /**
-   * Reject with a `StorageWriteBlockedError` when storage is read-only, instead
-   * of skipping the write silently (issue #2127).
+   * Reject when any part of the save cannot be written, instead of skipping it
+   * silently (issue #2127): with a `StorageWriteBlockedError` when nothing was
+   * written yet, and any other error when part of it may have been. The caller
+   * has already loaded unseen synced changes, so the save does not load them
+   * over what is about to be written.
    */
   requireWrite?: boolean;
 }
 
-/** A save with `requireWrite` was refused before it wrote anything. */
+/** A save was refused before it wrote anything. */
 export class StorageWriteBlockedError extends Error {
   constructor() {
-    super("Storage is read-only or waiting for synced files.");
+    super(
+      "Settings persistence is blocked while storage is read-only or settings are unavailable.",
+    );
     this.name = "StorageWriteBlockedError";
   }
 }
@@ -477,6 +482,12 @@ export async function persistFeedStorage(
       shardDeleteCount: 0,
     };
   }
+  if (
+    options.requireWrite &&
+    !(await host.userState.isSnapshotWritable(settings))
+  ) {
+    throw new StorageWriteBlockedError();
+  }
   host.ensureFeedIds(settings);
   if (options.scope === "article-state") {
     return persistArticleState(settings, host);
@@ -551,6 +562,7 @@ export async function persistFeedStorage(
     authoritativeLoadedState: options.authoritativeArticleState,
     restoresArticlePresence: options.restoresArticlePresence,
     initializeEmptySnapshot: options.initializeEmptyUserState,
+    requireWrite: options.requireWrite,
   });
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;

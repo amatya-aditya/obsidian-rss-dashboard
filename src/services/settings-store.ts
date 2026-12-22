@@ -1074,7 +1074,7 @@ export class SettingsStore {
    * refresh already running waits for it. The queued flush waits for a reload already running
    * (see `flushPendingWrites`); a direct save during one stays suppressed.
    */
-  private async loadUnseenChangesBeforeSave(): Promise<void> {
+  async loadUnseenChangesBeforeSave(): Promise<void> {
     if (this.settingsLoadFailed || this.isStagedArrivalReadOnly) return;
     if (this.unseenChangeRefresh) {
       await this.unseenChangeRefresh;
@@ -1444,8 +1444,9 @@ export class SettingsStore {
   private async savePluginData(
     data: unknown,
     guardUnseenChanges = true,
+    requireWrite = false,
   ): Promise<void> {
-    if (this.isPersistenceSuppressed()) return;
+    if (this.isMetadataWriteBlocked(requireWrite)) return;
     let toWrite = data;
     if (guardUnseenChanges && isRecord(data)) {
       toWrite = await this.mergeUnseenSettingsChanges(
@@ -1654,9 +1655,21 @@ export class SettingsStore {
     return adopted;
   }
 
-  getMetadataSaveCallback(): (data: unknown) => Promise<void> {
+  /**
+   * Whether a metadata write must be skipped. With `requireWrite` it throws
+   * instead: feed shards may already be written, so the save is incomplete.
+   */
+  private isMetadataWriteBlocked(requireWrite: boolean): boolean {
+    if (!this.isPersistenceSuppressed()) return false;
+    if (requireWrite) throw new Error("Storage became read-only while saving.");
+    return true;
+  }
+
+  getMetadataSaveCallback(
+    requireWrite = false,
+  ): (data: unknown) => Promise<void> {
     return async (data: unknown): Promise<void> => {
-      if (this.isPersistenceSuppressed()) return;
+      if (this.isMetadataWriteBlocked(requireWrite)) return;
       let settingsData = data as RssDashboardSettings;
       const metadataPath = getMetadataPath(this.settings);
       if (metadataPath) {
@@ -1703,20 +1716,21 @@ export class SettingsStore {
                 this.settings.metadataStorageSchemaVersion,
             },
             false,
+            requireWrite,
           );
         } catch (error) {
           storageError("Failed to save metadata to vault location", error);
           throw error;
         }
       } else {
-        await this.savePluginData(settingsData);
+        await this.savePluginData(settingsData, true, requireWrite);
         storageLog("Metadata saved to plugin default location");
       }
     };
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    await this.loadUnseenChangesBeforeSave();
+    if (!options.requireWrite) await this.loadUnseenChangesBeforeSave();
     if (this.isPersistenceSuppressed()) {
       if (options.requireWrite) throw new StorageWriteBlockedError();
       return;
@@ -1740,7 +1754,7 @@ export class SettingsStore {
           : options;
       const result = await this.feedStorageRepository.persistSettings(
         this.settings,
-        this.getMetadataSaveCallback(),
+        this.getMetadataSaveCallback(options.requireWrite),
         persistOptions,
       );
       storageLog("saveSettings completed", result);
