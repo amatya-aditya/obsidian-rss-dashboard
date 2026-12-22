@@ -2035,7 +2035,7 @@ export function runningVersionFromProbe(probe) {
 const VERSION_LIKE = /^\d+\.\d+\.\d+$/;
 
 /** Asks the running renderer which version it is. */
-async function readRunningVersion(connection) {
+export async function readRunningVersion(connection) {
   const result = await evaluate(
     connection,
     `JSON.stringify((() => {

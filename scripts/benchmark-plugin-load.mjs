@@ -4,13 +4,15 @@
 // a change, make a comparable table. See docs/development/plugin-load-benchmark.md
 // and docs/planning/370-performance-program.md (Track 5) for the rules.
 //
-//   node scripts/benchmark-plugin-load.mjs run --exe <Obsidian executable> --vault <vault folder> --label before --out before.json [--port 9444] [--warm-runs 4] [--plugin-id rss-dashboard]
+//   node scripts/benchmark-plugin-load.mjs run --exe <Obsidian executable> --vault <vault folder> --label before --out before.json [--port 9444] [--warm-runs 4] [--plugin-id rss-dashboard] [--user-data-dir <profile folder>]
 //   node scripts/benchmark-plugin-load.mjs compare before.json after.json
 //
 // `run` launches Obsidian itself, so Obsidian must be closed first: a second
-// launch hands over to the running instance and ignores the debug port. It
-// opens whichever vault Obsidian last had open and refuses to measure any
-// other than --vault. It leaves Obsidian running afterwards; close it yourself.
+// launch hands over to the running instance and ignores the debug port. With
+// `--user-data-dir` it uses a separate profile, which has its own
+// single-instance lock, so another Obsidian can stay open. It opens whichever
+// vault that profile last had open and refuses to measure any other than
+// --vault. It leaves Obsidian running afterwards; close it yourself.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { request } from "node:http";
@@ -18,9 +20,14 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { assessVaultOwnership, connect } from "./obsidian-cdp.mjs";
+import {
+  assessVaultOwnership,
+  connect,
+  readRunningVersion,
+} from "./obsidian-cdp.mjs";
 
 const VAULT_PAGE_PREFIX = "app://obsidian.md/index.html";
+const PLUGIN_SCRIPT_PREFIX = "app://obsidian.md/_plugin/";
 const DEFAULT_PORT = 9444;
 const DEFAULT_WARM_RUNS = 4;
 /** The performance program reports the median of at least three warm runs. */
@@ -54,6 +61,7 @@ export function parseArgs(argv) {
     port: DEFAULT_PORT,
     warmRuns: DEFAULT_WARM_RUNS,
     pluginId: DEFAULT_PLUGIN_ID,
+    userDataDir: undefined,
     files: [],
   };
   const names = {
@@ -64,6 +72,7 @@ export function parseArgs(argv) {
     "--port": "port",
     "--warm-runs": "warmRuns",
     "--plugin-id": "pluginId",
+    "--user-data-dir": "userDataDir",
   };
   for (let i = 0; i < rest.length; i += 1) {
     const key = names[rest[i]];
@@ -105,9 +114,22 @@ export function parseArgs(argv) {
 }
 
 /**
+ * Whether a profile frame's URL is the plugin's own script. Windows 1.13.4
+ * names it `plugin:<id>`; 1.15.1 loads it from
+ * `app://obsidian.md/_plugin/<vault id>/<plugin folder>?id=<plugin id>`. Every
+ * plugin in the vault shares the vault id, so only `id` tells them apart.
+ */
+function isPluginUrl(url, pluginId) {
+  if (url.startsWith(PLUGIN_SCRIPT_PREFIX)) {
+    return new URL(url).searchParams.get("id") === pluginId;
+  }
+  return url === `plugin:${encodeURIComponent(pluginId)}`;
+}
+
+/**
  * Reduces a Chrome CPU profile to the numbers a before/after table needs: the
- * sampled span, the CPU spent under the plugin's own frames (Obsidian names a
- * plugin's script `plugin:<id>`), idle time, and the plugin's most expensive
+ * sampled span, the CPU spent under the plugin's own frames (see
+ * `isPluginUrl`), idle time, and the plugin's most expensive
  * named frames by inclusive time. A minified bundle keeps class method names
  * but not local function names, so the named frames are the readable ones.
  */
@@ -117,7 +139,6 @@ export function summarizeProfile(profile, pluginId) {
   for (const node of profile.nodes) {
     for (const child of node.children ?? []) parent.set(child, node.id);
   }
-  const prefix = `plugin:${pluginId}`;
   const inclusive = new Map();
   let spanUs = 0;
   let pluginUs = 0;
@@ -133,7 +154,7 @@ export function summarizeProfile(profile, pluginId) {
     let inPlugin = false;
     for (let cur = id; cur !== undefined; cur = parent.get(cur)) {
       const frame = byId.get(cur).callFrame;
-      if (!frame.url.startsWith(prefix)) continue;
+      if (!isPluginUrl(frame.url, pluginId)) continue;
       inPlugin = true;
       if (frame.functionName && !seen.has(frame.functionName)) {
         seen.add(frame.functionName);
@@ -405,6 +426,13 @@ export function warmRunExpression(pluginId, settleMs) {
 })()`;
 }
 
+/** @param {{ port: number, userDataDir?: string }} options */
+export function obsidianLaunchArgs({ port, userDataDir }) {
+  const args = [`--remote-debugging-port=${port}`];
+  if (userDataDir) args.push(`--user-data-dir=${path.resolve(userDataDir)}`);
+  return args;
+}
+
 async function launchAndAttach(options) {
   const existing = await listPages(options.port);
   if (existing.length > 0) {
@@ -412,17 +440,16 @@ async function launchAndAttach(options) {
       `Something already answers on debug port ${options.port}. Close it, or pass another --port.`,
     );
   }
-  if (obsidianIsRunning()) {
+  if (!options.userDataDir && obsidianIsRunning()) {
     throw new Error(
-      "Obsidian is already running. Close it first: a second launch hands over to the running instance and ignores --remote-debugging-port.",
+      "Obsidian is already running. Close it first, or pass --user-data-dir: a second launch on the same profile hands over to the running instance and ignores --remote-debugging-port.",
     );
   }
   const launchedAt = performance.now();
-  const child = spawn(
-    options.exe,
-    [`--remote-debugging-port=${options.port}`],
-    { detached: true, stdio: "ignore" },
-  );
+  const child = spawn(options.exe, obsidianLaunchArgs(options), {
+    detached: true,
+    stdio: "ignore",
+  });
   child.unref();
   const deadline = launchedAt + COLD_TIMEOUT_MS;
   while (performance.now() < deadline) {
@@ -509,11 +536,13 @@ async function measureCold(options, ambient) {
     const { profile } = await connection.send("Profiler.stop");
     const environment = await evaluate(
       connection,
-      `({ ua: navigator.userAgent, plugin: app.plugins.manifests[${JSON.stringify(options.pluginId)}] ? app.plugins.manifests[${JSON.stringify(options.pluginId)}].version : null })`,
+      `({ plugin: app.plugins.manifests[${JSON.stringify(options.pluginId)}] ? app.plugins.manifests[${JSON.stringify(options.pluginId)}].version : null })`,
     );
+    const { version } = await readRunningVersion(connection);
     return {
       profile,
       environment,
+      obsidian: version ?? "unknown",
       attachedAfterLaunchMs,
       ...marks,
       foreignProcesses: foreignProcesses(
@@ -573,8 +602,6 @@ async function run(options) {
   const ambient = toolProcessCount();
   const cold = await measureCold(options, ambient);
   const warm = await measureWarm(options, options.port, ambient);
-  const obsidian =
-    /obsidian\/([\d.]+)/i.exec(cold.environment.ua)?.[1] ?? "unknown";
   const profilePath = `${options.out}.cold.cpuprofile`;
   fs.mkdirSync(path.dirname(path.resolve(options.out)), { recursive: true });
   fs.writeFileSync(profilePath, JSON.stringify(cold.profile));
@@ -583,7 +610,7 @@ async function run(options) {
     date: new Date().toISOString(),
     commit: gitValue(["rev-parse", "--short", "HEAD"]),
     dirty: Boolean(gitValue(["status", "--porcelain"])),
-    obsidian,
+    obsidian: cold.obsidian,
     plugin: cold.environment.plugin,
     vaultName: path.basename(options.vault),
     ambientToolProcesses: ambient,
