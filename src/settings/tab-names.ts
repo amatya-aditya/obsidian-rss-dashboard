@@ -10,8 +10,8 @@ export const SETTINGS_TAB_NAMES = ["About"] as const;
 
 /** Pages Obsidian renders natively, by the name each page is declared with. */
 export const NATIVE_PAGE_NAMES = [
-  "General",
   "Display",
+  "General",
   "Sidebar",
   "Media",
   "Article saving",
