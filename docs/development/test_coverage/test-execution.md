@@ -206,13 +206,21 @@ before any code changes. Give the capture a unique failure-state filename beside
 the before and after captures and verify the file exists. Never overwrite it
 with a fixed-state screenshot.
 
-**Evidence manifest.** Write `manifest.json` beside the captures in
-`.agent/test-evidence/<branch>/`. Record the tested commit SHA and build
-identity, Obsidian version, disposable vault profile, viewport, theme, and each
-capture's filename and scenario/state, failure captures included. Never include
-a personal vault path or user feed/article data. Update the manifest whenever
-evidence is recaptured or the tested build changes. Captures without a matching
-manifest are unverified: do not report them as current-build evidence.
+**Evidence manifest.** A `shot` or `@shot` saved under
+`.agent/test-evidence/<branch>/` records itself in the `manifest.json` beside it,
+under `captures.<file name>`: the commit, a fingerprint of the shipped source,
+whether the vault's build matches the repo's, Obsidian version, profile name,
+viewport and theme. Run `scripts/obsidian-cdp.mjs` from the checkout you built.
+If the command says it did not replace an image, fix the manifest it names first.
+Add only a `scenario` to each entry, failure captures included; retaking a capture
+keeps it. Never include a personal vault path or user feed/article data.
+
+A capture marked `unverified`, or with no entry, is not current-build evidence: do
+not report it as such. A **before** capture is expected to be unverified when the
+base build came from another checkout. The `pr-screenshots` formatter refuses an
+**after** image that is unverified or older than the shipped source at `HEAD`. The
+tool cannot tell that you edited the source without rebuilding, or copied a build
+without reloading Obsidian, so rebuild and reload before you capture.
 
 **Persisted-state changes.** When an item refreshes, migrates, or backfills a
 record that predates the branch build, verify the baseline is durable before

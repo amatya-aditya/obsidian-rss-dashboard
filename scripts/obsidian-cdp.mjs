@@ -19,12 +19,16 @@
 // started with --remote-debugging-port=<port>; running without that flag is
 // unattachable.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { dirname, join } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+
+import { forgetShot, isEvidencePath, recordShot } from "./shot-evidence.mjs";
+
+const ROOT_DIR = join(import.meta.dirname, "..");
 
 /** Electron and Chromium debug ports worth probing when none is given. */
 export const DEFAULT_PORTS = [9222, 9333, 9334];
@@ -169,7 +173,8 @@ Commands:
   shot <out.png> [--focus <selector>]
                      Capture a PNG screenshot of the target. --focus names the
                      element the capture must show: it is revealed first (see
-                     the --focus option below).
+                     the --focus option below). Under .agent/test-evidence/ the
+                     capture is also recorded in that folder's manifest.json.
   repl [file|->]     Run a batch of steps over one connection (alias: batch).
   open-settings <id> Open Settings on the tab with this id (for example
                      rss-dashboard) and wait for the Settings window. Needs
@@ -1835,6 +1840,62 @@ async function screenshot(connection, path) {
 }
 
 /**
+ * Takes a screenshot and, under `.agent/test-evidence/`, records the build and
+ * window it shows in that folder's manifest.json. `vault` stands in when the
+ * captured page cannot name its own vault. Exported for tests.
+ *
+ * @param {{ send: Function }} connection
+ * @param {string} path
+ * @param {{ repo?: string, vault?: string, profile?: string }} [context]
+ */
+export async function captureShot(
+  connection,
+  path,
+  { repo = ROOT_DIR, vault, profile } = {},
+) {
+  if (!isEvidencePath(path)) {
+    await screenshot(connection, path);
+    return;
+  }
+  try {
+    forgetShot(path);
+  } catch (error) {
+    // With no image to protect, take the capture and let recordShot report this.
+    if (existsSync(path)) {
+      throw new CdpError(
+        `Did not replace ${path}, because its manifest.json entry cannot be updated: ${errorMessage(error)}`,
+      );
+    }
+  }
+  await screenshot(connection, path);
+  try {
+    const { width, height, devicePixelRatio } =
+      await measureViewport(connection);
+    const theme = await evaluate(
+      connection,
+      "document.body.classList.contains('theme-dark') ? 'dark' : 'light'",
+    );
+    const { unverified } = recordShot(path, {
+      repo,
+      vault: await resolveVault(connection, vault),
+      profile,
+      viewport: `${width}x${height} @ ${devicePixelRatio}`,
+      obsidianVersion: (await readRunningVersion(connection)).version,
+      theme: theme.value,
+    });
+    if (unverified) {
+      console.warn(
+        `Unverified capture ${path}: ${unverified}. It cannot be used as an "after" image in a PR.`,
+      );
+    }
+  } catch (error) {
+    throw new CdpError(
+      `Saved ${path}, but could not record it in manifest.json: ${errorMessage(error)}`,
+    );
+  }
+}
+
+/**
  * Sends one real key press through the browser's input pipeline, so focus
  * moves, buttons activate and `contextmenu` fires the way a keyboard user
  * would see. A synthetic `dispatchEvent` does none of that.
@@ -2285,6 +2346,11 @@ async function readVaultPath(connection) {
   return value.trim() === "" ? undefined : value;
 }
 
+/** The page's vault, or `fallback` for a page that cannot name its own. */
+async function resolveVault(connection, fallback) {
+  return (await readVaultPath(connection)) ?? fallback;
+}
+
 /**
  * One attempt to attach. Returns `{ ok: true, ... }` on success, or
  * `{ ok: false, sawTargets, reason }` when nothing usable is up yet. A pinned
@@ -2440,6 +2506,12 @@ async function focusOn(connection, selector) {
 async function runBatch(options, initialConnection, steps) {
   let connection = initialConnection;
   try {
+    // Read before any switch to a page, such as Settings, that may not name it.
+    const vault = steps.some(
+      (step) => step.kind === "shot" && isEvidencePath(step.path),
+    )
+      ? await resolveVault(connection, options.expectVault)
+      : undefined;
     for (const step of steps) {
       if (step.kind === "target") {
         const clickGuard = steps.some(
@@ -2483,7 +2555,10 @@ async function runBatch(options, initialConnection, steps) {
         console.log("dashboard -> in front and rendered");
       } else if (step.kind === "shot") {
         await focusOn(connection, step.focus);
-        await screenshot(connection, step.path);
+        await captureShot(connection, step.path, {
+          vault,
+          profile: options.profile,
+        });
         console.log(
           `shot -> ${step.path}${step.focus ? ` (focus ${step.focus})` : ""}`,
         );
@@ -2996,7 +3071,10 @@ async function main() {
     }
     if (options.command === "shot") {
       await focusOn(connection, options.focus);
-      await screenshot(connection, options.args[0]);
+      await captureShot(connection, options.args[0], {
+        vault: options.expectVault,
+        profile: options.profile,
+      });
       console.log(
         `Wrote ${options.args[0]}${options.focus ? ` (focus ${options.focus})` : ""}`,
       );
