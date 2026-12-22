@@ -5,7 +5,9 @@
  * audio extensions remain folder-derived; a non-audio endpoint suffix is
  * included only for an exact path derived from a known episode or an exact
  * device-local download record. This preserves legacy downloads without
- * exposing unrelated files with the same suffix.
+ * exposing unrelated files with the same suffix. A folder that differs only in
+ * case still counts as the episode's path where the file system says it is the
+ * same folder.
  */
 import { normalizePath } from "obsidian";
 import type { FeedItem } from "../types/types";
@@ -15,6 +17,7 @@ import {
   normalizedPodcastAudioFolder,
   PODCAST_AUDIO_EXTENSIONS,
 } from "./podcast-download-paths";
+import { folderCaseKey } from "../utils/vault-files";
 export { PODCAST_AUDIO_EXTENSIONS } from "./podcast-download-paths";
 
 /**
@@ -178,22 +181,20 @@ function episodeDate(episode: FeedItem | null): number | null {
 function episodeIndex(
   folder: string,
   episodes: readonly FeedItem[],
-): (path: string) => FeedItem | null {
+): Map<string, FeedItem> {
   const byPath = new Map<string, FeedItem>();
-  // A show's folder can exist under another case than the feed title's.
-  const byLowerPath = new Map<string, FeedItem>();
   for (const episode of episodes) {
     if (!episode.audioUrl && !episode.enclosure?.url) continue;
-    for (const path of [
-      expectedPodcastAudioPath(folder, episode),
-      legacyExpectedPodcastAudioPath(folder, episode),
-    ]) {
-      byPath.set(path, episode);
-      byLowerPath.set(path.toLowerCase(), episode);
-    }
+    byPath.set(
+      folderCaseKey(expectedPodcastAudioPath(folder, episode)),
+      episode,
+    );
+    byPath.set(
+      folderCaseKey(legacyExpectedPodcastAudioPath(folder, episode)),
+      episode,
+    );
   }
-  return (path) =>
-    byPath.get(path) ?? byLowerPath.get(path.toLowerCase()) ?? null;
+  return byPath;
 }
 
 /** Builds the table's model from the files inside the configured folder. */
@@ -203,13 +204,13 @@ export function buildPodcastDownloadInventory(
   const folder = normalizedPodcastAudioFolder(input.folder);
   const prefix = `${folder}/`;
   const rootLabel = folder.split("/").pop() || folder;
-  const episodeAt = episodeIndex(folder, input.episodes);
+  const episodesByPath = episodeIndex(folder, input.episodes);
   const groupsByDirectory = new Map<string, PodcastDownloadRow[]>();
 
   for (const file of input.files) {
     const path = normalizePath(file.path);
     if (!path.startsWith(prefix)) continue;
-    const episode = episodeAt(path);
+    const episode = episodesByPath.get(folderCaseKey(path)) ?? null;
     const downloadedAt = input.downloadedAt?.(path) ?? null;
     if (!isPodcastAudioPath(path) && !episode && downloadedAt === null) {
       continue;

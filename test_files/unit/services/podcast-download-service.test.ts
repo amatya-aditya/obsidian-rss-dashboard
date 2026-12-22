@@ -1063,6 +1063,16 @@ describe("PodcastDownloadService - folders that differ only in case (#2139)", ()
     expect(service.findDownloadedEpisode(episode)).toBe(file);
   });
 
+  it("does not take another folder's files for its own on desktop Linux", async () => {
+    vi.spyOn(obsidian.Platform, "isLinux", "get").mockReturnValue(true);
+    const app = obsidian.App.createMock();
+    app.vault.caseSensitiveFileSystem = true;
+    await download(app, "Podcasts");
+    const service = new PodcastDownloadService(app, () => "podcasts");
+
+    expect(service.findDownloadedEpisode(episode)).toBeNull();
+  });
+
   it("tells listeners when the stored copy is deleted from that folder", async () => {
     const app = obsidian.App.createMock();
     await app.vault.createFolder("Podcasts");

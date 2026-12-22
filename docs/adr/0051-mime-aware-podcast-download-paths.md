@@ -22,6 +22,8 @@ Keep the previous path derivation available as the legacy path. Playback checks 
 
 The Downloaded podcasts list continues to enumerate only files inside the configured podcast folder. Alongside recognized audio extensions, it includes a non-audio-suffix file only when that exact path either matches a known episode's legacy path or has a device-local successful-download timestamp. A timestamp cannot create a row for a file that is absent. An unmatched non-audio-suffix file without a timestamp remains outside the list.
 
+_Amended for [#2139](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2139):_ a folder in that path may differ from the vault's folder in upper or lower case, except on desktop Linux, where those are two folders. The file name must still match exactly.
+
 Retention continues to require an existing listed file, a successful-download timestamp, expiry at the configured age, no Keep mark, and no pending deletion. A known legacy path without a timestamp remains visible and manually manageable but cannot be aged automatically.
 
 This decision supersedes ADR 0048's extension-only filter and ADR 0049's unchanged-derived-path rule only for non-audio endpoint suffixes. Their remaining decisions stay in force.
