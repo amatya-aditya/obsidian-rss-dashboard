@@ -131,7 +131,10 @@ import {
   getManualTagUpdates,
 } from "../utils/tag-utils";
 import { resolveItemExternalUrl } from "../utils/item-url-utils";
-import { buildArticleEmptyStateContext } from "../utils/filter-detection";
+import {
+  buildArticleEmptyStateContext,
+  type FilterContext,
+} from "../utils/filter-detection";
 import {
   formatRefreshStatusTime,
   getFailingFeeds,
@@ -1469,14 +1472,8 @@ export class RssDashboardView extends ItemView {
       markMainLandmark(contentContainer);
 
       const feedsByUrl = this.buildFeedUrlIndex();
-      const scopedArticles = this.getUnfilteredArticles(feedsByUrl);
-      const articlesIgnoringAge = scopedArticles.filter((item) =>
-        this.matchesFilters(item, { ignoreAgeFilter: true }),
-      );
-      const allFilteredArticles = this.getFilteredArticles(feedsByUrl);
-      // Must run after getFilteredArticles() so counts reflect the active view,
-      // and before renderFilterSubheader() which reads this.highlightMatchCounts.
-      this.computeHighlightMatchCounts(allFilteredArticles);
+      const { scopedArticles, articlesIgnoringAge, allFilteredArticles } =
+        this.collectArticleResults(feedsByUrl);
 
       if (this.inlineArticle) {
         this.renderInlineArticle(contentContainer);
@@ -1500,6 +1497,18 @@ export class RssDashboardView extends ItemView {
     }
   }
 
+  private collectArticleResults(feedsByUrl = this.buildFeedUrlIndex()) {
+    const scopedArticles = this.getUnfilteredArticles(feedsByUrl);
+    const articlesIgnoringAge = scopedArticles.filter((item) =>
+      this.matchesFilters(item, { ignoreAgeFilter: true }),
+    );
+    const allFilteredArticles = this.getFilteredArticles(feedsByUrl);
+    // Must run after getFilteredArticles() so counts reflect the active view,
+    // and before renderFilterSubheader() which reads this.highlightMatchCounts.
+    this.computeHighlightMatchCounts(allFilteredArticles);
+    return { scopedArticles, articlesIgnoringAge, allFilteredArticles };
+  }
+
   private renderArticleResults(
     contentContainer: HTMLElement,
     allFilteredArticles: FeedItem[],
@@ -1517,13 +1526,7 @@ export class RssDashboardView extends ItemView {
       allFilteredArticles,
       articlesForPage,
     );
-    this.renderFilterSubheader(contentContainer, searchMatchCount);
-    this.announceArticleSearchResults(searchMatchCount);
-    if (this.articleSelectionMode) {
-      this.renderArticleSelectionBar(contentContainer);
-    } else if (this.pendingTagRemovalUndo) {
-      this.renderArticleUndoBar(contentContainer);
-    }
+    this.renderResultsSummary(contentContainer, searchMatchCount);
 
     const articlesContainer = contentContainer.createDiv({
       cls: "rss-dashboard-articles",
@@ -1549,14 +1552,11 @@ export class RssDashboardView extends ItemView {
       this.app,
     );
 
-    const emptyStateContext = buildArticleEmptyStateContext({
-      visibleCount: allFilteredArticles.length,
-      scopedCount: scopedArticles.length,
-      availableBeforeAgeFilterCount: articlesIgnoringAge.length,
-      viewFilterReasonLabel: this.getViewFilterReasonLabel(),
-      articleFilter: this.settings.articleFilter,
-      refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
-    });
+    const emptyStateContext = this.buildEmptyStateContext(
+      allFilteredArticles,
+      scopedArticles,
+      articlesIgnoringAge,
+    );
     if (
       this.appliedArticleSearchScope === "all" &&
       isArticleSearchActive(this.appliedArticleSearchQuery)
@@ -1584,6 +1584,35 @@ export class RssDashboardView extends ItemView {
 
     this.updateRefreshButtonText();
     this.setupSidebarResize();
+  }
+
+  /** Renders the filter status bar and selection or undo bar above the list. */
+  private renderResultsSummary(
+    container: HTMLElement,
+    searchMatchCount: number | undefined,
+  ): void {
+    this.renderFilterSubheader(container, searchMatchCount);
+    this.announceArticleSearchResults(searchMatchCount);
+    if (this.articleSelectionMode) {
+      this.renderArticleSelectionBar(container);
+    } else if (this.pendingTagRemovalUndo) {
+      this.renderArticleUndoBar(container);
+    }
+  }
+
+  private buildEmptyStateContext(
+    allFilteredArticles: FeedItem[],
+    scopedArticles: FeedItem[],
+    articlesIgnoringAge: FeedItem[],
+  ): FilterContext {
+    return buildArticleEmptyStateContext({
+      visibleCount: allFilteredArticles.length,
+      scopedCount: scopedArticles.length,
+      availableBeforeAgeFilterCount: articlesIgnoringAge.length,
+      viewFilterReasonLabel: this.getViewFilterReasonLabel(),
+      articleFilter: this.settings.articleFilter,
+      refreshDiagnostics: this.currentFeed?.lastRefreshDiagnostics,
+    });
   }
 
   private getCurrentPageResults(allFilteredArticles: FeedItem[]) {
@@ -1701,10 +1730,7 @@ export class RssDashboardView extends ItemView {
         this.actionMarkAllAsUnread();
       },
       onSelectArticles: () => this.enterArticleSelectionMode(),
-      showSelectArticles:
-        !this.articleSelectionMode &&
-        this.getEligibleSelectionTag() !== null &&
-        this.getSelectableLoadedArticles().length > 0,
+      showSelectArticles: this.canSelectArticles(),
       isArticleSelectionMode: () => this.articleSelectionMode,
       isArticleSelected: (article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
@@ -1725,11 +1751,62 @@ export class RssDashboardView extends ItemView {
     if (!isArticleSearchActive(this.appliedArticleSearchQuery)) return;
     this.appliedArticleSearchQuery = "";
     this.articleRegexSearchMatchKeys = null;
-    this.articleSearchFeedback = null;
-    this.articleSearchQuery = "";
     this.setCurrentPageState(1);
     if (this.articleSelectionMode) this.clearArticleSelection();
-    this.renderAfterSearchControlChange();
+    this.renderClearedArticleSearch();
+  }
+
+  /**
+   * Shows the unsearched results around the mounted article header. A full
+   * render would replace the search field while the person is typing in it, and
+   * the new one refuses focus until its menu has faded in, so keys pressed
+   * meanwhile were lost (#2094).
+   */
+  private renderClearedArticleSearch(): void {
+    const articlesContainer = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-content > .rss-dashboard-articles",
+    );
+    const contentContainer = articlesContainer?.parentElement;
+    if (!this.articleList || !articlesContainer || !contentContainer) {
+      this.renderAfterSearchControlChange();
+      return;
+    }
+
+    const { scopedArticles, articlesIgnoringAge, allFilteredArticles } =
+      this.collectArticleResults();
+    const { pagination, articlesForPage } =
+      this.getCurrentPageResults(allFilteredArticles);
+
+    contentContainer
+      .querySelectorAll(
+        ":scope > .rss-dashboard-filter-subheader, :scope > .rss-dashboard-selection-bar, :scope > .rss-dashboard-undo-bar",
+      )
+      .forEach((element) => element.remove());
+    const summary = contentContainer.createDiv();
+    this.renderResultsSummary(summary, undefined);
+    articlesContainer.before(...Array.from(summary.children));
+    summary.remove();
+
+    this.articleList.showClearedSearch({
+      articles: articlesForPage,
+      currentPage: pagination.currentPage,
+      totalPages: pagination.totalPages,
+      totalArticles: allFilteredArticles.length,
+      emptyStateContext: this.buildEmptyStateContext(
+        allFilteredArticles,
+        scopedArticles,
+        articlesIgnoringAge,
+      ),
+      showSelectArticles: this.canSelectArticles(),
+    });
+  }
+
+  private canSelectArticles(): boolean {
+    return (
+      !this.articleSelectionMode &&
+      this.getEligibleSelectionTag() !== null &&
+      this.getSelectableLoadedArticles().length > 0
+    );
   }
 
   private updateArticleSearchScope(scope: ArticleSearchScope): void {

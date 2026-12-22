@@ -27,6 +27,7 @@ let latestList: {
   setSearchQuery: ReturnType<typeof vi.fn>;
   setSearchScope: ReturnType<typeof vi.fn>;
   setSearchDraft: ReturnType<typeof vi.fn>;
+  showClearedSearch: ReturnType<typeof vi.fn>;
 } | null = null;
 let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
@@ -89,6 +90,9 @@ vi.mock("../../../src/components/article-list", () => ({
       (control: "search" | "scope") =>
         this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false),
     );
+    // Clearing a search updates this list in place rather than building another
+    // one, so the search field keeps its focus (#2094).
+    showClearedSearch = vi.fn();
     hasArticle = vi.fn(() => false);
     insertArticleInPlace = vi.fn(() => false);
     removeArticleInPlace = vi.fn();
@@ -471,7 +475,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     typeSearch("");
 
-    expect(lastRestoredQuery()).toBe("");
+    expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
     ).toBeNull();
@@ -569,7 +573,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     submitFromMenu(view);
 
     expect(menuIsOpen(view)).toBe(false);
-    expect(lastRestoredQuery()).toBe("");
+    expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
     expect(
       view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
     ).toBeNull();
