@@ -37,6 +37,7 @@ interface ArticleHeaderMenuController {
     matchCase: boolean,
   ): void;
   setSearchFeedback(message: string | null): void;
+  setSelectArticlesShown(shown: boolean): void;
   focusSearch(): Promise<boolean>;
   focusSearchControl(control: ArticleMenuSearchControl): Promise<boolean>;
 }
@@ -353,6 +354,12 @@ export class ArticleHeader {
       setIcon(button, icon);
     }
     setTooltip(button, FETCH_ALL_COVERS_LABELS[state]);
+  }
+
+  /** Shows or hides the menu's Select articles row in place. */
+  public setSelectArticlesShown(shown: boolean): void {
+    this.callbacks.showSelectArticles = shown;
+    this.headerMenu?.setSelectArticlesShown(shown);
   }
 
   /**

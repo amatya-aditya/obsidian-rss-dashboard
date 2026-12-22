@@ -183,6 +183,16 @@ interface ArticleListCallbacks {
   onRestoreCoverImage?: (article: FeedItem) => Promise<boolean>;
 }
 
+/** The page of articles that replaces the results of a cleared search. */
+export interface ClearedSearchResults {
+  articles: FeedItem[];
+  currentPage: number;
+  totalPages: number;
+  totalArticles: number;
+  emptyStateContext: FilterContext;
+  showSelectArticles: boolean;
+}
+
 /** The class a search puts on a card whose title does not match it. */
 const SEARCH_HIDDEN_CLASS = "rss-dashboard-search-hidden";
 
@@ -725,6 +735,43 @@ export class ArticleList {
         });
       }
     });
+  }
+
+  /**
+   * Replaces the rows and pagination once the applied search is cleared. The
+   * header stays mounted, so the search field being typed in keeps its focus,
+   * its caret and a phone's keyboard (#2094).
+   */
+  public showClearedSearch(results: ClearedSearchResults): void {
+    // These belong to the rows about to go, as in destroy().
+    this.fetchAllCovers.cancel();
+    this.tagsDropdownCleanup?.();
+    this.tagsDropdownCleanup = null;
+
+    this.articleSearchQuery = "";
+    this.articleSearchMatchTitles = null;
+    this.articles = results.articles;
+    this.currentPage = results.currentPage;
+    this.totalPages = results.totalPages;
+    this.totalArticles = results.totalArticles;
+    this.emptyStateContext = results.emptyStateContext;
+
+    this.container
+      .querySelectorAll(
+        ":scope > .rss-dashboard-articles-list, :scope > .rss-dashboard-pagination-wrapper",
+      )
+      .forEach((element) => element.remove());
+    this.container.classList.remove("rss-dashboard-selecting-articles");
+    this.renderArticles();
+    this.container.scrollTop = 0;
+    window.requestAnimationFrame(() => {
+      if (this.selectedArticle) {
+        this.scrollSelectedArticleIntoViewIfNeeded(this.selectedArticle);
+      }
+    });
+
+    this.header?.setSelectArticlesShown(results.showSelectArticles);
+    this.refreshFetchAllCoversState();
   }
 
   /** Refreshes checkbox state after a selection changes without rebuilding cards. */

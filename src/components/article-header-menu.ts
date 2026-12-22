@@ -73,6 +73,8 @@ export class ArticleHeaderMenu {
   private searchMatchCase: boolean;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
+  private selectArticlesParent: HTMLElement | null = null;
+  private selectArticlesRow: HTMLElement | null = null;
   private searchQueryRow: HTMLElement | null = null;
   private matchCaseButton: HTMLButtonElement | null = null;
   private searchSettingsButton: HTMLButtonElement | null = null;
@@ -525,6 +527,7 @@ export class ArticleHeaderMenu {
     });
     unreadBtn.onclick = () => this.callbacks.onMarkAllAsUnread();
 
+    this.selectArticlesParent = controls;
     this.createSelectArticlesRow(controls);
   }
 
@@ -720,6 +723,16 @@ export class ArticleHeaderMenu {
     }
   }
 
+  /** Adds or removes the Select articles row without rebuilding the menu. */
+  public setSelectArticlesShown(shown: boolean): void {
+    this.callbacks.showSelectArticles = shown;
+    this.selectArticlesRow?.remove();
+    this.selectArticlesRow = null;
+    if (this.selectArticlesParent) {
+      this.createSelectArticlesRow(this.selectArticlesParent);
+    }
+  }
+
   private createSelectArticlesRow(controls: HTMLElement): void {
     if (
       !this.callbacks.showSelectArticles ||
@@ -728,6 +741,7 @@ export class ArticleHeaderMenu {
       return;
     }
     const row = controls.createDiv({ cls: "rss-dashboard-menu-select-row" });
+    this.selectArticlesRow = row;
     const button = row.createEl("button", {
       cls: "rss-dashboard-select-articles-button",
       attr: { type: "button" },
