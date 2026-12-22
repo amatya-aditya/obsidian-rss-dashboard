@@ -48,6 +48,38 @@ Selectors the podcast checks use, from the player down:
 The episode list renders 20 rows at a time and offers **Load more episodes**, so
 an episode outside the first 20 is not in the DOM until the list is widened.
 
+## Capturing the Dashboard article header menu
+
+The ☰ menu, not an article's right-click menu, in light, dark and phone layouts:
+
+```text
+@viewport desktop
+@dashboard
+@eval document.body.classList.remove("theme-dark"); document.body.classList.add("theme-light")
+@click .workspace-leaf-content[data-type="rss-dashboard-view"] .rss-dashboard-hamburger-button
+@wait 300
+@shot menu-light.png
+@eval document.body.classList.remove("theme-light"); document.body.classList.add("theme-dark")
+@wait 300
+@shot menu-dark.png
+@key Escape
+@eval app.emulateMobile(true)
+@wait 1500
+@viewport phone
+@dashboard
+@click .workspace-leaf-content[data-type="rss-dashboard-view"] .rss-dashboard-hamburger-button
+@wait 300
+@shot menu-phone.png
+@eval app.emulateMobile(false)
+```
+
+- `Element is not visible`: the Dashboard is in a background tab. Run `@dashboard`.
+- The menu closes itself: a render rebuilds the header (a feed refresh reopens it).
+  Click and capture straight after `@dashboard`, which waits for renders to stop.
+- `app.setTheme()` may not repaint before the capture, so swap the `body` classes.
+- `app.emulateMobile(true)` reloads the window, and a wide one gets the tablet
+  layout, so narrow it too. It persists: if the script stops early, run its last line.
+
 ## Drive the Settings window under the guard
 
 The Settings window has no `app` and is not `index.html`, so the ownership guard

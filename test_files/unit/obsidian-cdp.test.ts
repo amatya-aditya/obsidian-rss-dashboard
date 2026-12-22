@@ -18,14 +18,17 @@ import {
   assessVaultOwnership,
   assertWebSocket,
   assertClickGuard,
+  assertDashboardGuard,
   assertEnablePluginGuard,
   assertPluginBuildGuard,
   assertNoticesGuard,
+  buildDashboardScript,
   buildEnablePluginScript,
   buildEnableSequenceScript,
   buildNoticesScript,
   buildPluginEnabledProbeScript,
   enablePlugin,
+  openDashboard,
   readNotices,
   formatNotices,
   buildPluginBuildScript,
@@ -1712,6 +1715,180 @@ describe("obsidian-cdp click input", () => {
         clickCount: 1,
       },
     ]);
+  });
+});
+
+describe("obsidian-cdp @dashboard step", () => {
+  const TIMING = { quietMs: 40, timeoutMs: 400 };
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  /** A Dashboard leaf in a background tab, which has no size until revealed. */
+  function dashboardLeaf({ ready = true, visible = false } = {}) {
+    const containerEl = document.createElement("div");
+    containerEl.className = "workspace-leaf-content";
+    if (ready) containerEl.setAttribute("data-rss-ready", "");
+    const state = { visible };
+    containerEl.getBoundingClientRect = () =>
+      new DOMRect(0, 0, state.visible ? 800 : 0, state.visible ? 600 : 0);
+    document.body.append(containerEl);
+    return { leaf: { view: { containerEl } }, containerEl, state };
+  }
+
+  function runScript({
+    leaves = [] as unknown[],
+    loaded = true,
+    onOpen = () => {},
+    appAfterMs = 0,
+  }): Promise<unknown> {
+    const app = {
+      plugins: { plugins: loaded ? { "rss-dashboard": {} } : {} },
+      commands: {
+        executeCommandById: (id: string) => {
+          if (id === "rss-dashboard:open-dashboard") onOpen();
+        },
+      },
+      workspace: { layoutReady: true, getLeavesOfType: () => leaves },
+    };
+    const context: Record<string, unknown> = {
+      document,
+      window,
+      MutationObserver,
+    };
+    if (appAfterMs === 0) context.app = app;
+    else if (Number.isFinite(appAfterMs)) {
+      window.setTimeout(() => {
+        context.app = app;
+      }, appAfterMs);
+    }
+    return runInNewContext(
+      buildDashboardScript(TIMING),
+      context,
+    ) as Promise<unknown>;
+  }
+
+  it("reads the step and rejects an argument", () => {
+    expect(parseBatch("@dashboard\n@shot d.png")).toEqual([
+      { kind: "dashboard" },
+      { kind: "shot", path: "d.png" },
+    ]);
+    expect(() => parseBatch("@dashboard now")).toThrow(/takes no argument/);
+  });
+
+  it("ends a multi-line @eval body", () => {
+    expect(parseBatch("@eval\n1 + 1\n@dashboard")).toEqual([
+      { kind: "eval", code: "1 + 1" },
+      { kind: "dashboard" },
+    ]);
+  });
+
+  it("requires a vault expectation and a pinned profile", () => {
+    expect(() =>
+      assertDashboardGuard({ expectVault: FIXTURE_VAULT }, false),
+    ).toThrow(/@dashboard: pass --profile/);
+    expect(() => assertDashboardGuard({ expectVault: "" }, true)).toThrow(
+      /@dashboard: pass --expect-vault/,
+    );
+    expect(() =>
+      assertDashboardGuard({ expectVault: FIXTURE_VAULT }, true),
+    ).not.toThrow();
+  });
+
+  it("brings a background Dashboard to the front", async () => {
+    const { leaf, state } = dashboardLeaf();
+    const result = await runScript({
+      leaves: [leaf],
+      onOpen: () => {
+        state.visible = true;
+      },
+    });
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it("opens the Dashboard when none exists", async () => {
+    const leaves: unknown[] = [];
+    const result = await runScript({
+      leaves,
+      onOpen: () => leaves.push(dashboardLeaf({ visible: true }).leaf),
+    });
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it("waits for the app while the window is reloading", async () => {
+    const { leaf } = dashboardLeaf({ visible: true });
+    const result = await runScript({ leaves: [leaf], appAfterMs: 80 });
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  it("points to @vault when the window never has an app", async () => {
+    expect(await runScript({ appAfterMs: Infinity })).toMatchObject({
+      error: expect.stringMatching(/no app.*@vault/),
+    });
+  });
+
+  it("waits for a re-render that follows the first one", async () => {
+    const { leaf, containerEl } = dashboardLeaf({ visible: true });
+    window.setTimeout(() => containerEl.append("late row"), 20);
+    await runScript({ leaves: [leaf] });
+    expect(containerEl.textContent).toBe("late row");
+  });
+
+  it.each([
+    ["the plugin is not loaded", { loaded: false }, /not loaded/],
+    ["no Dashboard opens", {}, /did not open/],
+    [
+      "the Dashboard stays hidden",
+      { leaves: () => [dashboardLeaf().leaf] },
+      /still hidden/,
+    ],
+    [
+      "the first render never finishes",
+      { leaves: () => [dashboardLeaf({ ready: false, visible: true }).leaf] },
+      /never set data-rss-ready/,
+    ],
+  ])("names the cause when %s", async (_case, setup, message) => {
+    const { leaves, ...rest } = setup as {
+      leaves?: () => unknown[];
+      loaded?: boolean;
+    };
+    const result = await runScript({ ...rest, leaves: leaves?.() ?? [] });
+    expect(result).toMatchObject({ error: expect.stringMatching(message) });
+  });
+
+  it("names the cause when the Dashboard never stops re-rendering", async () => {
+    const { leaf, containerEl } = dashboardLeaf({ visible: true });
+    const timer = window.setInterval(() => containerEl.append("x"), 5);
+    try {
+      expect(await runScript({ leaves: [leaf] })).toMatchObject({
+        error: expect.stringMatching(/kept re-rendering/),
+      });
+    } finally {
+      window.clearInterval(timer);
+    }
+  });
+
+  it("awaits the script at the top level, which repl mode requires", async () => {
+    const expressions: unknown[] = [];
+    await openDashboard({
+      send: async (_method: string, params?: Record<string, unknown>) => {
+        expressions.push(params?.expression);
+        return { result: { type: "object", value: { ok: true } } };
+      },
+    });
+    expect(expressions).toEqual([expect.stringMatching(/^await \(async/)]);
+  });
+
+  it("fails the step with the cause the window reports", async () => {
+    const connection = {
+      send: async () => ({
+        result: { type: "object", value: { error: "still hidden" } },
+      }),
+    };
+    await expect(openDashboard(connection)).rejects.toThrow(
+      "@dashboard: still hidden",
+    );
   });
 });
 

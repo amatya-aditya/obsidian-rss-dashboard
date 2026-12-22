@@ -88,19 +88,7 @@ or a multi-line body up to the next `@` line), `@shot <path>`, `@wait <ms>`,
 for it to render, read the first card previews, and screenshot:
 
 ```text
-@eval
-app.commands.executeCommandById("rss-dashboard:open-dashboard")
-
-@eval
-const ready = () =>
-  document.querySelector(
-    '.workspace-leaf-content[data-type="rss-dashboard-view"][data-rss-ready]',
-  );
-for (let i = 0; i < 50 && !ready(); i += 1) {
-  await new Promise((resolve) => window.setTimeout(resolve, 100));
-}
-Boolean(ready())
-
+@dashboard
 @eval
 Array.from(document.querySelectorAll(".rss-dashboard-card-preview-region"))
   .map((element) => element.textContent.trim())
@@ -108,6 +96,12 @@ Array.from(document.querySelectorAll(".rss-dashboard-card-preview-region"))
 
 @shot dashboard.png
 ```
+
+`@dashboard` brings the Dashboard to the front, opening it if needed, then waits
+until its DOM has not changed for 500 ms. `data-rss-ready` alone is not enough:
+it marks the first render, and later renders leave it set. After 10 s the step
+fails and names the cause (plugin not loaded, leaf still hidden, first render
+unfinished, or still re-rendering). It needs `--profile` and `--expect-vault`.
 
 ## Mouse, keyboard, and accessibility-tree steps
 
