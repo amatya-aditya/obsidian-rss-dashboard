@@ -463,6 +463,11 @@ export interface DisplaySettings {
   cardPressAnimation: boolean;
   /** Open articles on the fetched page instead of the RSS content (#1748). */
   showFetchedContentFirst: boolean;
+  /**
+   * Shows the Search options (the Query breakdown and the scope row) under the
+   * Dashboard article search field (#1927). Set by its Search settings toggle.
+   */
+  showSearchOptions: boolean;
   hideEmptyFeeds: boolean;
   hideFeedFetchErrorBadges: boolean;
 
@@ -1042,6 +1047,7 @@ guid: "{{guid}}"
     articleTitleScale: ARTICLE_TITLE_SCALE_DEFAULT,
     cardPressAnimation: true,
     showFetchedContentFirst: false,
+    showSearchOptions: false,
     hideEmptyFeeds: false,
     hideFeedFetchErrorBadges: false,
     hideIconDashboard: false,

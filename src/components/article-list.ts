@@ -111,12 +111,8 @@ interface ArticleListCallbacks {
   onRefreshFeeds: () => Promise<void>;
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
-  onExplainSearch?: (
-    query: string,
-    scope: ArticleSearchScope,
-    opener: HTMLButtonElement,
-  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
+  onSearchMatchCaseChange?: (matchCase: boolean) => void;
   onOpenViewFilters?: (opener?: HTMLElement) => void;
   onOpenPerFeedSettings?: () => void;
 
@@ -236,6 +232,8 @@ export class ArticleList {
   private articleSearchQuery: string = "";
   private articleSearchScope: ArticleSearchScope = "page";
   private articleSearchMatchTitles: Set<string> | null = null;
+  /** Match case of the applied search, which hides this page's rows. */
+  private appliedSearchMatchCase = false;
   private tagsDropdownCleanup: (() => void) | null = null;
   private currentTagsDropdownAnchor: HTMLElement | null = null;
   private tagsDropdownPortal: HTMLElement | null = null;
@@ -307,11 +305,11 @@ export class ArticleList {
           this.callbacks.onSearch(q);
         },
         onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
-        onExplainSearch: (query, scope, opener) =>
-          this.callbacks.onExplainSearch?.(query, scope, opener),
         onSearchScopeChange: (scope) => {
           this.callbacks.onSearchScopeChange?.(scope);
         },
+        onSearchMatchCaseChange: (matchCase) =>
+          this.callbacks.onSearchMatchCaseChange?.(matchCase),
         onFetchAllCovers: this.getBulkCoverImageFetcher()
           ? () => this.fetchAllCovers.toggle()
           : undefined,
@@ -408,8 +406,18 @@ export class ArticleList {
     this.filterArticlesBySearch(this.articleSearchQuery);
   }
 
-  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
-    this.header?.setSearchDraft(query, scope);
+  /** Sets the Match case of the applied search, not the draft's. */
+  public setAppliedSearchMatchCase(matchCase: boolean): void {
+    this.appliedSearchMatchCase = matchCase;
+    this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  public setSearchDraft(
+    query: string,
+    scope: ArticleSearchScope,
+    matchCase: boolean,
+  ): void {
+    this.header?.setSearchDraft(query, scope, matchCase);
   }
 
   public destroy(): void {
@@ -1575,7 +1583,11 @@ export class ArticleList {
       const matches =
         parsedQuery.kind === "regex"
           ? (this.articleSearchMatchTitles?.has(title) ?? false)
-          : articleTitleMatchesSearch(title, query);
+          : articleTitleMatchesSearch(
+              title,
+              query,
+              this.appliedSearchMatchCase,
+            );
       if (!pageSearchActive || matches) {
         (el as HTMLElement).classList.remove(SEARCH_HIDDEN_CLASS);
       } else {

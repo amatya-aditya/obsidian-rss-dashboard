@@ -65,3 +65,9 @@ Use one qualifier at the start of the query. These aliases work too: `feeds:`, `
 Sidebar search covers feeds, folders, and tags only, so an article title or body is never a sidebar match.
 
 To search articles, open the dashboard's **Menu** (☰) button above the article list and type in **Search articles...**. You can also run **Focus article search** from the command palette. Article search covers the article view you are in; it is separate from sidebar search.
+
+- Press Enter to apply the query; there is no separate Search button. Editing the query, the **Search in** scope, or **Match case** changes nothing until you do. Emptying the field clears the applied search straight away.
+- Plain text ignores case. Turn on **Match case** (the button inside the field) to match capital letters exactly.
+- **Regex** uses a complete slash-delimited JavaScript expression, such as `/^OpenAI/i` or `/podcast|video/`. Its own flags decide case: it is case-sensitive unless you add `i`, and **Match case** does not change it. `m`, `s`, and `u` are also supported.
+- **Search settings** (the sliders button beside the field) shows or hides the search options: a breakdown of how the current query will be read (plain text or regex, its pattern and flags, and Match case), and the **Search in** scope. The button looks pressed while they are shown. They are hidden by default, and the dashboard remembers your choice. While they are hidden, searches keep the scope you last chose.
+- The count of matching articles appears above the list once a search is applied.

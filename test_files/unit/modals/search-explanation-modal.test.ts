@@ -46,20 +46,19 @@ describe("SearchExplanationModal", () => {
     const modal = new SearchExplanationModal(
       new App(),
       {
-        surface: "dashboard",
+        surface: "sidebar",
         query: "/OpenAI/i",
-        scope: "page",
         targets: [
           {
             key: "one",
-            value: "OpenAI launches a tool",
-            group: "articles",
+            value: "OpenAI blog",
+            group: "feeds",
             plainMatch: false,
           },
           {
             key: "two",
-            value: "Another article",
-            group: "articles",
+            value: "Another feed",
+            group: "feeds",
             plainMatch: false,
           },
         ],
@@ -73,10 +72,10 @@ describe("SearchExplanationModal", () => {
     expect(modal.contentEl.textContent).toContain("/OpenAI/i");
     expect(modal.contentEl.textContent).toContain("Counting matches…");
     await vi.waitFor(() =>
-      expect(modal.contentEl.textContent).toContain("Articles: 1"),
+      expect(modal.contentEl.textContent).toContain("Feed values: 1"),
     );
     expect(modal.contentEl.querySelector('[role="status"]')?.textContent).toBe(
-      "Count complete. Articles: 1.",
+      "Count complete. Feed values: 1. Folder/path values: 0. Tag values: 0.",
     );
 
     const escape = new KeyboardEvent("keydown", {
@@ -90,17 +89,27 @@ describe("SearchExplanationModal", () => {
     expect(modal.contentEl.textContent).toBe("");
   });
 
-  it("tells Dashboard users that plain search matches the whole query", () => {
+  // Only the Sidebar opens this modal now: the Dashboard search describes its
+  // query in the Query breakdown instead (#1927).
+  it("explains plain search by the Sidebar's rules, with no Dashboard rows", () => {
     const modal = new SearchExplanationModal(
       new App(),
-      { surface: "dashboard", query: "chip AI", scope: "page", targets: [] },
+      { surface: "sidebar", query: "news", targets: [] },
       immediateWorkerFactory(),
     );
 
     modal.open();
 
+    const labels = Array.from(
+      modal.contentEl.querySelectorAll(".rss-search-explanation-detail strong"),
+    ).map((label) => label.textContent);
+    expect(labels).toEqual([
+      "Search type",
+      "Searches",
+      "How plain search works",
+    ]);
     expect(modal.contentEl.textContent).toContain(
-      "The whole query must appear in the article title, as typed apart from case.",
+      "The Sidebar's name, path, and tag matching rules are applied to the values listed below.",
     );
     modal.close();
   });

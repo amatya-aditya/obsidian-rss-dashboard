@@ -143,6 +143,7 @@ import {
 import { getFeedErrorDetail } from "../utils/feed-error";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import { SearchExplanationModal } from "../modals/search-explanation-modal";
+import type { ArticleMenuSearchControl } from "../components/article-header-menu";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
 import { withBindingHint } from "../hotkeys/keymap";
 import { scheduleProcessMathElements } from "../utils/math-rendering";
@@ -215,6 +216,9 @@ export class RssDashboardView extends ItemView {
   private articleSearchScope: ArticleSearchScope = "page";
   private appliedArticleSearchQuery = "";
   private appliedArticleSearchScope: ArticleSearchScope = "page";
+  /** Match case is part of the Search draft and applies on submit (#1927). */
+  private articleSearchMatchCase = false;
+  private appliedArticleSearchMatchCase = false;
   private articleRegexSearchMatchKeys: Set<string> | null = null;
   private articleSearchFeedback: string | null = null;
   /**
@@ -1568,9 +1572,13 @@ export class RssDashboardView extends ItemView {
     );
     this.articleList.setSearchFeedback?.(this.articleSearchFeedback);
     this.articleList.setSearchScope?.(this.appliedArticleSearchScope);
+    this.articleList.setAppliedSearchMatchCase?.(
+      this.appliedArticleSearchMatchCase,
+    );
     this.articleList.setSearchDraft?.(
       this.articleSearchQuery,
       this.articleSearchScope,
+      this.articleSearchMatchCase,
     );
     this.articleList.render();
 
@@ -1595,35 +1603,6 @@ export class RssDashboardView extends ItemView {
     };
   }
 
-  /**
-   * Explains the search whose results the list is showing: the submitted query
-   * and scope, not the menu's un-submitted draft. Reading the draft described
-   * results that were not on screen, so the modal's count disagreed with the
-   * list (#1931).
-   */
-  private openArticleSearchExplanation(opener: HTMLButtonElement): void {
-    const query = this.appliedArticleSearchQuery;
-    const scope = this.appliedArticleSearchScope;
-    const eligible = this.buildFilteredArticles(undefined, false);
-    const targets =
-      scope === "all"
-        ? eligible
-        : this.getCurrentPageResults(eligible).articlesForPage;
-    const modal = new SearchExplanationModal(this.app, {
-      surface: "dashboard",
-      query,
-      scope,
-      targets: targets.map((article) => ({
-        key: articleSearchKey(article.feedUrl, article.guid),
-        value: article.title ?? "",
-        group: "articles",
-        plainMatch: articleTitleMatchesSearch(article.title ?? "", query),
-      })),
-    });
-    opener.focus();
-    modal.open();
-  }
-
   private buildArticleListCallbacks(): ConstructorParameters<
     typeof ArticleList
   >[6] {
@@ -1644,9 +1623,10 @@ export class RssDashboardView extends ItemView {
       onSearchSubmit: () => {
         void this.submitArticleSearch();
       },
-      onExplainSearch: (_query, _scope, opener) =>
-        this.openArticleSearchExplanation(opener),
       onSearchScopeChange: (scope) => this.updateArticleSearchScope(scope),
+      onSearchMatchCaseChange: (matchCase) => {
+        this.articleSearchMatchCase = matchCase;
+      },
       onOpenViewFilters: (opener) => {
         this.openViewingFiltersMenu(opener);
       },
@@ -1761,6 +1741,7 @@ export class RssDashboardView extends ItemView {
     this.articleRegexSearchWorker?.cancel();
     const submittedQuery = this.articleSearchQuery;
     const submittedScope = this.articleSearchScope;
+    const submittedMatchCase = this.articleSearchMatchCase;
     // An empty draft has nothing to reject, so the submit gesture dismisses the
     // menu like an accepted one (#1977).
     if (!isArticleSearchActive(submittedQuery)) {
@@ -1769,7 +1750,8 @@ export class RssDashboardView extends ItemView {
     }
     if (
       submittedQuery === this.appliedArticleSearchQuery &&
-      submittedScope === this.appliedArticleSearchScope
+      submittedScope === this.appliedArticleSearchScope &&
+      submittedMatchCase === this.appliedArticleSearchMatchCase
     ) {
       this.collapseArticleSearchMenu();
       return;
@@ -1823,6 +1805,7 @@ export class RssDashboardView extends ItemView {
     }
     this.appliedArticleSearchQuery = submittedQuery;
     this.appliedArticleSearchScope = submittedScope;
+    this.appliedArticleSearchMatchCase = submittedMatchCase;
     if (this.articleSelectionMode) this.clearArticleSelection();
     this.renderAfterSearchControlChange({ closeMenu: true });
   }
@@ -1863,6 +1846,7 @@ export class RssDashboardView extends ItemView {
     return articleTitleMatchesSearch(
       article.title,
       this.appliedArticleSearchQuery,
+      this.appliedArticleSearchMatchCase,
     );
   }
 
@@ -1926,17 +1910,13 @@ export class RssDashboardView extends ItemView {
   }
 
   private getArticleSearchFocusSnapshot(focused: HTMLElement | null) {
-    let control: "search" | "scope" | "submit" | null = null;
+    let control: ArticleMenuSearchControl | null = null;
     if (focused?.classList.contains("rss-dashboard-article-search-input")) {
       control = "search";
     } else if (
       focused?.classList.contains("rss-dashboard-article-search-scope")
     ) {
       control = "scope";
-    } else if (
-      focused?.classList.contains("rss-dashboard-article-search-submit-button")
-    ) {
-      control = "submit";
     }
 
     const input = control === "search" ? (focused as HTMLInputElement) : null;
@@ -1948,17 +1928,15 @@ export class RssDashboardView extends ItemView {
   }
 
   private restoreArticleSearchFocus(focus: {
-    control: "search" | "scope" | "submit" | null;
+    control: ArticleMenuSearchControl | null;
     selectionStart: number | null;
     selectionEnd: number | null;
   }): void {
     if (focus.control === null) return;
     this.reopenArticleSearchMenu();
     // The menu a render just rebuilt is still appearing, and a control that is
-    // not laid out yet refuses focus — which also means the reveal latch never
-    // fires, so the options collapsed under the retry the person was about to
-    // make. The menu owns that wait, and the field's focus is what reveals the
-    // row the other controls sit in (#1977).
+    // not laid out yet refuses focus, so the person lost the control they were
+    // about to retry from. The menu owns that wait (#1977).
     const { selectionStart, selectionEnd } = focus;
     void this.articleList
       ?.focusMenuSearchControl(focus.control)
@@ -3298,6 +3276,8 @@ export class RssDashboardView extends ItemView {
     this.articleSearchScope = "page";
     this.appliedArticleSearchQuery = "";
     this.appliedArticleSearchScope = "page";
+    this.articleSearchMatchCase = false;
+    this.appliedArticleSearchMatchCase = false;
     this.articleRegexSearchMatchKeys = null;
     this.articleSearchFeedback = null;
   }

@@ -31,7 +31,11 @@ interface ArticleHeaderMenuController {
   render(parent: HTMLElement): void;
   setSearchQuery(query: string): void;
   setSearchScope(scope: ArticleSearchScope): void;
-  setSearchDraft(query: string, scope: ArticleSearchScope): void;
+  setSearchDraft(
+    query: string,
+    scope: ArticleSearchScope,
+    matchCase: boolean,
+  ): void;
   setSearchFeedback(message: string | null): void;
   focusSearch(): Promise<boolean>;
   focusSearchControl(control: ArticleMenuSearchControl): Promise<boolean>;
@@ -41,12 +45,8 @@ export interface ArticleHeaderCallbacks {
   onToggleSidebar: () => void;
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
-  onExplainSearch?: (
-    query: string,
-    scope: ArticleSearchScope,
-    opener: HTMLButtonElement,
-  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
+  onSearchMatchCaseChange?: (matchCase: boolean) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -87,6 +87,7 @@ export class ArticleHeader {
   private resizeObserver: ResizeObserver | null = null;
   private articleSearchQuery: string = "";
   private articleSearchScope: ArticleSearchScope = "page";
+  private articleSearchMatchCase = false;
   private articleSearchFeedback: string | null = null;
   private headerMenu: ArticleHeaderMenuController | null = null;
   private filterMenu: ArticleFilterMenu | null = null;
@@ -255,11 +256,13 @@ export class ArticleHeader {
           this.callbacks.onSearch(query);
         },
         onSearchSubmit: () => this.callbacks.onSearchSubmit?.(),
-        onExplainSearch: (query, scope, opener) =>
-          this.callbacks.onExplainSearch?.(query, scope, opener),
         onSearchScopeChange: (scope) => {
           this.articleSearchScope = scope;
           this.callbacks.onSearchScopeChange?.(scope);
+        },
+        onSearchMatchCaseChange: (matchCase) => {
+          this.articleSearchMatchCase = matchCase;
+          this.callbacks.onSearchMatchCaseChange?.(matchCase);
         },
         onSortChange: (value) => this.callbacks.onSortChange(value),
         onGroupChange: (value) => this.callbacks.onGroupChange(value),
@@ -274,6 +277,7 @@ export class ArticleHeader {
       },
       this.articleSearchScope,
       this.articleSearchFeedback,
+      this.articleSearchMatchCase,
     );
     this.headerMenu.render(rightSection);
   }
@@ -386,10 +390,15 @@ export class ArticleHeader {
     this.headerMenu?.setSearchScope(scope);
   }
 
-  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+  public setSearchDraft(
+    query: string,
+    scope: ArticleSearchScope,
+    matchCase: boolean,
+  ): void {
     this.articleSearchQuery = query;
     this.articleSearchScope = scope;
-    this.headerMenu?.setSearchDraft(query, scope);
+    this.articleSearchMatchCase = matchCase;
+    this.headerMenu?.setSearchDraft(query, scope, matchCase);
   }
 
   public setSearchFeedback(message: string | null): void {

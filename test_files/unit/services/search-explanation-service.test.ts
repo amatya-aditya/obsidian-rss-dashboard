@@ -38,14 +38,13 @@ const regexWorkerFactory: SearchWorkerFactory = () => {
 };
 
 describe("SearchExplanationService", () => {
-  it("describes the exact regex syntax and Dashboard scope before counting", () => {
+  it("describes the exact regex syntax before counting", () => {
     const service = new SearchExplanationService(window);
 
     expect(
       service.describe({
-        surface: "dashboard",
+        surface: "sidebar",
         query: "/OpenAI/i",
-        scope: "all",
         targets: [],
       }),
     ).toMatchObject({
@@ -54,7 +53,7 @@ describe("SearchExplanationService", () => {
       mode: "regex",
       pattern: "OpenAI",
       flags: "i",
-      scopeLabel: "All articles",
+      targetDomain: "Feeds, folders/paths, and tags",
     });
   });
 
@@ -75,24 +74,23 @@ describe("SearchExplanationService", () => {
     expect(description.qualifier).toBeUndefined();
   });
 
-  it("counts plain article matches without changing the submitted search", async () => {
+  it("counts plain matches by Sidebar type from the owner's own rules", async () => {
     const service = new SearchExplanationService(window);
 
     const result = await service.explain({
-      surface: "dashboard",
+      surface: "sidebar",
       query: "OpenAI",
-      scope: "page",
       targets: [
         {
-          key: "article-1",
-          value: "OpenAI announces a new model",
-          group: "articles",
+          key: "feed-1",
+          value: "OpenAI blog",
+          group: "feeds",
           plainMatch: true,
         },
         {
-          key: "article-2",
-          value: "A different article",
-          group: "articles",
+          key: "feed-2",
+          value: "A different feed",
+          group: "feeds",
           plainMatch: false,
         },
       ],
@@ -102,9 +100,8 @@ describe("SearchExplanationService", () => {
       state: "complete",
       mode: "plain",
       query: "OpenAI",
-      scopeLabel: "This page",
-      targetDomain: "Article titles",
-      counts: { articles: 1 },
+      targetDomain: "Feeds, folders/paths, and tags",
+      counts: { feeds: 1, folders: 0, tags: 0 },
     });
   });
 
@@ -160,15 +157,13 @@ describe("SearchExplanationService", () => {
     );
 
     const empty = await service.explain({
-      surface: "dashboard",
+      surface: "sidebar",
       query: "  ",
-      scope: "all",
       targets: [],
     });
     const invalid = await service.explain({
-      surface: "dashboard",
+      surface: "sidebar",
       query: "//",
-      scope: "all",
       targets: [],
     });
 
@@ -191,14 +186,13 @@ describe("SearchExplanationService", () => {
     const service = new SearchExplanationService(window, 1, neverResponds);
 
     const result = await service.explain({
-      surface: "dashboard",
+      surface: "sidebar",
       query: "/OpenAI/",
-      scope: "page",
       targets: [
         {
-          key: "article-1",
+          key: "feed-1",
           value: "OpenAI news",
-          group: "articles",
+          group: "feeds",
           plainMatch: false,
         },
       ],

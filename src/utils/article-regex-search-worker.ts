@@ -53,7 +53,10 @@ self.onmessage = (event) => {
  * start-up latency, which can exceed the deadline on a loaded machine (#1931).
  * Returns the engine's message, or null when the pattern compiles.
  */
-function findPatternSyntaxError(pattern: string, flags: string): string | null {
+export function findPatternSyntaxError(
+  pattern: string,
+  flags: string,
+): string | null {
   try {
     // The call form compiles exactly like `new RegExp` and throws the same
     // SyntaxError; the compiled expression is deliberately not kept because the

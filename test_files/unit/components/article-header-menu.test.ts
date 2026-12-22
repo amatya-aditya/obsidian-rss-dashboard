@@ -37,7 +37,6 @@ describe("ArticleHeaderMenu Component", () => {
     callbacks = {
       onSearch: vi.fn(),
       onSearchSubmit: vi.fn(),
-      onExplainSearch: vi.fn(),
       onSearchScopeChange: vi.fn(),
       onSortChange: vi.fn(),
       onGroupChange: vi.fn(),
@@ -96,12 +95,11 @@ describe("ArticleHeaderMenu Component", () => {
     ).toBe("Search in:");
   });
 
-  // The menu must not show the search options before the field is reached, and
-  // it must not take them away again while a press is in progress either
-  // (#1931, #1977). The rows are collapsed by stylesheet until the search area
-  // carries the reveal class, which the first focus adds and only closing the
-  // menu clears: no blur ever collapses them.
-  it("shows the search options once the field takes focus and keeps them there", () => {
+  // The Search options are shown only by the Search settings toggle (#1927),
+  // which replaced the reveal-on-focus of #1977. Focus moving into or out of
+  // the field never changes them, so no press can move a control between press
+  // and release (#1931).
+  it("does not reveal the search options when the field takes focus", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
 
@@ -110,9 +108,6 @@ describe("ArticleHeaderMenu Component", () => {
     );
     const searchInput = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
-    );
-    const scopeRow = container.querySelector<HTMLElement>(
-      ".rss-dashboard-article-search-scope-row",
     );
     const markAllButton = container.querySelector<HTMLButtonElement>(
       ".rss-dashboard-mark-all-button",
@@ -123,121 +118,98 @@ describe("ArticleHeaderMenu Component", () => {
 
     const revealed = () => searchArea.classList.contains("has-search-options");
 
+    searchInput.focus();
     expect(revealed()).toBe(false);
 
-    searchInput.focus();
-    expect(revealed()).toBe(true);
-    expect(
-      scopeRow?.querySelector(
-        '[role="combobox"] .rss-dashboard-themed-select-value',
-      )?.textContent,
-    ).toBe("This page");
-
-    // A control outside the search area takes focus: this is the blur that used
-    // to collapse the row under the user's finger between press and release.
-    markAllButton.focus();
-    expect(revealed()).toBe(true);
-
-    searchInput.focus();
     searchInput.value = "bulk";
     searchInput.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(revealed()).toBe(true);
-
-    searchInput.blur();
-    expect(revealed()).toBe(true);
+    markAllButton.focus();
+    expect(revealed()).toBe(false);
   });
 
-  it("collapses the search options again when the menu is closed", () => {
+  it("keeps open search options laid out whatever has focus", () => {
+    settings.display.showSearchOptions = true;
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
 
-    const hamburger = container.querySelector<HTMLElement>(
-      ".rss-dashboard-hamburger-button",
-    )!;
     const searchArea = container.querySelector<HTMLElement>(
       ".rss-dashboard-article-search-area",
     )!;
     const searchInput = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     )!;
+    const markAllButton = container.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-mark-all-button",
+    )!;
+    const scopeRow = container.querySelector<HTMLElement>(
+      ".rss-dashboard-article-search-scope-row",
+    );
 
-    hamburger.click();
-    searchInput.focus();
     expect(searchArea.classList.contains("has-search-options")).toBe(true);
+    expect(
+      scopeRow?.querySelector(
+        '[role="combobox"] .rss-dashboard-themed-select-value',
+      )?.textContent,
+    ).toBe("This page");
 
-    hamburger.click();
-    expect(searchArea.classList.contains("has-search-options")).toBe(false);
-
-    hamburger.click();
-    expect(searchArea.classList.contains("has-search-options")).toBe(false);
+    searchInput.focus();
+    markAllButton.focus();
+    searchInput.blur();
+    expect(searchArea.classList.contains("has-search-options")).toBe(true);
   });
 
-  it("submits non-empty search only by button or Enter", () => {
+  it("submits the draft on Enter and has no Search or Explain search button", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
     const input = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     )!;
-    const button = container.querySelector<HTMLButtonElement>(
-      ".rss-dashboard-article-search-submit-button",
-    );
+    const pressEnter = () =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
 
-    expect(button).not.toBeNull();
-    expect(button?.textContent).toBe("Search");
-    expect(button?.disabled).toBe(true);
+    expect(input.getAttribute("enterkeyhint")).toBe("search");
+    expect(
+      container.querySelector(".rss-dashboard-article-search-submit-button"),
+    ).toBeNull();
+    expect(
+      container.querySelector(".rss-dashboard-article-search-explain-button"),
+    ).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll("button")).map(
+        (button) => button.textContent,
+      ),
+    ).not.toContain("Explain search");
 
     input.value = "x";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     expect(callbacks.onSearch).toHaveBeenCalledWith("x");
     expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
-    expect(button?.disabled).toBe(false);
 
-    button?.click();
+    pressEnter();
     expect(callbacks.onSearchSubmit).toHaveBeenCalledOnce();
 
+    // An empty field submits too: applying the empty search clears one.
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    pressEnter();
+    expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(2);
+
+    // Enter that confirms an IME composition is not a submit (#1927).
     input.dispatchEvent(
       new KeyboardEvent("keydown", {
         key: "Enter",
+        isComposing: true,
         bubbles: true,
         cancelable: true,
       }),
     );
     expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(2);
-  });
-
-  it("offers an explanation for the current draft without submitting it", () => {
-    const menu = new ArticleHeaderMenu(settings, "", callbacks);
-    menu.render(container);
-
-    const input = container.querySelector<HTMLInputElement>(
-      ".rss-dashboard-article-search-input",
-    );
-    if (!input) throw new Error("Article search input did not render");
-    input.value = "/^OpenAI/i";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-
-    const explainButton = container.querySelector<HTMLButtonElement>(
-      ".rss-dashboard-article-search-explain-button",
-    );
-    expect(explainButton?.textContent).toBe("Explain search");
-    expect(
-      explainButton?.parentElement?.classList.contains(
-        "rss-dashboard-article-search-actions",
-      ),
-    ).toBe(true);
-    expect(
-      explainButton?.parentElement?.querySelector(
-        ".rss-dashboard-article-search-submit-button",
-      ),
-    ).not.toBeNull();
-    explainButton?.click();
-
-    expect(callbacks.onExplainSearch).toHaveBeenCalledWith(
-      "/^OpenAI/i",
-      "page",
-      explainButton,
-    );
-    expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
   });
 
   it("keeps the search scope control reachable after the query is cleared", () => {
@@ -269,19 +241,12 @@ describe("ArticleHeaderMenu Component", () => {
     ).not.toBeNull();
   });
 
-  it("keeps Search disabled for whitespace and clears the draft through the input clear control", () => {
+  it("clears the draft through the input clear control without submitting", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
     const input = container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     )!;
-    const button = container.querySelector<HTMLButtonElement>(
-      ".rss-dashboard-article-search-submit-button",
-    )!;
-
-    input.value = "   ";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    expect(button.disabled).toBe(true);
 
     input.value = "query";
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -291,7 +256,6 @@ describe("ArticleHeaderMenu Component", () => {
 
     expect(callbacks.onSearch).toHaveBeenLastCalledWith("");
     expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
-    expect(button.disabled).toBe(true);
   });
 
   it("offers Select articles when the current tag filter can be batch-edited", () => {
@@ -460,61 +424,46 @@ describe("ArticleHeaderMenu Component", () => {
       });
     });
 
-    // A non-empty draft leaves the Search button enabled: a disabled control
-    // cannot take focus, and this test is about focus.
     function renderMenu() {
+      settings.display.showSearchOptions = true;
       const menu = new ArticleHeaderMenu(settings, "lantern", callbacks);
       menu.render(container);
-      const area = container.querySelector<HTMLElement>(
-        ".rss-dashboard-article-search-area",
+      const scope = container.querySelector<HTMLElement>(
+        ".rss-dashboard-article-search-scope",
       )!;
-      const input = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-article-search-input",
-      )!;
-      const submit = container.querySelector<HTMLButtonElement>(
-        ".rss-dashboard-article-search-submit-button",
-      )!;
-      return { menu, area, input, submit };
+      return { menu, scope };
     }
 
-    // The menu a search-state render rebuilds is still fading in, so the field
-    // refuses focus and the reveal latch never fires; the retry is what keeps
-    // the options laid out where the user left them (#1977).
-    it("reveals the options and focuses the control once the menu accepts focus", async () => {
-      const { menu, area, input, submit } = renderMenu();
+    // The menu a search-state render rebuilds is still fading in, so its
+    // controls refuse focus; the retry is what puts the person back on the
+    // control they were using (#1977).
+    it("focuses the control once the menu accepts focus", async () => {
+      const { menu, scope } = renderMenu();
       // The rebuilt menu is still hidden: everything refuses focus until it has
       // faded in, which is the state a rejected submit renders into.
       let menuHidden = true;
-      const realInputFocus = input.focus.bind(input);
-      const realSubmitFocus = submit.focus.bind(submit);
-      vi.spyOn(input, "focus").mockImplementation(() => {
+      const realScopeFocus = scope.focus.bind(scope);
+      vi.spyOn(scope, "focus").mockImplementation(() => {
         if (menuHidden) return;
-        realInputFocus();
-      });
-      vi.spyOn(submit, "focus").mockImplementation(() => {
-        if (menuHidden) return;
-        realSubmitFocus();
+        realScopeFocus();
       });
 
-      const result = menu.focusSearchControl("submit");
-      expect(area.classList.contains("has-search-options")).toBe(false);
+      const result = menu.focusSearchControl("scope");
       expect(frames, "a refused attempt schedules a retry").toHaveLength(1);
 
       menuHidden = false;
       frames.shift()?.(0);
 
       await expect(result).resolves.toBe(true);
-      expect(document.activeElement).toBe(submit);
-      expect(area.classList.contains("has-search-options")).toBe(true);
+      expect(document.activeElement).toBe(scope);
       expect(frames).toHaveLength(0);
     });
 
     it("resolves false after a bounded number of frames", async () => {
-      const { menu, input, submit } = renderMenu();
-      vi.spyOn(input, "focus").mockImplementation(() => {});
-      vi.spyOn(submit, "focus").mockImplementation(() => {});
+      const { menu, scope } = renderMenu();
+      vi.spyOn(scope, "focus").mockImplementation(() => {});
 
-      const result = menu.focusSearchControl("submit");
+      const result = menu.focusSearchControl("scope");
       for (let i = 0; i < 50 && frames.length > 0; i++) frames.shift()?.(0);
 
       await expect(result).resolves.toBe(false);

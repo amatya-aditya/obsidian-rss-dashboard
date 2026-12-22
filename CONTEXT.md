@@ -188,16 +188,32 @@ _Avoid_: Regex mode (there is no separate mode toggle), regular-expression diale
 ## Dashboard article search
 
 **Dashboard article search**:
-A plain or [[Regex search expression]] over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted; clearing the query to empty removes the search immediately.
+A plain or [[Regex search expression]] over article titles in the current dashboard scope, either the current page or all eligible articles in the current view. It applies only when submitted with Enter, as in Obsidian's core Search; submitting or clearing an empty query removes the search.
 _Avoid_: Sidebar search, global search
 
 **Search draft**:
-The query and scope currently being edited for [[Dashboard article search]]. Changing a nonempty draft does not change visible results until it is submitted.
+The query, scope, and [[Match case]] setting currently being edited for [[Dashboard article search]]. Changing a nonempty draft does not change visible results until it is submitted.
 _Avoid_: Applied article search, search results
 
 **Applied article search**:
-The submitted title query and scope currently filtering the dashboard's article results. It remains in effect while a new nonempty [[Search draft]] is edited, and is replaced on submission or cleared when the query becomes empty or the navigation context changes.
+The submitted title query, scope, and [[Match case]] setting currently filtering the dashboard's article results. It remains in effect while a new nonempty [[Search draft]] is edited, and is replaced on submission or cleared when the query becomes empty or the navigation context changes.
 _Avoid_: Search draft, live query
+
+**Match case**:
+A [[Dashboard article search]] option that makes plain-text matching case-sensitive; off by default, plain text ignores case. It does not apply to a [[Regex search expression]], whose own flags alone decide case sensitivity. It is part of the [[Search draft]], so changing it takes effect only on submission, and it returns to off when the navigation context changes.
+_Avoid_: Case-sensitive mode, regex case flag
+
+**Search explanation**:
+The on-demand report for a [[Sidebar search]] that says how the query is read and how many items it matches. [[Dashboard article search]] has none; its [[Query breakdown]] describes the query and the stats row counts the matches. To be replaced in the sidebar by [[Search options]] as well.
+_Avoid_: Query breakdown, explain search terms
+
+**Search options**:
+The rows a search field's Search settings toggle shows or hides. For [[Dashboard article search]] they are the [[Query breakdown]] and the scope selector. The open state is one saved preference, closed by default; while closed the scope keeps its last value.
+_Avoid_: Search settings menu, explain search terms
+
+**Query breakdown**:
+An inline description of the current [[Search draft]] for [[Dashboard article search]]: whether it is plain text or a [[Regex search expression]], its pattern and flags, and [[Match case]]. It leaves out the scope, which the scope selector below it shows. It is shown whenever [[Search options]] are open, never counts matches, and never changes results.
+_Avoid_: Search explanation, search help
 
 ## Reader view
 

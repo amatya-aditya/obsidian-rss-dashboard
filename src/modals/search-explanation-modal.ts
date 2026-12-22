@@ -132,9 +132,6 @@ export class SearchExplanationModal extends AccessibleModal {
       this.renderDetail(body, "Pattern", description.pattern);
       this.renderDetail(body, "Flags", description.flags || "None");
     }
-    if (description.scopeLabel) {
-      this.renderDetail(body, "Dashboard scope", description.scopeLabel);
-    }
     if (description.qualifier) {
       this.renderDetail(body, "Sidebar qualifier", description.qualifier);
     }
@@ -143,9 +140,7 @@ export class SearchExplanationModal extends AccessibleModal {
       this.renderDetail(
         body,
         "How plain search works",
-        description.surface === "dashboard"
-          ? "The whole query must appear in the article title, as typed apart from case."
-          : "The Sidebar's name, path, and tag matching rules are applied to the values listed below.",
+        "The Sidebar's name, path, and tag matching rules are applied to the values listed below.",
       );
     }
   }
@@ -166,14 +161,11 @@ export class SearchExplanationModal extends AccessibleModal {
     result: SearchExplanationResult,
   ): void {
     if (result.state === "complete" && result.counts) {
-      const labels =
-        result.surface === "dashboard"
-          ? [["Articles", result.counts.articles ?? 0]]
-          : [
-              ["Feed values", result.counts.feeds ?? 0],
-              ["Folder/path values", result.counts.folders ?? 0],
-              ["Tag values", result.counts.tags ?? 0],
-            ];
+      const labels = [
+        ["Feed values", result.counts.feeds ?? 0],
+        ["Folder/path values", result.counts.folders ?? 0],
+        ["Tag values", result.counts.tags ?? 0],
+      ];
       status.setText(
         `Count complete. ${labels
           .map(([label, count]) => `${label}: ${count}`)
@@ -185,11 +177,9 @@ export class SearchExplanationModal extends AccessibleModal {
       for (const [label, count] of labels) {
         list.createEl("li", { text: `${label}: ${count}` });
       }
-      if (result.surface === "sidebar") {
-        parent.createEl("p", {
-          text: "Counts are searchable values in the local snapshot. One feed can contribute more than one value.",
-        });
-      }
+      parent.createEl("p", {
+        text: "Counts are searchable values in the local snapshot. One feed can contribute more than one value.",
+      });
       return;
     }
     if (result.state === "cancelled") return;

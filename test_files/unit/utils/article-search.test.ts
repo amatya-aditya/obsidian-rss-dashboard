@@ -125,3 +125,32 @@ describe("articleTitleMatchesSearch", () => {
     expect(isArticleSearchActive("   ")).toBe(false);
   });
 });
+
+describe("articleTitleMatchesSearch with Match case (#1927)", () => {
+  it("ignores case for plain text while Match case is off", () => {
+    expect(
+      articleTitleMatchesSearch("Samsung unveils a chip", "SAMSUNG", false),
+    ).toBe(true);
+  });
+
+  it("matches plain text case-sensitively while Match case is on", () => {
+    expect(
+      articleTitleMatchesSearch("Samsung unveils a chip", "Samsung", true),
+    ).toBe(true);
+    expect(
+      articleTitleMatchesSearch("Samsung unveils a chip", "samsung", true),
+    ).toBe(false);
+  });
+
+  it("trims the query before a case-sensitive match", () => {
+    expect(
+      articleTitleMatchesSearch("Samsung unveils a chip", "  unveils a ", true),
+    ).toBe(true);
+  });
+
+  it("leaves regex expressions to the regex matcher whatever Match case says", () => {
+    expect(articleTitleMatchesSearch("Samsung", "/samsung/i", true)).toBe(
+      false,
+    );
+  });
+});
