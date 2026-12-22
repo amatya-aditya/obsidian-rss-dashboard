@@ -55,6 +55,16 @@ control only when the behaviour needs real input, native chrome, or pixel-level
 layout. A CDP screenshot beats a clicked-through run when the only question is
 what the UI shows.
 
+For Obsidian, start with guarded CDP. Use computer use only when a specific CDP
+limitation blocks the check, or the scenario requires real mouse or keyboard
+input, drag behavior, native chrome, or an OS dialog. A request for screenshots
+or a visual inspection alone does not qualify. Before escalating, state which
+observable CDP could not establish, then follow the computer-use tool's access
+and interaction rules.
+
+To toggle Obsidian mobile emulation from the DevTools console, run
+`this.app.emulateMobile(!this.app.isMobile);`.
+
 ## Set up a sandbox
 
 Every item runs in a **sandbox**: a disposable vault, profile, or dataset where
@@ -157,7 +167,12 @@ Work top to bottom. Each item ends in exactly one terminal status:
 
 A read-only run has no 🔧: a failure is 🔴 or ❓. A run with write authority
 (`/test-drive-and-fix`) may use all five. A read-only run may also sit an item
-out as not applicable to the change; say why.
+out as not applicable to the change (⏭); say why.
+
+**Account for every item.** A local route that can still run is in progress, not
+a hand-off: drive it, or correct the setup, rerun once, and record the specific
+blocker you observed. Apart from the not-applicable case above, use ⏭ only for
+what **Pick the lightest route** lists as out of reach or hand-off.
 
 ### Before a feed-refresh hand-off
 
@@ -185,6 +200,19 @@ the afters. Save them outside the vault and outside tracked files, as
 `<repo>/.agent/test-evidence/<branch>/<NN>-<slug>-before.png` and
 `...-after.png` (`.agent/` is gitignored). When a before cannot exist (a brand
 new control with no prior state), take the after alone and say why.
+
+**Failure captures.** When a failure is reproduced, capture its broken state
+before any code changes. Give the capture a unique failure-state filename beside
+the before and after captures and verify the file exists. Never overwrite it
+with a fixed-state screenshot.
+
+**Evidence manifest.** Write `manifest.json` beside the captures in
+`.agent/test-evidence/<branch>/`. Record the tested commit SHA and build
+identity, Obsidian version, disposable vault profile, viewport, theme, and each
+capture's filename and scenario/state, failure captures included. Never include
+a personal vault path or user feed/article data. Update the manifest whenever
+evidence is recaptured or the tested build changes. Captures without a matching
+manifest are unverified: do not report them as current-build evidence.
 
 **Persisted-state changes.** When an item refreshes, migrates, or backfills a
 record that predates the branch build, verify the baseline is durable before
@@ -221,5 +249,5 @@ state. Then report:
 4. ⏭ Hand-off items the user must check themselves, as checkboxes.
 
 A run with write authority also appends its findings in the repo's bug report
-format, its parked decisions, and the commits it made; see the skill you are
+format, its issue drafts, its parked decisions, and the commits it made; see the skill you are
 running for those.

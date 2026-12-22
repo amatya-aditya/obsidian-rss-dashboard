@@ -1,28 +1,16 @@
 ---
 name: test-drive-and-fix
-description: Drive the real app to verify the current work and report results without changing code or committing.
+description: Drive the real app to verify the current work, fix what fails with a regression test and a commit, and park decisions for the user.
 disable-model-invocation: true
 ---
 
-# Test Drive and Report
+# Test Drive and Fix
 
 You take over the machine and **run** the checklist yourself: drive the real
-app, gather evidence, and report what happened. This is a report-only run: do
-not change source or test code, fix failures, commit, push, or create follow-up
-tasks. The user is likely away; record decisions for the final report and
-continue independent checks. (For a list the user clicks through by hand, they
-invoke `/manual-test-checklist`.)
-
-For Obsidian, prefer the repository's guarded headless CDP route. Use the
-Computer Use skill only when a specific CDP limitation blocks the check or the
-scenario requires verifying real mouse/keyboard clicks, drag behavior, native
-chrome, or an OS dialog. Do not load or use Computer Use just to inspect DOM,
-application state, or screenshots that CDP can provide. Before escalating,
-state which observable CDP could not establish; then read and follow the
-Computer Use skill's access and interaction rules.
-
-To toggle Obsidian mobile emulation from the Chrome DevTools Console, run
-`this.app.emulateMobile(!this.app.isMobile);`.
+app, gather evidence, fix what fails, and keep moving. The user is likely away;
+you ping them only for decisions and never wait on them. (For a list the user
+clicks through by hand, they invoke `/manual-test-checklist`. To run the same
+checklist without changing any code, they invoke `/test-drive`.)
 
 ## 1. Build the checklist
 
@@ -36,57 +24,55 @@ they are watching. Done when every item has action → expected result → route
 
 Read `docs/development/test_coverage/test-execution.md` in full for the routes,
 sandbox setup, evidence rules, statuses, and report format, and follow it. You
-are running in report-only mode; a failed item is 🔴 or ❓, never 🔧 Fixed.
+hold write authority here, so 🔧 Fixed is available to you.
 
-For an Obsidian scenario, begin with guarded CDP and verify the attached
-window's vault path with `--expect-vault`. Escalate to Computer Use only under
-the conditions above; a request for screenshots or a visual inspection alone
-does not require real clicks.
+Invoking this skill is the user's opt-in to commit fixes on the current branch.
+It does not cover pushing: push only when the user asks. Never commit on `dev`
+or `master`; when the run starts on one of them, change no code and report each
+failure as 🔴.
 
-When capturing evidence, write `manifest.json` beside the captures in
-`.agent/test-evidence/<branch>/`. Record the tested commit SHA and build
-identity, Obsidian version, disposable vault profile (never a personal vault
-path), viewport, theme, scenario/state for each capture, and each capture
-filename. Do not include personal vault paths or user feed/article data. Update
-the manifest whenever evidence is recaptured or the tested build changes. Treat
-captures without a matching manifest as unverified and do not report them as
-current-build evidence.
+## 3. Fix what fails
 
-When a failure is reproduced, capture its broken state before changing code.
-Give that capture a unique failure-state filename beside the base and fixed
-captures, add it to the manifest, and verify the file exists. Never overwrite a
-failure-state capture with a fixed-state screenshot.
+A failure is a bug report in progress. Before touching code:
 
-## 3. Record failures and park decisions
+1. Confirm it is the change under test and not the sandbox (stale build,
+   missing seed data, plugin not reloaded). Re-run once after correcting
+   the setup.
+2. Build a **red** loop at the right seam: a failing regression test that
+   reproduces the observed symptom (follow the `diagnosing-bugs` discipline).
+3. Fix, watch the test go green, run the repo's required validation, rebuild,
+   reload, and re-run the failed item plus every earlier ✅ item that shares
+   the code you changed.
+4. Commit each fix on its own, stating the cause in the message.
+
+**Fix in scope**: the bug sits in behavior this diff introduced or touched.
+A bug in untouched code gets 🔴 plus a ready-to-file GitHub issue draft in the
+report, and you move on. File the issue only when the user asks.
+
+## 4. Park decisions, keep moving
 
 A **decision** is anything where the expected result is genuinely ambiguous or
-the proposed resolution changes product behavior, UX copy, scope, or data: the
-user's call, not yours. Do not attempt a fix or choose on the user's behalf.
-For each one:
+the fix changes product behavior, UX copy, scope, or data: the user's call, not
+yours. For each one:
 
-1. Mark it ❓ with the options and your recommendation.
-2. Continue with the next item. When later items depend on the answer, test
+1. Send a push notification with the item number, the question, and your
+   recommended answer, when a notification tool is available. Otherwise the
+   report carries it.
+2. Mark it ❓ with the options and your recommendation.
+3. Continue with the next item. When later items depend on the answer, test
    them under your recommended answer and say so.
 
-For a failure, confirm it is not caused by the sandbox (stale build, missing
-seed data, or an unloaded plugin); correct test setup and rerun once. Record
-the observed behavior and evidence, then continue without changing code or
-creating a follow-up task.
+When the user answers mid-run, apply it at the next item boundary and re-run
+what it affects.
 
-## 4. Report
+## 5. Report
 
-Done when every item has a terminal status, required evidence is saved and
-findable, and the sandbox is left in a known state. Follow the report format
-in the execution reference, and append:
+Done when every item has a terminal status, every 🔧 has a commit and a
+regression test, and the sandbox is left in a known state. Follow the report
+format in the execution reference, and append:
 
-Before closing, account for every checklist item. A local route that remains
-runnable is still in progress: drive it or record the specific observed blocker
-and rerun the setup once. Use ⏭ only for checks that require unavailable
-hardware or a second device. Do not report an unfinished local route as a
-hand-off.
-
-1. Each failure in the repo's bug report format (in `AGENTS.md`/`CLAUDE.md`
-   when defined), one per 🔴.
-2. ❓ Parked decisions: question, options, recommendation.
-3. Validation performed and its results. State clearly that no code changes
-   or commits were made by this report-only run.
+1. Each bug in the repo's bug report format (in `AGENTS.md`/`CLAUDE.md` when
+   defined), one per 🔧 and 🔴.
+2. Issue drafts for the out-of-scope 🔴 items.
+3. ❓ Parked decisions: question, options, recommendation.
+4. Commits made, and validation results for the final state.

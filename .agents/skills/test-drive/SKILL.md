@@ -19,6 +19,8 @@ a list the user clicks through by hand, `/manual-test-checklist`.)
 - Do not edit, format, refactor, commit, or push anything. Not even a typo.
 - Do not post a review or comment. Prepare the body; post it only when asked.
 - You still **build** the change into the sandbox — building is not editing.
+- You still save captures and their `manifest.json` under the gitignored
+  `.agent/test-evidence/<branch>/` — evidence is not an edit to the change.
 - If a failure's cause is obvious, describe the fix and point at the exact
   lines; do not apply it.
 
