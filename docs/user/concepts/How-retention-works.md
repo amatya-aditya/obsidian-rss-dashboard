@@ -92,7 +92,10 @@ Retention does not run on a timer. Articles are removed at these moments:
 - **When you select Apply to all feeds or Apply & refresh all** after you change **Max item limit**.
 - **When you run the command Apply feed limits to all feeds.**
 
-So a feed that you never refresh keeps its old articles. Articles past the auto-delete limit do not come back at the next refresh, except undated ones as described above.
+So a feed that you never refresh keeps its old articles. Articles past the auto-delete limit do not come back at the next refresh, with two exceptions:
+
+- Undated articles can come back, as described above.
+- If **Protect unread articles** is on, an old article that you have read is removed. If the feed still lists it, a later refresh adds it again as unread.
 
 If you raise a limit, removed articles return only if the feed still lists them. They can be unread again.
 

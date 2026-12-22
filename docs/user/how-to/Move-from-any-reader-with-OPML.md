@@ -22,7 +22,7 @@ To bring starred articles too, you need a separate `starred.json` export from a 
    - Run the command **Import OPML/XML**.
    - Go to **Settings → RSS Dashboard → Import/Export** and select **Import OPML/XML**.
 3. Select **Import file...** and choose the file.
-4. Under **Preview**, clear the checkbox of any feed or folder you do not want. Use the pencil button to rename a feed or folder.
+4. Under **Preview**, clear the checkbox of any feed or folder you do not want. Use the pencil button to rename a folder, or to fix a feed name that is marked as invalid.
 5. If a name is marked as invalid, rename it or select **Auto-fix invalid names**. The import button stays off until every selected feed is valid.
 6. Under **Import mode**, choose [**Update** or **Replace**](#choose-an-import-mode).
 7. Select the import button, for example **Import 40 feeds**.
@@ -32,6 +32,9 @@ To bring starred articles too, you need a separate `starred.json` export from a 
 > **Screenshot placeholder:** The Import OPML/XML window with a folder tree in the preview, one feed marked Already exists, and the Update and Replace modes.
 
 The feeds appear in the sidebar at once. RSS Dashboard then fetches their articles in the background.
+
+> [!NOTE]
+> When a feed's articles arrive, the feed takes the name that the feed itself supplies. This replaces the name from the file and any name you typed in the preview. To use your own name, rename the feed after its articles arrive.
 
 If another refresh of several feeds is running, the import does not start. Wait for it to finish, or stop it, and import again.
 
@@ -58,7 +61,7 @@ In versions before 2.8.0, **Replace** was named **Overwrite**.
 
 - Nested folders in the file become nested folders in RSS Dashboard.
 - If a feed in the file has its own `category` value, that value sets the folder instead of the nesting. A `/` in it separates a folder from its subfolder.
-- A feed without a folder appears under `<None>` in the preview and is added without a folder.
+- A feed without a folder appears under `<None>` in the preview and is added without a folder. If it is a YouTube or podcast feed, it moves to your default folder for videos or podcasts the next time it refreshes.
 - Empty folders are not added.
 - A feed address that occurs more than once is imported once, in the last folder listed for it.
 

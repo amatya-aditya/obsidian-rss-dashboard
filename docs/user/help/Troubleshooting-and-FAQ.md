@@ -15,16 +15,16 @@ Find your problem below and try the steps in order. If nothing helps, [report a 
 1. Check that the address starts with `http://` or `https://`, and has no spaces.
 2. Open the address in a browser. It must be public. RSS Dashboard has no place for a user name and password, so feeds behind a login do not work.
 3. Paste the website's address instead, then select **Load**. The plugin looks for a feed on that page.
-4. Check what **Status** says:
+4. Read the message in **Status**, or the notice that appears when you save:
 
-| Message                                                                | What to do                                                                                                                                                                                                 |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `the address is a page with no feed we could find…`                    | The page offers no feed. Look for an RSS link on the site                                                                                                                                                  |
-| `the direct request failed and the CORS proxy is disabled`             | The site refused or did not answer. Try later, or turn on **Settings → RSS Dashboard → General → Enable CORS proxy**. The proxy then sees the feed address: see [Network use](../reference/Network-use.md) |
-| `Could not resolve YouTube channel. Please check the URL.`             | See [Which YouTube addresses work?](#which-youtube-addresses-work)                                                                                                                                         |
-| `Feed validation passed, however no content detected.`                 | The feed works but is empty. You can still save it                                                                                                                                                         |
-| `This feed URL already exists`                                         | You follow this feed already. Use [sidebar search](../how-to/Search-the-sidebar.md) to find it                                                                                                             |
-| `Another feed operation is in progress. Please try again in a moment.` | Wait until the refresh or import finishes                                                                                                                                                                  |
+| Message                                                                           | What to do                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `the address is a page with no feed we could find and the CORS proxy is disabled` | The page offers no feed. Look for an RSS link on the site                                                                                                                                                          |
+| `the direct request failed and the CORS proxy is disabled`                        | The site refused or did not answer. Try later, or turn on **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**. The proxy then sees the feed address: see [Network use](../reference/Network-use.md) |
+| `Could not resolve YouTube channel. Please check the URL.`                        | See [Which YouTube addresses work?](#which-youtube-addresses-work)                                                                                                                                                 |
+| `Feed validation passed, however no content detected.`                            | The feed works but is empty. You can still save it                                                                                                                                                                 |
+| `This feed URL already exists`                                                    | You follow this feed already. Use [sidebar search](../how-to/Search-the-sidebar.md) to find it                                                                                                                     |
+| `Another feed operation is in progress. Please try again in a moment.`            | You see this in **Discover**. Wait until the refresh or import finishes                                                                                                                                            |
 
 ### A feed loads but shows no articles
 
@@ -86,9 +86,9 @@ If the site needs a subscription or a login, the plugin cannot get the full text
 
 - **The site refused the request.** Some sites block everything that is not a browser. Select **Open in browser**.
 - **The page timed out.** Select **Try again**. For slow sites, raise **Settings → RSS Dashboard → Article saving → Fetch timeout**. The default is 10 seconds.
-- **The linked file isn't an article.** The link leads to a file, such as a PDF. Select **Open in browser**.
+- **The linked file isn't an article.** The link leads to a file, such as a PDF. Select **Open in browser**. The plugin does not try this link again.
 
-After a failure, the plugin does not fetch that article again by itself for 24 hours, and never again if the link leads to a file. You can select **Try again** at any time.
+After any other failure, the plugin does not fetch that article again by itself for 24 hours. You can select **Try again** at any time.
 
 ### The video disappears in the fetched version
 
@@ -109,7 +109,7 @@ YouTube limits this, not the plugin. A YouTube feed lists only the channel's new
 ### Some or all YouTube feeds fail
 
 1. Wait an hour and refresh. From time to time YouTube's own feed service returns errors such as `status 404` for channels that exist. Then other feed readers have the same problem.
-2. If you follow many channels, expect some to fail. Without its API, YouTube answers only a limited number of feed requests at a time: around 15. This limit is YouTube's own, and no setting in RSS Dashboard changes it. Use **Retry failed feeds** in the menu of the **All feeds** row, and choose a longer refresh interval.
+2. If you follow many channels, expect some to fail. Without its API, YouTube answers only a limited number of feed requests at a time: around 15. This limit is YouTube's own. No setting in RSS Dashboard changes it. Use **Retry failed feeds** in the menu of the **All feeds** row, and choose a longer refresh interval.
 3. Open the feed's address in a browser. If it fails there too, the problem is at YouTube.
 4. If one channel fails for days, add it again from its channel page.
 
@@ -190,7 +190,7 @@ Version 3.0 does not write to the two older storage modes. Select **Migrate** in
 
 ### What does the plugin send, and to whom?
 
-There is no tracking, and no account. The plugin contacts the feeds you follow and a few other services. When a direct request fails, a third-party proxy can see the address, because the CORS proxy fallback is on by default. [Network use](../reference/Network-use.md) has the full list and says what you can turn off.
+There is no tracking, and no account. The plugin contacts the feeds you follow and a few other services. When a direct request fails, third-party proxies can see the address, because the CORS proxy fallback is on by default. [Network use](../reference/Network-use.md) has the full list and says what you can turn off.
 
 ## Related pages
 

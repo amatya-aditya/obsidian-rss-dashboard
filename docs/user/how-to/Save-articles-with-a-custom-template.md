@@ -86,7 +86,7 @@ A feed's own template wins over the global default. The full order is in [Templa
 4. To use another file name once, enter a **Filename pattern override (optional):**. **Filename preview:** shows the result.
 5. Select **Save**.
 
-The save button of an article that is already saved opens its note. Podcast episodes are the exception: their save button opens a menu with **Save a copy with a custom template…**, which creates a second note and leaves the first one as it is.
+The save button of an article that is already saved opens its note. Podcast episodes are the exception: in article lists and in the reader tab, their save button opens a menu with **Save a copy with a custom template…**, which creates a second note and leaves the first one as it is.
 
 > [!WARNING]
 > The choice in **Saved template:** can also change the feed. If you select a template and the feed has none, the feed uses that template from then on. If the feed has another one, you are asked first. If you save with **Current template**, the feed loses its template and follows the global default again. Saving a copy never changes the feed.

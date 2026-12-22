@@ -93,7 +93,7 @@ RSS Dashboard pulls from FreshRSS in these cases:
 On each pull:
 
 - A subscription is linked to a feed you already have if the addresses match. The feed keeps its folder and name. From then on it gets articles only from FreshRSS, and **Exclude from refresh** is on in its settings.
-- Any other subscription becomes a new feed in your **Default RSS folder**, which is `RSS` unless you changed it.
+- Any other subscription becomes a new feed in your **Default RSS folder**, which is `RSS` unless you changed it in **Settings → RSS Dashboard → Storage**.
 - Each feed receives up to 250 articles, newest first. If FreshRSS has more, a notice tells you to refresh again.
 - Your retention limits apply. With the default limits of 50 articles for each feed and 30 days, older articles are removed again unless they are protected. See [How retention works](../concepts/How-retention-works.md).
 

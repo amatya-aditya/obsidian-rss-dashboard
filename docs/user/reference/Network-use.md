@@ -31,25 +31,31 @@ These work without changing any setting.
 | **Article websites**                                   | You open an article in the Reader, save one with the full text, or fetch a cover                                                     | A request for the article's web address             | No setting stops this when you open an article. For saving, set **Default save version** to **RSS content**. |
 | **Images and media in articles**, from their own hosts | A cover, article image, podcast cover, podcast episode or video is shown or played. Opening an episode already loads its first part. | A request for the file                              | Turn off **Show cover images** for covers in the article list. No setting stops images in the Reader.        |
 
-Some articles are not fetched when you open them: videos, some newsletters that already include the full text, and pages that failed before. You can still ask for these. An imported starred article waits for you to select **Fetch now**.
+Some articles are not fetched when you open them:
+
+- Videos and podcast episodes.
+- Some newsletters that already include the full text. Select **Show fetched content** to fetch the page.
+- Pages that failed in the last 24 hours. Select **Try again** to fetch the page.
+- Links that lead to a file, such as a PDF.
+- Imported starred articles. Select **Fetch now** to fetch the page.
 
 ### Backup routes for blocked websites
 
-**Enable CORS proxy** is on by default. When a website cannot be reached directly, the plugin asks one of these services to fetch the page. **The service sees the address of the feed or article.** The plugin always tries the website directly first.
+**Enable CORS proxy** is on by default. When a feed cannot be loaded directly, or a website refuses a request for an article, the plugin asks these services in turn to fetch it. **Each service that it asks sees the address of the feed or article.** The plugin always tries the website directly first.
 
-| Service        | Host                      | Used for                        |
-| -------------- | ------------------------- | ------------------------------- |
-| AllOrigins     | `api.allorigins.win`      | Feeds and articles              |
-| CodeTabs       | `api.codetabs.com`        | Feeds and articles              |
-| Isomorphic-Git | `cors.isomorphic-git.org` | Feeds and articles              |
-| ThingProxy     | `thingproxy.freeboard.io` | Feeds and articles              |
-| RSS2JSON       | `api.rss2json.com`        | Feeds only                      |
-| Your own       | The address you enter     | Articles and Pocket Casts links |
+| Service        | Host                      | Used for                                              |
+| -------------- | ------------------------- | ----------------------------------------------------- |
+| AllOrigins     | `api.allorigins.win`      | Feeds and articles                                    |
+| CodeTabs       | `api.codetabs.com`        | Feeds and articles                                    |
+| Isomorphic-Git | `cors.isomorphic-git.org` | Feeds and articles                                    |
+| ThingProxy     | `thingproxy.freeboard.io` | Feeds and articles                                    |
+| RSS2JSON       | `api.rss2json.com`        | Feeds, and articles if you choose it in **Proxy URL** |
+| Your own       | The address you enter     | Articles and Pocket Casts links                       |
 
-To stop all of these, turn off **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**, then restart Obsidian. One case remains: turning on site icons or show artwork downloads the affected feeds again, and that can still use a proxy.
+To stop all of these, turn off **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**, then restart Obsidian. One case remains: turning on any of the three feed icon settings in **Sidebar** downloads the affected feeds again, and that can still use a proxy.
 
 > [!IMPORTANT]
-> The service you choose in **Proxy URL** is used for full articles, but not for feeds. When a feed cannot be reached directly, the plugin tries the built-in services whatever you choose. If a feed address is private, for example because it contains a personal key, turn the proxy off.
+> The service you choose in **Proxy URL** is used for full articles, but not for feeds. When a feed cannot be reached directly, the plugin tries the built-in services whatever you choose. On Android, feed refreshes try only AllOrigins. If a feed address is private, for example because it contains a personal key, turn the proxy off.
 
 **Test all proxies** and **Test selected proxy** ask each service for `https://example.com/`. They run only when you select them, and never send your feeds. _Added in 2.8.0._
 
@@ -93,7 +99,7 @@ If you have installed the separate Webpage HTML Export plugin, **Use web viewer*
 | **Image hosts**, for saved covers            | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                              |
 | **Your FreshRSS server**                     | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted. |
 
-FreshRSS is contacted when you select **Test connection** and when you refresh the dashboard. The plugin only reads from the server, and does not send your read marks or stars back. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
+FreshRSS is contacted when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**. The plugin only reads from the server, and does not send your read marks or stars back. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
 
 ## Contact as few services as possible
 

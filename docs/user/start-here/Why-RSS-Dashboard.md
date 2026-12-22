@@ -28,7 +28,7 @@ A hosted reader is a web service that collects your feeds on its own servers. Se
 The plugin does not collect usage data or report what you do. It still uses the network, and some requests reach third parties:
 
 - **Feed requests** go to the server of each feed you follow. Article pages, images, audio and video come from their publishers or hosts. Like any website, those servers can see your IP address.
-- **The CORS proxy fallback** is on by default. When a direct request for a feed or article fails, the plugin retries through a third-party proxy, which then sees that address. To stop this, turn off **Settings → RSS Dashboard → General → Enable CORS proxy**.
+- **The CORS proxy fallback** is on by default. When a feed cannot be loaded directly, or a site refuses a request for an article, the plugin retries through third-party proxies, which then see that address. To stop this, turn off **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**, then restart Obsidian.
 - **Favicon lookups** send a feed's domain name to Google's favicon service. Site icons for ordinary RSS feeds are off by default. Mastodon feeds without a profile image can also use this service.
 
 [Network use](../reference/Network-use.md) lists every service, what triggers it and how to turn it off.

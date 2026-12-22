@@ -63,7 +63,7 @@ For the other options and how to get the full text of an article, see [Import st
 
 ## Check the result
 
-- Compare the number of articles in the preview with the counts in the README file in the archive.
+- Compare the number of articles in the import notice with the number you selected.
 - In the sidebar, look for feeds that could not be fetched.
 
 ## Related pages

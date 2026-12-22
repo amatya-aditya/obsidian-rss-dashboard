@@ -25,18 +25,18 @@ The **Add feed** window has the same two sections, except that **Feed refresh ti
 
 Some options follow the global setting. Others are copied into the feed when you add it, and then belong to the feed.
 
-| Option                            | Value for a new feed                           | Which value applies                                                                   |
-| --------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------- |
-| **Rules**                         | No rules, **Override global rules** off        | Global rules and feed rules together. With override on, feed rules only               |
-| **Auto delete articles duration** | A copy of the global default (30 days)         | Always the feed's value                                                               |
-| **Max items limit**               | A copy of the global default (50 articles)     | Always the feed's value                                                               |
-| **Auto-refresh interval**         | **Use global setting**                         | The feed's value, unless it is **Use global setting**                                 |
-| **Feed refresh timeout**          | **Use global timeout** (30 seconds by default) | The feed's value, unless it is **Use global timeout**                                 |
-| **Exclude from refresh**          | Off                                            | When on, it overrides **Auto-refresh interval**                                       |
-| **Article content shown first**   | **Use global setting**                         | The feed's value, unless it is **Use global setting**                                 |
-| **Article template**              | **Use global default template**                | The feed's template, then the global default template, then the built-in template box |
-| **Custom auto-tags**              | **None**                                       | Added to the folder and feed-type tags. Nothing is replaced                           |
-| **Feed encoding**                 | **Auto-detect**                                | The feed's value. There is no global setting                                          |
+| Option                            | Value for a new feed                           | Which value applies                                                                                  |
+| --------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| **Rules**                         | No rules, **Override global rules** off        | Global rules and feed rules together. With override on, feed rules only                              |
+| **Auto delete articles duration** | A copy of the global default (30 days)         | Always the feed's value                                                                              |
+| **Max items limit**               | A copy of the global default (50 articles)     | Always the feed's value                                                                              |
+| **Auto-refresh interval**         | **Use global setting**                         | The feed's value, unless it is **Use global setting**                                                |
+| **Feed refresh timeout**          | **Use global timeout** (30 seconds by default) | The feed's value, unless it is **Use global timeout**                                                |
+| **Exclude from refresh**          | Off                                            | When on, it overrides **Auto-refresh interval**                                                      |
+| **Article content shown first**   | **Use global setting**                         | The feed's value, unless it is **Use global setting**                                                |
+| **Article template**              | **Use global default template**                | The feed's template, then the global default template, then the text in **Default article template** |
+| **Custom auto-tags**              | **None**                                       | Added to the folder and feed-type tags. Nothing is replaced                                          |
+| **Feed encoding**                 | **Auto-detect**                                | The feed's value. There is no global setting                                                         |
 
 > [!IMPORTANT]
 > A new global **Default auto delete duration (new feeds)** does not change the feeds you already have, also when you select **Apply now**. A new global max items limit asks whether to apply it to all feeds. **Apply to all feeds** replaces every feed's own limit.

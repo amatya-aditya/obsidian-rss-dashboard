@@ -26,7 +26,7 @@ You need a free GitHub account.
    - **Device:** the operating system, and whether it is a desktop, a phone or a tablet. Say so if you use a pop-out window.
    - **Steps:** what you selected, in order, starting from when you open the dashboard.
    - **Result:** what you expected, and what happened instead.
-   - **Error message:** the exact text. For a feed that fails, select the warning icon beside it in the sidebar and copy the text from there.
+   - **Error message:** the exact text. For a feed that fails, select the error icon (an exclamation mark in a circle) beside it in the sidebar and copy the text from there.
    - **Feed address:** the address of a public feed that shows the problem.
 4. Add a screenshot if it helps.
 

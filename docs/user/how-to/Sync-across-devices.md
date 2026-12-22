@@ -49,7 +49,8 @@ A new install keeps its data in the plugin's own folder. That storage works on o
    - **Installed community plugins.** Accept the message about syncing plugins. Without this, the plugin and the small file that tells it where your data is never arrive.
    - **Sync all other types.** Without this, your feed list, read marks and articles never arrive.
 2. Open the Sync activity log and wait until it shows today's date and time with "Fully synced".
-3. In the vault's file explorer, check that these files are there:
+3. In Obsidian's settings, open **Files and links** and turn on **Detect all file extensions**. Without this, the file explorer hides these files.
+4. In the vault's file explorer, check that these files are there:
    - your metadata folder, with `data.json` and `user-state.json`
    - your feed storage folder, with its feed files
 
@@ -90,9 +91,9 @@ Version 3.0 is more careful than earlier versions. It does not save the empty li
 
 ## Use the plugin on several devices
 
-- **Changes on two devices are combined.** _Added in 2.8.0._ If you edit different feeds, folders or settings on two open devices, both edits are kept. If you edit the same one on both, the edit that arrives by sync wins, and a notice tells you.
+- **Changes on two devices are combined.** _Added in 2.8.0._ If you edit different feeds, folders or settings on two open devices, both edits are kept. If you edit the same one on both, only one edit is kept. Usually it is the edit that arrives by sync, and a notice tells you.
 - **Let sync finish before you switch.** Changes that arrive while Obsidian is closed are not combined in this way.
-- **Every save counts as a change.** The plugin makes the settings file a slightly different size each time it saves, so that Obsidian Sync notices small edits such as a renamed folder.
+- **Every save counts as a change.** The plugin gives the settings file a slightly different size each time it saves that file, so that Obsidian Sync notices small edits such as a renamed folder.
 - **Wait before you clean up.** Files that you move to the trash in a synced folder are removed from your other devices too.
 
 ## Related pages

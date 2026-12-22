@@ -55,12 +55,12 @@ Each article gets the defaults of one type only. RSS Dashboard uses the first ty
 | Order | Type     | When it applies                                                 | Setting                                             | Selected by default |
 | ----- | -------- | --------------------------------------------------------------- | --------------------------------------------------- | ------------------- |
 | 1     | Video    | Video articles in a video feed. YouTube has its own setting     | **Tag for video articles**, **Default YouTube tag** | `Video`             |
-| 2     | Podcast  | Episodes in a podcast feed                                      | **Default podcast tag**                             | See note            |
+| 2     | Podcast  | All articles in a podcast feed                                  | **Default podcast tag**                             | See note            |
 | 3     | Mastodon | Mastodon feeds                                                  | **Default Mastodon tag**                            | None                |
 | 4     | Smallweb | Feeds directly in the folder set as **Default smallweb folder** | **Default smallweb tag**                            | See note            |
 | 5     | RSS      | All other feeds                                                 | **Default RSS tag**                                 | See note            |
 
-An article that is not a video in a video feed gets no feed-type default. The same is true for an article without audio in a podcast feed.
+An article that is not a video in a video feed gets no feed-type default. In a podcast feed, every article gets the podcast default, even one without audio.
 
 To change a default, select **Add tag** in its row, select the tags, then select **Apply**. If you select no tags, that type gets no default tag. **Reset tag names** restores the original choices.
 

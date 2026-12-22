@@ -22,7 +22,7 @@ To keep a copy, select **Save keyboard shortcuts to a vault note** in that windo
 - They do nothing while you type in a text field or while a dialog is open.
 - Dashboard keys do nothing while a button or link has focus.
 - They do nothing together with `Ctrl`, `Cmd` or `Alt`, so your Obsidian hotkeys keep working.
-- If you hold a key, only moving, scrolling and font size keys repeat. All other keys act once.
+- If you hold a key, only the keys that move between articles or sidebar items, scroll, or change the font size repeat. All other keys act once.
 - You cannot change these keys. To use other ones, give the matching command a hotkey.
 
 ## General Navigation
@@ -108,7 +108,8 @@ closed. `k` closes the Reader and does nothing when no Reader is open.
 ## Sidebar Navigation
 
 The arrow keys and `Shift + r` work this way only while the sidebar has focus. Press
-`Shift + s` to move there.
+`Shift + s` to move there. While the sidebar has focus, `Enter` alone also opens the
+focused item.
 
 | Shortcut                  | Action               |
 | ------------------------- | -------------------- |

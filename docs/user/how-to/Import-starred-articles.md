@@ -37,11 +37,11 @@ Every imported article is starred. An article that the file marks as read is imp
 
 ## Options
 
-| Option                        | Default           | What it does                                                                                                      |
-| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| **New-feed folder**           | `Starred imports` | The folder for every feed this import creates. If you empty the field, the default returns.                       |
-| **New-feed metadata refresh** | Off               | Fetches the title, site address, icon and current articles of each new feed right after the import.               |
-| **Import labels as tags**     | On                | Turns the labels in the file into tags. Off leaves out label tags, but keeps tags you add by hand in the preview. |
+| Option                        | Default           | What it does                                                                                                                        |
+| ----------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **New-feed folder**           | `Starred imports` | The folder for every feed this import creates. If you empty the field, the default returns.                                         |
+| **New-feed metadata refresh** | Off               | Fetches the site address, icon and current articles of each new feed right after the import. The feed keeps its name from the file. |
+| **Import labels as tags**     | On                | Turns the labels in the file into tags. Off leaves out label tags, but keeps tags you add by hand in the preview.                   |
 
 ### New feeds
 
@@ -52,7 +52,7 @@ With **New-feed metadata refresh** off, a new feed starts with only the name and
 ### Tags
 
 - A label uses your existing tag if the names match. Capital letters do not matter.
-- **New tags (N)** lists each tag that the import will add to your tag list. It updates as you select articles or edit tags. Select a tag to edit it, or use the buttons beside the heading to set one color for all, randomize the colors or reset them.
+- **New tags (N)** lists each tag that the import will add to your tag list. It updates as you select articles or edit tags. If **Import labels as tags** is off, a new tag you add by hand goes on the article but not into your tag list. Select a tag to edit it, or use the buttons beside the heading to set one color for all, randomize the colors or reset them.
 - To change the tags of one article, select the tags at the end of its row. You can add, remove or create tags.
 
 ## Entries that cannot be imported

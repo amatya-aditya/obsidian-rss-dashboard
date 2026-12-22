@@ -57,9 +57,12 @@ Do this on the device where your articles appear. The plugin can move only artic
 
 ### Change the metadata location
 
-Enter a folder in **Metadata data.json location** and select **Apply metadata location**. The plugin moves `data.json` and `user-state.json`, then asks whether to delete the previous copy.
+Enter a folder in **Metadata data.json location** and select **Apply metadata location**. The plugin writes `data.json` and `user-state.json` to the new folder. If a previous copy is left in another folder, it asks whether to delete it.
 
 If you clear this setting, the plugin asks to move the vault copy of `data.json` to the trash. Your settings then go back to the plugin's folder.
+
+> [!WARNING]
+> While this setting is empty, `user-state.json` is kept in `.rss-dashboard-data`. Most sync tools skip that hidden folder, so your read, starred, saved and tag marks do not sync.
 
 ## Read-only vaults
 
@@ -96,10 +99,10 @@ Your original files are kept. The plugin also keeps an exact copy of the plugin 
 
 ### Where the new files go
 
-- If your shards were in a visible vault folder, the new ones go to `RSS Dashboard/Feed storage`.
-- If they were in a hidden folder or the default location, the new ones go to `.rss-dashboard-data-v2`.
+- If your shards were in a visible vault folder, the new files go to `RSS Dashboard/Feed storage`.
+- If they were in a hidden folder or the default location, the new files go to `.rss-dashboard-data-v2`.
 
-The migration window does not show the destination.
+In both cases, the shards are in a `feeds` subfolder. The migration window does not show the destination. After you migrate, both locations are shown on the Storage page.
 
 > [!IMPORTANT]
 > Most sync tools skip folders whose names start with a dot. If your data is now in `.rss-dashboard-data-v2` and you sync your vault, change **both** locations to visible folders after you migrate.
@@ -116,14 +119,14 @@ Migration changes nothing when it cannot read all of your old data. It names the
 
 _Added in 3.0.0._
 
-On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, including `user-state.json`, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of files. It does this so that an incomplete copy never replaces a complete one.
+On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, including `user-state.json`, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of what is missing or damaged. The list names feeds, not file paths. It does this so that an incomplete copy never replaces a complete one.
 
 1. Leave Obsidian open and let sync finish. The plugin checks again when files arrive, and starts saving again when they are all there.
 2. If the message stays after the files have arrived, select **Retry validation**.
-3. If a file never arrives, restore it from a device or backup that you trust, to the path in the list.
+3. If a file never arrives, restore it from a device or backup that you trust. Feed files belong in your **Feed storage folder** and `user-state.json` in your **Metadata data.json location**. Feed file names are codes, not feed titles. If you cannot tell which file you need, copy all the feed files.
 
 > [!WARNING]
-> Do not delete the listed files or create empty ones in their place. **Repair/rebuild storage** cannot bring back articles that this device never loaded.
+> Do not delete the damaged files or create empty ones in place of missing ones. **Repair/rebuild storage** cannot bring back articles that this device never loaded.
 
 You may see other alerts instead:
 
@@ -191,7 +194,7 @@ If some files cannot be moved, the rest still are. The report lists the ones tha
 
 An **Old default storage folder** row appears when `.rss-dashboard-data` still has files in it and neither of your locations uses it. The files may be the originals kept after a migration, so keep them until you are sure that the new storage works.
 
-**Clean up…** moves only `data.json`, `user-state.json` and shard files. Anything else stays, and the folder is removed only if it ends up empty.
+**Clean up…** moves only `data.json`, `user-state.json` and shard files, and skips any that changed in the last 7 days. Anything else stays, and the folder is removed only if it ends up empty.
 
 ### Put a file back
 

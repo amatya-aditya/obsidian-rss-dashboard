@@ -39,11 +39,11 @@ Each word in the list has its own controls:
 
 Under **Highlight locations**, all three options are on by default:
 
-| Option                     | Where it applies                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| **Highlight in titles**    | Article titles in every article list, and the title in the reader                                                  |
-| **Highlight in summaries** | The preview text in card view and feed view. **Show summary** must be on in **Settings → RSS Dashboard → Display** |
-| **Highlight in content**   | The article text in the reader. Code is not highlighted                                                            |
+| Option                     | Where it applies                                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| **Highlight in titles**    | Article titles in every article list, and the title in the reader tab. The title in the inline article view is not highlighted |
+| **Highlight in summaries** | The preview text in card view and feed view. **Show summary** must be on in **Settings → RSS Dashboard → Display**             |
+| **Highlight in content**   | The article text in the reader. Code is not highlighted                                                                        |
 
 To turn all highlights on or off from the dashboard, select **Filters**, then **Show highlights**, then **Apply**. This is the same setting as **Enable word highlighting**.
 
