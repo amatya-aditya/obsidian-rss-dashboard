@@ -34,8 +34,8 @@ page declares the settings fields and methods it needs, and
 `settings-ui-compat` isolates the version-dependent UI calls.
 
 One cross-package edge exists in this direction: `src/utils/domain-icon-helpers.ts`
-imports `settings-ui-compat`. It is one of several upward utils edges, all
-recorded in [the utils spec](./module-utils.md).
+imports `settings-ui-compat`. It is one of several upward utils edges; see
+[the utils spec](./module-utils.md) for where they are recorded.
 
 ## Invariants
 
