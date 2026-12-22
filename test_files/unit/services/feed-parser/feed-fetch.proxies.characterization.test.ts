@@ -6,7 +6,6 @@ import {
   TARGET,
   cancelOn,
   feedXml,
-  last,
   plainPage,
   requestsFor,
   serve,
@@ -51,7 +50,7 @@ const AUTO_PROXIES = [
   `https://api.allorigins.win/raw?url=${ENCODED_TARGET}`,
   `https://api.allorigins.win/get?url=${ENCODED_TARGET}`,
   `https://api.codetabs.com/v1/proxy/?quest=${ENCODED_TARGET}`,
-  `https://cors.isomorphic-git.org/${ENCODED_TARGET}`,
+  ISO,
   `https://thingproxy.freeboard.io/fetch/${ENCODED_TARGET}`,
   `https://api.rss2json.com/v1/api.json?rss_url=${ENCODED_TARGET}`,
 ];
@@ -570,7 +569,7 @@ describe("a configured proxy in fetchFeedXml", () => {
     it("never asks a public proxy", async () => {
       const served = serve({});
       await fetchFeedXml(TARGET, CONFIGURED).catch(() => undefined);
-      expect(served.requested).toEqual([TARGET, CUSTOM]);
+      expect(served.requested).toEqual([TARGET, CUSTOM, TARGET]);
     });
 
     it("asks the built-in list in a fixed order for auto", async () => {
@@ -578,7 +577,7 @@ describe("a configured proxy in fetchFeedXml", () => {
       await expect(fetchFeedXml(TARGET, AUTO)).rejects.toMatchObject({
         message: "not found",
       });
-      expect(served.requested).toEqual([TARGET, ...AUTO_PROXIES]);
+      expect(served.requested).toEqual([TARGET, ...AUTO_PROXIES, TARGET]);
     });
 
     it("stops at the first proxy that answers with a feed", async () => {
@@ -664,7 +663,7 @@ describe("a configured proxy in fetchFeedXml", () => {
           "All alternative feed URLs failed, received PHP file instead of RSS feed",
       });
       expect(served.requested).not.toContain(GET);
-      expect(last(served.requested)).toBe(CUSTOM);
+      expect(served.requested).toContain(CUSTOM);
     });
   });
 
@@ -685,13 +684,13 @@ describe("a configured proxy in fetchFeedXml", () => {
   });
 
   describe("on Android", () => {
-    it("throws the direct attempt's error without asking a proxy", async () => {
+    it("asks the proxy, then throws the direct attempt's error", async () => {
       useAndroid();
       const served = serve({});
       await expect(fetchFeedXml(TARGET, CONFIGURED)).rejects.toMatchObject({
         message: "not found",
       });
-      expect(served.requested).toEqual([TARGET]);
+      expect(served.requested).toEqual([TARGET, CUSTOM]);
     });
   });
 

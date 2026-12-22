@@ -8,6 +8,7 @@ import {
 } from "../types/discover-types";
 import { RssDashboardSettings, Feed } from "../types/types";
 import { FeedPreviewModal } from "../modals/feed-preview-modal";
+import { feedProxyFromSettings } from "../utils/proxy-utils";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
 import { DiscoverSidebar } from "../components/discover-sidebar";
 import { MobileDiscoverFiltersModal } from "../modals/mobile-discover-filters-modal";
@@ -1574,7 +1575,7 @@ export class DiscoverView extends ItemView {
       new FeedPreviewModal(
         this.app,
         feed,
-        this.plugin.settings.corsProxyEnabled,
+        feedProxyFromSettings(this.plugin.settings),
       ).open();
     });
 

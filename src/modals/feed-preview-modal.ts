@@ -2,6 +2,7 @@ import { App, setIcon, Setting } from "obsidian";
 import { AccessibleModal } from "../utils/accessible-modal";
 import { FeedMetadata } from "../types/discover-types";
 import { fetchFeedXml } from "../services/feed-parser";
+import type { FeedFetchProxyOption } from "../utils/proxy-utils";
 import {
   parseFeedPreviewXml,
   sanitizeFeedPreviewText,
@@ -14,12 +15,16 @@ export class FeedPreviewModal extends AccessibleModal {
   private isLoading = true;
   private error: string | null = null;
 
-  private corsProxyEnabled: boolean;
+  private feedProxy: FeedFetchProxyOption;
 
-  constructor(app: App, feed: FeedMetadata, corsProxyEnabled: boolean = true) {
+  constructor(
+    app: App,
+    feed: FeedMetadata,
+    feedProxy: FeedFetchProxyOption = true,
+  ) {
     super(app);
     this.feed = feed;
-    this.corsProxyEnabled = corsProxyEnabled;
+    this.feedProxy = feedProxy;
   }
 
   onOpen() {
@@ -108,10 +113,7 @@ export class FeedPreviewModal extends AccessibleModal {
       this.error = null;
       this.clearPreviewState();
 
-      const xmlString = await fetchFeedXml(
-        this.feed.url,
-        this.corsProxyEnabled,
-      );
+      const xmlString = await fetchFeedXml(this.feed.url, this.feedProxy);
       this.articles = this.parseFeedXml(xmlString);
 
       this.renderContent();

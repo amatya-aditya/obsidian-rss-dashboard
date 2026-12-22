@@ -69,8 +69,8 @@ When a podcast platform (like Pocket Casts) hides its RSS feeds or uses private 
 
 Many CORS proxies (like AllOrigins) are unreliable. The `resolvePocketCastsUrl` function implements a fallback chain:
 
-- **Prioritize User Settings**: If the user has a custom proxy, try it first.
-- **Failover to CodeTabs**: If the primary proxy returns a timeout (522) or error, immediately retry with a secondary service.
+- **Respect User Settings**: If the user selected one proxy, ask only that one.
+- **Failover to CodeTabs**: With `auto`, if a proxy returns a timeout (522) or error, immediately retry with the next service.
 
 ### Metadata-to-Search Fallback
 

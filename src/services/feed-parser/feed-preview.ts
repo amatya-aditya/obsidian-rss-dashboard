@@ -7,6 +7,7 @@ import {
   discoverFeedUrls,
   fetchFirstValidFeedWithUrl,
 } from "./feed-discovery.js";
+import { fetchThroughConfiguredProxies } from "./feed-fetch-proxies.js";
 import { CustomXMLParser } from "./xml-parser/custom-xml-parser.js";
 import { stripTitleFormattingTags } from "./xml-parser/xml-html-utils.js";
 import type { FeedPreviewData, Rss2JsonResponse } from "./types.js";
@@ -34,6 +35,8 @@ export function parseFeedPreviewFromXmlText(
 export interface FeedPreviewLoadOptions {
   /** False when **Enable CORS proxy** is off: never relay through RSS2JSON. */
   allowRss2JsonFallback?: boolean;
+  /** The one proxy the user selected; it replaces the RSS2JSON fallback. */
+  selectedProxyUrl?: string;
 }
 
 /**
@@ -98,7 +101,34 @@ export async function loadFeedForPreview(
     );
   }
 
+  if (options.selectedProxyUrl) {
+    return loadFeedPreviewFromSelectedProxy(
+      feedUrl,
+      options.selectedProxyUrl,
+      encodingOverride,
+    );
+  }
+
   return loadFeedPreviewFromRss2Json(feedUrl);
+}
+
+async function loadFeedPreviewFromSelectedProxy(
+  feedUrl: string,
+  proxyUrl: string,
+  encodingOverride?: FeedEncoding,
+): Promise<FeedPreviewData> {
+  const proxyText = await fetchThroughConfiguredProxies(
+    feedUrl,
+    [proxyUrl],
+    undefined,
+    encodingOverride,
+  );
+  const preview =
+    proxyText === null ? null : parseFeedPreviewResponse(proxyText, feedUrl);
+  if (preview) return preview;
+  throw new Error(
+    "Failed to load feed: neither the address nor the selected proxy returned a feed.",
+  );
 }
 
 function parseFeedPreviewResponse(
