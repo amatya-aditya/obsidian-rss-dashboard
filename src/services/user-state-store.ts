@@ -12,7 +12,7 @@ import {
   comparableSnapshotJson,
   withSyncNonce,
 } from "./storage-json";
-import { replaceFileWithTemp } from "../utils/file-replace";
+import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
 import {
   UserStateJournal,
   foldUserStateJournalRecords,
@@ -1059,19 +1059,24 @@ export class UserStateStore {
   /**
    * Writes the snapshot to a sibling temporary file and renames it into place,
    * so a sync tool or crash never observes a partially written
-   * `user-state.json` (#1387).
+   * `user-state.json` (#1387). The old snapshot is only removed once the
+   * temporary file reads back whole (#2091).
    */
   private async writeUserStateAtomically(
     path: string,
     content: string,
   ): Promise<void> {
     const tempPath = `${path}.tmp`;
-    await this.app.vault.adapter.write(tempPath, content);
     try {
+      await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
       await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
     } catch (error) {
       try {
-        await this.app.vault.adapter.remove(tempPath);
+        // Once the old snapshot is gone the temporary file is the only copy,
+        // and the next read recovers from it.
+        if (await this.app.vault.adapter.exists(path)) {
+          await this.app.vault.adapter.remove(tempPath);
+        }
       } catch {
         // The failed write already left an artifact; a lingering temp file is
         // harmless and never read as the snapshot.

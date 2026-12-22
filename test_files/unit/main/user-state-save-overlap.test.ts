@@ -1,5 +1,5 @@
 /**
- * Overlapping article-state saves never damage `user-state.json` (#2091).
+ * Overlapping saves and empty writes never damage `user-state.json` (#2091).
  *
  * Every snapshot write goes through one sibling temporary file. Podcast
  * playback and closing the Reader can start a second save while the first is
@@ -188,7 +188,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("overlapping article-state saves (#2091)", () => {
+describe("article-state saves over unreliable file writes (#2091)", () => {
   it("keeps the snapshot whole and both changes when a second save starts mid-replacement", async () => {
     const plugin = await startPlugin();
     let second: Promise<void> | undefined;
@@ -234,5 +234,68 @@ describe("overlapping article-state saves (#2091)", () => {
       adapterFiles(app).get(USER_STATE_PATH) ?? "{}",
     ) as SnapshotStub;
     expect(saved.states[`feed-1:${GUID}`]?.read).toBe(true);
+  });
+
+  /** Makes the next `count` temporary snapshot writes land as empty files. */
+  function emptyNextTempWrites(count: number): void {
+    const target = adapter(app);
+    const write = target.write.bind(target);
+    let left = count;
+    vi.spyOn(target, "write").mockImplementation(async (path, content) => {
+      if (path !== USER_STATE_TEMP_PATH || left === 0) {
+        return write(path, content);
+      }
+      left -= 1;
+      return write(path, "");
+    });
+  }
+
+  it("repeats a lone write that lands empty instead of replacing the snapshot with it", async () => {
+    const plugin = await startPlugin();
+    emptyNextTempWrites(1);
+
+    markRead(plugin, GUID);
+    await plugin.saveArticleStateNow();
+
+    const saved = JSON.parse(
+      adapterFiles(app).get(USER_STATE_PATH) ?? "{}",
+    ) as SnapshotStub;
+    expect(saved.states[`feed-1:${GUID}`]?.read).toBe(true);
+  });
+
+  it("keeps the old snapshot and reports a failure when every write lands empty", async () => {
+    const plugin = await startPlugin();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const before = adapterFiles(app).get(USER_STATE_PATH);
+    emptyNextTempWrites(3);
+
+    markRead(plugin, GUID);
+    await expect(plugin.saveArticleStateNow()).rejects.toThrow(
+      "kept the existing file",
+    );
+    expect(adapterFiles(app).get(USER_STATE_PATH)).toBe(before);
+    expect(adapterFiles(app).has(USER_STATE_TEMP_PATH)).toBe(false);
+
+    await plugin.saveArticleStateNow();
+    const saved = JSON.parse(
+      adapterFiles(app).get(USER_STATE_PATH) ?? "{}",
+    ) as SnapshotStub;
+    expect(saved.states[`feed-1:${GUID}`]?.read).toBe(true);
+  });
+
+  it("keeps the new state recoverable when the final rename fails", async () => {
+    const plugin = await startPlugin();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(adapter(app), "rename").mockRejectedValueOnce(
+      new Error("rename failed"),
+    );
+
+    markRead(plugin, GUID);
+    await expect(plugin.saveArticleStateNow()).rejects.toThrow("rename failed");
+
+    const recovered = JSON.parse(
+      adapterFiles(app).get(USER_STATE_TEMP_PATH) ?? "{}",
+    ) as SnapshotStub;
+    expect(recovered.states[`feed-1:${GUID}`]?.read).toBe(true);
   });
 });
