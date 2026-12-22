@@ -255,6 +255,75 @@ describe("plugin start over a Shard storage v2 vault (#1519)", () => {
     ).toEqual([]);
   });
 
+  /**
+   * The saved vault in a new Obsidian process: the stub keeps the previous
+   * session's listeners on its own vault, and they would react here too.
+   */
+  async function relaunchedVault(): Promise<MockApp> {
+    const app = App.createMock();
+    await new SyncSimulator(await savedVault(feeds()), app).deliver();
+    return app;
+  }
+
+  /**
+   * Fires the `create` Obsidian sends for a file that already exists, while it
+   * indexes the vault after `onload` (#2076).
+   */
+  async function indexShard(
+    app: MockApp,
+    feedId: string,
+    times: { mtime?: number } = {},
+  ): Promise<void> {
+    const path = shardPath(feedId);
+    const stat = await app.vault.adapter.stat(path);
+    app.vault.trigger("create", { path, stat: { ...stat, ...times } });
+  }
+
+  it("does not read the shards again when Obsidian indexes the vault after the load (#2076)", async () => {
+    const app = await relaunchedVault();
+    const watch = watchAdapter(app);
+    const { plugin } = await start(app);
+    const reload = vi.spyOn(plugin, "loadSettings");
+
+    for (const feedId of ["feed-a", "feed-b", "feed-c"]) {
+      await indexShard(app, feedId);
+    }
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(watch.shardReads()).toHaveLength(3);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("loads a shard that Sync replaced between the load and the index, even with the same size and an older modified time (#2076)", async () => {
+    const app = await relaunchedVault();
+    const { plugin } = await start(app);
+    const before = app.vault.filesOnDisk.get(shardPath("feed-b")) ?? "";
+    const synced = before.replaceAll('"title": "b1"', '"title": "B9"');
+    expect(synced).not.toBe(before);
+    expect(synced).toHaveLength(before.length);
+    const read = app.vault.fileTimesOnDisk(shardPath("feed-b"));
+    app.vault.filesOnDisk.set(shardPath("feed-b"), synced);
+
+    await indexShard(app, "feed-b", { mtime: (read?.mtime ?? 0) - 60_000 });
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(plugin.settings.feeds[1]?.items[0]?.title).toBe("B9");
+  });
+
+  it("loads a shard that first arrives between the load and the index (#2076)", async () => {
+    const app = await relaunchedVault();
+    const arriving = app.vault.filesOnDisk.get(shardPath("feed-b")) ?? "";
+    app.vault.filesOnDisk.delete(shardPath("feed-b"));
+    const { plugin } = await start(app);
+    expect(plugin.settings.feeds[1]?.items).toEqual([]);
+    app.vault.filesOnDisk.set(shardPath("feed-b"), arriving);
+
+    await indexShard(app, "feed-b");
+    await vi.advanceTimersByTimeAsync(1_500);
+
+    expect(plugin.settings.feeds[1]?.items.map((i) => i.guid)).toEqual(["b1"]);
+  });
+
   it("derives the same settings from that vault as before", async () => {
     const app = await savedVault(feeds());
     editSavedSettings(app, (settings) => {

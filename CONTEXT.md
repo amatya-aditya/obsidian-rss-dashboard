@@ -559,7 +559,7 @@ Feed shards, `user-state.json` and the full `data.json` kept in a `data/` folder
 _Avoid_: Plugin-default storage (that is the metadata mode), hidden storage
 
 **Own write**:
-A change to a watched file (`data.json` or `user-state.json` in [[Metadata storage]], or a feed shard in [[Shard storage]] v2) whose comparable content matches what this device last wrote or loaded there. Comparable content ignores key order, `_syncNonce` and `_syncPad`. The plugin skips reloading an own write and reloads every other change. It is recognized by content, never by timing. One record, keyed by normalized path, holds them all; the plugin's own `saveData`/`loadData` baseline stays separate.
+A change to a watched file (`data.json` or `user-state.json` in [[Metadata storage]], or a feed shard in [[Shard storage]] v2) whose comparable content matches what this device last wrote or loaded there. Comparable content ignores key order, `_syncNonce` and `_syncPad`. The plugin skips reloading an own write and reloads every other change. It is recognized by content, never by timing. The one shortcut is a shard Obsidian reports while it indexes the vault: when its modified time and size are still what they were just before the load read it, the content is known and is not read again (#2076). One record, keyed by normalized path, holds them all; the plugin's own `saveData`/`loadData` baseline stays separate.
 _Avoid_: Suppression window, echo
 
 **Ancestor**:

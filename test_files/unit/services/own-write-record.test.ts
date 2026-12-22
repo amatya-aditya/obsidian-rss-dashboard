@@ -120,4 +120,30 @@ describe("OwnWriteRecord", () => {
     expect(record.comparableOf("feeds-other/y.json")).toBe('{"v":1}');
     expect(record.comparableOf("b.json")).toBe('{"v":1}');
   });
+
+  it("knows a file is unchanged since its read only by the same modified time and size", () => {
+    const record = new OwnWriteRecord();
+    const stamp = { mtime: 10, size: 2 };
+    record.recordRead("a/f.json", "{}", stamp);
+
+    expect(record.isUnchangedSinceRead("/a/f.json", { ...stamp })).toBe(true);
+    expect(record.isUnchangedSinceRead("a/f.json", { mtime: 9, size: 2 })).toBe(
+      false,
+    );
+    expect(
+      record.isUnchangedSinceRead("a/f.json", { mtime: 10, size: 3 }),
+    ).toBe(false);
+    expect(record.isUnchangedSinceRead("a/f.json", undefined)).toBe(false);
+  });
+
+  it("cannot vouch for a file it never read, read without a stamp, or wrote since", async () => {
+    const record = new OwnWriteRecord();
+    const stamp = { mtime: 10, size: 2 };
+    expect(record.isUnchangedSinceRead("a/f.json", stamp)).toBe(false);
+    record.recordRead("a/f.json", "{}");
+    expect(record.isUnchangedSinceRead("a/f.json", stamp)).toBe(false);
+    record.recordRead("a/f.json", "{}", stamp);
+    await record.write("a/f.json", "[]", async () => undefined);
+    expect(record.isUnchangedSinceRead("a/f.json", stamp)).toBe(false);
+  });
 });

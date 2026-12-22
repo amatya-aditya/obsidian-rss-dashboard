@@ -38,7 +38,11 @@ import {
   resolvePluginDir,
 } from "../utils/plugin-folder";
 import { comparableSnapshotJson } from "./storage-json";
-import { ownWriteKey, type OwnWriteRecord } from "./own-write-record";
+import {
+  ownWriteKey,
+  type FileStamp,
+  type OwnWriteRecord,
+} from "./own-write-record";
 import {
   groupsKeptFromMemory,
   mergeSettingsAgainstAncestor,
@@ -1337,6 +1341,19 @@ export class SettingsStore {
   }
 
   /**
+   * Obsidian fires `create` for every file that already exists while it
+   * indexes the vault, which on a cold launch follows `onload`. Comparing each
+   * shard's content there would read them all a second time (#2076), so a
+   * shard the load just read is recognized by its modified time and size.
+   */
+  private isShardUnchangedSinceLoad(file: unknown): boolean {
+    const path = this.getVaultFilePath(file);
+    if (!path || !this.isWatchedShardPath(path)) return false;
+    const { stat } = file as { stat?: FileStamp };
+    return this.ownWrites.isUnchangedSinceRead(path, stat);
+  }
+
+  /**
    * Watches the vault for a change to the metadata folder's data files and
    * reloads the settings after a debounce. Only the plugin may register
    * events, so each `vault.on` reference goes straight to `registerEvent`.
@@ -1395,7 +1412,12 @@ export class SettingsStore {
     };
 
     registerEvent(vault.on("modify", (file) => void scheduleReload(file)));
-    registerEvent(vault.on("create", (file) => void scheduleReload(file)));
+    registerEvent(
+      vault.on("create", (file) => {
+        if (this.isShardUnchangedSinceLoad(file)) return;
+        void scheduleReload(file);
+      }),
+    );
     registerEvent(
       vault.on("rename", (file, oldPath) => {
         void scheduleReload(file, oldPath);
