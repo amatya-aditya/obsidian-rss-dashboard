@@ -17,7 +17,7 @@ This page covers setup and the CDP quick start. Everything else is one file in
 | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Launch Obsidian on a profile, set the window size, close the picker   | [cdp-launch.md](./fixture-vault/cdp-launch.md)                                                      |
 | Attach safely, run `eval`/`repl`/`shot`, send keys, read Notices      | [cdp-drive.md](./fixture-vault/cdp-drive.md)                                                        |
-| Capture the podcast player, drive Settings, test phone width, Android | [cdp-recipes.md](./fixture-vault/cdp-recipes.md)                                                    |
+| Capture the player or header menu; drive Settings, a phone or Android | [cdp-recipes.md](./fixture-vault/cdp-recipes.md)                                                    |
 | Replay a Sync arrival order into the vault                            | [simulating-sync.md](./fixture-vault/simulating-sync.md)                                            |
 | Test a second device that gets only the plugin-folder sync files      | [simulating-sync.md](./fixture-vault/simulating-sync.md#a-second-device-with-plugin-folder-storage) |
 | Run Obsidian headless in a Linux container                            | [headless-linux.md](./fixture-vault/headless-linux.md)                                              |

@@ -63,8 +63,8 @@ driven the same way over an Android emulator
 
 `eval`'s expression runs in the app's renderer, where `app` is the Obsidian API.
 It is evaluated in REPL mode, so a bare top-level `await` works and a later step
-can redeclare a `const` or `let` from an earlier one; the harness waits for the
-returned promise.
+can redeclare a `const` or `let` from an earlier one; a promise is waited
+for only if you `await` it, and otherwise prints `{}`.
 
 A command that opens a view, such as
 `app.commands.executeCommandById("rss-dashboard:open-dashboard")`, can leave
@@ -88,19 +88,7 @@ or a multi-line body up to the next `@` line), `@shot <path>`, `@wait <ms>`,
 for it to render, read the first card previews, and screenshot:
 
 ```text
-@eval
-app.commands.executeCommandById("rss-dashboard:open-dashboard")
-
-@eval
-const ready = () =>
-  document.querySelector(
-    '.workspace-leaf-content[data-type="rss-dashboard-view"][data-rss-ready]',
-  );
-for (let i = 0; i < 50 && !ready(); i += 1) {
-  await new Promise((resolve) => window.setTimeout(resolve, 100));
-}
-Boolean(ready())
-
+@dashboard
 @eval
 Array.from(document.querySelectorAll(".rss-dashboard-card-preview-region"))
   .map((element) => element.textContent.trim())
@@ -108,6 +96,12 @@ Array.from(document.querySelectorAll(".rss-dashboard-card-preview-region"))
 
 @shot dashboard.png
 ```
+
+`@dashboard` brings the Dashboard to the front, opening it if needed, then waits
+until its DOM has not changed for 500 ms. `data-rss-ready` alone is not enough:
+it marks the first render, and later renders leave it set. After 10 s the step
+fails and names the cause (plugin not loaded, leaf still hidden, first render
+unfinished, or still re-rendering). It needs `--profile` and `--expect-vault`.
 
 ## Mouse, keyboard, and accessibility-tree steps
 

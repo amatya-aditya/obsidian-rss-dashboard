@@ -50,6 +50,10 @@ const SETTINGS_URL = "about:blank";
 const SETTINGS_TITLE = /^Settings - (.+) - Obsidian (\S+)$/;
 /** How long enable-plugin waits for the plugin to appear after enabling it. */
 const DEFAULT_PLUGIN_WAIT_MS = 30_000;
+/** How long the Dashboard must go without a DOM change to count as rendered. */
+const DASHBOARD_QUIET_MS = 500;
+/** Must stay under the CDP call timeout, since the wait runs in the window. */
+const DASHBOARD_TIMEOUT_MS = 10_000;
 /**
  * After enable-plugin clicks Obsidian's trust prompt, how long it waits for the
  * plugin to load on its own before running the enable sequence itself.
@@ -82,11 +86,13 @@ const STEP_NAMES = [
   "wait",
   "target",
   "settings",
+  "vault",
   "key",
   "click",
   "ax",
   "axquery",
   "viewport",
+  "dashboard",
 ];
 
 /** CDP `Input.dispatchKeyEvent` modifier bits. */
@@ -214,6 +220,9 @@ Batch steps (one per line in a repl script):
   @target <text>     Switch to the page whose title contains <text>.
   @settings          Switch to the Settings window.
   @vault             Switch back to the vault window, checked against
+                     --expect-vault.
+  @dashboard         Bring the Dashboard to the front, opening it if needed, and
+                     wait until it has stopped rendering. Needs --profile and
                      --expect-vault.
   @key <key> [n]     Press a real key n times: Tab, Shift+Tab, Enter, Escape,
                      Shift+F10, ArrowDown, t, \`, and so on.
@@ -865,7 +874,7 @@ export function focusResultError(selector, value) {
  * Reads a batch script into steps. Each step starts on a line beginning with
  * `@`: `@eval` (with an inline expression or a multi-line body up to the next
  * `@` line), `@shot <path> [--focus <selector>]`, `@wait <ms>`,
- * `@target <title>`, `@settings`, `@vault`, `@key <key> [count]`,
+ * `@target <title>`, `@settings`, `@vault`, `@dashboard`, `@key <key> [count]`,
  * `@click [button] <selector>`, `@ax <selector>`,
  * `@axquery <role> <selector>`, or `@viewport [window] <size>`.
  * Blank lines between steps are ignored. Exported for unit tests.
@@ -954,6 +963,11 @@ export function parseBatch(text) {
         throw new CdpError(`Line ${stepLine}: @vault takes no argument.`);
       }
       steps.push({ kind: "vault" });
+    } else if (name === "dashboard") {
+      if (inline.trim() !== "") {
+        throw new CdpError(`Line ${stepLine}: @dashboard takes no argument.`);
+      }
+      steps.push({ kind: "dashboard" });
     } else if (name === "key") {
       const [spec, countText, ...rest] = inline.trim().split(/\s+/);
       if (!spec || rest.length > 0) {
@@ -2099,6 +2113,90 @@ async function clickPoint(connection, selector) {
   return result.value;
 }
 
+/**
+ * The script behind `@dashboard`. `data-rss-ready` marks the first render only
+ * and later renders keep it, so the script also waits for the Dashboard's DOM to
+ * go quiet. It never detaches a leaf: that would discard the view's search, page
+ * and selection, and hide a reveal that does not work. Exported for unit tests.
+ */
+export function buildDashboardScript({
+  quietMs = DASHBOARD_QUIET_MS,
+  timeoutMs = DASHBOARD_TIMEOUT_MS,
+} = {}) {
+  return `(async () => {
+    const deadline = Date.now() + ${timeoutMs};
+    let opened = false;
+    let root;
+    let changedAt = Date.now();
+    let problem = "";
+    const observer = new MutationObserver(() => {
+      changedAt = Date.now();
+    });
+    try {
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => window.setTimeout(resolve, ${Math.min(50, quietMs)}));
+        // A reloading window, as after app.emulateMobile, has neither at first.
+        if (typeof app === "undefined") {
+          problem = "this window has no app. If it is the Settings window, run @vault first.";
+          continue;
+        }
+        if (!app.workspace?.layoutReady || !app.plugins?.plugins["rss-dashboard"]) {
+          problem = "rss-dashboard is not loaded. Run enable-plugin first.";
+          continue;
+        }
+        if (!opened) {
+          opened = true;
+          // Off this call: a command that opens a view can hang it.
+          window.setTimeout(
+            () => app.commands.executeCommandById("rss-dashboard:open-dashboard"),
+            0,
+          );
+          continue;
+        }
+        const leaf = app.workspace.getLeavesOfType("rss-dashboard-view")[0];
+        const current = leaf?.view?.containerEl;
+        if (current !== root) {
+          root = current;
+          changedAt = Date.now();
+          observer.disconnect();
+          if (root) observer.observe(root, { childList: true, subtree: true });
+        }
+        if (!root) {
+          problem = "the Dashboard did not open.";
+          continue;
+        }
+        if (root.ownerDocument !== document) {
+          return { error: "the Dashboard is in a popout window, not the vault window." };
+        }
+        const rect = root.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) {
+          problem = "the Dashboard leaf is still hidden after open-dashboard.";
+          changedAt = Date.now();
+        } else if (!root.hasAttribute("data-rss-ready")) {
+          problem = "the Dashboard never set data-rss-ready, so its first render did not finish.";
+        } else if (Date.now() - changedAt < ${quietMs}) {
+          problem = "the Dashboard kept re-rendering and was never quiet for ${quietMs} ms.";
+        } else {
+          return { ok: true };
+        }
+      }
+      return { error: problem + " Gave up after ${timeoutMs} ms." };
+    } finally {
+      observer.disconnect();
+    }
+  })()`;
+}
+
+/** Brings the Dashboard to the front and waits until it has finished rendering. */
+export async function openDashboard(connection) {
+  // repl mode awaits only a top-level `await`, not a returned promise.
+  const result = await evaluate(connection, `await ${buildDashboardScript()}`);
+  if (result?.value?.ok) return;
+  throw new CdpError(
+    `@dashboard: ${result?.value?.error ?? "the window gave no result."}`,
+  );
+}
+
 /** Sends a physical mouse-button press and release through Chromium's input pipeline. */
 export async function clickElement(connection, selector, button) {
   const point = await clickPoint(connection, selector);
@@ -2345,7 +2443,8 @@ async function runBatch(options, initialConnection, steps) {
     for (const step of steps) {
       if (step.kind === "target") {
         const clickGuard = steps.some(
-          (candidate) => candidate.kind === "click",
+          (candidate) =>
+            candidate.kind === "click" || candidate.kind === "dashboard",
         );
         const next = await openTarget(options.host, options.ports, step.title, {
           ...(clickGuard
@@ -2379,6 +2478,9 @@ async function runBatch(options, initialConnection, steps) {
         connection = next.connection;
       } else if (step.kind === "wait") {
         await delay(step.ms);
+      } else if (step.kind === "dashboard") {
+        await openDashboard(connection);
+        console.log("dashboard -> in front and rendered");
       } else if (step.kind === "shot") {
         await focusOn(connection, step.focus);
         await screenshot(connection, step.path);
@@ -2452,6 +2554,15 @@ export function assertClickGuard(options, pinnedPort) {
       "Refusing @click: pass --profile so the port is pinned to this session's own Obsidian.",
     );
   }
+}
+
+/** Refuses @dashboard before it changes the layout of a vault this session does not own. */
+export function assertDashboardGuard(options, pinnedPort) {
+  assertVaultScopedGuard(options, pinnedPort, {
+    command: "@dashboard",
+    expectVault: "so the Dashboard is opened only in the vault you meant.",
+    profile: "so the port is pinned to this session's own Obsidian.",
+  });
 }
 
 /**
@@ -2772,6 +2883,9 @@ async function main() {
   }
   if (steps.some((step) => step.kind === "click")) {
     assertClickGuard(options, pinnedPort);
+  }
+  if (steps.some((step) => step.kind === "dashboard")) {
+    assertDashboardGuard(options, pinnedPort);
   }
   if (options.command === "prepare-vault") {
     assertPrepareVaultGuard(options, pinnedPort);
