@@ -183,9 +183,6 @@ Version 3.0 does not write to the two older storage modes. Select **Migrate** in
 2. For busy feeds, lower **Auto delete articles duration** and **Max items limit** in **Feed options**.
 3. Delete feeds that you do not read.
 
-> [!NOTE]
-> Keyword rules can freeze Obsidian for a moment while the plugin loads, if you have thousands of articles. [Issue 2105](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2105) tracks this. Until it is fixed, keeping fewer articles makes the pause shorter.
-
 ## Privacy
 
 ### What does the plugin send, and to whom?
