@@ -15,6 +15,11 @@ function describeRegexCase(flags: string): string {
   return flags ? `flags ${flags} (${caseRule})` : `no flags (${caseRule})`;
 }
 
+/** One line for a valid regex, shared with the sidebar's Query breakdown. */
+export function describeRegexPattern(pattern: string, flags: string): string {
+  return `Regex: pattern ${pattern}, ${describeRegexCase(flags)}.`;
+}
+
 function describeExpression(draft: ArticleSearchDraft): string[] {
   if (!draft.query.trim()) return [REGEX_EXAMPLES];
 
@@ -31,9 +36,7 @@ function describeExpression(draft: ArticleSearchDraft): string[] {
   if (syntaxError !== null) {
     return [`Invalid JavaScript regular expression: ${syntaxError}`];
   }
-  const lines = [
-    `Regex: pattern ${parsed.pattern}, ${describeRegexCase(parsed.flags)}.`,
-  ];
+  const lines = [describeRegexPattern(parsed.pattern, parsed.flags)];
   if (draft.matchCase) {
     lines.push("Match case doesn't apply to regex; its flags decide case.");
   }

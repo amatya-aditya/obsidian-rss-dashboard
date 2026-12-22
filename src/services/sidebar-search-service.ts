@@ -123,6 +123,11 @@ export class SidebarSearchService {
     };
   }
 
+  /** The term or pattern length at which a query starts filtering. */
+  static minimumLength(query: SidebarSearchQuery): number {
+    return query.scope === "all" ? 3 : 1;
+  }
+
   /**
    * A plain query filters at three characters; a qualified query filters at
    * one. Blank input, a bare qualifier, and a bare tag hash are inactive.
@@ -130,10 +135,10 @@ export class SidebarSearchService {
   static isActive(query: SidebarSearchQuery): boolean {
     if (query.regex.kind === "invalid") return false;
     if (query.regex.kind === "regex") {
-      return query.regex.pattern.length >= (query.scope === "all" ? 3 : 1);
+      return query.regex.pattern.length >= this.minimumLength(query);
     }
     if (!query.term) return false;
-    return query.term.length >= (query.scope === "all" ? 3 : 1);
+    return query.term.length >= this.minimumLength(query);
   }
 
   static matchesFeed(

@@ -145,7 +145,6 @@ import {
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
-import { SearchExplanationModal } from "../modals/search-explanation-modal";
 import type { ArticleMenuSearchControl } from "../components/article-header-menu";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
 import { withBindingHint } from "../hotkeys/keymap";
@@ -1281,9 +1280,7 @@ export class RssDashboardView extends ItemView {
             const modal = new FeedManagerModal(this.app, this.plugin);
             modal.open();
           },
-          onExplainSearch: (request) => {
-            new SearchExplanationModal(this.app, request).open();
-          },
+          onSearchOptionsToggled: () => this.articleList?.syncSearchOptions(),
         },
       );
     }
@@ -1717,6 +1714,7 @@ export class RssDashboardView extends ItemView {
       onPersistSettings: async () => {
         await this.plugin.saveSettings();
       },
+      onSearchOptionsToggled: () => this.sidebar?.syncSearchOptions(),
       onResolveCachedImageUrl: (remoteUrl) =>
         this.plugin.resolveCachedImageUrl(remoteUrl),
       onFetchCoverImage: (article) => this.handleFetchCoverImage(article),
@@ -3863,6 +3861,7 @@ export class RssDashboardView extends ItemView {
         onExportOpml: this.handleExportOpml.bind(this),
         onToggleSidebar: this.handleToggleSidebar.bind(this),
         onManageFeeds: () => new FeedManagerModal(this.app, this.plugin).open(),
+        onSearchOptionsToggled: () => this.articleList?.syncSearchOptions(),
         onActivateDashboard: () => void this.plugin.activateView(),
         onActivateDiscover: () => void this.plugin.activateDiscoverView(),
       },

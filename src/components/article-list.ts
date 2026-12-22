@@ -158,6 +158,7 @@ interface ArticleListCallbacks {
   isArticleSelected?: (article: FeedItem) => boolean;
   onToggleArticleSelection?: (article: FeedItem, extendRange: boolean) => void;
   onPersistSettings?: () => Promise<void> | void;
+  onSearchOptionsToggled?: () => void;
   onOpenTagsSettings?: () => Promise<void> | void;
   onTagsMutated?: () => void;
   onResolveCachedImageUrl?: (remoteUrl: string) => string | null;
@@ -333,6 +334,7 @@ export class ArticleList {
             void this.callbacks.onPersistSettings();
           }
         },
+        onSearchOptionsToggled: () => this.callbacks.onSearchOptionsToggled?.(),
         onRefreshFeeds: () => this.callbacks.onRefreshFeeds(),
         onMarkAllAsRead: () => {
           if (this.callbacks.onMarkAllAsRead) {
@@ -404,6 +406,11 @@ export class ArticleList {
   public setSearchMatchTitles(titles: Set<string> | null): void {
     this.articleSearchMatchTitles = titles;
     this.filterArticlesBySearch(this.articleSearchQuery);
+  }
+
+  /** Follows a change the sidebar's Search settings toggle made (#2090). */
+  public syncSearchOptions(): void {
+    this.header?.syncSearchOptions();
   }
 
   public setSearchFeedback(message: string | null): void {
