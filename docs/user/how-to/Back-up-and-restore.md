@@ -91,7 +91,7 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 
 ## Restore from an automatic backup
 
-First copy the `.backup` files out of the plugin's folder, as described above.
+First copy the `.backup` files to another folder, as described above. `data.json.backup` is in your metadata location, and the other two are in the plugin's folder.
 
 - **Lost feeds:** select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
 - **Lost preferences:** select **Import user preferences** and choose `rss-dashboard-user-preferences.json.backup`.
