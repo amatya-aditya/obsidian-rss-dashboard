@@ -168,7 +168,11 @@ export function parseArgs(argv, env = process.env) {
     } else if (flag === "--delete") {
       options.delete = true;
     } else if (flag === "--profile") {
-      options.profile = value(index, "--profile", inline);
+      const profile = value(index, "--profile", inline);
+      // Absolute, so `stop` finds the process however the launch spelled it.
+      options.profile = pathFlavour(profile).isAbsolute(profile)
+        ? profile
+        : resolve(profile);
       if (inline === undefined) index += 1;
     } else if (flag === "--app-data") {
       options.appData = value(index, "--app-data", inline);
@@ -1188,16 +1192,20 @@ function comparablePath(value, flavour) {
  * The ids of the processes whose `--user-data-dir` is exactly `profile`.
  * Equality, not a prefix or substring: a profile named `x` must not claim the
  * Obsidian of a profile named `x2`, which belongs to another session.
+ * Only the `=` form counts, since Chromium ignores `--user-data-dir <dir>`; a
+ * script that takes the option that way is not an Obsidian on the profile.
+ * Quotes may wrap the value or, as Node spawns it on Windows, the argument.
  * `processes` is `[{ pid, commandLine }]`.
  */
 export function profileProcessIds(processes, profile) {
   const flavour = pathFlavour(profile);
   const wanted = comparablePath(profile, flavour);
-  const flag = /--user-data-dir(?:=|\s+)(?:"([^"]*)"|(\S+))/g;
+  const flag = /"--user-data-dir=([^"]*)"|--user-data-dir=(?:"([^"]*)"|(\S+))/g;
   return processes
     .filter(({ commandLine }) =>
       [...String(commandLine ?? "").matchAll(flag)].some(
-        (match) => comparablePath(match[1] ?? match[2], flavour) === wanted,
+        (match) =>
+          comparablePath(match[1] ?? match[2] ?? match[3], flavour) === wanted,
       ),
     )
     .map(({ pid }) => pid);

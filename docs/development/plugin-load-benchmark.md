@@ -90,6 +90,10 @@ Then add `--user-data-dir <folder>` to both `run` commands, and use the same
 `stop` command to close Obsidian between them. Another Obsidian that is open at
 the same time still uses CPU, so keep it idle.
 
+The setup uses the Obsidian in `C:\Program Files\Obsidian` and enables only
+`rss-dashboard`. To measure with another `--exe` or `--plugin-id`, start that
+Obsidian on the profile yourself and enable the plugin there.
+
 A profile downloads app updates and loads them at the next launch, so check that
 the `obsidian` field in both result files names the version you meant to measure.
 

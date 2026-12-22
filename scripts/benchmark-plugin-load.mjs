@@ -25,6 +25,7 @@ import {
   connect,
   readRunningVersion,
 } from "./obsidian-cdp.mjs";
+import { listProcesses, profileProcessIds } from "./obsidian-profile.mjs";
 
 const VAULT_PAGE_PREFIX = "app://obsidian.md/index.html";
 const PLUGIN_SCRIPT_PREFIX = "app://obsidian.md/_plugin/";
@@ -344,6 +345,16 @@ function obsidianIsRunning() {
   );
 }
 
+/** Whether an Obsidian already owns the profile this run would launch on. */
+function profileIsOpen(userDataDir) {
+  if (!userDataDir) return obsidianIsRunning();
+  const profile = path.resolve(userDataDir);
+  if (profileProcessIds(listProcesses(), profile).length > 0) return true;
+  // An Obsidian started normally names no profile, so check for it by path.
+  const defaultProfile = path.join(process.env.APPDATA ?? "", "obsidian");
+  return path.relative(defaultProfile, profile) === "" && obsidianIsRunning();
+}
+
 function getJson(url) {
   return new Promise((resolve, reject) => {
     const req = request(url, (res) => {
@@ -440,9 +451,9 @@ async function launchAndAttach(options) {
       `Something already answers on debug port ${options.port}. Close it, or pass another --port.`,
     );
   }
-  if (!options.userDataDir && obsidianIsRunning()) {
+  if (profileIsOpen(options.userDataDir)) {
     throw new Error(
-      "Obsidian is already running. Close it first, or pass --user-data-dir: a second launch on the same profile hands over to the running instance and ignores --remote-debugging-port.",
+      "Obsidian is already running on this profile. Close it first, or pass another --user-data-dir: a second launch on the same profile hands over to the running instance and ignores --remote-debugging-port.",
     );
   }
   const launchedAt = performance.now();
@@ -534,14 +545,14 @@ async function measureCold(options, ambient) {
       throw new Error("The workspace or the plugin never became ready.");
     }
     const { profile } = await connection.send("Profiler.stop");
-    const environment = await evaluate(
+    const plugin = await evaluate(
       connection,
-      `({ plugin: app.plugins.manifests[${JSON.stringify(options.pluginId)}] ? app.plugins.manifests[${JSON.stringify(options.pluginId)}].version : null })`,
+      `app.plugins.manifests[${JSON.stringify(options.pluginId)}]?.version ?? null`,
     );
     const { version } = await readRunningVersion(connection);
     return {
       profile,
-      environment,
+      plugin,
       obsidian: version ?? "unknown",
       attachedAfterLaunchMs,
       ...marks,
@@ -611,7 +622,7 @@ async function run(options) {
     commit: gitValue(["rev-parse", "--short", "HEAD"]),
     dirty: Boolean(gitValue(["status", "--porcelain"])),
     obsidian: cold.obsidian,
-    plugin: cold.environment.plugin,
+    plugin: cold.plugin,
     vaultName: path.basename(options.vault),
     ambientToolProcesses: ambient,
     machine: {

@@ -6,7 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix, win32 } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 
 import { createPackageWithOptions } from "@electron/asar";
 import { afterEach, describe, expect, it } from "vitest";
@@ -105,6 +105,12 @@ describe("parseArgs", () => {
       refresh: true,
       json: true,
     });
+  });
+
+  it("makes a relative profile absolute, so stop finds what a launch opened", () => {
+    expect(parseArgs(["--profile", "bench", "stop"], {}).profile).toBe(
+      resolve("bench"),
+    );
   });
 
   it("requires a profile for prime and refuses a malformed expected version", () => {
@@ -996,12 +1002,40 @@ describe("profileProcessIds", () => {
           2,
           `"C:\\Obsidian.exe" --type=renderer --user-data-dir="${profile}" --lang=en`,
         ),
-        proc(3, `C:\\Obsidian.exe --user-data-dir ${profile} --x`),
       ],
       profile,
     );
 
-    expect(found).toEqual([1, 2, 3]);
+    expect(found).toEqual([1, 2]);
+  });
+
+  it("matches a profile path with a space, however the argument is quoted", () => {
+    const spaced = "C:\\Users\\A User\\rss-td";
+    const found = profileProcessIds(
+      [
+        // Node quotes the whole argument on Windows; Chromium quotes the value.
+        proc(1, `Obsidian.exe "--user-data-dir=${spaced}"`),
+        proc(2, `Obsidian.exe --type=gpu --user-data-dir="${spaced}"`),
+        proc(3, `Obsidian.exe "--user-data-dir=${spaced}2"`),
+      ],
+      spaced,
+    );
+
+    expect(found).toEqual([1, 2]);
+  });
+
+  it("leaves a script that takes the profile as an option alone", () => {
+    const found = profileProcessIds(
+      [
+        proc(
+          1,
+          `node scripts/benchmark-plugin-load.mjs run --user-data-dir ${profile}`,
+        ),
+      ],
+      profile,
+    );
+
+    expect(found).toEqual([]);
   });
 
   it("does not match a profile whose path merely starts with this one", () => {
