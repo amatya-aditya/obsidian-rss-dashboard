@@ -11,10 +11,11 @@ parent: architecture
 ## Responsibility
 
 Render the plugin's settings tab: one `PluginSettingTab` with a manual tab bar
-that switches between per-tab render functions (general,
-import/export, about), native pages found by Settings search (display, sidebar,
-media, article saving, highlights, rules, tags, storage, in `*-search-definitions.ts`), plus the shared row helpers, proxy checks, version status bar, and
-template-variable help.
+that switches between per-tab render functions (general, about), native
+pages found by Settings search (storage, display, sidebar, media, article saving,
+highlights, rules, tags, import/export, in `*-search-definitions.ts`), plus the
+shared row helpers, proxy checks, version status bar, and template-variable
+help.
 
 Entry points: `RssDashboardSettingTab` and the `render*SettingsTab` functions
 in `tabs/`, each taking a narrow `*SettingsPlugin` interface; `tab-names.ts`
