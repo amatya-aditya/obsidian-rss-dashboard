@@ -899,6 +899,7 @@ export class ImportOpmlModal extends AccessibleModal {
   }
 
   private async performImport() {
+    if (this.plugin.isStorageWriteBlocked) return;
     if (!this.previewModel) {
       return;
     }

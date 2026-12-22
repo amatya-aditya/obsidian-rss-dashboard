@@ -56,9 +56,9 @@ function slugifyTabName(name: string): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  // Storage, Display, Sidebar, Media, Article saving, Highlights, Rules and Tags
-  // are native pages rather than tabs. Their commands keep their ids and open the
-  // plugin's settings, where the pages are listed.
+  // Storage, Display, Sidebar, Media, Article saving, Highlights, Rules, Tags and
+  // Import/Export are native pages rather than tabs. Their commands keep their ids
+  // and open the plugin's settings, where the pages are listed.
   const [general, ...rest] = SETTINGS_TAB_NAMES;
   const names = [
     general,
@@ -70,6 +70,7 @@ function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
     "Highlights",
     "Rules",
     "Tags",
+    "Import/Export",
     ...rest,
   ];
   for (const tabName of names) {

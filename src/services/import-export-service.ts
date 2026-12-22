@@ -59,6 +59,7 @@ export class ImportExportService {
   private confirmImport: (
     confirmation: ImportConfirmation,
   ) => Promise<ImportDecision>;
+  private readonly isStorageWriteBlocked: () => boolean;
   private getUnloadedFeedCount: () => number;
   private resolveStorageTarget: (
     current: StorageImportTarget,
@@ -98,6 +99,7 @@ export class ImportExportService {
       confirmation: ImportConfirmation,
     ) => Promise<ImportDecision>;
     getUnloadedFeedCount?: () => number;
+    isStorageWriteBlocked?: () => boolean;
     resolveStorageTarget: (
       current: StorageImportTarget,
       incoming: Partial<StorageImportTarget>,
@@ -116,6 +118,7 @@ export class ImportExportService {
       options.confirmImport ?? (() => Promise.resolve("confirm"));
     this.getUnloadedFeedCount = options.getUnloadedFeedCount ?? (() => 0);
     this.resolveStorageTarget = options.resolveStorageTarget;
+    this.isStorageWriteBlocked = options.isStorageWriteBlocked ?? (() => false);
   }
 
   /**
@@ -287,7 +290,8 @@ export class ImportExportService {
         ? { incompleteSourceFeedTitles: bundle.incomplete.affectedFeedTitles }
         : {}),
     });
-    if (decision !== "confirm") return "canceled";
+    if (decision !== "confirm" || this.isStorageWriteBlocked())
+      return "canceled";
 
     await this.importPortableDataBundle(parsed);
     return "committed";
@@ -356,7 +360,8 @@ export class ImportExportService {
       preferences: null,
       storageLocationChange: null,
     });
-    if (decision !== "confirm") return "canceled";
+    if (decision !== "confirm" || this.isStorageWriteBlocked())
+      return "canceled";
 
     await this.importFeedBundle(parsed);
     return "committed";
@@ -456,7 +461,8 @@ export class ImportExportService {
       preferences: comparePreferences(current, incoming),
       storageLocationChange: compareStorageLocation(current, incoming),
     });
-    if (decision !== "confirm") return "canceled";
+    if (decision !== "confirm" || this.isStorageWriteBlocked())
+      return "canceled";
 
     await this.importSettingsBundle(parsed);
     return "committed";
@@ -535,7 +541,8 @@ export class ImportExportService {
       preferences: comparePreferences(current, incoming),
       storageLocationChange: compareStorageLocation(current, incoming),
     });
-    if (decision !== "confirm") return "canceled";
+    if (decision !== "confirm" || this.isStorageWriteBlocked())
+      return "canceled";
 
     await this.importUserPreferences(preferences, kind);
     return "committed";

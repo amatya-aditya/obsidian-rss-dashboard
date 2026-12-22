@@ -51,6 +51,7 @@ function getSettingByName(containerEl: HTMLElement, name: string): HTMLElement {
 function createPlugin() {
   return {
     app: obsidian.App.createMock(),
+    isStorageWriteBlocked: false,
     settings: cloneSettings(),
     saveSettings: vi.fn(async () => {}),
     exportDataJson: vi.fn(async () => {}),
@@ -173,6 +174,64 @@ describe("Auto Backup Helpers", () => {
   });
 
   describe("renderImportExportSettingsTab() factory reset section", () => {
+    it("leaves settings intact if storage blocks during a legacy file read", async () => {
+      const containerEl = createContainerEl();
+      const plugin = createPlugin();
+      const settingsBefore = plugin.settings;
+      let finishRead!: (value: string) => void;
+      const read = new Promise<string>((resolve) => {
+        finishRead = resolve;
+      });
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
+      const button = [...containerEl.querySelectorAll("button")].find(
+        (candidate) => candidate.textContent === "Import legacy data.json",
+      );
+      expect(button).toBeDefined();
+      button?.click();
+      const input =
+        document.body.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(input).not.toBeNull();
+      const text = vi.fn(() => read);
+      Object.defineProperty(input, "files", { value: [{ text }] });
+      input?.dispatchEvent(new Event("change"));
+      expect(text).toHaveBeenCalledOnce();
+      plugin.isStorageWriteBlocked = true;
+      finishRead('{"feeds":[]}');
+      await flushPromises();
+      expect(plugin.settings).toBe(settingsBefore);
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+    });
+
+    it("refuses Factory reset if storage blocks while confirmation is open", async () => {
+      const containerEl = createContainerEl();
+      const plugin = createPlugin();
+      let finishConfirmation!: (value: boolean) => void;
+      const confirmation = new Promise<boolean>((resolve) => {
+        finishConfirmation = resolve;
+      });
+      vi.spyOn(FactoryResetConfirmModal.prototype, "open").mockImplementation(
+        () => {},
+      );
+      const wait = vi
+        .spyOn(FactoryResetConfirmModal.prototype, "waitForClose")
+        .mockReturnValue(confirmation);
+      renderImportExportSettingsTab(
+        containerEl,
+        plugin as unknown as RssDashboardPlugin,
+      );
+      [...containerEl.querySelectorAll("button")]
+        .find((candidate) => candidate.textContent === "Factory reset")
+        ?.click();
+      expect(wait).toHaveBeenCalledOnce();
+      plugin.isStorageWriteBlocked = true;
+      finishConfirmation(true);
+      await flushPromises();
+      expect(plugin.performFactoryReset).not.toHaveBeenCalled();
+    });
+
     it("renders portable data bundle actions", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
