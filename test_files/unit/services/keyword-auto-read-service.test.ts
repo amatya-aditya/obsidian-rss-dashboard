@@ -158,4 +158,76 @@ describe("KeywordAutoReadService", () => {
       autoReadRuleIds: ["feed:feed-1:same-rule-id"],
     });
   });
+
+  // Matching article text is slow on large feed lists and freezes Obsidian at
+  // startup, so rules that cannot mark anything read must not trigger it (#2105).
+  function createItemThatRecordsReads(): {
+    item: FeedItem;
+    titleReads: () => number;
+  } {
+    const item = createItem();
+    let reads = 0;
+    Object.defineProperty(item, "title", {
+      get: () => {
+        reads += 1;
+        return "alpha article";
+      },
+    });
+    return { item, titleReads: () => reads };
+  }
+
+  it.each([
+    ["does not mark items read", { autoReadOnMatch: undefined }],
+    ["is disabled", { enabled: false }],
+    ["is an include rule", { type: "include" as const }],
+  ])("leaves article text alone when the only rule %s", (_name, overrides) => {
+    const { item, titleReads } = createItemThatRecordsReads();
+    const rules = [createRule(overrides)];
+    const settings = createSettings({
+      keywordRules: { includeLogic: "AND", bypassAll: false, rules },
+      feeds: [
+        createFeed({
+          items: [item],
+          keywordRules: {
+            includeLogic: "AND",
+            overrideGlobalRules: false,
+            rules,
+          },
+        }),
+      ],
+    });
+
+    expect(KeywordAutoReadService.planUpdates(settings)).toEqual([]);
+    expect(titleReads()).toBe(0);
+  });
+
+  it("checks only the feed whose own rule marks items read", () => {
+    const { item, titleReads } = createItemThatRecordsReads();
+    const settings = createSettings({
+      keywordRules: {
+        includeLogic: "AND",
+        bypassAll: false,
+        rules: [createRule({ keyword: "beta", autoReadOnMatch: false })],
+      },
+      feeds: [
+        createFeed({ url: "https://example.com/other.xml", items: [item] }),
+        createFeed({
+          keywordRules: {
+            includeLogic: "AND",
+            overrideGlobalRules: false,
+            rules: [createRule({ id: "feed-rule" })],
+          },
+        }),
+      ],
+    });
+
+    expect(KeywordAutoReadService.planUpdates(settings)).toEqual([
+      {
+        feedUrl: "https://example.com/feed.xml",
+        guid: "article-1",
+        changes: { read: true, autoReadRuleIds: ["feed:feed-1:feed-rule"] },
+      },
+    ]);
+    expect(titleReads()).toBe(0);
+  });
 });
