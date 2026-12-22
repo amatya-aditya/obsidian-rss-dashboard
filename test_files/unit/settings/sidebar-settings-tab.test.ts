@@ -367,6 +367,7 @@ describe("Icon refresh helpers", () => {
       DEFAULT_SETTINGS.display,
       [],
       DEFAULT_SETTINGS.media,
+      true,
     );
 
     expect(feedParserSpy).toHaveBeenCalledTimes(1);

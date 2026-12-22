@@ -1,5 +1,6 @@
 import { requestUrl } from "obsidian";
 import { robustFetch } from "../../utils/platform-utils.js";
+import { proxiedUrl } from "../../utils/proxy-utils.js";
 import { feedRequestHeaders } from "../../utils/request-headers.js";
 import { escapeCdata, escapeXml } from "../../utils/xml-escape.js";
 import type { FeedEncoding } from "../../types/types.js";
@@ -61,11 +62,7 @@ async function fetchThroughProxy(
   encodingOverride?: FeedEncoding,
 ): Promise<string> {
   throwIfAborted(signal);
-  // Isomorphic-Git reads the address from its path, so it takes it unencoded.
-  const proxiedTarget = proxyUrl.includes("cors.isomorphic-git.org")
-    ? targetUrl
-    : encodeURIComponent(targetUrl);
-  const requestUrlParam = `${proxyUrl}${proxiedTarget}`;
+  const requestUrlParam = proxiedUrl(proxyUrl, targetUrl);
   const isJsonEnvelope =
     proxyUrl.includes("allorigins.win/get") || proxyUrl.includes("rss2json");
   const responseText = await robustFetch(requestUrlParam, {
