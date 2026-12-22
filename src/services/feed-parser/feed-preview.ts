@@ -33,7 +33,7 @@ export function parseFeedPreviewFromXmlText(
 }
 
 export interface FeedPreviewLoadOptions {
-  /** False when **Enable CORS proxy** is off: never relay through RSS2JSON. */
+  /** False when the proxy settings allow no proxy: never relay through RSS2JSON. */
   allowRss2JsonFallback?: boolean;
   /** The one proxy the user selected; it replaces the RSS2JSON fallback. */
   selectedProxyUrl?: string;
@@ -96,8 +96,8 @@ export async function loadFeedForPreview(
   if (options.allowRss2JsonFallback === false) {
     throw new Error(
       isPageNotFeed
-        ? "Failed to load feed: the address is a page with no feed we could find and the CORS proxy is disabled."
-        : "Failed to load feed: the direct request failed and the CORS proxy is disabled.",
+        ? "Failed to load feed: the address is a page with no feed we could find and the CORS proxy is disabled or has no URL."
+        : "Failed to load feed: the direct request failed and the CORS proxy is disabled or has no URL.",
     );
   }
 

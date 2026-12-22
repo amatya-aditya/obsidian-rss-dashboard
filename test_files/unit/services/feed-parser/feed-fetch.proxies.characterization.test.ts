@@ -663,7 +663,7 @@ describe("a configured proxy in fetchFeedXml", () => {
           "All alternative feed URLs failed, received PHP file instead of RSS feed",
       });
       expect(served.requested).not.toContain(GET);
-      expect(served.requested).toContain(CUSTOM);
+      expect(served.requested.slice(-2)).toEqual([CUSTOM, TARGET]);
     });
   });
 

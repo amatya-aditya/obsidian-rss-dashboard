@@ -73,3 +73,13 @@ export function feedProxyFromSettings(settings: {
   if (settings.corsProxyEnabled === false || url === "") return false;
   return url === AUTO_PROXY_URL ? true : { enabled: true, url };
 }
+
+/**
+ * The address that asks the proxy at `prefix` for `targetUrl`. The target is
+ * encoded, except for Isomorphic-Git, which reads it from its own path.
+ */
+export function proxiedUrl(prefix: string, targetUrl: string): string {
+  return prefix.includes("cors.isomorphic-git.org")
+    ? `${prefix}${targetUrl}`
+    : `${prefix}${encodeURIComponent(targetUrl)}`;
+}

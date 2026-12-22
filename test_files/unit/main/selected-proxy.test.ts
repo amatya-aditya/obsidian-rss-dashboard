@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
-import RssDashboardPlugin from "../../../../main";
-import { resolveAndLoadPreview } from "../../../../src/modals/feed-manager/feed-preview-loader";
-import { resolvePodcastPlatformUrl } from "../../../../src/services/feed-parser";
-import { DEFAULT_SETTINGS } from "../../../../src/types/types";
+import RssDashboardPlugin from "../../../main";
+import { resolveAndLoadPreview } from "../../../src/modals/feed-manager/feed-preview-loader";
+import { resolvePodcastPlatformUrl } from "../../../src/services/feed-parser";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
+import { fetchDomainFeedIcons } from "../../../src/utils/domain-icon-helpers";
+import { feedProxyFromSettings } from "../../../src/utils/proxy-utils";
 import {
   ENCODED_TARGET,
   TARGET,
@@ -11,7 +13,7 @@ import {
   plainPage,
   serve,
   useAndroid,
-} from "./helpers/feed-fetch-serve.js";
+} from "../services/feed-parser/helpers/feed-fetch-serve";
 
 // GitHub #2112: Proxy URL names one proxy "to use only that", but feed refresh,
 // preview and the Pocket Casts lookup went to the built-in public list anyway.
@@ -80,7 +82,7 @@ describe("feed refresh with one selected proxy", () => {
 
   it("still finds the feed a page address advertises", async () => {
     const feedUrl = "https://example.com/found.xml";
-    serve({
+    const served = serve({
       [TARGET]: plainPage(
         `<link rel="alternate" type="application/rss+xml" href="${feedUrl}">`,
       ),
@@ -88,6 +90,10 @@ describe("feed refresh with one selected proxy", () => {
     });
     const feed = await pluginParser(true, PREFIX).parser.parseFeed(TARGET);
     expect(feed.title).toBe("Relayed");
+    const elsewhere = served.requested.filter(
+      (url) => new URL(url).host !== "example.com",
+    );
+    expect(elsewhere).toEqual([SELECTED]);
   });
 
   it("asks a selected Isomorphic-Git for the plain address, as auto does", async () => {
@@ -163,8 +169,31 @@ describe("feed preview with one selected proxy", () => {
         corsProxyEnabled: true,
         corsProxyUrl: "",
       }),
-    ).rejects.toThrow("Failed to load feed");
+    ).rejects.toThrow("the CORS proxy is disabled or has no URL");
     expect(served.requested).toEqual([TARGET]);
+  });
+});
+
+describe("feed icon lookup with the proxy settings (#2121)", () => {
+  it.each([
+    ["asks only the selected proxy", true, PREFIX, [TARGET, SELECTED]],
+    ["asks no proxy when the proxy is off", false, "auto", [TARGET]],
+  ])("%s", async (_label, corsProxyEnabled, corsProxyUrl, expected) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const served = serve({});
+    await fetchDomainFeedIcons(
+      [
+        {
+          feed: { url: TARGET, title: "Blocked", iconUrl: "", items: [] },
+          needsRefresh: true,
+        },
+      ],
+      DEFAULT_SETTINGS.display,
+      [],
+      DEFAULT_SETTINGS.media,
+      feedProxyFromSettings({ corsProxyEnabled, corsProxyUrl }),
+    );
+    expect(new Set(served.requested)).toEqual(new Set(expected));
   });
 });
 
@@ -178,6 +207,6 @@ describe("Pocket Casts lookup with one selected proxy", () => {
     const proxied = served.requested.filter(
       (url) => !url.startsWith("https://itunes.apple.com/"),
     );
-    expect(proxied).toEqual([`${PREFIX}${page}`]);
+    expect(proxied).toEqual([`${PREFIX}${encodeURIComponent(page)}`]);
   });
 });

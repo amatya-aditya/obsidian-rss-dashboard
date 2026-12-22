@@ -11,6 +11,7 @@ import type { ItunesLookupResponse } from "./types.js";
 import { decodeHtmlEntities } from "./xml-parser/xml-html-utils.js";
 import {
   AUTO_PROXY_URL,
+  proxiedUrl,
   resolveProxyPrefixes,
 } from "../../utils/proxy-utils.js";
 export interface ResolvePodcastPlatformOptions {
@@ -220,10 +221,7 @@ function pocketCastsProxyUrls(
     for (const prefix of resolveProxyPrefixes(corsProxyUrl, {
       rawBodyOnly: true,
     })) {
-      const isEncoded =
-        prefix.includes("allorigins") || prefix.includes("codetabs");
-      const targetUrl = isEncoded ? encodeURIComponent(url) : url;
-      proxyUrls.push(`${prefix}${targetUrl}`);
+      proxyUrls.push(proxiedUrl(prefix, url));
     }
   }
 
@@ -267,7 +265,7 @@ async function resolvePocketCastsUrl(
 
   if (!allowProxyFallback) {
     throw new Error(
-      "Could not find this Pocket Casts show through iTunes search. Enable the CORS Proxy in Settings to try resolving it from the Pocket Casts page, or use another feed source.",
+      "Could not find this Pocket Casts show through iTunes search. Enable the CORS proxy and choose a proxy URL in Settings to try resolving it from the Pocket Casts page, or use another feed source.",
     );
   }
 

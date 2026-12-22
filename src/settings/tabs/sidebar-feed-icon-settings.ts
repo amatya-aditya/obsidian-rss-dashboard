@@ -7,6 +7,7 @@ import {
   fetchDomainFeedIcons,
   showDomainIconToggleConfirm,
 } from "../../utils/domain-icon-helpers";
+import { feedProxyFromSettings } from "../../utils/proxy-utils";
 import { FeedItem, Feed } from "../../types/types";
 import type { SidebarSettingsPlugin } from "./sidebar-settings-plugin";
 
@@ -153,6 +154,7 @@ export async function applyDomainIconToggle(
         plugin.settings.display,
         availableTags,
         plugin.settings.media,
+        feedProxyFromSettings(plugin.settings),
       );
       await plugin.saveSettings();
       new Notice(

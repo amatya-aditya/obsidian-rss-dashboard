@@ -983,6 +983,7 @@ describe("Sidebar settings tab characterization: feed icon toggles", () => {
   it("turning on saves immediately, looks up icons, notifies, and re-renders the dashboard", async () => {
     const { containerEl, plugin, onRefresh, settings, calls, view } =
       createFixture((s) => {
+        s.corsProxyUrl = "https://my-proxy.com/?url=";
         s.display.useDomainIconsRss = false;
         (s as unknown as { feeds: Feed[] }).feeds = [
           feed("https://a.example/feed.xml", ""),
@@ -1000,6 +1001,11 @@ describe("Sidebar settings tab characterization: feed icon toggles", () => {
 
     expect(settings.display.useDomainIconsRss).toBe(true);
     expect(helpers.fetchDomainFeedIcons).toHaveBeenCalledTimes(1);
+    // #2121: the lookup follows the saved proxy settings.
+    expect(vi.mocked(helpers.fetchDomainFeedIcons).mock.calls[0]?.[4]).toEqual({
+      enabled: true,
+      url: "https://my-proxy.com/?url=",
+    });
     expect(calls).toEqual(["save", "save"]);
     expect(view.render).toHaveBeenCalledTimes(1);
     expect(notice).toHaveBeenCalledWith(
