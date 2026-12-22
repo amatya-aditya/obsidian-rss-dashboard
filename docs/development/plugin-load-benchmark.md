@@ -16,7 +16,7 @@ files, so the unit tests count reads and writes and this script times them.
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Warm `onload`, median of N reloads | The plugin is disabled and enabled in the open vault; `enablePlugin` returns when `onload` has finished.                    |
 | Shard reads and writes per start   | The vault adapter's `read` and `write` are counted for the reload and for 7 s after it, so a save queued by the load shows. |
-| Cold launch plugin CPU             | A CPU profile starts as the vault window appears. The sample time under the plugin's own `plugin:<id>` frames is totalled.  |
+| Cold launch plugin CPU             | A CPU profile starts as the vault window appears. The sample time under the plugin's own frames is totalled.                |
 | Cold launch workspace-ready time   | Page milliseconds until `app.workspace.layoutReady`.                                                                        |
 | Machine, versions, commit, date    | CPU, threads, memory, OS, Obsidian version, plugin version, `git` commit and whether the tree was dirty.                    |
 
@@ -34,8 +34,9 @@ require.
   the load writes the plugin's backup files. A personal vault is the wrong
   place; the [fixture vault](./fixture-vault.md) is too small to show the cost.
 - Close Obsidian. The script launches it, and a second launch hands over to the
-  running instance and drops the debug port. It also refuses a port that is
-  already in use, and any vault other than `--vault`.
+  running instance and drops the debug port. To keep your own Obsidian open,
+  use [a separate profile](#a-separate-profile). The script also refuses a port
+  that is already in use, and any vault other than `--vault`.
 - Keep the machine quiet. Lint, type-check and test processes inflate the
   numbers; the script counts them before and after each run and marks a run
   that overlapped them as contaminated. Contaminated runs stay in the JSON but
@@ -71,6 +72,30 @@ of Chrome DevTools to see which functions the time went to.
 
 Options: `--port` (default 9444), `--warm-runs` (default 4, at least 3, since
 the median of fewer is not a result), `--plugin-id` (default `rss-dashboard`).
+
+### A separate profile
+
+`--user-data-dir <folder>` launches Obsidian on its own profile, which has its
+own single-instance lock, so the run does not touch an Obsidian that is already
+open. Set the profile up once. This opens the vault in it, on the newest app
+version Obsidian has downloaded, with the plugin enabled, and then closes that
+Obsidian.
+
+```bash
+npm run fixture:drive -- --profile <folder> --vault "<path to the vault>"
+node scripts/obsidian-profile.mjs --profile <folder> stop
+```
+
+Then add `--user-data-dir <folder>` to both `run` commands, and use the same
+`stop` command to close Obsidian between them. Another Obsidian that is open at
+the same time still uses CPU, so keep it idle.
+
+The setup uses the Obsidian in `C:\Program Files\Obsidian` and enables only
+`rss-dashboard`. To measure with another `--exe` or `--plugin-id`, start that
+Obsidian on the profile yourself and enable the plugin there.
+
+A profile downloads app updates and loads them at the next launch, so check that
+the `obsidian` field in both result files names the version you meant to measure.
 
 ## Reading the result
 

@@ -1,9 +1,11 @@
+import path from "node:path";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
   foreignProcesses,
   formatComparison,
   median,
+  obsidianLaunchArgs,
   parseArgs,
   shardPaths,
   summarizeProfile,
@@ -54,6 +56,13 @@ describe("parseArgs", () => {
       port: 9555,
       warmRuns: 6,
     });
+  });
+
+  it("reads a separate profile folder, and none by default", () => {
+    expect(parseArgs(run).userDataDir).toBeUndefined();
+    expect(parseArgs([...run, "--user-data-dir", "bench"]).userDataDir).toBe(
+      "bench",
+    );
   });
 
   it("rejects fewer than three warm runs, since the median of fewer is not a result", () => {
@@ -126,6 +135,49 @@ describe("summarizeProfile", () => {
 
   it("attributes nothing to the plugin when another plugin id is asked for", () => {
     expect(summarizeProfile(profile, "other-plugin").pluginCpuMs).toBe(0);
+  });
+
+  it("counts a plugin that Obsidian serves as a script, and no other plugin of the same vault", () => {
+    // The segment after _plugin/ is the vault id, so both plugins share it.
+    const served = (id: string) =>
+      `app://obsidian.md/_plugin/48a1a5d97e1b3e55/.obsidian%2Fplugins%2F${id}?id=${id}`;
+    const summary = summarizeProfile(
+      {
+        nodes: [
+          frame(1, "(root)", "", [2, 3, 4, 5]),
+          frame(2, "onload", served("rss-dashboard")),
+          frame(3, "otherOnload", served("rss-dashboard-extra")),
+          frame(4, "appCode", "app://obsidian.md/app.js"),
+          frame(5, "debugLoad", `${served("rss-dashboard")}&debug=1`),
+        ],
+        samples: [2, 3, 4, 5],
+        timeDeltas: [2000, 3000, 4000, 1000],
+      },
+      "rss-dashboard",
+    );
+
+    expect(summary).toMatchObject({ pluginCpuMs: 3, otherCpuMs: 7 });
+    expect(summary.topPluginFrames).toEqual([
+      { name: "onload", ms: 2 },
+      { name: "debugLoad", ms: 1 },
+    ]);
+  });
+});
+
+describe("obsidianLaunchArgs", () => {
+  it("opens only the debug port on the default profile", () => {
+    expect(obsidianLaunchArgs({ port: 9444 })).toEqual([
+      "--remote-debugging-port=9444",
+    ]);
+  });
+
+  it("passes a separate profile as an absolute path", () => {
+    expect(
+      obsidianLaunchArgs({ port: 9444, userDataDir: "bench-profile" }),
+    ).toEqual([
+      "--remote-debugging-port=9444",
+      `--user-data-dir=${path.resolve("bench-profile")}`,
+    ]);
   });
 });
 
