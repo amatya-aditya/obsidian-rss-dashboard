@@ -90,6 +90,21 @@ describe("SearchExplanationModal", () => {
     expect(modal.contentEl.textContent).toBe("");
   });
 
+  it("tells Dashboard users that plain search matches the whole query", () => {
+    const modal = new SearchExplanationModal(
+      new App(),
+      { surface: "dashboard", query: "chip AI", scope: "page", targets: [] },
+      immediateWorkerFactory(),
+    );
+
+    modal.open();
+
+    expect(modal.contentEl.textContent).toContain(
+      "The whole query must appear in the article title, as typed apart from case.",
+    );
+    modal.close();
+  });
+
   it("cancels regex work when closed and never renders a late count", async () => {
     const terminate = vi.fn();
     const pendingWorker: SearchWorkerFactory = () => {
