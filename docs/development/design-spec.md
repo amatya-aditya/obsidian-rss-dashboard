@@ -19,6 +19,7 @@ related:
 
 ## Update History
 
+- 2026-12-22: **Revealing Controls Without Moving Hit Targets** now covers the sidebar's **Search settings** toggle, which shares its saved state with the article menu's (#2090)
 - 2026-12-22: **Revealing Controls Without Moving Hit Targets** now reveals the article menu's search options with the **Search settings** disclosure toggle, saved as a preference, instead of on field focus; the **Search** and **Explain search** buttons are gone and Enter submits (#1927)
 - 2026-12-14: Raise the recorded minimum app version to Obsidian 1.13.4 for the 3.0 line; 2.9 and earlier retain 1.8.7 (#403)
 - 2026-12-12: Record **Revealing Controls Without Moving Hit Targets**: the article menu's search options appear when the field is focused and stay until the menu closes, an accepted search closes the menu onto its own button, a background refresh no longer closes it, and the keyboard-shortcuts reference lives in Settings and the palette command only (#1977)
@@ -653,7 +654,9 @@ it again (#1977).
 - **Reveal on an explicit toggle, never on focus.** The optional rows sit under
   a state class on the area that owns them (`has-search-options` on
   `.rss-dashboard-article-search-area`), set only by the **Search settings**
-  disclosure toggle and saved as `display.showSearchOptions` (#1927). Focus and
+  disclosure toggle and saved as `display.showSearchOptions` (#1927). Sidebar
+  search has the same toggle and shares that state: a press on either updates
+  both in place (#2090). Focus and
   blur never add or remove rows: `focusout` is the gesture that fires between a
   press and its release.
 - **Reserving the space is the alternative, not the default.** Keeping the rows

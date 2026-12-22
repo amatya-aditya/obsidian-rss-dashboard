@@ -203,16 +203,12 @@ _Avoid_: Search draft, live query
 A [[Dashboard article search]] option that makes plain-text matching case-sensitive; off by default, plain text ignores case. It does not apply to a [[Regex search expression]], whose own flags alone decide case sensitivity. It is part of the [[Search draft]], so changing it takes effect only on submission, and it returns to off when the navigation context changes.
 _Avoid_: Case-sensitive mode, regex case flag
 
-**Search explanation**:
-The on-demand report for a [[Sidebar search]] that says how the query is read and how many items it matches. [[Dashboard article search]] has none; its [[Query breakdown]] describes the query and the stats row counts the matches. To be replaced in the sidebar by [[Search options]] as well.
-_Avoid_: Query breakdown, explain search terms
-
 **Search options**:
-The rows a search field's Search settings toggle shows or hides. For [[Dashboard article search]] they are the [[Query breakdown]] and the scope selector. The open state is one saved preference, closed by default; while closed the scope keeps its last value.
-_Avoid_: Search settings menu, explain search terms
+The rows a search field's Search settings toggle shows or hides. For [[Dashboard article search]] they are the [[Query breakdown]] and the scope selector. For [[Sidebar search]] they are the operator hint while the field is empty, then the [[Query breakdown]] and the match counts. The open state is one saved preference shared by both, closed by default; while closed the scope keeps its last value.
+_Avoid_: Search settings menu, Search explanation, explain search terms
 
 **Query breakdown**:
-An inline description of the current [[Search draft]] for [[Dashboard article search]]: whether it is plain text or a [[Regex search expression]], its pattern and flags, and [[Match case]]. It leaves out the scope, which the scope selector below it shows. It is shown whenever [[Search options]] are open, never counts matches, and never changes results.
+An inline description of the query in a search field: whether it is plain text or a [[Regex search expression]], and its pattern and flags. For [[Dashboard article search]] it describes the [[Search draft]] and [[Match case]], and leaves out the scope, which the scope selector below it shows. For [[Sidebar search]] it names any qualifier, and match counts follow it; the Dashboard has none there, because its stats row counts the matches. It is shown while [[Search options]] are open and never changes results.
 _Avoid_: Search explanation, search help
 
 ## Reader view

@@ -40,6 +40,8 @@ export interface ArticleHeaderMenuCallbacks {
   onFilterChange: (event: FilterChangeEvent) => void;
   onToggleViewStyle: (style: "list" | "card" | "feed") => void;
   onPersistSettings: () => Promise<void> | void;
+  /** The Search settings toggle changed the preference the sidebar shares. */
+  onSearchOptionsToggled?: () => void;
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
@@ -672,9 +674,15 @@ export class ArticleHeaderMenu {
   }
 
   private toggleSearchOptions(): void {
-    const shown = !this.searchOptionsShown();
-    this.settings.display.showSearchOptions = shown;
+    this.settings.display.showSearchOptions = !this.searchOptionsShown();
     void this.callbacks.onPersistSettings();
+    this.syncSearchOptions();
+    this.callbacks.onSearchOptionsToggled?.();
+  }
+
+  /** Redraws the toggle and the Search options from the shared preference. */
+  public syncSearchOptions(): void {
+    const shown = this.searchOptionsShown();
     this.searchSettingsButton?.setAttribute("aria-expanded", String(shown));
     this.searchOptionsArea?.toggleClass(SEARCH_OPTIONS_REVEALED_CLASS, shown);
     this.renderQueryBreakdown();

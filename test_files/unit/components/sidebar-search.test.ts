@@ -90,7 +90,8 @@ describe("Sidebar search", () => {
   let container: HTMLElement;
   let sidebar: Sidebar;
   let settings: RssDashboardSettings;
-  let explainSearch: ReturnType<typeof vi.fn>;
+  let searchOptionsToggled: ReturnType<typeof vi.fn>;
+  let saveSettings: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     // Fake timers drive the search debounce and the focus frames.
@@ -126,7 +127,8 @@ describe("Sidebar search", () => {
       collapsedFolders: [...settings.collapsedFolders],
       selectedFolders: [],
     };
-    explainSearch = vi.fn();
+    searchOptionsToggled = vi.fn();
+    saveSettings = vi.fn().mockResolvedValue(undefined);
     const callbacks = {
       onFolderClick: vi.fn(),
       onFeedClick: vi.fn(),
@@ -136,11 +138,11 @@ describe("Sidebar search", () => {
       onToggleTagsCollapse: vi.fn(),
       onToggleFolderCollapse: vi.fn(),
       onToggleSidebar: vi.fn(),
-      onExplainSearch: explainSearch,
+      onSearchOptionsToggled: searchOptionsToggled,
     } as unknown as SidebarCallbacks;
     const plugin = {
       settings,
-      saveSettings: vi.fn().mockResolvedValue(undefined),
+      saveSettings,
     };
     sidebar = new Sidebar(
       App.createMock() as unknown as import("obsidian").App,
@@ -208,59 +210,6 @@ describe("Sidebar search", () => {
   const allFeedTitles = (): string[] =>
     settings.feeds.map((item) => item.title).sort();
 
-  it("explains the live query draft without waiting for filtering", () => {
-    openSearch();
-    const before = visibleFeeds();
-    const searchInput = input();
-    searchInput.value = "tag:/^saved$/i";
-    searchInput.dispatchEvent(new Event("input"));
-
-    container
-      .querySelector<HTMLButtonElement>(
-        ".rss-dashboard-sidebar-search-explain-button",
-      )
-      ?.click();
-
-    expect(explainSearch).toHaveBeenCalledOnce();
-    expect(explainSearch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        surface: "sidebar",
-        query: "tag:/^saved$/i",
-        targets: expect.arrayContaining([
-          expect.objectContaining({ value: "Saved", group: "tags" }),
-        ]),
-      }),
-    );
-    expect(visibleFeeds()).toEqual(before);
-  });
-
-  it("explains a plain feed match whose terms span its title and folder", () => {
-    openSearch();
-    const searchInput = input();
-    searchInput.value = "feed:daily reading";
-    searchInput.dispatchEvent(new Event("input"));
-    container
-      .querySelector<HTMLButtonElement>(
-        ".rss-dashboard-sidebar-search-explain-button",
-      )
-      ?.click();
-
-    const request = explainSearch.mock.calls[0]?.[0] as {
-      targets: Array<{
-        key: string;
-        group: string;
-        plainMatch: boolean;
-        regexMatch?: boolean;
-      }>;
-    };
-    expect(request.targets).toContainEqual({
-      key: "feed:4:combined",
-      value: "Daily tech news — Reading",
-      group: "feeds",
-      plainMatch: true,
-      regexMatch: false,
-    });
-  });
   const visibleTags = (): string[] =>
     Array.from(
       container.querySelectorAll<HTMLElement>(
@@ -934,25 +883,251 @@ describe("Sidebar search", () => {
     expect(button("Tags").getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("describes the search input with a readable hint", () => {
-    openSearch();
-    const searchInput = input();
-    expect(searchInput.getAttribute("aria-label")).toBe("Search sidebar");
-    expect(searchInput.getAttribute("placeholder")).toBe("Search sidebar");
+  describe("Search settings (#2090)", () => {
+    const HINT =
+      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.";
+    const toggle = (): HTMLElement => button("Search settings");
+    const options = (): string[] =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          ".rss-dashboard-sidebar-search-options > div",
+        ),
+        (line) => line.textContent ?? "",
+      );
+    const draft = (query: string): void => {
+      input().value = query;
+      input().dispatchEvent(new Event("input"));
+    };
+    const openWithOptions = (): void => {
+      settings.display.showSearchOptions = true;
+      openSearch();
+    };
+    const describedByIds = (): string[] =>
+      (input().getAttribute("aria-describedby") ?? "").split(" ");
 
-    const describedBy = searchInput.getAttribute("aria-describedby");
-    expect(describedBy).toBeTruthy();
-    const ids = (describedBy ?? "").split(" ");
-    const hint = document.getElementById(ids[0] ?? "");
-    expect(hint?.classList.contains("rss-dashboard-search-hint")).toBe(true);
-    expect(hint?.textContent).toContain("Search by name");
-    expect(hint?.textContent).toContain("feed:news");
-    expect(hint?.textContent).toContain("folder:tech");
-    expect(hint?.textContent).toContain("tag:/^science$/i");
-    expect(hint?.textContent).not.toContain("* for any text");
-    expect(ids[1]).toBeTruthy();
-    expect(document.getElementById(ids[1] ?? "")?.getAttribute("role")).toBe(
-      "alert",
+    it("offers a closed Search settings toggle and no Explain search", () => {
+      openSearch();
+      typeQuery("Saved");
+
+      expect(toggle().getAttribute("aria-expanded")).toBe("false");
+      expect(options()).toEqual([]);
+      expect(container.textContent).not.toContain("Explain search");
+      expect(container.textContent).not.toContain(HINT);
+      expect(describedByIds()).toHaveLength(1);
+      expect(
+        document
+          .getElementById(describedByIds()[0] ?? "")
+          ?.getAttribute("role"),
+      ).toBe("alert");
+    });
+
+    it("opens in place, saves the choice, and tells the dashboard", () => {
+      openSearch();
+      typeQuery("Saved");
+      const field = input();
+      toggle().focus();
+      toggle().click();
+
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(toggle());
+      expect(input()).toBe(field);
+      expect(field.value).toBe("Saved");
+      expect(settings.display.showSearchOptions).toBe(true);
+      expect(saveSettings).toHaveBeenCalledOnce();
+      expect(searchOptionsToggled).toHaveBeenCalledOnce();
+      // The counts of the search already applied show straight away.
+      expect(options()[1]).toMatch(/^\d+ feeds?, 1 folder, 2 tags$/);
+
+      toggle().click();
+      expect(options()).toEqual([]);
+      expect(settings.display.showSearchOptions).toBe(false);
+    });
+
+    it("describes the field with the hint until there is a query", () => {
+      openWithOptions();
+      expect(options()).toEqual([HINT]);
+      expect(describedByIds()).toHaveLength(2);
+      expect(
+        document.getElementById(describedByIds()[0] ?? "")?.textContent,
+      ).toBe(HINT);
+
+      typeQuery("Saved");
+      expect(options()).not.toContain(HINT);
+      clearSearch();
+      expect(options()).toEqual([HINT]);
+    });
+
+    it("updates the breakdown before filtering and the counts after it", () => {
+      openWithOptions();
+      const before = visibleFeeds();
+      draft("feed:daily reading");
+
+      expect(options()[0]).toBe("Searches feeds only.");
+      expect(options()).toHaveLength(2);
+      expect(visibleFeeds()).toEqual(before);
+
+      vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+      expect(visibleFeeds()).toEqual(["Daily tech news"]);
+      expect(options()[2]).toBe("1 feed, 0 folders, 0 tags");
+    });
+
+    it("counts a regex's matches as the list shows them", async () => {
+      openWithOptions();
+      await typeRegexQuery("tag:/^saved$/i");
+
+      expect(visibleTags()).toEqual(["Saved"]);
+      expect(options()).toEqual([
+        "Searches tags only.",
+        "Regex: pattern ^saved$, flags i (ignores case).",
+        `${visibleFeeds().length} feed, 0 folders, 1 tag`,
+      ]);
+    });
+
+    it("says how much more to type instead of counting", () => {
+      openWithOptions();
+      typeQuery("Saved");
+      draft("Sa");
+      expect(options()[1]).toBe("Type at least 3 characters to search");
+      draft("feed:");
+      expect(options()).toEqual([
+        "Searches feeds only.",
+        "Type at least 1 character to search",
+      ]);
+    });
+
+    it("counts feeds the unread setting hides separately", () => {
+      for (const item of settings.feeds[0]?.items ?? []) item.read = true;
+      settings.display.hideEmptyFeeds = true;
+      sidebar.render();
+      openWithOptions();
+      typeQuery("feed:saved");
+
+      expect(options()[2]).toBe(
+        "1 feed, 0 folders, 0 tags; 1 more feed hidden",
+      );
+    });
+
+    it("reports a true miss as zero counts", () => {
+      openWithOptions();
+      typeQuery("zzz");
+      expect(options()[1]).toBe("0 feeds, 0 folders, 0 tags");
+    });
+
+    it.each(["tag:/[/", "tag:/a/g"])(
+      "leaves the error of %s to the error line",
+      async (query) => {
+        openWithOptions();
+        await typeRegexQuery("tag:/^Saved$/");
+        await typeRegexQuery(query);
+
+        expect(options()).toEqual(["Searches tags only."]);
+        expect(container.querySelector('[role="alert"]')?.textContent).not.toBe(
+          "",
+        );
+      },
     );
+
+    it("drops the pattern and counts when a regex times out, until the next edit", async () => {
+      openWithOptions();
+      await typeRegexQuery("tag:/^Saved$/");
+      typeQuery("tag:/timeout/");
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      expect(options()).toEqual(["Searches tags only."]);
+
+      draft("tag:/timeouts/");
+      expect(options()).toEqual([
+        "Searches tags only.",
+        "Regex: pattern timeouts, no flags (case-sensitive).",
+      ]);
+    });
+
+    const errorText = (): string =>
+      container.querySelector('[role="alert"]')?.textContent ?? "";
+
+    it("clears an old error as soon as the pattern is valid again", async () => {
+      openWithOptions();
+      await typeRegexQuery("tag:/[/");
+      expect(errorText()).not.toBe("");
+
+      // Still broken: the error stays put instead of flickering per keystroke.
+      draft("tag:/[a/");
+      expect(errorText()).not.toBe("");
+
+      draft("tag:/[a]/");
+      expect(errorText()).toBe("");
+      expect(input().hasAttribute("aria-invalid")).toBe(false);
+      expect(options()).toEqual([
+        "Searches tags only.",
+        "Regex: pattern [a], no flags (case-sensitive).",
+      ]);
+    });
+
+    it("shows the pattern again when a re-render clears a timeout error", async () => {
+      openWithOptions();
+      typeQuery("tag:/timeout/");
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      expect(options()).toEqual(["Searches tags only."]);
+
+      sidebar.render();
+
+      expect(errorText()).toBe("");
+      expect(options()).toEqual([
+        "Searches tags only.",
+        "Regex: pattern timeout, no flags (case-sensitive).",
+      ]);
+    });
+
+    it("opens onto the scope alone while an error shows", async () => {
+      openSearch();
+      typeQuery("tag:/timeout/");
+      vi.advanceTimersByTime(250);
+      await Promise.resolve();
+      const error = errorText();
+      expect(error).toContain("timed out");
+
+      toggle().click();
+
+      expect(options()).toEqual(["Searches tags only."]);
+      expect(errorText()).toBe(error);
+    });
+
+    it("restores the options and counts when search closes and reopens", () => {
+      openWithOptions();
+      typeQuery("Saved");
+      const shown = options();
+      expect(shown).toHaveLength(2);
+
+      button("Search").click();
+      expect(options()).toEqual([]);
+      openSearch();
+
+      expect(input().value).toBe("Saved");
+      expect(options()).toEqual(shown);
+    });
+
+    it("follows a change made by the Dashboard toggle without saving again", () => {
+      openSearch();
+      typeQuery("Saved");
+      input().focus();
+      settings.display.showSearchOptions = true;
+      sidebar.syncSearchOptions();
+
+      expect(toggle().getAttribute("aria-expanded")).toBe("true");
+      expect(options()).toHaveLength(2);
+      expect(document.activeElement).toBe(input());
+      expect(input().value).toBe("Saved");
+      expect(saveSettings).not.toHaveBeenCalled();
+      expect(searchOptionsToggled).not.toHaveBeenCalled();
+    });
+
+    it("keeps the options and counts across a re-render", () => {
+      openWithOptions();
+      typeQuery("Saved");
+      const shown = options();
+      sidebar.render();
+      expect(options()).toEqual(shown);
+    });
   });
 });

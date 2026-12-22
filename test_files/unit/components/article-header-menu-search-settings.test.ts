@@ -42,6 +42,7 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       onFilterChange: vi.fn(),
       onToggleViewStyle: vi.fn(),
       onPersistSettings: vi.fn(),
+      onSearchOptionsToggled: vi.fn(),
       onRefreshFeeds: vi.fn(),
       onMarkAllAsRead: vi.fn(),
       onMarkAllAsUnread: vi.fn(),
@@ -201,9 +202,29 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       );
       expect(settings.display.showSearchOptions).toBe(true);
       expect(callbacks.onPersistSettings).toHaveBeenCalledOnce();
+      expect(callbacks.onSearchOptionsToggled).toHaveBeenCalledOnce();
       expect(document.activeElement).toBe(toggle);
       expect(dropdownOpen()).toBe(true);
       expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
+    });
+
+    it("follows a change made by the sidebar's toggle without saving again (#2090)", () => {
+      const menu = render("Samsung");
+      openDropdown();
+      searchInput().focus();
+
+      settings.display.showSearchOptions = true;
+      menu.syncSearchOptions();
+
+      expect(button("Search settings").getAttribute("aria-expanded")).toBe(
+        "true",
+      );
+      expect(optionsShown()).toBe(true);
+      expect(breakdown()).not.toBeNull();
+      expect(document.activeElement).toBe(searchInput());
+      expect(searchInput().value).toBe("Samsung");
+      expect(callbacks.onPersistSettings).not.toHaveBeenCalled();
+      expect(callbacks.onSearchOptionsToggled).not.toHaveBeenCalled();
     });
 
     it("hides the Search options again on a second press", () => {

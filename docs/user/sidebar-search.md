@@ -13,11 +13,21 @@ On desktop:
 On mobile:
 
 1. Open the sidebar drawer.
-2. Tap **Search** in the sidebar toolbar. The field and its hint sit above the results in the drawer.
+2. Tap **Search** in the sidebar toolbar. The field sits above the results in the drawer.
 
 To clear the query, use the clear (✕) button inside the field or delete the text. The full sidebar returns, along with the Tags and folder states you had before searching.
 
 To close search, select **Search** again. Your text is kept and filtered results come back the next time you open search.
+
+## Search settings
+
+**Search settings** (the sliders button beside the field) shows or hides the search options:
+
+- While the field is empty, a reminder of the query forms you can use.
+- Once you type, a breakdown of how the query is read: plain text or regex, its pattern and flags, and the qualifier if there is one.
+- The number of matching feeds, folders, and tags, and how many more feeds the unread setting hides. If the query is too short to filter, it says how many characters you need instead.
+
+The options are hidden by default. The button looks pressed while they are shown, and the choice is remembered and shared with **Search settings** in [article search](#find-an-article-by-title). Errors in a regex always show below the field, whether or not the options are open.
 
 ## What a query searches
 
@@ -69,5 +79,5 @@ To search articles, open the dashboard's **Menu** (☰) button above the article
 - Press Enter to apply the query; there is no separate Search button. Editing the query, the **Search in** scope, or **Match case** changes nothing until you do. Emptying the field clears the applied search straight away.
 - Plain text ignores case. Turn on **Match case** (the button inside the field) to match capital letters exactly.
 - **Regex** uses a complete slash-delimited JavaScript expression, such as `/^OpenAI/i` or `/podcast|video/`. Its own flags decide case: it is case-sensitive unless you add `i`, and **Match case** does not change it. `m`, `s`, and `u` are also supported.
-- **Search settings** (the sliders button beside the field) shows or hides the search options: a breakdown of how the current query will be read (plain text or regex, its pattern and flags, and Match case), and the **Search in** scope. The button looks pressed while they are shown. They are hidden by default, and the dashboard remembers your choice. While they are hidden, searches keep the scope you last chose.
+- **Search settings** (the sliders button beside the field) shows or hides the search options: a breakdown of how the current query will be read (plain text or regex, its pattern and flags, and Match case), and the **Search in** scope. The button looks pressed while they are shown. They are hidden by default, and the dashboard remembers your choice, which sidebar search shares. While they are hidden, searches keep the scope you last chose.
 - The count of matching articles appears above the list once a search is applied.
