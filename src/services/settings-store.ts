@@ -959,6 +959,10 @@ export class SettingsStore {
         this.externalChangeConfirmed = false;
         let hasExternalChange = confirmed;
         if (!confirmed) {
+          // A save still landing has already moved the own-write record, so
+          // comparing now would report this device's own write as a synced
+          // change (#2091).
+          await this.feedStorageRepository.settleUserStateSaves();
           const matches = await Promise.all(
             touched.map((path) =>
               this.ownWrites.matchesDisk(path, (file) =>
