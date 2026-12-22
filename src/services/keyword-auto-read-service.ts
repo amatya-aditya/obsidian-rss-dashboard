@@ -32,6 +32,12 @@ function ruleMarker(
     : `feed:${feed.feedId ?? feed.url}:${ruleId}`;
 }
 
+function marksItemsRead(rule: KeywordFilterRule): boolean {
+  return (
+    rule.type === "exclude" && rule.enabled && rule.autoReadOnMatch === true
+  );
+}
+
 function itemAlreadyProcessed(item: FeedItem, marker: string): boolean {
   return item.autoReadRuleIds?.includes(marker) === true;
 }
@@ -100,10 +106,18 @@ export class KeywordAutoReadService {
    * Plans one-time article-state updates for all enabled hide rules. Filtering
    * stays pure; the caller applies these updates through the article-state
    * persistence boundary.
+   *
+   * Matching reads every article's text, so a feed is skipped when no rule that
+   * could apply to it marks items read. This runs at startup, where the full
+   * pass froze Obsidian for users with ordinary keyword rules (#2105).
    */
   static planUpdates(settings: RssDashboardSettings): AutoReadArticleUpdate[] {
     const updates: AutoReadArticleUpdate[] = [];
+    const hasGlobalRule = settings.keywordRules.rules.some(marksItemsRead);
     for (const feed of settings.feeds) {
+      if (!hasGlobalRule && !feed.keywordRules?.rules.some(marksItemsRead)) {
+        continue;
+      }
       for (const item of feed.items) {
         const decision = KeywordFilterService.evaluateForArticle(
           item,
@@ -120,9 +134,7 @@ export class KeywordAutoReadService {
         const matchedAutoRules = rules
           .filter(
             (rule) =>
-              rule.type === "exclude" &&
-              rule.enabled &&
-              rule.autoReadOnMatch === true &&
+              marksItemsRead(rule) &&
               decision.excludedByRuleIds?.includes(rule.id),
           )
           .filter(
