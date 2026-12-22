@@ -9,11 +9,19 @@
  *
  * See: https://github.com/obsidianmd/obsidian-api/issues/123
  */
-import type { App } from "obsidian";
+import type { App, PluginSettingTab } from "obsidian";
 
 export interface SettingManager {
   open: () => void;
   openTabById: (pluginId: string) => void;
+  /**
+   * Opens a page of a settings tab, by page name. Obsidian's own search uses
+   * it, and unlike openPagePath it exists on 1.13.4.
+   */
+  navigateToSearchResult?: (result: {
+    tab: PluginSettingTab;
+    pagePath: string[];
+  }) => void;
   close?: () => void;
   containerEl?: HTMLElement;
 }
