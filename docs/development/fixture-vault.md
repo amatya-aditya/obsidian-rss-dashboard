@@ -95,6 +95,32 @@ builds, so confirm the code, not the version: over CDP, run `plugin-build`
 ([cdp-drive.md](./fixture-vault/cdp-drive.md#command-cheat-sheet)) and match its
 `onload` text to `main.js`.
 
+### Run an older Obsidian build
+
+To check behavior on a specific Obsidian version, such as the 3.0 floor
+(1.13.4, ADR 0052), run that version's own executable. A standalone
+`obsidian-<version>.asar` is not enough: the installed `Obsidian.exe` keeps
+loading its bundled app, so the older build must come from its official installer.
+
+1. Install 7-Zip (on PATH, or in `C:\Program Files\7-Zip`).
+2. Optionally set `OBSIDIAN_BUILDS_DIR` to where installers and extracted builds
+   should live; the default is `%LOCALAPPDATA%\obsidian-builds`. Nothing is
+   written inside the repository.
+3. `node scripts/obsidian-build.mjs 1.13.4` (no argument means the
+   `manifest.json` `minAppVersion`). It downloads the installer if it is not
+   cached, checks it against the SHA-256 the release publishes, extracts it, and
+   prints the path of the extracted `Obsidian.exe`.
+4. Launch against a disposable profile and fixture copy, with `APPDATA` pointed
+   at a temporary folder so the real Obsidian data stays untouched:
+
+```powershell
+$env:APPDATA = "<temp dir>"
+node scripts/obsidian-profile.mjs --profile <dir> --installer <printed path> --vault <fixture copy> --expect-version 1.13.4 doctor --launch
+```
+
+The log line `Loaded 1.13.4` and `ok: Running 1.13.4` confirm the build. Stop
+only your instance with `node scripts/obsidian-profile.mjs --profile <dir> stop`.
+
 ### Migration testing
 
 `--storage legacy-json` puts every feed, article, and article state into the
