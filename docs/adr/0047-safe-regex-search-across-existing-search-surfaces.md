@@ -24,6 +24,17 @@ Regex is case-sensitive by default. Support `i`, `m`, `s`, and `u`; reject `g` a
 
 Dashboard article search continues to apply on Search or Enter. Sidebar search continues to update live after its existing debounce and minimum-length rules. Compile and evaluate regex in a terminable worker with a time limit. Cancel stale work; on invalid input or timeout, keep the last complete results and report the state accessibly rather than displaying partial matches.
 
+### Amendment, 2026-12-22
+
+[#1927](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1927) changed two details of Dashboard article search:
+
+- Enter is the only way to submit a search. There is no Search button.
+- A **Match case** toggle in the search field makes plain text case-sensitive. It
+  is off by default, so plain searches still ignore case. It does not apply to a
+  regex, whose own flags decide case.
+
+Sidebar search and the regex rules above are unchanged.
+
 ## Consequences
 
 ### Benefits
@@ -65,6 +76,7 @@ Obsidian Search documents slash-delimited JavaScript regex and supports combinin
 ## Related
 
 - [GitHub Issue #1359](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1359)
+- [GitHub Issue #1927](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1927)
 - [PR #1899 — Add all-article dashboard search](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/1899)
 - [ADR index](README.md)
 - Near-term follow-up: an interactive “Explain search” view showing query interpretation, sidebar scope, and a match count against current local data.

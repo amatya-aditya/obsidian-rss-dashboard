@@ -6,7 +6,11 @@
 
 ## Status
 
-proposed
+accepted
+
+Implemented for [#1452](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1452) in
+[PR #1463](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/1463),
+merged on 2026-10-21.
 
 ## Date
 

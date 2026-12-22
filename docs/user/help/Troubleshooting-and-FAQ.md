@@ -104,12 +104,12 @@ This is the default. Turn on **Settings → RSS Dashboard → Display → Automa
 
 ### Why do I see only 15 videos from a channel?
 
-YouTube limits this, not the plugin. A YouTube feed lists only the channel's newest 15 or so videos, and RSS Dashboard reads those feeds instead of using YouTube's Data API. Older videos never reach the plugin. Videos that you already received stay until [retention](../concepts/How-retention-works.md) removes them.
+YouTube limits this, not the plugin. A YouTube feed lists only the channel's 15 newest videos, and RSS Dashboard reads those feeds instead of using YouTube's Data API. Older videos never reach the plugin. Videos that you already received stay until [retention](../concepts/How-retention-works.md) removes them.
 
 ### Some or all YouTube feeds fail
 
-1. Wait an hour and refresh. From time to time YouTube's own feed service returns errors such as `status 404` for channels that exist. Then other feed readers have the same problem.
-2. If you follow many channels, expect some to fail. Without its API, YouTube answers only a limited number of feed requests at a time: around 15. This limit is YouTube's own. No setting in RSS Dashboard changes it. Use **Retry failed feeds** in the menu of the **All feeds** row, and choose a longer refresh interval.
+1. Wait, then refresh. YouTube's feed service sometimes returns errors, such as `status 404` for channels that exist, for hours and then recovers.
+2. To refresh only the feeds that failed, open the menu of the **All feeds** row and select **Retry failed feeds**.
 3. Open the feed's address in a browser. If it fails there too, the problem is at YouTube.
 4. If one channel fails for days, add it again from its channel page.
 
@@ -139,19 +139,18 @@ The player shows **Could not play this episode's audio.** when the audio fails.
 
 ### Playback stops and starts
 
-[Download the episode](../get-started/Read-and-save-articles.md#download-an-episode) and play the copy. For a video, choose a lower quality in the player's own menu, or select **Watch on YouTube**.
+[Download the episode](../how-to/Listen-to-podcasts.md#download-an-episode) and play the copy. For a video, choose a lower quality in the player's own menu, or select **Watch on YouTube**.
 
 ### Downloaded audio is not in the note
 
 _Added in 2.9.0._
 
-The plugin never writes audio into a note. Add it yourself:
+The plugin never writes audio into a note. Add it yourself, as described in [Listen to podcasts](../how-to/Listen-to-podcasts.md#play-a-downloaded-episode-from-a-note):
 
-1. Download the episode with **Save content → Download podcast audio** in the Reader, or with **Download** on its row in the episode list.
-2. Find the file in the `RSS Dashboard/Saved podcasts` folder, inside a folder with the show's name. If you changed the location, look at **Settings → RSS Dashboard → Media → Podcast audio folder**.
-3. Open the note, then drag the file into it from Obsidian's file explorer. Obsidian adds a player that works in the note.
+1. Download the episode, and find the file in `RSS Dashboard/Saved podcasts`, inside a folder with the show's name. If you changed the location, look at **Settings → RSS Dashboard → Media → Podcast audio folder**.
+2. Open the note, then drag the file into it from Obsidian's file explorer.
 
-The note and the audio file are separate. Deleting one leaves the other. The audio stays on the device that downloaded it and may not sync, so the player in the note can find no file on another device.
+The audio stays on the device that downloaded it and may not sync, so the player in the note can find no file on another device.
 
 ## Sync and storage
 
@@ -192,6 +191,7 @@ There is no tracking, and no account. The plugin contacts the feeds you follow a
 ## Related pages
 
 - [Report a bug](Report-a-bug.md)
+- [Back up and restore](../how-to/Back-up-and-restore.md)
 - [Sync across devices](../how-to/Sync-across-devices.md)
 - [How refresh works](../concepts/How-refresh-works.md)
 - [How retention works](../concepts/How-retention-works.md)

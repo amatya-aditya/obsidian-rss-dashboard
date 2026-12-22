@@ -117,7 +117,7 @@ The rule is off by default. Turn on **Settings → RSS Dashboard → Media → A
 - **Keep** in the **Downloaded podcasts** list protects a file from this rule, on this device only. **Delete** still removes it.
 - The rule runs when Obsidian opens and when you change one of the two settings.
 - A file that is due is moved to the trash when Obsidian closes. Until then you can select **Undo** in the list.
-- The list shows how long each file has left. It shows `today` when less than two days are left, and `expired` when the time is over.
+- The list shows how long each file has left. It shows `today` when less than two days are left ([issue 2114](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114)), and `expired` when the time is over.
 
 Notes that embed a deleted file keep the link, but the audio no longer plays.
 
@@ -126,4 +126,5 @@ Notes that embed a deleted file keep the link, but the audio no longer plays.
 - [How refresh works](How-refresh-works.md)
 - [Give a feed its own rules](../how-to/Give-a-feed-its-own-rules.md)
 - [Storage modes](Storage-modes.md)
+- [Listen to podcasts](../how-to/Listen-to-podcasts.md)
 - [Tags](Tags.md)

@@ -11,24 +11,29 @@ summary under `docs/releases/` when cutting Beta/Stable releases.
 
 ## Label Taxonomy
 
-These are the labels that actually exist on the repo (`gh label list`); apply
-whichever fit, rather than inventing new ones.
+These are the labels to choose from; apply whichever fit, rather than inventing
+new ones. [Issue Labels and Milestones](./labels.md) says what each one covers.
 
 ### Type
 
 - bug
 - enhancement
-- documentation
+- refactor
 - maintenance
+- documentation
 
 ### Area
 
-- area: refresh
-- area: reader
+- area: dashboard
 - area: sidebar
+- area: reader
+- area: refresh
+- area: settings
+- area: import-export
 - area: storage
-- area: documentation
 - area: build
+
+There is no `area: documentation`; use the `documentation` type.
 
 ## Day-to-Day Contributor Workflow
 

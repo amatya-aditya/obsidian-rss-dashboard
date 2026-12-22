@@ -49,7 +49,7 @@ If a check fails, the import window shows one of these messages:
 An article joins a feed you already have only if the feed address matches exactly. Otherwise the import creates a feed.
 
 > [!IMPORTANT]
-> FreshRSS files hold a number instead of a feed address in `origin.streamId`. RSS Dashboard then uses the website address, which rarely matches the address of a feed you already have. See [Move from FreshRSS](../how-to/Move-from-FreshRSS.md) for what this means for your feeds.
+> FreshRSS files hold a number instead of a feed address in `origin.streamId`. RSS Dashboard then uses the website address, which rarely matches the address of a feed you already have ([issue 2115](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2115)). See [Move from FreshRSS](../how-to/Move-from-FreshRSS.md) for what this means for your feeds.
 
 ## Labels, stars and read marks
 

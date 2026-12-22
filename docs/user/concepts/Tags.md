@@ -65,7 +65,7 @@ An article that is not a video in a video feed gets no feed-type default. In a p
 To change a default, select **Add tag** in its row, select the tags, then select **Apply**. If you select no tags, that type gets no default tag. **Reset tag names** restores the original choices.
 
 > [!NOTE]
-> A default works only if a tag with that exact name, including case, is in your tag list. A new installation has the tags `Important`, `Read later`, `Video` and `Podcast`. The original defaults for podcasts, RSS and smallweb are `podcast`, `RSS` and `smallweb`, which are not in that list. Those types get no tag until you select one. If you create a tag named `RSS`, your RSS articles start to get it on the next refresh.
+> A default works only if a tag with that exact name, including case, is in your tag list. A new installation has the tags `Important`, `Read later`, `Video` and `Podcast`. The original defaults for podcasts, RSS and smallweb are `podcast`, `RSS` and `smallweb`, which are not in that list. Those types get no tag until you select one: see [issue 2118](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2118). If you create a tag named `RSS`, your RSS articles start to get it on the next refresh.
 
 ## When you remove an automatic tag
 
@@ -91,7 +91,7 @@ Manage your tag list in **Settings → RSS Dashboard → Tags → Tags editor**,
 - **Delete.** The tag is removed from your tag list, from every article and from folder rules. Feed rules and feed-type defaults that use the name stop adding it. If you create a tag with the same name later, they start again, but folder rules do not.
 
 > [!CAUTION]
-> The **Delete tag** button in the **Manage tags** list on an article deletes the tag everywhere, without a question. It does not remove the tag from folder rules, so a folder rule can add the tag again on the next refresh. To take a tag off one article, clear its checkbox instead. To delete a tag completely, use settings or the sidebar.
+> The **Delete tag** button in the **Manage tags** list on an article deletes the tag everywhere, without a question. It does not remove the tag from folder rules, so a folder rule can add the tag again on the next refresh: see [issue 2122](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2122). To take a tag off one article, clear its checkbox instead. To delete a tag completely, use settings or the sidebar.
 
 ## Related pages
 

@@ -52,10 +52,10 @@ Some articles are not fetched when you open them:
 | RSS2JSON       | `api.rss2json.com`        | Feeds, and articles if you choose it in **Proxy URL** |
 | Your own       | The address you enter     | Articles and Pocket Casts links                       |
 
-To stop all of these, turn off **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**, then restart Obsidian. One case remains: turning on any of the three feed icon settings in **Sidebar** downloads the affected feeds again, and that can still use a proxy.
+To stop all of these, turn off **Settings → RSS Dashboard → General → Proxy → Enable CORS proxy**, then restart Obsidian. One case remains: turning on any of the three feed icon settings in **Sidebar** downloads the affected feeds again, and that can still use a proxy: see [issue 2121](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2121).
 
 > [!IMPORTANT]
-> The service you choose in **Proxy URL** is used for full articles, but not for feeds. When a feed cannot be reached directly, the plugin tries the built-in services whatever you choose. On Android, feed refreshes try only AllOrigins. If a feed address is private, for example because it contains a personal key, turn the proxy off.
+> The service you choose in **Proxy URL** is used for full articles, but not for feeds. When a feed cannot be reached directly, the plugin tries the built-in services whatever you choose: see [issue 2112](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2112). On Android, feed refreshes try only AllOrigins. If a feed address is private, for example because it contains a personal key, turn the proxy off.
 
 **Test all proxies** and **Test selected proxy** ask each service for `https://example.com/`. They run only when you select them, and never send your feeds. _Added in 2.8.0._
 

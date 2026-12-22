@@ -2,7 +2,9 @@
 
 ## Status
 
-superseded for non-audio endpoint paths by [ADR 0051](0051-mime-aware-podcast-download-paths.md). Other inventory decisions remain in force.
+accepted
+
+Superseded only for non-audio endpoint paths by [ADR 0051](0051-mime-aware-podcast-download-paths.md). Other inventory decisions remain in force.
 
 ## Date
 

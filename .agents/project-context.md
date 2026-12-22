@@ -20,10 +20,15 @@ Public listing and review status:
   startup/shutdown orchestration, and thin compatibility delegation.
 - `src/services/`: feed parsing, storage, saving, synchronization, and integrations.
 - `src/views/`, `src/components/`, `src/modals/`, `src/settings/`, `src/discover/`: user-facing behavior.
+- `src/commands/` and `src/hotkeys/`: command palette commands and keyboard shortcuts.
+- `src/release-notes/`: curated What's New notes embedded in the bundle.
+- `src/i18n/`: translated interface text.
 - `src/types/` and `src/utils/`: shared contracts and utilities.
 - `src/styles/`: source CSS compiled into the release stylesheet.
 - `test_files/unit/`: tests organized to mirror the production source areas.
 - `docs/development/`: compliance patterns, data flow, testing, and release workflow.
+- `docs/user/`: user guides, the source of the wiki; update the matching page with
+  every user-visible change and follow `docs/development/wiki-style-guide.md`.
 - `docs/planning/`: supporting documents that serve more than one issue, the
   public roadmap, and dated drafts awaiting an issue. The plan itself lives in
   its issue body.

@@ -10,15 +10,15 @@ parent: architecture
 
 ## Responsibility
 
-Persist and hydrate the plugin's persisted model across three storage modes,
-merge a synced metadata file against a device-local ancestor, and keep article
+Hydrate the plugin's persisted model from three storage modes and persist it in
+Shard v2, merge a synced metadata file against a device-local ancestor, and keep article
 user state durable, journaled, and garbage-collected safely.
 
 Entry points: `FeedStorageRepository`, `hydrateFeedStorage` / `persistFeedStorage`
-(`feed-storage-runner.ts`), `FeedStorageShard`, `shard-baselines`,
+(`feed-storage-runner.ts`), `feed-storage-shard`, `shard-baselines`,
 `own-write-record`, `metadata-location`, `storage-json`,
 `storage-bundle-parsers`, `UserStateStore`, `UserStateJournal`,
-`ArticleStateJournal`, `SavedArticleAssociationService`. `SettingsStore`
+`article-state-journal`, `SavedArticleAssociationService`. `SettingsStore`
 belongs to [the shared kernel](./module-shared-kernel.md); this area owns the
 shard and user-state machinery it calls.
 
@@ -59,7 +59,9 @@ The concrete modes and their file layout are in
 
 ## Known gaps
 
-Storage is mid-migration: `legacy-json`, `vault-shards`, and `vault-shards-v2`
-are all live, and ADR 0006 freezes the first two read-only for 3.0 with a
-one-way importer. Any persistence change must hold in every mode until that
-lands.
+Two retired modes remain readable. `legacy-json` and `vault-shards` load and
+display, but the 3.0 cutoff suppresses every write to them
+([ADR 0006](../../docs/adr/0006-deprecate-legacy-json-and-shard-storage-v1.md),
+[ADR 0024](../../docs/adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)).
+`migrateDeprecatedVaultToV2` (`feed-storage-importer.ts`) migrates them to `vault-shards-v2`; there is no way back. A
+change to hydration must still handle all three modes.

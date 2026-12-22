@@ -111,6 +111,21 @@ byte normalization, whether similarity rather than equality is intended, the
 threshold, and the resulting user experience before a comparison can influence
 version availability, selection, or saving.
 
+### Amendment, 2026-12-22
+
+The decision above remains the default. [#1748](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1748) added an opt-in exception:
+
+- **Show fetched content first** (Settings → Display → Reader, off by default)
+  opens articles on the Fetched content once the page loads.
+- A feed's **Article content shown first** option overrides the setting for that
+  feed, in either direction.
+- The RSS content still shows while the page loads. If the reader has started
+  reading (scrolled, used the keyboard, selected text or selected a control),
+  the version does not change and **Show fetched content** is offered instead.
+- A failed or restricted fetch leaves the RSS content in place.
+
+With the setting off and no feed override, the version never changes on its own.
+
 ## Consequences
 
 ### Benefits
@@ -161,6 +176,7 @@ version availability, selection, or saving.
 
 ## Related
 
+- [Issue #1748 — choose which version opens first](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1748)
 - [Issue #954 — RSS-first Reader](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/954)
 - [Maintainer's version-toggle approval and saving questions](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/954#issuecomment-6134769975)
 - [Maintainer's terminology, separate-concern guidance, and parity suggestion](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/954#issuecomment-6135038655)

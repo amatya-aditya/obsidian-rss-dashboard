@@ -102,7 +102,7 @@ Your original files are kept. The plugin also keeps an exact copy of the plugin 
 - If your shards were in a visible vault folder, the new files go to `RSS Dashboard/Feed storage`.
 - If they were in a hidden folder or the default location, the new files go to `.rss-dashboard-data-v2`.
 
-In both cases, the shards are in a `feeds` subfolder. The migration window does not show the destination. After you migrate, both locations are shown on the Storage page.
+In both cases, the shards are in a `feeds` subfolder. The migration window does not show the destination ([issue 2113](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113)). After you migrate, both locations are shown on the Storage page.
 
 > [!IMPORTANT]
 > Most sync tools skip folders whose names start with a dot. If your data is now in `.rss-dashboard-data-v2` and you sync your vault, change **both** locations to visible folders after you migrate.
@@ -206,7 +206,7 @@ Files go to your system trash, or to the `.trash` folder in your vault if the sy
 
 ## Bundles
 
-A bundle is one file that you can use as a backup or to move to another vault. Export and import are under **Storage actions**.
+A bundle is one file that you can use as a backup or to move to another vault. Export and import are under **Storage actions**. [Back up and restore](../how-to/Back-up-and-restore.md) has the steps, the other kinds of export, and the automatic backups.
 
 | Bundle                   | What it holds                                                     | What importing it does                                     |
 | ------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -229,6 +229,7 @@ If a problem does not go away, [report it](../help/Report-a-bug.md) with your RS
 
 ## Related pages
 
+- [Back up and restore](../how-to/Back-up-and-restore.md)
 - [Sync across devices](../how-to/Sync-across-devices.md)
 - [How retention works](How-retention-works.md)
 - [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md)

@@ -15,7 +15,7 @@ bundle.
 | Package                                                                      | Version | License    | Copyright                       |
 | ---------------------------------------------------------------------------- | ------- | ---------- | ------------------------------- |
 | [`@mozilla/readability`](https://www.npmjs.com/package/@mozilla/readability) | 0.6.0   | Apache-2.0 | Copyright (c) 2010 Arc90 Inc    |
-| [`turndown`](https://www.npmjs.com/package/turndown)                         | 7.2.4   | MIT        | Copyright (c) 2017 Dom Christie |
+| [`turndown`](https://www.npmjs.com/package/turndown)                         | 7.2.5   | MIT        | Copyright (c) 2017 Dom Christie |
 
 Versions follow the exact versions locked in `package-lock.json`.
 

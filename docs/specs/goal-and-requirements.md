@@ -60,13 +60,13 @@ What the plugin does today.
   association of each saved note with its article.
 - **Discover.** A curated Discover catalogue, Kagi Small Web browsing, feed
   discovery from a site URL, and a feed preview before subscribing.
-- **Store.** Three storage modes (legacy JSON, Shard v1, Shard v2) with
-  migration between them, vault-backed or plugin-local placement, journaled
+- **Store.** Shard v2 storage, with read-only support for the two older modes
+  (legacy JSON, Shard v1) and a one-way migration from them to v2, vault-backed or plugin-local placement, journaled
   user state for multi-device merge, and backups.
 - **Move data freely.** OPML, Google-Reader-compatible `starred.json`
   (Inoreader, FreshRSS), split feed/settings bundles, and the combined
   portable bundle.
-- **Integrate.** The FreshRSS import path, Mastodon, Apple Podcasts links,
+- **Integrate.** A one-way FreshRSS client and starred import, Mastodon, Apple Podcasts links,
   YouTube RSS resolution, a CORS-proxy fallback, and local image and favicon
   caches.
 - **Work everywhere.** WCAG 2.2 AA as the accessibility reference, keyboard

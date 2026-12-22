@@ -36,44 +36,46 @@ RSS Dashboard is an Obsidian plugin that requires access to certain sensitive Ob
 - **Save Article Feature**: Persists full articles to the vault in user-configured locations. Users can:
   - Choose where saved articles are stored (folder, filename patterns)
   - Control article metadata (date formatting, tags, properties)
-  - Enable/disable the feature entirely
+  - Decide which articles to save: nothing is saved until you select a save action. There is no switch that turns the feature off
 - **Shard Storage Model**: Saves modular JSON configuration files for each feed. This system:
   - Stores feed subscriptions, filter settings, and display preferences
   - Organizes data into individual per-feed files for better version control and conflict resolution
-  - Only writes to plugin-managed configuration folders, which include the storage folder and metadata location you choose in **Settings → RSS Dashboard → Storage** (not user content)
+  - Only writes to plugin-managed folders, which include the storage folder and metadata location shown in **Settings → RSS Dashboard → Storage** (not user content)
   - Replaces the previous monolithic `data.json` approach with a more granular storage model
 
 **Data Protection**:
 
 - ✅ Writes are limited to:
-  - User-approved article save locations
-  - Plugin configuration directories (`.obsidian/plugins/rss-dashboard/`), including the image cache
-  - The **Feed storage folder** and the **Metadata data.json location** you choose in **Settings → RSS Dashboard → Storage** (by default a `.rss-dashboard-data` folder in the vault)
-  - A `keyboard-shortcuts.md` note, only when you choose **Save to vault note** in the shortcut help
+  - User-approved article save locations. Timestamps you add to a podcast or video also go into its saved note
+  - Plugin configuration directories (`.obsidian/plugins/rss-dashboard/`), including the image cache and automatic backups
+  - The **Feed storage folder** and the **Metadata data.json location** in **Settings → RSS Dashboard → Storage**. New installs keep both in a `data` folder inside the plugin folder. Installs from before 2.7.0 keep the folders they had, by default `.rss-dashboard-data` in the vault
+  - The new storage folders that **Migrate** creates when it copies a vault to Shard storage v2: `RSS Dashboard/Feed storage` or `.rss-dashboard-data-v2`
+  - The podcast audio folder, only when you download an episode (by default `RSS Dashboard/Saved podcasts`)
+  - A `keyboard-shortcuts.md` note, only when you select **Save keyboard shortcuts to a vault note** in the shortcut help
 - ✅ Users retain full control over saved article content and metadata
-- ✅ All data remains in the local vault; no cloud transmission
+- ✅ The plugin does not upload these files
 - ✅ Changes are tracked by Obsidian's file system and version control (git/sync integrations)
 
 ---
 
 ## Clipboard Access
 
-**Purpose**: Reading and writing the system clipboard.
+**Purpose**: Copying text to the system clipboard. The plugin never reads the clipboard. When you paste into a field, Obsidian inserts the text.
 
 **Used By**:
 
-- Exporting feed list (OPML format) to clipboard for sharing
-- Importing feeds via clipboard paste
-- Copying article URLs or content snippets for quick sharing
+- Copying your feed list (OPML), settings or data bundles from the export controls
+- Copying an article or feed URL from an article's menu
+- Copying template variables, feed error details, a feed's storage address, or the storage health report
 - Copying selected Reader content with rendered formulas represented as their retained LaTeX source
 
 **Data Protection**:
 
-- ✅ Clipboard access is **user-initiated** — the plugin only reads/writes when users explicitly use export/import controls or Copy selected Reader content
+- ✅ Clipboard access is **user-initiated** — the plugin only writes to the clipboard when users select a copy control or copy selected Reader content
 - ✅ No automatic or background clipboard monitoring
 - ✅ Reader Copy preserves selected article content and substitutes rendered formulas with their retained source; it does not monitor or modify the clipboard in the background
 - ✅ Users can clear clipboard contents after use via system controls
-- ⚠️ Note: Clipboard contents may contain sensitive information if users copy from outside Obsidian
+- ⚠️ Note: Clipboard contents may contain sensitive information. A copied bundle or feed list includes your feed addresses, and some feed addresses contain a private key
 
 ---
 
@@ -95,7 +97,8 @@ RSS feeds are hosted on external servers — the plugin must fetch feed content 
 
 - Feed subscription URLs (required to fetch content). If a direct fetch fails and the CORS proxy is on, the feed URL is also sent to the proxy services listed below
 - Minimal HTTP metadata (standard HTTP headers, including the User-Agent Obsidian sends)
-- **No user credentials** are transmitted
+- **No user credentials** are sent to feed servers or third-party services. The only sign-in details the plugin sends are your FreshRSS ones, to your own server, if you set that up (see **FreshRSS connection** below)
+- A feed address can itself contain a private key. The CORS proxy services see that address, so turn the proxy off if you use such feeds
 - **No vault content** is sent to external servers
 
 ### Request Logging:
@@ -108,25 +111,54 @@ RSS feeds are hosted on external servers — the plugin must fetch feed content 
 
 - Users choose which feeds to subscribe to
 - Users can block/unsubscribe from any feed at any time
-- Feed requests have no configurable timeout or retry limit. The **Fetch timeout** in **Article saving** settings (default 10 seconds) limits full-article fetches only, including each proxy attempt.
-- The CORS proxy fallback can be turned off in **Settings → RSS Dashboard → General → Proxy**, and Google favicon requests for RSS feeds stop when **Use site icons/favicons for RSS feeds** is off in the Sidebar tab
+- **Feed refresh timeout** in **General** settings limits one feed refresh attempt (default 30 seconds, 0 for no limit). A feed's own options can override it. The **Fetch timeout** in **Article saving** settings (default 10 seconds) limits full-article fetches only, including each proxy attempt
+- The CORS proxy fallback can be turned off in **Settings → RSS Dashboard → General → Proxy**. Restart Obsidian afterwards, so that every view uses the change
+- Google icon requests for RSS feeds are sent only when **Use site icons/favicons for RSS feeds** is on in **Settings → RSS Dashboard → Sidebar**. It is off by default. Other views also ask Google for icons; see **Google favicons** below
 - Feeds can be tested before adding to verify content is appropriate
 
 ### Other network requests
 
-Beyond the feeds you subscribe to, RSS Dashboard makes these requests. None of them sends vault content or credentials.
+Beyond the feeds you subscribe to, RSS Dashboard makes these requests. None of them sends vault content. Only the FreshRSS connection sends credentials, and only to your own server. [Network use](user/reference/Network-use.md) lists the same services, with what triggers each one and how to stop it.
 
-- **CORS proxy fallback (on by default, set to `auto`).** When a direct fetch fails, the plugin retries through a third-party proxy, so the feed or article URL is sent to that proxy. `auto` tries AllOrigins, CodeTabs, isomorphic-git, ThingProxy and RSS2JSON in turn (`src/utils/proxy-utils.ts`). For full-article fetches, `auto` tries the proxies that have been working first and skips one for a few minutes after it fails three times in a row. That record is kept in memory for the session only and sends no extra requests (`src/utils/proxy-health.ts`, [ADR 0038](adr/0038-rank-cors-proxies-from-passive-session-health.md)). Turn it off in **Settings → RSS Dashboard → General → Proxy**, or pick a single proxy
+- **CORS proxy fallback (on by default, set to `auto`).** When a direct fetch fails, the plugin retries through third-party proxies, so the feed or article URL is sent to each proxy it tries.
+  - _Feeds:_ the plugin tries AllOrigins, CodeTabs, isomorphic-git, ThingProxy and RSS2JSON in turn. On Android, feed refreshes try only AllOrigins. The proxy you select in **Proxy URL** is not used for feed refresh ([#2112](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2112)), so choosing one does not keep feed URLs from the others (`src/services/feed-parser/feed-fetch-proxies.ts`)
+  - _Articles:_ the plugin uses the proxy you select. With `auto`, it uses AllOrigins, CodeTabs, isomorphic-git and ThingProxy, tries the ones that have been working first, and skips one for a few minutes after it fails three times in a row. That record is kept in memory for the session only and sends no extra requests (`src/utils/proxy-utils.ts`, `src/utils/proxy-health.ts`, [ADR 0038](adr/0038-rank-cors-proxies-from-passive-session-health.md))
+  - _To stop it:_ turn off **Enable CORS proxy** in **Settings → RSS Dashboard → General → Proxy**, then restart Obsidian. One case remains: turning on a feed icon setting in **Sidebar** downloads the affected feeds again and can still use a proxy ([#2121](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2121))
 - **On-demand proxy check (Settings → RSS Dashboard → General → Proxy).** **Test all proxies** and **Test selected proxy** send one request per proxy to the fixed neutral page `https://example.com/`, and nothing at all until you press a button. The target is never a configured feed URL, an article URL, or browsing history, so repeated presses send the same synthetic request rather than a reading target. Results are held in memory for the session only (`src/utils/proxy-check.ts`, `src/settings/proxy-check-controls.ts`)
-- **RSS2JSON preview fallback.** When a feed preview cannot be fetched directly, the Add feed dialog sends the feed URL to `api.rss2json.com`. This fallback ignores the CORS proxy toggle (`src/services/feed-parser/feed-preview.ts`)
-- **Google favicons.** Site icons for feeds are requested from `www.google.com/s2/favicons` with the feed's domain name (`src/utils/favicon-utils.ts`). They are used for RSS feeds when **Use site icons/favicons for RSS feeds** is on (**Settings → RSS Dashboard → Sidebar**), and for Mastodon feeds that have no profile image
-- **iTunes Search and Lookup.** Podcast links are resolved through `itunes.apple.com`, sending the podcast name or ID (`src/services/feed-parser/podcast-platform-resolver.ts`, `src/services/apple-podcasts-service.ts`)
+- **RSS2JSON preview fallback.** When a feed preview cannot be fetched directly, the Add feed dialog sends the feed URL to `api.rss2json.com`. It does not do this when **Enable CORS proxy** is off (`src/services/feed-parser/feed-preview.ts`)
+- **Google favicons.** Site icons are requested from `www.google.com/s2/favicons` with a site's domain name (`src/utils/favicon-utils.ts`). This happens in these cases:
+  - Mastodon feeds with no profile picture to show, by default
+  - Each site shown in the Kagi Smallweb view, always (`src/views/kagi-smallweb-view.ts`)
+  - RSS feeds with no logo of their own, only when **Use site icons/favicons for RSS feeds** is on (**Settings → RSS Dashboard → Sidebar**, off by default)
+  - The sites shown in Discover. Their pictures come from a fixed list in the plugin, mostly from Google and a few from other image hosts such as `i.scdn.co`, so this sends nothing about your own feeds
+- **iTunes Search and Lookup.** Podcast links are resolved through `itunes.apple.com`, sending the podcast name or ID (`src/services/feed-parser/podcast-platform-resolver.ts`, `src/services/apple-podcasts-service.ts`). A Pocket Casts link that iTunes cannot match is sent to the CORS proxies when the proxy is on
 - **Kagi Smallweb.** The Smallweb view loads its list from `kagi.com`, and looks for a blog's feed with HEAD and GET requests to that blog (`src/views/kagi-smallweb-view.ts`)
 - **Mastodon profiles.** Adding a Mastodon profile fetches the profile page from its server to find the feed (`src/services/mastodon-service.ts`)
-- **YouTube.** Video thumbnails come from `img.youtube.com`. Adding a channel by handle or custom name fetches the channel page from `www.youtube.com` to read the channel ID, with no `User-Agent` override (see [ADR 0025](adr/0025-identify-outbound-requests-as-obsidian.md)). Playback uses the `www.youtube-nocookie.com` iframe (`src/services/media-service.ts`, `src/services/youtube-rss-resolver.ts`)
+- **YouTube.** Video thumbnails come from `img.youtube.com`. Adding a channel by handle or custom name fetches the channel page from `www.youtube.com` to read the channel ID, with no `User-Agent` override (see [ADR 0025](adr/0025-identify-outbound-requests-as-obsidian.md)). Playback uses the `www.youtube-nocookie.com` player. On most devices that player loads inside a page that Obsidian hosts at `releases.obsidian.md`, because YouTube refuses to play when embedded directly in the app. Both get the video ID and, if you have a saved position, that position as the start time (`src/services/media-service.ts`, `src/services/youtube-rss-resolver.ts`, `src/utils/youtube-player-source.ts`)
 - **Twitch.** A Twitch VOD item (a `twitch.tv/videos/<id>` link) or live channel item (a `twitch.tv/<channel>` link) plays in an iframe from `player.twitch.tv`, built only from the numeric VOD ID or the validated channel login (letters, digits and underscores, up to 25), with `localhost` and `obsidian.md` as the embedding `parent`. A live channel starts muted. Nothing is requested from Twitch until you open the video, and playback progress is not tracked (`src/utils/twitch-embed.ts`, `src/views/video-player.ts`)
-- **Publisher-hosted images and audio.** Article images, podcast audio and artwork are loaded from the publisher's servers. Preview images are cached under the plugin folder (`src/services/preview-image-cache.ts`)
+- **Publisher-hosted images and audio.** Article images, podcast audio and artwork are loaded from the publisher's servers. If you turn on **Allow image caching** (off by default), preview images are cached under the plugin folder (`src/services/preview-image-cache.ts`). Podcast episodes are downloaded only when you select a download action
+- **FreshRSS.** If you connect a FreshRSS server, the plugin signs in to it and downloads your subscriptions and articles. See **FreshRSS connection** below
 - **What's New images.** The What's New popup loads its images from `raw.githubusercontent.com` (see **Release Images** below)
+
+### FreshRSS connection
+
+The FreshRSS connection is off until you set it up in **Settings → RSS Dashboard → FreshRSS**. It connects to one server, at the address you enter. Only `https` addresses are accepted.
+
+**What is stored, and where:**
+
+- Your username and API password stay in Obsidian's SecretStorage, in an entry that you create and manage. The plugin reads the entry and never writes to it
+- The plugin's settings hold only the server address, the name of that entry, the connection status and the times of the last pulls. Settings bundles and synced settings can carry the entry's name, but never its value ([ADR 0039](adr/0039-use-user-managed-secretstorage-references.md))
+- `freshrss-state.json`, in your metadata folder, holds the server address, your FreshRSS user ID, and the links between local and FreshRSS feeds and articles. It holds no password
+- The session token that the server returns is kept in memory only
+
+**What is sent, and when:**
+
+- Your username and API password go to your server to sign in. After that, requests for your account details, subscriptions and articles carry the session token
+- This happens when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**
+- The connection is one-way. Read marks, stars, tags and saved articles are not sent back ([ADR 0054](adr/0054-pull-freshrss-content-one-way-in-3-0.md))
+- FreshRSS requests never go through the CORS proxies
+
+To stop it, delete the entry from Obsidian's SecretStorage. Without it, the plugin sends nothing to the server. See [Connect to FreshRSS](user/how-to/Connect-to-FreshRSS.md).
 
 ---
 
@@ -158,7 +190,7 @@ Beyond the feeds you subscribe to, RSS Dashboard makes these requests. None of t
 
 ## YouTube Embeds and Terms
 
-RSS Dashboard resolves YouTube feed items to a canonical `videoId`, renders the embedded player through Privacy Enhanced Mode (`https://www.youtube-nocookie.com/embed/...`), and provides a standard **Watch on YouTube** link that opens the original video in your browser or native YouTube app.
+RSS Dashboard resolves YouTube feed items to a canonical `videoId`, renders the embedded player through Privacy Enhanced Mode (`https://www.youtube-nocookie.com/embed/...`), and provides a standard **Watch on YouTube** link that opens the original video in your browser or native YouTube app. On most devices, the player is loaded through Obsidian's own video page at `releases.obsidian.md`, which receives the same video ID and start position.
 
 The plugin does not add YouTube download features, background audio-only playback, or ad-blocking behavior around the embedded player.
 
@@ -180,9 +212,9 @@ This is exactly like how YouTube remembers your watch position on YouTube.com �
 ### How It Works (In Plain Terms)
 
 1. **When you play a video or podcast**, the plugin periodically records your current playback position (timestamp) and the total duration
-2. **When you pause or stop**, the plugin saves this position to your vault's local storage
+2. **When you pause or stop**, the plugin saves this position in its own data files in your vault
 3. **When you reopen the same item**, the plugin checks if saved progress exists and jumps to that position
-4. **Everything stays on your device** — no data is sent to YouTube, podcast servers, or any external service
+4. **When you reopen a YouTube video**, the saved position is sent to the YouTube player as the start time in its address, so the video can begin there. For podcasts, the position is not sent on its own. When you resume, the podcast host may see which part of the audio file is requested
 
 ### What Data Is Saved
 
@@ -201,25 +233,22 @@ Only this minimal information per video/podcast:
 
 ### Storage Location
 
-**Desktop Obsidian:**
+Progress is stored in the same place on desktop and mobile:
 
-- Progress is stored in your vault's plugin data folder: `.obsidian/plugins/rss-dashboard/data.json`
-- If you use vault shards storage, each feed's progress is in its own shard file
+- **Shard storage v2**: in `user-state.json`, in your metadata folder. Recent changes are first written to a small journal in the plugin folder on that device (`device-local/user-state-journal.jsonl`), which protects them if Obsidian closes unexpectedly
+- **Legacy JSON and Shard storage v1**: these are read-only from version 3.0. Positions that were already saved still work, but new ones are discarded when the session ends
 
-**Mobile Obsidian:**
-
-- Progress is stored in the app's local storage for immediate access
-- On next sync/open on desktop, it migrates to vault storage permanently
+Older versions kept podcast progress in the app's local storage. The plugin moves it into its own files at startup.
 
 ### Privacy & Compliance
 
-✅ **No external transmission** — progress data never leaves your vault or device
+✅ **One transmission only** — for YouTube videos, the saved position goes to the player as a start time. The plugin sends progress data nowhere else
 
 ✅ **Not user tracking** — the plugin doesn't track your behavior, viewing habits, or usage patterns
 
-✅ **User-controlled** — you can clear progress manually or disable the feature entirely
+✅ **User-controlled** — you can clear progress manually (**Settings → RSS Dashboard → Media → Clear saved playback progress**) or turn off **Remember playback progress**
 
-✅ **No third-party access** — external services (YouTube, podcast hosts) cannot see your playback progress through this plugin
+✅ **Limited third-party access** — YouTube, and the Obsidian page that hosts its player, receive the start position of a video you reopen. Like any player, YouTube also sees what you watch in it
 
 ✅ **Synced like other vault data** — if you use Obsidian Sync/iCloud/other sync services, progress syncs with the same encryption/security as your other vault data
 
@@ -229,8 +258,8 @@ This feature does **not** constitute "user behavior tracking" or "analytics" as 
 
 - No usage statistics or aggregated behavior data is collected
 - Data is not analyzed for patterns or insights
-- No data leaves the user's device/vault
-- It is not reported to any external service
+- The only value that leaves the device is a video's start position, which the YouTube player needs to resume
+- It is not collected or reported to the plugin's developers
 - It is purely functional state necessary for the media player's operation
 
 ---
@@ -241,17 +270,15 @@ This feature does **not** constitute "user behavior tracking" or "analytics" as 
 
 **Video Player (YouTube)**
 
-- Uses YouTube IFrame API (`onReady` event) to initialize tracking
-- Polls playback state every 5 seconds via `getCurrentTime()` and `getDuration()`
-- Throttles persistence to prevent excessive saves (2-second debounce)
-- On pause/ended/destroy, flushes progress with `flush=true` flag
+- Listens to the player's own position reports through the YouTube IFrame message channel (`src/utils/youtube-player-channel.ts`). Nothing is saved until the player reports a position
+- Reports the current position every 5 seconds during playback, and skips a position that moved less than 1 second
+- On pause/ended/destroy, or when another video loads, reports with the `flush=true` flag
 
 **Podcast Player (HTML5 Audio)**
 
 - Tracks `play` and `pause` events on `<audio>` element
-- Polls current playback position every 1 second during playback
-- Persists to plugin's `data.json` via Obsidian's `saveData()` API
-- Legacy `localStorage` migration: on startup, `rss-podcast-progress` localStorage entries are migrated to vault shards
+- Reports the current playback position every 1 second during playback, except in the first and last 3 seconds of an episode
+- Legacy `localStorage` migration: on startup, `rss-podcast-progress` entries are moved to the stored articles
 
 ### Data Structure
 
@@ -272,38 +299,33 @@ feedItem.playbackProgress?: PlaybackProgress;
 2. **Calls callback** → `onPlaybackProgress(item, position, duration, flush)`
 3. **Plugin receives** → `updatePlaybackProgress()` in main plugin class
 4. **Updates item** → Sets `item.playbackProgress = { position, duration, lastUpdated }`
-5. **Debounced save** → If `flush=false`, schedules save with 2-second debounce. If `flush=true`, saves immediately
-6. **Persistence** → `saveSettings()` → `saveData()` → vault adapter writes to appropriate storage location
+5. **Journals the change** → `settingsStore.recordPlaybackProgressChange()` groups changes for 500 ms, then appends them to the device-local journal
+6. **Queues the save** → `queueArticleStateSave()` groups article-state changes and writes `user-state.json`. If `flush=true`, pending writes start at once
 
 ### Migration (Startup)
 
 On plugin load, `migrateMediaProgressOnStartup()` checks for legacy `localStorage` entries:
 
-- Reads `window.localStorage.getItem('rss-podcast-progress')`
+- Runs only when **Remember playback progress** is on and the vault can be written to
+- Reads the `rss-podcast-progress` key through Obsidian's `loadLocalStorage()`
 - Matches entries by item GUID
-- Copies to `playbackProgress` on matching items
+- Copies to `playbackProgress` on matching items that have none
 - Persists via `saveSettings()`
 - Clears legacy storage
 
 ### Debouncing Strategy
 
-- **During playback**: Saves scheduled every 5-second interval (video) or 1-second interval (audio), but debounced to max one save every 2 seconds
-- **On pause/ended**: Immediate flush with `flush=true` to ensure last position is saved
+- **During playback**: Positions are reported every 5 seconds (video) or every second (audio). The journal groups them by article for 500 ms, and the article-state save groups them for 2 seconds
+- **On pause/ended**: Immediate flush with `flush=true` to save the last position
 - **On destroy**: Final flush to persist remaining progress before cleanup
 
 This prevents thrashing the vault adapter during long playback sessions while ensuring data is reasonably fresh.
 
 ### Testing Coverage
 
-- `test_files/unit/views/video-player.test.ts` — polling starts on `onReady`, progresses are emitted
+- `test_files/unit/views/video-player.test.ts` — resume position, saved positions reported by the player
 - `test_files/unit/views/podcast-player.test.ts` — play/pause tracking, flush on pause
 - Integration with settings persistence verified across test suite
-
-**Future Roadmap Note**
-
-- Analytics feature is planned for future versions as an optional, opt-in feature
-- If implemented, it would track high-level insights (reading time, articles read) with explicit user consent and would be clearly disclosed as separate from playback progress
-- Current version (v2.x) has no analytics capability whatsoever
 
 ---
 
@@ -346,10 +368,19 @@ This prevents thrashing the vault adapter during long playback sessions while en
 - ✅ TypeScript provides type safety and compile-time error detection
 - ✅ ESLint runs the `eslint-plugin-obsidianmd` rules (Obsidian plugin guidelines) with TypeScript-aware checks; it is a code-quality check, not a security scanner
 
-**Responsible Disclosure**:
+**Responsible Disclosure**: See **Report a vulnerability** below.
 
-- If you discover a security vulnerability, please report it privately: open the repository's **Security** tab and choose **Report a vulnerability**
-- Please don't open a public issue for a vulnerability. If private reporting isn't available, ask a maintainer for a private contact on [Discord](https://discord.gg/9bu7V9BBbs)
+---
+
+## Report a vulnerability
+
+Please report a security problem in private, not in a public issue.
+
+1. Open the [private vulnerability report form](https://github.com/amatya-aditya/obsidian-rss-dashboard/security/advisories/new). You need a GitHub account.
+2. Describe the problem, the steps to reproduce it, and the RSS Dashboard and Obsidian versions you use.
+3. Remove passwords, private feed addresses and personal notes from anything you attach.
+
+Only you and the maintainers can see the report. If you cannot use the form, ask a maintainer for a private contact on [Discord](https://discord.gg/9bu7V9BBbs), without details of the problem.
 
 ---
 
@@ -359,12 +390,14 @@ This prevents thrashing the vault adapter during long playback sessions while en
 
 - All plugin data (feeds, settings, shard storage files) is stored locally in your vault
 - Data is **only** synchronized if you use Obsidian Sync or another vault sync service
-- RSS Dashboard does not independently back up or transmit data
+- RSS Dashboard does not upload your data to a backup service
+- The plugin writes automatic backup copies on your device. The feed list (`feeds.opml.backup`) and user preferences (`rss-dashboard-user-preferences.json.backup`) are on by default and go to the plugin folder. A copy of `data.json` is off by default. Change these in **Settings → RSS Dashboard → Import/Export → Automatic backups**
+- Uninstalling the plugin deletes the plugin folder, with its backups and any data stored there
 
-**Article Cache**:
+**Articles**:
 
-- Articles fetched from RSS feeds are cached locally during the session
-- Cache is cleared when the plugin reloads or Obsidian restarts
+- Articles fetched from RSS feeds are stored on disk, in your feed storage folder. They stay there after Obsidian restarts
+- Your retention limits remove older articles, by default 50 articles for each feed and 30 days. See [How retention works](user/concepts/How-retention-works.md)
 - Saved articles remain in your vault according to your save settings
 
 ---
@@ -375,10 +408,10 @@ This prevents thrashing the vault adapter during long playback sessions while en
 | ---------------- | ------------------------------------- | ---------- | ------------------------ |
 | Vault Read       | Save article, shard storage           | Low        | Configured in settings   |
 | Vault Write      | Save article, shard storage, progress | Medium     | Configured in settings   |
-| Clipboard Access | Import/export feeds                   | Low        | User-initiated only      |
-| Network Requests | Fetch RSS feeds                       | Medium     | Feed subscription choice |
+| Clipboard Access | Copy exports, links and reports       | Low        | User-initiated only      |
+| Network Requests | Fetch RSS feeds, FreshRSS sign-in     | Medium     | Feed choice, settings    |
 | External Domains | RSS feed sources, listed services     | Medium     | Feed selection, settings |
-| Media Progress   | Video/podcast playback positions      | Low        | Local storage only       |
+| Media Progress   | Video/podcast playback positions      | Low        | Can be turned off        |
 
 ---
 
@@ -387,7 +420,7 @@ This prevents thrashing the vault adapter during long playback sessions while en
 ### Best Practices:
 
 1. **Review your feed subscriptions regularly** — unsubscribe from feeds you no longer read
-2. **Use article save filters** — configure which articles are automatically saved to your vault
+2. **Choose what you save** — the plugin saves an article to your vault only when you select a save action
 3. **Enable vault sync carefully** — consider the privacy implications of syncing articles to cloud services
 4. **Monitor clipboard contents** — remember that clipboard data may persist outside Obsidian
 5. **Keep Obsidian updated** — security updates from Obsidian core are important for your security
@@ -417,11 +450,11 @@ If you have questions about this security policy or concerns about data privacy,
 
 1. Open an issue on GitHub: https://github.com/amatya-aditya/obsidian-rss-dashboard/issues
 2. Review the source code: https://github.com/amatya-aditya/obsidian-rss-dashboard
-3. Consult the `CONTRIBUTING.md` file for security reporting
+3. To report a security problem, follow **Report a vulnerability** above instead of opening an issue
 4. View our latest scorecard compliance on our Community page: https://community.obsidian.md/plugins/rss-dashboard
 
 ---
 
-**Last Updated**: October 8, 2026  
+**Last Updated**: December 22, 2026  
 **Document Version**: 1.0  
 **Plugin**: RSS Dashboard for Obsidian

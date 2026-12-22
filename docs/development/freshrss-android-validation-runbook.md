@@ -1,5 +1,14 @@
 # FreshRSS Android and Desktop Validation Runbook
 
+> [!IMPORTANT]
+> **Partly rewritten, not yet run.** The 2026-10-31 run tested a two-way sync
+> build with a preview dialog. 3.0 ships a one-way client instead
+> ([ADR 0054](../adr/0054-pull-freshrss-content-one-way-in-3-0.md)). Sections 4
+> and 5 were rewritten on 2026-12-22 from the one-way source code and have not
+> been exercised on a device. The other sections still describe the original run.
+> [#1563](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1563)
+> holds the current checklist for the 3.0 candidate and wins over this page.
+
 This runbook records how the FreshRSS V1 release gates in #1563 were exercised
 on the Android emulator and on desktop Obsidian over CDP, so a later pass can
 repeat them. It is the working procedure from the 2026-10-31 run against build
@@ -15,10 +24,10 @@ types, reads back or prints a FreshRSS password.
   or populated fixture vault.
 - Use existing SecretStorage references. Never enter credentials. If a vault
   has no reference, stop and ask the maintainer to paste it once.
-- Before every scenario, snapshot local and server state. If any pending
-  mutation was not created by the scenario, stop and report; never send it.
-- Do not edit plugin source. Do not synthesize a FreshRSS response for a case
-  that needs a natural server event (#1615).
+- Before every scenario, snapshot local and server state. The one-way client
+  never sends changes, so `pendingFacetMutations` in `freshrss-state.json` must
+  stay empty. If it holds anything, stop and report.
+- Do not edit plugin source.
 - Keep the exact build under test. Record the commit, plugin version, Obsidian
   version, FreshRSS image digest and the bundle hashes.
 
@@ -133,64 +142,82 @@ A small Node script is enough (the supported Node 24 and 26 lines have a built-i
 (Android), and runs `Runtime.evaluate` with `awaitPromise` and `returnByValue`.
 The plugin instance is `app.plugins.plugins["rss-dashboard"]`. Useful methods:
 
-- `testFreshRssConnection()`, `syncFreshRssNow()`, `getFreshRssSyncPreview()`
-- `getFreshRssPendingMutations()`, `getFreshRssSecretReferences()` (names only)
-- `saveFreshRssEndpoint()`, `saveFreshRssCredentialReference()`
-- `openFreshRssSyncPreview()` opens the real modal
-- `queueArticleStateSave([{ feedUrl, guid, changes: { read: true } }])`
-- Commands such as `rss-dashboard:open-settings-freshrss` through
-  `app.commands.executeCommandById`
+- `testFreshRssConnection()` tests the saved endpoint and reference, and returns
+  the new status.
+- `syncFreshRssNow()` runs one pull and returns its outcome. It shows no notice.
+- `refreshFeeds()` is the normal dashboard refresh: it pulls FreshRSS, then
+  refreshes the direct feeds, and shows the FreshRSS notice.
+- `saveFreshRssConfiguration(endpoint, reference)` saves both values. The
+  reference is the name of a secret, never the secret itself.
+- `settings.freshRss` holds the endpoint, the reference name, the status, and the
+  last pull times.
+- `queueArticleStateSave([{ feedUrl, guid, changes: { read: true } }])` saves a
+  local read mark. Update the item in memory first, as the dashboard does.
 
-State lives in `<plugin>/data/freshrss-state.json` (`feedBindings`,
-`articleBindings`, `checkpoints`, `pendingFacetMutations`, `scope`). Snapshot it
-and the feed shards, and hash the data directory with `sha256sum` before and
-after any scenario that must not change local files.
+No command opens the FreshRSS settings page, and there is no preview dialog. Open
+**Settings → RSS Dashboard → FreshRSS** by hand.
+
+State lives in `freshrss-state.json` in the metadata folder (`<plugin>/data` on a
+fresh install): `scope`, `feedBindings`, `articleBindings`, `checkpoints`,
+`continuations`, `headMarkers`, and an always-empty `pendingFacetMutations`.
+Snapshot it and the feed shards, and hash the data directory with `sha256sum`
+before and after any scenario that must not change local files.
 
 ### 5. Scenarios
 
-Each scenario: snapshot, act, snapshot, compare, record.
+Each scenario: snapshot, act, snapshot, compare, record. In every scenario the
+server counts from section 2 must be the same before and after, unless you
+changed the server yourself.
 
-- **Connection visibility and modal controls.** Open the FreshRSS settings tab,
-  confirm "connected and ready" and that Test connection and Sync now are
-  enabled. Open the modal; read the Cancel and Start sync bounding boxes
-  against `window.innerHeight` and take a screenshot. Click Cancel and confirm
-  the data hashes are unchanged.
-- **Account-mismatch refusal.** Change the credential reference to the other
-  account without saving settings and set the status to `connected` in memory,
-  call `syncFreshRssNow()`, and expect the notice "FreshRSS account changed.
-  Test the connection before syncing." and no binding change. The refusal
-  persists `test-required` and the swapped reference to disk, so restore the
-  reference and run Test connection afterwards. Switching the reference through
-  the normal setting only reaches the earlier `test-required` gate.
-- **Same-run stale-binding recovery.** Remove one local feed from
+- **Connection and status.** Open the FreshRSS settings page. Select **Test
+  connection** and confirm "Connected. Use dashboard refresh to pull articles."
+  Run a dashboard refresh, then check that **FreshRSS pull status** shows the new
+  attempt and success times.
+- **First pull and continuation.** Use a subscription with more than 250
+  articles. One refresh imports up to 250 of them (5 pages of 50), and the notice
+  says that the pull was partial and to refresh again. Refresh until it reports a
+  complete pull. Expect no duplicate articles. The feed's own maximum
+  items limit still trims what is kept, so raise it first.
+- **Account-mismatch refusal.** In memory only, point
+  `settings.freshRss.credentialReference` at the other account's reference and
+  keep the status `connected`. Call `syncFreshRssNow()` and expect
+  `scope-mismatch`, with feeds and bindings unchanged. `refreshFeeds()` shows
+  "The FreshRSS account changed. Test the FreshRSS connection again before
+  pulling." The pull saves its attempt time first, so the swapped reference
+  reaches the disk. Restore it with `saveFreshRssConfiguration()` and run **Test
+  connection** afterwards. Changing the reference through the settings page only
+  reaches the earlier `test-required` gate.
+- **Same-run stale-binding recovery.** Remove one linked feed from
   `settings.feeds`, call `saveSettings()`, then `syncFreshRssNow()`. Expect the
-  feed recreated under a new id, rebound to the same `remoteSubscriptionId`,
-  and its articles re-bound, all in one run. Reload and verify. Expect the old
-  feed's article bindings to remain (see the observation in #1563).
-- **#1693 shard fault.** Back up the plugin `data` folder first. Wrap
+  feed recreated and bound to the same `remoteSubscriptionId`, with its articles
+  bound again, all in one run. It keeps its old id only if its shard is still on
+  disk and readable; otherwise it gets a new one. Expect no article bindings left
+  under an id that no feed uses. Reload and verify.
+- **#1693 shard fault.** Back up the metadata and feed folders first. Wrap
   `app.vault.adapter.write` for one feed's shard path so it writes an empty
-  string and reports success. Run a sync and expect `failed` with bindings and
-  checkpoints unchanged and 0 pending. Note that a path-persistent fault also
-  empties the guard's rollback write. Delete the instance property to remove
-  the fault, retry, and verify bindings advance, the shard is rewritten and the
-  result survives an app restart. Choose a shard whose feed has more incoming
-  articles than local items so the sync must write it.
-- **Preview and cancel (#1682).** Open the preview repeatedly. Record status
-  text, feed and article counts, any feed flagged "could not be loaded", and
-  that all data files hash the same after Cancel. If the partial-load warning
-  appears, save the modal text, the server log and the request log at once.
-- **Reversible read-state round trip.** Pick a bound unread article, mark it
-  read through `queueArticleStateSave`, confirm one pending `read` mutation,
-  sync, read `is_read` from SQLite, then mark unread and repeat. Confirm the
-  server returns to its baseline and the state survives a reload.
-- **OPML.** Compare the plugin's feed URLs with the server's OPML export for the
-  account. The import leg changes the server; run it only against a throwaway
-  FreshRSS user.
+  string and reports success. Call `refreshFeeds()` and expect a "FreshRSS pull
+  failed. Check vault storage" notice, with bindings, checkpoints, and the last
+  successful pull unchanged. A path-persistent fault also empties the rollback
+  write. Delete the instance property to remove the fault, retry, and verify that
+  bindings advance, the shard is rewritten, and the result survives an app
+  restart. Choose a feed with new articles on the server, so the pull must write
+  its shard.
+- **Server outage.** Stop the FreshRSS container and refresh. Expect a failure
+  notice that names the last successful pull, cached articles that still open, and
+  direct feeds that still refresh. Start the container, refresh again, and expect
+  the pull to recover without a connection test.
+- **Local state stays local.** Mark a linked article read, star it, tag it, and
+  save it. Pull again and restart. Expect all four to remain, and the article's
+  `is_read`, favourite, and labels in SQLite to be unchanged.
+- **Server state does not arrive.** Mark another bound article read and favourite
+  in FreshRSS, then pull. Expect no change in RSS Dashboard.
+- **Linked and direct feeds.** Refresh with both kinds present. Expect the linked
+  feed to be fetched only through FreshRSS and the direct feed from its own site.
 - **#1714 empty vault.** Create one empty vault with a throwaway marker and the
-  verified bundle. Expect storage v2 and capability `available` on first open.
-  Set the endpoint and an existing reference, run the first Test connection,
-  reload, and confirm the status and active scope. Delete the vault afterwards.
-- **#1615.** Observe only. It needs a natural silent-200 label addition.
+  verified bundle. Set the endpoint and an existing reference and run the first
+  **Test connection**. Expect it to connect on the first attempt, with no
+  migration. Reload, and confirm the status and scope. Delete the vault
+  afterwards.
 
 ### 6. Desktop profile and vault
 
@@ -202,7 +229,8 @@ Each scenario: snapshot, act, snapshot, compare, record.
    `["rss-dashboard"]`, the verified bundle, and the throwaway marker file.
 4. Launch Obsidian with `--user-data-dir` and `--remote-debugging-port=9333`.
    Accept the trust prompt for your own vault.
-5. Do not open a vault that holds pre-existing pending mutations.
+5. Do not open a vault whose `freshrss-state.json` holds pending mutations from
+   an older two-way build.
 
 ### 7. Cleanup and evidence
 

@@ -22,7 +22,9 @@
 - [Highlight words](how-to/Highlight-words.md)
 - [Search the sidebar](how-to/Search-the-sidebar.md)
 - [Save articles with a custom template](how-to/Save-articles-with-a-custom-template.md)
+- [Listen to podcasts](how-to/Listen-to-podcasts.md)
 - [Sync across devices](how-to/Sync-across-devices.md)
+- [Back up and restore](how-to/Back-up-and-restore.md)
 
 **Concepts**
 

@@ -59,6 +59,13 @@ rules, but its implementation is not specified here.
 
 This ADR records the target contract; it does not claim that the existing FreshRSS implementation has already been brought into alignment. That implementation work remains separate.
 
+### Amendment, 2026-12-22
+
+[ADR 0052](0052-set-the-3-0-obsidian-floor-at-1-13-4.md) superseded ADR 0023 and
+raised the 3.0 floor to Obsidian 1.13.4. SecretStorage is available there too, so
+this decision is unchanged: there is still no version gate, cast or
+`capability-unavailable` state.
+
 ## Consequences
 
 ### Benefits
@@ -122,4 +129,5 @@ reselect a local entry; the export never transfers the secret.
 - [ADR 0005 — Split the portable data bundle](0005-split-portable-data-bundle-into-feed-and-settings-bundles.md)
 - [ADR 0042 — Keep FreshRSS in Core for v1](0042-keep-freshrss-in-core.md)
 - [ADR 0015 — Decompose main.ts into injected modules](0015-main-ts-decomposition.md)
-- [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md)
+- [ADR 0052 — Set the 3.0 Obsidian floor at 1.13.4](0052-set-the-3-0-obsidian-floor-at-1-13-4.md)
+- [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md) (superseded by ADR 0052)

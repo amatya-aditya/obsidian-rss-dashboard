@@ -39,6 +39,18 @@ What's New content is a short, hand-authored note written for users, separate fr
 - **The pre-release check enforces the content and names.** A major/minor release with no note for its release line fails `npm run check:pre-release` (and therefore `npm run build`). Every note must use either a `major.minor.md` or non-zero `major.minor.patch.md` filename, have a top-level heading, and use HTTPS images with alt text. Patch notes remain optional.
 - **Images render in the existing reader lightbox**, created against the modal's own document so popped-out windows work, and lifted above the modal layer. A remote image that fails to load is removed rather than shown broken.
 
+### Amendment, 2026-12-22
+
+The commands named above have changed; the rules have not.
+
+- `npm run check:pre-release` always checks the filenames, headings and images of
+  the notes. `npm run build:validated` runs it. `npm run build` now creates only
+  the bundle, so it no longer fails on a note.
+- A missing release-line note fails only when a release ships. The release
+  workflow runs `npm run check:pre-release -- --release`, and
+  `npm run check:release-ready -- <version>` finds the same gap before the
+  version bump.
+
 ## Consequences
 
 - Adding a release note is authoring one markdown file and registering its explicit import in the release-note catalog; there is no separate generation command to forget.

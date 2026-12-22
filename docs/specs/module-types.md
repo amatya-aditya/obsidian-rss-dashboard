@@ -24,10 +24,14 @@ every consumer's contract.
 
 ## Invariants
 
-- **`DEFAULT_SETTINGS` is the only default source.** New installations start
-  on `storageMode: "vault-shards-v2"`, `metadataStorageMode:
-"plugin-default"`, and `storageFolder: ".rss-dashboard-data/feeds"`. A
-  feature that adds a setting adds its default here, not at the read site.
+- **`DEFAULT_SETTINGS` is the default source**, with one exception. A feature
+  that adds a setting adds its default here, not at the read site. The exception
+  is where a fresh install keeps its data: when there is no `data.json`,
+  `SettingsStore.loadSettings` keeps `storageMode: "vault-shards-v2"` but sets
+  `metadataStorageMode: "vault-location"`, schema version 2, and folders inside
+  the plugin's own folder (`data` and `data/feeds`). The storage-location
+  defaults in `DEFAULT_SETTINGS` (`"plugin-default"` and
+  `".rss-dashboard-data/feeds"`) apply to stored settings that lack those keys.
 - **`FeedStorageMode` is a three-value union** — `legacy-json`,
   `vault-shards`, `vault-shards-v2` — and no code assumes exactly one.
 - **`ArticleUserState` is the split state contract** of ADR 0004: read,
@@ -39,6 +43,6 @@ every consumer's contract.
 
 ## Known gaps
 
-`types.ts` is a large, cohesive catalog (~1,000 lines of declarations). Size
+`types.ts` is a large, cohesive catalog of declarations. Size
 alone is not a reason to split it; split only where a contract is used by a
 single area.

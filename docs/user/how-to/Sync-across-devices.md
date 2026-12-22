@@ -17,7 +17,7 @@ In these steps, your **existing device** is the one that has your feeds. Your **
 
 On your existing device:
 
-- **Export a backup.** Go to **Settings → RSS Dashboard → Storage → Storage actions** and export a portable data bundle. Keep it outside the vault.
+- **Export a backup.** Go to **Settings → RSS Dashboard → Storage → Storage actions** and export a portable data bundle. Keep it outside the vault. See [Back up and restore](Back-up-and-restore.md).
 - **Check for a read-only banner.** If you see one, the vault uses an older storage mode. Let sync finish, then migrate on this device only. See [Storage modes](../concepts/Storage-modes.md).
 
 ## Step 1: Keep the plugin off on the new device
@@ -99,6 +99,7 @@ Version 3.0 is more careful than earlier versions. It does not save the empty li
 ## Related pages
 
 - [Storage modes](../concepts/Storage-modes.md)
+- [Back up and restore](Back-up-and-restore.md)
 - [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md)
 - [Install](../get-started/Install.md)
 - [Report a bug](../help/Report-a-bug.md)

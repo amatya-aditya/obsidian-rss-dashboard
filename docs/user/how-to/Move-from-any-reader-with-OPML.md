@@ -34,7 +34,7 @@ To bring starred articles too, you need a separate `starred.json` export from a 
 The feeds appear in the sidebar at once. RSS Dashboard then fetches their articles in the background.
 
 > [!NOTE]
-> When a feed's articles arrive, the feed takes the name that the feed itself supplies. This replaces the name from the file and any name you typed in the preview. To use your own name, rename the feed after its articles arrive.
+> When a feed's articles arrive, the feed takes the name that the feed itself supplies. This replaces the name from the file and any name you typed in the preview: see [issue 2123](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2123). To use your own name, rename the feed after its articles arrive.
 
 If another refresh of several feeds is running, the import does not start. Wait for it to finish, or stop it, and import again.
 
@@ -51,7 +51,7 @@ If another refresh of several feeds is running, the import does not start. Wait 
 Folder names must match exactly to be reused. `News` and `news` become two folders.
 
 > [!WARNING]
-> **Replace** cannot be undone. It removes every feed and folder you have now, including articles, stars, tags on articles and read marks. An OPML export keeps only the feeds and folders. To keep everything, first go to **Settings → RSS Dashboard → Import/Export** and select **Export portable data bundle**.
+> **Replace** cannot be undone. It removes every feed and folder you have now, including articles, stars, tags on articles and read marks. An OPML export keeps only the feeds and folders. To keep everything, first go to **Settings → RSS Dashboard → Import/Export** and select **Export portable data bundle**. See [Back up and restore](Back-up-and-restore.md).
 
 When you import with **Replace**, a window named **Replace all feeds** asks you to confirm. Its **Export OPML** button saves your current feed list and leaves the window open. Select **Replace feeds** to continue.
 

@@ -13,8 +13,8 @@ accepted
 2026-09-25. Amended 2026-10-12: the behavioral drift check is a local, manual
 step; 2026-10-13: an app-free canary complements it; 2026-10-16: the canary's
 design record moved out of a plan file and into the script header, this ADR,
-and the probe ledger (see _Amendments, 2026-10-12_, _2026-10-13_ and
-_2026-10-16_).
+and the probe ledger; 2026-12-22: current Node versions (see _Amendments,
+2026-10-12_, _2026-10-13_, _2026-10-16_ and _2026-12-22_).
 
 ## Context and problem
 
@@ -139,6 +139,13 @@ what no other record held:
 The release-cut rule that acts on the canary's findings stays manual, and the
 reason is recorded with the rule in
 `docs/development/pre-release-checklist.md`.
+
+### Amendment, 2026-12-22
+
+The Node versions in the 2026-10-16 amendment are out of date. The repository
+now requires Node 24.15 or later in the 24 line, or Node 26 (`engines.node`),
+and `.nvmrc` names 24. `@electron/asar` 4.3 needs Node 22.12 or later, so its
+floor is no longer above the repository's.
 
 ## Consequences
 

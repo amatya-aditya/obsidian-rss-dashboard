@@ -88,6 +88,7 @@ You can put this link in a bookmark, a browser extension or a shortcut app. The 
 ## Related pages
 
 - [Read and save articles](Read-and-save-articles.md)
+- [Listen to podcasts](../how-to/Listen-to-podcasts.md)
 - [Move from any reader with OPML](../how-to/Move-from-any-reader-with-OPML.md)
 - [Give a feed its own rules](../how-to/Give-a-feed-its-own-rules.md)
 - [How refresh works](../concepts/How-refresh-works.md)

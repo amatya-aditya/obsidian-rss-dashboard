@@ -48,6 +48,14 @@ We will not try to guess where the line breaks in collapsed code blocks belong.
 
 Getting Reddit's original formatting through Reddit's official API is deferred. It's out of scope until there is a deliberate decision to build an authenticated Reddit integration.
 
+### Amendment, 2026-12-22
+
+The Reader no longer sends a browser user agent.
+[ADR 0025](0025-identify-outbound-requests-as-obsidian.md) removed the override
+from every request, so Obsidian sends its own. The table above and the
+implementation notes below describe the plugin on 2026-09-24. The decision not
+to disguise requests is unchanged.
+
 ## Consequences
 
 ### Benefits
@@ -97,6 +105,7 @@ This uses the content Reddit publishes for feed readers and makes collapsed bloc
 
 ## Related
 
+- [ADR 0025](0025-identify-outbound-requests-as-obsidian.md): no request overrides Obsidian's user agent
 - [GitHub Issue #363](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/363): the original report
 - [GitHub Issue #364](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/364): spec for reader code-block styling
 - [GitHub Issue #365](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/365) and [Pull Request #367](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/367): the code-block styling implementation

@@ -16,7 +16,7 @@ settings, and the automatic and manual backups that precede all of it.
 
 Entry points: `ImportExportService`, `OpmlManager`,
 `OpmlImportPreviewModel`, `StarredImportPreviewModel` / `starred-import-mapper`
-/ `starred-import-merge`, `ImportConfirmationModel`, `SettingsImportApplier`,
+/ `starred-import-merge`, `import-confirmation-model`, `SettingsImportApplier`,
 `BackupService`, `AutoBackupCoordinator`.
 
 ## Boundary
@@ -45,6 +45,7 @@ flow is testable without a dialog.
 
 ## Known gaps
 
-FreshRSS exists only through the starred-import path; there is no FreshRSS
-API client and no server return path yet. The automatic-backup consolidation
+Starred import does not use the one-way FreshRSS client, which belongs to
+[integrations](./module-integrations.md). It is a one-time file import, and
+nothing is sent back to a server. The automatic-backup consolidation
 planned for 3.0 is not built.

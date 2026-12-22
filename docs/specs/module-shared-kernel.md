@@ -45,6 +45,5 @@ contract.
 
 ## Known gaps
 
-`SettingsStore` is the largest service file (~1,700 lines) and the main
-ratchet pressure point. It holds one persisted model, so splitting it must
-follow a real seam; size alone is not a reason to cut it.
+`SettingsStore` is the largest service file. It holds one persisted model, so
+splitting it must follow a real seam; size alone is not a reason to cut it.

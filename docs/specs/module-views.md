@@ -56,6 +56,5 @@ settings reload is visible without a rebuild.
 
 ## Known gaps
 
-`dashboard-view.ts` (~5,200 lines) and `reader-view.ts` (~3,300 lines) are the
-largest production files. They are measured by the function-length and
+`dashboard-view.ts` and `reader-view.ts` are among the largest production files. They are measured by the function-length and
 complexity rules, not a file line cap.

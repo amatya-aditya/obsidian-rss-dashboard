@@ -34,10 +34,15 @@ Master the everyday tasks that make RSS Dashboard powerful.
 
 - **[Tags Primer](./user/concepts/Tags.md)** — Organize feeds and articles with automatic and manual tags. Learn precedence, backfill strategies, and filter modes.
 - **[Search the Sidebar](./user/how-to/Search-the-sidebar.md)** — Filter feeds, folders, and tags from the sidebar, open and clear search on desktop and mobile, and find article-title search in the dashboard menu.
-- **[Keyboard Shortcuts](./user/reference/Keyboard-shortcuts.md)** — Quick reference for all available shortcuts. Open it with `?`, the **Show keyboard shortcuts** command, the dashboard ☰ menu, or Settings → General.
+- **[Keyboard Shortcuts](./user/reference/Keyboard-shortcuts.md)** — Quick reference for all available shortcuts. Open it with `?`, the **Show keyboard shortcuts** command, or Settings → RSS Dashboard → General.
 - **[Syncing Guide](./user/how-to/Sync-across-devices.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
 - **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles (one-way).
+- **[Listen to Podcasts](./user/how-to/Listen-to-podcasts.md)** — Add a podcast, play episodes, and download them.
+- **[Back Up and Restore](./user/how-to/Back-up-and-restore.md)** — Keep a copy of your feeds, articles, and settings, and bring them back.
 - **[Import Starred Articles](./user/how-to/Import-starred-articles.md)** — Migrate a Google Reader-compatible `starred.json` export (Inoreader, FreshRSS): what gets imported, the Options toggles, and how full-content fetching works.
+- **Move from another reader** — Step-by-step guides for [Inoreader](./user/how-to/Move-from-Inoreader.md), [FreshRSS](./user/how-to/Move-from-FreshRSS.md), and [any reader with OPML](./user/how-to/Move-from-any-reader-with-OPML.md).
+- **[Filter Articles by Keyword](./user/how-to/Filter-articles-by-keyword.md)** — Show or hide articles with rules for all feeds or one feed.
+- **[Save with a Custom Template](./user/how-to/Save-articles-with-a-custom-template.md)** — Choose what a saved note contains.
 
 ---
 
@@ -45,8 +50,12 @@ Master the everyday tasks that make RSS Dashboard powerful.
 
 Detailed guides for specific features and use cases.
 
-- **[Storage & Vault Shards Guide](./user/concepts/Storage-modes.md)** — Understand storage modes (legacy, Shard v1, Shard v2), how data is organized, and how to migrate between modes.
+- **[Storage & Vault Shards Guide](./user/concepts/Storage-modes.md)** — How your data is organized, why Legacy JSON and Shard v1 vaults are read-only in 3.0, and the one-way migration to Shard v2.
 - **[One-Click Subscribe URI](./user/get-started/Add-your-first-feed.md#subscribe-from-a-browser-or-another-app)** — Add feeds directly from browser extensions and external apps using Obsidian URI protocol.
+- **[Template Variables](./user/reference/Template-variables.md)** — Every variable you can use in a saved-note template.
+- **[Starred Import Compatibility](./user/reference/Starred-import-compatibility.md)** — Which export files the starred import accepts.
+- **[Network Use](./user/reference/Network-use.md)** — Every service the plugin can contact, what it sends, and how to stop it.
+- **How it works** — [Refresh](./user/concepts/How-refresh-works.md), [retention](./user/concepts/How-retention-works.md), and [rules](./user/concepts/How-rules-are-applied.md).
 
 ---
 
@@ -72,6 +81,7 @@ Want to contribute or understand how the plugin works internally?
 
 - **[Contributing Guide](../CONTRIBUTING.md)** — How to set up development, run tests, follow branching strategy, and open a pull request. Before you start, read the compliance declarations.
 - **[Development Docs](./development/README.md)** — Internal architecture, data flows, design specifications, testing guides, and release workflow. For plugin developers and maintainers.
+- **[Wiki Style Guide](./development/wiki-style-guide.md)** — How to write and format the user pages in `docs/user/`.
 - **[Spec Graph](./specs/README.md)** — The product goal, the architecture guardrails, and one spec per module: the boundaries and decisions a change has to respect.
 - **[Plugin Scorecard](./development/plugin-scorecard.md)** — Plugin audit and compliance status (for developers and auditors).
 - **[Release Notes & Changelog](../CHANGELOG.md)** — What's new in each version and the complete history of changes.

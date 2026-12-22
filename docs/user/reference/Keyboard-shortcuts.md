@@ -190,4 +190,5 @@ No command has a default hotkey. To add one, go to **Settings → Hotkeys** and 
 
 - [Search the sidebar](../how-to/Search-the-sidebar.md)
 - [Read and save articles](../get-started/Read-and-save-articles.md)
+- [Listen to podcasts](../how-to/Listen-to-podcasts.md)
 - [How refresh works](../concepts/How-refresh-works.md)

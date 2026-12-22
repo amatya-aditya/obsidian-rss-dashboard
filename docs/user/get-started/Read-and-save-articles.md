@@ -51,42 +51,13 @@ Each line has a link that returns to that moment in the Reader, and a normal You
 
 Your timestamps also appear as markers below the video. **Hide note markers** and **Show note markers** switch them off and on. Live streams have no timestamps.
 
+To capture while you type in the note, give **RSS Dashboard: Add YouTube timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
+
 ## Listen to a podcast
 
-An episode opens in the podcast player with the show's other episodes in a list. The player has a sleep timer. To change the usual speed or the look of the player, open **Settings → RSS Dashboard → Media**.
+_Added in 2.0.0._
 
-<!-- screenshot: podcast-player-markers | The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it | desktop, dark theme -->
-
-> **Screenshot placeholder:** The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it.
-
-### Jump between chapters
-
-_Added in 2.8.0._
-
-If the episode description lists chapter times, each chapter gets a marker on the seek bar. Hover over or focus a marker to see its start time, title and length. Select it to jump there. Playing stays playing, and paused stays paused.
-
-Many shows list no times, so most episodes have no markers. To hide them, turn off **Settings → RSS Dashboard → Media → Show chapter markers on the seek bar**, or run **RSS Dashboard: Toggle podcast chapter markers**.
-
-### Add a timestamp to an episode note
-
-_Added in 3.0.0._
-
-1. Select **Add timestamp** below the seek bar, or press `Shift+M` while the player has focus.
-2. The episode's note opens with a new link under **Timestamps**, and the cursor is ready for your comment. If the episode has no saved note yet, the plugin saves one first.
-3. Switch back to the Reader to return to the player.
-
-Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Show note markers** turns these markers on and off.
-
-To capture while you type in the note, give **RSS Dashboard: Add podcast timestamp** or **RSS Dashboard: Add YouTube timestamp** a hotkey in Obsidian's **Hotkeys** settings. Neither has one by default.
-
-### Download an episode
-
-_Added in 2.9.0._
-
-1. Open the episode, then select **Save content → Download podcast audio** in the Reader toolbar. You can also select **Download** on its row in the episode list.
-2. Wait until the player shows **Downloaded on this device**.
-
-The audio file goes into `RSS Dashboard/Saved podcasts`. To change the folder, remove downloads or delete old ones automatically, open **Settings → RSS Dashboard → Media** and find **Podcast downloads**. A download belongs to this device and may not sync.
+An episode opens in the podcast player, with the show's other episodes in a list. [Listen to podcasts](../how-to/Listen-to-podcasts.md) covers speed, chapters, timestamps and downloads for offline listening.
 
 ## Keep track of what you read
 
@@ -143,6 +114,7 @@ Automatic refresh is off by default. To turn it on, choose a time under **Settin
 
 ## Related pages
 
+- [Listen to podcasts](../how-to/Listen-to-podcasts.md)
 - [Save articles with a custom template](../how-to/Save-articles-with-a-custom-template.md)
 - [Filter articles by keyword](../how-to/Filter-articles-by-keyword.md)
 - [Keyboard shortcuts](../reference/Keyboard-shortcuts.md)

@@ -26,6 +26,14 @@ The recommended visible destination is `RSS Dashboard/Feed storage/`. A vault us
 
 For a synced vault, initiate migration on one device. A receiving device that sees the new location before the necessary files arrive waits for the data and keeps writes paused. It must never initialize an empty replacement dataset because files are still syncing.
 
+### Amendment, 2026-12-22
+
+The plugin does not yet show or confirm the destination. The migration window
+names no folder and offers no choice. A vault whose source folder is hidden or
+empty migrates to the hidden folder `.rss-dashboard-data-v2`; any other vault
+migrates to `RSS Dashboard/Feed storage`. The decision above stands, and
+[#2113](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113) tracks the missing step.
+
 ## Consequences
 
 - Migration needs space for a separate v2 dataset while the old data is retained.
@@ -35,6 +43,7 @@ For a synced vault, initiate migration on one device. A receiving device that se
 
 ## Related
 
+- [#2113 — Migration destination is not shown](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113)
 - [ADR 0024 — Enforce the 3.0 read-only cutoff at the persistence choke point](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)
 - [#1078 — Storage cutoff plan](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1078)
 - [#1700 — Storage cutoff implementation](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1700)

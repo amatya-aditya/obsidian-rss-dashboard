@@ -20,6 +20,15 @@ FreshRSS remains a 3.0 release requirement and ships in Core under [ADR 0042](00
 
 Keep the initial window of up to 50 recent articles per feed. Surface a partial result when the refresh reaches the window and the server offers a continuation. Show the last successful pull and actionable connection or refresh failures. If the server is temporarily unavailable, linked feeds retain their cached articles.
 
+### Amendment, 2026-12-22
+
+The article window is larger than first decided. One refresh reads up to five
+pages of 50 articles for each feed, so the first pull brings in up to 250. When
+more articles remain, the plugin saves its place and later refreshes continue
+from there. So a busy feed catches up over several refreshes, and the consequence
+below about articles left outside the window no longer applies. The transfer is
+still one way.
+
 ## Consequences
 
 - Users can keep their existing FreshRSS instance and read or save articles in Obsidian. Existing local feed placement and retention apply, and removal of a subscription in FreshRSS leaves the local feed in place. The separate starred-export import remains available. [Local data behavior](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/221) · [Starred import guide](../user/how-to/Import-starred-articles.md)

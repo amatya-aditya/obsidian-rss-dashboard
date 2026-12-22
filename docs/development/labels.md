@@ -86,6 +86,7 @@ issue spans parts.
 | `area: sidebar`       | Feed and folder sidebar, including the navigation drawer |
 | `area: reader`        | Reader view and article rendering                        |
 | `area: refresh`       | Fetching, parsing, and refreshing feeds                  |
+| `area: settings`      | Settings pages and preferences UI                        |
 | `area: import-export` | OPML, preferences, and bundle import and export          |
 | `area: storage`       | Settings, shards, user state, and on-disk layout         |
 | `area: build`         | Build, CI, release tooling, and `minAppVersion`          |

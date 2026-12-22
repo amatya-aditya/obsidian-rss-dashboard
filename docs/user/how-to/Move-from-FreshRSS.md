@@ -73,11 +73,11 @@ Each FreshRSS category becomes a folder. Feeds in the `Uncategorized` category a
 > **Screenshot placeholder:** The Import starred articles window for a FreshRSS file, with label tags on the article rows and the New tags section.
 
 > [!WARNING]
-> Starred articles usually do not join the feeds you imported from OPML. RSS Dashboard identifies the source of a FreshRSS article by its website address, not its feed address. It therefore creates a second feed for each website in the folder `Starred imports`.
+> Starred articles usually do not join the feeds you imported from OPML. RSS Dashboard identifies the source of a FreshRSS article by its website address, not its feed address. It therefore creates a second feed for each website in the folder `Starred imports`. See [issue 2115](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2115).
 
 ### Keep the second feeds as an archive
 
-A second feed can fetch the same articles as the first when it refreshes. To prevent that, for each feed in `Starred imports`:
+A second feed can fetch the same articles as the first when it refreshes, and can add a second copy of an imported article ([issue 2116](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2116)). To prevent that, for each feed in `Starred imports`:
 
 1. Open the feed's menu in the sidebar and select **Edit feed**.
 2. In the feed options, turn on **Exclude from refresh**.

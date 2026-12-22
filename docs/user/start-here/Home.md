@@ -39,7 +39,9 @@ RSS Dashboard imports the starred articles you exported from another reader, not
 | Make important words stand out            | [Highlight words](../how-to/Highlight-words.md)                                           |
 | Control what a saved note contains        | [Save articles with a custom template](../how-to/Save-articles-with-a-custom-template.md) |
 | Find a feed, folder or tag                | [Search the sidebar](../how-to/Search-the-sidebar.md)                                     |
+| Play or download podcast episodes         | [Listen to podcasts](../how-to/Listen-to-podcasts.md)                                     |
 | Use the same feeds on several devices     | [Sync across devices](../how-to/Sync-across-devices.md)                                   |
+| Keep a copy of my data, or restore it     | [Back up and restore](../how-to/Back-up-and-restore.md)                                   |
 | Pull articles from my own FreshRSS server | [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md)                                   |
 
 ## Understand how it works

@@ -68,6 +68,25 @@ declared image, and stores it in the item's existing `coverImage` field.
 - A found image is stored with no notice; a failure produces one Notice naming
   the reason.
 
+### Amendment, 2026-12-22
+
+[#1702](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1702) added a second way to start the same action and changed how the
+page is read.
+
+- A button in the dashboard header fetches the cover for every card on the
+  current page, in Card and Feed views. It skips cards that already hold a
+  fetched cover, runs three requests at a time, and can be cancelled. One Notice
+  reports the result of the run.
+- **Show fetch all covers button** (Settings → Display, on by default) hides the
+  button. It is available only while **Show cover images** is on. So "no new
+  setting" below is no longer true.
+- The cover fetch, single or page-wide, now reads only the page's head and
+  builds no article content. It no longer uses
+  `fetchFullArticleContentWithOutcome`, as the implementation notes below say.
+  Proxy fallback, the Fetch timeout and refusal handling are the same.
+
+The fetch is still manual, and nothing is requested at refresh or render.
+
 ## Consequences
 
 ### Benefits
@@ -147,6 +166,7 @@ when it fetches on open.
 
 ## Related
 
+- [GitHub Issue #1702](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1702)
 - [ADR 0007 — Article Metadata Pipeline Seam](0007-article-metadata-pipeline-seam.md)
 - [ADR 0032 — Record a Fetched Cover Image's Provenance and Restore It from the Feed](0032-record-fetched-cover-image-provenance-and-restore-it.md)
 - [ADR 0022 — RSS-First Reader Content Selection](0022-rss-first-reader-content-selection.md)

@@ -20,15 +20,15 @@ and shutdown. Feature logic belongs behind those services
 What stays here deliberately: `onload`/`onunload`, view access and activation,
 settings-backed service rebuild, startup prompts, saved-article checks,
 article-state sync and rollback, playback progress, the storage-migration
-facade, and import/export notices. Roughly 45 of its 137 methods are
-single-statement delegates over services; that is the facade the public plugin
-methods keep.
+facade, and import/export notices. Many of its methods are single-statement
+delegates over services; that is the facade the public plugin methods keep.
 
 ## Boundary
 
 It may import anything. Nothing may import it: the importer ratchet in
-`scripts/check-architecture.mjs` allows 23 existing files (7 runtime value
-imports from settings, 16 type-only) and may only shrink. New code takes a
+`scripts/check-architecture.mjs` allows only the files listed in
+`scripts/architecture-baseline.json` and may only shrink. The settings tab is the
+one runtime import; the rest are type-only. New code takes a
 narrow structural interface instead — `registerPaletteCommands` over
 `PaletteCommandPlugin` is the model.
 
@@ -49,6 +49,6 @@ narrow structural interface instead — `registerPaletteCommands` over
 
 ## Known gaps
 
-The facade is still ~2,700 lines with ~137 methods; decomposition landed as a
-sequence of extractions (ADR 0015), so the remaining size is ratchet pressure,
-not unfinished work.
+The facade is still one of the largest production files. Decomposition landed as
+a sequence of extractions (ADR 0015), so the remaining size is not unfinished
+work. `npm run check:architecture` prints the current line counts.

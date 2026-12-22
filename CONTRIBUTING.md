@@ -55,18 +55,18 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 ### Git Hooks
 
-`npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and pushes thorough:
+`npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and protect the shared branches:
 
 | Hook         | Runs                                                                                                                                                                                                                                                                       | Typical time                                    |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance:local` (intentionally omits the network-dependent npm audit), then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push`   | Prints that full checks run in GitHub Actions and exits without running them locally                                                                                                                                                                                       | under a second                                  |
+| `pre-push`   | Refuses a push that would delete `dev`, `master` or a `release/*` branch or remove commits from it; runs no tests                                                                                                                                                          | under a second                                  |
 
 The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 
-Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev` or `master`.
+Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev`, `master` or a `release/**` branch.
 
-Staged checks report elapsed time and the Vitest file count. If a step fails, open the full log at the path printed by the hook. Set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the pre-commit hook. The pre-commit hook omits npm audit because the audit requires network access. `check:compliance`, `build:validated`, and CI run the strict audit. The pre-push hook prints where to find full validation. GitHub Actions runs it on pull requests and pushes to `dev` or `master`.
+Staged checks report elapsed time and the Vitest file count. If a step fails, open the full log at the path printed by the hook. Set `PRECOMMIT_VERBOSE=1` to stream everything. Set `SKIP_GIT_HOOKS=1` to bypass the hooks. The pre-commit hook omits npm audit because the audit requires network access. `check:compliance`, `build:validated`, and CI run the strict audit. The pre-push hook runs no validation; set `ALLOW_PROTECTED_PUSH=1` only for a deliberate rewrite of a shared branch. GitHub Actions runs full validation on pull requests and pushes to `dev`, `master` or a `release/**` branch.
 
 To compare test selection costs, time the commands from the same checkout using
 the paths passed to related mode. Compare elapsed time and the reported test
@@ -94,12 +94,21 @@ The codebase is organized for clarity and scalability:
 
 - **`src/`** — All plugin source code (TypeScript)
   - `services/` — Core business logic (feed fetching, storage, article processing)
-  - `views/` — UI components (dashboard, reader, discover)
+  - `views/` — Obsidian views (dashboard, reader, discover)
+  - `components/` — UI parts that the views share
   - `modals/` — Dialog windows (feed manager, settings, etc.)
   - `settings/` — Plugin settings and configuration tabs
+  - `commands/` — Command palette commands
+  - `hotkeys/` — Keyboard shortcuts and the keymap behind them
+  - `discover/` — Feed catalog data for the Discover view
+  - `release-notes/` — Curated What's New notes
+  - `i18n/` — Translated interface text
+  - `styles/` — Source CSS for the release stylesheet
+  - `types/` — Shared type definitions
   - `utils/` — Shared utilities and helpers
 - **`test_files/unit/`** — Unit and integration tests (matching `src/` structure)
-- **`docs/`** — User-facing documentation and guides
+- **`docs/user/`** — User guides, the source of the wiki
+- **`docs/adr/`** — Architecture decision records
 - **`docs/development/`** — Developer documentation and architecture
 
 For detailed architecture and design decisions, see [Development Docs](docs/development/README.md).
@@ -161,7 +170,7 @@ npm run test:unit
 `npm run build:validated` runs the compliance checks, full lint, TypeScript
 checks, and the production bundle by calling `npm run build` at the end.
 GitHub Actions runs this validated build and the full unit suite for each pull
-request; pushes to `dev` and `master` also run the workflow. The plain
+request; pushes to `dev`, `master` and `release/**` also run the workflow. The plain
 `npm run build` creates only the production bundle for Obsidian's scanner and
 fixture use.
 
@@ -247,7 +256,8 @@ Every PR must follow these non-negotiable rules:
 
 - Run `npm run lint` and address violations in changed files.
 - Run `npm run test:unit` (or targeted tests with rationale) and confirm passing status.
-- When code parses or generates from a real repository file (`CHANGELOG.md`, `package.json`, config files, etc.), verify against the actual checked-in file — not just hand-written test fixtures. Line-ending style, encoding, and other real-world formatting quirks won't show up in a synthetic test string. A changelog parser here once passed its full test suite and still shipped broken, because every test fixture used plain `\n` while the repo's actual `CHANGELOG.md` is CRLF-terminated — the parser silently matched nothing against the real file.
+- When code parses or generates from a real repository file (`CHANGELOG.md`, `package.json`, config files, etc.), verify against the actual checked-in file — not just hand-written test fixtures. Line-ending style, encoding, and other real-world formatting quirks won't show up in a synthetic test string. A changelog parser here once passed its full test suite and still shipped broken, because every test fixture used plain `\n` while the repo's `CHANGELOG.md` was CRLF-terminated at the time — the parser silently matched nothing against the real file. Git now checks text files out with LF (see [Formatting](#formatting)).
+- If a change is visible to users, update the matching page in `docs/user/`, and follow the [wiki style guide](docs/development/wiki-style-guide.md).
 - If you add or change lint suppressions, verify each has a specific inline explanation.
 - Check `docs/development/plugin-scorecard.md` for current high-priority compliance backlog items relevant to your changes.
 
@@ -470,7 +480,7 @@ Then confirm that release prep is actually complete:
 npm run check:release-ready -- 2.3.0
 ```
 
-This verifies the pieces that must exist _before_ the bump: the changelog heading exists, no active fragments remain, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), the working tree is clean, and no release-bound plan is still sitting in `docs/archive/plans/unreleased/`. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
+This verifies the pieces that must exist _before_ the bump: the changelog heading exists, no active fragments remain, `docs/releases/2.3.0.md` exists, the release line has a curated What's New note, `versions.json` does not already list the target version (which would make the bump a partial no-op), and the working tree is clean. Pass the version you are about to ship — the repo is still on the previous version at this point, so the check cannot infer it.
 
 When confident, bump from the release branch:
 
@@ -581,7 +591,7 @@ Folder and feed titles must adhere to these rules for Obsidian compatibility:
 
 - **User input:** Validate with `isValidFolderName(name)` or `isValidFeedTitle(title)` from `src/utils/validation.ts`. Provide feedback via `Notice`.
 - **Automated imports:** Use `sanitizeName(name)` to replace forbidden characters and strip leading dots.
-- **Tests:** Update `test_files/unit/validation.test.ts` when changing validation logic.
+- **Tests:** Update `test_files/unit/utils/validation.test.ts` when changing validation logic.
 
 ---
 
