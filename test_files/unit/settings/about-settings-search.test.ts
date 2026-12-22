@@ -70,20 +70,6 @@ function render(definition: SettingDefinition): HTMLElement {
   return setting.settingEl;
 }
 
-const originalClipboard = Object.getOwnPropertyDescriptor(
-  navigator,
-  "clipboard",
-);
-
-function stubClipboard(write: () => Promise<void> = async () => {}) {
-  const writeText = vi.fn(write);
-  Object.defineProperty(navigator, "clipboard", {
-    value: { writeText },
-    configurable: true,
-  });
-  return writeText;
-}
-
 beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
@@ -93,11 +79,6 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetObsidianLanguage();
-  if (originalClipboard) {
-    Object.defineProperty(navigator, "clipboard", originalClipboard);
-  } else {
-    Reflect.deleteProperty(navigator, "clipboard");
-  }
 });
 
 describe("About page", () => {
@@ -138,42 +119,6 @@ describe("About page", () => {
 
   it("shows the build details, which Settings search can match", () => {
     expect(row("RSS Dashboard").desc).toBe(BUILD_LABEL);
-    const el = render(row("RSS Dashboard"));
-    expect(el.querySelector(".setting-item-name")?.textContent).toBe(
-      "RSS Dashboard",
-    );
-    expect(el.querySelector(".setting-item-description")?.textContent).toBe(
-      BUILD_LABEL,
-    );
-  });
-
-  it("copies the build details from a labelled button", async () => {
-    const writeText = stubClipboard();
-    const button = render(row("RSS Dashboard")).querySelector("button");
-
-    expect(button?.getAttribute("aria-label")).toBe("Copy build details");
-    button?.click();
-    await Promise.resolve();
-
-    expect(writeText).toHaveBeenCalledWith(BUILD_LABEL);
-  });
-
-  it.each([
-    ["copied", async () => {}, "Build details copied"],
-    [
-      "refused",
-      () => Promise.reject(new Error("refused")),
-      "Could not copy build details",
-    ],
-  ])("says so when the copy is %s", async (_result, write, message) => {
-    const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
-    stubClipboard(write);
-
-    render(row("RSS Dashboard")).querySelector("button")?.click();
-
-    await vi.waitFor(() =>
-      expect(notice).toHaveBeenCalledWith("[Stub Notice]", message),
-    );
   });
 
   it("opens the release note for this version", () => {
@@ -272,20 +217,7 @@ describe("About page in Russian", () => {
     ).toEqual(["Amatya-aditya", "Marcd35"]);
   });
 
-  it("keeps the build details in English but confirms the copy in Russian", async () => {
-    const writeText = stubClipboard();
-    const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
-
-    const button = render(row("RSS Dashboard")).querySelector("button");
-    expect(button?.getAttribute("aria-label")).toBe(ru["Copy build details"]);
-    button?.click();
-
-    await vi.waitFor(() => {
-      expect(notice).toHaveBeenCalledWith(
-        "[Stub Notice]",
-        ru["Build details copied"],
-      );
-    });
-    expect(writeText).toHaveBeenCalledWith(BUILD_LABEL);
+  it("keeps the build details in English", () => {
+    expect(row("RSS Dashboard").desc).toBe(BUILD_LABEL);
   });
 });

@@ -94,17 +94,14 @@ export type CopyToClipboardResult = "copied" | "failed";
 /**
  * Copies text to the clipboard using the modern Clipboard API.
  * No fallback is provided for legacy browsers or insecure contexts.
- * @param clipboard The clipboard of the window the user clicked in. Only a
- * focused window may copy, so UI that can be its own window passes its own.
  * @returns "copied" if successful, otherwise "failed".
  */
 export async function copyTextToClipboard(
   text: string,
-  clipboard: Clipboard | undefined = navigator.clipboard,
 ): Promise<CopyToClipboardResult> {
   try {
-    if (clipboard?.writeText) {
-      await clipboard.writeText(text);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
       return "copied";
     }
   } catch {

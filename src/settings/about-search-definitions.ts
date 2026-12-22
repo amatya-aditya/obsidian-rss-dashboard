@@ -1,5 +1,5 @@
 /** Native About settings page: version, links and credits. Nothing here saves. */
-import { Notice, setIcon, setTooltip } from "obsidian";
+import { setIcon } from "obsidian";
 import type {
   App,
   Setting,
@@ -11,7 +11,6 @@ import { t } from "../i18n";
 import { WhatsNewModal } from "../modals/whats-new-modal";
 import { getReleaseNoteForVersion } from "../release-notes";
 import { formatBuildLabel, getBuildInfo } from "../utils/build-info";
-import { copyTextToClipboard } from "../utils/export-utils";
 
 export interface AboutPagePlugin {
   app: App;
@@ -80,31 +79,7 @@ function linkRow(
 
 function versionRow(plugin: AboutPagePlugin): SettingDefinition {
   const { name, version } = plugin.manifest;
-  const buildLabel = formatBuildLabel(version, getBuildInfo());
-  return {
-    name,
-    desc: buildLabel,
-    render: (setting) => {
-      setting.setName(name).setDesc(buildLabel);
-      const copyButton = setting.controlEl.createEl("button", {
-        cls: "clickable-icon",
-        attr: { type: "button" },
-      });
-      setIcon(copyButton, "copy");
-      setTooltip(copyButton, t("Copy build details"));
-      copyButton.onclick = () => {
-        // Settings can be its own window, and only a focused window may copy.
-        const { clipboard } = copyButton.win.navigator;
-        void copyTextToClipboard(buildLabel, clipboard).then((result) => {
-          new Notice(
-            result === "copied"
-              ? t("Build details copied")
-              : t("Could not copy build details"),
-          );
-        });
-      };
-    },
-  };
+  return { name, desc: formatBuildLabel(version, getBuildInfo()) };
 }
 
 function whatsNewRows(plugin: AboutPagePlugin): SettingDefinition[] {
