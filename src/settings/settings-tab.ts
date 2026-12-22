@@ -24,7 +24,6 @@ export {
 export type { SettingsTabName } from "./tab-names";
 
 // Tab renderer imports
-import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
 import { createTagsSettingsPage } from "./tags-search-definitions";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { renderAboutTab } from "./tabs/about-settings-tab";
@@ -75,6 +74,12 @@ import {
   writeImportExportSettingValue,
 } from "./import-export-search-definitions";
 import { createStorageSettingsPage } from "./storage-search-definitions";
+import {
+  createGeneralSettingsPage,
+  isGeneralSettingKey,
+  readGeneralSettingValue,
+  writeGeneralSettingValue,
+} from "./general-search-definitions";
 
 /** Native pages that own their keys by prefix; Display takes the rest. */
 const NATIVE_STORES = [
@@ -102,6 +107,11 @@ const NATIVE_STORES = [
     owns: isImportExportSettingKey,
     read: readImportExportSettingValue,
     write: writeImportExportSettingValue,
+  },
+  {
+    owns: isGeneralSettingKey,
+    read: readGeneralSettingValue,
+    write: writeGeneralSettingValue,
   },
 ];
 
@@ -218,6 +228,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     });
     return [
       display,
+      createGeneralSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createSidebarSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createMediaSettingsPage(this.plugin),
       createArticleSavingSettingsPage(this.plugin, () =>
@@ -332,15 +343,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     tabContent.addEventListener("rss-settings-refresh", onRefresh);
 
     switch (this.currentTab) {
-      case "General":
-        this.displaySettingsCleanup =
-          renderGeneralSettingsTab(tabContent, this.plugin) ?? null;
-        this.pendingSection = null;
-        break;
-        this.pendingSection = null;
-        break;
-        this.pendingSection = null;
-        break;
       case "About":
         renderAboutTab(tabContent, this.plugin);
         this.pendingSection = null;

@@ -1,5 +1,6 @@
-/** The Proxy section of the General settings tab. */
-import { Notice, Setting } from "obsidian";
+/** The Proxy URL and proxy check rows of the native General page. */
+import { Notice } from "obsidian";
+import type { Setting } from "obsidian";
 import type {
   ButtonComponent,
   DropdownComponent,
@@ -12,10 +13,13 @@ import { pageRequestHeaders } from "../../utils/request-headers";
 import { renderProxyCheckControls } from "../proxy-check-controls";
 import { CUSTOM_PROXY_OPTION } from "../../utils/proxy-check";
 import { AUTO_PROXY_URL, PREDEFINED_PROXIES } from "../../utils/proxy-utils";
-import type { GeneralSettingsPlugin } from "./general-settings-plugin";
+import { refuseWhileBlocked } from "../setting-rows";
+import type { GeneralPagePlugin } from "./general-settings-sections";
+
+type GeneralSettingsPlugin = GeneralPagePlugin;
 
 /** The Proxy URL row's controls and the URL state they share. */
-interface ProxyRowState {
+export interface ProxyRowState {
   textComponent: TextComponent | null;
   saveButton: ButtonComponent | null;
   dropdownComponent: DropdownComponent | null;
@@ -28,45 +32,8 @@ interface ProxyRowState {
   // The check controls are built below the dropdown and URL field they read,
   // so the handlers above them only reach them through this callback.
   refreshProxyCheckSelection: () => void;
-}
-
-/** Renders the Proxy heading, CORS toggle and URL row; returns the check disposer. */
-export function renderGeneralProxySection(
-  containerEl: HTMLElement,
-  plugin: GeneralSettingsPlugin,
-): (() => void) | undefined {
-  new Setting(containerEl).setName("Proxy").setHeading();
-
-  renderCorsProxyToggle(containerEl, plugin);
-
-  if (plugin.settings.corsProxyEnabled) {
-    return renderProxyUrlRow(containerEl, plugin);
-  }
-  return undefined;
-}
-
-function renderCorsProxyToggle(
-  containerEl: HTMLElement,
-  plugin: GeneralSettingsPlugin,
-): void {
-  new Setting(containerEl)
-    .setName("Enable CORS proxy")
-    .setDesc(
-      "On by default, set to auto. When a direct fetch fails (for example a block on iOS), the plugin retries through a third-party CORS proxy, so the feed or article URL is sent to that proxy. Turn this off to keep fetches direct.",
-    )
-    .addToggle((toggle) => {
-      toggle
-        .setValue(plugin.settings.corsProxyEnabled ?? false)
-        .onChange(async (value) => {
-          plugin.settings.corsProxyEnabled = value;
-          await plugin.saveSettings();
-          // Re-render the full settings tab to show/hide the URL input.
-          // The tab instance calls this renderer so we use a custom event.
-          containerEl.dispatchEvent(
-            new CustomEvent("rss-settings-refresh", { bubbles: true }),
-          );
-        });
-    });
+  /** Redraws the page after a write that changes which rows show. */
+  refreshPage: () => void;
 }
 
 /**
@@ -114,6 +81,7 @@ async function commitProxyUrl(
   state: ProxyRowState,
   rawValue: string,
 ): Promise<void> {
+  if (refuseWhileBlocked(plugin, state.refreshPage)) return;
   const value = rawValue.trim();
   if (value === state.lastSavedProxyUrl) return;
 
@@ -166,6 +134,7 @@ function configureProxyDropdown(
   dropdown.setValue(state.selectedProxyOption);
 
   dropdown.onChange((value: string) => {
+    if (refuseWhileBlocked(plugin, state.refreshPage)) return;
     state.selectedProxyOption = value;
     setSaveButtonVisible(state, value === CUSTOM_PROXY_OPTION);
     if (value !== CUSTOM_PROXY_OPTION && value !== "") {
@@ -207,6 +176,7 @@ function configureProxyText(
   addInputClearButton(text.inputEl, {
     label: "Clear proxy URL",
     onClear: () => {
+      if (refuseWhileBlocked(plugin, state.refreshPage)) return;
       plugin.settings.corsProxyUrl = "";
       state.lastSavedProxyUrl = "";
       state.pendingProxyUrl = "";
@@ -224,7 +194,6 @@ function configureProxyText(
 }
 
 function configureProxySaveButton(
-  containerEl: HTMLElement,
   plugin: GeneralSettingsPlugin,
   state: ProxyRowState,
   btn: ButtonComponent,
@@ -234,6 +203,7 @@ function configureProxySaveButton(
     .setIcon("save")
     .setTooltip("Save proxy URL")
     .onClick(async () => {
+      if (refuseWhileBlocked(plugin, state.refreshPage)) return;
       const customUrl = (state.textComponent?.getValue() ?? "").trim();
       const validation = isValidUrl(customUrl);
       if (validation.valid) {
@@ -243,9 +213,7 @@ function configureProxySaveButton(
         await plugin.saveSettings();
         new Notice("Proxy URL saved");
         syncProxyRowToSetting(plugin, state);
-        containerEl.dispatchEvent(
-          new CustomEvent("rss-settings-refresh", { bubbles: true }),
-        );
+        state.refreshPage();
       } else {
         new Notice(validation.error || "Invalid URL");
       }
@@ -258,19 +226,13 @@ function configureProxySaveButton(
   );
 }
 
-function renderProxyUrlRow(
-  containerEl: HTMLElement,
+/** The state the Proxy URL row and the check row below it share. */
+export function createProxyRowState(
   plugin: GeneralSettingsPlugin,
-): () => void {
-  const proxySetting = new Setting(containerEl)
-    .setName("Proxy URL")
-    .setDesc(
-      "Base URL of the CORS proxy. The default, auto, tries each built-in proxy in turn when a direct fetch fails, relaying the URL to those third-party services. Pick one proxy or enter your own to use only that.",
-    );
-  proxySetting.settingEl.addClass("rss-proxy-setting-item");
-
+  refreshPage: () => void,
+): ProxyRowState {
   const initialUrl = (plugin.settings.corsProxyUrl || "").trim();
-  const state: ProxyRowState = {
+  return {
     textComponent: null,
     saveButton: null,
     dropdownComponent: null,
@@ -278,16 +240,43 @@ function renderProxyUrlRow(
     pendingProxyUrl: initialUrl,
     selectedProxyOption: "",
     refreshProxyCheckSelection: () => {},
+    refreshPage,
   };
+}
 
-  proxySetting
-    .addDropdown((dropdown) => configureProxyDropdown(plugin, state, dropdown))
-    .addText((text) => configureProxyText(plugin, state, text))
-    .addButton((btn) =>
-      configureProxySaveButton(containerEl, plugin, state, btn),
-    );
+/** Mounts the proxy dropdown, URL field and save button on the Proxy URL row. */
+export function mountProxyUrlRow(
+  setting: Setting,
+  plugin: GeneralSettingsPlugin,
+  state: ProxyRowState,
+  disabled: boolean,
+): void {
+  setting.settingEl.addClass("rss-proxy-setting-item");
+  setting
+    .addDropdown((dropdown) => {
+      configureProxyDropdown(plugin, state, dropdown);
+      dropdown.setDisabled(disabled);
+    })
+    .addText((text) => {
+      configureProxyText(plugin, state, text);
+      text.setDisabled(disabled);
+    })
+    .addButton((btn) => {
+      configureProxySaveButton(plugin, state, btn);
+      btn.setDisabled(disabled);
+    });
+}
 
-  const proxyCheckControls = renderProxyCheckControls(containerEl, {
+/** Mounts the proxy check controls in place of a row; returns their disposer. */
+export function mountProxyCheckRow(
+  setting: Setting,
+  plugin: GeneralSettingsPlugin,
+  state: ProxyRowState,
+): () => void {
+  // The controls build their own row, so this one gives up its row styling.
+  setting.settingEl.empty();
+  setting.settingEl.removeClass("setting-item");
+  const proxyCheckControls = renderProxyCheckControls(setting.settingEl, {
     readSelectedProxyOption: () => state.selectedProxyOption,
     readSavedProxyUrl: () => plugin.settings.corsProxyUrl,
     readPendingProxyUrl: () => state.pendingProxyUrl,

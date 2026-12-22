@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   renderGeneralSettingsTab,
   type GeneralSettingsPlugin,
-} from "../../../src/settings/tabs/general-settings-tab";
+} from "./support/render-general-page";
 import { RetentionChangeConfirmModal } from "../../../src/settings/modals/settings-modals";
 import { ProxyCheckStore } from "../../../src/utils/proxy-check";
 import {
@@ -250,7 +250,14 @@ describe("renderGeneralSettingsTab() retention protections", () => {
     await flushPromises();
 
     expect(openModal).toHaveBeenCalledTimes(1);
-    expect(isToggleOn(toggle)).toBe(true);
+    // The page redraws, so the row shows the stored value again.
+    expect(
+      isToggleOn(
+        getSettingByName(containerEl, "Protect saved articles").querySelector(
+          'input[type="checkbox"]',
+        ) as HTMLInputElement,
+      ),
+    ).toBe(true);
     expect(settings.protectSaved).toBe(true);
     expect(saveSettings).not.toHaveBeenCalled();
     expect(applyFeedLimitsToAllFeeds).not.toHaveBeenCalled();
@@ -521,8 +528,9 @@ describe("renderGeneralSettingsTab() keyboard shortcuts", () => {
     const names = Array.from(
       containerEl.querySelectorAll(".setting-item-name"),
     ).map((element) => element.textContent);
-    expect(names[0]).toBe("Keyboard shortcuts");
-    expect(names[1]).toBe("View style");
+    expect(names[0]).toBe("View style and locations");
+    expect(names[1]).toBe("Keyboard shortcuts");
+    expect(names[2]).toBe("View style");
 
     const button = getSettingByName(
       containerEl,

@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   renderGeneralSettingsTab,
   type GeneralSettingsPlugin,
-} from "../../../src/settings/tabs/general-settings-tab";
+} from "./support/render-general-page";
 import {
   ApplyMaxItemsToExistingFeedsModal,
   RetentionChangeConfirmModal,
@@ -71,10 +71,6 @@ function createFixture(
     openShortcutHelp,
     settingTab: null,
   } as unknown as GeneralSettingsPlugin;
-  const refreshEvents: Event[] = [];
-  containerEl.addEventListener("rss-settings-refresh", (event) =>
-    refreshEvents.push(event),
-  );
   const dispose = renderGeneralSettingsTab(containerEl, plugin);
   return {
     containerEl,
@@ -87,7 +83,6 @@ function createFixture(
     openShortcutHelp,
     applyFeedLimitsToAllFeeds,
     refreshFeeds,
-    refreshEvents,
     dispose,
   };
 }
@@ -171,6 +166,7 @@ describe("renderGeneralSettingsTab() characterization: layout", () => {
       heading: element.classList.contains("setting-item-heading"),
     }));
     expect(items).toEqual([
+      { name: "View style and locations", heading: true },
       { name: "Keyboard shortcuts", heading: false },
       { name: "View style", heading: false },
       { name: "Dashboard view location", heading: false },
@@ -185,12 +181,12 @@ describe("renderGeneralSettingsTab() characterization: layout", () => {
       { name: "Max item limit", heading: false },
       { name: "Data retention", heading: true },
       { name: "Default auto delete duration (new feeds)", heading: false },
+      { name: "Use first-seen date for undated items", heading: false },
       { name: "Protected from auto-deletion", heading: true },
       { name: "Protect starred articles", heading: false },
       { name: "Protect saved articles", heading: false },
       { name: "Protect tagged articles", heading: false },
       { name: "Protect unread articles", heading: false },
-      { name: "Use first-seen date for undated items", heading: false },
       { name: "Proxy", heading: true },
       { name: "Enable CORS proxy", heading: false },
       { name: "Proxy URL", heading: false },
@@ -198,11 +194,10 @@ describe("renderGeneralSettingsTab() characterization: layout", () => {
     ]);
   });
 
-  it("returns no disposer and no proxy row while the CORS proxy is off", () => {
-    const { containerEl, dispose } = createFixture((s) => {
+  it("has no proxy row while the CORS proxy is off", () => {
+    const { containerEl } = createFixture((s) => {
       s.corsProxyEnabled = false;
     });
-    expect(dispose).toBeUndefined();
     expect(containerEl.querySelector(".rss-proxy-setting-item")).toBeNull();
     expect(isToggleOn(toggleOf(containerEl, "Enable CORS proxy"))).toBe(false);
   });
@@ -878,23 +873,25 @@ describe("renderGeneralSettingsTab() characterization: protections and first-see
     await flushPromises();
     await flushPromises();
     expect(settings.protectSaved).toBe(true);
-    expect(isToggleOn(toggle)).toBe(true);
+    // The page redraws, so the row shows the stored value again.
+    expect(isToggleOn(toggleOf(containerEl, "Protect saved articles"))).toBe(
+      true,
+    );
     expect(saveSettings).not.toHaveBeenCalled();
   });
 });
 
 describe("renderGeneralSettingsTab() characterization: CORS proxy", () => {
-  it("saves the toggle and asks the host tab to refresh", async () => {
-    const { containerEl, settings, saveSettings, refreshEvents } =
-      createFixture((s) => {
-        s.corsProxyEnabled = false;
-      });
+  it("saves the toggle and redraws the page with the Proxy URL row", async () => {
+    const { containerEl, settings, saveSettings } = createFixture((s) => {
+      s.corsProxyEnabled = false;
+    });
+    expect(containerEl.querySelector(".rss-proxy-setting-item")).toBeNull();
     setToggle(toggleOf(containerEl, "Enable CORS proxy"), true);
     await flushPromises();
     expect(settings.corsProxyEnabled).toBe(true);
     expect(saveSettings).toHaveBeenCalledTimes(1);
-    expect(refreshEvents).toHaveLength(1);
-    expect(refreshEvents[0].type).toBe("rss-settings-refresh");
+    expect(containerEl.querySelector(".rss-proxy-setting-item")).not.toBeNull();
   });
 
   it("renders the Proxy URL row, the check controls, and a disposer when enabled", () => {
@@ -1061,9 +1058,9 @@ describe("renderGeneralSettingsTab() characterization: proxy URL row", () => {
     expect(saveSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("Save validates the typed URL, saves, shows a notice and refreshes the tab", async () => {
+  it("Save validates the typed URL, saves, shows a notice and redraws the page", async () => {
     const notices = noticeSpy();
-    const { saveButton, field, settings, saveSettings, refreshEvents } =
+    const { saveButton, field, settings, saveSettings, containerEl, row } =
       renderRow("");
     typeInto(field, CUSTOM);
     saveButton.click();
@@ -1071,19 +1068,19 @@ describe("renderGeneralSettingsTab() characterization: proxy URL row", () => {
     expect(settings.corsProxyUrl).toBe(CUSTOM);
     expect(saveSettings).toHaveBeenCalledTimes(1);
     expect(noticeMessages(notices)).toEqual(["Proxy URL saved"]);
-    expect(refreshEvents).toHaveLength(1);
+    expect(containerEl.querySelector(".rss-proxy-setting-item")).not.toBe(row);
   });
 
   it("Save with an invalid URL shows a notice and saves nothing", async () => {
     const notices = noticeSpy();
-    const { saveButton, field, settings, saveSettings, refreshEvents } =
+    const { saveButton, field, settings, saveSettings, containerEl, row } =
       renderRow(CUSTOM);
     typeInto(field, "nope");
     saveButton.click();
     await flushPromises();
     expect(settings.corsProxyUrl).toBe(CUSTOM);
     expect(saveSettings).not.toHaveBeenCalled();
-    expect(refreshEvents).toHaveLength(0);
+    expect(containerEl.querySelector(".rss-proxy-setting-item")).toBe(row);
     expect(noticeMessages(notices)).toHaveLength(1);
   });
 });

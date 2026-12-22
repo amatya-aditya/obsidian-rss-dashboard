@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   renderGeneralSettingsTab,
   type GeneralSettingsPlugin,
-} from "../../../src/settings/tabs/general-settings-tab";
+} from "./support/render-general-page";
 import { ProxyCheckStore } from "../../../src/utils/proxy-check";
 import { loadAndNormalizeSettings } from "../../../src/utils/settings-normalization";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";

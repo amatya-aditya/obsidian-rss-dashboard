@@ -24,6 +24,11 @@ import { ProxyCheckStore } from "../../../src/utils/proxy-check";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 
+// The About tab is the only tab left in the legacy surface; its content is not under test.
+vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
+  renderAboutTab: vi.fn(),
+}));
+
 type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
 
 /**
@@ -216,16 +221,6 @@ function renderDefinition(
   const setting = new Setting(hostEl);
   const cleanup = definition.render(setting, {} as RenderGroup);
   return { settingEl: setting.settingEl, cleanup };
-}
-
-function tabButton(surface: HTMLElement, label: string): HTMLButtonElement {
-  const button = Array.from(
-    surface.querySelectorAll<HTMLButtonElement>(
-      ".rss-dashboard-settings-tab-btn",
-    ),
-  ).find((candidate) => candidate.textContent === label);
-  if (!button) throw new Error(`Missing settings tab button: ${label}`);
-  return button;
 }
 
 function legacySurface(settingEl: HTMLElement): HTMLElement {
@@ -553,35 +548,26 @@ describe("legacy All settings block", () => {
     ).not.toContain("Display");
   });
 
-  it("shows externally updated settings after refreshing the mounted legacy surface", () => {
-    const { tab, raw } = createPlugin();
+  it("redraws the mounted legacy surface in place when refreshed", () => {
+    const { tab } = createPlugin();
     const group = allSettingsGroup(tab.getSettingDefinitions());
     const legacyRow = (group.items ?? [])[0] as SettingDefinitionRender;
     const hostEl = document.body.appendChild(createDiv());
     const { settingEl } = renderDefinition(legacyRow, hostEl);
     const surface = legacySurface(settingEl);
-    tabButton(surface, "General").click();
+    const content = surface.querySelector(
+      ".rss-dashboard-settings-tab-content",
+    );
+    expect(content).not.toBeNull();
 
-    const getHideIconToggle = (): HTMLElement | null => {
-      const generalContent = surface.querySelector<HTMLElement>(
-        ".rss-dashboard-settings-tab-content",
-      );
-      const row = Array.from(
-        generalContent?.querySelectorAll<HTMLElement>(".setting-item") ?? [],
-      ).find(
-        (candidate) =>
-          candidate.querySelector(".setting-item-name")?.textContent ===
-          "Use web viewer",
-      );
-      return row?.querySelector<HTMLElement>(".checkbox-container") ?? null;
-    };
-
-    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(true);
-    raw.settings.useWebViewer = false;
     tab.refresh();
 
-    expect(getHideIconToggle()?.classList.contains("is-enabled")).toBe(false);
     expect(legacySurface(settingEl)).toBe(surface);
+    const redrawn = surface.querySelector(
+      ".rss-dashboard-settings-tab-content",
+    );
+    expect(redrawn).not.toBeNull();
+    expect(redrawn).not.toBe(content);
   });
 });
 

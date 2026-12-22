@@ -188,13 +188,14 @@ describe("settings commands", () => {
   it("open settings at the matching tab, whatever is open", async () => {
     const { run, plugin } = setup();
 
-    const [general, ...rest] = SETTINGS_TAB_NAMES;
-    // Storage is listed second, where its tab used to be.
+    // General and Storage are listed first, where their tabs used to be.
     const pageNames = [
-      general,
+      "General",
       "Storage",
-      ...NATIVE_PAGE_NAMES.filter((name) => name !== "Storage"),
-      ...rest,
+      ...NATIVE_PAGE_NAMES.filter(
+        (name) => name !== "General" && name !== "Storage",
+      ),
+      ...SETTINGS_TAB_NAMES,
     ];
     for (const [index, tabName] of pageNames.entries()) {
       await run(EXPECTED_SETTINGS_IDS[index] ?? "");

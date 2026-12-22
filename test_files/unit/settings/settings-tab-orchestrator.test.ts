@@ -4,8 +4,16 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import type RssDashboardPlugin from "../../../main";
 import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 
-vi.mock("../../../src/settings/tabs/general-settings-tab", () => ({
-  renderGeneralSettingsTab: vi.fn(),
+// The General page is covered on its own; the orchestrator only lists it.
+vi.mock("../../../src/settings/general-search-definitions", () => ({
+  createGeneralSettingsPage: vi.fn(() => ({
+    type: "page",
+    name: "General",
+    items: [],
+  })),
+  isGeneralSettingKey: vi.fn(() => false),
+  readGeneralSettingValue: vi.fn(),
+  writeGeneralSettingValue: vi.fn(),
 }));
 vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
   renderAboutTab: vi.fn(),
@@ -50,20 +58,18 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
     const general =
-      await import("../../../src/settings/tabs/general-settings-tab");
-    vi.mocked(general.renderGeneralSettingsTab).mockImplementation(
-      (container) => {
-        const checkboxRow = container.createDiv({ cls: "setting-item" });
-        checkboxRow
-          .createDiv({ cls: "setting-item-control" })
-          .createDiv({ cls: "checkbox-container" });
-        const selectRow = container.createDiv({ cls: "setting-item" });
-        selectRow.createDiv({ cls: "setting-item-control" }).createEl("select");
-        const buttonRow = container.createDiv({ cls: "setting-item" });
-        buttonRow.createDiv({ cls: "setting-item-control" }).createEl("button");
-        return undefined;
-      },
-    );
+      await import("../../../src/settings/tabs/about-settings-tab");
+    vi.mocked(general.renderAboutTab).mockImplementation((container) => {
+      const checkboxRow = container.createDiv({ cls: "setting-item" });
+      checkboxRow
+        .createDiv({ cls: "setting-item-control" })
+        .createDiv({ cls: "checkbox-container" });
+      const selectRow = container.createDiv({ cls: "setting-item" });
+      selectRow.createDiv({ cls: "setting-item-control" }).createEl("select");
+      const buttonRow = container.createDiv({ cls: "setting-item" });
+      buttonRow.createDiv({ cls: "setting-item-control" }).createEl("button");
+      return undefined;
+    });
 
     const app = obsidian.App.createMock();
     const plugin = { app } as unknown as RssDashboardPlugin;
@@ -93,11 +99,11 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     ).toBe(true);
   });
 
-  it("renders tab bar + default General tab renderer", async () => {
+  it("renders tab bar + default About tab renderer", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
     const general =
-      await import("../../../src/settings/tabs/general-settings-tab");
+      await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
     const plugin = { app } as unknown as RssDashboardPlugin;
@@ -110,17 +116,13 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
     expect(tabButtons).toHaveLength(SETTINGS_TAB_NAMES.length);
-    expect(tabButtons[0].textContent).toBe("General");
-
-    tab.activateTab("About");
+    expect(tabButtons[0].textContent).toBe("About");
     expect(
       tab.containerEl.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent,
     ).toBe("About");
 
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(1);
   });
 
   it("exposes the tab strip as a tablist and marks only the current tab as selected", async () => {
@@ -159,10 +161,10 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
         '.rss-dashboard-settings-tab-btn[aria-selected="false"]',
       ),
     ).toHaveLength(SETTINGS_TAB_NAMES.length - 1);
-    expect(selectedLabels()).toEqual(["General"]);
-    expect(activeLabels()).toEqual(["General"]);
+    expect(selectedLabels()).toEqual(["About"]);
+    expect(activeLabels()).toEqual(["About"]);
 
-    // Selecting another tab re-renders the strip with the new tab selected
+    // Selecting the tab again re-renders the strip with it still selected
     (
       Array.from(tab.containerEl.querySelectorAll("button")).find(
         (btn) => btn.textContent === "About",
@@ -171,9 +173,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     expect(selectedLabels()).toEqual(["About"]);
     expect(activeLabels()).toEqual(["About"]);
 
-    tab.activateTab("General");
-    expect(selectedLabels()).toEqual(["General"]);
-    expect(activeLabels()).toEqual(["General"]);
+    tab.activateTab("About");
+    expect(selectedLabels()).toEqual(["About"]);
+    expect(activeLabels()).toEqual(["About"]);
   });
 
   describe("focus after selecting a tab", () => {
@@ -234,7 +236,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
     const general =
-      await import("../../../src/settings/tabs/general-settings-tab");
+      await import("../../../src/settings/tabs/about-settings-tab");
     const about = await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
@@ -243,6 +245,8 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     tab.containerEl = document.body.appendChild(createDiv());
 
     tab.refresh();
+    // About is the only tab, so the first refresh already drew it.
+    vi.mocked(about.renderAboutTab).mockClear();
 
     const aboutBtn = Array.from(
       tab.containerEl.querySelectorAll("button"),
@@ -250,24 +254,20 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     aboutBtn.click();
     expect(vi.mocked(about.renderAboutTab)).toHaveBeenCalledTimes(1);
 
-    tab.activateTab("General");
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      2,
-    );
+    tab.activateTab("About");
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
 
     // Invalid tab name is ignored
-    vi.mocked(general.renderGeneralSettingsTab).mockClear();
+    vi.mocked(general.renderAboutTab).mockClear();
     tab.activateTab("Nope");
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      0,
-    );
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(0);
   });
 
   it("responds to 'rss-settings-refresh' event by re-rendering", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
     const general =
-      await import("../../../src/settings/tabs/general-settings-tab");
+      await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
     const plugin = { app } as unknown as RssDashboardPlugin;
@@ -275,9 +275,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     tab.containerEl = document.body.appendChild(createDiv());
 
     tab.refresh();
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(1);
 
     const contentEl = tab.containerEl.querySelector(
       ".rss-dashboard-settings-tab-content",
@@ -285,16 +283,14 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     expect(contentEl).toBeTruthy();
 
     contentEl.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      2,
-    );
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
   });
 
   it("refreshes the legacy settings renderer through its compatibility bridge", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
     const general =
-      await import("../../../src/settings/tabs/general-settings-tab");
+      await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
     const plugin = { app } as unknown as RssDashboardPlugin;
@@ -304,8 +300,6 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     tab.refresh();
     tab.refresh();
 
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      2,
-    );
+    expect(vi.mocked(general.renderAboutTab)).toHaveBeenCalledTimes(2);
   });
 });
