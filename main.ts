@@ -65,6 +65,7 @@ import {
   type ImportDecision,
   type ImportResult,
 } from "./src/services/import-export-service";
+import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import {
   saveExportToVault,
@@ -396,7 +397,7 @@ export default class RssDashboardPlugin extends Plugin {
       setSettings: (settings) => {
         this.settings = settings;
       },
-      isSettingsLoadFailed: () => this.settingsLoadFailed,
+      store: this.settingsStore,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
       saveSettings: (...args) => this.saveSettings(...args),
@@ -532,6 +533,8 @@ export default class RssDashboardPlugin extends Plugin {
           preferences,
           kind,
         ),
+      importLegacyData: (data) =>
+        this.settingsImportApplier.applyLegacyDataImport(data),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
     });
@@ -2104,7 +2107,10 @@ export default class RssDashboardPlugin extends Plugin {
       if (!file) return;
       void this.importUserSettingsJsonFromFile(file).catch((error) => {
         new Notice(
-          `Invalid rss-dashboard-user-preferences.json file${error instanceof Error ? `: ${error.message}` : ""}`,
+          importFailureNotice(
+            error,
+            "Invalid rss-dashboard-user-preferences.json file",
+          ),
         );
       });
     };
@@ -2117,6 +2123,13 @@ export default class RssDashboardPlugin extends Plugin {
   ): Promise<ImportResult> {
     const result =
       await this.importExportService.importUserPreferencesFromFile(file);
+    if (result === "canceled") this.showImportCanceledNotice();
+    return result;
+  }
+
+  public async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importLegacyDataJsonFromFile(file);
     if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }

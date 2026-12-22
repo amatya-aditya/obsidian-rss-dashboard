@@ -52,6 +52,25 @@ export interface PersistSettingsOptions {
   authoritativeArticleState?: boolean;
   /** A confirmed bundle restore invalidates prior absence evidence; rollback does not. */
   restoresArticlePresence?: boolean;
+  /**
+   * Reject when any part of the save cannot be written, instead of skipping it
+   * silently (issue #2127): with a `StorageWriteBlockedError` when nothing was
+   * written yet, and any other error when part of it may have been.
+   */
+  requireWrite?: boolean;
+  /**
+   * The caller has already loaded unseen synced changes, so the save must not
+   * load them over what it is about to write (issue #2127).
+   */
+  unseenChangesLoaded?: boolean;
+}
+
+/** A save with `requireWrite` was refused before it wrote anything. */
+export class StorageWriteBlockedError extends Error {
+  constructor() {
+    super("Storage cannot be written.");
+    this.name = "StorageWriteBlockedError";
+  }
 }
 
 export interface FeedStorageHydrationResult {
@@ -435,6 +454,13 @@ export async function persistFeedStorage(
   options: PersistSettingsOptions,
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
+  if (
+    options.requireWrite &&
+    settings.storageMode === "vault-shards-v2" &&
+    !(await host.userState.isSnapshotWritable(settings))
+  ) {
+    throw new StorageWriteBlockedError();
+  }
   host.ensureFeedIds(settings);
   if (options.scope === "article-state") {
     return persistArticleState(settings, saveData, host);
@@ -521,6 +547,7 @@ export async function persistFeedStorage(
     await host.userState.save(settings, {
       authoritativeLoadedState: options.authoritativeArticleState,
       restoresArticlePresence: options.restoresArticlePresence,
+      requireWrite: options.requireWrite,
     });
   }
 

@@ -114,6 +114,31 @@ function storageError(
 ): void {}
 
 /**
+ * The storage fields a legacy data.json import never changes: the vault's own
+ * mode and locations, and the schema version that belongs to them.
+ */
+export function keptStorageFields(
+  settings: RssDashboardSettings,
+): Pick<
+  RssDashboardSettings,
+  | "storageMode"
+  | "storageFolder"
+  | "metadataStorageMode"
+  | "metadataStorageFolder"
+  | "metadataStorageSchemaVersion"
+> {
+  return {
+    storageMode: settings.storageMode,
+    storageFolder: normalizeFolderPath(settings.storageFolder ?? ""),
+    metadataStorageMode: settings.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      settings.metadataStorageFolder ?? "",
+    ),
+    metadataStorageSchemaVersion: settings.metadataStorageSchemaVersion,
+  };
+}
+
+/**
  * Copies a feed without reading its `items`, so persisting settings never
  * clones an article that the persisted form drops anyway.
  */

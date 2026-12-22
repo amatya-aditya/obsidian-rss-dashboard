@@ -21,6 +21,7 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
+import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
@@ -1192,6 +1193,36 @@ export class SettingsStore {
     void this.options.refreshDashboardViews();
   }
 
+  /** Whether `data.json` holds a change this device has not loaded. */
+  private async hasUnseenSettingsChange(): Promise<boolean> {
+    const metadataPath = getMetadataPath(this.settings);
+    if (metadataPath) {
+      return this.ownWrites.hasUnseenChange(
+        `${metadataPath}/data.json`,
+        (file) => this.readWatchedFile(file),
+      );
+    }
+    const current = await this.options.loadData();
+    return this.describePluginData(current) !== this.pluginDataBaseline;
+  }
+
+  /**
+   * Loads every synced change still waiting for its reload, so that an import
+   * replaces it, and a failed import restores it, as part of the current data
+   * (#2127). A save alone would merge a synced `data.json` into the imported
+   * one. A changed `data.json` gets the full reload its arrival would have run,
+   * which also reads `user-state.json` and the articles of synced feeds.
+   */
+  async loadUnseenChangesBeforeImport(): Promise<void> {
+    if (this.settingsLoadFailed) return;
+    await this.settleStorageWork();
+    if (await this.hasUnseenSettingsChange()) {
+      await this.reloadAfterDelivery();
+      return;
+    }
+    await this.loadUnseenChangesBeforeSave();
+  }
+
   /**
    * Reacts to Obsidian's callback for the plugin's own `data.json` changing
    * outside the plugin, for example when Obsidian Sync delivers another
@@ -1762,8 +1793,11 @@ export class SettingsStore {
   }
 
   private async runSave(options: PersistSettingsOptions): Promise<void> {
-    await this.loadUnseenChangesBeforeSave();
-    if (this.isPersistenceSuppressed()) return;
+    if (!options.unseenChangesLoaded) await this.loadUnseenChangesBeforeSave();
+    if (this.isPersistenceSuppressed()) {
+      if (options.requireWrite) throw new StorageWriteBlockedError();
+      return;
+    }
     // Any queued change must be on disk before this write folds the journal
     // into the snapshot and advances its checkpoint (#1387).
     await this.settleJournalAppends();

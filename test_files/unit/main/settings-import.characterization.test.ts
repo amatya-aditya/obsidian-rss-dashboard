@@ -506,8 +506,20 @@ describe("applying a confirmed settings import (issue #535)", () => {
       );
 
       expect(saveSettings.mock.calls).toEqual([
-        [{ replacesFeedList: true }],
-        [{ replacesFeedList: false }],
+        [
+          {
+            replacesFeedList: true,
+            requireWrite: true,
+            unseenChangesLoaded: true,
+          },
+        ],
+        [
+          {
+            replacesFeedList: false,
+            requireWrite: true,
+            unseenChangesLoaded: true,
+          },
+        ],
       ]);
     });
 
@@ -621,7 +633,9 @@ describe("applying a confirmed settings import (issue #535)", () => {
         "Overwrite",
       );
 
-      expect(saveSettings.mock.calls).toEqual([[]]);
+      expect(saveSettings.mock.calls).toEqual([
+        [{ requireWrite: true, unseenChangesLoaded: true }],
+      ]);
     });
 
     it("rebuilds the services, saves, then redraws the views", async () => {

@@ -1418,6 +1418,9 @@ describe("kept journal records and a switch back to Shard storage v2 (#2191)", (
     async (kind) => {
       const plugin = await legacyPluginWithKeptRecords();
       adapterFiles(app).delete(USER_STATE_PATH);
+      // data.json reads back as last saved, as on a device.
+      const saved = vi.mocked(plugin.saveData).mock.lastCall?.[0];
+      plugin.loadData = vi.fn().mockResolvedValue(structuredClone(saved));
 
       const { settingsImportApplier } = plugin as unknown as {
         settingsImportApplier: SettingsImportApplier;

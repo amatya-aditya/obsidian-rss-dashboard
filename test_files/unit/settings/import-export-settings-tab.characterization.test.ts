@@ -87,6 +87,10 @@ function createFixture(options: FixtureOptions = {}) {
     }),
     exportDataJson: method("exportDataJson"),
     copyDataJsonToClipboard: method("copyDataJsonToClipboard"),
+    importLegacyDataJsonFromFile: method(
+      "importLegacyDataJsonFromFile",
+      "committed" satisfies ImportResult,
+    ),
     exportPortableDataBundle: method("exportPortableDataBundle"),
     copyPortableDataBundleToClipboard: method(
       "copyPortableDataBundleToClipboard",
@@ -279,38 +283,23 @@ describe("legacy data.json", () => {
     const { containerEl, plugin } = createFixture();
     const input = clickImport(containerEl, "Import legacy data.json");
     await pickNothing(input);
-    expect(plugin.saveSettings).not.toHaveBeenCalled();
+    expect(plugin.importLegacyDataJsonFromFile).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain("Import successful");
   });
 
-  it("merges the file over the settings, saves, refreshes the dashboard, then confirms", async () => {
-    const { containerEl, plugin, dashboard, calls, saved, app } =
-      createFixture();
+  it("imports the file through the plugin, reveals the dashboard, then confirms", async () => {
+    const { containerEl, plugin, dashboard, calls, app } = createFixture();
     const input = clickImport(containerEl, "Import legacy data.json");
-    await pickFile(
-      input,
-      JSON.stringify({
-        feeds: [{ title: "Imported", url: "https://example.test/feed" }],
-        viewStyle: "card",
-      }),
-    );
+    await pickFile(input, '{"feeds":[]}');
 
     expect(calls).toEqual([
-      "save",
+      "importLegacyDataJsonFromFile",
       "getActiveDashboardView",
       "revealLeaf",
-      "dashboard.render",
     ]);
-    expect(saved).toHaveLength(1);
-    expect(saved[0]?.args).toEqual([{ replacesFeedList: true }]);
-    const persisted = saved[0]?.settings as typeof DEFAULT_SETTINGS;
-    expect(persisted.feeds).toEqual([
-      { title: "Imported", url: "https://example.test/feed" },
-    ]);
-    expect(persisted.viewStyle).toBe("card");
-    // Keys the file lacks keep their current values (a shallow merge).
-    expect(persisted.folders).toEqual(DEFAULT_SETTINGS.folders);
-    expect(plugin.settings.feeds).toHaveLength(1);
+    expect(plugin.importLegacyDataJsonFromFile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "picked.json" }),
+    );
     expect(app.workspace.revealLeaf).toHaveBeenCalledWith(dashboard.leaf);
     expect(document.body.textContent).toContain("Import successful");
     expect(document.body.textContent).toContain(
@@ -318,50 +307,33 @@ describe("legacy data.json", () => {
     );
   });
 
-  it("replaces a whole top-level key rather than deep merging it", async () => {
-    const { containerEl, saved } = createFixture();
-    const input = clickImport(containerEl, "Import legacy data.json");
-    await pickFile(
-      input,
-      JSON.stringify({ autoBackup: { backupDataJson: true } }),
-    );
-    const persisted = saved[0]?.settings as typeof DEFAULT_SETTINGS;
-    expect(persisted.autoBackup).toEqual({ backupDataJson: true });
-  });
-
   it("still confirms when no dashboard view is open", async () => {
     const { containerEl, calls } = createFixture({ hasDashboard: false });
     const input = clickImport(containerEl, "Import legacy data.json");
-    await pickFile(input, "{}");
-    expect(calls).toEqual(["save", "getActiveDashboardView"]);
+    await pickFile(input, '{"feeds":[]}');
+    expect(calls).toEqual([
+      "importLegacyDataJsonFromFile",
+      "getActiveDashboardView",
+    ]);
     expect(document.body.textContent).toContain("Import successful");
   });
 
-  it("shows a notice and saves nothing for invalid JSON", async () => {
-    const notice = vi.spyOn(console, "debug");
-    const { containerEl, plugin, settings } = createFixture();
-    const before = JSON.stringify(settings);
+  it("shows no success window for a canceled import", async () => {
+    const { containerEl, plugin, calls } = createFixture();
+    plugin.importLegacyDataJsonFromFile.mockResolvedValue("canceled");
     const input = clickImport(containerEl, "Import legacy data.json");
-    await pickFile(input, "not json");
-    expect(notice).toHaveBeenCalledWith(
-      "[Stub Notice]",
-      "Import failed: invalid or corrupted data file.",
-    );
-    expect(plugin.saveSettings).not.toHaveBeenCalled();
-    expect(JSON.stringify(plugin.settings)).toBe(before);
+    await pickFile(input, '{"feeds":[]}');
+    expect(calls).toEqual([]);
     expect(document.body.textContent).not.toContain("Import successful");
   });
 
-  it("shows the same notice when the save fails", async () => {
+  it("shows why an import failed, and no success window", async () => {
     const notice = vi.spyOn(console, "debug");
-    const { containerEl, calls } = createFixture({ saveThrows: true });
+    const { containerEl, plugin } = createFixture();
+    plugin.importLegacyDataJsonFromFile.mockRejectedValue(new Error("boom"));
     const input = clickImport(containerEl, "Import legacy data.json");
     await pickFile(input, "{}");
-    expect(notice).toHaveBeenCalledWith(
-      "[Stub Notice]",
-      "Import failed: invalid or corrupted data file.",
-    );
-    expect(calls).toEqual(["save"]);
+    expect(notice).toHaveBeenCalledWith("[Stub Notice]", "Import failed: boom");
     expect(document.body.textContent).not.toContain("Import successful");
   });
 
