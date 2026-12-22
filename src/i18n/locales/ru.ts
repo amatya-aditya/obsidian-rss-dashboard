@@ -18,6 +18,8 @@ export const ru: LocaleCatalog = {
   "Copy build details": "Скопировать сведения о сборке",
   "Build details copied": "Сведения о сборке скопированы",
   "What's new in v{version}?": "Что нового в v{version}?",
+  About: "О плагине",
+  Links: "Ссылки",
   "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.":
     "RSS Dashboard — бесплатный плагин сообщества для Obsidian с открытым исходным кодом, который позволяет удобно управлять RSS-лентами, подписками на YouTube и подкастами в одном месте.",
   "Data is stored locally.": "Данные хранятся локально.",

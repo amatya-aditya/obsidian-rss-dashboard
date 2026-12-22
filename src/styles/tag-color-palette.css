@@ -227,10 +227,6 @@
   width: 100%;
 }
 
-.rss-dashboard-settings-tab-content .rss-dashboard-tag-color-palette-control {
-  flex-wrap: wrap;
-}
-
 /*
  * One aligned row for every Background / Text color setting: the row name, the
  * native picker right after it, then Palette and Color pinned to the right.

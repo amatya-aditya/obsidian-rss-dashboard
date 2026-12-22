@@ -34,6 +34,7 @@ import {
   SettingsLoadIssue,
 } from "./src/types/types";
 import { RssDashboardSettingTab } from "./src/settings/settings-tab";
+import type { NativePageName } from "./src/settings/tab-names";
 import {
   RssDashboardView,
   RSS_DASHBOARD_VIEW_TYPE,
@@ -1122,27 +1123,24 @@ export default class RssDashboardPlugin extends Plugin {
       openSettingsOnTop(setting);
       setting.openTabById(this.manifest.id);
       if (this.settingTab) {
-        this.settingTab.activateTab("Tags");
+        this.settingTab.openNativePage("Tags");
       }
     }
   }
 
   /**
-   * Opens the plugin's settings tab to a specific section.
+   * Opens one of the plugin's settings pages.
    *
    * Uses an internal Obsidian API (app.setting) as there is no public API for this.
    * If Obsidian adds a public API, migrate this logic to use it.
    */
-  public async openSettingsToTab(
-    tabName: string,
-    sectionName?: string,
-  ): Promise<void> {
+  public async openSettingsToTab(pageName: NativePageName): Promise<void> {
     const setting = getSettingManager(this.app);
     if (setting) {
       openSettingsOnTop(setting);
       setting.openTabById(this.manifest.id);
       if (this.settingTab) {
-        this.settingTab.activateTab(tabName, sectionName);
+        this.settingTab.openNativePage(pageName);
       }
     }
   }

@@ -5,10 +5,7 @@ import {
   type PaletteCommandPlugin,
   type ReaderCommandTarget,
 } from "../../../src/commands/palette-commands";
-import {
-  NATIVE_PAGE_NAMES,
-  SETTINGS_TAB_NAMES,
-} from "../../../src/settings/tab-names";
+import { NATIVE_PAGE_NAMES } from "../../../src/settings/tab-names";
 
 vi.mock("../../../src/views/dashboard-view", () => ({
   RSS_DASHBOARD_VIEW_TYPE: "rss-dashboard-view",
@@ -172,30 +169,27 @@ describe("palette command registration", () => {
     }
   });
 
-  it("covers every settings tab", () => {
+  it("covers every settings page", () => {
     const { commands } = setup();
 
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    expect(settingsCommands).toHaveLength(
-      SETTINGS_TAB_NAMES.length + NATIVE_PAGE_NAMES.length,
-    );
+    expect(settingsCommands).toHaveLength(NATIVE_PAGE_NAMES.length);
   });
 });
 
 describe("settings commands", () => {
-  it("open settings at the matching tab, whatever is open", async () => {
+  it("open settings at the matching page, whatever is open", async () => {
     const { run, plugin } = setup();
 
-    // General and Storage are listed first, where their tabs used to be.
+    // General and Storage are listed first.
     const pageNames = [
       "General",
       "Storage",
       ...NATIVE_PAGE_NAMES.filter(
         (name) => name !== "General" && name !== "Storage",
       ),
-      ...SETTINGS_TAB_NAMES,
     ];
     for (const [index, tabName] of pageNames.entries()) {
       await run(EXPECTED_SETTINGS_IDS[index] ?? "");

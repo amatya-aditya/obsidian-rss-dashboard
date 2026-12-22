@@ -43,6 +43,31 @@ describe("Import/Export settings search", () => {
     expect(groups[1].items.every((row) => row.searchable === false)).toBe(true);
   });
 
+  it.each(["backupDataJson", "backupOpml", "backupUserdata"] as const)(
+    "saves a changed %s toggle and leaves the others alone",
+    async (key) => {
+      const state = {
+        settings: structuredClone(DEFAULT_SETTINGS),
+        isStorageWriteBlocked: false,
+        isReadOnlyStorage: false,
+        saveSettings: vi.fn(async () => {}),
+      };
+      const before = { ...state.settings.autoBackup };
+
+      await writeImportExportSettingValue(
+        state as unknown as Parameters<typeof writeImportExportSettingValue>[0],
+        `import-export.${key}`,
+        !before[key],
+      );
+
+      expect(state.settings.autoBackup).toEqual({
+        ...before,
+        [key]: !before[key],
+      });
+      expect(state.saveSettings).toHaveBeenCalledOnce();
+    },
+  );
+
   it("refuses a backup change if storage becomes blocked after the page opened", async () => {
     const state = {
       settings: structuredClone(DEFAULT_SETTINGS),

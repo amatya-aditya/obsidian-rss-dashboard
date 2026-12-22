@@ -474,16 +474,7 @@
   }
 
   /* settings.css */
-  .rss-dashboard-settings-tab-btn,
   .rss-dashboard-template-btn {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* settings-about-support.css */
-  .rss-dashboard-about-btn,
-  .rss-dashboard-support-btn,
-  .rss-dashboard-support-readme a {
     transition-duration: 0.01ms;
     transition-delay: 0s;
   }

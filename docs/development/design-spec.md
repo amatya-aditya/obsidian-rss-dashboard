@@ -983,7 +983,7 @@ When a visual pattern changes:
 - Reader quick-format controls live in `src/utils/reader-format-portal.ts` and `src/styles/reader.css`.
 - This surface is a compact quick-actions menu, not a stacked settings form.
 - Icon-only quick actions in the reader format menu must use scoped `.rss-reader-format-*` selectors together with the `clickable-icon` pattern.
-- Lower-frequency reader format controls belong in the `Display` settings tab under the `Reader` section.
+- Lower-frequency reader format controls belong on the `Display` settings page under the `Reader` section.
 
 ## Known Current Conventions (September 2026)
 

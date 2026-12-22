@@ -7,7 +7,7 @@ const FULL_CHANGELOG_URL =
 
 /**
  * Renders one curated release note. Opened automatically when its release
- * policy says it is due, and reopenable any time from the About settings tab.
+ * policy says it is due, and reopenable any time from the About settings page.
  */
 export class WhatsNewModal extends AccessibleModal {
   private readonly version: string;

@@ -1,4 +1,4 @@
-/** Focused renderers for the Import/Export settings tab. */
+/** Focused renderers for the Import/Export settings page. */
 import { createSettingsGroup } from "../settings-layout";
 import { App, Notice, Setting } from "obsidian";
 import { AccessibleModal } from "../../utils/accessible-modal";
@@ -510,62 +510,6 @@ function renderStarredSection(
   );
 }
 
-function renderAutoBackupSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── Auto Backups ──────────────────────────────────────────────────────────
-  const backupSection = createSettingsGroup(containerEl);
-  new Setting(backupSection)
-    .setName("Automatic backups")
-    .setDesc(
-      "Automatic backup copies of your data files. A backup is written on the first meaningful change in each session, again when the plugin unloads only if later changes made it stale, and before a storage migration to v2.",
-    )
-    .setHeading();
-
-  new Setting(backupSection)
-    .setName("Back up data.json")
-    .setDesc(
-      "Saves a copy to data.json.backup beside data.json: in the plugin folder, or in the metadata folder when a metadata location is set.",
-    )
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.autoBackup.backupDataJson)
-        .onChange(async (value) => {
-          plugin.settings.autoBackup.backupDataJson = value;
-          await plugin.saveSettings();
-        }),
-    );
-
-  new Setting(backupSection)
-    .setName("Back up feeds (feeds.opml)")
-    .setDesc("Saves a copy to feeds.opml.backup in the plugin folder.")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.autoBackup.backupOpml)
-        .onChange(async (value) => {
-          plugin.settings.autoBackup.backupOpml = value;
-          await plugin.saveSettings();
-        }),
-    );
-
-  const userPrefsBackupSetting = new Setting(backupSection)
-    .setName("Back up user preferences")
-    .addToggle((toggle) =>
-      toggle
-        .setValue(plugin.settings.autoBackup.backupUserdata)
-        .onChange(async (value) => {
-          plugin.settings.autoBackup.backupUserdata = value;
-          await plugin.saveSettings();
-        }),
-    );
-  // The file name is set on descEl directly: it is the name of the file the
-  // plugin writes, and sentence case would capitalize the "rss" in it.
-  userPrefsBackupSetting.descEl.createSpan({
-    text: "Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.",
-  });
-}
-
 function renderFactoryResetSection(
   containerEl: HTMLElement,
   plugin: ImportExportSettingsPlugin,
@@ -604,7 +548,6 @@ function renderFactoryResetSection(
 export function renderImportExportSettingsSections(
   containerEl: HTMLElement,
   plugin: ImportExportSettingsPlugin & ImportModalPlugin,
-  includeAutomaticBackups = true,
 ): void {
   renderLegacyDataSection(containerEl, plugin);
   renderPortableBundleSection(containerEl, plugin);
@@ -613,7 +556,6 @@ export function renderImportExportSettingsSections(
   renderUserPreferencesSection(containerEl, plugin);
   renderOpmlSection(containerEl, plugin);
   renderStarredSection(containerEl, plugin);
-  if (includeAutomaticBackups) renderAutoBackupSection(containerEl, plugin);
   renderFactoryResetSection(containerEl, plugin);
   for (const controls of containerEl.querySelectorAll<HTMLElement>(
     ".rss-dashboard-import-export-actions .setting-item-control",

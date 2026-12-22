@@ -6,7 +6,6 @@ import {
   createStorageSettingsPage,
   type StorageSettingsPagePlugin,
 } from "../../../src/settings/storage-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type { RssDashboardSettings } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -126,7 +125,6 @@ describe("Storage page definitions", () => {
     );
 
     expect(page.name).toBe("Storage");
-    expect(SETTINGS_TAB_NAMES).not.toContain("Storage");
   });
 
   it("lists each preference once, in its group", () => {

@@ -18,6 +18,8 @@ export const en = {
   "Copy build details": "Copy build details",
   "Build details copied": "Build details copied",
   "What's new in v{version}?": "What's new in v{version}?",
+  About: "About",
+  Links: "Links",
   "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.":
     "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
   "Data is stored locally.": "Data is stored locally.",

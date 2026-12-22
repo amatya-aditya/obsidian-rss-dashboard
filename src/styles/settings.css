@@ -27,49 +27,15 @@
 }
 
 /* ============================================
- * 2. Settings Tabs
+ * 2. Section Backgrounds
  * ============================================ */
 
-.rss-dashboard-settings-tab-bar {
-  display: flex;
-  gap: 8px;
-  border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
-
-.rss-dashboard-settings-tab-btn {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 15px;
-  padding: 8px 16px;
-  cursor: pointer;
-  border-bottom: 2px solid transparent;
-  border-radius: 4px 4px 0 0;
-  transition:
-    color 0.2s,
-    border-bottom 0.2s;
-}
-
-.rss-dashboard-settings-tab-btn.active {
-  color: var(--text-normal);
-  border-bottom: 2px solid var(--color-accent);
-  font-weight: 600;
-  background: var(--background-secondary);
-}
-
-.rss-dashboard-settings-tab-btn:hover {
-  color: var(--color-accent);
-  background: var(--background-secondary);
-}
-
-.rss-dashboard-settings-tab-content {
-  margin-top: 12px;
+/* The settings root draws this notice in a group card, which has no padding. */
+.rss-dashboard-settings-recovery-notice {
+  padding: var(--size-4-3) var(--size-4-4);
 }
 
 /* Keep custom settings sections visibly separated. */
-.rss-dashboard-settings-tab-content .rss-dashboard-settings-group,
 .rss-dashboard-import-export-native .rss-dashboard-settings-group {
   background-color: var(--background-secondary);
   border-radius: var(--radius-m);
@@ -344,12 +310,6 @@
  * 4. Shared Settings Rows
  * ============================================ */
 
-.rss-dashboard-settings-separator {
-  margin: 20px 0;
-  border: none;
-  border-top: 1px solid var(--background-modifier-border);
-}
-
 .rss-dashboard-settings-description {
   color: var(--text-muted);
   font-size: 14px;
@@ -451,114 +411,7 @@
  * 5. Responsive Overrides
  * ============================================ */
 
-@media (max-width: 1200px) and (hover: none) and (pointer: coarse) {
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .setting-item:not(.setting-item-heading) {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .setting-item:not(.setting-item-heading)
-    .setting-item-info {
-    width: 100%;
-    padding-inline-end: 0;
-  }
-
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .setting-item:not(.setting-item-heading)
-    .setting-item-control {
-    width: 100%;
-    max-width: 100%;
-    margin-inline-start: 0;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  /*
-   * iOS WebView/Safari can fail to apply flex gap in some settings contexts.
-   * Add explicit sibling spacing so slider/color controls do not collapse.
-   */
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .rss-dashboard-settings-two-row
-    .setting-item-control
-    > *
-    + * {
-    margin-top: 8px;
-  }
-
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .rss-dashboard-settings-two-row
-    .setting-item-control
-    .dropdown {
-    width: 100%;
-  }
-
-  .rss-dashboard-settings-tab-content:where(
-      :not(.rss-dashboard-settings-reviewed)
-    )
-    .rss-dashboard-sidebar-badge-setting
-    .setting-item-control {
-    width: 100%;
-    justify-content: flex-start;
-  }
-}
-
 @media (max-width: 1200px) {
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > .rss-input-clear-wrap:not(.rss-dashboard-settings-fixed-input-wrap),
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > .rss-input-clear-fill {
-    display: flex;
-    flex: 1 1 100%;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > .rss-input-clear-wrap
-    > input:not(
-      .rss-dashboard-settings-number-input,
-      .rss-dashboard-color-hex-input
-    ),
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > .rss-input-clear-fill
-    > input,
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > input:is([type="text"], [type="search"], [type="url"]):not(
-      .rss-dashboard-settings-number-input,
-      .rss-dashboard-color-hex-input
-    ),
-  .rss-dashboard-settings-tab-content
-    .setting-item-control
-    > input:not([type]):not(
-      .rss-dashboard-settings-number-input,
-      .rss-dashboard-color-hex-input
-    ) {
-    flex: 1 1 auto;
-    width: 100%;
-    max-width: 100%;
-    min-width: 0;
-  }
-
   .rss-dashboard-modal
     .setting-item-control
     > .rss-input-clear-wrap:not(.rss-dashboard-settings-fixed-input-wrap) {
@@ -1007,20 +860,6 @@
   flex: 0 0 auto;
 }
 
-.rss-dashboard-settings-reviewed
-  .setting-item.rss-dashboard-settings-checkbox-row {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-}
-
-.rss-dashboard-settings-reviewed
-  .setting-item-control.rss-dashboard-settings-checkbox-only {
-  flex: 0 0 auto;
-  width: auto;
-  margin-inline-start: 0;
-}
-
 .rss-dashboard-settings-reviewed .rss-dashboard-settings-number-input {
   width: 86px;
   flex: 0 0 auto;
@@ -1361,40 +1200,12 @@
  * Wider panes - including a tablet-sized one - keep label and control beside
  * each other, on mouse and touch alike. */
 @container rss-dashboard-settings (max-width: 400px) {
-  .rss-dashboard-settings-reviewed
-    .setting-item.rss-dashboard-settings-select-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .setting-item.rss-dashboard-settings-select-row
-    .setting-item-control {
-    width: 100%;
-    max-width: 100%;
-    justify-content: flex-start;
-  }
-
   .rss-dashboard-settings-reviewed .setting-item-control > select {
     flex: 1 1 auto;
   }
 
   .rss-dashboard-auto-tag-setting.setting-item {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .rss-dashboard-settings-reviewed
-    .setting-item.rss-dashboard-settings-button-row {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .setting-item-control.rss-dashboard-settings-button-only {
-    width: 100%;
-    max-width: 100%;
   }
 
   .rss-dashboard-settings-reviewed .setting-item-control > button:only-child {

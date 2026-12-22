@@ -2,8 +2,7 @@
  * Native Display settings page (#1982 pilot, #2022 full Display slice).
  *
  * Covers the inventory-to-definition contract, the store bindings and their
- * side effects, disabled states, read-only storage, and the legacy view that no
- * longer carries Display settings.
+ * side effects, disabled states and read-only storage.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -22,12 +21,6 @@ import type RssDashboardPlugin from "../../../main";
 import { RssDashboardSettingTab } from "../../../src/settings/settings-tab";
 import { ProxyCheckStore } from "../../../src/utils/proxy-check";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
-
-// The About tab is the only tab left in the legacy surface; its content is not under test.
-vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
-  renderAboutTab: vi.fn(),
-}));
 
 type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
 
@@ -134,7 +127,11 @@ function createPlugin(display: Record<string, unknown> = {}) {
   const revealLeaf = vi.fn(async () => {});
   const plugin = {
     app: { workspace: { revealLeaf }, vault: { configDir: ".obsidian" } },
-    manifest: { id: "rss-dashboard", dir: ".obsidian/plugins/rss-dashboard" },
+    manifest: {
+      id: "rss-dashboard",
+      version: "1.0.0",
+      dir: ".obsidian/plugins/rss-dashboard",
+    },
     settings,
     saveSettings: vi.fn(async () => {}),
     notifyFiltersUpdated: vi.fn(),
@@ -181,19 +178,6 @@ function displayPage(
   return page;
 }
 
-function allSettingsGroup(
-  definitions: SettingDefinitionItem[],
-): SettingDefinitionGroup {
-  const group = definitions.find(
-    (item): item is SettingDefinitionGroup =>
-      "type" in item &&
-      item.type === "group" &&
-      item.heading === "All settings",
-  );
-  if (!group) throw new Error("Missing All settings group");
-  return group;
-}
-
 function pageRows(page: SettingDefinitionPage) {
   return ((page.items ?? []) as SettingDefinitionGroup[]).flatMap(
     (group) => (group.items ?? []) as SettingDefinitionRender[],
@@ -221,14 +205,6 @@ function renderDefinition(
   const setting = new Setting(hostEl);
   const cleanup = definition.render(setting, {} as RenderGroup);
   return { settingEl: setting.settingEl, cleanup };
-}
-
-function legacySurface(settingEl: HTMLElement): HTMLElement {
-  const surface = settingEl.querySelector<HTMLElement>(
-    ".rss-dashboard-settings-surface",
-  );
-  if (!surface) throw new Error("Missing legacy settings surface");
-  return surface;
 }
 
 beforeEach(() => {
@@ -291,16 +267,6 @@ describe("Display page definitions", () => {
       const control = (item as { control?: { key: string } }).control;
       if (control) expect(tab.getControlValue(control.key)).not.toBeUndefined();
     }
-  });
-
-  it("keeps the legacy view in one non-searchable All settings block", () => {
-    const { tab } = createPlugin();
-    const items = allSettingsGroup(tab.getSettingDefinitions()).items ?? [];
-
-    expect(items).toHaveLength(1);
-    const legacyRow = items[0] as SettingDefinitionRender;
-    expect(legacyRow.name).toBe("All settings");
-    expect(legacyRow.searchable).toBe(false);
   });
 });
 
@@ -464,7 +430,7 @@ describe("Display page disabled states", () => {
     expect(row(tab, "Reset reader format").searchable).toBe(false);
   });
 
-  it("redraws an open native page instead of painting the legacy view over it", () => {
+  it("redraws an open native page", () => {
     const { tab } = createPlugin();
     const update = vi.fn();
     tab.update = update;
@@ -472,9 +438,6 @@ describe("Display page disabled states", () => {
     tab.refresh();
 
     expect(update).toHaveBeenCalledTimes(1);
-    expect(
-      tab.containerEl.querySelector(".rss-dashboard-settings-tab-bar"),
-    ).toBeNull();
   });
 });
 
@@ -524,50 +487,6 @@ describe("Article title size slider row", () => {
       DEFAULT_SETTINGS.display.articleTitleScale,
     );
     expect(reset.disabled).toBe(true);
-  });
-});
-
-describe("legacy All settings block", () => {
-  it("mounts the legacy surface without host row chrome or native preferences", () => {
-    const { tab } = createPlugin();
-    const group = allSettingsGroup(tab.getSettingDefinitions());
-    const legacyRow = (group.items ?? [])[0] as SettingDefinitionRender;
-    const hostEl = document.body.appendChild(createDiv());
-    const { settingEl } = renderDefinition(legacyRow, hostEl);
-
-    expect(settingEl.classList.contains("setting-item")).toBe(false);
-    const surface = legacySurface(settingEl);
-    expect(
-      surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(SETTINGS_TAB_NAMES.length);
-
-    expect(
-      Array.from(surface.querySelectorAll('[role="tab"]')).map(
-        (tabEl) => tabEl.textContent,
-      ),
-    ).not.toContain("Display");
-  });
-
-  it("redraws the mounted legacy surface in place when refreshed", () => {
-    const { tab } = createPlugin();
-    const group = allSettingsGroup(tab.getSettingDefinitions());
-    const legacyRow = (group.items ?? [])[0] as SettingDefinitionRender;
-    const hostEl = document.body.appendChild(createDiv());
-    const { settingEl } = renderDefinition(legacyRow, hostEl);
-    const surface = legacySurface(settingEl);
-    const content = surface.querySelector(
-      ".rss-dashboard-settings-tab-content",
-    );
-    expect(content).not.toBeNull();
-
-    tab.refresh();
-
-    expect(legacySurface(settingEl)).toBe(surface);
-    const redrawn = surface.querySelector(
-      ".rss-dashboard-settings-tab-content",
-    );
-    expect(redrawn).not.toBeNull();
-    expect(redrawn).not.toBe(content);
   });
 });
 

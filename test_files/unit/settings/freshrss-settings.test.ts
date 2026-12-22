@@ -277,7 +277,7 @@ describe("FreshRSS settings", () => {
   it("is registered as a page by the settings tab definitions", () => {
     const plugin = {
       app: { vault: { configDir: ".obsidian" } },
-      manifest: { id: "rss-dashboard" },
+      manifest: { id: "rss-dashboard", version: "1.0.0" },
       settings: structuredClone(DEFAULT_SETTINGS),
       isStorageWriteBlocked: false,
       isMultiFeedRefreshActive: false,

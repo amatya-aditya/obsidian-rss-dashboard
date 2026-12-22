@@ -7,7 +7,6 @@ import {
   writeArticleSavingSettingValue,
   type ArticleSavingPagePlugin,
 } from "../../../src/settings/article-saving-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { articleSavingPageGroups } from "./render-article-saving-page";
@@ -96,7 +95,6 @@ describe("Article saving page definitions", () => {
         plugin as unknown as ArticleSavingPagePlugin,
       ).name,
     ).toBe("Article saving");
-    expect(SETTINGS_TAB_NAMES).not.toContain("Article saving");
   });
 
   it("lists each preference once, in its group", () => {

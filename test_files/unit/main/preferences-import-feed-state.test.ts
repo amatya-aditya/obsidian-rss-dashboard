@@ -14,7 +14,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 }));
 
 import RssDashboardPlugin from "../../../main";
-import { renderImportExportSettingsTab } from "../../../src/settings/tabs/import-export-settings-tab";
+import { renderImportExportSettingsSections } from "../../../src/settings/tabs/import-export-settings-sections";
 import { DEFAULT_SETTINGS, type Feed } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -261,7 +261,7 @@ describe("metadata and feed-state imports (issues #374 and #474)", () => {
         createDiv: () => HTMLDivElement;
       }
     ).createDiv();
-    renderImportExportSettingsTab(containerEl, plugin);
+    renderImportExportSettingsSections(containerEl, plugin);
 
     // Capture the hidden file input the button creates, then hand it a file
     // as the browser's picker would.

@@ -8,7 +8,6 @@ import {
   writeSidebarSettingValue,
   type SidebarSettingsPagePlugin,
 } from "../../../src/settings/sidebar-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { SIDEBAR_ICONS } from "../../../src/utils/sidebar-icon-registry";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type { RssDashboardSettings } from "../../../src/types/types";
@@ -186,7 +185,6 @@ describe("Sidebar page definitions", () => {
     expect(createSidebarSettingsPage(asPagePlugin(plugin)).name).toBe(
       "Sidebar",
     );
-    expect(SETTINGS_TAB_NAMES).not.toContain("Sidebar");
   });
 
   it("lists each preference once, in its group", () => {

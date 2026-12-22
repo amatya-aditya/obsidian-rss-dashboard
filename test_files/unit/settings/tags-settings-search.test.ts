@@ -3,7 +3,6 @@ import * as obsidian from "obsidian";
 import { Setting } from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import { createTagsSettingsPage } from "../../../src/settings/tags-search-definitions";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import type { RssDashboardSettings } from "../../../src/types/types";
 import type RssDashboardPlugin from "../../../main";
@@ -121,7 +120,6 @@ describe("Tags page definitions", () => {
     expect(
       createTagsSettingsPage(plugin as unknown as RssDashboardPlugin).name,
     ).toBe("Tags");
-    expect(SETTINGS_TAB_NAMES).not.toContain("Tags");
   });
 
   it("lists each preference once, in its group, in the old tab's order", () => {
