@@ -48,7 +48,7 @@ the routes, evidence rules, statuses, and report format from
   into a `Case | Before | After` table in a pull request body, then publishes the
   images with `gh --attach` instead of committing them.
 
-`pr` reuses captures taken by `test-drive-and-fix`, which writes
-`.agent/test-evidence/<branch>/<NN>-<slug>-before.png` and `-after.png`;
-`pr-screenshots` consumes those pairs. Neither skill posts anything to GitHub
+`pr` reuses captures taken by `test-drive-and-fix` or `test-drive`, which write
+`.agent/test-evidence/<branch>/<NN>-<slug>-before.png` and `-after.png` with a
+`manifest.json`; `pr-screenshots` consumes those pairs. Neither skill posts anything to GitHub
 without explicit approval for that action.
