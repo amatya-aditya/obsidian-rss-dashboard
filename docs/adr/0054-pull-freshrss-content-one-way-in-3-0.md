@@ -22,7 +22,7 @@ Keep the initial window of up to 50 recent articles per feed. Surface a partial 
 
 ## Consequences
 
-- Users can keep their existing FreshRSS instance and read or save articles in Obsidian. Existing local feed placement and retention apply, and removal of a subscription in FreshRSS leaves the local feed in place. The separate starred-export import remains available. [Local data behavior](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/221) · [Starred import guide](../user/starred-import-guide.md)
+- Users can keep their existing FreshRSS instance and read or save articles in Obsidian. Existing local feed placement and retention apply, and removal of a subscription in FreshRSS leaves the local feed in place. The separate starred-export import remains available. [Local data behavior](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/221) · [Starred import guide](../user/how-to/Import-starred-articles.md)
 - The recent-article window bounds refresh work. A busy feed can publish more than 50 articles between pulls, leaving older items outside the window even when FreshRSS still retains them. Pilot evidence can justify deeper catch-up later. [Inbound port](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/2000)
 - The feature uses one direction of data transfer, so Core can defer the outbound mutation queue, state reconciliation, and failed-write recovery.
 

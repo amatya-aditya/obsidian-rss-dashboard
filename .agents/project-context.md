@@ -41,7 +41,7 @@ these additional documents only when their area is affected:
 - `docs/development/data-flow.md`: feed refresh, merge, retention, and persistence behavior.
 - `docs/development/architecture.md`: module ownership, composition-root policy,
   dependency direction, architecture preflight, and executable ratchets.
-- `docs/user/storage-vault-shards-guide.md`: storage modes and sync-facing behavior.
+- `docs/user/concepts/Storage-modes.md`: storage modes and sync-facing behavior.
 - `docs/SECURITY.md`: external-domain, clipboard, and vault-access disclosures.
 - `docs/development/obsidian-settings-reference.md`: settings UI patterns.
 

@@ -55,19 +55,19 @@ The report has two parts:
 The audit enforces these rules. Each one names its source of truth, so fix a
 finding against that document rather than against the script.
 
-| Rule                  | Applies to                           | Source of truth                                                                      |
-| --------------------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
-| `adr-filename`        | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): `NNNN-short-decision-title.md`                       |
-| `adr-sections`        | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): Status, Date, Context, Decision, Consequences        |
-| `adr-status`          | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): proposed, accepted, superseded, deprecated, rejected |
-| `adr-date`            | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): a `YYYY-MM-DD` date                                  |
-| `adr-superseded-link` | `docs/adr/`                          | A superseded ADR links the ADR that replaced it                                      |
-| `adr-duplicate-id`    | `docs/adr/`                          | ADR numbers are never reused                                                         |
-| `adr-index`           | `docs/adr/`                          | [ADR index](../adr/README.md): one row per ADR, status matches the file              |
-| `stray-markdown`      | every tracked `.md`                  | Markdown lives in a documented home (see the script's allowlist)                     |
-| `naming`              | every tracked `.md`                  | Lowercase kebab-case, or a conventional name                                         |
-| `archive-frontmatter` | `docs/archive/plans/`                | An archived plan records its outcome in a frontmatter block                          |
-| `orphan`              | `docs/**` (not archive, not READMEs) | At least one other tracked document links to it                                      |
+| Rule                  | Applies to                           | Source of truth                                                                                      |
+| --------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `adr-filename`        | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): `NNNN-short-decision-title.md`                                       |
+| `adr-sections`        | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): Status, Date, Context, Decision, Consequences                        |
+| `adr-status`          | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): proposed, accepted, superseded, deprecated, rejected                 |
+| `adr-date`            | `docs/adr/`                          | [ADR Policy](../adr/POLICY.md): a `YYYY-MM-DD` date                                                  |
+| `adr-superseded-link` | `docs/adr/`                          | A superseded ADR links the ADR that replaced it                                                      |
+| `adr-duplicate-id`    | `docs/adr/`                          | ADR numbers are never reused                                                                         |
+| `adr-index`           | `docs/adr/`                          | [ADR index](../adr/README.md): one row per ADR, status matches the file                              |
+| `stray-markdown`      | every tracked `.md`                  | Markdown lives in a documented home (see the script's allowlist)                                     |
+| `naming`              | every tracked `.md`                  | Lowercase kebab-case, or a conventional name; [wiki pages](wiki-style-guide.md) use their page title |
+| `archive-frontmatter` | `docs/archive/plans/`                | An archived plan records its outcome in a frontmatter block                                          |
+| `orphan`              | `docs/**` (not archive, not READMEs) | At least one other tracked document links to it                                                      |
 
 Planning documents, the archive catalog, and link resolution have their own
 checks in `npm run check:compliance`, and `check:pre-release` enforces them. The

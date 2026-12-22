@@ -1,6 +1,7 @@
-# Starred Import: Google Reader-Compatible `starred.json` Compatibility
+# Starred import compatibility: parser contract and fixture policy
 
-This document is the durable reference for what **Import starred articles**
+Users read the [wiki page](../user/reference/Starred-import-compatibility.md). This
+document is the maintainer reference for what **Import starred articles**
 actually accepts, what "Google Reader-compatible" means and doesn't mean
 here, which exporters are actually tested, and the policy for confirming a
 new one. See [ADR 0003](../adr/0003-generalize-starred-import-to-google-reader-compatible-naming.md)

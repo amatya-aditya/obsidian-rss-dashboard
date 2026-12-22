@@ -41,4 +41,4 @@ The old `.rss-dashboard-data` folder gets its own row, only when neither storage
 ## Related
 
 - [ADR 0055](0055-report-shard-mismatches-without-cleanup.md)
-- [User guide](../user/storage-vault-shards-guide.md)
+- [User guide](../user/concepts/Storage-modes.md)

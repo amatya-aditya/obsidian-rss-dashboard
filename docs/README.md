@@ -23,8 +23,8 @@ Welcome to RSS Dashboard's documentation. Find guides, workflows, references, an
 
 New to RSS Dashboard? Start here to get up and running in minutes.
 
-- **[Getting Started Guide](./user/getting-started.md)** — Add your first feed, discover content, read articles, organize, and save what matters. A complete first-run workflow.
-- **[Installation Methods](./user/installation.md)** — Community Plugins (standard), BRAT (beta testing), or manual installation for advanced users.
+- **[Getting Started Guide](./user/get-started/Add-your-first-feed.md)** — Add your first feed, discover content, read articles, organize, and save what matters. A complete first-run workflow.
+- **[Installation Methods](./user/get-started/Install.md)** — Community Plugins (standard), BRAT (beta testing), or manual installation for advanced users.
 
 ---
 
@@ -32,12 +32,12 @@ New to RSS Dashboard? Start here to get up and running in minutes.
 
 Master the everyday tasks that make RSS Dashboard powerful.
 
-- **[Tags Primer](./user/tags-primer.md)** — Organize feeds and articles with automatic and manual tags. Learn precedence, backfill strategies, and filter modes.
-- **[Search the Sidebar](./user/sidebar-search.md)** — Filter feeds, folders, and tags from the sidebar, open and clear search on desktop and mobile, and find article-title search in the dashboard menu.
-- **[Keyboard Shortcuts](./user/keyboard-shortcuts.md)** — Quick reference for all available shortcuts. Open it with `?`, the **Show keyboard shortcuts** command, the dashboard ☰ menu, or Settings → General.
-- **[Syncing Guide](./user/syncing.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
-- **[FreshRSS Guide](./user/freshrss-guide.md)** — Connect to your FreshRSS server and pull its subscriptions and articles (one-way).
-- **[Import Starred Articles](./user/starred-import-guide.md)** — Migrate a Google Reader-compatible `starred.json` export (Inoreader, FreshRSS): what gets imported, the Options toggles, and how full-content fetching works.
+- **[Tags Primer](./user/concepts/Tags.md)** — Organize feeds and articles with automatic and manual tags. Learn precedence, backfill strategies, and filter modes.
+- **[Search the Sidebar](./user/how-to/Search-the-sidebar.md)** — Filter feeds, folders, and tags from the sidebar, open and clear search on desktop and mobile, and find article-title search in the dashboard menu.
+- **[Keyboard Shortcuts](./user/reference/Keyboard-shortcuts.md)** — Quick reference for all available shortcuts. Open it with `?`, the **Show keyboard shortcuts** command, the dashboard ☰ menu, or Settings → General.
+- **[Syncing Guide](./user/how-to/Sync-across-devices.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
+- **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles (one-way).
+- **[Import Starred Articles](./user/how-to/Import-starred-articles.md)** — Migrate a Google Reader-compatible `starred.json` export (Inoreader, FreshRSS): what gets imported, the Options toggles, and how full-content fetching works.
 
 ---
 
@@ -45,8 +45,8 @@ Master the everyday tasks that make RSS Dashboard powerful.
 
 Detailed guides for specific features and use cases.
 
-- **[Storage & Vault Shards Guide](./user/storage-vault-shards-guide.md)** — Understand storage modes (legacy, Shard v1, Shard v2), how data is organized, and how to migrate between modes.
-- **[One-Click Subscribe URI](./user/getting-started.md#one-click-subscribe)** — Add feeds directly from browser extensions and external apps using Obsidian URI protocol.
+- **[Storage & Vault Shards Guide](./user/concepts/Storage-modes.md)** — Understand storage modes (legacy, Shard v1, Shard v2), how data is organized, and how to migrate between modes.
+- **[One-Click Subscribe URI](./user/get-started/Add-your-first-feed.md#subscribe-from-a-browser-or-another-app)** — Add feeds directly from browser extensions and external apps using Obsidian URI protocol.
 
 ---
 
@@ -62,7 +62,7 @@ Your data, your control.
 
 Something not working? Find answers here.
 
-- **[Troubleshooting & FAQ](./user/troubleshooting.md)** — Solutions for common issues: feed not loading, YouTube problems, audio playback, sync issues, and how to get help.
+- **[Troubleshooting & FAQ](./user/help/Troubleshooting-and-FAQ.md)** — Solutions for common issues: feed not loading, YouTube problems, audio playback, sync issues, and how to get help.
 
 ---
 
@@ -97,10 +97,10 @@ Want to contribute or understand how the plugin works internally?
 
 | Need          | Link                                                                                                                        |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| First time?   | [Getting Started](./user/getting-started.md)                                                                                |
-| Install help  | [Installation Methods](./user/installation.md)                                                                              |
-| Tag questions | [Tags Primer](./user/tags-primer.md)                                                                                        |
-| Sync issues   | [Syncing Guide](./user/syncing.md)                                                                                          |
-| Stuck?        | [Troubleshooting](./user/troubleshooting.md)                                                                                |
+| First time?   | [Getting Started](./user/get-started/Add-your-first-feed.md)                                                                |
+| Install help  | [Installation Methods](./user/get-started/Install.md)                                                                       |
+| Tag questions | [Tags Primer](./user/concepts/Tags.md)                                                                                      |
+| Sync issues   | [Syncing Guide](./user/how-to/Sync-across-devices.md)                                                                       |
+| Stuck?        | [Troubleshooting](./user/help/Troubleshooting-and-FAQ.md)                                                                   |
 | Want to help? | [Contributing](../CONTRIBUTING.md)                                                                                          |
 | Feedback?     | [Discord](https://discord.gg/9bu7V9BBbs) or [GitHub Issues](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues) |

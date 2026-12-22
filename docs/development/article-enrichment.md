@@ -57,7 +57,7 @@ and the measurement behind it, including which page-side video signals were
 rejected and why, is recorded in
 [fetched-page video signals](../archive/investigations/2026/fetched-page-video-signals.md).
 The user-facing half of this is the FAQ entry in
-[troubleshooting](../user/troubleshooting.md#the-video-disappears-when-you-switch-to-the-fetched-version).
+[troubleshooting](../user/help/Troubleshooting-and-FAQ.md#the-video-disappears-in-the-fetched-version).
 
 Both readers render RSS content immediately while the page fetch runs. A
 successful fetch offers **Show fetched content** instead of replacing text under

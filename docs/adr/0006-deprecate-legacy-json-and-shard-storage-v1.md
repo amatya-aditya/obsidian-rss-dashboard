@@ -90,5 +90,5 @@ The existing `storageMigrationDismissedPermanently` boolean is replaced by a ver
 - [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md) — the floor raise cut with this deprecation
 - [ADR 0024 — Enforce the 3.0 read-only cutoff at the persistence choke point](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md) — how the cutoff is enforced, and the frozen importer's exemption
 - [ADR 0004 — Split article state from feed content in Shard storage v2](0004-split-article-state-from-feed-content-in-shard-storage-v2.md)
-- [Vault Shards storage guide](../user/storage-vault-shards-guide.md) — user documentation for the storage modes
+- [Vault Shards storage guide](../user/concepts/Storage-modes.md) — user documentation for the storage modes
 - [Glossary: Storage](../../CONTEXT.md#storage) — defines _Deprecated storage mode_

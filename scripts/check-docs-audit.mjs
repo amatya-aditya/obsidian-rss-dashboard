@@ -60,6 +60,10 @@ const MARKDOWN_HOMES = [
 // outside this pattern must be a conventional name (GitHub, Obsidian, or
 // repo-defined) listed here.
 const KEBAB_FILE_PATTERN = /^[a-z0-9]+(?:[.-][a-z0-9]+)*\.md$/;
+// Wiki sources are named after their page title, because the wiki shows the file
+// name as the title. See docs/development/wiki-style-guide.md.
+const WIKI_PAGE_PATTERN =
+  /^docs\/user\/(?:[a-z-]+\/[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*|_Sidebar|_Footer)\.md$/;
 const CONVENTIONAL_NAMES = new Set([
   "README.md",
   "SKILL.md",
@@ -288,6 +292,7 @@ export function findNamingIssues(filePaths) {
     .filter(
       (filePath) =>
         !KEBAB_FILE_PATTERN.test(basename(filePath)) &&
+        !WIKI_PAGE_PATTERN.test(filePath) &&
         !CONVENTIONAL_NAMES.has(basename(filePath)),
     )
     .map((filePath) => ({

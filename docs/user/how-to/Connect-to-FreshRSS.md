@@ -1,0 +1,139 @@
+---
+type: how-to
+since: 3.0.0
+verified: a39ca281
+---
+
+# Connect to FreshRSS
+
+Connect RSS Dashboard to your [FreshRSS](https://freshrss.org/) server to read its articles in Obsidian. The connection is one-way: RSS Dashboard downloads from FreshRSS and changes nothing there.
+
+_Added in 3.0.0._
+
+## Connect or move
+
+| Your goal                                                   | Use                                         |
+| ----------------------------------------------------------- | ------------------------------------------- |
+| Keep FreshRSS running and read its new articles in Obsidian | This page                                   |
+| Stop using FreshRSS, or copy your favourites and labels     | [Move from FreshRSS](Move-from-FreshRSS.md) |
+
+> [!TIP]
+> The connection does not copy your FreshRSS categories. To keep them as folders, import your FreshRSS feed list first, as described in [Move from FreshRSS](Move-from-FreshRSS.md), and then connect. Matching feeds stay in the folders you imported.
+
+## What the connection does
+
+- It downloads your subscriptions and their articles.
+- Every article arrives as unread and not starred, whatever its state in FreshRSS. Labels are not copied.
+- What you do in RSS Dashboard, such as reading, starring, tagging and saving, stays there. FreshRSS does not see it.
+- Later changes to stars, labels and read marks in FreshRSS do not reach RSS Dashboard.
+- Feeds that are only in RSS Dashboard keep refreshing from their own websites.
+
+Two-way sync is not available.
+
+To add feeds from RSS Dashboard to FreshRSS, export OPML from RSS Dashboard and import the file in FreshRSS. Folders may not carry over exactly.
+
+## Before you start
+
+You need:
+
+- **RSS Dashboard 3.0 or later** and **Obsidian 1.13.4 or later**.
+- **Shard storage v2** with metadata in a vault folder. New vaults start this way. If your vault uses older storage, go to **Settings → RSS Dashboard → Storage** and select **Migrate**. If your vault already uses Shard storage v2, check that **Metadata data.json location** names a folder. See [Storage modes](../concepts/Storage-modes.md).
+- **A FreshRSS server with an `https://` address** and a certificate that your device trusts. See [Set up HTTPS](#set-up-https).
+- **API access in FreshRSS.** An administrator turns on **Allow API access** under **Authentication**. Then set an **API password** in your FreshRSS **Profile**. It is separate from your login password.
+
+## Set up HTTPS
+
+Skip this section if your FreshRSS address starts with `https://` and opens in a browser without a certificate warning.
+
+If your server offers only `http://`, put a reverse proxy in front of it. RSS Dashboard does not need a particular one. One option is [Caddy](https://caddyserver.com/docs/automatic-https), which gets and renews certificates for you.
+
+If a domain name points to your server, and ports 80 and 443 can be reached from the internet, this `Caddyfile` is enough. Replace the name, and replace `8080` with your FreshRSS port:
+
+```text
+rss.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
+Your API address is then `https://rss.example.com/api/greader.php`.
+
+For a home network without a public domain, Caddy can issue its own certificate with `tls internal`. You must then install Caddy's root certificate on every computer that connects.
+
+> [!IMPORTANT]
+> A certificate you add yourself does not work on Android, because Obsidian ignores it there. To connect from Android, use a publicly trusted certificate.
+
+## Connect
+
+1. Go to **Settings → RSS Dashboard → FreshRSS**.
+2. In **FreshRSS endpoint**, enter your API address, for example `https://example.com/api/greader.php`. It must start with `https://` and must not contain a username or password.
+3. In **SecretStorage reference**, select or create an Obsidian secret with this value. Use your own username and API password:
+
+   ```json
+   { "username": "your-freshrss-username", "apiPassword": "your-api-password" }
+   ```
+
+4. Select **Test connection**. This also saves the address and the secret you selected.
+5. Wait for **Connected. Use dashboard refresh to pull articles.**
+6. Open the dashboard and refresh all feeds. The test itself downloads no articles.
+
+Your username and password stay in Obsidian's secret storage. RSS Dashboard's own files hold only the name of the secret.
+
+<!-- screenshot: freshrss-connected | The FreshRSS settings page with an endpoint, a selected secret and the Connected message | desktop, dark theme -->
+
+> **Screenshot placeholder:** The FreshRSS settings page with an endpoint, a selected secret and the Connected message.
+
+## How articles arrive
+
+RSS Dashboard pulls from FreshRSS in these cases:
+
+- You refresh all feeds. It pulls from FreshRSS first, then refreshes your other feeds.
+- You refresh a linked feed, for example with **Update feed**, or a group of feeds that includes one. The pull covers all your subscriptions, not only that feed.
+- The **Auto-refresh interval** in **Settings → RSS Dashboard → General** passes. It is off by default.
+
+On each pull:
+
+- A subscription is linked to a feed you already have if the addresses match. The feed keeps its folder and name. From then on it gets articles only from FreshRSS, and **Exclude from refresh** is on in its settings.
+- Any other subscription becomes a new feed in your **Default RSS folder**, which is `RSS` unless you changed it.
+- Each feed receives up to 250 articles, newest first. If FreshRSS has more, a notice tells you to refresh again.
+- Your retention limits apply. With the default limits of 50 articles for each feed and 30 days, older articles are removed again unless they are protected. See [How retention works](../concepts/How-retention-works.md).
+
+If you unsubscribe in FreshRSS, the feed and its articles stay in RSS Dashboard, but no new articles arrive.
+
+If the server cannot be reached, you can still read the articles you have, and your other feeds keep refreshing.
+
+**FreshRSS pull status**, on the same settings page, shows the last attempt and the last successful pull.
+
+## Use more than one device
+
+Secrets belong to one device and may not sync with your vault. If a device reports that the secret is unavailable, select or create the secret there and test the connection again. Before you set up a new device, see [Sync across devices](Sync-across-devices.md).
+
+## Solve connection problems
+
+These messages appear on the FreshRSS settings page.
+
+| Message starts with                                                             | What to do                                                                   |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Upgrade to Shard v2 with vault-location metadata before connecting.             | Migrate your storage or set a metadata folder, then test again.              |
+| This vault's storage is read-only.                                              | Migrate to Shard storage v2 in the Storage settings.                         |
+| This vault is read-only while shard storage v2 files arrive.                    | Wait until your vault has synced.                                            |
+| Select a SecretStorage reference, then test the connection.                     | Select your secret and test.                                                 |
+| The selected secret is unavailable.                                             | Create or select the secret on this device.                                  |
+| The selected secret could not be read.                                          | Select the secret again and test.                                            |
+| The selected secret must be a JSON object with username and apiPassword fields. | Check the quotes, the comma and the field names in the secret.               |
+| Enter a valid FreshRSS API endpoint, then test again.                           | Use an `https://` address that ends in `/api/greader.php`.                   |
+| FreshRSS rejected the credentials.                                              | Check the username and API password, and that API access is on in FreshRSS.  |
+| FreshRSS could not be reached.                                                  | Check the address, the server and the certificate.                           |
+| Wait for the current refresh to finish, then test the connection.               | Wait, then test again.                                                       |
+| FreshRSS accepted the connection, but the vault could not save it.              | Check that your vault can be written to and has free space, then test again. |
+
+After a refresh, a notice can report one of these results:
+
+- **FreshRSS pull was partial**: the notice names what was skipped. If a subscription or article matched several local ones, remove the duplicates and refresh again.
+- **The FreshRSS account changed**: test the connection again before you refresh.
+
+## Related pages
+
+- [Move from FreshRSS](Move-from-FreshRSS.md)
+- [How refresh works](../concepts/How-refresh-works.md)
+- [Storage modes](../concepts/Storage-modes.md)
+- [Sync across devices](Sync-across-devices.md)
