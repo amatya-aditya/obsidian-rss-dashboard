@@ -30,6 +30,8 @@ instead.
 - File names must be unique across all folders, because the wiki is flat.
 - Add the page to [`_Sidebar.md`](../user/_Sidebar.md). The shared footer is
   [`_Footer.md`](../user/_Footer.md).
+- The lowercase files directly in `docs/user/` only point to moved guides. The
+  changelog or the app links to them. Do not add content there.
 - Start every page with this front matter. The wiki build removes it.
 
 ```yaml
