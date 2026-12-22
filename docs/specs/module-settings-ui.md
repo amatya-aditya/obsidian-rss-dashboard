@@ -11,8 +11,8 @@ parent: architecture
 ## Responsibility
 
 Render the plugin's settings tab: one `PluginSettingTab` with a manual tab bar
-that switches between per-tab render functions (general, about), native
-pages found by Settings search (storage, display, sidebar, media, article saving,
+that switches between per-tab render functions (about), native pages found by
+Settings search (general, storage, display, sidebar, media, article saving,
 highlights, rules, tags, import/export, in `*-search-definitions.ts`), plus the
 shared row helpers, proxy checks, version status bar, and template-variable
 help.
@@ -20,7 +20,9 @@ help.
 Entry points: `RssDashboardSettingTab` and the `render*SettingsTab` functions
 in `tabs/`, each taking a narrow `*SettingsPlugin` interface; `tab-names.ts`
 as the tab catalog; `settings-ui-compat.ts` for Obsidian version shims;
-`storage-settings-sections` for the Storage page's rows and actions.
+`storage-settings-sections` for the Storage page's rows and actions;
+`general-settings-sections` and `general-settings-proxy-section` for the General
+page's custom rows.
 
 ## Boundary
 

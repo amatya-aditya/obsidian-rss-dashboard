@@ -21,7 +21,7 @@ import { robustFetchDetailed } from "../../../src/utils/platform-utils";
 import {
   renderGeneralSettingsTab,
   type GeneralSettingsPlugin,
-} from "../../../src/settings/tabs/general-settings-tab";
+} from "./support/render-general-page";
 
 const ENCODED_TARGET = encodeURIComponent(PROXY_CHECK_TARGET_URL);
 const BODY = "<html><body>Example Domain</body></html>";

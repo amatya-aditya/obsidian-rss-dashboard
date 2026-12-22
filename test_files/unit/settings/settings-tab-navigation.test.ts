@@ -18,19 +18,19 @@ import {
 // ── SETTINGS_TAB_NAMES ───────────────────────────────────────────────────────
 
 describe("SETTINGS_TAB_NAMES", () => {
-  it("contains exactly 2 tabs", () => {
-    expect(SETTINGS_TAB_NAMES).toHaveLength(2);
+  it("contains exactly 1 tab", () => {
+    expect(SETTINGS_TAB_NAMES).toHaveLength(1);
   });
 
   it("includes all expected tab names", () => {
-    const expected = ["General", "About"];
+    const expected = ["About"];
     for (const name of expected) {
       expect(SETTINGS_TAB_NAMES, `missing tab "${name}"`).toContain(name);
     }
   });
 
-  it("has 'General' as the first tab (default on open)", () => {
-    expect(SETTINGS_TAB_NAMES[0]).toBe("General");
+  it("has 'About' as the first tab (default on open)", () => {
+    expect(SETTINGS_TAB_NAMES[0]).toBe("About");
   });
 });
 
@@ -64,8 +64,8 @@ describe("isValidSettingsTab()", () => {
 // ── getInitialTab ────────────────────────────────────────────────────────────
 
 describe("getInitialTab()", () => {
-  it("returns 'General'", () => {
-    expect(getInitialTab()).toBe("General");
+  it("returns 'About'", () => {
+    expect(getInitialTab()).toBe("About");
   });
 
   it("is always the first entry in SETTINGS_TAB_NAMES", () => {

@@ -17,7 +17,7 @@ import {
   REFRESH_INTERVAL_PRESETS,
   MAX_ITEMS_PRESETS,
   AUTO_DELETE_PRESETS,
-} from "../../../src/settings/tabs/general-settings-tab";
+} from "./support/render-general-page";
 
 // ── isPresetRefreshInterval ──────────────────────────────────────────────────
 
