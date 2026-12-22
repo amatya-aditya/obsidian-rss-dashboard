@@ -232,4 +232,19 @@ describe("web viewer note content (#1190)", () => {
 
     expect(note).toBe('<video src="https://example.com/clip.mp4"></video>');
   });
+
+  it("removes click and load reporting attributes from page HTML kept in the note (#2124)", async () => {
+    const note = await save(
+      createItem({
+        description:
+          '<video src="https://example.com/clip.mp4" attributionsrc="https://tracker.example/a"></video><map><area href="https://example.com/" ping="https://tracker.example/b"></map>',
+      }),
+      "{{content}}",
+      false,
+    );
+
+    expect(note).toBe(
+      '<video src="https://example.com/clip.mp4"></video><map><area href="https://example.com/"></map>',
+    );
+  });
 });
