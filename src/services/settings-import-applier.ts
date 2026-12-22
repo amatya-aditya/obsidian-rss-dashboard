@@ -41,7 +41,7 @@ export interface SettingsImportApplierOptions {
   /** Read on every call. */
   getFeedStorageRepository: () => FeedStorageRepository;
   getMetadataSaveCallback: () => (data: unknown) => Promise<void>;
-  /** Brings memory up to date with synced article state not loaded yet. */
+  /** Brings memory up to date with synced changes not loaded yet. */
   loadUnseenChanges: () => Promise<void>;
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
@@ -180,7 +180,12 @@ export class SettingsImportApplier {
   ): Promise<void> {
     // Before the snapshot and the import, so that restoring keeps synced
     // changes and the save does not load them over the imported data.
-    await this.options.loadUnseenChanges();
+    try {
+      await this.options.loadUnseenChanges();
+    } catch (error) {
+      storageError("Could not load synced changes before the import", error);
+      throw ImportSaveError.nothingChanged();
+    }
     const previous = cloneJson(this.settings);
     let failure: ImportSaveError | null = null;
     try {
@@ -189,6 +194,7 @@ export class SettingsImportApplier {
       await this.options.saveSettings({
         ...persistOptions,
         requireWrite: true,
+        unseenChangesLoaded: true,
       });
     } catch (error) {
       storageError("Import save failed; restoring previous state", error);
@@ -221,6 +227,7 @@ export class SettingsImportApplier {
         replacesFeedList: true,
         authoritativeArticleState: true,
         requireWrite: true,
+        unseenChangesLoaded: true,
       });
       return true;
     } catch (restoreError) {

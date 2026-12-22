@@ -153,12 +153,15 @@ describe("importing a legacy data.json (issue #2127)", () => {
     expect(document.body.textContent).not.toContain(SUCCESS);
   }
 
-  /** Makes writes of data.json fail: the first one, or all of them. */
-  function failMetadataWrites(times: "once" | "always"): void {
+  /** Makes writes of a file (data.json) fail: the first one, or all of them. */
+  function failMetadataWrites(
+    times: "once" | "always",
+    failingPath = dataJsonPath,
+  ): void {
     const write = adapter().write.bind(adapter());
     let failed = false;
     vi.spyOn(adapter(), "write").mockImplementation(async (path, content) => {
-      if (path.startsWith(dataJsonPath) && (times === "always" || !failed)) {
+      if (path.startsWith(failingPath) && (times === "always" || !failed)) {
         failed = true;
         throw new Error("disk full");
       }
@@ -478,6 +481,100 @@ describe("importing a legacy data.json (issue #2127)", () => {
       expect(Boolean(item?.starred)).toBe(false);
       expect(item?.read).toBe(true);
     });
+  });
+
+  describe("when another device's data.json syncs in while the dialog is open", () => {
+    /** The other device added feed-c and changed a preference. */
+    async function syncDataJson(): Promise<void> {
+      const synced = await readJson<{ feeds: unknown[] }>(dataJsonPath);
+      await adapter().write(
+        shardPath("feed-c"),
+        JSON.stringify({
+          version: 1,
+          feedId: "feed-c",
+          feedUrl: "https://example.com/feed-c.xml",
+          updatedAt: 0,
+          items: [article("feed-c")],
+        }),
+      );
+      await adapter().write(
+        dataJsonPath,
+        JSON.stringify({
+          ...synced,
+          refreshInterval: 77,
+          feeds: [...synced.feeds, persistedFeed("feed-c")],
+        }),
+      );
+    }
+
+    it.each([
+      ["data.json", dataJsonPath],
+      ["user-state.json", userStatePath],
+    ])(
+      "keeps the synced feed and preference when saving %s fails",
+      async (_label, failingPath) => {
+        pick({
+          refreshInterval: 45,
+          feeds: [
+            {
+              ...persistedFeed("feed-new"),
+              items: [article("feed-new", { starred: true })],
+            },
+          ],
+        });
+        const replace = await dialogButton("Replace");
+        await syncDataJson();
+        failMetadataWrites("once", failingPath);
+        replace.click();
+        await expectNotice(NOT_SAVED);
+
+        for (const reload of [false, true]) {
+          if (reload) await loadPlugin();
+          expect(feedIds()).toEqual(["feed-a", "feed-b", "feed-c"]);
+          expect(plugin.settings.refreshInterval).toBe(77);
+          expect(plugin.settings.feeds[2]?.items).toHaveLength(1);
+        }
+      },
+    );
+
+    it("imports only what the file holds", async () => {
+      pick({
+        refreshInterval: DEFAULT_SETTINGS.refreshInterval,
+        feeds: [{ ...persistedFeed("feed-new"), items: [article("feed-new")] }],
+      });
+      const replace = await dialogButton("Replace");
+      await syncDataJson();
+      replace.click();
+      await expectSuccess();
+
+      for (const reload of [false, true]) {
+        if (reload) await loadPlugin();
+        expect(feedIds()).toEqual(["feed-new"]);
+        expect(plugin.settings.refreshInterval).toBe(
+          DEFAULT_SETTINGS.refreshInterval,
+        );
+      }
+    });
+  });
+
+  it("changes nothing when synced changes cannot be loaded", async () => {
+    const { feedStorageRepository } = plugin as unknown as {
+      feedStorageRepository: { refreshArticleState(): Promise<void> };
+    };
+    const before = await adapter().read(dataJsonPath);
+    pick({ feeds: [] });
+    const replace = await dialogButton("Replace");
+    await adapter().write(
+      userStatePath,
+      JSON.stringify({ version: 3, states: {} }),
+    );
+    vi.spyOn(feedStorageRepository, "refreshArticleState").mockRejectedValue(
+      new Error("EIO boom"),
+    );
+    replace.click();
+    await expectNotice(NOT_SAVED);
+    expect(feedIds()).toEqual(["feed-a", "feed-b"]);
+    expect(await adapter().read(dataJsonPath)).toBe(before);
   });
 
   it("changes nothing when user-state.json became unreadable", async () => {

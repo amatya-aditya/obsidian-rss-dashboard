@@ -437,7 +437,8 @@ export default class RssDashboardPlugin extends Plugin {
       isSettingsLoadFailed: () => this.settingsLoadFailed,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
-      loadUnseenChanges: () => this.settingsStore.loadUnseenChangesBeforeSave(),
+      loadUnseenChanges: () =>
+        this.settingsStore.loadUnseenChangesBeforeImport(),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>

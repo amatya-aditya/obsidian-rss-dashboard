@@ -496,6 +496,7 @@ export class ImportExportService {
    * any other file only sets the preferences it carries (an Overwriting one).
    * @param {File} file The preferences file to import
    * @returns {Promise<ImportResult>} Whether the import was committed or canceled
+   * @throws {ImportSaveError} If the confirmed import could not be saved
    * @throws {Error} If the file is not a JSON object or import handler is not available
    */
   async importUserPreferencesFromFile(file: File): Promise<ImportResult> {

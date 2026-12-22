@@ -60,11 +60,14 @@ export interface PersistSettingsOptions {
   /**
    * Reject when any part of the save cannot be written, instead of skipping it
    * silently (issue #2127): with a `StorageWriteBlockedError` when nothing was
-   * written yet, and any other error when part of it may have been. The caller
-   * has already loaded unseen synced changes, so the save does not load them
-   * over what is about to be written.
+   * written yet, and any other error when part of it may have been.
    */
   requireWrite?: boolean;
+  /**
+   * The caller has already loaded unseen synced changes, so the save must not
+   * load them over what it is about to write (issue #2127).
+   */
+  unseenChangesLoaded?: boolean;
 }
 
 /** A save was refused before it wrote anything. */
@@ -473,6 +476,7 @@ export async function persistFeedStorage(
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
   if (settings.storageMode !== "vault-shards-v2") {
+    if (options.requireWrite) throw new StorageWriteBlockedError();
     storageLog("Skipped write for retired storage mode", {
       mode: settings.storageMode,
     });

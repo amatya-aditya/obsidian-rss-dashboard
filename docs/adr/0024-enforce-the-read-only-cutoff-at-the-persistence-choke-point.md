@@ -50,9 +50,11 @@ at the persistence choke point. The same predicate also guards operations that
 can mutate live state, warm caches, or write outside ordinary settings
 persistence; each check belongs at the narrow shared operation boundary that
 covers its callers. UI controls remain available and return silently before
-mutation, with one exception: an import that the user already confirmed, or
-whose file they already picked, says that nothing was saved
+mutation, with one exception: a legacy `data.json` or user preferences import
+that finds storage blocked after the user confirmed it says that nothing was
+saved, as does a legacy import that finds it blocked once the file is read
 ([#2127](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2127)).
+The bundle imports still return silently.
 This is not a build-time flag or a version comparison: users below
 the 3.0 floor never receive the release, so the plugin never straddles the floor
 and needs no `requireApiVersion` activation. The predicate remains after the

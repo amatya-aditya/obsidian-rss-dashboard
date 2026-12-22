@@ -1004,14 +1004,19 @@ export class SettingsStore {
             }
           }
         }
-        const before = this.captureBeforeReload();
-        await this.options.loadSettings();
-        if (before !== null) await this.keepEditsAfterDelivery(before);
-        await this.flushDeferredStagedArrivalSave();
+        await this.reloadAfterDelivery();
         await this.options.refreshDashboardViews();
         this.options.refreshSettingTab?.();
       })();
     }, 1500);
+  }
+
+  /** Loads what another device delivered, keeping this device's own edits. */
+  private async reloadAfterDelivery(): Promise<void> {
+    const before = this.captureBeforeReload();
+    await this.options.loadSettings();
+    if (before !== null) await this.keepEditsAfterDelivery(before);
+    await this.flushDeferredStagedArrivalSave();
   }
 
   /**
@@ -1074,7 +1079,7 @@ export class SettingsStore {
    * refresh already running waits for it. The queued flush waits for a reload already running
    * (see `flushPendingWrites`); a direct save during one stays suppressed.
    */
-  async loadUnseenChangesBeforeSave(): Promise<void> {
+  private async loadUnseenChangesBeforeSave(): Promise<void> {
     if (this.settingsLoadFailed || this.isStagedArrivalReadOnly) return;
     if (this.unseenChangeRefresh) {
       await this.unseenChangeRefresh;
@@ -1115,6 +1120,36 @@ export class SettingsStore {
       this.unseenChangeRefresh = null;
     }
     void this.options.refreshDashboardViews();
+  }
+
+  /** Whether `data.json` holds a change this device has not loaded. */
+  private async hasUnseenSettingsChange(): Promise<boolean> {
+    const metadataPath = getMetadataPath(this.settings);
+    if (metadataPath) {
+      return this.ownWrites.hasUnseenChange(
+        `${metadataPath}/data.json`,
+        (file) => this.readWatchedFile(file),
+      );
+    }
+    const current = await this.options.loadData();
+    return this.describePluginData(current) !== this.pluginDataBaseline;
+  }
+
+  /**
+   * Loads every synced change still waiting for its reload, so that an import
+   * replaces it, and a failed import restores it, as part of the current data
+   * (#2127). A save alone would merge a synced `data.json` into the imported
+   * one. A changed `data.json` gets the full reload its arrival would have run,
+   * which also reads `user-state.json` and the articles of synced feeds.
+   */
+  async loadUnseenChangesBeforeImport(): Promise<void> {
+    if (this.isPersistenceSuppressed()) return;
+    if (this.loadDepth > 0 || this.loadGate) return;
+    if (await this.hasUnseenSettingsChange()) {
+      await this.reloadAfterDelivery();
+      return;
+    }
+    await this.loadUnseenChangesBeforeSave();
   }
 
   /**
@@ -1730,7 +1765,7 @@ export class SettingsStore {
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    if (!options.requireWrite) await this.loadUnseenChangesBeforeSave();
+    if (!options.unseenChangesLoaded) await this.loadUnseenChangesBeforeSave();
     if (this.isPersistenceSuppressed()) {
       if (options.requireWrite) throw new StorageWriteBlockedError();
       return;
