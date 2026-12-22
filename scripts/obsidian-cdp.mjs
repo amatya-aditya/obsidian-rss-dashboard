@@ -86,6 +86,7 @@ const STEP_NAMES = [
   "wait",
   "target",
   "settings",
+  "vault",
   "key",
   "click",
   "ax",

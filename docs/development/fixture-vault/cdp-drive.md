@@ -63,8 +63,8 @@ driven the same way over an Android emulator
 
 `eval`'s expression runs in the app's renderer, where `app` is the Obsidian API.
 It is evaluated in REPL mode, so a bare top-level `await` works and a later step
-can redeclare a `const` or `let` from an earlier one; the harness waits for the
-returned promise.
+can redeclare a `const` or `let` from an earlier one; a promise is waited
+for only if you `await` it, and otherwise prints `{}`.
 
 A command that opens a view, such as
 `app.commands.executeCommandById("rss-dashboard:open-dashboard")`, can leave

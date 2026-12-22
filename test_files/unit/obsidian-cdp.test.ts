@@ -1573,6 +1573,14 @@ describe("obsidian-cdp parseBatch", () => {
     ]);
   });
 
+  it("ends a multi-line @eval body at a vault step", () => {
+    expect(parseBatch("@settings\n@eval\n1 + 1\n@vault")).toEqual([
+      { kind: "settings" },
+      { kind: "eval", code: "1 + 1" },
+      { kind: "vault" },
+    ]);
+  });
+
   it("rejects an argument on the vault step", () => {
     expect(() => parseBatch("@vault my-vault")).toThrow(CdpError);
   });
