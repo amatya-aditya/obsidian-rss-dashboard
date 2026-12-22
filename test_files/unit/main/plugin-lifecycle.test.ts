@@ -2530,7 +2530,7 @@ describe("storage mode change metadata routing", () => {
       feeds: [sampleFeed],
     } as RssDashboardSettings;
 
-    await plugin.migrateToVaultShardsV2("My feeds");
+    expect(await plugin.migrateToVaultShardsV2("My feeds")).toBe("My feeds");
 
     expect(plugin.settings.metadataStorageFolder).toBe("My feeds");
     expect(plugin.settings.storageFolder).toBe("My feeds/feeds");
@@ -2540,6 +2540,17 @@ describe("storage mode change metadata routing", () => {
     expect(
       await plugin.app.vault.adapter.exists(".rss-dashboard-data-v2/data.json"),
     ).toBe(false);
+  });
+
+  it("reports that nothing was migrated once the vault is on v2", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "vault-shards-v2",
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+
+    expect(await plugin.migrateToVaultShardsV2("My feeds")).toBeNull();
+    expect(await plugin.app.vault.adapter.exists("My feeds")).toBe(false);
   });
 
   it("writes nothing when the chosen folder is inside the config folder", async () => {
