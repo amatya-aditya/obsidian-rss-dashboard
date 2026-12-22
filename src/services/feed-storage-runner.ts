@@ -7,7 +7,11 @@ import type {
   PersistedRssDashboardSettings,
   RssDashboardSettings,
 } from "../types/types";
-import { comparableFromText, type OwnWriteRecord } from "./own-write-record";
+import {
+  comparableFromText,
+  type FileStamp,
+  type OwnWriteRecord,
+} from "./own-write-record";
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
@@ -311,6 +315,20 @@ async function hydrateFeedShards(
   return { shardCount, loadedShards, repairedFeedIds, didDropInvalidItems };
 }
 
+/** The file's stamp, or undefined when it cannot be taken. */
+async function readFileStamp(
+  app: App,
+  path: string,
+): Promise<FileStamp | undefined> {
+  try {
+    const stat = await app.vault.adapter.stat(path);
+    return stat ? { mtime: stat.mtime, size: stat.size } : undefined;
+  } catch {
+    // Without a stamp the watcher compares the content instead.
+    return undefined;
+  }
+}
+
 async function hydrateFeedShard(
   feed: Feed,
   settings: RssDashboardSettings,
@@ -321,7 +339,10 @@ async function hydrateFeedShard(
     host.state.hydratedShardGuidsByFeedId.delete(feed.feedId);
   }
   const shardPath = getFeedShardPath(settings.storageFolder, feed.feedId ?? "");
-  const shardExists = await host.app.vault.adapter.exists(shardPath);
+  const [shardExists, stamp] = await Promise.all([
+    host.app.vault.adapter.exists(shardPath),
+    readFileStamp(host.app, shardPath),
+  ]);
   if (!shardExists) {
     host.state.ownWrites.forget(shardPath);
     if (feed.feedId) host.state.feedShardHealthById.set(feed.feedId, "missing");
@@ -364,7 +385,7 @@ async function hydrateFeedShard(
         new Set(feed.items.map((item) => item.guid)),
       );
     }
-    host.state.ownWrites.recordRead(shardPath, raw);
+    host.state.ownWrites.recordRead(shardPath, raw, stamp);
     storageLog("Hydrated feed from shard", {
       feedId: feed.feedId,
       title: feed.title,

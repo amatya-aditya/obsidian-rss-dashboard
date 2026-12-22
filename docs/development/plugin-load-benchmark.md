@@ -76,6 +76,9 @@ the median of fewer is not a result), `--plugin-id` (default `rss-dashboard`).
 
 - **Shard reads per start** should equal the number of feeds. Twice that means
   something reads every shard a second time.
+  The count comes from warm reloads, where Obsidian has already indexed the
+  vault. It cannot show reads that the index's `create` events cause on a cold
+  launch (#2076).
 - **Shard writes per start** should be 0 for a vault with nothing to repair.
 - Named frames in `cold.profile.topPluginFrames` are class methods; the bundle
   is minified, so local functions appear as short letters. Match a letter to
