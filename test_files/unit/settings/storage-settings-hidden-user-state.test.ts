@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import {
   getHiddenUserStateHint,
-  renderStorageSettingsTab,
-} from "../../../src/settings/tabs/storage-settings-tab";
+  renderStoragePage,
+} from "./support/render-storage-page";
 import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
@@ -122,7 +122,7 @@ describe("read-only storage settings actions", () => {
       exportPortableDataBundle: vi.fn(async () => {}),
     };
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const banner = containerEl.querySelector(".rss-storage-read-only-banner");
     expect(banner?.textContent).toContain("Migrate");
@@ -135,10 +135,10 @@ describe("read-only storage settings actions", () => {
   });
 });
 
-describe("renderStorageSettingsTab() - hidden user-state hint", () => {
+describe("renderStoragePage() - hidden user-state hint", () => {
   it("shows the hint next to the metadata location while the mismatch holds", () => {
     const containerEl = document.body.appendChild(createDiv());
-    renderStorageSettingsTab(
+    renderStoragePage(
       containerEl,
       createPlugin({ storageFolder: "feeds5" }) as never,
     );
@@ -153,7 +153,7 @@ describe("renderStorageSettingsTab() - hidden user-state hint", () => {
 
   it("omits the persistent hint when the storage folder is hidden", () => {
     const containerEl = document.body.appendChild(createDiv());
-    renderStorageSettingsTab(containerEl, createPlugin() as never);
+    renderStoragePage(containerEl, createPlugin() as never);
     expect(
       containerEl.querySelector(".rss-dashboard-hidden-user-state-hint"),
     ).toBeNull();
@@ -163,7 +163,7 @@ describe("renderStorageSettingsTab() - hidden user-state hint", () => {
     const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     const containerEl = document.body.appendChild(createDiv());
     const plugin = createPlugin();
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const input = findByText(
       containerEl,
@@ -189,7 +189,7 @@ describe("renderStorageSettingsTab() - hidden user-state hint", () => {
   });
 });
 
-describe("renderStorageSettingsTab() - metadata location hint", () => {
+describe("renderStoragePage() - metadata location hint", () => {
   function metadataInput(containerEl: HTMLElement): HTMLInputElement {
     return findByText(
       containerEl,
@@ -200,7 +200,7 @@ describe("renderStorageSettingsTab() - metadata location hint", () => {
 
   it("shows the plugin folder a fresh install actually uses", () => {
     const containerEl = document.body.appendChild(createDiv());
-    renderStorageSettingsTab(
+    renderStoragePage(
       containerEl,
       createPlugin({
         metadataStorageFolder: "my-config/plugins/rss-dashboard/data",
@@ -213,7 +213,7 @@ describe("renderStorageSettingsTab() - metadata location hint", () => {
 
   it("keeps showing the vault folder an existing install uses", () => {
     const containerEl = document.body.appendChild(createDiv());
-    renderStorageSettingsTab(containerEl, createPlugin() as never);
+    renderStoragePage(containerEl, createPlugin() as never);
     expect(metadataInput(containerEl).placeholder).toBe(".rss-dashboard-data");
   });
 });
@@ -226,7 +226,7 @@ describe("storage health check section", () => {
   ] as const)("in %s mode runs the check %i time(s)", (storageMode, times) => {
     const plugin = createPlugin({ storageMode });
 
-    renderStorageSettingsTab(document.body, plugin as never);
+    renderStoragePage(document.body, plugin as never);
 
     expect(plugin.checkStorageHealth).toHaveBeenCalledTimes(times);
   });

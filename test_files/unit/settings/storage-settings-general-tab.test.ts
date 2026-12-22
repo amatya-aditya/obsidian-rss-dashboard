@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
-import { renderStorageSettingsTab } from "../../../src/settings/tabs/storage-settings-tab";
+import { renderStoragePage } from "./support/render-storage-page";
 import {
   RepairPreviewModal,
   UnloadedFeedsFolderChangeModal,
@@ -104,11 +104,11 @@ beforeEach(() => {
 });
 
 describe("General settings storage section", () => {
-  it("offers only v2 and repair while writable, and hides repair for deprecated vaults", () => {
+  it("offers only v2 and repair while writable, and disables repair for deprecated vaults", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
     plugin.settings.storageMode = "vault-shards-v2";
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const options = Array.from(
       getSettingByName(containerEl, "Feed storage mode").querySelectorAll(
@@ -125,24 +125,25 @@ describe("General settings storage section", () => {
     containerEl.empty();
     plugin.settings.storageMode = "legacy-json";
     plugin.isReadOnlyStorage = true;
-    renderStorageSettingsTab(containerEl, plugin as never);
+    Object.assign(plugin, { isStorageWriteBlocked: true });
+    renderStoragePage(containerEl, plugin as never);
     expect(
       getSettingByName(containerEl, "Feed storage mode").querySelector(
         "select",
       ),
     ).toBeNull();
     expect(
-      Array.from(containerEl.querySelectorAll("button")).some(
+      Array.from(containerEl.querySelectorAll("button")).find(
         (button) => button.textContent === "Repair/rebuild storage",
-      ),
-    ).toBe(false);
+      )?.disabled,
+    ).toBe(true);
   });
 
   it("renders storage folder paths as full-width rows", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     for (const name of ["Feed storage folder", "Metadata data.json location"]) {
       const setting = getSettingByName(containerEl, name);
@@ -156,7 +157,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const storageModeSetting = getSettingByName(
       containerEl,
@@ -246,7 +247,7 @@ describe("General settings storage section", () => {
     });
 
     const plugin = createPlugin();
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const storageModeSetting = getSettingByName(
       containerEl,
@@ -269,7 +270,7 @@ describe("General settings storage section", () => {
       "cancel",
     );
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
     const repairButton = Array.from(
       containerEl.querySelectorAll("button"),
     ).find(
@@ -312,7 +313,7 @@ describe("General settings storage section", () => {
   it("updates the storage folder setting through a standard text input", async () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const storageFolderSetting = getSettingByName(
       containerEl,
@@ -344,7 +345,7 @@ describe("General settings storage section", () => {
       nextFolder: string,
     ): Promise<void> {
       const containerEl = createTestContainer();
-      renderStorageSettingsTab(containerEl, plugin as never);
+      renderStoragePage(containerEl, plugin as never);
       const input = getSettingByName(
         containerEl,
         "Feed storage folder",
@@ -433,7 +434,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const buttons = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -449,7 +450,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const exportButton = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -465,7 +466,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const importButton = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -495,7 +496,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const exportButton = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),
@@ -511,7 +512,7 @@ describe("General settings storage section", () => {
     const containerEl = createTestContainer();
     const plugin = createPlugin();
 
-    renderStorageSettingsTab(containerEl, plugin as never);
+    renderStoragePage(containerEl, plugin as never);
 
     const importButton = Array.from(
       containerEl.querySelectorAll<HTMLButtonElement>("button"),

@@ -6,7 +6,7 @@
  */
 
 /** The ordered list of settings tab names. */
-export const SETTINGS_TAB_NAMES = ["General", "Storage", "About"] as const;
+export const SETTINGS_TAB_NAMES = ["General", "About"] as const;
 
 export type SettingsTabName = (typeof SETTINGS_TAB_NAMES)[number];
 

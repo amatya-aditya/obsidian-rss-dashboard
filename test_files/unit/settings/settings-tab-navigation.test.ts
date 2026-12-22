@@ -18,12 +18,12 @@ import {
 // ── SETTINGS_TAB_NAMES ───────────────────────────────────────────────────────
 
 describe("SETTINGS_TAB_NAMES", () => {
-  it("contains exactly 3 tabs", () => {
-    expect(SETTINGS_TAB_NAMES).toHaveLength(3);
+  it("contains exactly 2 tabs", () => {
+    expect(SETTINGS_TAB_NAMES).toHaveLength(2);
   });
 
   it("includes all expected tab names", () => {
-    const expected = ["General", "Storage", "About"];
+    const expected = ["General", "About"];
     for (const name of expected) {
       expect(SETTINGS_TAB_NAMES, `missing tab "${name}"`).toContain(name);
     }

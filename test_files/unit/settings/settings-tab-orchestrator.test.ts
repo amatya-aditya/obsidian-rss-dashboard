@@ -7,9 +7,6 @@ import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 vi.mock("../../../src/settings/tabs/general-settings-tab", () => ({
   renderGeneralSettingsTab: vi.fn(),
 }));
-vi.mock("../../../src/settings/tabs/storage-settings-tab", () => ({
-  renderStorageSettingsTab: vi.fn(),
-}));
 vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
   renderAboutTab: vi.fn(),
 }));
@@ -112,17 +109,14 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(3);
+    expect(tabButtons).toHaveLength(2);
     expect(tabButtons[0].textContent).toBe("General");
 
-    tab.activateTab("Import/Export");
+    tab.activateTab("About");
     expect(
       tab.containerEl.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent,
-    ).toBe("General");
-    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
-      1,
-    );
+    ).toBe("About");
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
       1,
@@ -177,9 +171,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     expect(selectedLabels()).toEqual(["About"]);
     expect(activeLabels()).toEqual(["About"]);
 
-    tab.activateTab("Storage");
-    expect(selectedLabels()).toEqual(["Storage"]);
-    expect(activeLabels()).toEqual(["Storage"]);
+    tab.activateTab("General");
+    expect(selectedLabels()).toEqual(["General"]);
+    expect(activeLabels()).toEqual(["General"]);
   });
 
   describe("focus after selecting a tab", () => {
@@ -213,9 +207,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     it("moves focus to the clicked tab even when another element had focus", async () => {
       const { button } = await setup();
 
-      button("Storage").click();
+      button("About").click();
 
-      expect(activeDocument.activeElement).toBe(button("Storage"));
+      expect(activeDocument.activeElement).toBe(button("About"));
     });
 
     it("does not move focus for activateTab(), refresh() or rss-settings-refresh", async () => {
@@ -223,24 +217,24 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
       const outside = document.body.appendChild(createEl("input"));
       outside.focus();
 
-      tab.activateTab("Storage");
-      expect(activeDocument.activeElement).not.toBe(button("Storage"));
+      tab.activateTab("About");
+      expect(activeDocument.activeElement).not.toBe(button("About"));
 
       tab.refresh();
-      expect(activeDocument.activeElement).not.toBe(button("Storage"));
+      expect(activeDocument.activeElement).not.toBe(button("About"));
 
       tab.containerEl
         .querySelector(".rss-dashboard-settings-tab-content")
         ?.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-      expect(activeDocument.activeElement).not.toBe(button("Storage"));
+      expect(activeDocument.activeElement).not.toBe(button("About"));
     });
   });
 
   it("switches tabs on button click and via activateTab()", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
-    const storage =
-      await import("../../../src/settings/tabs/storage-settings-tab");
+    const general =
+      await import("../../../src/settings/tabs/general-settings-tab");
     const about = await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
@@ -256,15 +250,15 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     aboutBtn.click();
     expect(vi.mocked(about.renderAboutTab)).toHaveBeenCalledTimes(1);
 
-    tab.activateTab("Storage");
-    expect(vi.mocked(storage.renderStorageSettingsTab)).toHaveBeenCalledTimes(
-      1,
+    tab.activateTab("General");
+    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
+      2,
     );
 
     // Invalid tab name is ignored
-    vi.mocked(storage.renderStorageSettingsTab).mockClear();
+    vi.mocked(general.renderGeneralSettingsTab).mockClear();
     tab.activateTab("Nope");
-    expect(vi.mocked(storage.renderStorageSettingsTab)).toHaveBeenCalledTimes(
+    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
       0,
     );
   });
