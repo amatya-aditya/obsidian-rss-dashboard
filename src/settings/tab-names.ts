@@ -12,6 +12,25 @@ export const SETTINGS_TAB_NAMES = [
   "About",
 ] as const;
 
+/** Pages Obsidian renders natively, by the name each page is declared with. */
+export const NATIVE_PAGE_NAMES = [
+  "Display",
+  "Sidebar",
+  "Media",
+  "Article saving",
+  "Highlights",
+  "Rules",
+  "Tags",
+  "Storage",
+] as const;
+
+export type NativePageName = (typeof NATIVE_PAGE_NAMES)[number];
+
+/** Returns true if @param name is a native settings page name. */
+export function isNativeSettingsPage(name: string): name is NativePageName {
+  return (NATIVE_PAGE_NAMES as readonly string[]).includes(name);
+}
+
 export type SettingsTabName = (typeof SETTINGS_TAB_NAMES)[number];
 
 /** Returns true if @param name is a known settings tab name. */

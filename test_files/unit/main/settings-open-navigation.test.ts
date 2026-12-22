@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import RssDashboardPlugin from "../../../main";
 import { App, type PluginManifest } from "obsidian";
+import { RssDashboardSettingTab } from "../../../src/settings/settings-tab";
+import { NATIVE_PAGE_NAMES } from "../../../src/settings/tab-names";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
 
 interface TestApp extends App {
   setting: {
@@ -22,6 +25,24 @@ function createManifest(): PluginManifest {
     version: "1.0.0",
     dir: ".",
   } as PluginManifest;
+}
+
+function createPluginWithSettingTab(
+  extra: { navigateToSearchResult?: () => void } = {},
+) {
+  const app = (App as unknown as { createMock: () => TestApp }).createMock();
+  const setting = { open: vi.fn(), openTabById: vi.fn(), ...extra };
+  app.setting = setting;
+
+  const plugin = new RssDashboardPlugin(app, createManifest());
+  plugin.settings = structuredClone(DEFAULT_SETTINGS);
+  plugin.settingTab = new RssDashboardSettingTab(app, plugin);
+  return {
+    plugin: plugin as RssDashboardPlugin & {
+      settingTab: RssDashboardSettingTab;
+    },
+    setting,
+  };
 }
 
 describe("openSettingsToTab()", () => {
@@ -53,19 +74,56 @@ describe("openSettingsToTab()", () => {
     );
   });
 
-  it("opens the plugin settings root for a native page name such as Highlights", async () => {
-    const app = (App as unknown as { createMock: () => TestApp }).createMock();
-    const setting = { open: vi.fn(), openTabById: vi.fn() };
-    app.setting = setting;
+  it.each(NATIVE_PAGE_NAMES)("opens the native %s page", async (name) => {
+    const { plugin, setting } = createPluginWithSettingTab({
+      navigateToSearchResult: vi.fn(),
+    });
 
-    const plugin = new RssDashboardPlugin(app, createManifest());
-    const settingTab = plugin.settingTab as unknown as {
-      activateTab?: unknown;
-    };
-    expect(settingTab ?? {}).not.toHaveProperty("currentTab", "Highlights");
+    await plugin.openSettingsToTab(name);
+
+    expect(setting.openTabById).toHaveBeenCalledWith("rss-dashboard");
+    expect(setting.navigateToSearchResult).toHaveBeenCalledWith({
+      tab: plugin.settingTab,
+      pagePath: [name],
+    });
+    expect(setting.navigateToSearchResult).toHaveBeenCalledAfter(
+      setting.openTabById,
+    );
+  });
+
+  it("opens the native Tags page from openTagsSettings", async () => {
+    const { plugin, setting } = createPluginWithSettingTab({
+      navigateToSearchResult: vi.fn(),
+    });
+
+    await plugin.openTagsSettings();
+
+    expect(setting.navigateToSearchResult).toHaveBeenCalledWith({
+      tab: plugin.settingTab,
+      pagePath: ["Tags"],
+    });
+  });
+
+  it("stays on the settings root when Obsidian cannot open a page", async () => {
+    const { plugin, setting } = createPluginWithSettingTab();
 
     await plugin.openSettingsToTab("Highlights");
 
     expect(setting.openTabById).toHaveBeenCalledWith("rss-dashboard");
+    expect(plugin.settingTab.containerEl.childElementCount).toBe(0);
+  });
+
+  it("lists every native page, keyed as Obsidian looks it up", () => {
+    const { plugin } = createPluginWithSettingTab();
+
+    const declared = plugin.settingTab
+      .getSettingDefinitions()
+      .map((item) => item as { type?: string; id?: string; name?: string })
+      .filter((item) => item.type === "page")
+      .map((page) => page.id ?? page.name)
+      // FreshRSS has no command or button that opens it.
+      .filter((key) => key !== "FreshRSS");
+
+    expect(declared).toEqual([...NATIVE_PAGE_NAMES]);
   });
 });

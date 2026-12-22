@@ -34,7 +34,10 @@ import {
   SettingsTabName,
   isValidSettingsTab,
   getInitialTab,
+  isNativeSettingsPage,
+  type NativePageName,
 } from "./tab-names";
+import { getSettingManager } from "../utils/settings-manager";
 import {
   createDisplaySettingDefinitions,
   readDisplaySettingValue,
@@ -133,13 +136,31 @@ export class RssDashboardSettingTab extends PluginSettingTab {
     this.plugin = plugin;
   }
 
-  /** Programmatically switch to a named tab and re-render. */
+  /**
+   * Programmatically switch to a named tab and re-render, or open the native
+   * page of that name.
+   */
   public activateTab(tabName: string, sectionName?: string): void {
+    if (isNativeSettingsPage(tabName)) {
+      this.openNativePage(tabName);
+      return;
+    }
     if (isValidSettingsTab(tabName)) {
       this.currentTab = tabName;
       this.pendingSection = sectionName ?? null;
       this.showLegacySettings();
     }
+  }
+
+  /**
+   * Obsidian has no public way to open a plugin's settings page. Without the
+   * internal method, the settings root that is already open lists the pages.
+   */
+  private openNativePage(name: NativePageName): void {
+    getSettingManager(this.app)?.navigateToSearchResult?.({
+      tab: this,
+      pagePath: [name],
+    });
   }
 
   /** Redraw what is on screen after settings or storage state change. */
