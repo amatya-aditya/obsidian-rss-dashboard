@@ -1,7 +1,14 @@
-import { App, Notice } from "obsidian";
+import { App, Notice, Setting } from "obsidian";
 import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
 import { MigrationBlockedError } from "../services/feed-storage-importer";
+import {
+  defaultMigrationFolder,
+  isHiddenFolder,
+  migrationFolderProblem,
+  toMigrationDestination,
+  VISIBLE_MIGRATION_FOLDER,
+} from "../services/migration-destination";
 import { describeReadOnlyStorageMode } from "../utils/storage-deprecation-prompt";
 
 /** Opened by the user's persistent Migrate action for a deprecated vault. */
@@ -9,6 +16,8 @@ export class StorageMigrationModal extends AccessibleModal {
   private plugin: RssDashboardPlugin;
   private errorEl: HTMLElement | null = null;
   private cancelButton: HTMLButtonElement | null = null;
+  private folderInput: HTMLInputElement | null = null;
+  private visibleFolderButton: HTMLButtonElement | null = null;
 
   constructor(app: App, plugin: RssDashboardPlugin) {
     super(app);
@@ -41,6 +50,8 @@ export class StorageMigrationModal extends AccessibleModal {
       text: "Migration and export carry the last saved read marks, playback position, and preferences. Read marks and playback progress from this session are discarded. Preference changes made during this session are discarded.",
       cls: "rss-dashboard-modal-message",
     });
+
+    this.renderDestination(contentEl);
 
     this.errorEl = contentEl.createDiv({
       cls: "rss-dashboard-modal-message rss-dashboard-storage-migration-error",
@@ -77,7 +88,50 @@ export class StorageMigrationModal extends AccessibleModal {
   onClose() {
     this.errorEl = null;
     this.cancelButton = null;
+    this.folderInput = null;
+    this.visibleFolderButton = null;
     this.contentEl.empty();
+  }
+
+  private renderDestination(contentEl: HTMLElement): void {
+    const source = this.plugin.getMigrationSource();
+    if (!source) return;
+
+    const setting = new Setting(contentEl)
+      .setName("New storage folder")
+      .setDesc(
+        "Migration writes your feeds and articles to this folder in your vault. Your current data is kept.",
+      )
+      .addText((text) => {
+        text.setValue(defaultMigrationFolder(source));
+        text.inputEl.setAttribute("aria-label", "New storage folder");
+        this.folderInput = text.inputEl;
+      });
+    setting.settingEl.addClass("rss-dashboard-storage-migration-destination");
+
+    const hiddenNote = contentEl.createDiv({
+      cls: "rss-dashboard-modal-message rss-dashboard-storage-migration-hidden",
+    });
+    hiddenNote.createEl("p", {
+      text: "This folder is hidden. Many sync tools skip hidden folders, including the one built into Obsidian.",
+    });
+    const visibleFolderButton = hiddenNote.createEl("button", {
+      text: `Use "${VISIBLE_MIGRATION_FOLDER}"`,
+    });
+    this.visibleFolderButton = visibleFolderButton;
+
+    const updateNote = () => {
+      const folder = this.folderInput?.value ?? "";
+      hiddenNote.hidden = !folder.trim() || !isHiddenFolder(folder);
+    };
+    visibleFolderButton.onclick = () => {
+      if (!this.folderInput) return;
+      this.folderInput.value = VISIBLE_MIGRATION_FOLDER;
+      this.folderInput.focus();
+      updateNote();
+    };
+    this.folderInput?.addEventListener("input", updateNote);
+    updateNote();
   }
 
   private async migrate(
@@ -85,12 +139,28 @@ export class StorageMigrationModal extends AccessibleModal {
     exportButton: HTMLButtonElement,
     laterButton: HTMLButtonElement,
   ): Promise<void> {
+    const source = this.plugin.getMigrationSource();
+    const folder = this.folderInput?.value;
+    if (source && folder !== undefined) {
+      const problem = migrationFolderProblem(folder, source);
+      if (problem) {
+        this.showError(problem);
+        this.folderInput?.focus();
+        return;
+      }
+    }
+
+    this.clearError();
     this.setBusy(true, migrateButton, exportButton, laterButton);
     migrateButton.setText("Migrating…");
 
     try {
-      await this.plugin.backupAndMigrateStorageToV2();
-      new Notice("Successfully migrated to shard storage v2.");
+      await this.plugin.backupAndMigrateStorageToV2(folder);
+      new Notice(
+        folder === undefined
+          ? "Successfully migrated to shard storage v2."
+          : `Successfully migrated to shard storage v2 in "${toMigrationDestination(folder).metadataFolder}".`,
+      );
       this.close();
     } catch (error) {
       console.error("Migration failed:", error);
@@ -148,6 +218,12 @@ export class StorageMigrationModal extends AccessibleModal {
     this.errorEl.hidden = false;
   }
 
+  private clearError(): void {
+    if (!this.errorEl) return;
+    this.errorEl.setText("");
+    this.errorEl.hidden = true;
+  }
+
   private errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
   }
@@ -156,5 +232,7 @@ export class StorageMigrationModal extends AccessibleModal {
     for (const button of buttons) {
       button.disabled = busy;
     }
+    if (this.folderInput) this.folderInput.disabled = busy;
+    if (this.visibleFolderButton) this.visibleFolderButton.disabled = busy;
   }
 }

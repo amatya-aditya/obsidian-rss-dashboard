@@ -3,22 +3,31 @@ import * as obsidian from "obsidian";
 import { StorageMigrationModal } from "../../../src/modals/storage-migration-modal";
 import type RssDashboardPlugin from "../../../main";
 import { MigrationBlockedError } from "../../../src/services/feed-storage-importer";
+import type { MigrationSource } from "../../../src/services/migration-destination";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 interface TestPlugin {
   settings: {
     storageMode: string;
   };
+  getMigrationSource: () => MigrationSource | null;
   saveSettings: () => Promise<void>;
-  backupAndMigrateStorageToV2: () => Promise<void>;
+  backupAndMigrateStorageToV2: (folder?: string) => Promise<void>;
   exportPortableDataBundle: () => Promise<void>;
 }
 
 function createPlugin(
   overrides: Partial<TestPlugin["settings"]> = {},
+  storageFolder = ".rss-dashboard-data/feeds",
 ): TestPlugin {
+  const settings = { storageMode: "legacy-json", ...overrides };
   return {
-    settings: { storageMode: "legacy-json", ...overrides },
+    settings,
+    getMigrationSource: () => ({
+      mode: settings.storageMode as MigrationSource["mode"],
+      storageFolder,
+      configDir: ".vault-config",
+    }),
     saveSettings: vi.fn(async () => {}),
     backupAndMigrateStorageToV2: vi.fn(async () => {}),
     exportPortableDataBundle: vi.fn(async () => {}),
@@ -41,6 +50,26 @@ function findButton(
   return Array.from(modal.contentEl.querySelectorAll("button")).find((button) =>
     button.textContent?.includes(label),
   );
+}
+
+function folderInput(modal: StorageMigrationModal): HTMLInputElement {
+  const input = modal.contentEl.querySelector("input");
+  if (!input) throw new Error("No destination folder input");
+  return input;
+}
+
+function typeFolder(modal: StorageMigrationModal, folder: string): void {
+  const input = folderInput(modal);
+  input.value = folder;
+  input.dispatchEvent(new Event("input"));
+}
+
+function hiddenNote(modal: StorageMigrationModal): HTMLElement {
+  const note = modal.contentEl.querySelector<HTMLElement>(
+    ".rss-dashboard-storage-migration-hidden",
+  );
+  if (!note) throw new Error("No hidden-folder note");
+  return note;
 }
 
 function flushPromises(): Promise<void> {
@@ -117,6 +146,92 @@ describe("StorageMigrationModal", () => {
     await flushPromises();
 
     expect(plugin.backupAndMigrateStorageToV2).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the destination before it writes and migrates there", async () => {
+    const plugin = createPlugin({}, "Feeds");
+    const modal = openModal(plugin);
+
+    expect(folderInput(modal).value).toBe("RSS Dashboard/Feed storage");
+    expect(hiddenNote(modal).hidden).toBe(true);
+
+    findButton(modal, "Migrate")?.click();
+    await flushPromises();
+
+    expect(plugin.backupAndMigrateStorageToV2).toHaveBeenCalledWith(
+      "RSS Dashboard/Feed storage",
+    );
+  });
+
+  it("lets a vault in hidden storage choose the visible folder", async () => {
+    const plugin = createPlugin();
+    const modal = openModal(plugin);
+
+    expect(folderInput(modal).value).toBe(".rss-dashboard-data-v2");
+    expect(hiddenNote(modal).hidden).toBe(false);
+    expect(hiddenNote(modal).textContent).toContain("sync tools skip");
+
+    findButton(modal, "RSS Dashboard/Feed storage")?.click();
+    expect(hiddenNote(modal).hidden).toBe(true);
+
+    findButton(modal, "Migrate")?.click();
+    await flushPromises();
+
+    expect(plugin.backupAndMigrateStorageToV2).toHaveBeenCalledWith(
+      "RSS Dashboard/Feed storage",
+    );
+  });
+
+  it("names the new folder in the success notice", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const modal = openModal(createPlugin());
+    typeFolder(modal, "My feeds/");
+
+    findButton(modal, "Migrate")?.click();
+    await flushPromises();
+
+    expect(
+      debug.mock.calls.some(
+        ([prefix, message]) =>
+          prefix === "[Stub Notice]" && String(message).includes('"My feeds"'),
+      ),
+    ).toBe(true);
+  });
+
+  it("rejects an unusable folder without starting the migration", async () => {
+    const plugin = createPlugin({ storageMode: "vault-shards" }, "Feeds");
+    const modal = openModal(plugin);
+
+    for (const folder of ["  ", "../outside", "feeds/new"]) {
+      typeFolder(modal, folder);
+      findButton(modal, "Migrate")?.click();
+      await flushPromises();
+      const alert = modal.contentEl.querySelector<HTMLElement>("[role=alert]");
+      expect(alert?.hidden).toBe(false);
+    }
+
+    expect(plugin.backupAndMigrateStorageToV2).not.toHaveBeenCalled();
+  });
+
+  it("retries into another folder after a destination conflict", async () => {
+    const plugin = createPlugin();
+    const migrate = vi
+      .fn<(folder?: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("already contains data"))
+      .mockResolvedValueOnce(undefined);
+    plugin.backupAndMigrateStorageToV2 = migrate;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const modal = openModal(plugin);
+
+    findButton(modal, "Migrate")?.click();
+    await flushPromises();
+    expect(folderInput(modal).disabled).toBe(false);
+
+    typeFolder(modal, "Empty folder");
+    findButton(modal, "Retry")?.click();
+    await flushPromises();
+
+    expect(migrate).toHaveBeenLastCalledWith("Empty folder");
   });
 
   it("exports readable data on 'Export'", async () => {

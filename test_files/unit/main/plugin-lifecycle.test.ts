@@ -2523,6 +2523,41 @@ describe("storage mode change metadata routing", () => {
     );
   });
 
+  it("migrates into the folder the user chose", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+
+    await plugin.migrateToVaultShardsV2("My feeds");
+
+    expect(plugin.settings.metadataStorageFolder).toBe("My feeds");
+    expect(plugin.settings.storageFolder).toBe("My feeds/feeds");
+    expect(await plugin.app.vault.adapter.exists("My feeds/data.json")).toBe(
+      true,
+    );
+    expect(
+      await plugin.app.vault.adapter.exists(".rss-dashboard-data-v2/data.json"),
+    ).toBe(false);
+  });
+
+  it("writes nothing when the chosen folder is inside the config folder", async () => {
+    plugin.settings = {
+      ...DEFAULT_SETTINGS,
+      storageMode: "legacy-json",
+      feeds: [sampleFeed],
+    } as RssDashboardSettings;
+    const writeSpy = vi.spyOn(plugin.app.vault.adapter, "write");
+
+    await expect(
+      plugin.migrateToVaultShardsV2(`${plugin.app.vault.configDir}/feeds`),
+    ).rejects.toThrow(/outside/);
+
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(plugin.settings.storageMode).toBe("legacy-json");
+  });
+
   it("captures an independent settings snapshot and exact plugin data bytes", async () => {
     const adapter = plugin.app.vault.adapter as unknown as {
       exists(path: string): Promise<boolean>;

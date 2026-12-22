@@ -67,7 +67,6 @@ import {
   type DeprecatedStorageMode,
   type DeprecatedVaultSnapshot,
   type StartupRecordWriter,
-  type V2MigrationDestination,
   type V2MigrationWriter,
 } from "./src/services/feed-storage-importer";
 import {
@@ -135,6 +134,12 @@ import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
+import {
+  defaultMigrationFolder,
+  migrationFolderProblem,
+  toMigrationDestination,
+  type MigrationSource,
+} from "./src/services/migration-destination";
 import {
   AutoReadRuleConfirmModal,
   type AutoReadRuleMode,
@@ -2556,11 +2561,13 @@ export default class RssDashboardPlugin extends Plugin {
     return pathModule.join(basePath, targetPath);
   }
 
-  public migrateToVaultShardsV2(): Promise<void> {
-    return this.runStorageOperation(() => this.runMigrateToVaultShardsV2());
+  public migrateToVaultShardsV2(folder?: string): Promise<void> {
+    return this.runStorageOperation(() =>
+      this.runMigrateToVaultShardsV2(folder),
+    );
   }
 
-  private async runMigrateToVaultShardsV2(): Promise<void> {
+  private async runMigrateToVaultShardsV2(folder?: string): Promise<void> {
     if (this.settingsLoadFailed) return;
     await this.flushPendingWrites();
     storageLog("Plugin migration v2 requested", {
@@ -2571,7 +2578,11 @@ export default class RssDashboardPlugin extends Plugin {
 
     const snapshot = await this.captureDeprecatedVaultSnapshot();
     if (!snapshot) return;
-    const destination = this.resolveMigrationDestination(snapshot);
+    const source = this.migrationSource(snapshot.mode, snapshot.settings);
+    const chosenFolder = folder ?? defaultMigrationFolder(source);
+    const problem = migrationFolderProblem(chosenFolder, source);
+    if (problem) throw new Error(problem);
+    const destination = toMigrationDestination(chosenFolder);
 
     try {
       const migrated = await migrateDeprecatedVaultToV2(
@@ -2602,7 +2613,26 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  public async backupAndMigrateStorageToV2(): Promise<void> {
+  /** Null when the vault is not on a deprecated storage mode. */
+  public getMigrationSource(): MigrationSource | null {
+    const settings = this.readOnlySettingsBaseline ?? this.settings;
+    const mode = this.settings.storageMode;
+    if (!isDeprecatedStorageMode(mode)) return null;
+    return this.migrationSource(mode as DeprecatedStorageMode, settings);
+  }
+
+  private migrationSource(
+    mode: DeprecatedStorageMode,
+    settings: RssDashboardSettings,
+  ): MigrationSource {
+    return {
+      mode,
+      storageFolder: settings.storageFolder,
+      configDir: this.app.vault.configDir,
+    };
+  }
+
+  public async backupAndMigrateStorageToV2(folder?: string): Promise<void> {
     if (this.settingsLoadFailed) return;
     storageLog("Running backup before migrating to vault-shards-v2");
     try {
@@ -2611,7 +2641,7 @@ export default class RssDashboardPlugin extends Plugin {
       storageError("Backup failed before migration", e);
       new Notice("Backup failed, proceeding with migration...");
     }
-    await this.migrateToVaultShardsV2();
+    await this.migrateToVaultShardsV2(folder);
   }
 
   /**
@@ -2650,23 +2680,6 @@ export default class RssDashboardPlugin extends Plugin {
     const dir =
       configuredDir === "." || configuredDir === "/" ? "" : configuredDir;
     return normalizePath(dir ? `${dir}/data.json` : "data.json");
-  }
-
-  /** A default separate destination; Slice 3 adds the user-facing confirmation. */
-  private resolveMigrationDestination(
-    snapshot: DeprecatedVaultSnapshot,
-  ): V2MigrationDestination {
-    const sourceFolder = normalizePath(snapshot.settings.storageFolder);
-    const hidden =
-      sourceFolder === "" ||
-      (sourceFolder.split("/")[0]?.startsWith(".") ?? true);
-    const metadataFolder = hidden
-      ? ".rss-dashboard-data-v2"
-      : "RSS Dashboard/Feed storage";
-    return {
-      metadataFolder,
-      storageFolder: normalizePath(`${metadataFolder}/feeds`),
-    };
   }
 
   private v2MigrationWriter(): V2MigrationWriter {
