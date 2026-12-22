@@ -9,7 +9,7 @@
  *
  * See: https://github.com/obsidianmd/obsidian-api/issues/123
  */
-import type { App, SettingTab } from "obsidian";
+import type { App, PluginSettingTab } from "obsidian";
 
 export interface SettingManager {
   open: () => void;
@@ -19,7 +19,7 @@ export interface SettingManager {
    * it, and unlike openPagePath it exists on 1.13.4.
    */
   navigateToSearchResult?: (result: {
-    tab: SettingTab;
+    tab: PluginSettingTab;
     pagePath: string[];
   }) => void;
   close?: () => void;
