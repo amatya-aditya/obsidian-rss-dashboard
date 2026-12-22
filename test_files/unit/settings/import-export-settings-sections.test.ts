@@ -89,7 +89,7 @@ beforeEach(() => {
   vi.useRealTimers();
 });
 
-describe("Auto Backup Helpers", () => {
+describe("Import/Export sections", () => {
   describe("Factory reset helpers", () => {
     it("returns the expected plugin-managed local storage keys", () => {
       expect(FACTORY_RESET_LOCAL_STORAGE_KEYS).toEqual([

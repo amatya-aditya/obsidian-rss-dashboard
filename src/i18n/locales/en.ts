@@ -17,6 +17,7 @@ export const en = {
     "Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited.",
   "Copy build details": "Copy build details",
   "Build details copied": "Build details copied",
+  "Could not copy build details": "Could not copy build details",
   "What's new in v{version}?": "What's new in v{version}?",
   About: "About",
   Links: "Links",

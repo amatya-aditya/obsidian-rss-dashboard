@@ -81,6 +81,8 @@ describe("settings root", () => {
     expect(setting.settingEl.classList.contains("setting-item")).toBe(false);
     const status = setting.settingEl.querySelector('[role="alert"]');
     expect(status?.textContent).toContain("user-state.json is missing");
+    // The notice's styles are scoped to this class.
+    expect(status?.closest(".rss-dashboard-settings-surface")).not.toBeNull();
     status?.querySelector("button")?.click();
     expect(retry).toHaveBeenCalledOnce();
   });

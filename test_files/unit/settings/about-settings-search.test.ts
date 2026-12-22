@@ -38,6 +38,8 @@ const LINKS = [
     "Advanced Multi Column",
     "https://github.com/amatya-aditya/advanced-multi-column",
   ],
+  ["Media Slider", "https://github.com/amatya-aditya/obsidian-media-slider"],
+  ["Zen Space", "https://github.com/amatya-aditya/obsidian-zen-space"],
 ] as const;
 
 type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
@@ -68,8 +70,13 @@ function render(definition: SettingDefinition): HTMLElement {
   return setting.settingEl;
 }
 
-function stubClipboard() {
-  const writeText = vi.fn(async () => {});
+const originalClipboard = Object.getOwnPropertyDescriptor(
+  navigator,
+  "clipboard",
+);
+
+function stubClipboard(write: () => Promise<void> = async () => {}) {
+  const writeText = vi.fn(write);
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText },
     configurable: true,
@@ -86,6 +93,11 @@ beforeEach(() => {
 
 afterEach(() => {
   __resetObsidianLanguage();
+  if (originalClipboard) {
+    Object.defineProperty(navigator, "clipboard", originalClipboard);
+  } else {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
 });
 
 describe("About page", () => {
@@ -146,6 +158,24 @@ describe("About page", () => {
     expect(writeText).toHaveBeenCalledWith(BUILD_LABEL);
   });
 
+  it.each([
+    ["copied", async () => {}, "Build details copied"],
+    [
+      "refused",
+      () => Promise.reject(new Error("refused")),
+      "Could not copy build details",
+    ],
+  ])("says so when the copy is %s", async (_result, write, message) => {
+    const notice = vi.spyOn(console, "debug").mockImplementation(() => {});
+    stubClipboard(write);
+
+    render(row("RSS Dashboard")).querySelector("button")?.click();
+
+    await vi.waitFor(() =>
+      expect(notice).toHaveBeenCalledWith("[Stub Notice]", message),
+    );
+  });
+
   it("opens the release note for this version", () => {
     const open = vi
       .spyOn(WhatsNewModal.prototype, "open")
@@ -178,7 +208,8 @@ describe("About page", () => {
   it("describes the plugin and credits its authors", () => {
     const el = render(row("Description"));
 
-    expect(el.classList.contains("setting-item")).toBe(false);
+    // Obsidian's Tab key only stops at links inside a setting row.
+    expect(el.classList.contains("setting-item")).toBe(true);
     expect(
       Array.from(el.querySelectorAll("p")).map((p) => p.textContent),
     ).toEqual([

@@ -23,7 +23,11 @@ export function createRecoveryNotice(
           searchable: false,
           render: (setting) => {
             const containerEl = asContainer(setting);
-            containerEl.addClass("rss-dashboard-settings-recovery-notice");
+            // The surface class is what the notice's own styles are scoped to.
+            containerEl.addClass(
+              "rss-dashboard-settings-surface",
+              "rss-dashboard-settings-recovery-notice",
+            );
             renderStagedStorageRecoveryStatus(containerEl, {
               issues,
               onRetry: () => void plugin.retryStagedStorageRecovery(),

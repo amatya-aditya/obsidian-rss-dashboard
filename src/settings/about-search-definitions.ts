@@ -2,6 +2,7 @@
 import { Notice, setIcon, setTooltip } from "obsidian";
 import type {
   App,
+  Setting,
   SettingDefinition,
   SettingDefinitionGroup,
   SettingDefinitionPage,
@@ -10,7 +11,7 @@ import { t } from "../i18n";
 import { WhatsNewModal } from "../modals/whats-new-modal";
 import { getReleaseNoteForVersion } from "../release-notes";
 import { formatBuildLabel, getBuildInfo } from "../utils/build-info";
-import { asContainer } from "./setting-rows";
+import { copyTextToClipboard } from "../utils/export-utils";
 
 export interface AboutPagePlugin {
   app: App;
@@ -94,8 +95,12 @@ function versionRow(plugin: AboutPagePlugin): SettingDefinition {
       copyButton.onclick = () => {
         // Settings can be its own window, and only a focused window may copy.
         const { clipboard } = copyButton.win.navigator;
-        void clipboard.writeText(buildLabel).then(() => {
-          new Notice(t("Build details copied"));
+        void copyTextToClipboard(buildLabel, clipboard).then((result) => {
+          new Notice(
+            result === "copied"
+              ? t("Build details copied")
+              : t("Could not copy build details"),
+          );
         });
       };
     },
@@ -127,8 +132,10 @@ function whatsNewRows(plugin: AboutPagePlugin): SettingDefinition[] {
   ];
 }
 
-function renderDescription(parent: HTMLElement): void {
-  const el = parent.createDiv({ cls: "rss-dashboard-about-description" });
+function renderDescription(setting: Setting): void {
+  // Stays a setting row: Obsidian's Tab key only stops at links inside one.
+  const el = setting.setClass("rss-dashboard-about-description").settingEl;
+  el.empty();
   el.createEl("p", {
     text: t(
       "RSS Dashboard is a free, open-source community plugin for Obsidian that makes it easy to manage your RSS feeds, YouTube subscriptions, and podcasts in one place.",
@@ -169,7 +176,7 @@ function createGroups(plugin: AboutPagePlugin): SettingDefinitionGroup[] {
         {
           name: "Description",
           searchable: false,
-          render: (setting) => renderDescription(asContainer(setting)),
+          render: renderDescription,
         },
       ],
     },

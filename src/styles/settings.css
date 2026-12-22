@@ -30,9 +30,10 @@
  * 2. Section Backgrounds
  * ============================================ */
 
-/* The settings root draws this notice in a group card, which has no padding. */
+/* The settings root draws this notice in a group card, which has no padding.
+ * With the notice's own margins this leaves an even 10px on every side. */
 .rss-dashboard-settings-recovery-notice {
-  padding: var(--size-4-3) var(--size-4-4);
+  padding-block: 10px 2px;
 }
 
 /* Keep custom settings sections visibly separated. */

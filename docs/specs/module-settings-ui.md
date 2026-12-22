@@ -19,7 +19,9 @@ shared row helpers, proxy checks, version status bar, and template-variable
 help.
 
 Entry points: `RssDashboardSettingTab` and the `create*SettingsPage` functions,
-each taking a narrow plugin interface; `tab-names.ts` as the page catalog; `settings-ui-compat.ts` for Obsidian version shims;
+each taking a narrow plugin interface; `tab-names.ts` as the catalog of pages
+that have a command (every page but FreshRSS); `settings-ui-compat.ts` for
+Obsidian version shims;
 `storage-settings-sections` for the Storage page's rows and actions;
 `general-settings-sections` and `general-settings-proxy-section` for the General
 page's custom rows.
@@ -27,9 +29,9 @@ page's custom rows.
 ## Boundary
 
 Only `settings-tab.ts` is on the `main.ts` importer ratchet, at runtime: it
-passes the plugin to each page. The direction is toward the narrow interface — a page declares the
-settings fields and methods it needs, and `settings-ui-compat` isolates the
-version-dependent UI calls.
+passes the plugin to each page. The direction is toward the narrow interface — a
+page declares the settings fields and methods it needs, and
+`settings-ui-compat` isolates the version-dependent UI calls.
 
 One cross-package edge exists in this direction: `src/utils/domain-icon-helpers.ts`
 imports `settings-ui-compat`. It is one of several upward utils edges, all
@@ -38,7 +40,8 @@ recorded in [the utils spec](./module-utils.md).
 ## Invariants
 
 - **One native-page catalog.** `NATIVE_PAGE_NAMES` in `tab-names.ts` lists the
-  native pages in palette order; adding a page is an entry there, its
+  native pages in Settings order, except FreshRSS, which has no command; the
+  palette puts General and Storage first. Adding a page is an entry there, its
   `*-search-definitions.ts` page in `getSettingDefinitions`, and its command id
   in `EXPECTED_SETTINGS_IDS` (`palette-commands.test.ts`). Counts derive from
   the lists.

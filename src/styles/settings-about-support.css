@@ -5,8 +5,9 @@
  * =============================================================================
  */
 
-.rss-dashboard-about-description {
-  padding: var(--size-4-3) var(--size-4-4);
+/* A setting row for keyboard navigation, laid out as plain text. */
+.setting-item.rss-dashboard-about-description {
+  display: block;
   color: var(--text-muted);
 }
 
@@ -32,6 +33,18 @@
   content: "";
   position: absolute;
   inset: 0;
+}
+
+/* Drawn on the row, because the button and link themselves have no ring. */
+.setting-item.rss-dashboard-about-link-row
+  .rss-dashboard-about-row-link:focus-visible::after {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.rss-dashboard-about-description .rss-dashboard-about-link:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
 }
 
 .setting-item-name > button.rss-dashboard-about-row-link {

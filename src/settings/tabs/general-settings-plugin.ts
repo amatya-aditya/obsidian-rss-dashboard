@@ -6,7 +6,6 @@ import type { ProxyCheckStore } from "../../utils/proxy-check";
 
 export interface GeneralSettingsPlugin {
   app: App;
-  settingTab: { display(): void } | null;
   settings: RssDashboardSettings;
   saveSettings(): Promise<void>;
   getActiveDashboardView(): Promise<{

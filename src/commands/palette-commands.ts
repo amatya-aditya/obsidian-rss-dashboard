@@ -48,7 +48,7 @@ export interface PaletteCommandPlugin {
 }
 
 /** Turns a settings page name into its command id segment. */
-function slugifyTabName(name: string): string {
+function slugifyPageName(name: string): string {
   return name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -65,12 +65,12 @@ function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
       (name) => name !== "General" && name !== "Storage",
     ),
   ];
-  for (const tabName of names) {
+  for (const pageName of names) {
     plugin.addCommand({
-      id: `open-settings-${slugifyTabName(tabName)}`,
-      name: `Open settings: ${tabName.toLowerCase()}`,
+      id: `open-settings-${slugifyPageName(pageName)}`,
+      name: `Open settings: ${pageName.toLowerCase()}`,
       callback: () => {
-        void plugin.openSettingsToTab(tabName);
+        void plugin.openSettingsToTab(pageName);
       },
     });
   }

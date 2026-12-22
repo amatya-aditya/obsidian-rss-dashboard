@@ -339,7 +339,7 @@ export function proxyCheckStatusLabel(result: ProxyCheckResult): string {
 
 /**
  * The plugin's session-only holder for the proxy check. The General tab reads
- * and writes it, so a run survives a settings-tab switch and is gone on
+ * and writes it, so a run survives leaving the General page and is gone on
  * reload. Nothing here is persisted, and nothing runs on its own.
  */
 export class ProxyCheckStore {
