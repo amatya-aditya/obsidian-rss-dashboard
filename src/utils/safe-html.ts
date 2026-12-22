@@ -128,7 +128,6 @@ const URL_ATTRIBUTES = new Set([
   "formaction",
   "cite",
   "background",
-  "ping",
   "longdesc",
   "lowsrc",
   "dynsrc",
@@ -142,6 +141,21 @@ const URL_ATTRIBUTES = new Set([
   "xlink:href",
   "xml:base",
 ]);
+
+/**
+ * Attributes that only report a click or a load to another address. Feed
+ * content never needs them, so they are dropped whatever their value.
+ */
+const REPORTING_ATTRIBUTES = ["ping", "attributionsrc"];
+
+/** Removes the reporting attributes from HTML that is kept as HTML. */
+export function removeReportingAttributes(root: ParentNode): void {
+  for (const name of REPORTING_ATTRIBUTES) {
+    root.querySelectorAll(`[${name}]`).forEach((el) => {
+      el.removeAttribute(name);
+    });
+  }
+}
 
 export interface SafeHtmlOptions {
   mode?: "strict" | "rich";
@@ -245,6 +259,10 @@ function copySafeAttributes(fromEl: HTMLElement, toEl: HTMLElement): void {
     }
 
     if (name === "style") {
+      return;
+    }
+
+    if (REPORTING_ATTRIBUTES.includes(name)) {
       return;
     }
 
