@@ -178,14 +178,22 @@ function episodeDate(episode: FeedItem | null): number | null {
 function episodeIndex(
   folder: string,
   episodes: readonly FeedItem[],
-): Map<string, FeedItem> {
+): (path: string) => FeedItem | null {
   const byPath = new Map<string, FeedItem>();
+  // A show's folder can exist under another case than the feed title's.
+  const byLowerPath = new Map<string, FeedItem>();
   for (const episode of episodes) {
     if (!episode.audioUrl && !episode.enclosure?.url) continue;
-    byPath.set(expectedPodcastAudioPath(folder, episode), episode);
-    byPath.set(legacyExpectedPodcastAudioPath(folder, episode), episode);
+    for (const path of [
+      expectedPodcastAudioPath(folder, episode),
+      legacyExpectedPodcastAudioPath(folder, episode),
+    ]) {
+      byPath.set(path, episode);
+      byLowerPath.set(path.toLowerCase(), episode);
+    }
   }
-  return byPath;
+  return (path) =>
+    byPath.get(path) ?? byLowerPath.get(path.toLowerCase()) ?? null;
 }
 
 /** Builds the table's model from the files inside the configured folder. */
@@ -195,13 +203,13 @@ export function buildPodcastDownloadInventory(
   const folder = normalizedPodcastAudioFolder(input.folder);
   const prefix = `${folder}/`;
   const rootLabel = folder.split("/").pop() || folder;
-  const episodesByPath = episodeIndex(folder, input.episodes);
+  const episodeAt = episodeIndex(folder, input.episodes);
   const groupsByDirectory = new Map<string, PodcastDownloadRow[]>();
 
   for (const file of input.files) {
     const path = normalizePath(file.path);
     if (!path.startsWith(prefix)) continue;
-    const episode = episodesByPath.get(path) ?? null;
+    const episode = episodeAt(path);
     const downloadedAt = input.downloadedAt?.(path) ?? null;
     if (!isPodcastAudioPath(path) && !episode && downloadedAt === null) {
       continue;

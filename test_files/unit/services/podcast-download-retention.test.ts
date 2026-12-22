@@ -253,6 +253,21 @@ describe("podcast kept downloads store", () => {
 });
 
 describe("podcast download retention", () => {
+  it("finds downloads in a folder that differs from the setting only in case (#2139)", async () => {
+    const app = App.createMock();
+    const path = "rss dashboard/Saved Podcasts/Example Show/old episode.mp3";
+    await addAudio(app, path);
+    const downloads = testDownloads();
+    const retention = retentionFor(app, {
+      media: mediaSettings({ podcastDownloadAutoDelete: true }),
+      downloads,
+      records: { getDownloadedAt: () => now - 40 * day },
+    });
+
+    expect(retention.sweep()).toBe(1);
+    expect(downloads.queued).toEqual([path]);
+  });
+
   it("ages a file from this device's own download time", async () => {
     const app = App.createMock();
     const old = episodeFile("old episode");

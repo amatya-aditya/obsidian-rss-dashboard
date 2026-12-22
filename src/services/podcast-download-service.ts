@@ -7,7 +7,11 @@ import {
   type TAbstractFile,
 } from "obsidian";
 import type { FeedItem } from "../types/types";
-import { ensureVaultFolder, trashVaultFile } from "../utils/vault-files";
+import {
+  ensureVaultFolder,
+  indexedFolderPath,
+  trashVaultFile,
+} from "../utils/vault-files";
 import {
   DEFAULT_PODCAST_AUDIO_FOLDER,
   expectedPodcastAudioPath,
@@ -112,13 +116,26 @@ export class PodcastDownloadService {
   findDownloadedEpisode(item: FeedItem): TFile | null {
     const folder = this.normalizedFolder();
     const currentPath = expectedPodcastAudioPath(folder, item);
-    const currentFile = this.app.vault.getAbstractFileByPath(currentPath);
-    if (currentFile instanceof TFile) return currentFile;
+    const currentFile = this.indexedFile(currentPath);
+    if (currentFile) return currentFile;
 
     const legacyPath = legacyExpectedPodcastAudioPath(folder, item);
     if (legacyPath === currentPath) return null;
-    const legacyFile = this.app.vault.getAbstractFileByPath(legacyPath);
-    return legacyFile instanceof TFile ? legacyFile : null;
+    return this.indexedFile(legacyPath);
+  }
+
+  /** The file at `path`, also when its folders differ from `path` in case. */
+  private indexedFile(path: string): TFile | null {
+    const { vault } = this.app;
+    const exact = vault.getAbstractFileByPath(path);
+    if (exact instanceof TFile) return exact;
+
+    const slash = path.lastIndexOf("/");
+    const folder = indexedFolderPath(this.app, path.slice(0, slash));
+    const file = vault.getAbstractFileByPath(
+      `${folder}/${path.slice(slash + 1)}`,
+    );
+    return file instanceof TFile ? file : null;
   }
 
   getAudioFileState(item: FeedItem): PodcastAudioFileState {
@@ -158,13 +175,13 @@ export class PodcastDownloadService {
       return null;
     }
 
-    const targetPath = this.getExpectedPath(item);
+    const expectedPath = this.getExpectedPath(item);
     const job: PodcastDownloadJob = {
       controller: new AbortController(),
       progress: { bytesWritten: 0, totalBytes: null },
       committing: false,
       result: Promise.resolve().then(() =>
-        this.fetchAndSave(item, audioUrl, targetPath, job),
+        this.fetchAndSave(item, audioUrl, expectedPath, job),
       ),
     };
     this.downloadsInProgress.set(key, job);
@@ -300,16 +317,21 @@ export class PodcastDownloadService {
   private async fetchAndSave(
     item: FeedItem,
     audioUrl: string,
-    targetPath: string,
+    expectedPath: string,
     job: PodcastDownloadJob,
   ): Promise<TFile | null> {
     const { signal } = job.controller;
+    let targetPath = expectedPath;
     try {
       signal.throwIfAborted();
-      await ensureVaultFolder(
+      const slash = expectedPath.lastIndexOf("/");
+      // The folder can exist under another case; the vault index only finds the
+      // file under the folder's own spelling.
+      const folder = await ensureVaultFolder(
         this.app,
-        targetPath.slice(0, targetPath.lastIndexOf("/")),
+        expectedPath.slice(0, slash),
       );
+      targetPath = `${folder}/${expectedPath.slice(slash + 1)}`;
       await downloadPodcastAudio(this.app.vault, audioUrl, targetPath, {
         signal,
         onProgress: (progress) => {
@@ -416,8 +438,10 @@ export class PodcastDownloadService {
    */
   private watchAudioFolder(): void {
     if (this.folderWatchers.length > 0) return;
-    const holdsStoredCopy = (path: string): boolean => {
-      const folder = this.normalizedFolder();
+    const holdsStoredCopy = (changedPath: string): boolean => {
+      // Compared without case: the folder on disk can differ from the setting.
+      const path = changedPath.toLowerCase();
+      const folder = this.normalizedFolder().toLowerCase();
       // The folder itself counts: deleting or moving it removes every copy.
       return path === folder || path.startsWith(`${folder}/`);
     };

@@ -65,6 +65,34 @@ function findChildFolder(parent: TFolder, name: string): TFolder | null {
 }
 
 /**
+ * Returns the folder at `path` as the vault index spells it, matching each
+ * segment exactly first and otherwise by a folder that differs only in case.
+ * From the first segment the index doesn't have, the path is kept as given.
+ *
+ * This is the read-only counterpart of `ensureVaultFolder`: a file saved under
+ * the path that function returns is found again under this one.
+ */
+export function indexedFolderPath(app: App, path: string): string {
+  const normalizedPath = normalizePath(path);
+  const { vault } = app;
+  if (vault.getAbstractFileByPath(normalizedPath) instanceof TFolder) {
+    return normalizedPath;
+  }
+
+  const segments = normalizedPath.split("/").filter((segment) => segment);
+  let folder = vault.getRoot();
+  for (const [index, segment] of segments.entries()) {
+    const child = findChildFolder(folder, segment);
+    if (!child) {
+      const missing = segments.slice(index).join("/");
+      return index === 0 ? missing : `${folder.path}/${missing}`;
+    }
+    folder = child;
+  }
+  return folder.path;
+}
+
+/**
  * Makes sure the folder at `path` exists, creating each missing segment, and
  * returns the folder's path as it is on disk.
  *
