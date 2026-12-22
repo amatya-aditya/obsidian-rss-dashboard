@@ -41,8 +41,27 @@ const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
 const MOBILE_SETTINGS_READY_TIMEOUT_MS = 10_000;
 
-/** Pages the sweep opens; #2070 tracks covering the rest. */
-const AUDITED_PAGES = ["General", "Import/Export", "About"];
+/**
+ * Pages that must exist. The sweep audits every page the running app lists, so a
+ * new page is covered without an entry here; a removed or renamed one fails.
+ */
+const REQUIRED_PAGES = [
+  "Display",
+  "General",
+  "Sidebar",
+  "Media",
+  "Article saving",
+  "Highlights",
+  "Rules",
+  "Tags",
+  "Storage",
+  "Import/Export",
+  "FreshRSS",
+  "About",
+];
+
+/** Pages left out for a known layout bug, each with its issue number. */
+const EXCLUDED_PAGES = new Map();
 
 const HOST = "localhost";
 
@@ -59,7 +78,6 @@ Options:
                          the vault window and check a phone pane. Implies --touch
                          and defaults --widths to ${MOBILE_WIDTHS.join(",")}.
   --widths <list>        Comma-separated window widths. Default: ${DEFAULT_WIDTHS.join(",")}.
-  --tag-opacity          Open and measure tag opacity controls on the Tags page.
   --port <n>             Debug port, when the profile has no DevToolsActivePort.
   --help                 Print this text.
 `;
@@ -86,8 +104,6 @@ function parseArgs(argv) {
         .map((entry) => Number(entry.trim()))
         .filter((entry) => Number.isFinite(entry) && entry > 0);
       i += 1;
-    } else if (arg === "--tag-opacity") {
-      options.tagOpacity = true;
     } else if (arg === "--port") {
       options.port = Number(value);
       i += 1;
@@ -188,6 +204,12 @@ function auditExpression(name) {
     (ellipsized(style) ? truncations : issues).push(describe(el) + ' loses ' + lost + 'px');
   }
 
+  // Obsidian's toggle is 40px wide; one that grows with its row reads as a slider.
+  for (const toggle of pane.querySelectorAll('.checkbox-container')) {
+    const width = Math.round(toggle.getBoundingClientRect().width);
+    if (width > 64) issues.push(describe(toggle) + ': toggle is ' + width + 'px wide');
+  }
+
   const paneWidth = pane.clientWidth;
   const expected = paneWidth <= 400 ? 'column' : 'row';
   for (const row of pane.querySelectorAll('.setting-item')) {
@@ -209,8 +231,15 @@ function auditExpression(name) {
     const control = row.querySelector(':scope > .setting-item-control');
     if (!control || control.children.length === 0) continue;
     const rowColor = getComputedStyle(row).backgroundColor;
-    const group = row.closest('.rss-dashboard-settings-group, .setting-items');
-    const groupColor = group ? getComputedStyle(group).backgroundColor : null;
+    // Tags nests an unfilled group inside core's filled one: the fill counts.
+    const groups = '.rss-dashboard-settings-group, .setting-items';
+    let group = row.closest(groups);
+    let groupColor = null;
+    while (group) {
+      groupColor = getComputedStyle(group).backgroundColor;
+      if (!transparent(groupColor)) break;
+      group = group.parentElement?.closest(groups);
+    }
     if (transparent(rowColor) && (!groupColor || transparent(groupColor))) {
       issues.push(describe(row) + ': no row or group background');
     }
@@ -223,12 +252,29 @@ function auditExpression(name) {
 })()`;
 }
 
+/** Splits the pages the app lists into those to audit and those it lacks. */
+export function planSettingsPages(found, { required, excluded }) {
+  return {
+    audited: found.filter((name) => !excluded.has(name)),
+    missing: required.filter((name) => !found.includes(name)),
+  };
+}
+
+async function listSettingsPages(connection) {
+  const names = await evaluate(
+    connection,
+    `JSON.stringify([...document.querySelectorAll('.setting-item.mod-navigable .setting-item-name')]
+      .map((name) => name.textContent.trim()))`,
+  );
+  return JSON.parse(names.value);
+}
+
 async function clickSettingsPage(connection, name) {
   return evaluate(
     connection,
     `(() => {
       const candidates = [...document.querySelectorAll('.setting-item.mod-navigable')];
-      const page = candidates.find((candidate) => candidate.textContent.trim() === ${JSON.stringify(name)});
+      const page = candidates.find((candidate) => candidate.querySelector('.setting-item-name')?.textContent.trim() === ${JSON.stringify(name)});
       if (!page) return 'missing';
       page.click();
       return 'clicked';
@@ -482,6 +528,53 @@ export function auditTagOpacity(pane) {
   return issues;
 }
 
+/**
+ * Checks clear buttons stay compact and pinned to the input end. An empty input
+ * hides its button, so it is filled for the measurement and restored; setting
+ * `value` fires no event, so nothing is saved.
+ */
+export function auditSettingsClearButtons(pane, requireVisible) {
+  const view = pane.ownerDocument.defaultView;
+  const issues = [];
+  let visibleButtons = 0;
+  for (const wrap of pane.querySelectorAll(".rss-input-clear")) {
+    const input = wrap.querySelector("input");
+    const button = wrap.querySelector(
+      "button.search-input-clear-button.rss-input-clear-button",
+    );
+    if (!input || !button || input.disabled || input.readOnly) continue;
+
+    const wasEmpty = input.value === "";
+    try {
+      if (wasEmpty) input.value = "1";
+      const inputBox = input.getBoundingClientRect();
+      const buttonBox = button.getBoundingClientRect();
+      if (buttonBox.width === 0) continue;
+
+      visibleButtons += 1;
+      const label =
+        wrap
+          .closest(".setting-item")
+          ?.querySelector(".setting-item-name")
+          ?.textContent?.trim() || "Input";
+      const rtl = view.getComputedStyle(wrap).direction === "rtl";
+      const endOffset = rtl
+        ? Math.abs(buttonBox.left - inputBox.left)
+        : Math.abs(buttonBox.right - inputBox.right);
+      if (buttonBox.width > 32 || endOffset > 2) {
+        issues.push(
+          `${label}: clear button is ${Math.round(buttonBox.width)}px wide with ${Math.round(endOffset)}px end offset (expected at most 32px wide and 2px offset)`,
+        );
+      }
+    } finally {
+      if (wasEmpty) input.value = "";
+    }
+  }
+  if (requireVisible && visibleButtons === 0)
+    issues.push("expected a visible clear button");
+  return issues;
+}
+
 async function runSweep(connection, options) {
   const failures = [];
   const truncationNotes = new Set();
@@ -518,7 +611,14 @@ async function runSweep(connection, options) {
       continue;
     }
 
-    for (const name of AUDITED_PAGES) {
+    const plan = planSettingsPages(await listSettingsPages(connection), {
+      required: REQUIRED_PAGES,
+      excluded: EXCLUDED_PAGES,
+    });
+    for (const name of plan.missing)
+      failures.push(`${width}px ${name}: native page navigation item missing`);
+
+    for (const name of plan.audited) {
       checks += 1;
       const page = await clickSettingsPage(connection, name);
       if (page.value === "missing") {
@@ -537,32 +637,24 @@ async function runSweep(connection, options) {
           failures.push(`${width}px ${name}: ${issue}`);
         for (const note of audit.truncations)
           truncationNotes.add(`${width}px ${name}: ${note}`);
+
+        const controls = await evaluate(
+          connection,
+          `(() => {
+            const pane = document.querySelector('.setting-page-content');
+            const issues = (${auditSettingsClearButtons.toString()})(pane, ${name === "Storage"});
+            if (${name === "Tags"}) issues.push(...(${auditTagOpacity.toString()})(pane));
+            return JSON.stringify(issues);
+          })()`,
+        );
+        for (const issue of JSON.parse(controls.value))
+          failures.push(`${width}px ${name}: ${issue}`);
       }
       await evaluate(
         connection,
         "document.querySelector('.setting-page-back-button')?.click()",
       );
       await delay(350);
-    }
-    if (options.tagOpacity) {
-      checks += 1;
-      const tagsPage = await clickSettingsPage(connection, "Tags");
-      if (tagsPage.value === "missing") {
-        failures.push(`${width}px Tags: native page navigation item missing`);
-      } else {
-        await delay(350);
-        const opacity = await evaluate(
-          connection,
-          `JSON.stringify((${auditTagOpacity.toString()})(document.querySelector('.setting-page-content')))`,
-        );
-        for (const issue of JSON.parse(opacity.value))
-          failures.push(`${width}px Tags: ${issue}`);
-        await evaluate(
-          connection,
-          "document.querySelector('.setting-page-back-button')?.click()",
-        );
-        await delay(350);
-      }
     }
   }
 
@@ -609,6 +701,8 @@ async function main() {
       mobileConnection.close();
   }
 
+  for (const [name, issue] of EXCLUDED_PAGES)
+    console.log(`not audited: ${name} (issue #${issue})`);
   for (const note of sweep.truncationNotes) {
     console.log(`truncated (not a failure): ${note}`);
   }

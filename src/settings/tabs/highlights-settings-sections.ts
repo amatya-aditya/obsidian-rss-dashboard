@@ -357,7 +357,7 @@ export function renderNewHighlightWordForm(
     .setName("Word or phrase")
     .addText((text) => {
       text.setPlaceholder("Enter word to highlight").setDisabled(disabled);
-      addInputClearButton(text.inputEl).disabled = disabled;
+      addInputClearButton(text.inputEl, { fill: true }).disabled = disabled;
     });
 
   const wholeWordSetting = new Setting(newWordContainer)
