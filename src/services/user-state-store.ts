@@ -158,12 +158,12 @@ export class UserStateStore {
   private app: App;
   private journal: UserStateJournal | null = null;
   /**
-   * This device's checkpoint the current load replayed over, waiting for the
+   * The per-device checkpoints the current load replayed over, waiting for the
    * load to finish so the write gate is open again. The load holds the gate
    * closed while it hydrates, so `truncateJournal` would skip the work if it
    * ran there (#1520).
    */
-  private pendingLoadTruncationCheckpoint = 0;
+  private pendingLoadTruncationCheckpoints: Record<string, number> = {};
   /** Settles once every save requested so far has finished (#2091). */
   private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
@@ -244,7 +244,7 @@ export class UserStateStore {
    * with none, and reports whether `user-state.json` was loaded.
    */
   public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
-    this.pendingLoadTruncationCheckpoint = 0;
+    this.pendingLoadTruncationCheckpoints = {};
     this.restoredUserStateKeys.clear();
     const userStateResult = await this.readUserState(settings);
     this.recordUserStateHealth(userStateResult.status);
@@ -356,14 +356,13 @@ export class UserStateStore {
     const records = await this.journal.read();
     if (!replay) return;
     foldUserStateJournalRecords(states, records, checkpointByDevice);
-    // This load read the snapshot back with its checkpoint intact, so this
-    // device's records that checkpoint covers are no longer the only copy. The
-    // load holds the write gate closed until it finishes, though, so hand the
-    // truncation to `completeLoad` for once the gate reopens (#1520). A foreign
-    // device's checkpoint never bounds this device's journal (#1380).
+    // This load read the snapshot back with its checkpoints intact, so the
+    // records they cover are no longer the only copy. Records replayed just now
+    // are not covered until a save writes them (#2129). The load holds the write
+    // gate closed until it finishes, though, so hand the truncation to
+    // `completeLoad` for once the gate reopens (#1520).
     if (trackLoadBookkeeping) {
-      this.pendingLoadTruncationCheckpoint =
-        checkpointByDevice[this.journal.deviceId] ?? 0;
+      this.pendingLoadTruncationCheckpoints = checkpointByDevice;
     }
   }
 
@@ -372,12 +371,12 @@ export class UserStateStore {
    * reopened: drops the records the snapshot read at the start of the load
    * already covers. A load that failed, unreadable vault metadata, and the 3.0
    * read-only cutoff all leave the gate closed, so nothing is dropped then; the
-   * remembered checkpoint is cleared either way (#1520).
+   * remembered checkpoints are cleared either way (#1520).
    */
   public async completeLoad(): Promise<void> {
-    const checkpointSequence = this.pendingLoadTruncationCheckpoint;
-    this.pendingLoadTruncationCheckpoint = 0;
-    await this.truncateJournal(checkpointSequence);
+    const checkpointByDevice = this.pendingLoadTruncationCheckpoints;
+    this.pendingLoadTruncationCheckpoints = {};
+    await this.truncateJournal(checkpointByDevice);
   }
 
   /**
@@ -399,22 +398,18 @@ export class UserStateStore {
   }
 
   /**
-   * This device's checkpoint that a previously-read snapshot held, or 0. Used by
-   * `save` to bound truncation by a checkpoint that survived on disk rather than
-   * the one being written right now (#1380).
+   * The per-device checkpoints a previously-read snapshot held, or none. Used by
+   * `save` to bound truncation by checkpoints that survived on disk rather than
+   * the ones being written right now (#1380).
    */
-  private checkpointReadBack(
+  private checkpointsReadBack(
     existing:
       | { status: "missing" }
       | { status: "unreadable" }
       | { status: "ok"; file: UserStateFile },
-  ): number {
-    if (existing.status !== "ok") return 0;
-    return (
-      this.resolvedCheckpointByDevice(existing.file)[
-        this.journal?.deviceId ?? ""
-      ] ?? 0
-    );
+  ): Record<string, number> {
+    if (existing.status !== "ok") return {};
+    return this.resolvedCheckpointByDevice(existing.file);
   }
 
   /**
@@ -688,10 +683,10 @@ export class UserStateStore {
     // Keep the records this checkpoint just folded in: a sync client can
     // replace the snapshot with an older copy right after the write, and the
     // journal is the only copy of that change until a later read shows the
-    // checkpoint on disk. Truncate through this device's checkpoint that the
-    // existing file already held before this write, never the one just written
-    // and never a foreign device's entry (#1380).
-    await this.truncateJournal(this.checkpointReadBack(existing));
+    // checkpoint on disk. Truncate through the per-device checkpoints that the
+    // existing file already held before this write, never the ones just written
+    // (#1380).
+    await this.truncateJournal(this.checkpointsReadBack(existing));
     this.restoredUserStateKeys = stagedRestoredKeys;
     settleRemovals();
     storageLog(
@@ -1008,19 +1003,20 @@ export class UserStateStore {
   }
 
   /**
-   * Drops the records a checkpoint that survived on disk already covers. Callers
-   * pass this device's checkpoint read back from the snapshot, never one just
+   * Drops the records that checkpoints on disk already cover. Callers pass the
+   * per-device checkpoints read back from the snapshot, never ones just
    * written, so the journal stays the only copy of a change until the shared
    * file has been seen holding it (#1380). A failure is logged, not surfaced:
    * leftover records are skipped by replay through the snapshot's checkpoint
    * (#1387).
    */
-  private async truncateJournal(checkpointSequence: number): Promise<void> {
+  private async truncateJournal(
+    checkpointByDevice: Readonly<Record<string, number>>,
+  ): Promise<void> {
     if (!this.journal || this.getStorageMode() !== "vault-shards-v2") return;
-    if (checkpointSequence <= 0) return;
     if (this.isPersistenceSuppressed()) return;
     try {
-      await this.journal.truncateThrough(checkpointSequence);
+      await this.journal.dropCoveredRecords(checkpointByDevice);
     } catch (error) {
       storageError(
         "Failed to truncate the user-state journal after checkpoint",
