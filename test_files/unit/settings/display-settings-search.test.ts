@@ -22,6 +22,7 @@ import type RssDashboardPlugin from "../../../main";
 import { RssDashboardSettingTab } from "../../../src/settings/settings-tab";
 import { ProxyCheckStore } from "../../../src/utils/proxy-check";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 
 type RenderGroup = Parameters<SettingDefinitionRender["render"]>[1];
 
@@ -543,7 +544,7 @@ describe("legacy All settings block", () => {
     const surface = legacySurface(settingEl);
     expect(
       surface.querySelectorAll(".rss-dashboard-settings-tab-btn"),
-    ).toHaveLength(2);
+    ).toHaveLength(SETTINGS_TAB_NAMES.length);
 
     expect(
       Array.from(surface.querySelectorAll('[role="tab"]')).map(

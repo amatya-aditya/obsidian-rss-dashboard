@@ -11,10 +11,11 @@ parent: architecture
 ## Responsibility
 
 Render the plugin's settings tab: one `PluginSettingTab` with a manual tab bar
-that switches between per-tab render functions (general,
-import/export, about), native pages found by Settings search (display, sidebar,
-media, article saving, highlights, rules, tags, storage, in `*-search-definitions.ts`), plus the shared row helpers, proxy checks, version status bar, and
-template-variable help.
+that switches between per-tab render functions (general, about), native
+pages found by Settings search (storage, display, sidebar, media, article saving,
+highlights, rules, tags, import/export, in `*-search-definitions.ts`), plus the
+shared row helpers, proxy checks, version status bar, and template-variable
+help.
 
 Entry points: `RssDashboardSettingTab` and the `render*SettingsTab` functions
 in `tabs/`, each taking a narrow `*SettingsPlugin` interface; `tab-names.ts`
@@ -37,6 +38,11 @@ recorded in [the utils spec](./module-utils.md).
 
 - **One tab catalog.** `tab-names.ts` is the single list of tabs; adding a tab
   is an entry there plus its render function, not a second switch.
+- **One native-page catalog.** `NATIVE_PAGE_NAMES` in `tab-names.ts` lists the
+  native pages in palette order; adding a page is an entry there, its
+  `*-search-definitions.ts` page in `getSettingDefinitions`, and its command id
+  in `EXPECTED_SETTINGS_IDS` (`palette-commands.test.ts`). Counts derive from
+  the lists.
 - **Obsidian settings conventions**: no top-level plugin heading, section
   headings through `setHeading`, no "settings" in a heading, sentence case.
 - **Narrow interfaces over the plugin class** — a tab that needs a new plugin
