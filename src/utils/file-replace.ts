@@ -1,5 +1,26 @@
 import type { App } from "obsidian";
 
+const TEMP_WRITE_ATTEMPTS = 3;
+
+/**
+ * Writes `content` to a temporary file and reads it back before anything
+ * replaces the real file with it. On Obsidian 1.15.1 for Android a lone
+ * `adapter.write` sometimes resolves with a 0-byte file on disk, and the
+ * replacement then destroyed the good copy (#2091). A bad write is repeated;
+ * if none lands whole this throws, and the caller keeps the old file.
+ */
+export async function writeVerifiedTemp(
+  adapter: App["vault"]["adapter"],
+  tempPath: string,
+  content: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < TEMP_WRITE_ATTEMPTS; attempt += 1) {
+    await adapter.write(tempPath, content);
+    if ((await adapter.read(tempPath)) === content) return;
+  }
+  throw new Error(`Incomplete write to ${tempPath}; kept the existing file.`);
+}
+
 /**
  * Moves a completed sibling temporary file onto its destination path.
  *

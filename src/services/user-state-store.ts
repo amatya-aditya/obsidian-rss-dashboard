@@ -10,7 +10,7 @@ import {
   comparableSnapshotJson,
   withSyncNonce,
 } from "./storage-json";
-import { replaceFileWithTemp } from "../utils/file-replace";
+import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
 import {
   UserStateJournal,
   foldUserStateJournalRecords,
@@ -160,6 +160,8 @@ export class UserStateStore {
    * ran there (#1520).
    */
   private pendingLoadTruncationCheckpoint = 0;
+  /** Settles once every save requested so far has finished (#2091). */
+  private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
   private isPersistenceSuppressed!: () => boolean;
   private getStorageMode!: () => RssDashboardSettings["storageMode"];
@@ -511,9 +513,29 @@ export class UserStateStore {
     return { states, unattributed };
   }
 
-  public async save(
+  /**
+   * Merges the loaded article state into the snapshot. Saves run one at a
+   * time: they share one temporary file and each builds on the snapshot the
+   * save before it wrote, so an overlap could rename an empty file into place
+   * or drop a change (#2091). A failed save rejects for its own caller only.
+   */
+  public save(
     settings: RssDashboardSettings,
     options: UserStateSaveOptions = {},
+  ): Promise<void> {
+    const run = this.saveChain.then(() => this.saveSnapshot(settings, options));
+    this.saveChain = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Resolves once every save requested so far has finished or failed. */
+  public settleSaves(): Promise<void> {
+    return this.saveChain;
+  }
+
+  private async saveSnapshot(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
   ): Promise<void> {
     // `user-state.json` is a durable store that gets updated, not rebuilt: an
     // item absent from memory (a feed that failed to hydrate, whose shard
@@ -993,19 +1015,24 @@ export class UserStateStore {
   /**
    * Writes the snapshot to a sibling temporary file and renames it into place,
    * so a sync tool or crash never observes a partially written
-   * `user-state.json` (#1387).
+   * `user-state.json` (#1387). The old snapshot is only removed once the
+   * temporary file reads back whole (#2091).
    */
   private async writeUserStateAtomically(
     path: string,
     content: string,
   ): Promise<void> {
     const tempPath = `${path}.tmp`;
-    await this.app.vault.adapter.write(tempPath, content);
     try {
+      await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
       await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
     } catch (error) {
       try {
-        await this.app.vault.adapter.remove(tempPath);
+        // Once the old snapshot is gone the temporary file is the only copy,
+        // and the next read recovers from it.
+        if (await this.app.vault.adapter.exists(path)) {
+          await this.app.vault.adapter.remove(tempPath);
+        }
       } catch {
         // The failed write already left an artifact; a lingering temp file is
         // harmless and never read as the snapshot.
