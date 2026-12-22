@@ -42,10 +42,10 @@ export interface SettingsImportApplierOptions {
   getFeedStorageRepository: () => FeedStorageRepository;
   getMetadataSaveCallback: () => (data: unknown) => Promise<void>;
   /**
-   * Stops refreshes, waits for running loads and saves, loads synced changes,
-   * and holds off new work until the returned function runs.
+   * Stops feed updates, waits for running loads and saves, loads synced changes,
+   * and holds off new work while `run` applies the import.
    */
-  beginExclusiveImport: () => Promise<() => void>;
+  runExclusiveImport: <T>(run: () => Promise<T>) => Promise<T>;
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
   initializeSettingsBackedServices: () => void;
@@ -183,22 +183,18 @@ export class SettingsImportApplier {
   ): Promise<void> {
     // Before the snapshot and the import, so that restoring keeps synced
     // changes and the save does not load them over the imported data.
-    let endExclusiveImport: () => void;
+    let failure: ImportSaveError | null;
     try {
-      endExclusiveImport = await this.options.beginExclusiveImport();
+      failure = await this.options.runExclusiveImport(async () => {
+        // Loading synced changes can fail and leave default settings in memory.
+        this.assertStorageWritable();
+        return this.saveImport(persistOptions, applyInMemory);
+      });
     } catch (error) {
       storageError("Could not prepare storage for the import", error);
       throw ImportSaveError.nothingChanged();
     }
-    let failure: ImportSaveError | null = null;
-    try {
-      // Loading synced changes can fail and leave default settings in memory.
-      this.assertStorageWritable();
-      failure = await this.saveImport(persistOptions, applyInMemory);
-    } finally {
-      // Before the redraw, which may save and would otherwise wait forever.
-      endExclusiveImport();
-    }
+    // The redraw may save, so it must not run while the import holds storage.
     // The outcome is settled, so a view that cannot redraw must not hide it.
     try {
       await this.options.refreshDashboardViews();

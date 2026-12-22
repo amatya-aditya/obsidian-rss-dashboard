@@ -98,7 +98,10 @@ import {
   createPageCoverFetch,
   type PageCoverImageResult,
 } from "./src/services/page-cover-image-service";
-import { FeedOperationTracker } from "./src/services/feed-operation-tracker";
+import {
+  FeedOperationTracker,
+  IMPORT_RUNNING_NOTICE,
+} from "./src/services/feed-operation-tracker";
 import {
   FeedRefreshRunner,
   type FeedRefreshIntent,
@@ -437,7 +440,7 @@ export default class RssDashboardPlugin extends Plugin {
       isSettingsLoadFailed: () => this.settingsLoadFailed,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
-      beginExclusiveImport: () => this.beginExclusiveImport(),
+      runExclusiveImport: (run) => this.runExclusiveImport(run),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
@@ -504,7 +507,8 @@ export default class RssDashboardPlugin extends Plugin {
       },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
-      endGlobalOperation: () => this.feedOperationTracker.end(),
+      endGlobalOperation: (signal) => this.feedOperationTracker.end(signal),
+      trackOperation: () => this.feedOperationTracker.trackOperation(),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
       isFreshRssLinkedFeed: (feed) =>
         this.getFreshRssNormalRefresh().isKnownLinked(feed),
@@ -2150,6 +2154,10 @@ export default class RssDashboardPlugin extends Plugin {
    */
   public retryFeedImport(feed: Feed): void {
     if (this.isStorageWriteBlocked) return;
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return;
+    }
     this.backgroundImportService.retryFeedImport(feed);
   }
 
@@ -2157,6 +2165,10 @@ export default class RssDashboardPlugin extends Plugin {
     candidates: FeedIngestionCandidate[],
     options?: FeedIngestionOptions,
   ): Promise<FeedIngestionResult> {
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return { addedCount: 0, skippedCount: 0, queuedFeeds: [], refused: true };
+    }
     return this.backgroundImportService.ingestFeedsForBackgroundImport(
       candidates,
       options,
@@ -2470,26 +2482,29 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  /** Holds off refreshes, cleanup, loads and saves while an import applies. */
-  private async beginExclusiveImport(): Promise<() => void> {
-    const { idle, resume } = this.feedOperationTracker.pause();
-    this.storageOperationDepth += 1;
-    const release = (): void => {
-      this.storageOperationDepth -= 1;
-      resume();
-    };
-    try {
-      // First, because a stopped refresh still saves.
-      await idle;
-      const endStorageHold = await this.settingsStore.beginExclusiveImport();
-      return () => {
-        endStorageHold();
-        release();
-      };
-    } catch (error) {
-      release();
-      throw error;
-    }
+  /** Holds off feed updates, cleanup, loads and saves while `run` imports. */
+  private runExclusiveImport<T>(run: () => Promise<T>): Promise<T> {
+    return this.runStorageOperation(async () => {
+      const { idle, resume } = this.feedOperationTracker.pause();
+      try {
+        // First, because a stopped refresh still saves.
+        await idle;
+        return await this.settingsStore.holdStorageForImport(run);
+      } finally {
+        resume();
+      }
+    });
+  }
+
+  /**
+   * Fetches a feed and applies the result, unless unload or an import stops it
+   * first. Returns whether the result was applied.
+   */
+  public runFeedFetch<T>(
+    fetch: (signal: AbortSignal) => Promise<T>,
+    apply: (result: T) => Promise<void>,
+  ): Promise<boolean> {
+    return this.feedOperationTracker.runFetch(fetch, apply);
   }
 
   /** Why shard cleanup must not run now, or null. */
@@ -3161,7 +3176,7 @@ export default class RssDashboardPlugin extends Plugin {
       if (signal.aborted) return { outcome: "cancelled" };
       throw error;
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(signal);
     }
   }
 

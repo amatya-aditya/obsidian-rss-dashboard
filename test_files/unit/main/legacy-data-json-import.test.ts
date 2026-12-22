@@ -11,7 +11,7 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
-import { App, type PluginManifest } from "obsidian";
+import { App, type PluginManifest, type WorkspaceLeaf } from "obsidian";
 
 vi.mock("../../../src/modals/whats-new-modal", () => ({
   WhatsNewModal: class {
@@ -28,6 +28,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 import RssDashboardPlugin from "../../../main";
 import { renderImportExportSettingsSections } from "../../../src/settings/tabs/import-export-settings-sections";
 import { FeedParser } from "../../../src/services/feed-parser";
+import { RssDashboardView } from "../../../src/views/dashboard-view";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -731,6 +732,108 @@ describe("importing a legacy data.json (issue #2127)", () => {
         expect(feedIds()).toEqual(["feed-imported"]);
         expect(plugin.settings.feeds[0]?.items[0]?.title).toBe("Imported");
       }
+    });
+
+    /** Holds the fetch behind updating, adding or importing one feed. */
+    function holdParse(): () => void {
+      let release = (): void => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      vi.spyOn(FeedParser.prototype, "parseFeed").mockImplementation(
+        async (url) => {
+          await held;
+          const feedId = url.replace(/^.*\/|\.xml$/g, "");
+          return {
+            ...persistedFeed(feedId),
+            items: [article(feedId, { title: "Fetched" })] as FeedItem[],
+          };
+        },
+      );
+      return release;
+    }
+
+    async function whenParsing(): Promise<void> {
+      await vi.waitFor(() =>
+        expect(FeedParser.prototype.parseFeed).toHaveBeenCalled(),
+      );
+    }
+
+    async function replaceFeedA(): Promise<void> {
+      pick({
+        feeds: [
+          {
+            ...persistedFeed("feed-a"),
+            feedId: "feed-imported",
+            items: [article("feed-a", { title: "Imported" })],
+          },
+        ],
+      });
+      (await dialogButton("Replace")).click();
+      await expectSuccess();
+    }
+
+    async function expectImportedFeedA(): Promise<void> {
+      for (const reload of [false, true]) {
+        if (reload) await loadPlugin();
+        expect(feedIds()).toEqual(["feed-imported"]);
+        expect(plugin.settings.feeds[0]?.items[0]?.title).toBe("Imported");
+      }
+    }
+
+    it("drops a feed update that was still fetching", async () => {
+      const release = holdParse();
+      const view = new RssDashboardView(
+        { app } as unknown as WorkspaceLeaf,
+        plugin,
+      );
+      vi.spyOn(view, "render").mockImplementation(() => {});
+      const update = (
+        view as unknown as { handleUpdateFeed(feed: Feed): Promise<void> }
+      ).handleUpdateFeed(plugin.settings.feeds[0]);
+      await whenParsing();
+      await replaceFeedA();
+      release();
+      await update;
+
+      expect(notices()).toEqual([
+        'Updating feed "feed-a"...',
+        'Couldn\'t update "feed-a" because an import started.',
+      ]);
+      await expectImportedFeedA();
+    });
+
+    it("drops a retried feed import that was still fetching", async () => {
+      const release = holdParse();
+      plugin.addStatusBarItem = () => document.body.createDiv();
+      plugin.retryFeedImport(plugin.settings.feeds[0]);
+      await whenParsing();
+      await replaceFeedA();
+      release();
+      await delay(20);
+
+      await expectImportedFeedA();
+    });
+
+    it("says that a feed still being added was not added", async () => {
+      const release = holdParse();
+      const added = plugin.addFeed(
+        "feed-c",
+        "https://example.com/feed-c.xml",
+        "RSS",
+      );
+      await whenParsing();
+      failMetadataWrites("once");
+      pick(emptiedFeeds);
+      (await dialogButton("Replace")).click();
+      await expectNotice(NOT_SAVED);
+      release();
+
+      expect(await added).toBe(false);
+      expect(notices()).toContain(
+        'Couldn\'t add "feed-c" because an import started.',
+      );
+      await expectPreviousArticles();
     });
 
     it("refreshes again once the import is done", async () => {

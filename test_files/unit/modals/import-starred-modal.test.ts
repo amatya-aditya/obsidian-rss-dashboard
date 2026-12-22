@@ -59,6 +59,10 @@ interface TestPlugin {
   feedParser: {
     refreshFeed: (feed: Feed) => Promise<Feed>;
   };
+  runFeedFetch: <T>(
+    fetch: () => Promise<T>,
+    apply: (result: T) => Promise<void>,
+  ) => Promise<boolean>;
 }
 
 interface TestModal {
@@ -141,6 +145,10 @@ function createTestPlugin(
     ensureFolderExists: vi.fn(async () => true),
     feedParser: {
       refreshFeed: vi.fn(async (feed: Feed) => feed),
+    },
+    runFeedFetch: async (fetch, apply) => {
+      await apply(await fetch());
+      return true;
     },
     ...overrides,
   };

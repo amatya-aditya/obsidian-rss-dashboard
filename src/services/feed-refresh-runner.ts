@@ -18,6 +18,7 @@ import type { PreviewImageCache } from "./preview-image-cache";
 import {
   FEED_REFRESH_RENDER_THROTTLE_MS,
   type FeedOperationTracker,
+  IMPORT_RUNNING_NOTICE,
 } from "./feed-operation-tracker";
 import {
   RefreshRunTally,
@@ -287,7 +288,7 @@ export class FeedRefreshRunner {
    */
   private isHeldByImport(quiet: boolean): boolean {
     if (!this.feedOperationTracker.isPaused) return false;
-    if (!quiet) new Notice("Feeds can't update while an import is running.");
+    if (!quiet) new Notice(IMPORT_RUNNING_NOTICE);
     return true;
   }
 
@@ -588,7 +589,7 @@ export class FeedRefreshRunner {
         this.options.announce(refreshStoppedMessage());
       }
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(cancelSignal);
     }
   }
 

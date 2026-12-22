@@ -65,7 +65,7 @@ export interface PersistSettingsOptions {
   requireWrite?: boolean;
   /**
    * The save belongs to the import that holds storage (see
-   * `SettingsStore.beginExclusiveImport`), so it does not wait for that import,
+   * `SettingsStore.holdStorageForImport`), so it does not wait for that import,
    * and does not load synced changes over what it is about to write (#2127).
    */
   withinImport?: boolean;

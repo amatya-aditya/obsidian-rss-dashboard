@@ -223,13 +223,13 @@ export class SettingsStore {
   /** The article-state refresh a save started for an unseen synced change. */
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
+  private resolveLoadGate: (() => void) | null = null;
 
   /** Pending while an import holds storage; other loads and saves wait. */
   private importRun: Promise<void> | null = null;
 
   /** Saves that have started and not settled, so an import can wait for them. */
   private readonly runningSaves = new Set<Promise<void>>();
-  private resolveLoadGate: (() => void) | null = null;
   private articleStateFlushTimer: number | null = null;
   private queuedArticleStateChanges = 0;
   private articleStateFlush: Promise<void> | null = null;
@@ -1165,13 +1165,12 @@ export class SettingsStore {
   }
 
   /**
-   * Gives an import sole use of the settings and storage until the returned
-   * function runs (#2127). Resolves with running loads and saves finished and
-   * synced changes in memory, so the import can copy the current data and put
-   * it back. Loads and saves requested meanwhile wait, except the import's own,
-   * which pass `withinImport`.
+   * Gives `run`, an import, sole use of the settings and storage (#2127). It
+   * starts with running loads and saves finished and synced changes in memory,
+   * so it can copy the current data and put it back. Loads and saves requested
+   * meanwhile wait, except the import's own, which pass `withinImport`.
    */
-  async beginExclusiveImport(): Promise<() => void> {
+  async holdStorageForImport<T>(run: () => Promise<T>): Promise<T> {
     do {
       if (this.importRun) await this.importRun;
       await this.settleLoadGate();
@@ -1187,10 +1186,12 @@ export class SettingsStore {
     this.importRun = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    return () => {
+    try {
+      return await run();
+    } finally {
       this.importRun = null;
       finish();
-    };
+    }
   }
 
   /**
