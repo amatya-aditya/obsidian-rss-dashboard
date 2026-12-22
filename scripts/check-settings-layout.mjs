@@ -204,6 +204,12 @@ function auditExpression(name) {
     (ellipsized(style) ? truncations : issues).push(describe(el) + ' loses ' + lost + 'px');
   }
 
+  // Obsidian's toggle is 40px wide; one that grows with its row reads as a slider.
+  for (const toggle of pane.querySelectorAll('.checkbox-container')) {
+    const width = Math.round(toggle.getBoundingClientRect().width);
+    if (width > 64) issues.push(describe(toggle) + ': toggle is ' + width + 'px wide');
+  }
+
   const paneWidth = pane.clientWidth;
   const expected = paneWidth <= 400 ? 'column' : 'row';
   for (const row of pane.querySelectorAll('.setting-item')) {
