@@ -402,7 +402,7 @@ export class UserStateStore {
    * `save` to bound truncation by checkpoints that survived on disk rather than
    * the ones being written right now (#1380).
    */
-  private checkpointReadBack(
+  private checkpointsReadBack(
     existing:
       | { status: "missing" }
       | { status: "unreadable" }
@@ -686,7 +686,7 @@ export class UserStateStore {
     // checkpoint on disk. Truncate through the per-device checkpoints that the
     // existing file already held before this write, never the ones just written
     // (#1380).
-    await this.truncateJournal(this.checkpointReadBack(existing));
+    await this.truncateJournal(this.checkpointsReadBack(existing));
     this.restoredUserStateKeys = stagedRestoredKeys;
     settleRemovals();
     storageLog(
@@ -1004,7 +1004,8 @@ export class UserStateStore {
 
   /**
    * Drops the records that checkpoints on disk already cover. Callers pass the
-   * per-device checkpoints read back from the snapshot, never ones just written, so the journal stays the only copy of a change until the shared
+   * per-device checkpoints read back from the snapshot, never ones just
+   * written, so the journal stays the only copy of a change until the shared
    * file has been seen holding it (#1380). A failure is logged, not surfaced:
    * leftover records are skipped by replay through the snapshot's checkpoint
    * (#1387).
@@ -1015,7 +1016,7 @@ export class UserStateStore {
     if (!this.journal || this.getStorageMode() !== "vault-shards-v2") return;
     if (this.isPersistenceSuppressed()) return;
     try {
-      await this.journal.truncateThrough(checkpointByDevice);
+      await this.journal.dropCoveredRecords(checkpointByDevice);
     } catch (error) {
       storageError(
         "Failed to truncate the user-state journal after checkpoint",
