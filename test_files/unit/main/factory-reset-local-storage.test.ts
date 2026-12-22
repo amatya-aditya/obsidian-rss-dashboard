@@ -34,6 +34,7 @@ async function startPlugin(app: MockApp): Promise<RssDashboardPlugin> {
     .mockResolvedValue(structuredClone(DEFAULT_SETTINGS));
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
   await plugin.loadSettings();
+  Object.defineProperty(plugin, "isStorageWriteBlocked", { get: () => false });
   return plugin;
 }
 

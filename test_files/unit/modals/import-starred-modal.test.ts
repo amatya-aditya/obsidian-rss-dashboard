@@ -449,6 +449,36 @@ describe("ImportStarredModal", () => {
     });
   });
 
+  it("refuses a prepared starred import when storage becomes blocked", async () => {
+    const app = createMockApp();
+    const settings = cloneSettings();
+    settings.feeds = [
+      makeFeed("https://example-feed.test/rss", "Example Feed"),
+    ];
+    const plugin = {
+      settings,
+      isStorageWriteBlocked: false,
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+    };
+    const modal = new ImportStarredModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportStarredModal>[1],
+    ) as unknown as TestModal;
+    modal.open();
+    await modal.handleFileSelection(new File([readFixture()], "starred.json"));
+    const button = modal.contentEl.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-modal-buttons .rss-dashboard-primary-button",
+    );
+    expect(button?.disabled).toBe(false);
+    const before = structuredClone(settings);
+    plugin.isStorageWriteBlocked = true;
+    button?.click();
+    await flushPromises();
+    expect(settings).toEqual(before);
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+  });
+
   it("creates the missing source feed, assigns it to the default folder, and inserts its starred item immediately without waiting on the fetch, when the metadata-refresh toggle is on", async () => {
     const app = createMockApp();
     const settings = cloneSettings();

@@ -14,6 +14,10 @@ export type ImportModalPlugin = ConstructorParameters<
 >[1];
 
 export interface ImportExportSettingsPlugin {
+  isStorageWriteBlocked: boolean;
+  isStagedArrivalReadOnly: boolean;
+  stagedArrivalRecoveryIssues: string[];
+  retryStagedStorageRecovery(): Promise<void>;
   app: App;
   settings: RssDashboardSettings;
   saveSettings(options?: PersistSettingsOptions): Promise<void>;

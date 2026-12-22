@@ -1267,6 +1267,7 @@ export class ImportStarredModal extends AccessibleModal {
   }
 
   private async performImport(model: StarredImportPreviewModel): Promise<void> {
+    if (this.plugin.isStorageWriteBlocked) return;
     const selected = model.getSelectedCandidates();
     if (selected.length === 0) {
       return;

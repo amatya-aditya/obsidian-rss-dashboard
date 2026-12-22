@@ -7,9 +7,6 @@ import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
 vi.mock("../../../src/settings/tabs/general-settings-tab", () => ({
   renderGeneralSettingsTab: vi.fn(),
 }));
-vi.mock("../../../src/settings/tabs/import-export-settings-tab", () => ({
-  renderImportExportSettingsTab: vi.fn(),
-}));
 vi.mock("../../../src/settings/tabs/about-settings-tab", () => ({
   renderAboutTab: vi.fn(),
 }));
@@ -112,8 +109,14 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(3);
+    expect(tabButtons).toHaveLength(2);
     expect(tabButtons[0].textContent).toBe("General");
+
+    tab.activateTab("About");
+    expect(
+      tab.containerEl.querySelector('[role="tab"][aria-selected="true"]')
+        ?.textContent,
+    ).toBe("About");
 
     expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
       1,
@@ -168,9 +171,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     expect(selectedLabels()).toEqual(["About"]);
     expect(activeLabels()).toEqual(["About"]);
 
-    tab.activateTab("Import/Export");
-    expect(selectedLabels()).toEqual(["Import/Export"]);
-    expect(activeLabels()).toEqual(["Import/Export"]);
+    tab.activateTab("General");
+    expect(selectedLabels()).toEqual(["General"]);
+    expect(activeLabels()).toEqual(["General"]);
   });
 
   describe("focus after selecting a tab", () => {
@@ -204,9 +207,9 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     it("moves focus to the clicked tab even when another element had focus", async () => {
       const { button } = await setup();
 
-      button("Import/Export").click();
+      button("About").click();
 
-      expect(activeDocument.activeElement).toBe(button("Import/Export"));
+      expect(activeDocument.activeElement).toBe(button("About"));
     });
 
     it("does not move focus for activateTab(), refresh() or rss-settings-refresh", async () => {
@@ -214,24 +217,24 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
       const outside = document.body.appendChild(createEl("input"));
       outside.focus();
 
-      tab.activateTab("Import/Export");
-      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
+      tab.activateTab("About");
+      expect(activeDocument.activeElement).not.toBe(button("About"));
 
       tab.refresh();
-      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
+      expect(activeDocument.activeElement).not.toBe(button("About"));
 
       tab.containerEl
         .querySelector(".rss-dashboard-settings-tab-content")
         ?.dispatchEvent(new CustomEvent("rss-settings-refresh"));
-      expect(activeDocument.activeElement).not.toBe(button("Import/Export"));
+      expect(activeDocument.activeElement).not.toBe(button("About"));
     });
   });
 
   it("switches tabs on button click and via activateTab()", async () => {
     const { RssDashboardSettingTab } =
       await import("../../../src/settings/settings-tab");
-    const tags =
-      await import("../../../src/settings/tabs/import-export-settings-tab");
+    const general =
+      await import("../../../src/settings/tabs/general-settings-tab");
     const about = await import("../../../src/settings/tabs/about-settings-tab");
 
     const app = obsidian.App.createMock();
@@ -247,15 +250,15 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     aboutBtn.click();
     expect(vi.mocked(about.renderAboutTab)).toHaveBeenCalledTimes(1);
 
-    tab.activateTab("Import/Export");
-    expect(vi.mocked(tags.renderImportExportSettingsTab)).toHaveBeenCalledTimes(
-      1,
+    tab.activateTab("General");
+    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
+      2,
     );
 
     // Invalid tab name is ignored
-    vi.mocked(tags.renderImportExportSettingsTab).mockClear();
+    vi.mocked(general.renderGeneralSettingsTab).mockClear();
     tab.activateTab("Nope");
-    expect(vi.mocked(tags.renderImportExportSettingsTab)).toHaveBeenCalledTimes(
+    expect(vi.mocked(general.renderGeneralSettingsTab)).toHaveBeenCalledTimes(
       0,
     );
   });

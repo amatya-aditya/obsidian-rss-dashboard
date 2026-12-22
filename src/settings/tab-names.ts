@@ -6,11 +6,7 @@
  */
 
 /** The ordered list of settings tab names. */
-export const SETTINGS_TAB_NAMES = [
-  "General",
-  "Import/Export",
-  "About",
-] as const;
+export const SETTINGS_TAB_NAMES = ["General", "About"] as const;
 
 /** Pages Obsidian renders natively, by the name each page is declared with. */
 export const NATIVE_PAGE_NAMES = [
@@ -22,6 +18,7 @@ export const NATIVE_PAGE_NAMES = [
   "Rules",
   "Tags",
   "Storage",
+  "Import/Export",
 ] as const;
 
 export type NativePageName = (typeof NATIVE_PAGE_NAMES)[number];

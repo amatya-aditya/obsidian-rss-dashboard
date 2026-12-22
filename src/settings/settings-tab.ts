@@ -25,7 +25,6 @@ export type { SettingsTabName } from "./tab-names";
 
 // Tab renderer imports
 import { renderGeneralSettingsTab } from "./tabs/general-settings-tab";
-import { renderImportExportSettingsTab } from "./tabs/import-export-settings-tab";
 import { createTagsSettingsPage } from "./tags-search-definitions";
 import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
 import { renderAboutTab } from "./tabs/about-settings-tab";
@@ -69,6 +68,12 @@ import {
   readSidebarSettingValue,
   writeSidebarSettingValue,
 } from "./sidebar-search-definitions";
+import {
+  createImportExportSettingsPage,
+  isImportExportSettingKey,
+  readImportExportSettingValue,
+  writeImportExportSettingValue,
+} from "./import-export-search-definitions";
 import { createStorageSettingsPage } from "./storage-search-definitions";
 
 /** Native pages that own their keys by prefix; Display takes the rest. */
@@ -92,6 +97,11 @@ const NATIVE_STORES = [
     owns: isSidebarSettingKey,
     read: readSidebarSettingValue,
     write: writeSidebarSettingValue,
+  },
+  {
+    owns: isImportExportSettingKey,
+    read: readImportExportSettingValue,
+    write: writeImportExportSettingValue,
   },
 ];
 
@@ -217,6 +227,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       createRulesSettingsPage(this.plugin),
       createTagsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createStorageSettingsPage(this.plugin, () => this.redrawDefinitions()),
+      createImportExportSettingsPage(this.plugin),
       legacy,
       createFreshRssSettingsPage(this.plugin),
     ];
@@ -328,8 +339,6 @@ export class RssDashboardSettingTab extends PluginSettingTab {
         break;
         this.pendingSection = null;
         break;
-      case "Import/Export":
-        renderImportExportSettingsTab(tabContent, this.plugin);
         this.pendingSection = null;
         break;
       case "About":

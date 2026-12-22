@@ -577,6 +577,7 @@ export default class RssDashboardPlugin extends Plugin {
           kind,
         ),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
+      isStorageWriteBlocked: () => this.isStorageWriteBlocked,
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
       resolveStorageTarget: (current, incoming) =>
         this.feedStorageRepository.resolveImportStorageTarget(
@@ -1083,6 +1084,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async performFactoryReset(): Promise<void> {
+    if (this.isStorageWriteBlocked) return;
     const resetSettings = this.buildFactoryResetSettings();
     this.settings = resetSettings;
     this.feedOperationTracker.markIdle();
