@@ -98,6 +98,8 @@ const NOT_ON_DISPLAY_PAGE: string[] = [
   "display.sidebarItemPaddingLeft",
   "display.sidebarItemPaddingRight",
   "display.hideEmptyFeeds",
+  // Set by the Dashboard article search's Search settings toggle (#1927).
+  "display.showSearchOptions",
   "display.hideFeedFetchErrorBadges",
   "display.hideIconDashboard",
   "display.hideIconDiscover",

@@ -1,8 +1,4 @@
-import type { ArticleSearchScope } from "../utils/article-search";
-import {
-  parseArticleSearchQuery,
-  type ParsedArticleSearchQuery,
-} from "../utils/article-search";
+import type { ParsedArticleSearchQuery } from "../utils/article-search";
 import {
   ArticleRegexSearchWorkerRunner,
   type SearchWorkerFactory,
@@ -12,8 +8,8 @@ import {
   type SidebarSearchQuery,
 } from "./sidebar-search-service";
 
-export type SearchExplanationSurface = "dashboard" | "sidebar";
-export type SearchExplanationGroup = "articles" | "feeds" | "folders" | "tags";
+export type SearchExplanationSurface = "sidebar";
+export type SearchExplanationGroup = "feeds" | "folders" | "tags";
 
 export interface SearchExplanationTarget {
   key: string;
@@ -29,11 +25,9 @@ export interface SearchExplanationRequest {
   surface: SearchExplanationSurface;
   query: string;
   targets: SearchExplanationTarget[];
-  scope?: ArticleSearchScope;
 }
 
 export interface SearchExplanationCounts {
-  articles?: number;
   feeds?: number;
   folders?: number;
   tags?: number;
@@ -46,7 +40,6 @@ export interface SearchExplanationResult {
   mode?: "plain" | "regex";
   pattern?: string;
   flags?: string;
-  scopeLabel?: string;
   qualifier?: string;
   targetDomain: string;
   counts?: SearchExplanationCounts;
@@ -60,7 +53,6 @@ export interface SearchExplanationDescription {
   mode?: "plain" | "regex";
   pattern?: string;
   flags?: string;
-  scopeLabel?: string;
   qualifier?: string;
   targetDomain: string;
   message?: string;
@@ -72,7 +64,6 @@ type ParsedRequest = {
   expression:
     | ParsedArticleSearchQuery
     | { kind: "invalid"; reason: "invalid-pattern"; message: string };
-  scopeLabel?: string;
   qualifier?: string;
   targetDomain: string;
 };
@@ -85,16 +76,6 @@ const SIDEBAR_TARGET_DOMAINS: Record<SidebarSearchQuery["scope"], string> = {
 };
 
 function parseRequest(request: SearchExplanationRequest): ParsedRequest {
-  if (request.surface === "dashboard") {
-    return {
-      query: request.query,
-      surface: request.surface,
-      expression: parseArticleSearchQuery(request.query),
-      scopeLabel: request.scope === "all" ? "All articles" : "This page",
-      targetDomain: "Article titles",
-    };
-  }
-
   const sidebarQuery = SidebarSearchService.parseQuery(request.query);
   const qualifier = request.query.match(/^\s*([a-z]+)\s*:/i)?.[1];
   return {
@@ -109,20 +90,11 @@ function parseRequest(request: SearchExplanationRequest): ParsedRequest {
   };
 }
 
-function initialCounts(
-  surface: SearchExplanationSurface,
-): SearchExplanationCounts {
-  return surface === "dashboard"
-    ? { articles: 0 }
-    : { feeds: 0, folders: 0, tags: 0 };
-}
-
 function countTargets(
   targets: SearchExplanationTarget[],
   matchedKeys: ReadonlySet<string>,
-  surface: SearchExplanationSurface,
 ): SearchExplanationCounts {
-  const counts = initialCounts(surface);
+  const counts: SearchExplanationCounts = { feeds: 0, folders: 0, tags: 0 };
   for (const target of targets) {
     if (!matchedKeys.has(target.key)) continue;
     counts[target.group] = (counts[target.group] ?? 0) + 1;
@@ -134,7 +106,6 @@ function describeRequest(parsed: ParsedRequest): SearchExplanationDescription {
   const base = {
     surface: parsed.surface,
     query: parsed.query,
-    scopeLabel: parsed.scopeLabel,
     qualifier: parsed.qualifier,
     targetDomain: parsed.targetDomain,
   };
@@ -207,7 +178,7 @@ export class SearchExplanationService {
         ...base,
         state: "complete",
         mode: "plain",
-        counts: countTargets(request.targets, matchedKeys, parsed.surface),
+        counts: countTargets(request.targets, matchedKeys),
       };
     }
 
@@ -258,11 +229,7 @@ export class SearchExplanationService {
       mode: "regex",
       pattern: parsed.expression.pattern,
       flags: parsed.expression.flags,
-      counts: countTargets(
-        request.targets,
-        new Set(result.keys),
-        parsed.surface,
-      ),
+      counts: countTargets(request.targets, new Set(result.keys)),
     };
   }
 

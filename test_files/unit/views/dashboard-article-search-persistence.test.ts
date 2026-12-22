@@ -32,24 +32,6 @@ let latestListArguments: unknown[] = [];
 let latestEmptyStateContext: unknown = null;
 let renderMenuInList = false;
 
-// Explain search is opened from the menu, so the modal is captured instead of
-// rendered: what it is asked to explain is the behaviour under test (#1931).
-const explanationRequests = vi.hoisted(() => ({
-  requests: [] as Array<{ query: string; scope?: string }>,
-}));
-
-vi.mock("../../../src/modals/search-explanation-modal", () => ({
-  SearchExplanationModal: class SearchExplanationModalMock {
-    constructor(_app: unknown, request: { query: string; scope?: string }) {
-      explanationRequests.requests.push({
-        query: request.query,
-        scope: request.scope,
-      });
-    }
-    open(): void {}
-  },
-}));
-
 vi.mock("../../../src/utils/platform-utils", () => ({
   robustFetch: vi.fn(),
   ensureUtf8Meta: (html: string) => html,
@@ -104,7 +86,7 @@ vi.mock("../../../src/components/article-list", () => ({
     // The real list forwards this to the menu, which retries the focus while a
     // rebuilt menu appears (#1977).
     focusMenuSearchControl = vi.fn(
-      (control: "search" | "scope" | "submit") =>
+      (control: "search" | "scope") =>
         this.headerMenu?.focusSearchControl(control) ?? Promise.resolve(false),
     );
     hasArticle = vi.fn(() => false);
@@ -260,20 +242,11 @@ function typeInMenuSearch(view: RssDashboardView, query: string): void {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** Presses Enter in the menu's search field, the only way to submit (#1927). */
 function submitFromMenu(view: RssDashboardView): void {
-  const button = view.containerEl.querySelector<HTMLButtonElement>(
-    ".rss-dashboard-article-search-submit-button",
+  menuSearchInput(view).dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
-  if (!button) throw new Error("Search button did not render");
-  button.click();
-}
-
-function explainFromMenu(view: RssDashboardView): void {
-  const button = view.containerEl.querySelector<HTMLButtonElement>(
-    ".rss-dashboard-article-search-explain-button",
-  );
-  if (!button) throw new Error("Explain search button did not render");
-  button.click();
 }
 
 function menuIsOpen(view: RssDashboardView): boolean {
@@ -314,7 +287,6 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     latestListArguments = [];
     latestEmptyStateContext = null;
     renderMenuInList = false;
-    explanationRequests.requests = [];
   });
 
   afterEach(() => {
@@ -550,8 +522,8 @@ describe("Dashboard article search across re-renders (#1465)", () => {
   });
 
   // Nothing to apply: the gesture still dismisses the menu and leaves focus on
-  // its button, so a second Search is not a dead press (#1977, DEC-007).
-  it("closes the menu when Search re-submits the query already applied", () => {
+  // its button, so a second Enter is not a dead press (#1977, DEC-007).
+  it("closes the menu when Enter re-submits the query already applied", () => {
     renderMenuInList = true;
     const { view } = createView();
     view.render();
@@ -579,6 +551,28 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     );
 
     expect(menuIsOpen(view)).toBe(false);
+  });
+
+  // With no Search button, Enter on an emptied field is how a person applies
+  // the empty search, and it must leave no search applied (#1927).
+  it("leaves no search applied when Enter submits an emptied field", () => {
+    renderMenuInList = true;
+    const { view } = createView();
+    view.render();
+    openMenu(view);
+    typeInMenuSearch(view, "Item 1");
+    submitFromMenu(view);
+    expect(lastRestoredQuery()).toBe("Item 1");
+    openMenu(view);
+
+    typeInMenuSearch(view, "");
+    submitFromMenu(view);
+
+    expect(menuIsOpen(view)).toBe(false);
+    expect(lastRestoredQuery()).toBe("");
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+    ).toBeNull();
   });
 
   // The invalid-pattern message exists only inside the menu, so closing the
@@ -623,11 +617,12 @@ describe("Dashboard article search across re-renders (#1465)", () => {
   // focus a control in a menu that is still appearing; the retry itself is pinned
   // by the component's "focusSearchControl while the rebuilt menu refuses focus"
   // tests. This pins the route: the view asks the menu for the control instead of
-  // focusing it directly, so a rejected submit leaves the retry controls laid out
-  // and the caret in the field (#1977).
+  // focusing it directly, so a rejected submit leaves the open Search options
+  // laid out and the caret in the field (#1977, #1927).
   it("keeps the retry controls laid out after a rejected pattern", () => {
     renderMenuInList = true;
-    const { view } = createView();
+    const { view, settings } = createView();
+    settings.display.showSearchOptions = true;
     view.render();
     openMenu(view);
     menuSearchInput(view).focus();
@@ -877,27 +872,6 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(latestListArguments[8]).toBe(3);
     expect(latestListArguments[10]).toBe(25);
   });
-  it("explains the search whose results are on screen, not the edited draft", () => {
-    renderMenuInList = true;
-    const { view } = createView();
-    view.render();
-    openMenu(view);
-
-    typeInMenuSearch(view, "Item 1");
-    submitFromMenu(view);
-
-    // A draft query and draft scope that were never submitted: the list still
-    // shows the submitted search, so that is what Explain search must describe.
-    typeInMenuSearch(view, "Item 24");
-    latestCallbacks?.onSearchScopeChange?.("all");
-
-    explainFromMenu(view);
-
-    expect(explanationRequests.requests).toEqual([
-      { query: "Item 1", scope: "page" },
-    ]);
-  });
-
   it("announces the search result state in one region that survives every render", () => {
     const { view } = createView();
     view.render();
@@ -1147,5 +1121,131 @@ describe("Dashboard article search regex feedback (#1931)", () => {
     );
     expect(resultSummary()).toBe(resultText);
     expect(latestListArguments[7]).toBe(3);
+  });
+});
+
+// Match case is part of the Search draft: it reaches the results only when the
+// search is submitted, and it returns to off with the rest of the draft (#1927).
+describe("Dashboard article search Match case (#1927)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    installObsidianDomPolyfills();
+    document.body.empty();
+    latestCallbacks = null;
+    latestList = null;
+    latestListArguments = [];
+    renderMenuInList = false;
+  });
+
+  afterEach(() => {
+    document.body.empty();
+  });
+
+  function setMatchCase(matchCase: boolean): void {
+    latestCallbacks?.onSearchMatchCaseChange?.(matchCase);
+  }
+
+  function lastDraftMatchCase(): unknown {
+    const calls = latestList?.setSearchDraft.mock.calls ?? [];
+    return calls[calls.length - 1]?.[2];
+  }
+
+  it("matches case only after a search submitted with Match case on", () => {
+    const { view, feed } = createView();
+    feed.items[22].title = "OpenAI releases a new model";
+    view.render();
+    latestCallbacks?.onSearchScopeChange?.("all");
+    typeSearch("openai");
+    submitSearch();
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+
+    setMatchCase(true);
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "OpenAI releases a new model",
+    ]);
+
+    submitSearch();
+    expect(latestListArticles()).toEqual([]);
+  });
+
+  it("does not re-render when only Match case changes", () => {
+    const { view } = createView();
+    view.render();
+    typeSearch("Item 1");
+    submitSearch();
+    const render = vi.spyOn(view, "render");
+
+    setMatchCase(true);
+
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("hands the draft Match case to the list a re-render builds", () => {
+    const { view } = createView();
+    view.render();
+    setMatchCase(true);
+
+    view.render();
+
+    expect(lastDraftMatchCase()).toBe(true);
+  });
+
+  it("returns Match case to off when another feed is opened", () => {
+    const { view, internals, feed } = createView();
+    view.render();
+    setMatchCase(true);
+    typeSearch("Item");
+    submitSearch();
+
+    internals.handleFeedClick(feed);
+
+    expect(lastDraftMatchCase()).toBe(false);
+  });
+
+  // A regex keeps its own flags whatever Match case says: the worker gets them
+  // unchanged, and they alone decide case.
+  it("hands a regex's flags to the worker unchanged while Match case is on", async () => {
+    const { view } = createView();
+    view.render();
+    const flagsSeen: string[] = [];
+    const runner = {
+      cancel: vi.fn(),
+      search: vi.fn(
+        (
+          entries: ArticleRegexSearchEntry[],
+          pattern: string,
+          flags: string,
+        ) => {
+          flagsSeen.push(flags);
+          const expression = new RegExp(pattern, flags);
+          return Promise.resolve<ArticleRegexSearchResult>({
+            kind: "matches",
+            keys: entries
+              .filter((entry) => expression.test(entry.title))
+              .map((entry) => entry.key),
+          });
+        },
+      ),
+    };
+    (view as unknown as ViewInternals).articleRegexSearchWorker =
+      runner as unknown as ArticleRegexSearchWorkerRunner;
+    latestCallbacks?.onSearchScopeChange?.("all");
+    setMatchCase(true);
+
+    typeSearch("/^item 1$/i");
+    submitSearch();
+    await Promise.resolve();
+    expect(latestListArticles().map((article) => article.title)).toEqual([
+      "Item 1",
+    ]);
+
+    setMatchCase(false);
+    typeSearch("/^item 1$/");
+    submitSearch();
+    await Promise.resolve();
+    expect(latestListArticles()).toEqual([]);
+    expect(flagsSeen).toEqual(["i", ""]);
   });
 });

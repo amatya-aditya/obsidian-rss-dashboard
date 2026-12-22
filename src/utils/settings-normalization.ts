@@ -301,6 +301,10 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     settings.display.showFetchedContentFirst =
       DEFAULT_SETTINGS.display.showFetchedContentFirst;
   }
+  if (typeof settings.display.showSearchOptions !== "boolean") {
+    settings.display.showSearchOptions =
+      DEFAULT_SETTINGS.display.showSearchOptions;
+  }
   settings.display.tagChipRadius = normalizeTagChipRadius(
     settings.display.tagChipRadius,
   );

@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 // jsdom has no layout, so the search-menu defects that only show up in rendered
 // geometry are pinned here, at the declarations that create it: the menu has to
 // scroll inside the viewport (#1931), the search options are collapsed until
-// the field is focused (#1977), and nothing may collapse them again as a side
-// effect of a blur, which is what moved a control between press and release
-// (#1931).
+// the Search settings toggle opens them (#1977, #1927), and nothing may collapse
+// or hide them as a side effect of a focus change, which is what moved a
+// control between press and release (#1931).
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const stylesheet = readFileSync(
@@ -45,9 +45,9 @@ function selectors(): string[] {
 
 const CONTROLS =
   ".rss-dashboard-dropdown-controls .rss-dashboard-article-search-area";
-const HELP = `${CONTROLS} .rss-dashboard-article-search-help`;
+const BREAKDOWN = `${CONTROLS} .rss-dashboard-article-search-breakdown`;
 const SCOPE_ROW = `${CONTROLS} .rss-dashboard-article-search-scope-row`;
-const REVEALED_HELP = `${CONTROLS}.has-search-options .rss-dashboard-article-search-help`;
+const REVEALED_BREAKDOWN = `${CONTROLS}.has-search-options .rss-dashboard-article-search-breakdown`;
 const REVEALED_SCOPE_ROW = `${CONTROLS}.has-search-options .rss-dashboard-article-search-scope-row`;
 
 describe("article search menu layout", () => {
@@ -61,13 +61,13 @@ describe("article search menu layout", () => {
     );
   });
 
-  it("collapses the help line and the scope row until the search area is revealed", () => {
-    expect(declarationsFor(HELP).get("display")).toBe("none");
+  it("collapses the query breakdown and the scope row until the search area is revealed", () => {
+    expect(declarationsFor(BREAKDOWN).get("display")).toBe("none");
     expect(declarationsFor(SCOPE_ROW).get("display")).toBe("none");
   });
 
   it("lays the collapsed rows out only under the reveal class", () => {
-    expect(declarationsFor(REVEALED_HELP).get("display")).not.toBe("none");
+    expect(declarationsFor(REVEALED_BREAKDOWN).get("display")).not.toBe("none");
     expect(declarationsFor(REVEALED_SCOPE_ROW).get("display")).toBe("flex");
   });
 
@@ -82,5 +82,36 @@ describe("article search menu layout", () => {
     );
 
     expect(stateSelectors).toEqual([]);
+  });
+
+  // Search settings is a disclosure toggle, drawn pressed while the Search
+  // options are open, as Match case is while it is on (#1927).
+  it("draws Search settings pressed while it is expanded", () => {
+    const expanded = Object.fromEntries(
+      declarationsFor(
+        '.rss-dashboard-dropdown-controls .rss-dashboard-article-search-settings[aria-expanded="true"]',
+      ),
+    );
+
+    expect(expanded).toEqual({
+      color: "var(--text-accent)",
+      "background-color": "var(--background-modifier-hover)",
+    });
+  });
+
+  // The Match case icon is 24px, under a phone's tap size, and sits beside the
+  // clear control. Its press area grows to the field's height without changing
+  // what is drawn or reaching sideways into Clear search (#1927).
+  it("gives Match case a press area as tall as the field, not wider", () => {
+    const toggle =
+      ".rss-dashboard-dropdown-controls .rss-dashboard-article-search-container > .rss-dashboard-article-search-match-case";
+    const pressArea = Object.fromEntries(declarationsFor(`${toggle}::after`));
+
+    expect(pressArea).toMatchObject({
+      content: '""',
+      position: "absolute",
+      "inset-inline": "0",
+    });
+    expect(pressArea["inset-block"]).toMatch(/^-\d+px$/);
   });
 });

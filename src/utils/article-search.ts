@@ -95,13 +95,18 @@ export function articleSearchKey(feedUrl: string, guid: string): string {
  * The article search's one matching rule. The dashboard's list hides rows with
  * it and the dashboard's select-first action picks the first visible article
  * with it, so a query means the same thing in both places (#1465).
+ *
+ * Match case applies to plain text only: a regex keeps its own flags, and is
+ * matched by the regex worker, never here (#1927).
  */
 export function articleTitleMatchesSearch(
   title: string,
   query: string,
+  matchCase = false,
 ): boolean {
   const parsed = parseArticleSearchQuery(query);
   if (parsed.kind !== "plain") return false;
+  if (matchCase) return (title ?? "").includes(parsed.query);
   const normalized = parseSearchQuery(parsed.query).normalized;
   return matchesSearchTerm(title, normalized);
 }

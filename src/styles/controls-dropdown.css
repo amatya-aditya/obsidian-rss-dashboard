@@ -197,25 +197,79 @@
   gap: 6px;
 }
 
+/* The query field and its Search settings toggle share one line in every pane
+   width; the Search options sit below it (#1927). */
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-query-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-container {
   position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 0;
   gap: 0;
+}
+
+.rss-dashboard-dropdown-controls .rss-dashboard-article-search-settings {
+  flex: 0 0 auto;
+}
+
+/* Drawn pressed while the Search options are open, as Match case is while it
+   is on (#1927). */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-settings[aria-expanded="true"] {
+  color: var(--text-accent);
+  background-color: var(--background-modifier-hover);
+}
+
+/* Match case sits inside the field, just before the clear control's slot. It
+   keeps that place whether or not the field is empty, so typing never moves
+   it. */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-container
+  > .rss-dashboard-article-search-match-case {
+  position: absolute;
+  inset-inline-end: 30px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px;
+}
+
+/* The 24px icon is under a phone's tap size: the press area grows to the
+   field's 44px height, but not sideways into Clear search. */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-container
+  > .rss-dashboard-article-search-match-case::after {
+  content: "";
+  position: absolute;
+  inset-block: -10px;
+  inset-inline: 0;
+}
+
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-container
+  > .rss-dashboard-article-search-match-case[aria-pressed="true"] {
+  color: var(--text-accent);
+  background-color: var(--background-modifier-hover);
 }
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-feedback:empty {
   display: none;
 }
 
-/* The help line and the scope row are collapsed until the search field is
-   reached, so the menu does not open with options nobody asked for (#1977).
-   The reveal class is latched by the field's first focus and cleared only when
-   the menu closes: collapsing on a focus-out is what moved a control between
-   press and release, and a click landed on its neighbour (#1931). */
+/* The Search options, the Query breakdown and the scope row, are collapsed
+   until the Search settings toggle opens them, so the menu does not open with
+   options nobody asked for (#1977, #1927). The reveal class follows only the
+   toggle: collapsing on a focus-out is what moved a control between press and
+   release, and a click landed on its neighbour (#1931). */
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-area
-  .rss-dashboard-article-search-help {
+  .rss-dashboard-article-search-breakdown {
   display: none;
+  padding: 0 6px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
@@ -234,7 +288,7 @@
 
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-area.has-search-options
-  .rss-dashboard-article-search-help {
+  .rss-dashboard-article-search-breakdown {
   display: block;
 }
 
@@ -276,21 +330,6 @@
   min-width: 0;
 }
 
-.rss-dashboard-dropdown-controls .rss-dashboard-article-search-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.rss-dashboard-dropdown-controls .rss-dashboard-article-search-submit-button {
-  padding: 4px 10px;
-}
-
-.rss-dashboard-dropdown-controls .rss-dashboard-article-search-explain-button {
-  padding: 4px 10px;
-}
-
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-icon {
   position: absolute;
   left: 14px;
@@ -309,6 +348,14 @@
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-input:focus {
   width: 100%;
+}
+
+/* Room for Match case and the clear control at the field's end. It outranks
+   input-clear-button.css, which narrows the end padding while text is typed. */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-container
+  > input.rss-dashboard-article-search-input {
+  padding-inline-end: 60px;
 }
 
 /* ============================================

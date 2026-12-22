@@ -13,11 +13,13 @@ function typeSearch(h: Harness, value: string): void {
 }
 
 function submitSearch(h: Harness): void {
-  const button = h.container.querySelector<HTMLButtonElement>(
-    ".rss-dashboard-article-search-submit-button",
+  const input = h.container.querySelector<HTMLInputElement>(
+    ".rss-dashboard-article-search-input",
   );
-  if (!button) throw new Error("search button not rendered");
-  button.click();
+  if (!input) throw new Error("search input not rendered");
+  input.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+  );
 }
 
 function isHidden(h: Harness, guid: string): boolean {
@@ -89,6 +91,17 @@ describe("ArticleList search query casing (#902)", () => {
     expect(isHidden(h, "2")).toBe(true);
   });
 
+  // The dashboard hands the list the Match case of the applied search (#1927).
+  it("hides items whose case differs once the applied search matches case", () => {
+    setup();
+    h.list.setAppliedSearchMatchCase(true);
+    h.list.setSearchQuery("samsung");
+    expect(h.getVisibleArticleIds()).toEqual([]);
+
+    h.list.setSearchQuery("Samsung");
+    expect(h.getVisibleArticleIds()).toEqual(["1"]);
+  });
+
   it("waits for Search and accepts a two-character query", () => {
     setup();
     typeSearch(h, "Sa");
@@ -128,13 +141,15 @@ describe("ArticleList search query casing (#902)", () => {
     const input = h.container.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
-    const helpId = input?.getAttribute("aria-describedby")?.split(" ")[0];
+    const describedBy = input?.getAttribute("aria-describedby")?.split(" ");
     expect(input?.getAttribute("aria-label")).toContain(
       "Search article titles",
     );
-    expect(h.container.querySelector(`#${helpId}`)?.textContent).toContain(
-      "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
-    );
+    expect(
+      describedBy?.map(
+        (id) => h.container.querySelector(`#${id}`)?.textContent,
+      ),
+    ).toContain("Unsupported regular expression flag: g.");
     expect(input?.getAttribute("aria-invalid")).toBe("true");
     expect(h.container.querySelector('[role="status"]')?.textContent).toContain(
       "Unsupported regular expression flag: g.",

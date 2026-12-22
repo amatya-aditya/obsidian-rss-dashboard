@@ -19,6 +19,7 @@ related:
 
 ## Update History
 
+- 2026-12-22: **Revealing Controls Without Moving Hit Targets** now reveals the article menu's search options with the **Search settings** disclosure toggle, saved as a preference, instead of on field focus; the **Search** and **Explain search** buttons are gone and Enter submits (#1927)
 - 2026-12-14: Raise the recorded minimum app version to Obsidian 1.13.4 for the 3.0 line; 2.9 and earlier retain 1.8.7 (#403)
 - 2026-12-12: Record **Revealing Controls Without Moving Hit Targets**: the article menu's search options appear when the field is focused and stay until the menu closes, an accepted search closes the menu onto its own button, a background refresh no longer closes it, and the keyboard-shortcuts reference lives in Settings and the palette command only (#1977)
 - 2026-12-09: A free-text field that shares its row with a button (the Media **Podcast audio folder** and its **Choose folder**) takes the row's spare control width and wraps the button beneath it once the two cannot share a line, so the field shows its whole default folder path at the widths the settings layout supports (#1937)
@@ -649,14 +650,15 @@ that spot. The dashboard article menu's regex help line and **Search in:** row
 broke a click this way (#1931), and hiding them again without a rule would break
 it again (#1977).
 
-- **Reveal once, then keep it.** The revealed controls sit under a state class on
-  the area that owns them (`has-search-options` on
-  `.rss-dashboard-article-search-area`), added by the first `focusin` and cleared
-  only when the surface closes. Never collapse on a `focusout`: that is the
-  gesture that fires between a press and its release.
+- **Reveal on an explicit toggle, never on focus.** The optional rows sit under
+  a state class on the area that owns them (`has-search-options` on
+  `.rss-dashboard-article-search-area`), set only by the **Search settings**
+  disclosure toggle and saved as `display.showSearchOptions` (#1927). Focus and
+  blur never add or remove rows: `focusout` is the gesture that fires between a
+  press and its release.
 - **Reserving the space is the alternative, not the default.** Keeping the rows
   laid out but invisible removes the hazard too, at the cost of a menu that stays
-  as tall as its expanded state. Prefer the latch when the height matters, as on a
+  as tall as its expanded state. Prefer a toggle when the height matters, as on a
   phone; the collapse state is pinned in
   `test_files/unit/styles/article-search-menu.test.ts`.
 - **A dismissed surface lands focus on its trigger.** A search the view accepts
@@ -669,14 +671,12 @@ it again (#1977).
 - **One home per reference.** The keyboard-shortcuts reference is reached from
   Settings → General → **Keyboard shortcuts** and the always-available
   `show-keyboard-shortcuts` command; a menu row duplicating it was removed.
-- **What the latch costs.** Collapsing the rows takes the controls inside them
-  out of the Tab order and the accessibility tree until the field is focused, so
-  a user browsing elements rather than tabbing cannot reach **Search in:**,
-  **Search**, or **Explain search** before they reach the field. That is the
-  accepted trade-off for the height this rule buys back (#1977); the regex help
-  line is still announced as the field's `aria-describedby` text while hidden,
-  because the accessible description computation includes referenced hidden
-  nodes. Say so when a surface's reveal hides a control rather than decoration.
+- **What the toggle costs.** Collapsed rows are out of the Tab order and the
+  accessibility tree, so **Search in:** is reachable only after **Search
+  settings** is opened; its `aria-expanded` state says so. The Query breakdown is
+  removed while hidden, so the field's `aria-describedby` names it only while it
+  is shown. Say so when a surface's reveal hides a control rather than
+  decoration.
 
 ### Styling Guidelines
 

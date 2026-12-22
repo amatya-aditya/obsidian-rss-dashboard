@@ -7,6 +7,8 @@ import {
   articleSearchScopeLabel,
   type ArticleSearchScope,
 } from "../utils/article-search";
+import { describeArticleSearchDraft } from "../utils/article-search-breakdown";
+import { createIconButton } from "../utils/icon-button";
 
 let menuInstanceId = 0;
 
@@ -30,12 +32,9 @@ const CARD_COLUMN_OPTIONS: SelectOptionEntries = [
 export interface ArticleHeaderMenuCallbacks {
   onSearch: (query: string) => void;
   onSearchSubmit?: () => void;
-  onExplainSearch?: (
-    query: string,
-    scope: ArticleSearchScope,
-    opener: HTMLButtonElement,
-  ) => void;
   onSearchScopeChange?: (scope: ArticleSearchScope) => void;
+  /** The draft's Match case changed; like the scope, it applies on submit. */
+  onSearchMatchCaseChange?: (matchCase: boolean) => void;
   onSortChange: (value: "newest" | "oldest") => void;
   onGroupChange: (value: ArticleGroupByOption) => void;
   onFilterChange: (event: FilterChangeEvent) => void;
@@ -49,21 +48,21 @@ export interface ArticleHeaderMenuCallbacks {
 }
 
 /** The search controls a re-render can hand focus back to. */
-export type ArticleMenuSearchControl = "search" | "scope" | "submit";
+export type ArticleMenuSearchControl = "search" | "scope";
 
 /** Where each search control lives inside the menu. */
 const SEARCH_CONTROL_SELECTORS: Record<ArticleMenuSearchControl, string> = {
   search: ".rss-dashboard-article-search-input",
   scope: ".rss-dashboard-article-search-scope",
-  submit: ".rss-dashboard-article-search-submit-button",
 };
 
 /** The controls Tab moves through inside the menu, in DOM order. */
 const MENU_FOCUSABLE_CONTROLS = 'button, input, [tabindex="0"]';
 /**
- * State class on the search area while its collapsed rows are laid out. The
- * stylesheet keys the reveal on it, and the Tab-close rule has to know which
- * controls it takes out of the Tab order.
+ * State class on the search area while its Search options are laid out. It
+ * follows the Search settings toggle (#1927). The stylesheet keys the reveal on
+ * it, and the Tab-close rule has to know which controls it takes out of the Tab
+ * order.
  */
 const SEARCH_OPTIONS_REVEALED_CLASS = "has-search-options";
 
@@ -71,8 +70,14 @@ export class ArticleHeaderMenu {
   private settings: RssDashboardSettings;
   private searchQuery: string;
   private searchScope: ArticleSearchScope;
+  private searchMatchCase: boolean;
   private callbacks: ArticleHeaderMenuCallbacks;
   private searchInput: HTMLInputElement | null = null;
+  private searchQueryRow: HTMLElement | null = null;
+  private matchCaseButton: HTMLButtonElement | null = null;
+  private searchSettingsButton: HTMLButtonElement | null = null;
+  private queryBreakdown: HTMLElement | null = null;
+  private searchInstanceId = 0;
   private searchOptionsArea: HTMLElement | null = null;
   private searchFeedback: string | null = null;
   private hamburgerBtn: HTMLElement | null = null;
@@ -95,10 +100,12 @@ export class ArticleHeaderMenu {
     callbacks: ArticleHeaderMenuCallbacks,
     searchScope: ArticleSearchScope = "page",
     searchFeedback: string | null = null,
+    searchMatchCase = false,
   ) {
     this.settings = settings;
     this.searchQuery = searchQuery;
     this.searchScope = searchScope;
+    this.searchMatchCase = searchMatchCase;
     this.searchFeedback = searchFeedback;
     this.callbacks = callbacks;
   }
@@ -208,6 +215,7 @@ export class ArticleHeaderMenu {
     if (this.searchInput) {
       this.searchInput.value = query;
     }
+    this.updateQueryBreakdownText();
   }
 
   public setSearchScope(scope: ArticleSearchScope): void {
@@ -224,9 +232,20 @@ export class ArticleHeaderMenu {
     trigger.setAttribute("aria-valuetext", label);
   }
 
-  public setSearchDraft(query: string, scope: ArticleSearchScope): void {
+  public setSearchDraft(
+    query: string,
+    scope: ArticleSearchScope,
+    matchCase: boolean = this.searchMatchCase,
+  ): void {
+    this.setDraftMatchCase(matchCase);
     this.setSearchQuery(query);
     this.setSearchScope(scope);
+  }
+
+  private setDraftMatchCase(matchCase: boolean): void {
+    this.searchMatchCase = matchCase;
+    this.matchCaseButton?.setAttribute("aria-pressed", String(matchCase));
+    this.updateQueryBreakdownText();
   }
 
   public setSearchFeedback(message: string | null): void {
@@ -257,12 +276,9 @@ export class ArticleHeaderMenu {
 
   /**
    * Focuses one of the search controls, retrying while the menu finishes
-   * appearing, and resolves whether focus landed.
-   *
-   * Focusing the field is what reveals the options row the other two controls
-   * sit in, so it goes first for them. A menu a render just rebuilt starts
-   * hidden and refuses focus, which is how a rejected submit used to collapse
-   * the very row the person was about to retry from (#1977).
+   * appearing, and resolves whether focus landed. A menu a render just rebuilt
+   * starts hidden and refuses focus, which is how a rejected submit used to
+   * lose the control the person was about to retry from (#1977).
    */
   public focusSearchControl(
     control: ArticleMenuSearchControl,
@@ -288,7 +304,6 @@ export class ArticleHeaderMenu {
       done(false);
       return;
     }
-    if (control !== "search") this.searchInput?.focus();
     target.focus();
     if (target.ownerDocument.activeElement === target) {
       done(true);
@@ -339,7 +354,6 @@ export class ArticleHeaderMenu {
     this.dropdownMenu?.classList.remove("is-menu-open");
     this.hamburgerBtn?.classList.remove("is-menu-open");
     this.hamburgerBtn?.setAttribute("aria-expanded", "false");
-    this.searchOptionsArea?.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
   }
 
   /**
@@ -522,17 +536,20 @@ export class ArticleHeaderMenu {
       cls: "rss-dashboard-article-search-area",
     });
     this.searchOptionsArea = searchArea;
+    // Only the Search settings toggle shows or hides the options; no focus
+    // change does, because taking a control out of the layout while a press is
+    // in progress is what moved the click onto its neighbour (#1931, #1977).
+    searchArea.toggleClass(
+      SEARCH_OPTIONS_REVEALED_CLASS,
+      this.searchOptionsShown(),
+    );
 
-    // The options are collapsed until the field is reached, and a focus-out
-    // never collapses them again: taking a control out of the layout while a
-    // press is in progress is what moved the click onto its neighbour (#1931,
-    // #1977). The class is latched by the first focus and cleared only when the
-    // menu closes, so it costs one layout change per open menu.
-    searchArea.addEventListener("focusin", () => {
-      searchArea.addClass(SEARCH_OPTIONS_REVEALED_CLASS);
+    this.searchInstanceId = instanceId;
+    const queryRow = searchArea.createDiv({
+      cls: "rss-dashboard-article-search-query-row",
     });
-
-    const searchContainer = searchArea.createDiv({
+    this.searchQueryRow = queryRow;
+    const searchContainer = queryRow.createDiv({
       cls: "rss-dashboard-article-search-container",
     });
     setIcon(
@@ -545,8 +562,9 @@ export class ArticleHeaderMenu {
         type: "text",
         placeholder: "Search articles...",
         "aria-label":
-          "Search article titles. Plain search ignores case; regex is case-sensitive unless i is used.",
-        "aria-describedby": `rss-dashboard-article-search-help-${instanceId} rss-dashboard-article-search-feedback-${instanceId}`,
+          "Search article titles. Match case applies to plain text; regex flags decide case.",
+        "aria-describedby": this.searchFeedbackId(),
+        enterkeyhint: "search",
         autocomplete: "off",
         spellcheck: "false",
       },
@@ -559,25 +577,31 @@ export class ArticleHeaderMenu {
     searchInput.addEventListener("input", (e) => {
       const val = (e.target as HTMLInputElement).value;
       this.searchQuery = val;
-      searchArea.querySelector<HTMLButtonElement>(
-        ".rss-dashboard-article-search-submit-button",
-      )!.disabled = val.trim().length === 0;
+      this.updateQueryBreakdownText();
       this.callbacks.onSearch(val);
     });
+    // Enter is the only submit, as in core Search; an empty field submits too,
+    // which applies the empty search (#1927).
+    searchInput.addEventListener("keydown", (event: KeyboardEvent) => {
+      // An Enter that confirms an IME composition belongs to the composition.
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      this.callbacks.onSearchSubmit?.();
+    });
+    // Match case is drawn left of the clear control, so it comes first in the
+    // DOM to keep Tab order the same as what is seen.
+    this.createMatchCaseToggle(searchContainer);
     addInputClearButton(searchInput, {
       container: searchContainer,
       label: "Clear search",
     });
+    this.createSearchSettingsButton(queryRow);
+    this.renderQueryBreakdown();
 
-    searchArea.createDiv({
-      cls: "rss-dashboard-article-search-help",
-      attr: { id: `rss-dashboard-article-search-help-${instanceId}` },
-      text: "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
-    });
     searchArea.createDiv({
       cls: "rss-dashboard-article-search-feedback",
       attr: {
-        id: `rss-dashboard-article-search-feedback-${instanceId}`,
+        id: this.searchFeedbackId(),
         role: "status",
         "aria-live": "polite",
       },
@@ -602,41 +626,98 @@ export class ArticleHeaderMenu {
       },
       "rss-dashboard-article-search-scope",
     );
-    const searchActions = scopeRow.createDiv({
-      cls: "rss-dashboard-article-search-actions",
+  }
+
+  /** The Match case toggle, inside the query field beside its clear control. */
+  private createMatchCaseToggle(searchContainer: HTMLElement): void {
+    this.matchCaseButton = createIconButton({
+      parent: searchContainer,
+      cls: "rss-dashboard-article-search-match-case clickable-icon",
+      label: "Match case",
+      icon: "type",
+      pressed: this.searchMatchCase,
+      onClick: () => {
+        this.setDraftMatchCase(!this.searchMatchCase);
+        this.callbacks.onSearchMatchCaseChange?.(this.searchMatchCase);
+      },
     });
-    this.createSearchSubmitButton(searchActions, searchInput);
-    const explainButton = searchActions.createEl("button", {
-      cls: "rss-dashboard-article-search-explain-button",
-      text: "Explain search",
-      attr: { type: "button" },
-    });
-    explainButton.addEventListener("click", () =>
-      this.callbacks.onExplainSearch?.(
-        this.searchQuery,
-        this.searchScope,
-        explainButton,
-      ),
+    // A press keeps focus (and a phone's keyboard) in the field, as the clear
+    // control does.
+    this.matchCaseButton.addEventListener("mousedown", (event) =>
+      event.preventDefault(),
     );
   }
-  private createSearchSubmitButton(
-    scopeRow: HTMLElement,
-    searchInput: HTMLInputElement,
-  ): void {
-    const searchButton = scopeRow.createEl("button", {
-      cls: "rss-dashboard-article-search-submit-button",
-      text: "Search",
-      attr: { type: "button" },
+
+  /**
+   * The Search settings disclosure toggle. It shows or hides the Search
+   * options, saves the choice, and keeps focus on itself (#1927).
+   */
+  private createSearchSettingsButton(queryRow: HTMLElement): void {
+    const button = createIconButton({
+      parent: queryRow,
+      cls: "rss-dashboard-article-search-settings clickable-icon",
+      label: "Search settings",
+      icon: "sliders-horizontal",
+      expanded: this.searchOptionsShown(),
+      onClick: () => this.toggleSearchOptions(),
     });
-    searchButton.disabled = this.searchQuery.trim().length === 0;
-    searchButton.addEventListener("click", () =>
-      this.callbacks.onSearchSubmit?.(),
-    );
-    searchInput.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      this.callbacks.onSearchSubmit?.();
+    this.searchSettingsButton = button;
+  }
+
+  private searchOptionsShown(): boolean {
+    return this.settings.display.showSearchOptions === true;
+  }
+
+  private toggleSearchOptions(): void {
+    const shown = !this.searchOptionsShown();
+    this.settings.display.showSearchOptions = shown;
+    void this.callbacks.onPersistSettings();
+    this.searchSettingsButton?.setAttribute("aria-expanded", String(shown));
+    this.searchOptionsArea?.toggleClass(SEARCH_OPTIONS_REVEALED_CLASS, shown);
+    this.renderQueryBreakdown();
+  }
+
+  /** Adds or removes the Query breakdown to match the preference. */
+  private renderQueryBreakdown(): void {
+    const input = this.searchInput;
+    const queryRow = this.searchQueryRow;
+    if (!input || !queryRow) return;
+    const breakdownId = `rss-dashboard-article-search-breakdown-${this.searchInstanceId}`;
+    const feedbackId = this.searchFeedbackId();
+
+    this.queryBreakdown?.remove();
+    this.queryBreakdown = null;
+    if (!this.searchOptionsShown()) {
+      input.setAttribute("aria-describedby", feedbackId);
+      return;
+    }
+
+    // Built in the row so it belongs to the row's window, then moved after it.
+    const breakdown = queryRow.createDiv({
+      cls: "rss-dashboard-article-search-breakdown",
+      attr: { id: breakdownId },
     });
+    queryRow.after(breakdown);
+    this.queryBreakdown = breakdown;
+    input.setAttribute("aria-describedby", `${breakdownId} ${feedbackId}`);
+    this.updateQueryBreakdownText();
+  }
+
+  /** The search feedback line's id, which the field is always described by. */
+  private searchFeedbackId(): string {
+    return `rss-dashboard-article-search-feedback-${this.searchInstanceId}`;
+  }
+
+  private updateQueryBreakdownText(): void {
+    const breakdown = this.queryBreakdown;
+    if (!breakdown) return;
+    breakdown.empty();
+    for (const line of describeArticleSearchDraft({
+      query: this.searchQuery,
+      matchCase: this.searchMatchCase,
+    })) {
+      breakdown.createDiv({ text: line });
+    }
   }
 
   private createSelectArticlesRow(controls: HTMLElement): void {
