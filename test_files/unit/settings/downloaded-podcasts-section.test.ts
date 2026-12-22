@@ -309,6 +309,30 @@ describe("podcast downloads section", () => {
     ).toHaveLength(1);
   });
 
+  it("lists an episode whose folders differ from the setting and feed title only in case (#2139)", async () => {
+    const app = App.createMock();
+    // The file name cannot hold the colon, so only a match gives this title.
+    const colonEpisode = { ...episode, title: "Part 1: a useful episode" };
+    const fileName = expectedPodcastAudioPath(folder, colonEpisode)
+      .split("/")
+      .pop();
+    await addAudio(app, `Podcasts/EXAMPLE show/${fileName}`);
+    const { container } = await renderTab(
+      app,
+      [podcastFeed([colonEpisode])],
+      undefined,
+      {
+        podcastAudioFolder: "podcasts",
+      },
+    );
+
+    expect(summary(container)?.textContent).toBe(
+      "Available on this device · 1 episode · 8 B",
+    );
+    expect(episodeRows(container)).toHaveLength(1);
+    expect(container.textContent).toContain(colonEpisode.title);
+  });
+
   it("keeps the remarks in one note and the tally out of it, above the list", async () => {
     const app = App.createMock();
     await addAudio(app, `${folder}/Example Show/a.mp3`);

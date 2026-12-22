@@ -35,7 +35,7 @@ import {
   type PodcastDownloadInventory,
   type PodcastDownloadRow,
 } from "../../services/podcast-download-inventory";
-import { normalizedPodcastAudioFolder } from "../../services/podcast-download-paths";
+import { indexedPodcastAudioFolder } from "../../services/podcast-download-paths";
 import { describePodcastAudioAction } from "../../components/podcast-audio-state";
 import { createSettingsGroup } from "../settings-layout";
 import { formatBytes } from "../../utils/format-bytes";
@@ -167,7 +167,8 @@ class DownloadedPodcastsView {
   }
 
   private folder(): string {
-    return normalizedPodcastAudioFolder(
+    return indexedPodcastAudioFolder(
+      this.plugin.app,
       this.plugin.settings.media.podcastAudioFolder ?? "",
     );
   }
