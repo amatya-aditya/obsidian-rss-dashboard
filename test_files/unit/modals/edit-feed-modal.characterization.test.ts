@@ -548,7 +548,7 @@ describe("EditFeedModal Load (characterization)", () => {
           ),
         );
       const { modal } = openModal({
-        settings: { corsProxyEnabled: true },
+        settings: { corsProxyEnabled: true, corsProxyUrl: "auto" },
       });
 
       button(modal, "Load").click();

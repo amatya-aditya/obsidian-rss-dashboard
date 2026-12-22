@@ -5,6 +5,10 @@ import {
   resolvePodcastPlatformUrl,
 } from "../../services/feed-parser";
 import { detectPodcastPlatform } from "../../utils/podcast-platforms";
+import {
+  feedProxyFromSettings,
+  type FeedFetchProxyOption,
+} from "../../utils/proxy-utils";
 import type { FeedEncoding } from "../../types/types";
 
 export type FeedPreviewType = "rss" | "podcast" | "youtube";
@@ -113,10 +117,34 @@ export function getDefaultFolderForResolvedFeed(
   return media?.defaultRssFolder || "RSS";
 }
 
+/**
+ * Loads the preview with the fallback the proxy settings allow: RSS2JSON for
+ * the built-in list, only the selected proxy when there is one, else none.
+ */
+function loadPreviewData(
+  feedUrl: string,
+  feedEncoding: FeedEncoding | undefined,
+  feedProxy: FeedFetchProxyOption,
+): ReturnType<typeof loadFeedForPreview> {
+  if (feedProxy === true) {
+    return feedEncoding
+      ? loadFeedForPreview(feedUrl, feedEncoding)
+      : loadFeedForPreview(feedUrl);
+  }
+  return loadFeedForPreview(
+    feedUrl,
+    feedEncoding,
+    feedProxy === false
+      ? { allowRss2JsonFallback: false }
+      : { selectedProxyUrl: feedProxy.url },
+  );
+}
+
 export async function resolveAndLoadPreview(
   inputUrl: string,
   options?: FeedPreviewLoaderOptions,
 ): Promise<FeedPreviewLoadResult> {
+  const feedProxy = feedProxyFromSettings(options ?? {});
   let url = inputUrl;
   let finalUrl = inputUrl;
   let detectedType: FeedPreviewType = "rss";
@@ -168,7 +196,10 @@ export async function resolveAndLoadPreview(
       const resolvedUrl = await resolvePodcastPlatformUrl(
         url,
         options?.corsProxyUrl,
-        { allowProxyFallback: options?.corsProxyEnabled === true },
+        {
+          allowProxyFallback:
+            options?.corsProxyEnabled === true && feedProxy !== false,
+        },
       );
       if (!resolvedUrl) {
         throw new Error("Could not resolve podcast feed URL");
@@ -180,16 +211,7 @@ export async function resolveAndLoadPreview(
 
   const feedEncoding =
     options?.feedEncoding === "windows-1251" ? options.feedEncoding : undefined;
-  // Only an explicit off switch withholds the RSS2JSON fallback; an absent
-  // option keeps the default of using it.
-  const feedData =
-    options?.corsProxyEnabled === false
-      ? await loadFeedForPreview(finalUrl, feedEncoding, {
-          allowRss2JsonFallback: false,
-        })
-      : feedEncoding
-        ? await loadFeedForPreview(finalUrl, feedEncoding)
-        : await loadFeedForPreview(finalUrl);
+  const feedData = await loadPreviewData(finalUrl, feedEncoding, feedProxy);
 
   return {
     detectedType,

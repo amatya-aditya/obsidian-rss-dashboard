@@ -1,18 +1,17 @@
 import { Platform } from "obsidian";
-import { resolveProxyPrefixes } from "../../utils/proxy-utils.js";
+import {
+  resolveProxyPrefixes,
+  type FeedFetchProxyConfig,
+  type FeedFetchProxyOption,
+} from "../../utils/proxy-utils.js";
 import type { FeedEncoding } from "../../types/types.js";
+import { throwIfAborted } from "../feed-timeout.js";
 import { tryFetch } from "./feed-fetch-direct.js";
 import {
+  fetchDiscoveredFeed,
   fetchThroughConfiguredProxies,
   fetchThroughFallbackProxies,
 } from "./feed-fetch-proxies.js";
-
-export type FeedFetchProxyConfig = {
-  enabled: boolean;
-  url: string;
-};
-
-export type FeedFetchProxyOption = boolean | FeedFetchProxyConfig;
 
 function normalizeProxyConfig(
   proxyConfig: FeedFetchProxyOption,
@@ -45,10 +44,6 @@ export async function fetchFeedXml(
     try {
       return await tryFetch(url, false, signal, encodingOverride, isAndroid);
     } catch (error) {
-      if (isAndroid) {
-        throw error;
-      }
-
       const proxyText = await fetchThroughConfiguredProxies(
         url,
         getProxyUrls(config),
@@ -57,6 +52,17 @@ export async function fetchFeedXml(
       );
       if (proxyText !== null) {
         return proxyText;
+      }
+
+      // As in the public chain, a page address may still advertise a feed.
+      if (!isAndroid) {
+        const discoveredText = await fetchDiscoveredFeed(
+          url,
+          signal,
+          encodingOverride,
+        );
+        throwIfAborted(signal);
+        if (discoveredText !== null) return discoveredText;
       }
 
       throw error;

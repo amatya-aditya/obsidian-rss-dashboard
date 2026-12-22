@@ -14,6 +14,7 @@ import {
 } from "../../utils/url-utils.js";
 import { htmlToReadableText } from "../../utils/html-text.js";
 import { fetchFeedXml } from "./feed-fetch.js";
+import type { FeedFetchProxyOption } from "../../utils/proxy-utils.js";
 import { parseFetchErrorMessage } from "./feed-errors.js";
 import { CustomXMLParser } from "./xml-parser/custom-xml-parser.js";
 import { assertParsedFeedHasEntries } from "./parsed-feed-assert.js";
@@ -53,7 +54,7 @@ export class FeedParser {
   private availableTags: Tag[];
   private parser: CustomXMLParser;
   private getFolders: () => Folder[];
-  private getCorsProxyEnabled: () => boolean;
+  private getFeedProxy: () => FeedFetchProxyOption;
   private getRetentionProtections: () => FeedRetentionProtections;
   private getUseFirstSeenDateFallback: () => boolean;
 
@@ -62,7 +63,7 @@ export class FeedParser {
     availableTags: Tag[],
     mediaSettings?: MediaSettings,
     getFolders: () => Folder[] = () => [],
-    getCorsProxyEnabled: () => boolean = () => true,
+    getFeedProxy: () => FeedFetchProxyOption = () => true,
     getRetentionProtections: () => FeedRetentionProtections = () => ({
       protectStarred: true,
       protectSaved: true,
@@ -75,7 +76,7 @@ export class FeedParser {
     this.availableTags = availableTags;
     this.parser = new CustomXMLParser();
     this.getFolders = getFolders;
-    this.getCorsProxyEnabled = getCorsProxyEnabled;
+    this.getFeedProxy = getFeedProxy;
     this.getRetentionProtections = getRetentionProtections;
     this.getUseFirstSeenDateFallback = getUseFirstSeenDateFallback;
     this.mediaSettings = mediaSettings ?? {
@@ -358,7 +359,7 @@ export class FeedParser {
 
     const responseText = await fetchFeedXml(
       url,
-      this.getCorsProxyEnabled(),
+      this.getFeedProxy(),
       options?.signal,
       existingFeed?.feedEncoding === "windows-1251"
         ? existingFeed.feedEncoding
