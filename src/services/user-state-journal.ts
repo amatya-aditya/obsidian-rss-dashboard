@@ -334,6 +334,18 @@ export function parseUserStateJournal(raw: string): UserStateJournalRecord[] {
 }
 
 /**
+ * True when the snapshot already holds a record: its own device's checkpoint is
+ * at or above its sequence. Replay and truncation share this check, so
+ * truncation never drops a record that replay would still apply (#2129).
+ */
+function isCoveredByCheckpoint(
+  record: UserStateJournalRecord,
+  checkpointByDevice: Readonly<Record<string, number>>,
+): boolean {
+  return record.seq <= (checkpointByDevice[record.deviceId] ?? 0);
+}
+
+/**
  * Applies replayable records onto a snapshot-keyed state map in sequence order.
  * A record is already folded into the snapshot when its own device's checkpoint
  * is at or above its sequence; replay skips it, so applying the same journal
@@ -347,8 +359,7 @@ export function foldUserStateJournalRecords(
 ): Record<string, number> {
   const foldedByDevice: Record<string, number> = { ...checkpointByDevice };
   for (const record of records) {
-    const deviceCheckpoint = checkpointByDevice[record.deviceId] ?? 0;
-    if (record.seq <= deviceCheckpoint) continue;
+    if (isCoveredByCheckpoint(record, checkpointByDevice)) continue;
 
     const key = `${record.feedId}:${record.guid}`;
     const base = states[key] ? cloneJson(states[key]) : {};
@@ -621,22 +632,27 @@ export class UserStateJournal {
   }
 
   /**
-   * Drops every record at or below `sequence`, which a checkpoint has already
-   * folded into the shared snapshot, and keeps the sequence floor above it so
-   * records appended later are replayed. The rewrite goes through a temporary
+   * Drops every record its own device's checkpoint has already folded into the
+   * shared snapshot. Each device numbers its own records, so one device's
+   * checkpoint never drops another's (#2129). Keeps the sequence floor above
+   * this device's checkpoint so records appended later are replayed. The rewrite goes through a temporary
    * file plus rename so a crash leaves either the old journal or the new one,
    * never a half-written file; an absent journal stays valid and only raises
    * the floor (#1387, #1380).
    */
-  public async truncateThrough(sequence: number): Promise<void> {
-    if (sequence <= 0) return;
+  public async truncateThrough(
+    checkpointByDevice: Readonly<Record<string, number>>,
+  ): Promise<void> {
+    if (Object.keys(checkpointByDevice).length === 0) return;
     await this.runExclusive(async () => {
-      this.ensureSequenceFloor(sequence);
+      this.ensureSequenceFloor(checkpointByDevice[this.deviceId] ?? 0);
       await this.ensureLoaded();
       if (!(await this.app.vault.adapter.exists(this.path))) return;
       const raw = await this.app.vault.adapter.read(this.path);
       const records = parseUserStateJournal(raw);
-      const remaining = records.filter((record) => record.seq > sequence);
+      const remaining = records.filter(
+        (record) => !isCoveredByCheckpoint(record, checkpointByDevice),
+      );
       if (remaining.length === records.length) return;
 
       await this.rewrite(remaining);
