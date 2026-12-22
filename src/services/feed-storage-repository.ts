@@ -74,13 +74,21 @@ export function keptStorageFields(
 ): StorageImportTarget &
   Pick<RssDashboardSettings, "metadataStorageSchemaVersion"> {
   return {
-    storageMode: settings.storageMode,
-    storageFolder: normalizeFolderPath(settings.storageFolder ?? ""),
-    metadataStorageMode: settings.metadataStorageMode,
-    metadataStorageFolder: normalizeFolderPath(
-      settings.metadataStorageFolder ?? "",
-    ),
+    ...currentStorageTarget(settings),
     metadataStorageSchemaVersion: settings.metadataStorageSchemaVersion,
+  };
+}
+
+function currentStorageTarget(
+  current: StorageImportTarget,
+): StorageImportTarget {
+  return {
+    storageMode: current.storageMode,
+    storageFolder: normalizeFolderPath(current.storageFolder ?? ""),
+    metadataStorageMode: current.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      current.metadataStorageFolder ?? "",
+    ),
   };
 }
 
@@ -123,16 +131,7 @@ function resolveImportedStorageFields(
     current.storageMode === "vault-shards-v2" &&
     incoming.storageMode !== undefined &&
     isDeprecatedStorageMode(incoming.storageMode);
-  if (keepsV2StorageLocations) {
-    return {
-      storageMode: current.storageMode,
-      storageFolder: normalizeFolderPath(current.storageFolder ?? ""),
-      metadataStorageMode: current.metadataStorageMode,
-      metadataStorageFolder: normalizeFolderPath(
-        current.metadataStorageFolder ?? "",
-      ),
-    };
-  }
+  if (keepsV2StorageLocations) return currentStorageTarget(current);
 
   return {
     storageMode: incoming.storageMode ?? current.storageMode,

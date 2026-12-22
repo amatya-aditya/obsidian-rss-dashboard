@@ -50,7 +50,11 @@ import {
   mergeSettingsGroups,
 } from "./settings-group-merge";
 import { SettingsAncestorStore } from "./settings-ancestor";
-import { isShardBackedMode, normalizeFolderPath } from "./feed-storage-shard";
+import {
+  getFeedShardPath,
+  isShardBackedMode,
+  normalizeFolderPath,
+} from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
@@ -219,6 +223,12 @@ export class SettingsStore {
   /** The article-state refresh a save started for an unseen synced change. */
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
+
+  /** Pending while an import holds storage; other loads and saves wait. */
+  private importRun: Promise<void> | null = null;
+
+  /** Saves that have started and not settled, so an import can wait for them. */
+  private readonly runningSaves = new Set<Promise<void>>();
   private resolveLoadGate: (() => void) | null = null;
   private articleStateFlushTimer: number | null = null;
   private queuedArticleStateChanges = 0;
@@ -714,6 +724,7 @@ export class SettingsStore {
   }
 
   async loadSettings(): Promise<void> {
+    while (this.importRun) await this.importRun;
     const loadGeneration = ++this.settingsLoadGeneration;
     const externalV2ValidationGeneration = this.externalV2ValidationGeneration;
     const watchedEventGeneration = this.v2WatchedEventGeneration;
@@ -1013,6 +1024,7 @@ export class SettingsStore {
 
   /** Loads what another device delivered, keeping this device's own edits. */
   private async reloadAfterDelivery(): Promise<void> {
+    while (this.importRun) await this.importRun;
     const before = this.captureBeforeReload();
     await this.options.loadSettings();
     if (before !== null) await this.keepEditsAfterDelivery(before);
@@ -1135,17 +1147,65 @@ export class SettingsStore {
     return this.describePluginData(current) !== this.pluginDataBaseline;
   }
 
+  /** Whether a feed's shard holds a change this device has not loaded. */
+  private async hasUnseenShardChange(): Promise<boolean> {
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    const folder = this.settings.storageFolder;
+    const changes = await Promise.all(
+      this.settings.feeds
+        .flatMap((feed) => feed.feedId ?? [])
+        .map((feedId) =>
+          this.ownWrites.hasUnseenChange(
+            getFeedShardPath(folder, feedId),
+            (file) => this.readWatchedFile(file),
+          ),
+        ),
+    );
+    return changes.some(Boolean);
+  }
+
   /**
-   * Loads every synced change still waiting for its reload, so that an import
-   * replaces it, and a failed import restores it, as part of the current data
-   * (#2127). A save alone would merge a synced `data.json` into the imported
-   * one. A changed `data.json` gets the full reload its arrival would have run,
-   * which also reads `user-state.json` and the articles of synced feeds.
+   * Gives an import sole use of the settings and storage until the returned
+   * function runs (#2127). Resolves with running loads and saves finished and
+   * synced changes in memory, so the import can copy the current data and put
+   * it back. Loads and saves requested meanwhile wait, except the import's own,
+   * which pass `withinImport`.
    */
-  async loadUnseenChangesBeforeImport(): Promise<void> {
+  async beginExclusiveImport(): Promise<() => void> {
+    do {
+      if (this.importRun) await this.importRun;
+      await this.settleLoadGate();
+      await Promise.allSettled([...this.runningSaves]);
+      await this.loadUnseenChangesBeforeImport();
+    } while (
+      // Work that started during the last step; no await may follow this check.
+      this.importRun ||
+      this.loadGate ||
+      this.runningSaves.size > 0
+    );
+    let finish: () => void = () => {};
+    this.importRun = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    return () => {
+      this.importRun = null;
+      finish();
+    };
+  }
+
+  /**
+   * Loads synced changes still waiting for their reload, so that an import
+   * replaces them, and a failed import restores them, as part of the current
+   * data (#2127). A save alone would merge a synced `data.json` into the
+   * imported one. A changed `data.json` or shard gets the full reload its
+   * arrival would have run, which also reads `user-state.json`.
+   */
+  private async loadUnseenChangesBeforeImport(): Promise<void> {
     if (this.isPersistenceSuppressed()) return;
-    if (this.loadDepth > 0 || this.loadGate) return;
-    if (await this.hasUnseenSettingsChange()) {
+    if (
+      (await this.hasUnseenSettingsChange()) ||
+      (await this.hasUnseenShardChange())
+    ) {
       await this.reloadAfterDelivery();
       return;
     }
@@ -1765,7 +1825,20 @@ export class SettingsStore {
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    if (!options.unseenChangesLoaded) await this.loadUnseenChangesBeforeSave();
+    if (!options.withinImport) {
+      while (this.importRun) await this.importRun;
+    }
+    const save = this.runSave(options);
+    this.runningSaves.add(save);
+    try {
+      await save;
+    } finally {
+      this.runningSaves.delete(save);
+    }
+  }
+
+  private async runSave(options: PersistSettingsOptions): Promise<void> {
+    if (!options.withinImport) await this.loadUnseenChangesBeforeSave();
     if (this.isPersistenceSuppressed()) {
       if (options.requireWrite) throw new StorageWriteBlockedError();
       return;

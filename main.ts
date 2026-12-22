@@ -437,8 +437,7 @@ export default class RssDashboardPlugin extends Plugin {
       isSettingsLoadFailed: () => this.settingsLoadFailed,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
-      loadUnseenChanges: () =>
-        this.settingsStore.loadUnseenChangesBeforeImport(),
+      beginExclusiveImport: () => this.beginExclusiveImport(),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
@@ -720,7 +719,9 @@ export default class RssDashboardPlugin extends Plugin {
           this.settings.freshRss?.lastPullAttemptAt ?? 0,
         hasConnectedFreshRss: () =>
           canPullFreshRss(this.settings.freshRss?.status),
-        isBatchRunning: () => this.feedOperationTracker.isRunning,
+        isBatchRunning: () =>
+          this.feedOperationTracker.isRunning ||
+          this.feedOperationTracker.isPaused,
         requestGlobalRefresh: async (feeds, pollFreshRss) =>
           await this.refreshFeeds(
             feeds,
@@ -2466,6 +2467,28 @@ export default class RssDashboardPlugin extends Plugin {
       return await run();
     } finally {
       this.storageOperationDepth -= 1;
+    }
+  }
+
+  /** Holds off refreshes, cleanup, loads and saves while an import applies. */
+  private async beginExclusiveImport(): Promise<() => void> {
+    const { idle, resume } = this.feedOperationTracker.pause();
+    this.storageOperationDepth += 1;
+    const release = (): void => {
+      this.storageOperationDepth -= 1;
+      resume();
+    };
+    try {
+      // First, because a stopped refresh still saves.
+      await idle;
+      const endStorageHold = await this.settingsStore.beginExclusiveImport();
+      return () => {
+        endStorageHold();
+        release();
+      };
+    } catch (error) {
+      release();
+      throw error;
     }
   }
 

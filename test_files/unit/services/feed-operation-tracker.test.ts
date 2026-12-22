@@ -175,3 +175,71 @@ describe("FeedOperationTracker commit lock", () => {
     tracker.dispose();
   });
 });
+
+/** An import replaces the feeds, so no feed operation may run beside it (#2127). */
+describe("FeedOperationTracker pause", () => {
+  let tracker: FeedOperationTracker;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    tracker = new FeedOperationTracker(App.createMock(), {
+      activeRefreshState: new Map<string, FeedRefreshState>(),
+      renderStatus: vi.fn().mockResolvedValue(undefined),
+      renderSidebar: vi.fn().mockResolvedValue(undefined),
+      renderSidebarStatus: vi.fn().mockResolvedValue(undefined),
+      onCancelled: () => {},
+    });
+  });
+
+  afterEach(() => tracker.dispose());
+
+  async function isSettled(promise: Promise<void>): Promise<boolean> {
+    let settled = false;
+    void promise.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    return settled;
+  }
+
+  it("stops every running operation and waits for each to finish", async () => {
+    const batch = tracker.startBatch(2, false);
+    const single = tracker.trackOperation();
+
+    const { idle } = tracker.pause();
+    expect(batch?.aborted).toBe(true);
+    expect(tracker.isCancelled).toBe(true);
+    expect(single.signal.aborted).toBe(true);
+
+    await tracker.end();
+    expect(await isSettled(idle)).toBe(false);
+    single.release();
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("lets an operation that is committing complete", async () => {
+    const signal = tracker.begin(1);
+    tracker.disableCancellation();
+
+    const { idle } = tracker.pause();
+    expect(signal?.aborted).toBe(false);
+    expect(await isSettled(idle)).toBe(false);
+    await tracker.end();
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("refuses new operations until every pause has resumed", () => {
+    const first = tracker.pause();
+    const second = tracker.pause();
+    first.resume();
+    first.resume();
+
+    expect(tracker.begin(1)).toBeNull();
+    expect(tracker.startBatch(1, true)).toBeUndefined();
+    expect(tracker.trackOperation().signal.aborted).toBe(true);
+
+    second.resume();
+    expect(tracker.begin(1)).not.toBeNull();
+  });
+});

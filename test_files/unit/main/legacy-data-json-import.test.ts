@@ -27,6 +27,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 
 import RssDashboardPlugin from "../../../main";
 import { renderImportExportSettingsSections } from "../../../src/settings/tabs/import-export-settings-sections";
+import { FeedParser } from "../../../src/services/feed-parser";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -554,6 +555,191 @@ describe("importing a legacy data.json (issue #2127)", () => {
           DEFAULT_SETTINGS.refreshInterval,
         );
       }
+    });
+  });
+
+  describe("when other work overlaps the import", () => {
+    async function shardItemCount(feedId: string): Promise<number> {
+      const shard = await readJson<{ items: unknown[] }>(shardPath(feedId));
+      return shard.items.length;
+    }
+
+    /** Expects both feeds to hold their article in memory and in storage. */
+    async function expectPreviousArticles(): Promise<void> {
+      for (const reload of [false, true]) {
+        if (reload) await loadPlugin();
+        expect(feedIds()).toEqual(["feed-a", "feed-b"]);
+        expect(plugin.settings.feeds.map((feed) => feed.items.length)).toEqual([
+          1, 1,
+        ]);
+      }
+      expect(await shardItemCount("feed-a")).toBe(1);
+      expect(await shardItemCount("feed-b")).toBe(1);
+    }
+
+    const delay = (ms: number): Promise<void> =>
+      new Promise((resolve) => window.setTimeout(resolve, ms));
+
+    /** Runs `action` just before the import's first write of data.json. */
+    function onFirstMetadataWrite(action: () => void): void {
+      const write = adapter().write.bind(adapter());
+      let armed = true;
+      vi.spyOn(adapter(), "write").mockImplementation(async (path, content) => {
+        if (path === dataJsonPath && armed) {
+          armed = false;
+          action();
+        }
+        return write(path, content);
+      });
+    }
+
+    /** Holds every feed fetch until the returned function runs. */
+    function holdFetches(): () => void {
+      let release = (): void => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      vi.spyOn(FeedParser.prototype, "refreshFeed").mockImplementation(
+        async (feed) => {
+          await held;
+          return feed;
+        },
+      );
+      return release;
+    }
+
+    /** The current feeds' addresses, without the articles held here. */
+    const emptiedFeeds = {
+      feeds: [
+        { ...persistedFeed("feed-a"), items: [] },
+        { ...persistedFeed("feed-b"), items: [] },
+      ],
+    };
+
+    it("keeps articles that synced in on their own when the save fails", async () => {
+      pick({ feeds: [] });
+      const replace = await dialogButton("Replace");
+      const shard = await readJson<{ items: unknown[] }>(shardPath("feed-a"));
+      await adapter().write(
+        shardPath("feed-a"),
+        JSON.stringify({
+          ...shard,
+          items: [
+            ...shard.items,
+            article("feed-a", {
+              guid: "synced",
+              link: "https://example.com/feed-a/2",
+            }),
+          ],
+        }),
+      );
+      failMetadataWrites("once");
+      replace.click();
+      await expectNotice(NOT_SAVED);
+
+      expect(plugin.settings.feeds[0]?.items).toHaveLength(2);
+      expect(await shardItemCount("feed-a")).toBe(2);
+    });
+
+    it("waits for a reload that starts as the import begins", async () => {
+      pick({ feeds: [] });
+      const replace = await dialogButton("Replace");
+      const read = adapter().read.bind(adapter());
+      const reloads: Promise<void>[] = [];
+      vi.spyOn(adapter(), "read").mockImplementation(async (path) => {
+        const content = await read(path);
+        if (path === dataJsonPath && reloads.length === 0) {
+          reloads.push(plugin.loadSettings());
+          await delay(30);
+        } else if (reloads.length > 0 && path === shardPath("feed-b")) {
+          await delay(100);
+        }
+        return content;
+      });
+      failMetadataWrites("once");
+      replace.click();
+      await expectNotice(NOT_SAVED);
+      expect(reloads).toHaveLength(1);
+      await Promise.all(reloads);
+      await plugin.saveSettings();
+
+      await expectPreviousArticles();
+    });
+
+    it("keeps a refresh that starts mid-import away from the restored feeds", async () => {
+      const release = holdFetches();
+      let refresh: Promise<void> = Promise.resolve();
+      onFirstMetadataWrite(() => {
+        refresh = plugin.refreshFeeds();
+        throw new Error("disk full");
+      });
+      pick(emptiedFeeds);
+      (await dialogButton("Replace")).click();
+      await expectNotice(NOT_SAVED);
+      release();
+      await refresh;
+
+      await expectPreviousArticles();
+    });
+
+    it("holds another save until the previous data is restored", async () => {
+      let otherSave: Promise<void> = Promise.resolve();
+      const write = adapter().write.bind(adapter());
+      let metadataWrites = 0;
+      vi.spyOn(adapter(), "write").mockImplementation(async (path, content) => {
+        if (path === dataJsonPath) {
+          metadataWrites += 1;
+          if (metadataWrites === 1) {
+            otherSave = plugin.saveSettings();
+            throw new Error("disk full");
+          }
+          // Lets a save that did not wait land after the restore.
+          if (metadataWrites === 2) await delay(5);
+        }
+        return write(path, content);
+      });
+      pick({ feeds: [{ ...persistedFeed("feed-a"), items: [] }] });
+      (await dialogButton("Replace")).click();
+      await expectNotice(NOT_SAVED);
+      await otherSave;
+
+      await expectPreviousArticles();
+    });
+
+    it("stops a running refresh so it cannot undo the import", async () => {
+      const release = holdFetches();
+      const refresh = plugin.refreshFeeds();
+      await vi.waitFor(() =>
+        expect(FeedParser.prototype.refreshFeed).toHaveBeenCalled(),
+      );
+      pick({
+        feeds: [
+          {
+            ...persistedFeed("feed-a"),
+            feedId: "feed-imported",
+            items: [article("feed-a", { title: "Imported" })],
+          },
+        ],
+      });
+      (await dialogButton("Replace")).click();
+      await expectSuccess();
+      release();
+      await refresh;
+
+      for (const reload of [false, true]) {
+        if (reload) await loadPlugin();
+        expect(feedIds()).toEqual(["feed-imported"]);
+        expect(plugin.settings.feeds[0]?.items[0]?.title).toBe("Imported");
+      }
+    });
+
+    it("refreshes again once the import is done", async () => {
+      pick(emptiedFeeds);
+      (await dialogButton("Replace")).click();
+      await expectSuccess();
+      holdFetches()();
+      await plugin.refreshFeeds();
+      expect(FeedParser.prototype.refreshFeed).toHaveBeenCalledTimes(2);
     });
   });
 

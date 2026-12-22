@@ -54,7 +54,9 @@ mutation, with one exception: a legacy `data.json` or user preferences import
 that finds storage blocked after the user confirmed it says that nothing was
 saved, as does a legacy import that finds it blocked once the file is read
 ([#2127](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2127)).
-The bundle imports still return silently.
+A bundle import that finds storage blocked before it reads the file returns
+silently; one that finds it blocked after the user confirmed says that the
+import was canceled and nothing was changed.
 This is not a build-time flag or a version comparison: users below
 the 3.0 floor never receive the release, so the plugin never straddles the floor
 and needs no `requireApiVersion` activation. The predicate remains after the

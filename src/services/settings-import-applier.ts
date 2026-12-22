@@ -41,8 +41,11 @@ export interface SettingsImportApplierOptions {
   /** Read on every call. */
   getFeedStorageRepository: () => FeedStorageRepository;
   getMetadataSaveCallback: () => (data: unknown) => Promise<void>;
-  /** Brings memory up to date with synced changes not loaded yet. */
-  loadUnseenChanges: () => Promise<void>;
+  /**
+   * Stops refreshes, waits for running loads and saves, loads synced changes,
+   * and holds off new work until the returned function runs.
+   */
+  beginExclusiveImport: () => Promise<() => void>;
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
   initializeSettingsBackedServices: () => void;
@@ -180,27 +183,21 @@ export class SettingsImportApplier {
   ): Promise<void> {
     // Before the snapshot and the import, so that restoring keeps synced
     // changes and the save does not load them over the imported data.
+    let endExclusiveImport: () => void;
     try {
-      await this.options.loadUnseenChanges();
+      endExclusiveImport = await this.options.beginExclusiveImport();
     } catch (error) {
-      storageError("Could not load synced changes before the import", error);
+      storageError("Could not prepare storage for the import", error);
       throw ImportSaveError.nothingChanged();
     }
-    const previous = cloneJson(this.settings);
     let failure: ImportSaveError | null = null;
     try {
-      applyInMemory();
-      this.options.initializeSettingsBackedServices();
-      await this.options.saveSettings({
-        ...persistOptions,
-        requireWrite: true,
-        unseenChangesLoaded: true,
-      });
-    } catch (error) {
-      storageError("Import save failed; restoring previous state", error);
-      failure = (await this.restore(previous, error))
-        ? ImportSaveError.nothingChanged()
-        : ImportSaveError.notRestored();
+      // Loading synced changes can fail and leave default settings in memory.
+      this.assertStorageWritable();
+      failure = await this.saveImport(persistOptions, applyInMemory);
+    } finally {
+      // Before the redraw, which may save and would otherwise wait forever.
+      endExclusiveImport();
     }
     // The outcome is settled, so a view that cannot redraw must not hide it.
     try {
@@ -210,6 +207,29 @@ export class SettingsImportApplier {
       console.error("[RSS Dashboard] Redraw after import failed:", error);
     }
     if (failure) throw failure;
+  }
+
+  /** Returns why the import failed, or null once it is saved. */
+  private async saveImport(
+    persistOptions: PersistSettingsOptions,
+    applyInMemory: () => void,
+  ): Promise<ImportSaveError | null> {
+    const previous = cloneJson(this.settings);
+    try {
+      applyInMemory();
+      this.options.initializeSettingsBackedServices();
+      await this.options.saveSettings({
+        ...persistOptions,
+        requireWrite: true,
+        withinImport: true,
+      });
+      return null;
+    } catch (error) {
+      storageError("Import save failed; restoring previous state", error);
+      return (await this.restore(previous, error))
+        ? ImportSaveError.nothingChanged()
+        : ImportSaveError.notRestored();
+    }
   }
 
   /** Returns whether both memory and storage hold the previous data again. */
@@ -227,7 +247,7 @@ export class SettingsImportApplier {
         replacesFeedList: true,
         authoritativeArticleState: true,
         requireWrite: true,
-        unseenChangesLoaded: true,
+        withinImport: true,
       });
       return true;
     } catch (restoreError) {

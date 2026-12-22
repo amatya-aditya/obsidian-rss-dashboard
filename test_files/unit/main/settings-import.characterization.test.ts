@@ -514,14 +514,14 @@ describe("applying a confirmed settings import (issue #535)", () => {
           {
             replacesFeedList: true,
             requireWrite: true,
-            unseenChangesLoaded: true,
+            withinImport: true,
           },
         ],
         [
           {
             replacesFeedList: false,
             requireWrite: true,
-            unseenChangesLoaded: true,
+            withinImport: true,
           },
         ],
       ]);
@@ -658,7 +658,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
       );
 
       expect(saveSettings.mock.calls).toEqual([
-        [{ requireWrite: true, unseenChangesLoaded: true }],
+        [{ requireWrite: true, withinImport: true }],
       ]);
     });
 

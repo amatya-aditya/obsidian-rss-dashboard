@@ -64,10 +64,11 @@ export interface PersistSettingsOptions {
    */
   requireWrite?: boolean;
   /**
-   * The caller has already loaded unseen synced changes, so the save must not
-   * load them over what it is about to write (issue #2127).
+   * The save belongs to the import that holds storage (see
+   * `SettingsStore.beginExclusiveImport`), so it does not wait for that import,
+   * and does not load synced changes over what it is about to write (#2127).
    */
-  unseenChangesLoaded?: boolean;
+  withinImport?: boolean;
 }
 
 /** A save was refused before it wrote anything. */
