@@ -31,6 +31,7 @@ const RELOAD_DEBOUNCE_MS = 1_500;
 interface VaultAdapterStub {
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
+  rename(oldPath: string, newPath: string): Promise<void>;
   mkdir(path: string): Promise<void>;
 }
 
@@ -283,6 +284,44 @@ describe("save against an unseen synced user-state change (#1418)", () => {
     await plugin.flushPendingWrites();
     await plugin.updateArticle(GUID_A, FEED_URL, { read: true }, false);
     await plugin.flushPendingWrites();
+
+    expect(load).not.toHaveBeenCalled();
+    const onDisk = userStateOnDisk(app).states;
+    expect(onDisk[`feed-1:${GUID_A}`]?.read).toBe(true);
+    expect(onDisk[`feed-1:${GUID_B}`]?.read).toBe(true);
+  });
+
+  it("does not reload when the watcher fires while this device's own save is still landing (#2091)", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    itemOf(plugin, GUID_A).read = true;
+    await plugin.saveArticleStateNow();
+    modifyHandler?.({ path: USER_STATE_PATH });
+    const load = vi.spyOn(plugin, "loadSettings");
+
+    // Hold the second save after the old snapshot is removed and before the
+    // new one is renamed into place, so the watcher's check lands in between.
+    const rename = adapter(app).rename.bind(adapter(app));
+    let releaseRename: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      releaseRename = resolve;
+    });
+    let held = false;
+    vi.spyOn(adapter(app), "rename").mockImplementation(async (from, to) => {
+      if (to === USER_STATE_PATH) {
+        held = true;
+        await gate;
+      }
+      return rename(from, to);
+    });
+    itemOf(plugin, GUID_B).read = true;
+    const saved = plugin.saveArticleStateNow();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    expect(held).toBe(true);
+
+    releaseRename?.();
+    await saved;
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(load).not.toHaveBeenCalled();
     const onDisk = userStateOnDisk(app).states;
