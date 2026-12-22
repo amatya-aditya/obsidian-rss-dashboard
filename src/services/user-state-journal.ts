@@ -2,6 +2,10 @@ import { App, normalizePath } from "obsidian";
 import type { ArticleUserState, FeedItem, Tag } from "../types/types";
 import { cloneJson } from "./storage-json";
 import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
+import {
+  loadVaultLocalStorage,
+  saveVaultLocalStorage,
+} from "../utils/vault-local-storage";
 
 /**
  * Device-local folder inside the plugin directory (#1386). It is deliberately
@@ -10,6 +14,13 @@ import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
  */
 export const USER_STATE_JOURNAL_FOLDER = "device-local";
 export const USER_STATE_JOURNAL_FILE = "user-state-journal.jsonl";
+
+/**
+ * Obsidian local-storage key of this device's journal ID (#2126). It is not a
+ * file in the device-local folder because a tool that syncs the whole plugin
+ * folder would give two devices the same ID. A factory reset keeps it.
+ */
+const JOURNAL_DEVICE_ID_STORAGE_KEY = "rss-journal-device-id";
 
 /**
  * Article-state fields that can be absent on an article and therefore need an
@@ -373,18 +384,42 @@ export function maxCheckpointSequence(
 }
 
 /**
- * A stable identifier for this device. It is derived from the vault's base
- * path when the adapter exposes one, so it does not change across restarts,
- * and falls back to a random identifier where it does not (mobile). The
- * journal is device-local and never synced, but the identifier is recorded on
- * each record and keyed in the shared snapshot's `checkpointByDevice`, so it
- * must be stable across restarts for the per-device checkpoint to hold (#1380).
+ * This device's random identifier, created once and kept in Obsidian's local
+ * storage for the vault. The shared snapshot's `checkpointByDevice` is keyed by
+ * it, so it must differ between devices and survive restarts (#2126). When
+ * storage is unavailable the identifier lasts for this session only; replay
+ * still works because each record carries the identifier it was written with.
+ *
+ * Known limit: cloning a computer's disk copies local storage, so both
+ * computers then share one identifier.
  */
-function createDeviceId(app: App): string {
+function loadOrCreateDeviceId(app: App): string {
+  try {
+    const stored = loadVaultLocalStorage(app, JOURNAL_DEVICE_ID_STORAGE_KEY);
+    if (typeof stored === "string" && stored.length > 0) return stored;
+  } catch (error) {
+    storageError("Failed to read the journal device ID", error);
+  }
+
+  const randomUuid = window.crypto?.randomUUID?.();
+  const deviceId = `device-${randomUuid ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
+  try {
+    saveVaultLocalStorage(app, JOURNAL_DEVICE_ID_STORAGE_KEY, deviceId);
+  } catch (error) {
+    storageError("Failed to store the journal device ID", error);
+  }
+  return deviceId;
+}
+
+/**
+ * The identifier earlier versions derived from the vault path, or null where
+ * the adapter exposes no path (mobile). Two computers with the same vault path
+ * share it, so it is only used to read a v3/v4 snapshot (#2126).
+ */
+function pathHashDeviceId(app: App): string | null {
   let basePath = "";
   try {
-    // `getBasePath` is a desktop-only adapter member; mobile exposes no
-    // vault path, so the random fallback applies there.
+    // `getBasePath` is a desktop-only adapter member.
     const adapter = app.vault.adapter as unknown as {
       getBasePath?: () => string;
     };
@@ -392,10 +427,7 @@ function createDeviceId(app: App): string {
   } catch {
     basePath = "";
   }
-  if (!basePath) {
-    const randomUuid = window.crypto?.randomUUID?.();
-    return `device-${randomUuid ?? `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
-  }
+  if (!basePath) return null;
 
   let hash = 0x811c9dc5;
   for (let index = 0; index < basePath.length; index += 1) {
@@ -418,6 +450,8 @@ export class UserStateJournal {
   private readonly folder: string;
   /** Stable identifier for this device, recorded on every appended record. */
   readonly deviceId: string;
+  /** Owner of a v3/v4 snapshot's single checkpoint counter; null on mobile. */
+  readonly legacyCheckpointDeviceId: string | null;
   private loaded = false;
   /**
    * Serializes file operations so an append and a checkpoint's truncation
@@ -432,7 +466,8 @@ export class UserStateJournal {
     this.app = app;
     this.path = getUserStateJournalPath(options.pluginDir);
     this.folder = getUserStateJournalFolder(options.pluginDir);
-    this.deviceId = createDeviceId(app);
+    this.deviceId = loadOrCreateDeviceId(app);
+    this.legacyCheckpointDeviceId = pathHashDeviceId(app);
   }
 
   /** Every complete record on disk, ordered by sequence. Missing is empty. */
