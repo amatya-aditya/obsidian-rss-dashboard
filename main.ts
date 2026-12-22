@@ -49,6 +49,7 @@ import {
 } from "./src/views/kagi-smallweb-view";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
 import { FeedParser } from "./src/services/feed-parser";
+import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
@@ -549,7 +550,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings.availableTags,
       this.settings.media,
       () => this.settings.folders,
-      () => this.settings.corsProxyEnabled,
+      () => feedProxyFromSettings(this.settings),
       () => ({
         protectStarred: this.settings.protectStarred,
         protectSaved: this.settings.protectSaved,

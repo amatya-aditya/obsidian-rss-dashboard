@@ -13,6 +13,7 @@
 import { App, Setting } from "obsidian";
 import { AccessibleModal } from "./accessible-modal";
 import { FeedParser } from "../services/feed-parser";
+import type { FeedFetchProxyOption } from "./proxy-utils";
 import { MastodonService } from "../services/mastodon-service";
 import { FeedItem, Tag, DisplaySettings, MediaSettings } from "../types/types";
 import { settingsUiCompatibility } from "../settings/settings-ui-compat";
@@ -192,7 +193,8 @@ export async function fetchDomainFeedIcons(
   }>,
   displaySettings: DisplaySettings,
   availableTags: ReadonlyArray<{ name: string; id?: string }>,
-  mediaSettings?: MediaSettings,
+  mediaSettings: MediaSettings | undefined,
+  feedProxy: FeedFetchProxyOption,
 ): Promise<void> {
   const feedsToRefresh = entries
     .filter((entry) => entry.needsRefresh)
@@ -204,6 +206,8 @@ export async function fetchDomainFeedIcons(
     displaySettings,
     availableTags as Tag[],
     mediaSettings,
+    undefined,
+    () => feedProxy,
   );
 
   for (const feed of feedsToRefresh) {
@@ -240,12 +244,14 @@ export async function fetchMastodonFeedIcons(
   }>,
   displaySettings: DisplaySettings,
   availableTags: ReadonlyArray<{ name: string; id?: string }>,
-  mediaSettings?: MediaSettings,
+  mediaSettings: MediaSettings | undefined,
+  feedProxy: FeedFetchProxyOption,
 ): Promise<void> {
   await fetchDomainFeedIcons(
     mastodonFeedEntries,
     displaySettings,
     availableTags,
     mediaSettings,
+    feedProxy,
   );
 }
