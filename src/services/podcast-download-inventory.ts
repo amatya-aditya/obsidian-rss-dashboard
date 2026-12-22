@@ -5,7 +5,9 @@
  * audio extensions remain folder-derived; a non-audio endpoint suffix is
  * included only for an exact path derived from a known episode or an exact
  * device-local download record. This preserves legacy downloads without
- * exposing unrelated files with the same suffix.
+ * exposing unrelated files with the same suffix. A folder that differs only in
+ * case still counts as the episode's path where the file system says it is the
+ * same folder.
  */
 import { normalizePath } from "obsidian";
 import type { FeedItem } from "../types/types";
@@ -15,6 +17,7 @@ import {
   normalizedPodcastAudioFolder,
   PODCAST_AUDIO_EXTENSIONS,
 } from "./podcast-download-paths";
+import { folderCaseKey } from "../utils/vault-files";
 export { PODCAST_AUDIO_EXTENSIONS } from "./podcast-download-paths";
 
 /**
@@ -182,8 +185,14 @@ function episodeIndex(
   const byPath = new Map<string, FeedItem>();
   for (const episode of episodes) {
     if (!episode.audioUrl && !episode.enclosure?.url) continue;
-    byPath.set(expectedPodcastAudioPath(folder, episode), episode);
-    byPath.set(legacyExpectedPodcastAudioPath(folder, episode), episode);
+    byPath.set(
+      folderCaseKey(expectedPodcastAudioPath(folder, episode)),
+      episode,
+    );
+    byPath.set(
+      folderCaseKey(legacyExpectedPodcastAudioPath(folder, episode)),
+      episode,
+    );
   }
   return byPath;
 }
@@ -201,7 +210,7 @@ export function buildPodcastDownloadInventory(
   for (const file of input.files) {
     const path = normalizePath(file.path);
     if (!path.startsWith(prefix)) continue;
-    const episode = episodesByPath.get(path) ?? null;
+    const episode = episodesByPath.get(folderCaseKey(path)) ?? null;
     const downloadedAt = input.downloadedAt?.(path) ?? null;
     if (!isPodcastAudioPath(path) && !episode && downloadedAt === null) {
       continue;

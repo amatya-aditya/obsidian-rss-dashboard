@@ -23,7 +23,7 @@ import {
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
 import { buildPodcastDownloadInventory } from "./podcast-download-inventory";
-import { normalizedPodcastAudioFolder } from "./podcast-download-paths";
+import { indexedPodcastAudioFolder } from "./podcast-download-paths";
 
 /** Keep marks: a device-local fact, keyed by normalized vault path. */
 export const PODCAST_KEPT_DOWNLOADS_KEY = "rss-podcast-kept-downloads";
@@ -257,7 +257,7 @@ export class PodcastDownloadRetention {
    */
   private folderRows(): PodcastDownloadAge[] {
     const inventory = buildPodcastDownloadInventory({
-      folder: normalizedPodcastAudioFolder(this.deps.getFolder()),
+      folder: indexedPodcastAudioFolder(this.deps.app, this.deps.getFolder()),
       files: this.deps.app.vault.getFiles().map((file) => ({
         path: file.path,
         size: file.stat?.size ?? 0,
