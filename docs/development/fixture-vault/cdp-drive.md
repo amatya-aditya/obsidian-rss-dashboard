@@ -38,7 +38,7 @@ Every line takes the guard flags `--profile <profile> --expect-vault <vault>`:
 node scripts/obsidian-cdp.mjs targets                # list windows
 node scripts/obsidian-cdp.mjs eval ./probe.js        # one expression, from a file
 echo "document.title" | node scripts/obsidian-cdp.mjs eval -   # or stdin
-node scripts/obsidian-cdp.mjs shot dashboard.png     # one screenshot
+node scripts/obsidian-cdp.mjs shot dashboard.png     # one screenshot (recorded in manifest.json under .agent/test-evidence/)
 node scripts/obsidian-cdp.mjs repl ./steps.txt       # many steps, one connection
 node scripts/obsidian-cdp.mjs version                # the running Obsidian version
 node scripts/obsidian-cdp.mjs plugin-build           # is rss-dashboard loaded, and its onload text

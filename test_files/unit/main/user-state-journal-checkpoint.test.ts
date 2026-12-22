@@ -256,7 +256,7 @@ interface PluginSeams {
   };
 }
 
-/** The device id the journal derives for the stub vault's base path. */
+/** The device id the journal keeps in the stub vault's local storage. */
 function thisDeviceId(): string {
   return new UserStateJournal(app, { pluginDir: PLUGIN_DIR }).deviceId;
 }
@@ -490,10 +490,10 @@ describe("journal checkpoints (#1387)", () => {
     ).toBe(true);
   });
 
-  it("treats a legacy v3 checkpoint as this device's own checkpoint when truncating", async () => {
-    // A v3 snapshot only has the global counter; that value is this device's
-    // checkpoint. A stale record at or below it must be skipped (the snapshot
-    // already folded the real value) and the journal truncated.
+  it("treats a legacy v3 checkpoint as covering this device's path-derived records", async () => {
+    // A v3 snapshot only has the global counter; that value belongs to the
+    // path-derived ID this device used then (#2126). A stale record at or
+    // below it must be skipped: the snapshot already folded the real value.
     await adapter(app).write(
       USER_STATE_PATH,
       JSON.stringify({
@@ -504,7 +504,8 @@ describe("journal checkpoints (#1387)", () => {
         },
       }),
     );
-    const deviceId = thisDeviceId();
+    const deviceId = new UserStateJournal(app, { pluginDir: PLUGIN_DIR })
+      .legacyCheckpointDeviceId;
     await adapter(app).mkdir(`${PLUGIN_DIR}/device-local`);
     await adapter(app).write(
       JOURNAL_PATH,
@@ -521,8 +522,16 @@ describe("journal checkpoints (#1387)", () => {
     const { plugin } = await startPlugin({}, { suppressLoadSave: true });
 
     // The stale read:false is skipped because the legacy checkpoint covers it,
-    // so the snapshot's read:true wins, and the load drops the journal.
+    // so the snapshot's read:true wins. The record stays, harmless, until this
+    // device's own checkpoint passes it.
     expect(readOf(plugin)).toBe(true);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1]);
+
+    await plugin.queueArticleStateSave([
+      { feedUrl: FEED_URL, guid: SECOND_GUID, changes: { starred: true } },
+    ]);
+    await plugin.flushPendingWrites();
+    await startPlugin({}, { suppressLoadSave: true });
     expect(journalRecords(app)).toEqual([]);
   });
 

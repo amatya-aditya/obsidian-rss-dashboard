@@ -1,0 +1,4 @@
+{
+  "name": "pr-screenshots",
+  "description": "Attach before/after screenshots to a GitHub pull request as a Case | Before | After table, then publish them with gh --attach. Use when a PR needs visual evidence in its description."
+}

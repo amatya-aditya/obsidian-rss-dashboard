@@ -7,6 +7,7 @@ import {
 import { normalizeSubstackImageUrl } from "../utils/substack-image-url";
 import { ensureVaultFolder } from "../utils/vault-files";
 import { articleHtmlToMarkdown } from "../utils/article-markdown";
+import { removeReportingAttributes } from "../utils/safe-html";
 import {
   buildArticleTemplateValues,
   itemTagNames,
@@ -311,8 +312,14 @@ guid: "{{guid}}"
       this.buildTemplateValues(item, true),
       // Turndown drops video/audio/iframe outright, so a non-empty page body
       // keeps its HTML rather than saving an empty note (#1190).
-      markdown.trim() ? markdown : html,
+      markdown.trim() ? markdown : this.pageHtmlForNote(html),
     );
+  }
+
+  private pageHtmlForNote(html: string): string {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    removeReportingAttributes(doc);
+    return doc.body.innerHTML;
   }
 
   private getImage(item: FeedItem): string {

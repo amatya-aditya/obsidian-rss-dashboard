@@ -29,22 +29,21 @@ on each side. Use the slug as the case label.
 writes `No screenshots: <reason>.` instead. Capturing is a deliberate standalone
 run, below.
 
-Before reuse, read the adjacent `manifest.json`. Confirm that each filename is
-listed, its scenario and before/after state match the case, and its tested
-commit/build is representative of the current PR candidate. If code changed
-after capture, the manifest is missing, or provenance does not match, omit the
-pair and have the `pr` skill give the reason; do not present stale images as
-current evidence. A manifest records the tested commit SHA and build identity,
-Obsidian version, disposable vault profile (not a personal path), viewport,
-theme, scenario/state, and capture filenames.
+Before reuse, read the adjacent `manifest.json`, which
+`scripts/obsidian-cdp.mjs` writes at capture time, and confirm that each entry's
+scenario and before/after state match the case. The formatter (step 4) checks
+the "after" images for you: it refuses one that has no entry, whose build was
+unverified, or whose shipped source differs from `HEAD`. Retake a refused image.
+If you cannot, omit the pair and have the `pr` skill give the reason; do not
+present stale images as current evidence.
 
 ## 2. Capture (only when you have none)
 
 - **Same viewport and state** for before and after. GitHub vertically centres a
   shorter image in a table cell; unequal heights misalign the tops.
 - Name the viewport in the case label: `390×844` (phone), `1440×900` (desktop).
-- Save under a folder with **no whitespace** inside the repo, e.g. `captures/`.
-  Do not commit them — `--attach` uploads them.
+- Save under `.agent/test-evidence/<branch>/` (gitignored, **no whitespace**),
+  where each capture gets its `manifest.json` entry. `--attach` uploads them.
 - **No image processing.** Don't crop, resize, or pad. Desktop shots are wide
   and the table halves them; phone shots are narrow and render tall, which is
   fine.
@@ -74,16 +73,16 @@ The first column is the description and the bare minimum: the screen and state.
 
 ## 4. Format
 
-Run from the directory that holds the images — the script and `gh` must share it:
+Run from the repository root; the script and `gh` must share a directory:
 
 ```sh
 node .agents/skills/pr-screenshots/scripts/format.mjs \
   --case "Reader format sheet · 390×844 · light" \
-  --before captures/reader-light-before.png \
-  --after  captures/reader-light-after.png \
+  --before .agent/test-evidence/<branch>/01-reader-light-before.png \
+  --after  .agent/test-evidence/<branch>/01-reader-light-after.png \
   --case "Reader format sheet · 390×844 · dark" \
-  --before captures/reader-dark-before.png \
-  --after  captures/reader-dark-after.png
+  --before .agent/test-evidence/<branch>/02-reader-dark-before.png \
+  --after  .agent/test-evidence/<branch>/02-reader-dark-after.png
 ```
 
 Options:
@@ -93,27 +92,46 @@ Options:
   in place, idempotently. With no marker present the block is appended, so
   insert the marker pair where you want it first.
 - `--attach-list` — print the files to pass to `--attach`.
+- `--accept-after "<file>=<reason>"` — use an "after" image the formatter would
+  refuse, for example an Android capture taken over `adb`. Repeat it per image,
+  and pass it with `--attach-list` too. The reason is printed under the table, so
+  write it for the reviewer. Never use it for an image that merely needs retaking.
 
 ## 5. Publish
 
 ```sh
-gh pr view 1234 --json body --jq .body > body.md
-node .agents/skills/pr-screenshots/scripts/format.mjs --body-file body.md <cases…> > body-next.md
+format=.agents/skills/pr-screenshots/scripts/format.mjs
+cases=(--case "…" --before … --after …)
 
-args=()
-while IFS= read -r f; do args+=(--attach "$f"); done < <(
-  node .agents/skills/pr-screenshots/scripts/format.mjs --attach-list <cases…>
-)
-gh pr edit 1234 --body-file body-next.md "${args[@]}"
+gh pr view 1234 --json body --jq .body > body.md &&
+  node $format --body-file body.md "${cases[@]}" > body-next.md &&
+  node $format --attach-list "${cases[@]}" > attach.txt && {
+  args=()
+  while IFS= read -r f; do args+=(--attach "$f"); done < attach.txt
+  gh pr edit 1234 --body-file body-next.md "${args[@]}"
+}
 ```
 
-PowerShell builds the attach arguments like this:
+Never run `gh pr edit` after either formatter call fails. A refused image leaves
+`body-next.md` empty, which would blank the description, and an empty attach list
+publishes local image links.
+
+In PowerShell, fetch `body.md` as in step 6, then:
 
 ```powershell
-$files = node .agents/skills/pr-screenshots/scripts/format.mjs --attach-list <cases…>
-$args = @('pr','edit','1234','--body-file','body-next.md')
-foreach ($f in $files) { $args += '--attach', $f }
-gh @args
+$format = '.agents/skills/pr-screenshots/scripts/format.mjs'
+$cases = @('--case', '…', '--before', '…', '--after', '…')
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+
+$body = node $format --body-file body.md @cases
+if ($LASTEXITCODE -ne 0) { throw 'Formatter refused; the PR is unchanged.' }
+$files = node $format --attach-list @cases
+if ($LASTEXITCODE -ne 0) { throw 'Formatter refused; the PR is unchanged.' }
+
+[IO.File]::WriteAllLines("$PWD/body-next.md", $body)
+$edit = @('pr', 'edit', '1234', '--body-file', 'body-next.md')
+foreach ($f in $files) { $edit += '--attach', $f }
+gh @edit
 ```
 
 Open a PR the same way: `gh pr create … --body-file body.md --attach …`.
@@ -128,8 +146,7 @@ the body through Node instead:
 node -e "const{execSync}=require('child_process');require('fs').writeFileSync('body.md',execSync('gh pr view 1234 --json body --jq .body',{encoding:'utf-8'}),'utf-8')"
 ```
 
-Shell `>` redirection also re-encodes Node's stdout, so write files from Node,
-not through `>`. After publishing, assert the body still contains `—` and `→`.
+PowerShell's `>` also re-encodes Node's stdout, so do not write files through it. After publishing, assert the body still contains `—` and `→`.
 
 ## 7. Re-editing an existing PR
 
@@ -146,7 +163,9 @@ is idempotent.
 
 ## Script
 
-`scripts/format.mjs` is the only script (dependency-free Node). It renders the
-table, prints the attach list, and replaces the marked block. Images only:
+`scripts/format.mjs` is this skill's only script. It needs no npm packages, but it
+runs git and imports the repository's `scripts/shot-evidence.mjs`. It renders the
+table, checks the "after" images, prints the attach list, and replaces the marked
+block. Images only:
 `gh --attach` does not rewrite `<video src>`, so recordings are out of scope.
 Its arguments are not a public API.

@@ -37,6 +37,7 @@ interface ArticleHeaderMenuController {
     matchCase: boolean,
   ): void;
   setSearchFeedback(message: string | null): void;
+  syncSearchOptions(): void;
   setSelectArticlesShown(shown: boolean): void;
   focusSearch(): Promise<boolean>;
   focusSearchControl(control: ArticleMenuSearchControl): Promise<boolean>;
@@ -53,6 +54,7 @@ export interface ArticleHeaderCallbacks {
   onFilterChange: (event: FilterChangeEvent) => void;
   onToggleViewStyle: (style: "list" | "card" | "feed") => void;
   onPersistSettings: () => Promise<void> | void;
+  onSearchOptionsToggled?: () => void;
   onRefreshFeeds: () => Promise<void>;
   onMarkAllAsRead: () => void;
   onMarkAllAsUnread: () => void;
@@ -270,6 +272,7 @@ export class ArticleHeader {
         onFilterChange: (event) => this.callbacks.onFilterChange(event),
         onToggleViewStyle: (style) => this.callbacks.onToggleViewStyle(style),
         onPersistSettings: () => this.callbacks.onPersistSettings(),
+        onSearchOptionsToggled: () => this.callbacks.onSearchOptionsToggled?.(),
         onRefreshFeeds: () => this.callbacks.onRefreshFeeds(),
         onMarkAllAsRead: () => this.callbacks.onMarkAllAsRead(),
         onMarkAllAsUnread: () => this.callbacks.onMarkAllAsUnread(),
@@ -406,6 +409,11 @@ export class ArticleHeader {
     this.articleSearchScope = scope;
     this.articleSearchMatchCase = matchCase;
     this.headerMenu?.setSearchDraft(query, scope, matchCase);
+  }
+
+  /** Follows a change the sidebar's Search settings toggle made (#2090). */
+  public syncSearchOptions(): void {
+    this.headerMenu?.syncSearchOptions();
   }
 
   public setSearchFeedback(message: string | null): void {

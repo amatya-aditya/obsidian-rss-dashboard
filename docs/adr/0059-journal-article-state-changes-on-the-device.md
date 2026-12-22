@@ -52,6 +52,9 @@ that its checkpoint does not cover yet.
 for recovery on one device. It is not a way to merge devices, and conflicts
 between devices are handled as before. The shared file keeps one checkpoint per
 device, so one device's progress never hides another device's pending changes.
+Each device creates a random ID once and keeps it in Obsidian's local storage, not
+in a vault file, so that sync cannot give two devices the same ID
+([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
 
 **The journal stays out of everything that leaves the device.** It lives in the
 plugin folder, outside the metadata and shard folders. Exports, automatic

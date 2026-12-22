@@ -937,9 +937,10 @@
   margin-inline-start: 0;
 }
 
+/* A toggle keeps its own width; `:where()` leaves the specificity unchanged. */
 .rss-dashboard-settings-reviewed.rss-dashboard-settings-custom-block
   .setting-item-control
-  > * {
+  > :where(:not(.checkbox-container)) {
   flex: 1 1 auto;
   min-width: 0;
 }

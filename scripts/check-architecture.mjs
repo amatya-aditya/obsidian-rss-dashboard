@@ -59,15 +59,16 @@ function getFunctionName(node, sourceFile) {
   return "<anonymous>";
 }
 
-function isTypeOnlyImport(importDeclaration) {
-  const importClause = importDeclaration.importClause;
-  if (!importClause) return false;
-  if (importClause.isTypeOnly) return true;
+function isTypeOnlyImport(declaration) {
+  const isReExport = ts.isExportDeclaration(declaration);
+  const clause = isReExport ? declaration : declaration.importClause;
+  if (!clause) return false;
+  if (clause.isTypeOnly) return true;
 
-  const bindings = importClause.namedBindings;
+  const bindings = isReExport ? clause.exportClause : clause.namedBindings;
   return (
     bindings &&
-    ts.isNamedImports(bindings) &&
+    (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) &&
     bindings.elements.length > 0 &&
     bindings.elements.every((element) => element.isTypeOnly)
   );
@@ -105,7 +106,9 @@ function analyzeFile(repositoryPath, sourceText) {
 
   for (const statement of sourceFile.statements) {
     if (
-      ts.isImportDeclaration(statement) &&
+      (ts.isImportDeclaration(statement) ||
+        ts.isExportDeclaration(statement)) &&
+      statement.moduleSpecifier &&
       ts.isStringLiteral(statement.moduleSpecifier) &&
       statement.moduleSpecifier.text.startsWith(".")
     ) {
@@ -352,20 +355,49 @@ const forbiddenServiceTargets = [
   "src/modals/",
   "src/settings/",
 ];
+const forbiddenUtilsTargets = [...forbiddenServiceTargets, "src/services/"];
+
+function pointsInto(dependency, targets) {
+  return targets.some(
+    (target) =>
+      dependency === target ||
+      (target.endsWith("/") && dependency.startsWith(target)),
+  );
+}
+
 for (const [file, dependencies] of currentSnapshot.allGraph) {
   if (!file.startsWith("src/services/")) continue;
   for (const dependency of dependencies) {
-    if (
-      forbiddenServiceTargets.some(
-        (target) =>
-          dependency === target ||
-          (target.endsWith("/") && dependency.startsWith(target)),
-      )
-    ) {
+    if (pointsInto(dependency, forbiddenServiceTargets)) {
       errors.push(
         "Service dependency points upward: " + file + " -> " + dependency,
       );
     }
+  }
+}
+
+const utilsUpwardImports = new Set();
+for (const [file, dependencies] of currentSnapshot.allGraph) {
+  if (!file.startsWith("src/utils/")) continue;
+  for (const dependency of dependencies) {
+    if (pointsInto(dependency, forbiddenUtilsTargets)) {
+      utilsUpwardImports.add(file + " -> " + dependency);
+    }
+  }
+}
+const allowedUtilsUpwardImports = new Set(
+  (baseline.ratchets.allowedUtilsUpwardImports ?? []).map((edge) =>
+    edge.join(" -> "),
+  ),
+);
+for (const edge of utilsUpwardImports) {
+  if (!allowedUtilsUpwardImports.has(edge)) {
+    errors.push("Utils dependency points upward: " + edge);
+  }
+}
+for (const edge of allowedUtilsUpwardImports) {
+  if (!utilsUpwardImports.has(edge)) {
+    errors.push("Remove stale utils upward-import allowance: " + edge);
   }
 }
 
@@ -516,7 +548,7 @@ console.log("");
 console.log("Architecture guardrails");
 if (errors.length === 0) {
   console.log(
-    "PASS file line ratchets, main.ts importer ratchet, service dependency direction, and runtime-cycle ratchet.",
+    "PASS file line ratchets, main.ts importer ratchet, service and utils dependency direction, and runtime-cycle ratchet.",
   );
 } else {
   for (const error of errors) console.error("ERROR " + error);

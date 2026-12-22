@@ -71,6 +71,7 @@ never measured.
 | ---------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
 | `main.ts` importer ratchet   | `npm run check:architecture`    | A new production module imports `main.ts`, or an allowance is no longer needed             |
 | Service dependency direction | `npm run check:architecture`    | A service imports a view, component, modal, settings module, or `main.ts`                  |
+| Utils dependency direction   | `npm run check:architecture`    | A util newly imports a service, UI, settings or `main.ts`, or an allowance is not needed   |
 | Runtime-cycle ratchet        | `npm run check:architecture`    | A new runtime import cycle appears, or an allowance is no longer needed                    |
 | Function length              | ESLint `max-lines-per-function` | A function in `main.ts` or `src/` exceeds 150 lines, not counting blank lines and comments |
 | Complexity                   | ESLint `complexity`             | A function in `main.ts` or `src/` exceeds cyclomatic complexity 20                         |
@@ -173,7 +174,7 @@ there is nothing to prune; if an approved exception ever lands there, run
 
 ## Exceptions
 
-Expanding an importer or cycle allowance, or adding an ESLint suppression, is an architecture exception. It needs a stated
+Expanding an importer, cycle, or utils upward-import allowance, or adding an ESLint suppression, is an architecture exception. It needs a stated
 justification in the PR description, approved by a maintainer: the
 responsibility being added, why the existing seams cannot own it, and the
 follow-up issue that restores the guardrail.
@@ -216,6 +217,9 @@ views / components / modals / settings -> services -> utils / types
 
 Services may collaborate with other services and depend on utilities and types.
 They may not import views, components, modals, settings, or `main.ts`.
+Utilities may not import any of those or a service, except for the existing
+imports listed under `allowedUtilsUpwardImports` in
+`scripts/architecture-baseline.json`.
 Production modules outside `main.ts` should move toward narrow interfaces
 instead of importing `RssDashboardPlugin`; the existing importer list is
 ratcheted so it can shrink but not grow.

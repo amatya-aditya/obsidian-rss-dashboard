@@ -146,15 +146,19 @@ relaunch is the reliable reset.
 
 `scripts/check-settings-layout.mjs` (`npm run check:settings-layout`) owns the
 checks that used to be a hand-run sweep: no settings pane or control clips its
-content, every dropdown row follows the 400px pane rule, and every reviewed row
-keeps a visible fill from the platform's own tokens. It opens the General,
-Import/Export and About pages at five window widths.
+content, every dropdown row follows the 400px pane rule, every reviewed row
+keeps a visible fill from the platform's own tokens, no toggle stretches, and
+every clear button stays compact at the end of its input. On Tags it also opens each opacity
+disclosure and measures the slider beside its number field and percent suffix.
 
-For a build with tag opacity controls, add `--tag-opacity` to the desktop sweep
-and to a mobile sweep with `--widths 390,1024,1366`. The check opens each opacity
-disclosure in Tags, measures the space beside the numeric field and percent
-suffix, and restores its open state. Missing controls fail the check, so use a
-build from the opacity feature branch until it lands in dev.
+It audits every page the plugin's settings list shows, at five window widths.
+A new page is covered without a change to the script. `REQUIRED_PAGES` names the
+pages that must exist, so update it when you rename or remove one.
+`EXCLUDED_PAGES` skips a page with a known layout bug and needs its issue number.
+
+The check reads the vault as it is and does not switch features on or off, so a
+row that depends on a setting is covered only while it shows. An empty input is
+filled to measure its clear button and then restored, without saving anything.
 
 ```sh
 # desktop and touch, against the Settings window

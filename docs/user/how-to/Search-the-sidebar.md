@@ -62,9 +62,15 @@ Write a JavaScript regular expression between slashes, such as `/^Science$/i`. Y
 
 ## Check what a search does
 
-_Added in 2.9.0._
+_Added in 3.0.0._
 
-Select **Explain search** beside the field. A window shows how the plugin reads your query, what it searches, and how many names match.
+Select **Search settings** (the sliders icon) beside the field to show or hide three things:
+
+- While the field is empty, a reminder of the queries you can use.
+- While you type, how the plugin reads your query: ordinary text or a regular expression, and its qualifier if it has one.
+- How many feeds, folders and tags match, and how many more feeds are hidden. If the query is too short, it says how many characters you need.
+
+They are hidden at first. The plugin remembers your choice and uses it for [article search](#find-an-article-by-title) too. Errors in a regular expression always appear below the field.
 
 ## Read the results
 
@@ -82,7 +88,7 @@ Article search is separate. It looks at the titles in the view that is open: all
 2. Type in **Search articles...** and press `Enter`. There is no search button, and nothing changes until you press `Enter`. The number of matching articles appears above the list.
 3. To see every article again, select **Clear search** (✕).
 
-Select **Search settings** (the sliders icon) beside the field to show two more things. The plugin remembers whether you show them.
+Select **Search settings** (the sliders icon) beside the field to show two more things. The plugin remembers whether you show them, together with the sidebar.
 
 - An explanation of how the plugin reads your query.
 - **Search in**: **This page** searches only the page of results you are on. **All articles** searches every page of the current view. Active filters still apply. _Added in 2.9.0._

@@ -36,7 +36,9 @@ service cycle exists today.
   ([ADR 0010](../../docs/adr/0010-hydration-gated-user-state-garbage-collection.md)).
 - **The journal is device-local** and lives outside the metadata folder, with
   per-device checkpoints (schema v5). It is the merge input, not a synced
-  artifact.
+  artifact. The device ID is random and kept in Obsidian's local storage, never
+  in a vault file, so two devices cannot sync into one ID
+  ([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
 - **Change detection is by content, never by timing** (`own-write-record`),
   and shard baselines are deferred until a save asks for them.
 - **Settings sync is a three-way merge** against a device-local ancestor of

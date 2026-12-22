@@ -25,6 +25,33 @@
     "allowedRuntimeCycleNodeSets": [
       ["src/views/dashboard-view.ts", "src/views/reader-view.ts"],
       ["main.ts", "src/settings/settings-tab.ts"]
+    ],
+    "allowedUtilsUpwardImports": [
+      ["src/utils/domain-icon-helpers.ts", "src/services/feed-parser.ts"],
+      ["src/utils/domain-icon-helpers.ts", "src/services/mastodon-service.ts"],
+      [
+        "src/utils/domain-icon-helpers.ts",
+        "src/settings/settings-ui-compat.ts"
+      ],
+      ["src/utils/proxy-check.ts", "src/services/feed-timeout.ts"],
+      [
+        "src/utils/reader-article-render.ts",
+        "src/services/feed-parser/feed-item-builder.ts"
+      ],
+      [
+        "src/utils/reader-article-render.ts",
+        "src/services/feed-parser/feed-retention.ts"
+      ],
+      ["src/utils/reader-article-render.ts", "src/services/media-service.ts"],
+      [
+        "src/utils/settings-normalization.ts",
+        "src/services/feed-parser/feed-retention.ts"
+      ],
+      [
+        "src/utils/settings-normalization.ts",
+        "src/services/freshrss-connection-service.ts"
+      ],
+      ["src/utils/tag-utils.ts", "src/modals/edit-tag-modal.ts"]
     ]
   }
 }

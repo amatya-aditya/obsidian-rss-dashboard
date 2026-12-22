@@ -199,7 +199,7 @@ describe("safe-html.sanitizeAndAppendHtml", () => {
         '<form action="javascript:alert(1)"><button formaction="javascript:alert(2)">Go</button></form>',
         '<blockquote cite="javascript:alert(3)">Quote</blockquote>',
         '<table background="javascript:alert(4)"><tbody><tr><td>Cell</td></tr></tbody></table>',
-        '<a ping="javascript:alert(5)" href="https://example.com">Link</a>',
+        '<img longdesc="javascript:alert(5)" src="https://example.com/a.png">',
       ].join(""),
       { mode: "rich" },
     );
@@ -229,11 +229,36 @@ describe("safe-html.sanitizeAndAppendHtml", () => {
 
     sanitizeAndAppendHtml(
       container,
-      '<a href="https://example.com" ping="#fn1">Link</a>',
+      '<blockquote cite="#fn1">Quote</blockquote>',
       { mode: "rich" },
     );
 
-    expect(container.querySelector("a")?.getAttribute("ping")).toBeNull();
+    expect(
+      container.querySelector("blockquote")?.getAttribute("cite"),
+    ).toBeNull();
+  });
+
+  it("rich mode removes attributes that report a click or image load to another address (#2124)", () => {
+    const container = createContainer();
+
+    sanitizeAndAppendHtml(
+      container,
+      [
+        '<a href="https://example.com" ping="https://tracker.example/a https://tracker.example/b" attributionsrc="https://tracker.example/c">Link</a>',
+        '<img src="https://example.com/a.png" attributionsrc="https://tracker.example/d">',
+        '<a href="https://example.com" PING="/relative" attributionsrc>Other</a>',
+      ].join(""),
+      { mode: "rich" },
+    );
+
+    expect(container.querySelector("[ping], [attributionsrc]")).toBeNull();
+    expect(container.innerHTML).not.toContain("tracker.example");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.com",
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://example.com/a.png",
+    );
   });
 
   it("allows http/https/mailto links and applies target+rel", () => {

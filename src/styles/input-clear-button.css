@@ -66,11 +66,12 @@
   color: var(--search-clear-button-color);
 }
 
-/* Phones: Obsidian stretches buttons in modal setting rows (Settings is a
- * modal there) with `.is-phone .modal .setting-item-control
- * button:not(.clickable-icon) { width: 100%; margin: 0 }` and `padding: 10px`,
- * at (0,4,1). Without this the button covers the input and a tap clears it. */
-.is-phone
+/* Obsidian stretches setting-row buttons at (0,4,1), on phones with `.is-phone
+ * .modal .setting-item-control button:not(.clickable-icon) { width: 100%;
+ * margin: 0 }` and `padding: 10px`, and in any settings pane of 400px or less
+ * with a container rule. Without this the button covers the input and a click
+ * clears it. */
+:is(.is-phone, .setting-item-control)
   .rss-input-clear
   > input
   ~ button.search-input-clear-button.rss-input-clear-button {

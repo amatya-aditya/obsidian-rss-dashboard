@@ -1179,17 +1179,33 @@ body.theme-dark .rss-dashboard-all-feeds-button {
   }
 }
 
+.rss-dashboard-sidebar-search-row {
+  display: flex;
+  align-items: center;
+}
+
 .rss-dashboard-search-dock .rss-dashboard-search-container {
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: none;
   position: relative;
+  border-bottom: none;
 }
 
-.rss-dashboard-sidebar-search-explain-button {
-  margin-top: 6px;
-  min-height: 32px;
+.rss-dashboard-search-dock .rss-dashboard-sidebar-search-settings {
+  flex: 0 0 auto;
+  margin-inline-end: 6px;
 }
 
-.rss-dashboard-search-hint {
+/* Drawn pressed while the Search options are open, as the Dashboard's toggle
+   is (#2090). */
+.rss-dashboard-search-dock
+  .rss-dashboard-sidebar-search-settings[aria-expanded="true"] {
+  color: var(--text-accent);
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-sidebar-search-options:not(:empty) {
   padding: 4px 6px 0;
   color: var(--text-muted);
   font-size: var(--font-ui-small);

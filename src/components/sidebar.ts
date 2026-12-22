@@ -42,10 +42,6 @@ import {
   type SidebarSearchMatches,
   type SidebarSearchQuery,
 } from "../services/sidebar-search-service";
-import type {
-  SearchExplanationRequest,
-  SearchExplanationTarget,
-} from "../services/search-explanation-service";
 import {
   ArticleRegexSearchWorkerRunner,
   type SearchWorkerFactory,
@@ -67,6 +63,7 @@ import {
   syncFolderExpanded,
   syncSidebarRowName,
 } from "./sidebar-row-semantics";
+import { SidebarSearchOptions } from "./sidebar-search-options";
 import {
   attachSidebarFocusSync,
   isSidebarRowReachable,
@@ -168,7 +165,8 @@ export interface SidebarCallbacks {
   // The sidebar moved its selection: clear it, and nothing else.
   onSelectionCleared?: () => void;
   onRangeSelect?: (clickedKey: string, visibleKeys: string[]) => void;
-  onExplainSearch?: (request: SearchExplanationRequest) => void;
+  /** The Search settings toggle changed the preference the Dashboard shares. */
+  onSearchOptionsToggled?: () => void;
 }
 
 type SidebarFocusTarget =
@@ -230,6 +228,14 @@ export class Sidebar {
   private searchTimeout: number | null = null;
   private regexSearchWorker: ArticleRegexSearchWorkerRunner | null = null;
   private regexSearchVersion = 0;
+  private readonly searchOptions = new SidebarSearchOptions({
+    getSettings: () => this.settings,
+    getQuery: () => this.searchQuery,
+    onToggled: () => {
+      void this.plugin.saveSettings();
+      this.callbacks.onSearchOptionsToggled?.();
+    },
+  });
   private readonly searchWorkerFactory?: SearchWorkerFactory;
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
@@ -3404,6 +3410,12 @@ export class Sidebar {
     error.setText(message ?? "");
     if (message) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
+    this.searchOptions.setFailed(message !== null);
+  }
+
+  /** Follows a change the Dashboard's Search settings toggle made. */
+  public syncSearchOptions(): void {
+    this.searchOptions.update();
   }
 
   private renderSearchDock(parentEl: HTMLElement): void {
@@ -3412,41 +3424,27 @@ export class Sidebar {
     const searchDock = parentEl.createDiv({
       cls: "rss-dashboard-search-dock",
     });
-    const searchContainer = searchDock.createDiv({
+    const searchRow = searchDock.createDiv({
+      cls: "rss-dashboard-sidebar-search-row",
+    });
+    const searchContainer = searchRow.createDiv({
       cls: "rss-dashboard-search-container",
     });
-    const hintId = `rss-dashboard-sidebar-search-hint-${Math.random()
+    const errorId = `rss-dashboard-sidebar-search-error-${Math.random()
       .toString(36)
       .slice(2)}`;
-    const errorId = `${hintId}-error`;
     const searchInput = searchContainer.createEl("input", {
       cls: "rss-dashboard-search-input",
       attr: {
         type: "text",
         placeholder: "Search sidebar",
         "aria-label": "Search sidebar",
-        "aria-describedby": `${hintId} ${errorId}`,
         autocomplete: "off",
         spellcheck: "false",
         value: this.searchQuery,
       },
     });
-    const explainButton = searchContainer.createEl("button", {
-      cls: "rss-dashboard-sidebar-search-explain-button",
-      text: "Explain search",
-      attr: { type: "button" },
-    });
-    explainButton.addEventListener("click", () => {
-      this.callbacks.onExplainSearch?.(this.createSearchExplanationRequest());
-    });
-
-    const hint = searchDock.createDiv({
-      cls: "rss-dashboard-search-hint",
-      attr: { id: hintId },
-    });
-    hint.setText(
-      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.",
-    );
+    this.searchOptions.render(searchRow, searchDock, searchInput, errorId);
 
     searchDock.createDiv({
       cls: "rss-dashboard-search-error",
@@ -3489,6 +3487,13 @@ export class Sidebar {
       this.searchQuery = rawQuery;
       this.clearSearchTimeout();
       this.cancelRegexSearch();
+      // A pattern that is still broken keeps its error until filtering settles,
+      // so the line does not flicker with each key.
+      if (SidebarSearchService.parseQuery(rawQuery).regex.kind === "invalid") {
+        this.searchOptions.update();
+      } else {
+        this.setSearchError(null);
+      }
       this.searchTimeout = window.setTimeout(() => {
         this.searchTimeout = null;
         this.filterFeedsAndFolders(rawQuery);
@@ -3506,56 +3511,6 @@ export class Sidebar {
         }, 100);
       }
     });
-  }
-
-  private createSearchExplanationRequest(): SearchExplanationRequest {
-    const query = SidebarSearchService.parseQuery(this.searchQuery);
-    const values = SidebarSearchService.createSearchValues(
-      query,
-      this.settings.feeds,
-      this.settings.folders ?? [],
-      this.settings.availableTags,
-    );
-    const targets: SearchExplanationTarget[] = values.map((entry) => ({
-      ...entry,
-      plainMatch:
-        query.regex.kind === "plain" &&
-        (entry.group === "tags"
-          ? SidebarSearchService.matchesTag(query, entry.value)
-          : entry.group === "folders"
-            ? SidebarSearchService.matchesFolder(query, entry.value)
-            : SidebarSearchService.matchesFeed(query, entry.value)),
-    }));
-    if (query.regex.kind === "plain") {
-      this.settings.feeds.forEach((feed, index) => {
-        if (query.scope !== "all" && query.scope !== "feeds") return;
-        const titleKey = `feed:${index}:title`;
-        const pathKey = `feed:${index}:path`;
-        const individualMatch = targets.some(
-          (target) =>
-            (target.key === titleKey || target.key === pathKey) &&
-            target.plainMatch,
-        );
-        if (
-          individualMatch ||
-          !SidebarSearchService.matchesFeed(
-            query,
-            feed.title,
-            feed.folder ?? "",
-          )
-        ) {
-          return;
-        }
-        targets.push({
-          key: `feed:${index}:combined`,
-          value: [feed.title, feed.folder].filter(Boolean).join(" — "),
-          group: "feeds",
-          plainMatch: true,
-          regexMatch: false,
-        });
-      });
-    }
-    return { surface: "sidebar", query: this.searchQuery, targets };
   }
 
   private showAddFeedModal(defaultFolder = "Uncategorized"): void {
@@ -4473,6 +4428,12 @@ export class Sidebar {
     const hiddenFeeds = [...matches.matchingFeedUrls].filter(
       (url) => !shownFeedUrls.has(url),
     ).length;
+    this.searchOptions.setCounts({
+      feeds: shownFeeds,
+      folders: matchingFolders,
+      tags: matchingTags,
+      hiddenFeeds,
+    });
 
     if (
       matchingTags === 0 &&
@@ -4651,6 +4612,7 @@ export class Sidebar {
     this.updateTagsForSearch(active, matches.matchingTags);
 
     if (!active) {
+      this.searchOptions.setCounts(null);
       this.announceSearchResults("");
       return;
     }
