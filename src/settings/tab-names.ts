@@ -8,6 +8,22 @@
 /** The ordered list of settings tab names. */
 export const SETTINGS_TAB_NAMES = ["General", "About"] as const;
 
+/**
+ * Native settings pages, in palette order. They are pages inside the plugin's
+ * settings, not tabs; a new page is one entry here.
+ */
+export const NATIVE_PAGE_NAMES = [
+  "Storage",
+  "Display",
+  "Sidebar",
+  "Media",
+  "Article saving",
+  "Highlights",
+  "Rules",
+  "Tags",
+  "Import/Export",
+] as const;
+
 export type SettingsTabName = (typeof SETTINGS_TAB_NAMES)[number];
 
 /** Returns true if @param name is a known settings tab name. */

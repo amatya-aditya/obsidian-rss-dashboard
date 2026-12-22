@@ -5,7 +5,10 @@ import {
   type PaletteCommandPlugin,
   type ReaderCommandTarget,
 } from "../../../src/commands/palette-commands";
-import { SETTINGS_TAB_NAMES } from "../../../src/settings/tab-names";
+import {
+  NATIVE_PAGE_NAMES,
+  SETTINGS_TAB_NAMES,
+} from "../../../src/settings/tab-names";
 
 vi.mock("../../../src/views/dashboard-view", () => ({
   RSS_DASHBOARD_VIEW_TYPE: "rss-dashboard-view",
@@ -175,8 +178,9 @@ describe("palette command registration", () => {
     const settingsCommands = commands.filter((c) =>
       c.id.startsWith("open-settings-"),
     );
-    // Every tab, plus the nine native pages with settings commands.
-    expect(settingsCommands).toHaveLength(SETTINGS_TAB_NAMES.length + 9);
+    expect(settingsCommands).toHaveLength(
+      SETTINGS_TAB_NAMES.length + NATIVE_PAGE_NAMES.length,
+    );
   });
 });
 
@@ -185,19 +189,7 @@ describe("settings commands", () => {
     const { run, plugin } = setup();
 
     const [general, ...rest] = SETTINGS_TAB_NAMES;
-    const pageNames = [
-      general,
-      "Storage",
-      "Display",
-      "Sidebar",
-      "Media",
-      "Article saving",
-      "Highlights",
-      "Rules",
-      "Tags",
-      "Import/Export",
-      ...rest,
-    ];
+    const pageNames = [general, ...NATIVE_PAGE_NAMES, ...rest];
     for (const [index, tabName] of pageNames.entries()) {
       await run(EXPECTED_SETTINGS_IDS[index] ?? "");
       expect(plugin.openSettingsToTab).toHaveBeenLastCalledWith(tabName);

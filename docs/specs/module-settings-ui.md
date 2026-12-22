@@ -37,6 +37,11 @@ recorded in [the utils spec](./module-utils.md).
 
 - **One tab catalog.** `tab-names.ts` is the single list of tabs; adding a tab
   is an entry there plus its render function, not a second switch.
+- **One native-page catalog.** `NATIVE_PAGE_NAMES` in `tab-names.ts` lists the
+  native pages in palette order; adding a page is an entry there, its
+  `*-search-definitions.ts` page in `getSettingDefinitions`, and its command id
+  in `EXPECTED_SETTINGS_IDS` (`palette-commands.test.ts`). Counts derive from
+  the lists.
 - **Obsidian settings conventions**: no top-level plugin heading, section
   headings through `setHeading`, no "settings" in a heading, sentence case.
 - **Narrow interfaces over the plugin class** — a tab that needs a new plugin

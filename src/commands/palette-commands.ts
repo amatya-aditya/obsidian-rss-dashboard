@@ -1,5 +1,5 @@
 import type { Plugin as ObsidianPlugin } from "obsidian";
-import { SETTINGS_TAB_NAMES } from "../settings/tab-names";
+import { NATIVE_PAGE_NAMES, SETTINGS_TAB_NAMES } from "../settings/tab-names";
 import {
   RSS_DASHBOARD_VIEW_TYPE,
   type RssDashboardView,
@@ -56,23 +56,10 @@ function slugifyTabName(name: string): string {
 }
 
 function registerSettingsCommands(plugin: PaletteCommandPlugin): void {
-  // Storage, Display, Sidebar, Media, Article saving, Highlights, Rules, Tags and
-  // Import/Export are native pages rather than tabs. Their commands keep their ids
-  // and open the plugin's settings, where the pages are listed.
+  // Native pages sit between the first tab and the rest. Their commands keep
+  // their ids and open the plugin's settings, where the pages are listed.
   const [general, ...rest] = SETTINGS_TAB_NAMES;
-  const names = [
-    general,
-    "Storage",
-    "Display",
-    "Sidebar",
-    "Media",
-    "Article saving",
-    "Highlights",
-    "Rules",
-    "Tags",
-    "Import/Export",
-    ...rest,
-  ];
+  const names = [general, ...NATIVE_PAGE_NAMES, ...rest];
   for (const tabName of names) {
     plugin.addCommand({
       id: `open-settings-${slugifyTabName(tabName)}`,

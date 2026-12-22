@@ -109,7 +109,7 @@ describe("RssDashboardSettingTab (orchestrator)", () => {
     const tabButtons = Array.from(
       tab.containerEl.querySelectorAll(".rss-dashboard-settings-tab-btn"),
     );
-    expect(tabButtons).toHaveLength(2);
+    expect(tabButtons).toHaveLength(SETTINGS_TAB_NAMES.length);
     expect(tabButtons[0].textContent).toBe("General");
 
     tab.activateTab("About");
