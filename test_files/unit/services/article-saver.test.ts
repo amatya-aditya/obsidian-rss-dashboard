@@ -3520,6 +3520,19 @@ describe("ArticleSaver RSS-content saves write Markdown (#1190)", () => {
     expect(written).toContain('<video src="https://example.com/clip.mp4">');
   });
 
+  it("removes click and load reporting attributes from feed HTML kept in the note (#2124)", async () => {
+    const written = await saveRss(
+      createItem({
+        content:
+          '<video src="https://example.com/clip.mp4" attributionsrc="https://tracker.example/a"></video><map><area href="https://example.com/" ping="https://tracker.example/b"></map>',
+      }),
+    );
+
+    expect(written).toContain('<video src="https://example.com/clip.mp4">');
+    expect(written).toContain('<area href="https://example.com/">');
+    expect(written).not.toContain("tracker.example");
+  });
+
   it("keeps the legacy HTML hero with the feed HTML when conversion would be empty", async () => {
     const written = await saveRss(
       createItem({

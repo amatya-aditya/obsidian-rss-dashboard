@@ -57,6 +57,7 @@ import {
 import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
 import { resolveAbsoluteHttpUrl } from "../utils/url-utils";
 import { AD_CONTAINER_SELECTOR } from "../utils/ad-containers";
+import { removeReportingAttributes } from "../utils/safe-html";
 import { escapeYamlDoubleQuoted } from "../utils/yaml-escape";
 import { ensureVaultFolder } from "../utils/vault-files";
 import { ONE_SAVE_OVERRIDE_TEMPLATE_ID } from "../utils/saved-template-utils";
@@ -303,6 +304,7 @@ export class ArticleSaver {
 
     replaceYouTubeEmbedsInHtmlNote(doc);
     this.stripAdsAndNonContentNodes(doc);
+    removeReportingAttributes(doc);
     this.absolutizeImageSources(doc, baseUrl);
 
     doc.querySelectorAll("img").forEach((img) => {

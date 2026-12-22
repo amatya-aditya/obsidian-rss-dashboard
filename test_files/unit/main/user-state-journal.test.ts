@@ -477,8 +477,11 @@ describe("device-local user-state journal (#1386)", () => {
     await adapter(app).write(
       USER_STATE_PATH,
       JSON.stringify({
-        version: 4,
+        version: 5,
         checkpointSequence: 5,
+        checkpointByDevice: {
+          [new UserStateJournal(app, { pluginDir: PLUGIN_DIR }).deviceId]: 5,
+        },
         states: {
           "feed-1:guid-1": { read: false, starred: false, saved: false },
         },

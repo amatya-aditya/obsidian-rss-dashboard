@@ -385,9 +385,8 @@ export class UserStateStore {
   /**
    * The per-device folded-sequence floor a snapshot records. A v5 snapshot
    * carries `checkpointByDevice` directly; a v3/v4 snapshot has only the legacy
-   * global `checkpointSequence`, which is treated as this device's own
-   * checkpoint (the journal is device-local, so that was the only device it
-   * tracked) (#1380).
+   * global `checkpointSequence`, which is credited to the path-derived ID that
+   * this device's records carried at the time (#1380, #2126).
    */
   private resolvedCheckpointByDevice(
     snapshot: UserStateFile | null,
@@ -396,7 +395,7 @@ export class UserStateStore {
       return cloneJson(snapshot.checkpointByDevice);
     }
     const legacy = snapshot?.checkpointSequence ?? 0;
-    const deviceId = this.journal?.deviceId;
+    const deviceId = this.journal?.legacyCheckpointDeviceId;
     if (!legacy || !deviceId) return {};
     return { [deviceId]: legacy };
   }

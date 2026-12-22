@@ -33,17 +33,15 @@ several distinct clusters rather than one:
 
 ## Boundary
 
-May import `src/types/` and Obsidian's API. It must not import a view, a
-component, or `main.ts`.
+May import `src/types/` and Obsidian's API. It must not import a service, a
+view, a component, a modal, a settings module, or `main.ts`, not even for a type.
 
-That floor is not airtight today. These upward edges exist and are the
-recorded debt of this area: `domain-icon-helpers` → `services/feed-parser`,
-`services/mastodon-service`, and `settings/settings-ui-compat`; `proxy-check` →
-`services/feed-timeout`; `reader-article-render` → `services/media-service` and
-`services/feed-parser`; `settings-normalization` →
-`services/feed-parser/feed-retention`; and `tag-utils` →
-`modals/edit-tag-modal` at runtime. Removing one is welcome; adding one is a new
-exception.
+That floor is not airtight today. The upward edges that exist are the recorded
+debt of this area, listed under `allowedUtilsUpwardImports` in
+[the architecture baseline](../../scripts/architecture-baseline.json).
+`npm run check:architecture` fails on an edge missing from that list, and on a
+listed edge that no longer exists. Removing one is welcome: delete its entry in
+the same change. Adding one is a new exception.
 
 ## Invariants
 
