@@ -285,15 +285,15 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Auto tagging
 
-| Setting                | What it does                                                                                          | Default  |
-| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
-| Tag for video articles | Default tag for RSS articles with detected video content (YouTube feeds use the dedicated tag below). | Video    |
-| Default Mastodon tag   | Default tag for Mastodon feeds.                                                                       | None     |
-| Default YouTube tag    | Tag used for auto-tagged YouTube content.                                                             | Video    |
-| Default podcast tag    | Default tag for podcast episodes.                                                                     | podcast  |
-| Default RSS tag        | Default tag for RSS articles.                                                                         | RSS      |
-| Default smallweb tag   | Default tag for smallweb articles.                                                                    | smallweb |
-| Reset tag names        | Restore all tag names to their out-of-the-box defaults.                                               |          |
+| Setting                | What it does                                                                                          | Default |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | ------- |
+| Tag for video articles | Default tag for RSS articles with detected video content (YouTube feeds use the dedicated tag below). | Video   |
+| Default Mastodon tag   | Default tag for Mastodon feeds.                                                                       | None    |
+| Default YouTube tag    | Tag used for auto-tagged YouTube content.                                                             | Video   |
+| Default podcast tag    | Default tag for podcast episodes.                                                                     | Podcast |
+| Default RSS tag        | Default tag for RSS articles.                                                                         | None    |
+| Default smallweb tag   | Default tag for smallweb articles.                                                                    | None    |
+| Reset tag names        | Restore all tag names to their out-of-the-box defaults.                                               |         |
 
 ### Tag shape
 
