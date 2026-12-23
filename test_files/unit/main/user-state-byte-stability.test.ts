@@ -235,6 +235,7 @@ describe("user-state.json byte stability (#1411)", () => {
 
   it("keeps the journal record when a later save has nothing to write", async () => {
     const { plugin } = await startPlugin();
+    plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
       { feedUrl: FEED_URL, guid: GUID, changes: { read: true } },
     ]);

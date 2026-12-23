@@ -1090,6 +1090,150 @@ describe("saved changes outlive another device's snapshot (#2191)", () => {
     expect(journalRecords(app).map((record) => record.seq)).toEqual([201]);
   });
 
+  describe("values changed after a record was saved", () => {
+    const TAG = { name: "keep", color: "#111111" };
+
+    it("does not bring back a tag removed by a save without a journal record", async () => {
+      const { plugin } = await startPlugin();
+      plugin.settings.availableTags.push(TAG);
+      await changeAndSave(plugin, GUID, { read: true, tags: [TAG] });
+      plugin.settings.feeds[0].items[0].tags = [];
+      await plugin.saveSettings();
+
+      await deliverOtherDeviceSnapshot();
+      const { plugin: restarted } = await startPlugin();
+
+      // The read mark of the same record is still current, so it is kept.
+      expect(restarted.settings.feeds[0].items[0]).toMatchObject({
+        read: true,
+        tags: [],
+      });
+    });
+
+    it("does not bring back an unread mark after a bulk mark as read", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, SECOND_GUID, { read: true });
+      await changeAndSave(plugin, SECOND_GUID, { read: false });
+      for (const entry of plugin.settings.feeds[0].items) entry.read = true;
+      await plugin.saveSettings();
+
+      await deliverOtherDeviceSnapshot();
+      const { plugin: restarted } = await startPlugin();
+
+      expect(readOf(restarted, SECOND_GUID)).toBe(true);
+    });
+
+    it("forgets a star that another device removed after seeing it", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { starred: true });
+      const seen = snapshot(app);
+      seen.states["feed-1:guid-1"].starred = false;
+      await adapter(app).write(USER_STATE_PATH, JSON.stringify(seen));
+      await startPlugin({}, { suppressLoadSave: true });
+
+      expect(journalRecords(app)).toEqual([]);
+    });
+
+    it("drops the records of a deleted feed", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { read: true });
+      const states = snapshot(app).states;
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states,
+        checkpointByDevice,
+      });
+      expect(journalRecords(app)).toHaveLength(1);
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {},
+        checkpointByDevice,
+      });
+      expect(journalRecords(app)).toEqual([]);
+    });
+
+    it("keeps an unsaved record that differs from the snapshot", async () => {
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      await journal.append([
+        change(GUID, { starred: true }),
+        change(GUID, { read: true }),
+      ]);
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {},
+        checkpointByDevice,
+      });
+
+      expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    });
+
+    it("does not rewrite the journal while the playback position moves on", async () => {
+      const progress = { position: 10, duration: 90, lastUpdated: 1 };
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      await journal.append([change(GUID, { playbackProgress: progress })]);
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+      const rename = vi.spyOn(adapter(app), "rename");
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {
+          "feed-1:guid-1": {
+            playbackProgress: { ...progress, position: 12, lastUpdated: 2 },
+          },
+        },
+        checkpointByDevice,
+      });
+
+      expect(rename).not.toHaveBeenCalled();
+      expect(journalRecords(app)).toHaveLength(1);
+    });
+  });
+
+  it("lets a device on 2.7.0 undo a saved mark every time", async () => {
+    let { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true, starred: true });
+    await plugin.saveSettings();
+
+    for (let round = 0; round < 3; round += 1) {
+      // 2.7.0 writes version 3 without any checkpoint.
+      await adapter(app).write(
+        USER_STATE_PATH,
+        JSON.stringify({
+          version: 3,
+          states: {
+            "feed-1:guid-1": { read: false, starred: false, saved: false },
+          },
+        }),
+      );
+      ({ plugin } = await startPlugin());
+      expect(plugin.settings.feeds[0].items[0]).toMatchObject({
+        read: false,
+        starred: false,
+      });
+    }
+  });
+
+  it("still applies a change that was not saved yet over a 2.7.0 file", async () => {
+    const { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true });
+    await plugin.saveSettings();
+    await (
+      plugin as unknown as PluginSeams
+    ).settingsStore.recordArticleStateChanges([
+      change(SECOND_GUID, { starred: true }),
+    ]);
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({ version: 3, states: {} }),
+    );
+
+    const { plugin: restarted } = await startPlugin();
+
+    expect(restarted.settings.feeds[0].items[1].starred).toBe(true);
+  });
+
   it("does not rewrite the journal for every replaced record", async () => {
     const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
     await journal.append([

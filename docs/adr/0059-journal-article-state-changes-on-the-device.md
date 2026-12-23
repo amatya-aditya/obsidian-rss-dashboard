@@ -72,6 +72,13 @@ again. This device therefore keeps its own saved records for 30 days, at most
 devices: when two devices change the same field of an article, the last replay
 wins.
 
+A kept record must not undo a later change. When the shared file holds a record
+but has another value for the field, the value was changed later: by another
+device, by code that saves without a journal record, or because the feed was
+deleted. Cleanup then takes the field out of the record. Versions before 2.8.0
+write no checkpoint for each device. For their files, this device uses the
+highest number that it has already seen saved, which it keeps in local storage.
+
 **A record is dropped only when the shared file is seen to hold it.** The save
 that folds a record in does not remove it. The plugin first reads the checkpoint
 back from the file, because a sync tool can replace the file with an older copy.
@@ -102,6 +109,11 @@ The deprecated storage modes never use a journal.
   store that owns both.
 - The shared file carries an extra checkpoint entry for each device.
 - The journal does not resolve edits to the same article on two devices.
+- Without a sync in between, an older change on one device can win over a newer
+  change to the same field on another device. The shared file does not store when
+  a field changed, so replay cannot compare them. That needs a new file format.
+- A change saved without a journal record, such as deleting a tag, is not
+  protected when another device's file replaces the shared file.
 - An older `user-state.json` that a user puts back by hand gets this device's
   later changes from the last 30 days again. The plugin cannot tell it from a
   synced copy.
