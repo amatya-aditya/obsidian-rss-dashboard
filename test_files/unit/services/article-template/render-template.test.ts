@@ -123,6 +123,110 @@ describe("renderArticleTemplate", () => {
     expect(text).toBe('t: "T \\"t\\"\\nx"\nf: "Web \\"viewer\\""');
   });
 
+  it("escapes note-template values inside quoted frontmatter while leaving body occurrences raw", () => {
+    const steps: TemplateStep[] = [
+      { kind: "variable", name: "title", yamlEscapeQuoted: true },
+      { kind: "variable", name: "summary", yamlEscapeQuoted: true },
+    ];
+
+    const text = renderArticleTemplate(
+      '---\ntitle: "{{title}}"\nsummary: "{{summary}}"\n---\n# {{title}}',
+      steps,
+      createValues({ title: 'He said "hi"', summary: "Line\nBreak" }),
+    );
+
+    expect(text).toBe(
+      '---\ntitle: "He said \\"hi\\""\nsummary: "Line\\nBreak"\n---\n# He said "hi"',
+    );
+  });
+
+  it("escapes only occurrences inside double-quoted leading frontmatter properties", () => {
+    const steps: TemplateStep[] = [
+      { kind: "variable", name: "title", yamlEscapeQuoted: true },
+    ];
+    const values = createValues({ title: 'He said "hi"' });
+
+    expect(
+      renderArticleTemplate(
+        "---\ntitle: {{title}}\n---\n{{title}}",
+        steps,
+        values,
+      ),
+    ).toBe('---\ntitle: He said "hi"\n---\nHe said "hi"');
+    expect(renderArticleTemplate('title: "{{title}}"', steps, values)).toBe(
+      'title: "He said "hi""',
+    );
+    expect(
+      renderArticleTemplate('---\ntitle: "{{title}}"', steps, values),
+    ).toBe('---\ntitle: "He said "hi""');
+  });
+
+  it("escapes any placeholder inside a quoted scalar, honoring escapes and comments", () => {
+    const steps: TemplateStep[] = [
+      { kind: "variable", name: "title", yamlEscapeQuoted: true },
+      { kind: "variable", name: "author", yamlEscapeQuoted: true },
+      { kind: "variable", name: "feedTitle", yamlEscapeQuoted: true },
+    ];
+
+    const text = renderArticleTemplate(
+      '---\r\ntitle: "A \\"{{title}}\\"" # "not a property {{author}}"\r\nauthor: "{{author}} — {{feedTitle}}"\r\n---\r\n{{author}}',
+      steps,
+      createValues({
+        title: 'T "t"',
+        author: 'Ann "A"',
+        feedTitle: "Feed\\Name",
+      }),
+    );
+
+    expect(text).toBe(
+      '---\r\ntitle: "A \\"T \\"t\\"\\"" # "not a property Ann "A""\r\nauthor: "Ann \\"A\\" — Feed\\\\Name"\r\n---\r\nAnn "A"',
+    );
+  });
+
+  it("escapes {{content}} and {{date:FORMAT}} inside a quoted frontmatter scalar", () => {
+    const steps: TemplateStep[] = [
+      { kind: "content", yamlEscapeQuoted: true },
+      { kind: "dateFormat", yamlEscapeQuoted: true },
+    ];
+    const articleDate = new Date(2024, 3, 21, 12, 0, 0);
+
+    const text = renderArticleTemplate(
+      '---\nexcerpt: "{{content}}"\ndate: "{{date:[Say "]YYYY}}"\n---\n{{content}}',
+      steps,
+      createValues({ articleDate }),
+      'Line "quote"\nNext',
+    );
+
+    expect(text).toBe(
+      '---\nexcerpt: "Line \\"quote\\"\\nNext"\ndate: "Say \\"2024"\n---\nLine "quote"\nNext',
+    );
+  });
+
+  it("leaves quoted frontmatter raw for steps without the quoted-escape opt-in", () => {
+    const text = renderArticleTemplate(
+      '---\ntitle: "{{title}}"\n---',
+      [{ kind: "variable", name: "title" }],
+      createValues({ title: 'He said "hi"' }),
+    );
+
+    expect(text).toBe('---\ntitle: "He said "hi""\n---');
+  });
+
+  it("leaves single-quoted frontmatter values raw", () => {
+    const text = renderArticleTemplate(
+      `---\ntitle: '{{title}}'\nsummary: "{{summary}}"\n---`,
+      [
+        { kind: "variable", name: "title", yamlEscapeQuoted: true },
+        { kind: "variable", name: "summary", yamlEscapeQuoted: true },
+      ],
+      createValues({ title: 'He said "hi"', summary: 'Sum "s"' }),
+    );
+
+    expect(text).toBe(
+      `---\ntitle: 'He said "hi"'\nsummary: "Sum \\"s\\""\n---`,
+    );
+  });
+
   it("reads another value for the variable when the step names one", () => {
     const text = renderArticleTemplate(
       "{{date}}",
