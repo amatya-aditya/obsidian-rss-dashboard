@@ -501,7 +501,7 @@ describe("device-local user-state journal (#1386)", () => {
     expect(readOf(reloaded)).toBe(true);
   });
 
-  it("raises the sequence floor when a checkpoint truncates past the journal", async () => {
+  it("raises the sequence floor when a checkpoint is past the journal", async () => {
     const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
     await journal.append([
       { feedId: "feed-1", guid: GUID, changes: { read: true } },
@@ -513,7 +513,7 @@ describe("device-local user-state journal (#1386)", () => {
     ]);
 
     expect(journal.lastSequence).toBe(10);
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([10]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 10]);
   });
 
   it("truncates a journal file that already exists", async () => {
