@@ -29,6 +29,7 @@ interface PendingTemplate {
   assignToFeed: boolean;
   previousSelectedTemplateId: string;
   saveVersion?: SaveVersion;
+  includeArticleReferencesAndCredits?: boolean;
 }
 
 /** What the user chose in the dialog for this one save. */
@@ -324,6 +325,8 @@ async function createPendingTemplate(options: {
     assignToFeed,
     previousSelectedTemplateId,
     saveVersion: result.saveVersion,
+    includeArticleReferencesAndCredits:
+      result.includeArticleReferencesAndCredits,
   };
 }
 
@@ -364,6 +367,9 @@ function pendingTemplateToSavedTemplate(
       ? { filenamePattern: pending.filenamePattern }
       : {}),
     ...(pending.saveVersion ? { saveVersion: pending.saveVersion } : {}),
+    ...(pending.includeArticleReferencesAndCredits
+      ? { includeArticleReferencesAndCredits: true }
+      : {}),
   };
 }
 
