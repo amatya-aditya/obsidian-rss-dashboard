@@ -42,6 +42,12 @@ vi.mock("../../../src/utils/tags-dropdown-portal", () => ({
   createTagsDropdownPortal: createTagsDropdownPortalMock,
 }));
 
+const confirmTagDeletionMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../../../src/modals/tag-deletion-confirmation", () => ({
+  confirmTagDeletion: confirmTagDeletionMock,
+}));
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -1420,6 +1426,36 @@ describe("ImportStarredModal", () => {
       expect(call.anchor).toBe(control);
       expect(call.item.guid).toBe(labeledGuid);
       expect(call.item.tags?.map((t) => t.name)).toEqual(["Design", "art"]);
+    });
+
+    it("asks before a tag deletion in the portal, then deletes the tag everywhere (#2168)", async () => {
+      const settings = cloneSettings();
+      settings.availableTags = [{ name: "art", color: "#ff0000" }];
+      const feed = makeFeed("https://example-feed.test/rss", "Example Feed");
+      feed.items = [
+        { guid: "stored", tags: [{ name: "art", color: "#ff0000" }] },
+      ] as Feed["items"];
+      settings.feeds = [feed];
+      const { plugin, content, candidateTags } = await setUpModal(settings);
+      getItemTagsControl(content, labeledGuid).click();
+      const call = createTagsDropdownPortalMock.mock.calls[0][0] as {
+        onConfirmTagDeletion: (tag: Tag) => Promise<boolean>;
+      };
+      const tag = settings.availableTags[0];
+
+      confirmTagDeletionMock.mockResolvedValueOnce(false);
+      expect(await call.onConfirmTagDeletion(tag)).toBe(false);
+      expect(feed.items[0].tags).toHaveLength(1);
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+
+      confirmTagDeletionMock.mockResolvedValueOnce(true);
+      expect(await call.onConfirmTagDeletion(tag)).toBe(true);
+      expect(feed.items[0].tags).toEqual([]);
+      expect(settings.availableTags).toEqual([]);
+      expect(candidateTags(labeledGuid)?.map((t) => t.name)).toEqual([
+        "Design",
+      ]);
+      expect(plugin.saveSettings).toHaveBeenCalled();
     });
 
     it("the portal's tag-settings button opens the plugin's Tags settings instead of doing nothing", async () => {
