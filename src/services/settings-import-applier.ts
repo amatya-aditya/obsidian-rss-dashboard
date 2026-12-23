@@ -7,11 +7,14 @@ import {
   type Tag,
 } from "../types/types";
 import type { DeepPartial } from "../types/deep-partial";
-import type {
-  FeedStorageRepository,
-  PersistSettingsOptions,
+import {
+  keptStorageFields,
+  type FeedStorageRepository,
+  type PersistSettingsOptions,
 } from "./feed-storage-repository";
-import type { ImportKind } from "./import-export-service";
+import { StorageWriteBlockedError } from "./feed-storage-runner";
+import { ImportSaveError, type ImportKind } from "./import-confirmation-model";
+import { cloneJson } from "./storage-json";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
@@ -23,6 +26,12 @@ function storageError(
   _details?: unknown,
 ): void {}
 
+type ReplacingImport = DeepPartial<RssDashboardSettings> & {
+  feeds?: Feed[];
+  folders?: Folder[];
+  availableTags?: Tag[];
+};
+
 export interface SettingsImportApplierOptions {
   /** Returns the live settings object; the applier never holds its own copy. */
   getSettings: () => RssDashboardSettings;
@@ -32,6 +41,11 @@ export interface SettingsImportApplierOptions {
   /** Read on every call. */
   getFeedStorageRepository: () => FeedStorageRepository;
   getMetadataSaveCallback: () => (data: unknown) => Promise<void>;
+  /**
+   * Stops feed updates, waits for running loads and saves, loads synced changes,
+   * and holds off new work while `run` applies the import.
+   */
+  runExclusiveImport: <T>(run: () => Promise<T>) => Promise<T>;
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
   initializeSettingsBackedServices: () => void;
@@ -60,88 +74,19 @@ export class SettingsImportApplier {
     parsed: DeepPartial<RssDashboardSettings>,
     kind: ImportKind,
   ): Promise<void> {
-    if (
-      this.options.isSettingsLoadFailed() ||
-      isDeprecatedStorageMode(this.settings.storageMode)
-    ) {
-      return;
-    }
-    const parsedWithCollections =
-      parsed as DeepPartial<RssDashboardSettings> & {
-        feeds?: Feed[];
-        folders?: Folder[];
-        availableTags?: Tag[];
-      };
-
+    this.assertStorageWritable();
     if (kind === "replacing") {
-      const { folders, availableTags } = this.settings;
-      const storageTarget =
-        this.feedStorageRepository.resolveImportStorageTarget(
-          this.settings,
+      const parsedWithCollections = parsed as ReplacingImport;
+      const replacesFeedList = Array.isArray(parsedWithCollections.feeds);
+      await this.saveOrRestore({ replacesFeedList }, () =>
+        this.replaceSettings(
           parsedWithCollections,
-        );
-      this.options.setSettings({
-        ...Object.assign(
-          {},
-          DEFAULT_SETTINGS,
-          this.settings,
-          mergeImportedSettingsGroups(this.settings, parsed),
+          this.feedStorageRepository.resolveImportStorageTarget(
+            this.settings,
+            parsedWithCollections,
+          ),
         ),
-        ...storageTarget,
-      });
-      // A file without a feed list keeps the current feeds, as it keeps
-      // the current folders and tags (issue #386).
-      const importedFeeds = parsedWithCollections.feeds;
-      const replacesFeedList = Array.isArray(importedFeeds);
-      if (replacesFeedList) {
-        this.settings.feeds = importedFeeds;
-      }
-      this.settings.folders = Array.isArray(parsedWithCollections.folders)
-        ? parsedWithCollections.folders
-        : folders;
-      this.settings.availableTags = Array.isArray(
-        parsedWithCollections.availableTags,
-      )
-        ? parsedWithCollections.availableTags
-        : availableTags;
-
-      this.options.migrateLegacySettings();
-      for (const feed of this.settings.feeds) {
-        if (!feed.keywordRules) {
-          feed.keywordRules = {
-            overrideGlobalRules: false,
-            includeLogic: "AND",
-            rules: [],
-          };
-          continue;
-        }
-        feed.keywordRules = Object.assign(
-          {},
-          {
-            overrideGlobalRules: false,
-            includeLogic: "AND",
-            rules: [],
-          },
-          feed.keywordRules,
-        );
-
-        // Migrate legacy feeds: apply default auto-delete and maxItems if not set
-        // This ensures feeds imported before the fix will respect the global defaults
-        if (typeof feed.autoDeleteDuration !== "number") {
-          feed.autoDeleteDuration = this.settings.defaultAutoDeleteDuration;
-        }
-        if (typeof feed.maxItemsLimit !== "number") {
-          feed.maxItemsLimit = this.settings.maxItems;
-        }
-      }
-
-      this.options.initializeSettingsBackedServices();
-      // When the imported file replaces the feed list, feeds it lacks keep
-      // their article state rather than counting as removed (issue #374).
-      await this.options.saveSettings({ replacesFeedList });
-      await this.options.refreshDashboardViews();
-      await this.options.renderDiscoverView();
-
+      );
       if (replacesFeedList) {
         new Notice("Imported JSON with feeds and settings");
       } else {
@@ -167,38 +112,205 @@ export class SettingsImportApplier {
       folders: _folders,
       availableTags: _availableTags,
       ...settingsOnly
-    } = parsed as DeepPartial<RssDashboardSettings> & {
-      feeds?: Feed[];
-      folders?: Folder[];
-      availableTags?: Tag[];
-    };
+    } = parsed as ReplacingImport;
     void _feeds;
     void _folders;
     void _availableTags;
 
-    const storageTarget = this.feedStorageRepository.resolveImportStorageTarget(
-      this.settings,
-      settingsOnly,
+    await this.saveOrRestore({}, () => {
+      const storageTarget =
+        this.feedStorageRepository.resolveImportStorageTarget(
+          this.settings,
+          settingsOnly,
+        );
+      this.options.setSettings({
+        ...Object.assign(
+          {},
+          DEFAULT_SETTINGS,
+          this.settings,
+          mergeImportedSettingsGroups(this.settings, settingsOnly),
+        ),
+        ...storageTarget,
+      });
+
+      // Keep legacy keys and nested defaults normalized after import.
+      this.options.migrateLegacySettings();
+    });
+
+    new Notice("Imported rss-dashboard-user-preferences.json");
+  }
+
+  /**
+   * Applies a full legacy data.json. It keeps the vault's own storage mode and
+   * locations, and the file's article state wins (issue #2127).
+   */
+  public async applyLegacyDataImport(
+    data: DeepPartial<RssDashboardSettings>,
+  ): Promise<void> {
+    this.assertStorageWritable();
+    await this.saveOrRestore(
+      {
+        replacesFeedList: true,
+        authoritativeArticleState: true,
+        restoresArticlePresence: true,
+      },
+      () =>
+        this.replaceSettings(
+          data as ReplacingImport,
+          keptStorageFields(this.settings),
+        ),
     );
+  }
+
+  /** Refuses an import before it changes the live settings (ADR 0024). */
+  private assertStorageWritable(): void {
+    if (
+      this.options.isSettingsLoadFailed() ||
+      isDeprecatedStorageMode(this.settings.storageMode)
+    ) {
+      throw ImportSaveError.nothingChanged();
+    }
+  }
+
+  /**
+   * Applies an import in memory, saves it and redraws the views. When the save
+   * is refused or fails, puts the previous settings back, along with whatever
+   * the failed save had already written, and throws an `ImportSaveError`.
+   */
+  private async saveOrRestore(
+    persistOptions: PersistSettingsOptions,
+    applyInMemory: () => void,
+  ): Promise<void> {
+    // Before the snapshot and the import, so that restoring keeps synced
+    // changes and the save does not load them over the imported data.
+    let failure: ImportSaveError | null;
+    try {
+      failure = await this.options.runExclusiveImport(async () => {
+        // Loading synced changes can fail and leave default settings in memory.
+        this.assertStorageWritable();
+        return this.saveImport(persistOptions, applyInMemory);
+      });
+    } catch (error) {
+      storageError("Could not prepare storage for the import", error);
+      throw ImportSaveError.nothingChanged();
+    }
+    // The redraw may save, so it must not run while the import holds storage.
+    // The outcome is settled, so a view that cannot redraw must not hide it.
+    try {
+      await this.options.refreshDashboardViews();
+      await this.options.renderDiscoverView();
+    } catch (error) {
+      console.error("[RSS Dashboard] Redraw after import failed:", error);
+    }
+    if (failure) throw failure;
+  }
+
+  /** Returns why the import failed, or null once it is saved. */
+  private async saveImport(
+    persistOptions: PersistSettingsOptions,
+    applyInMemory: () => void,
+  ): Promise<ImportSaveError | null> {
+    const previous = cloneJson(this.settings);
+    try {
+      applyInMemory();
+      this.options.initializeSettingsBackedServices();
+      await this.options.saveSettings({
+        ...persistOptions,
+        requireWrite: true,
+        withinImport: true,
+      });
+      return null;
+    } catch (error) {
+      storageError("Import save failed; restoring previous state", error);
+      return (await this.restore(previous, error))
+        ? ImportSaveError.nothingChanged()
+        : ImportSaveError.notRestored();
+    }
+  }
+
+  /** Returns whether both memory and storage hold the previous data again. */
+  private async restore(
+    previous: RssDashboardSettings,
+    error: unknown,
+  ): Promise<boolean> {
+    this.options.setSettings(previous);
+    this.options.initializeSettingsBackedServices();
+    if (error instanceof StorageWriteBlockedError) return true;
+    try {
+      await this.options.saveSettings({
+        forceAllShards: true,
+        forceMetadata: true,
+        replacesFeedList: true,
+        authoritativeArticleState: true,
+        requireWrite: true,
+        withinImport: true,
+      });
+      return true;
+    } catch (restoreError) {
+      storageError("Restoring the previous state failed", restoreError);
+      return false;
+    }
+  }
+
+  /** Puts a Replacing import's settings, feeds, folders and tags in memory. */
+  private replaceSettings(
+    parsedWithCollections: ReplacingImport,
+    storageFields: Partial<RssDashboardSettings>,
+  ): void {
+    const { folders, availableTags } = this.settings;
     this.options.setSettings({
       ...Object.assign(
         {},
         DEFAULT_SETTINGS,
         this.settings,
-        mergeImportedSettingsGroups(this.settings, settingsOnly),
+        mergeImportedSettingsGroups(this.settings, parsedWithCollections),
       ),
-      ...storageTarget,
+      ...storageFields,
     });
+    // A file without a feed list keeps the current feeds, as it keeps
+    // the current folders and tags (issue #386).
+    const importedFeeds = parsedWithCollections.feeds;
+    if (Array.isArray(importedFeeds)) {
+      this.settings.feeds = importedFeeds;
+    }
+    this.settings.folders = Array.isArray(parsedWithCollections.folders)
+      ? parsedWithCollections.folders
+      : folders;
+    this.settings.availableTags = Array.isArray(
+      parsedWithCollections.availableTags,
+    )
+      ? parsedWithCollections.availableTags
+      : availableTags;
 
-    // Keep legacy keys and nested defaults normalized after import.
     this.options.migrateLegacySettings();
+    for (const feed of this.settings.feeds) {
+      if (!feed.keywordRules) {
+        feed.keywordRules = {
+          overrideGlobalRules: false,
+          includeLogic: "AND",
+          rules: [],
+        };
+        continue;
+      }
+      feed.keywordRules = Object.assign(
+        {},
+        {
+          overrideGlobalRules: false,
+          includeLogic: "AND",
+          rules: [],
+        },
+        feed.keywordRules,
+      );
 
-    this.options.initializeSettingsBackedServices();
-    await this.options.saveSettings();
-    await this.options.refreshDashboardViews();
-    await this.options.renderDiscoverView();
-
-    new Notice("Imported rss-dashboard-user-preferences.json");
+      // Migrate legacy feeds: apply default auto-delete and maxItems if not set
+      // This ensures feeds imported before the fix will respect the global defaults
+      if (typeof feed.autoDeleteDuration !== "number") {
+        feed.autoDeleteDuration = this.settings.defaultAutoDeleteDuration;
+      }
+      if (typeof feed.maxItemsLimit !== "number") {
+        feed.maxItemsLimit = this.settings.maxItems;
+      }
+    }
   }
 
   public async applyPortableDataBundleImport(bundle: unknown): Promise<void> {

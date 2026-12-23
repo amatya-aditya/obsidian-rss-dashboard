@@ -1,5 +1,6 @@
 import { requestUrl } from "obsidian";
 import { robustFetch } from "../../utils/platform-utils.js";
+import { proxiedUrl } from "../../utils/proxy-utils.js";
 import { feedRequestHeaders } from "../../utils/request-headers.js";
 import { escapeCdata, escapeXml } from "../../utils/xml-escape.js";
 import type { FeedEncoding } from "../../types/types.js";
@@ -61,7 +62,7 @@ async function fetchThroughProxy(
   encodingOverride?: FeedEncoding,
 ): Promise<string> {
   throwIfAborted(signal);
-  const requestUrlParam = `${proxyUrl}${encodeURIComponent(targetUrl)}`;
+  const requestUrlParam = proxiedUrl(proxyUrl, targetUrl);
   const isJsonEnvelope =
     proxyUrl.includes("allorigins.win/get") || proxyUrl.includes("rss2json");
   const responseText = await robustFetch(requestUrlParam, {
@@ -290,7 +291,11 @@ async function fetchThingProxy(
   return null;
 }
 
-async function fetchDiscoveredViaProxy(
+/**
+ * The feed a page address advertises, requested from the site itself, or
+ * `null` when it advertises none.
+ */
+export async function fetchDiscoveredFeed(
   targetUrl: string,
   signal?: AbortSignal,
   encodingOverride?: FeedEncoding,
@@ -327,7 +332,7 @@ async function fetchThroughDesktopProxies(
   if (thingproxyText !== null) return thingproxyText;
 
   throwIfAborted(signal);
-  const discoveredText = await fetchDiscoveredViaProxy(
+  const discoveredText = await fetchDiscoveredFeed(
     targetUrl,
     signal,
     encodingOverride,

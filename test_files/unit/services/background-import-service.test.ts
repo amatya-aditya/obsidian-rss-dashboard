@@ -1072,6 +1072,7 @@ describe("BackgroundImportService", () => {
       });
       const testable = service as unknown as TestableBackgroundImportService;
       testable.ownsGlobalOperation = true;
+      testable.backgroundImportSignal = new AbortController().signal;
       // A cancelled worker returns without shifting its feed off the queue,
       // so one item remains when the finally block runs.
       testable.backgroundImportQueue = [{ ...feed, importStatus: "pending" }];

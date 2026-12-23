@@ -7,7 +7,7 @@
  * never disagree about a file.
  */
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import { App, TFile } from "obsidian";
+import { App, Platform, TFile } from "obsidian";
 import {
   PODCAST_KEPT_DOWNLOADS_KEY,
   PODCAST_RETENTION_DAY_MS,
@@ -16,6 +16,7 @@ import {
   podcastDownloadCountdown,
   selectExpiredPodcastDownloads,
 } from "../../../src/services/podcast-download-retention";
+import { PodcastDownloadRecordStore } from "../../../src/services/podcast-download-records";
 import { DEFAULT_SETTINGS, type MediaSettings } from "../../../src/types/types";
 
 const folder = "RSS Dashboard/Saved podcasts";
@@ -253,6 +254,38 @@ describe("podcast kept downloads store", () => {
 });
 
 describe("podcast download retention", () => {
+  it("finds downloads in a folder that differs from the setting only in case (#2139)", async () => {
+    const app = App.createMock();
+    const path = "rss dashboard/Saved Podcasts/Example Show/old episode.mp3";
+    await addAudio(app, path);
+    // The download service records the vault's own path for the file.
+    const records = new PodcastDownloadRecordStore(app);
+    records.record(path, now - 40 * day);
+    const downloads = testDownloads();
+    const retention = retentionFor(app, {
+      media: mediaSettings({ podcastDownloadAutoDelete: true }),
+      downloads,
+      records,
+    });
+
+    expect(retention.sweep()).toBe(1);
+    expect(downloads.queued).toEqual([path]);
+  });
+
+  it("leaves a folder that differs in case alone on desktop Linux (#2139)", async () => {
+    vi.spyOn(Platform, "isLinux", "get").mockReturnValue(true);
+    const app = App.createMock();
+    await addAudio(app, "RSS Dashboard/Saved Podcasts/Show/old episode.mp3");
+    const downloads = testDownloads();
+    const retention = retentionFor(app, {
+      media: mediaSettings({ podcastDownloadAutoDelete: true }),
+      downloads,
+      records: { getDownloadedAt: () => now - 40 * day },
+    });
+
+    expect(retention.sweep()).toBe(0);
+  });
+
   it("ages a file from this device's own download time", async () => {
     const app = App.createMock();
     const old = episodeFile("old episode");

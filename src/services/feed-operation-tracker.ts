@@ -1,6 +1,10 @@
 import { Notice, type App } from "obsidian";
 import type { FeedRefreshState } from "../types/types";
 
+/** Shown when an import refuses a feed operation the user asked for. */
+export const IMPORT_RUNNING_NOTICE =
+  "Feeds can't update while an import is running.";
+
 /** Refresh status redraws during a refresh batch run at most this often. */
 export const FEED_REFRESH_RENDER_THROTTLE_MS = 250;
 
@@ -46,6 +50,9 @@ export class FeedOperationTracker {
   private globalRefreshTotal = 0;
   private globalRefreshCompleted = 0;
   private refreshStatusRenderTimeoutId: number | null = null;
+  private isCommitting = false;
+  private pauseCount = 0;
+  private idleWaiters: (() => void)[] = [];
   private disposed = false;
 
   constructor(
@@ -73,6 +80,11 @@ export class FeedOperationTracker {
     return this.disposed;
   }
 
+  /** Whether an import holds off the operations this tracker knows about. */
+  public get isPaused(): boolean {
+    return this.pauseCount > 0;
+  }
+
   public get progress(): { completed: number; total: number } {
     return {
       completed: this.globalRefreshCompleted,
@@ -82,6 +94,10 @@ export class FeedOperationTracker {
 
   public begin(total: number): AbortSignal | null {
     if (this.disposed) return null;
+    if (this.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return null;
+    }
     if (this.isMultiFeedRefreshRunning) {
       new Notice("A feed operation is already in progress.");
       return null;
@@ -98,20 +114,75 @@ export class FeedOperationTracker {
     return this.globalRefreshAbortController.signal;
   }
 
-  public async end(): Promise<void> {
-    if (this.activeOperationAbortController) {
-      this.activeOperationControllers.delete(
-        this.activeOperationAbortController,
-      );
+  /**
+   * Ends the operation whose `begin` or `startBatch` signal is `owner`. One
+   * that outlived its lock, such as a refresh running through a factory reset,
+   * leaves the operation that holds the lock now alone.
+   */
+  public async end(owner: AbortSignal): Promise<void> {
+    for (const controller of this.activeOperationControllers) {
+      if (controller.signal === owner) {
+        this.activeOperationControllers.delete(controller);
+      }
     }
+    if (this.activeOperationAbortController?.signal === owner) {
+      this.releaseLock();
+    }
+    this.resolveIdleWaiters();
+    if (!this.disposed) await this.options.renderStatus();
+  }
+
+  private releaseLock(): void {
     this.options.activeRefreshState.clear();
     this.isMultiFeedRefreshRunning = false;
     this.globalRefreshAbortController = null;
     this.activeOperationAbortController = null;
     this.isGlobalRefreshCancelled = this.disposed;
+    this.isCommitting = false;
     this.globalRefreshTotal = 0;
     this.globalRefreshCompleted = 0;
-    if (!this.disposed) await this.options.renderStatus();
+  }
+
+  /**
+   * Stops the running feed operations and refuses new ones until `resume`
+   * runs. `idle` resolves once the stopped ones have finished, including their
+   * own save; one that is already committing its result is left to complete.
+   */
+  public pause(): { idle: Promise<void>; resume: () => void } {
+    this.pauseCount += 1;
+    if (!this.isCommitting) {
+      if (this.isCancellable) this.cancel();
+      else if (this.isMultiFeedRefreshRunning) {
+        this.isGlobalRefreshCancelled = true;
+      }
+    }
+    for (const controller of this.activeOperationControllers) {
+      if (
+        this.isCommitting &&
+        controller === this.activeOperationAbortController
+      ) {
+        continue;
+      }
+      controller.abort();
+    }
+    const idle = new Promise<void>((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
+    this.resolveIdleWaiters();
+    let resumed = false;
+    return {
+      idle,
+      resume: () => {
+        if (resumed) return;
+        resumed = true;
+        this.pauseCount -= 1;
+      },
+    };
+  }
+
+  private resolveIdleWaiters(): void {
+    if (this.activeOperationControllers.size > 0) return;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 
   public cancel(): void {
@@ -126,6 +197,7 @@ export class FeedOperationTracker {
   public disableCancellation(): void {
     if (this.disposed || !this.globalRefreshAbortController) return;
     this.globalRefreshAbortController = null;
+    this.isCommitting = true;
     void this.renderStatus();
   }
 
@@ -139,13 +211,13 @@ export class FeedOperationTracker {
   /**
    * Takes the lock for a refresh batch and clears the feed statuses, without
    * the busy check, notice or redraw that `begin` has. Only a cancellable
-   * batch resets the progress.
+   * batch resets the progress. Returns nothing while an import holds feeds.
    */
   public startBatch(
     total: number,
     isCancellableIntent: boolean,
   ): AbortSignal | undefined {
-    if (this.disposed) return undefined;
+    if (this.disposed || this.isPaused) return undefined;
     this.isMultiFeedRefreshRunning = true;
     this.options.activeRefreshState.clear();
     const controller = new AbortController();
@@ -160,10 +232,45 @@ export class FeedOperationTracker {
     return controller.signal;
   }
 
-  /** Tracks independent work so unload can abort it without taking the global-operation lock. */
+  /**
+   * Fetches with `fetch`, then applies the result with `apply`, as one tracked
+   * operation. Returns false, without applying, when unload or an import
+   * stopped it first: the result would land on feeds it was not fetched for.
+   */
+  public async runFetch<T>(
+    fetch: (signal: AbortSignal) => Promise<T>,
+    apply: (result: T) => Promise<void>,
+  ): Promise<boolean> {
+    const { signal, release } = this.trackOperation();
+    let onAbort = (): void => {};
+    try {
+      if (signal.aborted) return false;
+      const stopped = new Promise<null>((resolve) => {
+        onAbort = () => resolve(null);
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      // Obsidian's requests cannot be aborted, so a stopped one is abandoned.
+      const outcome = await Promise.race([
+        fetch(signal).then((result) => ({ result })),
+        stopped,
+      ]);
+      if (outcome === null || signal.aborted) return false;
+      await apply(outcome.result);
+      return true;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+      release();
+    }
+  }
+
+  /**
+   * Tracks independent work, without taking the global-operation lock, so
+   * unload or an import can abort it. While either is under way the signal is
+   * already aborted.
+   */
   public trackOperation(): TrackedOperation {
     const controller = new AbortController();
-    if (this.disposed) {
+    if (this.disposed || this.isPaused) {
       controller.abort();
     } else {
       this.activeOperationControllers.add(controller);
@@ -176,6 +283,7 @@ export class FeedOperationTracker {
         if (released) return;
         released = true;
         this.activeOperationControllers.delete(controller);
+        this.resolveIdleWaiters();
       },
     };
   }
@@ -271,6 +379,7 @@ export class FeedOperationTracker {
     for (const controller of this.activeOperationControllers)
       controller.abort();
     this.activeOperationControllers.clear();
+    this.resolveIdleWaiters();
     if (this.refreshStatusRenderTimeoutId !== null) {
       window.clearTimeout(this.refreshStatusRenderTimeoutId);
       this.refreshStatusRenderTimeoutId = null;

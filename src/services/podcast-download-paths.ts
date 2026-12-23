@@ -10,8 +10,9 @@
  * Shared by the download service, the downloaded-podcasts table and any test
  * that has to say where a file lives, so the layout exists once.
  */
-import { normalizePath } from "obsidian";
+import { normalizePath, type App } from "obsidian";
 import type { FeedItem } from "../types/types";
+import { indexedFolderPath } from "../utils/vault-files";
 
 export const DEFAULT_PODCAST_AUDIO_FOLDER = "RSS Dashboard/Saved podcasts";
 
@@ -118,6 +119,14 @@ export function normalizedPodcastAudioFolder(folder: string): string {
     .map((segment) => safePathSegment(segment, ""))
     .filter(Boolean);
   return segments.join("/") || DEFAULT_PODCAST_AUDIO_FOLDER;
+}
+
+/**
+ * The configured folder as the vault spells it. On Windows and macOS the typed
+ * name can differ in case from the folder that holds the files.
+ */
+export function indexedPodcastAudioFolder(app: App, folder: string): string {
+  return indexedFolderPath(app, normalizedPodcastAudioFolder(folder));
 }
 
 /** The vault path an episode's audio occupies in this folder. */

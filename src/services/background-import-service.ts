@@ -28,6 +28,7 @@ import {
 } from "./feed-timeout";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
+import type { TrackedOperation } from "./feed-operation-tracker";
 import { setCssProps } from "../utils/platform-utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -77,7 +78,9 @@ export interface BackgroundImportServiceDeps {
   addStatusBarItem: () => HTMLElement;
   beginGlobalOperation?: (total: number) => AbortSignal | null;
   updateGlobalOperationProgress?: (completed: number, total: number) => void;
-  endGlobalOperation?: () => Promise<void>;
+  endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
+  /** Tracks a run without a global operation, so an import can stop it. */
+  trackOperation?: () => TrackedOperation;
   isGlobalOperationCancelled?: () => boolean;
   isFreshRssLinkedFeed?: (feed: Feed) => Promise<boolean>;
   onFeedImported?: (feed: Feed) => void;
@@ -108,7 +111,8 @@ export class BackgroundImportService {
     completed: number,
     total: number,
   ) => void;
-  private readonly endGlobalOperation?: () => Promise<void>;
+  private readonly endGlobalOperation?: (signal: AbortSignal) => Promise<void>;
+  private readonly trackOperation?: () => TrackedOperation;
   private readonly isGlobalOperationCancelled?: () => boolean;
   private readonly isFreshRssLinkedFeed?: (feed: Feed) => Promise<boolean>;
   private readonly onFeedImported?: (feed: Feed) => void;
@@ -147,6 +151,7 @@ export class BackgroundImportService {
     this.beginGlobalOperation = deps.beginGlobalOperation;
     this.updateGlobalOperationProgress = deps.updateGlobalOperationProgress;
     this.endGlobalOperation = deps.endGlobalOperation;
+    this.trackOperation = deps.trackOperation;
     this.isGlobalOperationCancelled = deps.isGlobalOperationCancelled;
     this.isFreshRssLinkedFeed = deps.isFreshRssLinkedFeed;
     this.onFeedImported = deps.onFeedImported;
@@ -339,10 +344,11 @@ export class BackgroundImportService {
   }
 
   private async cleanupGlobalOperationOnError(): Promise<void> {
-    if (this.ownsGlobalOperation && this.endGlobalOperation) {
+    const signal = this.backgroundImportSignal;
+    if (this.ownsGlobalOperation && signal) {
       this.ownsGlobalOperation = false;
       this.backgroundImportSignal = null;
-      await this.endGlobalOperation();
+      await this.endGlobalOperation?.(signal);
     }
   }
 
@@ -431,6 +437,18 @@ export class BackgroundImportService {
   // ── Private orchestration ──────────────────────────────────────────────────
 
   /**
+   * Tracks a run that holds no global operation, so an import can stop it.
+   * @returns {Function} Stops tracking the run; does nothing for a global one
+   */
+  private trackRunWithoutLock(): () => void {
+    if (this.backgroundImportSignal) return () => {};
+    const operation = this.trackOperation?.();
+    if (!operation) return () => {};
+    this.backgroundImportSignal = operation.signal;
+    return operation.release;
+  }
+
+  /**
    * Drain the background import queue with a bounded pool of concurrent
    * workers, sized and paced (save/render cadence) according to the total
    * queue size. Re-entrant: if an import is already running, calling this
@@ -444,6 +462,7 @@ export class BackgroundImportService {
     }
 
     this.isBackgroundImporting = true;
+    const releaseRun = this.trackRunWithoutLock();
 
     if (!this.importStatusBarItem) {
       this.importStatusBarItem = createImportStatusBarItem(
@@ -474,7 +493,7 @@ export class BackgroundImportService {
       await Promise.all(backgroundPromises);
 
       await finishBackgroundImportRun({
-        isCancelled: () => this.isGlobalOperationCancelled?.() ?? false,
+        isCancelled: () => this.backgroundImportIsCancelled(),
         persist: () =>
           this.saveSettingsWithMode(this.getPersistModeForBackgroundImport()),
         render: async () => {
@@ -499,7 +518,8 @@ export class BackgroundImportService {
 
       // Capture cancellation before endGlobalOperation() resets it below —
       // otherwise the restart guard would always see "not cancelled".
-      const wasCancelled = this.isGlobalOperationCancelled?.() ?? false;
+      const wasCancelled = this.backgroundImportIsCancelled();
+      const signal = this.backgroundImportSignal;
 
       if (wasCancelled) this.onImportQueueCancelled?.();
 
@@ -527,8 +547,9 @@ export class BackgroundImportService {
       this.backgroundImportInFlightUrls.clear();
       this.backgroundImportSignal = null;
 
-      if (this.ownsGlobalOperation && this.endGlobalOperation) {
-        await this.endGlobalOperation();
+      releaseRun();
+      if (this.ownsGlobalOperation && signal) {
+        await this.endGlobalOperation?.(signal);
       }
       this.ownsGlobalOperation = false;
 
@@ -640,11 +661,16 @@ export class BackgroundImportService {
     shouldRenderDuringImport: boolean,
   ): Promise<void> {
     this.backgroundImportInFlightUrls.add(feedMetadata.url);
+    // The run clears its signal when it ends, and a stopped run does not wait
+    // for its fetches, so a late one must check the signal it started with.
+    const signal = this.backgroundImportSignal;
+    const isCancelled = (): boolean =>
+      (signal?.aborted ?? false) || this.backgroundImportIsCancelled();
 
     try {
       if (!(await this.dropImportOfLinkedFeed(feedMetadata))) {
         await importBackgroundFeed(feedMetadata, {
-          isCancelled: () => this.backgroundImportIsCancelled(),
+          isCancelled,
           updateProgress: (currentFeedTitle) =>
             this.updateBackgroundImportProgress(
               this.backgroundImportProcessedCount,
@@ -652,10 +678,7 @@ export class BackgroundImportService {
               currentFeedTitle,
             ),
           parseFeed: (url) =>
-            this.parseFeedWithTimeout(
-              url,
-              this.backgroundImportSignal ?? undefined,
-            ),
+            this.parseFeedWithTimeout(url, signal ?? undefined),
           merge: (metadata, parsedFeed) =>
             this.mergeBackgroundImportedFeed(metadata, parsedFeed),
           onImported: (feed) => this.onFeedImported?.(feed),
@@ -676,7 +699,7 @@ export class BackgroundImportService {
       shouldPersistBackgroundImport(
         this.backgroundImportProcessedCount,
         saveEvery,
-        this.backgroundImportIsCancelled(),
+        isCancelled(),
       )
     ) {
       await this.saveSettingsWithMode(this.getPersistModeForBackgroundImport());
@@ -687,7 +710,7 @@ export class BackgroundImportService {
         this.backgroundImportProcessedCount,
         renderEvery,
         shouldRenderDuringImport,
-        this.backgroundImportIsCancelled(),
+        isCancelled(),
       )
     ) {
       renderBackgroundImportProgress(await this.getView());
@@ -823,18 +846,24 @@ export class BackgroundImportService {
   ): Promise<Feed> {
     let timeoutId: number | null = null;
     const abortController = new AbortController();
-    const forwardAbort = (): void => abortController.abort();
+    let forwardAbort = (): void => {};
 
     try {
       if (signal?.aborted) {
         throw new DOMException("The operation was aborted", "AbortError");
       }
-      signal?.addEventListener("abort", forwardAbort, { once: true });
       return await Promise.race([
         this.feedParser.parseFeed(url, null, {
           signal: abortController.signal,
         }),
         new Promise<Feed>((_, reject) => {
+          // Rejects too: a request already sent cannot be aborted, and a
+          // stopped run waits for this attempt.
+          forwardAbort = () => {
+            abortController.abort();
+            reject(new DOMException("The operation was aborted", "AbortError"));
+          };
+          signal?.addEventListener("abort", forwardAbort, { once: true });
           timeoutId = window.setTimeout(() => {
             abortController.abort();
             reject(new Error(TIMED_OUT_MESSAGE));

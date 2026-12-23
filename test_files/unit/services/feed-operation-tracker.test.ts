@@ -160,7 +160,7 @@ describe("FeedOperationTracker commit lock", () => {
       renderSidebarStatus: vi.fn().mockResolvedValue(undefined),
       onCancelled: () => {},
     });
-    const signal = tracker.begin(1);
+    const signal = tracker.begin(1)!;
 
     expect(signal).not.toBeNull();
     expect(tracker.isCancellable).toBe(true);
@@ -169,9 +169,132 @@ describe("FeedOperationTracker commit lock", () => {
 
     expect(tracker.isRunning).toBe(true);
     expect(tracker.isCancellable).toBe(false);
-    expect(signal?.aborted).toBe(false);
-    await tracker.end();
+    expect(signal.aborted).toBe(false);
+    await tracker.end(signal);
     expect(tracker.isRunning).toBe(false);
     tracker.dispose();
+  });
+});
+
+/** An import replaces the feeds, so no feed operation may run beside it (#2127). */
+describe("FeedOperationTracker pause", () => {
+  let tracker: FeedOperationTracker;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    tracker = new FeedOperationTracker(App.createMock(), {
+      activeRefreshState: new Map<string, FeedRefreshState>(),
+      renderStatus: vi.fn().mockResolvedValue(undefined),
+      renderSidebar: vi.fn().mockResolvedValue(undefined),
+      renderSidebarStatus: vi.fn().mockResolvedValue(undefined),
+      onCancelled: () => {},
+    });
+  });
+
+  afterEach(() => tracker.dispose());
+
+  async function isSettled(promise: Promise<void>): Promise<boolean> {
+    let settled = false;
+    void promise.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    return settled;
+  }
+
+  it("stops every running operation and waits for each to finish", async () => {
+    const batch = tracker.startBatch(2, false)!;
+    const single = tracker.trackOperation();
+
+    const { idle } = tracker.pause();
+    expect(batch.aborted).toBe(true);
+    expect(tracker.isCancelled).toBe(true);
+    expect(single.signal.aborted).toBe(true);
+
+    await tracker.end(batch);
+    expect(await isSettled(idle)).toBe(false);
+    single.release();
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("lets an operation that is committing complete", async () => {
+    const signal = tracker.begin(1)!;
+    tracker.disableCancellation();
+
+    const { idle } = tracker.pause();
+    expect(signal.aborted).toBe(false);
+    expect(await isSettled(idle)).toBe(false);
+    await tracker.end(signal);
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("refuses new operations until every pause has resumed", () => {
+    const first = tracker.pause();
+    const second = tracker.pause();
+    first.resume();
+    first.resume();
+
+    expect(tracker.begin(1)).toBeNull();
+    expect(tracker.startBatch(1, true)).toBeUndefined();
+    expect(tracker.trackOperation().signal.aborted).toBe(true);
+
+    second.resume();
+    expect(tracker.begin(1)).not.toBeNull();
+  });
+
+  it("leaves a newer operation alone when an older one ends late", async () => {
+    const older = tracker.startBatch(1, true)!;
+    tracker.markIdle();
+    const newer = tracker.begin(1)!;
+
+    await tracker.end(older);
+    expect(tracker.isRunning).toBe(true);
+
+    const { idle } = tracker.pause();
+    expect(newer.aborted).toBe(true);
+    await tracker.end(newer);
+    expect(await isSettled(idle)).toBe(true);
+  });
+
+  it("drops the result of a fetch it stopped", async () => {
+    const apply = vi.fn().mockResolvedValue(undefined);
+    let respond = (_value: string): void => {};
+    const run = tracker.runFetch(
+      () =>
+        new Promise<string>((resolve) => {
+          respond = resolve;
+        }),
+      apply,
+    );
+
+    const { idle, resume } = tracker.pause();
+    expect(await run).toBe(false);
+    await idle;
+    resume();
+    respond("late");
+    await Promise.resolve();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it("waits for a fetched result that is already being applied", async () => {
+    let finishApply = (): void => {};
+    const applying = new Promise<void>((started) => {
+      void tracker.runFetch(
+        () => Promise.resolve("feed"),
+        () => {
+          started();
+          return new Promise<void>((resolve) => {
+            finishApply = resolve;
+          });
+        },
+      );
+    });
+    await applying;
+
+    const { idle } = tracker.pause();
+    expect(await isSettled(idle)).toBe(false);
+    finishApply();
+    await idle;
   });
 });

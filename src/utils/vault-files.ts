@@ -1,4 +1,4 @@
-import { TFolder, normalizePath, type App } from "obsidian";
+import { Platform, TFolder, normalizePath, type App } from "obsidian";
 
 /**
  * Reports whether a file exists at `path`, including under a dot-prefixed
@@ -62,6 +62,57 @@ function findChildFolder(parent: TFolder, name: string): TFolder | null {
     }
   }
   return caseVariant;
+}
+
+/**
+ * On desktop Linux, folders that differ only in case are different folders, so
+ * a lookup must not take one for the other.
+ */
+function foldersDifferByCase(): boolean {
+  return Platform.isDesktopApp && Platform.isLinux;
+}
+
+/**
+ * A key that is equal for two file paths whose folders differ only in case,
+ * where the file system treats those as one folder. The file name keeps its
+ * case.
+ */
+export function folderCaseKey(path: string): string {
+  if (foldersDifferByCase()) return path;
+  const slash = path.lastIndexOf("/") + 1;
+  return path.slice(0, slash).toLowerCase() + path.slice(slash);
+}
+
+/**
+ * Returns the folder at `path` as the vault index spells it, matching each
+ * segment exactly first and otherwise by a folder that differs only in case.
+ * From the first segment the index doesn't have, the path is kept as given. On
+ * desktop Linux only an exact match counts.
+ *
+ * This is the read-only counterpart of `ensureVaultFolder`: a file saved under
+ * the path that function returns is found again under this one.
+ */
+export function indexedFolderPath(app: App, path: string): string {
+  const normalizedPath = normalizePath(path);
+  const { vault } = app;
+  if (
+    foldersDifferByCase() ||
+    vault.getAbstractFileByPath(normalizedPath) instanceof TFolder
+  ) {
+    return normalizedPath;
+  }
+
+  const segments = normalizedPath.split("/").filter((segment) => segment);
+  let folder = vault.getRoot();
+  for (const [index, segment] of segments.entries()) {
+    const child = findChildFolder(folder, segment);
+    if (!child) {
+      const missing = segments.slice(index).join("/");
+      return index === 0 ? missing : `${folder.path}/${missing}`;
+    }
+    folder = child;
+  }
+  return folder.path;
 }
 
 /**

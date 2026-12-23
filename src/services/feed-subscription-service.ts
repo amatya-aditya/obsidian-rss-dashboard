@@ -179,10 +179,9 @@ export class FeedSubscriptionService {
         options,
       );
 
-      const operationSignal = options?.globalOperation
-        ? this.feedOperationTracker.begin(1)
-        : null;
-      if (options?.globalOperation && !operationSignal) {
+      const isGlobal = options?.globalOperation === true;
+      const operation = this.beginAdd(isGlobal);
+      if (!operation) {
         return false;
       }
 
@@ -194,13 +193,15 @@ export class FeedSubscriptionService {
           url,
           title,
           newFeed,
-          operationSignal,
+          operation.signal,
+          isGlobal,
         );
         if (
           !parsedFeed ||
-          operationSignal?.aborted ||
+          operation.signal.aborted ||
           this.feedOperationTracker.isCancelled
         ) {
+          this.reportStoppedAdd(title, showNotice, isGlobal, operation.signal);
           return false;
         }
         const feedToStore = this.mergeParsedFeed(newFeed, parsedFeed);
@@ -210,9 +211,7 @@ export class FeedSubscriptionService {
         this.reportAddFailure(error, showNotice, options);
         return false;
       } finally {
-        if (operationSignal) {
-          await this.feedOperationTracker.end();
-        }
+        await operation.end();
       }
     } catch (error) {
       if (showNotice) {
@@ -226,20 +225,42 @@ export class FeedSubscriptionService {
     }
   }
 
+  /**
+   * Starts the operation an add runs in: a global add takes the lock, any other
+   * is only tracked so an import can stop it. Null when the lock is refused.
+   */
+  private beginAdd(
+    isGlobal: boolean,
+  ): { signal: AbortSignal; end: () => Promise<void> } | null {
+    if (!isGlobal) {
+      const { signal, release } = this.feedOperationTracker.trackOperation();
+      return { signal, end: () => Promise.resolve(release()) };
+    }
+    const signal = this.feedOperationTracker.begin(1);
+    return signal
+      ? { signal, end: () => this.feedOperationTracker.end(signal) }
+      : null;
+  }
+
+  /** Says why an ordinary add was stopped; stopping a global one says so itself. */
+  private reportStoppedAdd(
+    title: string,
+    showNotice: boolean,
+    isGlobal: boolean,
+    signal: AbortSignal,
+  ): void {
+    if (isGlobal || !showNotice || !signal.aborted) return;
+    new Notice(`Couldn't add "${title}" because an import started.`);
+  }
+
   /** Race parse against Stop only. This method adds no timeout of its own;
    * a global add wraps it with {@link parseWithinSoftTimeout}. */
   private async parseWithAbortRace(
     url: string,
     newFeed: Feed,
-    signal: AbortSignal | null,
+    signal: AbortSignal,
   ): Promise<Feed | null> {
-    const parseOptions = {
-      allowEmpty: true,
-      signal: signal ?? undefined,
-    };
-    if (!signal) {
-      return await this.feedParser.parseFeed(url, newFeed, parseOptions);
-    }
+    const parseOptions = { allowEmpty: true, signal };
 
     let onAbort: (() => void) | undefined;
     const aborted = new Promise<"aborted">((resolve) => {
@@ -282,16 +303,18 @@ export class FeedSubscriptionService {
   /**
    * Parse the feed for an add, bounding a global add with the soft timeout.
    * Returns null when the request timed out or was stopped; on a timeout the
-   * user is told why.
+   * user is told why. An ordinary add has no soft timeout, only the signal that
+   * stops it when an import starts.
    */
   private async parseAddFeed(
     url: string,
     title: string,
     newFeed: Feed,
-    signal: AbortSignal | null,
+    signal: AbortSignal,
+    isGlobal: boolean,
   ): Promise<Feed | null> {
-    if (!signal) {
-      return await this.parseWithAbortRace(url, newFeed, null);
+    if (!isGlobal) {
+      return await this.parseWithAbortRace(url, newFeed, signal);
     }
 
     const outcome = await this.parseWithinSoftTimeout(url, newFeed, signal);
