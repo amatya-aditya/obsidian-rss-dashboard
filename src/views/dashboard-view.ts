@@ -18,6 +18,7 @@ import {
   tagsPortalHoldsFocus,
 } from "../utils/tags-dropdown-portal";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import {
   Feed,
   FeedKeywordRulesSettings,
@@ -45,6 +46,11 @@ import {
   captureArticleListFocus,
   restoreArticleListFocus,
 } from "../utils/article-list-focus";
+import {
+  captureArticleScrollAnchor,
+  restoreArticleScrollAnchor,
+  type ArticleScrollAnchor,
+} from "../utils/article-scroll-anchor";
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
 import { openFilterMenuFrom } from "../components/article-filter-menu";
@@ -188,6 +194,18 @@ type TagRemovalUndoItem = {
   exception: string | undefined;
 };
 
+/** The article list's place, captured before a render replaces its container. */
+interface ArticleScrollSnapshot {
+  anchor: ArticleScrollAnchor | null;
+  scrollTop: number;
+}
+
+/** A snapshot owed a restore by the frame that follows its render. */
+interface PendingArticleScroll extends ArticleScrollSnapshot {
+  renderGeneration: number;
+  restoreAttempt: number;
+}
+
 export class RssDashboardView extends ItemView {
   private static readonly CARD_LAYOUT_RELAYOUT_DELAY_MS = 90;
   private static readonly CARD_LAYOUT_SAVE_DELAY_MS = 120;
@@ -253,7 +271,9 @@ export class RssDashboardView extends ItemView {
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
   private hasPendingRender = false;
-  private pendingArticlesScrollTop: number | null = null;
+  private pendingArticleScroll: PendingArticleScroll | null = null;
+  /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
+  private renderGeneration = 0;
   private dashboardMultiFiltersDirty = false;
   private dashboardMultiFiltersSaveTimeout: number | null = null;
   private cardLayoutSaveTimeout: number | null = null;
@@ -1377,6 +1397,7 @@ export class RssDashboardView extends ItemView {
     this.closeInlineReaderFormatPortal(true);
     this.articleRenderer?.cancelPendingDisplay();
     this.isRenderInProgress = true;
+    this.renderGeneration += 1;
 
     try {
       this.syncInlineSwipeOriginTracking();
@@ -1981,13 +2002,13 @@ export class RssDashboardView extends ItemView {
     this.articleSelectionMode = true;
     this.selectedArticleKeys.clear();
     this.lastShiftSelectedArticleKey = null;
-    this.render();
+    this.renderPreservingArticleScroll();
+    // Focus the bar, not the first row's checkbox: focusing a row the reader
+    // had scrolled past would scroll the list back to the top (#2141).
     window.requestAnimationFrame(() => {
       this.containerEl
-        .querySelector<HTMLInputElement>(
-          ".rss-dashboard-article-selection-checkbox",
-        )
-        ?.focus();
+        .querySelector<HTMLElement>(".rss-dashboard-selection-bar")
+        ?.focus({ preventScroll: true });
     });
   }
 
@@ -2030,6 +2051,7 @@ export class RssDashboardView extends ItemView {
       attr: {
         role: "group",
         "aria-label": `Select articles tagged ${tagName}`,
+        tabindex: "-1",
       },
     });
     const status = bar.createSpan({
@@ -2109,7 +2131,7 @@ export class RssDashboardView extends ItemView {
   private cancelArticleSelection(focusMenu: boolean): void {
     if (!this.articleSelectionMode) return;
     this.clearArticleSelection();
-    void this.render();
+    this.renderPreservingArticleScroll();
     if (focusMenu) this.focusArticleMenu();
   }
 
@@ -2129,6 +2151,9 @@ export class RssDashboardView extends ItemView {
       ),
     );
     if (selectedArticles.length === 0) return;
+    // The updates below change the list in place, so remember the reader's
+    // place before the first of them (#2141).
+    const scrollSnapshot = this.captureArticleScrollSnapshot();
 
     const undoItems: TagRemovalUndoItem[] = [];
     for (const article of selectedArticles) {
@@ -2157,15 +2182,16 @@ export class RssDashboardView extends ItemView {
 
     if (undoItems.length === 0) return;
     this.clearArticleSelection();
-    this.showTagRemovalUndo(tagName, undoItems);
+    this.showTagRemovalUndo(tagName, undoItems, scrollSnapshot);
   }
 
   private showTagRemovalUndo(
     tagName: string,
     undoItems: TagRemovalUndoItem[],
+    scrollSnapshot: ArticleScrollSnapshot | null,
   ): void {
     this.pendingTagRemovalUndo = { tagName, articles: undoItems };
-    void this.render();
+    this.renderPreservingArticleScroll(scrollSnapshot);
     this.focusArticleMenu();
   }
 
@@ -2195,6 +2221,9 @@ export class RssDashboardView extends ItemView {
     tagName: string,
     undoItems: TagRemovalUndoItem[],
   ): Promise<void> {
+    // Restoring the tags changes the list in place, so remember the reader's
+    // place before the first of them (#2141).
+    const scrollSnapshot = this.captureArticleScrollSnapshot();
     this.pendingTagRemovalUndo = null;
     const targetKey = tagName.toLowerCase();
     for (const undoItem of undoItems) {
@@ -2224,7 +2253,7 @@ export class RssDashboardView extends ItemView {
         false,
       );
     }
-    void this.render();
+    this.renderPreservingArticleScroll(scrollSnapshot);
     new Notice(`Restored ${tagName} on selected articles.`);
   }
 
@@ -5151,28 +5180,79 @@ export class RssDashboardView extends ItemView {
     // alone, because pulling it back into the search field would raise a phone's
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
-    // render() replaces the article list's scroll container, so remember where
-    // the reader was before it goes. A selection keeps its own position, and a
-    // second refresh before the frame must reuse the value the first captured,
-    // because the live container is already back at the top (#1855).
-    if (this.selectedArticle) {
-      this.pendingArticlesScrollTop = null;
-    } else if (this.pendingArticlesScrollTop === null) {
-      this.pendingArticlesScrollTop =
-        this.containerEl.querySelector<HTMLElement>(".rss-dashboard-articles")
-          ?.scrollTop ?? null;
-    }
-    const articleScrollTop = this.pendingArticlesScrollTop;
-    this.render();
+    this.renderPreservingArticleScroll(undefined, true);
     if (menuWasOpen) this.reopenArticleSearchMenu();
-    if (articleScrollTop === null) return;
+  }
+
+  private captureArticleScrollSnapshot(): ArticleScrollSnapshot | null {
+    const articlesContainer = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-articles",
+    );
+    if (!articlesContainer) return null;
+    return {
+      anchor: captureArticleScrollAnchor(articlesContainer),
+      scrollTop: articlesContainer.scrollTop,
+    };
+  }
+
+  /**
+   * Re-renders the dashboard while keeping the article list where the reader
+   * left it (#1855, #2141). render() replaces the list's scroll container, so
+   * remember the reader's place before it goes and put it back in the frame
+   * after. A full refresh leaves a selected article's own position alone
+   * (`selectedArticleWins`); selection, tag removal and undo do not, because an
+   * article opened earlier may be far from where the reader is now. A second
+   * render before the frame reuses the first capture, because the live container is
+   * already back at the top. A pending capture is only reused by the render
+   * that follows it, so one held across a frame the document never delivered
+   * (hidden tab or popout) cannot outlive an intervening plain render.
+   * `snapshot` is the place to restore when the caller already changed the
+   * list in place before re-rendering.
+   */
+  private renderPreservingArticleScroll(
+    snapshot?: ArticleScrollSnapshot | null,
+    selectedArticleWins = false,
+  ): void {
+    const pendingIsCurrent =
+      this.pendingArticleScroll !== null &&
+      this.pendingArticleScroll.renderGeneration === this.renderGeneration;
+    if (selectedArticleWins && this.selectedArticle) {
+      this.pendingArticleScroll = null;
+    } else if (!pendingIsCurrent) {
+      const captured =
+        snapshot === undefined ? this.captureArticleScrollSnapshot() : snapshot;
+      this.pendingArticleScroll = captured && {
+        ...captured,
+        renderGeneration: this.renderGeneration,
+        restoreAttempt: 0,
+      };
+    }
+    const pending = this.pendingArticleScroll;
+    this.render();
+    if (pending === null) return;
+    pending.renderGeneration = this.renderGeneration;
+    const generation = this.renderGeneration;
+    const attempt = ++pending.restoreAttempt;
 
     window.requestAnimationFrame(() => {
-      this.pendingArticlesScrollTop = null;
+      if (
+        this.pendingArticleScroll !== pending ||
+        pending.restoreAttempt !== attempt ||
+        this.renderGeneration !== generation
+      ) {
+        return;
+      }
+      this.pendingArticleScroll = null;
       const articlesContainer = this.containerEl.querySelector<HTMLElement>(
         ".rss-dashboard-articles",
       );
-      if (articlesContainer) articlesContainer.scrollTop = articleScrollTop;
+      if (articlesContainer) {
+        restoreArticleScrollAnchor(
+          articlesContainer,
+          pending.anchor,
+          pending.scrollTop,
+        );
+      }
     });
   }
 
@@ -5190,6 +5270,7 @@ export class RssDashboardView extends ItemView {
     this.swipeNavigator = null;
     this.unbindViewportResizeListener();
     this.lastViewportMobileSidebarMode = null;
+    this.pendingArticleScroll = null;
 
     if (this.scheduledRenderTimeout !== null) {
       window.clearTimeout(this.scheduledRenderTimeout);
@@ -5944,6 +6025,7 @@ export class RssDashboardView extends ItemView {
       onTagAssignmentChange: (tag, checked) => {
         this.toggleInlineArticleTag(item, tag, checked);
       },
+      onConfirmTagDeletion: (tag) => confirmTagDeletion(this.app, tag.name),
       onPersistSettings: () => this.plugin.saveSettings(),
       onAfterSettingsTagsMutated: () => {
         this.refreshInlineArticleTags();

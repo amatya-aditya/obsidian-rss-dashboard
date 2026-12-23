@@ -1,4 +1,4 @@
-import { App, Setting, Notice, setIcon, setTooltip } from "obsidian";
+import { App, Setting, Notice, Platform, setIcon, setTooltip } from "obsidian";
 import { AccessibleModal } from "../utils/accessible-modal";
 import type RssDashboardPlugin from "../../main";
 import type { Feed, Folder } from "../types/types";
@@ -62,7 +62,9 @@ export class ImportOpmlModal extends AccessibleModal {
     this.plugin = plugin;
     this.onImportStarted = onImportStarted;
     this.importerShell = new ImporterShell({
-      acceptedFileTypes: ".opml,.xml,.backup",
+      acceptedFileTypes: Platform.isAndroidApp
+        ? undefined
+        : ".opml,.xml,.backup",
       onFileSelected: (file) => this.resetFileState(file),
       validate: (content, file) => this.validateOpml(content, file),
       parse: (content) => this.parseOpml(content),
