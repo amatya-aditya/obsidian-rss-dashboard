@@ -3,10 +3,10 @@
  *
  * The producer appends a device-local journal record when an article-state
  * change is queued. A coalesced checkpoint folds those records into the shared
- * `user-state.json` snapshot, advances the per-device checkpoint, and keeps the
- * journal until a later load or checkpoint reads that checkpoint back from
- * disk. A load trims the covered records once hydration has reopened its write
- * gate (#1520). These tests drive the settings-store load/save surface through
+ * `user-state.json` snapshot, advances the per-device checkpoint, and keeps
+ * this device's records for a while, because a sync tool can still replace the
+ * snapshot (#2191). A load trims the journal once hydration has reopened its
+ * write gate (#1520). These tests drive the settings-store load/save surface through
  * the plugin facade and assert what is on disk and what survives a reload.
  */
 import {
@@ -321,7 +321,7 @@ describe("journal checkpoints (#1387)", () => {
     expect(snapshot(app).states["feed-1:guid-1"]?.read).toBe(true);
   });
 
-  it("drops records once a later load reads the checkpoint back from disk", async () => {
+  it("keeps a saved record when a later load reads the checkpoint back from disk", async () => {
     const { plugin } = await startPlugin();
     plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
@@ -333,10 +333,10 @@ describe("journal checkpoints (#1387)", () => {
     await loadSettingsWithoutSave(plugin);
 
     expect(readOf(plugin)).toBe(true);
-    expect(journalRecords(app)).toEqual([]);
+    expect(journalRecords(app)).toHaveLength(1);
   });
 
-  it("drops the previous checkpoint's records when the next checkpoint finds it intact", async () => {
+  it("keeps the previous checkpoint's records when the next checkpoint finds it intact", async () => {
     const { plugin } = await startPlugin();
     plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
@@ -350,7 +350,7 @@ describe("journal checkpoints (#1387)", () => {
     await plugin.flushPendingWrites();
 
     expect(snapshot(app).checkpointSequence).toBe(2);
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 2]);
   });
 
   it("coalesces a burst of queued changes into one checkpoint", async () => {
@@ -410,7 +410,7 @@ describe("journal checkpoints (#1387)", () => {
     expect(journalRecords(app)).toHaveLength(2);
   });
 
-  it("truncates through this device's entry after it is read back, leaving the foreign entry", async () => {
+  it("keeps this device's record after its entry is read back, leaving the foreign entry", async () => {
     // A phone checkpoints to seq 5 before this device ever writes.
     await adapter(app).write(
       USER_STATE_PATH,
@@ -435,12 +435,11 @@ describe("journal checkpoints (#1387)", () => {
     const written = snapshot(app);
     expect(written.checkpointByDevice?.["device-phone"]).toBe(5);
     expect(written.checkpointSequence).toBe(5);
-    // The record stays until a load reads this device's checkpoint back.
     expect(journalRecords(app)).toHaveLength(1);
 
     await loadSettingsWithoutSave(plugin);
 
-    expect(journalRecords(app)).toEqual([]);
+    expect(journalRecords(app)).toHaveLength(1);
     expect(readOf(plugin)).toBe(true);
   });
 
@@ -479,7 +478,7 @@ describe("journal checkpoints (#1387)", () => {
 
     await loadSettingsWithoutSave(plugin);
 
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 2]);
 
     // The surviving record replays on the next load.
     const { plugin: reloaded } = await startPlugin();
@@ -821,16 +820,21 @@ describe("journal lines and change numbers that outlive a cleanup (#2158)", () =
   function line(
     seq: number,
     changes: Record<string, unknown>,
-    guid = GUID,
+    deviceId = thisDeviceId(),
   ): string {
     return JSON.stringify({
       seq,
-      deviceId: thisDeviceId(),
+      deviceId,
       timestamp: 1_760_000_000_000,
       feedId: "feed-1",
-      guid,
+      guid: GUID,
       changes,
     });
+  }
+
+  /** Another device's record, which cleanup drops as soon as it is saved. */
+  function savedElsewhereLine(): string {
+    return line(1, { read: true }, "device-other");
   }
 
   /** A record that only a newer plugin version can read. */
@@ -849,7 +853,10 @@ describe("journal lines and change numbers that outlive a cleanup (#2158)", () =
       JSON.stringify({
         version: 5,
         checkpointSequence: checkpoint,
-        checkpointByDevice: { [thisDeviceId()]: checkpoint },
+        checkpointByDevice: {
+          [thisDeviceId()]: checkpoint,
+          "device-other": 1,
+        },
         states: {},
       }),
     );
@@ -857,7 +864,7 @@ describe("journal lines and change numbers that outlive a cleanup (#2158)", () =
 
   it("keeps a newer version's line when a load drops the saved records", async () => {
     await writeSnapshot(1);
-    await writeJournal(`${line(1, { read: true })}\n${newerVersionLine(2)}\n`);
+    await writeJournal(`${savedElsewhereLine()}\n${newerVersionLine(2)}\n`);
 
     await startPlugin({}, { suppressLoadSave: true });
 
@@ -870,7 +877,7 @@ describe("journal lines and change numbers that outlive a cleanup (#2158)", () =
     await writeSnapshot(1);
     await writeJournal(
       [
-        line(1, { read: true }),
+        savedElsewhereLine(),
         "{damaged",
         line(2, { starred: true }),
         '{"seq":3,"dev',
@@ -952,5 +959,148 @@ describe("journal lines and change numbers that outlive a cleanup (#2158)", () =
     ]);
 
     expect(journalRecords(app)).toMatchObject([{ seq: 1 }]);
+  });
+});
+
+describe("saved changes outlive another device's snapshot (#2191)", () => {
+  const change = (guid: string, changes: Record<string, unknown>) => ({
+    feedId: "feed-1",
+    guid,
+    changes,
+  });
+
+  async function changeAndSave(
+    plugin: RssDashboardPlugin,
+    guid: string,
+    changes: Partial<FeedItem>,
+  ): Promise<void> {
+    const target = plugin.settings.feeds[0].items.find(
+      (entry) => entry.guid === guid,
+    );
+    if (!target) throw new Error("Expected the seeded article");
+    Object.assign(target, changes);
+    await plugin.queueArticleStateSave([{ feedUrl: FEED_URL, guid, changes }]);
+    await plugin.flushPendingWrites();
+  }
+
+  /** The newer copy of a device that never received this device's changes. */
+  async function deliverOtherDeviceSnapshot(): Promise<void> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        checkpointSequence: 7,
+        checkpointByDevice: { "device-other": 7 },
+        states: {
+          "feed-1:guid-2": { read: true, starred: false, saved: false },
+        },
+      }),
+    );
+  }
+
+  it.each([{ obsidian: "open" }, { obsidian: "closed" }])(
+    "keeps every separately saved change with Obsidian $obsidian",
+    async ({ obsidian }) => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { read: true });
+      await changeAndSave(plugin, GUID, { starred: true });
+      await changeAndSave(plugin, SECOND_GUID, { starred: true });
+
+      await deliverOtherDeviceSnapshot();
+      let after = plugin;
+      if (obsidian === "open") await plugin.loadSettings();
+      else after = (await startPlugin()).plugin;
+
+      const [first, second] = after.settings.feeds[0].items;
+      expect(first).toMatchObject({ read: true, starred: true });
+      // Both devices changed different fields of the second article.
+      expect(second).toMatchObject({ read: true, starred: true });
+
+      await after.saveSettings();
+      expect(snapshot(app).states).toMatchObject({
+        "feed-1:guid-1": { read: true, starred: true },
+        "feed-1:guid-2": { read: true, starred: true },
+      });
+      expect(snapshot(app).checkpointByDevice).toEqual({
+        "device-other": 7,
+        [thisDeviceId()]: 3,
+      });
+    },
+  );
+
+  it("does not apply a saved change again over a snapshot that holds it", async () => {
+    const { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true });
+    const held = snapshot(app);
+    held.states["feed-1:guid-1"].read = false;
+    await adapter(app).write(USER_STATE_PATH, JSON.stringify(held));
+
+    const { plugin: restarted } = await startPlugin();
+
+    expect(readOf(restarted)).toBe(false);
+  });
+
+  it("keeps only the last of many saved changes to the same field", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([
+      change(GUID, { read: true }),
+      ...Array.from({ length: 300 }, (_, position) =>
+        change(GUID, {
+          playbackProgress: { position, duration: 300, lastUpdated: position },
+        }),
+      ),
+    ]);
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 301 });
+
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 301]);
+  });
+
+  it("limits how many saved records it keeps and never drops an unsaved one", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append(
+      Array.from({ length: 2500 }, (_, index) =>
+        change(`guid-${index}`, { read: true }),
+      ),
+    );
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 2400 });
+
+    const kept = journalRecords(app).map((record) => record.seq);
+    expect(kept).toHaveLength(2100);
+    expect(kept[0]).toBe(401);
+    expect(kept[2099]).toBe(2500);
+  });
+
+  it("drops saved records after 30 days", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(now - 31 * 24 * 60 * 60 * 1000);
+    await journal.append(
+      Array.from({ length: 200 }, (_, index) =>
+        change(`guid-${index}`, { read: true }),
+      ),
+    );
+    clock.mockReturnValue(now);
+    await journal.append([change("guid-recent", { read: true })]);
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 201 });
+
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([201]);
+  });
+
+  it("does not rewrite the journal for every replaced record", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([
+      change(GUID, { read: true }),
+      change(GUID, { read: false }),
+    ]);
+    const rename = vi.spyOn(adapter(app), "rename");
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 2 });
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(journalRecords(app)).toHaveLength(2);
   });
 });

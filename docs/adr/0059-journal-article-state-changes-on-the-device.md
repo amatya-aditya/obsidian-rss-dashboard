@@ -63,6 +63,15 @@ and an older shared file cannot make it use a number twice
 plugin folder, outside the metadata and shard folders. Exports, automatic
 backups, migration and repair do not include it.
 
+**A saved record stays for a while after the shared file holds it.** A sync tool
+can replace the shared file with another device's copy that never had the change.
+That copy has a lower checkpoint for this device, so replay applies the change
+again. This device therefore keeps its own saved records for 30 days, at most
+2,000 of them, and drops one when a newer record writes all the same fields
+([#2191](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2191)). The journal still does not merge
+devices: when two devices change the same field of an article, the last replay
+wins.
+
 **A record is dropped only when the shared file is seen to hold it.** The save
 that folds a record in does not remove it. The plugin first reads the checkpoint
 back from the file, because a sync tool can replace the file with an older copy.
@@ -93,6 +102,12 @@ The deprecated storage modes never use a journal.
   store that owns both.
 - The shared file carries an extra checkpoint entry for each device.
 - The journal does not resolve edits to the same article on two devices.
+- An older `user-state.json` that a user puts back by hand gets this device's
+  later changes from the last 30 days again. The plugin cannot tell it from a
+  synced copy.
+- An older plugin version keeps a line that it cannot read, but its next save
+  moves this device's checkpoint above that line. A newer version then counts the
+  line as saved and skips it.
 - Copying only the vault's data folder to another device leaves pending changes
   behind until the next save.
 

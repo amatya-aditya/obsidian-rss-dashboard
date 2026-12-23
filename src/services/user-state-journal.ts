@@ -31,6 +31,20 @@ const JOURNAL_DEVICE_ID_STORAGE_KEY = "rss-journal-device-id";
 const JOURNAL_LAST_SEQUENCE_STORAGE_KEY = "rss-journal-last-sequence";
 
 /**
+ * How long this device keeps a record that the shared snapshot already holds,
+ * and how many it keeps at most. A sync tool can still replace the snapshot
+ * with another device's copy that never had the change (#2191).
+ */
+const SAVED_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_SAVED_RECORDS = 2000;
+
+/**
+ * Cleanup waits for this many of this device's expired records, so playback
+ * progress does not rewrite the journal on every save (#2191).
+ */
+const MIN_EXPIRED_RECORDS_TO_REWRITE = 200;
+
+/**
  * Article-state fields that can be absent on an article and therefore need an
  * explicit tombstone to clear on replay: `read`, `starred`, and `saved` are
  * booleans whose `false` value is itself the cleared state, but `tags`,
@@ -375,14 +389,60 @@ export function parseUserStateJournal(raw: string): UserStateJournalRecord[] {
 
 /**
  * True when the snapshot already holds a record: its own device's checkpoint is
- * at or above its sequence. Replay and truncation share this check, so
- * truncation never drops a record that replay would still apply (#2129).
+ * at or above its sequence. Replay and cleanup share this check, so cleanup
+ * never drops a record that replay would still apply (#2129).
  */
 function isCoveredByCheckpoint(
   record: UserStateJournalRecord,
   checkpointByDevice: Readonly<Record<string, number>>,
 ): boolean {
   return record.seq <= (checkpointByDevice[record.deviceId] ?? 0);
+}
+
+/** Every article-state field a record sets or clears on replay. */
+function fieldsWrittenBy(changes: UserStateJournalChanges): string[] {
+  const { clearedFields = [], ...values } = changes;
+  return [
+    ...Object.keys(values),
+    ...clearedFields,
+    ...(changes.saved === false ? ["savedFilePath"] : []),
+  ];
+}
+
+/**
+ * This device's records that the snapshot holds and that are no longer worth
+ * keeping for a later replay: a newer record writes all the same fields, or the
+ * record is past the age or count limit (#2191).
+ */
+function findExpiredRecords(
+  records: readonly UserStateJournalRecord[],
+  deviceId: string,
+  checkpointByDevice: Readonly<Record<string, number>>,
+): Set<UserStateJournalRecord> {
+  const expired = new Set<UserStateJournalRecord>();
+  const newerFieldsByArticle = new Map<string, Set<string>>();
+  const oldestKept = Date.now() - SAVED_RECORD_RETENTION_MS;
+  let kept = 0;
+  for (const record of [...records].reverse()) {
+    if (record.deviceId !== deviceId) continue;
+    const key = `${record.feedId}:${record.guid}`;
+    const newerFields = newerFieldsByArticle.get(key) ?? new Set<string>();
+    newerFieldsByArticle.set(key, newerFields);
+    const fields = fieldsWrittenBy(record.changes);
+    const superseded = fields.every((field) => newerFields.has(field));
+    for (const field of fields) newerFields.add(field);
+    if (!isCoveredByCheckpoint(record, checkpointByDevice)) continue;
+    if (
+      superseded ||
+      record.timestamp < oldestKept ||
+      kept >= MAX_SAVED_RECORDS
+    ) {
+      expired.add(record);
+    } else {
+      kept += 1;
+    }
+  }
+  return expired;
 }
 
 /**
@@ -708,14 +768,16 @@ export class UserStateJournal {
   }
 
   /**
-   * Drops every record its own device's checkpoint has already folded into the
-   * shared snapshot. Each device numbers its own records, so one device's
-   * checkpoint never drops another's (#2129). A line this version cannot read
-   * stays as it is (#2158). Keeps the sequence floor above
-   * this device's checkpoint so records appended later are replayed. The
-   * rewrite goes through a temporary file plus rename so a crash leaves either
-   * the old journal or the new one, never a half-written file; an absent
-   * journal stays valid and only raises the floor (#1387, #1380).
+   * Removes records that the shared snapshot already holds. Each device numbers
+   * its own records, so one device's checkpoint never drops another's (#2129).
+   * Another device's saved record goes at once. This device's own stay for a
+   * while, because a sync tool can replace the snapshot with a copy that never
+   * had them; its lower checkpoint then makes replay apply them again (#2191).
+   * A line this version cannot read stays as it is (#2158). Keeps the sequence
+   * floor above this device's checkpoint so records appended later are
+   * replayed. The rewrite goes through a temporary file plus rename so a crash
+   * leaves either the old journal or the new one, never a half-written file; an
+   * absent journal stays valid and only raises the floor (#1387, #1380).
    */
   public async dropCoveredRecords(
     checkpointByDevice: Readonly<Record<string, number>>,
@@ -727,11 +789,26 @@ export class UserStateJournal {
       if (!(await this.app.vault.adapter.exists(this.path))) return;
       const raw = await this.app.vault.adapter.read(this.path);
       const lines = parseJournalLines(raw);
-      const remaining = lines.filter(
-        ({ record }) =>
-          !record || !isCoveredByCheckpoint(record, checkpointByDevice),
+      const expired = findExpiredRecords(
+        recordsInSequence(lines),
+        this.deviceId,
+        checkpointByDevice,
       );
-      if (remaining.length === lines.length) return;
+      const isOtherDeviceSaved = ({ record }: JournalLine) =>
+        record !== null &&
+        record.deviceId !== this.deviceId &&
+        isCoveredByCheckpoint(record, checkpointByDevice);
+      if (
+        expired.size < MIN_EXPIRED_RECORDS_TO_REWRITE &&
+        !lines.some(isOtherDeviceSaved)
+      ) {
+        return;
+      }
+      const remaining = lines.filter(
+        (line) =>
+          !isOtherDeviceSaved(line) &&
+          !(line.record && expired.has(line.record)),
+      );
 
       await this.rewrite(remaining);
     });
