@@ -134,6 +134,14 @@ export class ArticleHeaderMenu {
 
     this.hamburgerBtn = hamburgerBtn;
     this.dropdownMenu = dropdownMenu;
+    // A click, not a press or a focus change, so the menu moves only after the
+    // tap has reached its control (#1931, #2222). Capture runs before any
+    // handler that stops the event.
+    dropdownMenu.addEventListener(
+      "click",
+      (e: MouseEvent) => this.collapseSearchOptionsOutside(e.target as Node),
+      true,
+    );
 
     hamburgerBtn.addEventListener(
       "click",
@@ -514,6 +522,16 @@ export class ArticleHeaderMenu {
     this.createSelectArticlesRow(controls);
   }
 
+  private collapseSearchOptionsOutside(target: Node): void {
+    const area = this.searchOptionsArea;
+    if (!area || area.contains(target)) return;
+    area.removeClass(SEARCH_OPTIONS_REVEALED_CLASS);
+    // A field that kept focus would not reveal the options on the next tap, and
+    // a phone's keyboard would stay over the menu.
+    const focused = area.ownerDocument.activeElement as HTMLElement | null;
+    if (focused && area.contains(focused)) focused.blur();
+  }
+
   private createArticleSearchControls(
     controls: HTMLElement,
     instanceId: number,
@@ -526,8 +544,7 @@ export class ArticleHeaderMenu {
     // The options are collapsed until the field is reached, and a focus-out
     // never collapses them again: taking a control out of the layout while a
     // press is in progress is what moved the click onto its neighbour (#1931,
-    // #1977). The class is latched by the first focus and cleared only when the
-    // menu closes, so it costs one layout change per open menu.
+    // #1977). Closing the menu or a click elsewhere in it collapses them.
     searchArea.addEventListener("focusin", () => {
       searchArea.addClass(SEARCH_OPTIONS_REVEALED_CLASS);
     });

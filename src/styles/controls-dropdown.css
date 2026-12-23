@@ -209,8 +209,8 @@
 
 /* The help line and the scope row are collapsed until the search field is
    reached, so the menu does not open with options nobody asked for (#1977).
-   The reveal class is latched by the field's first focus and cleared only when
-   the menu closes: collapsing on a focus-out is what moved a control between
+   The reveal class is latched by the field's first focus and cleared when
+   the menu closes or a click lands elsewhere in it (#2222): collapsing on a focus-out is what moved a control between
    press and release, and a click landed on its neighbour (#1931). */
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-area

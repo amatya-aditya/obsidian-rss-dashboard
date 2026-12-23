@@ -172,6 +172,35 @@ describe("ArticleHeaderMenu Component", () => {
     expect(searchArea.classList.contains("has-search-options")).toBe(false);
   });
 
+  it("collapses the search options on a click elsewhere in the menu", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const find = <T extends HTMLElement>(selector: string) =>
+      container.querySelector<T>(selector)!;
+    const area = find(".rss-dashboard-article-search-area");
+    const input = find<HTMLInputElement>(".rss-dashboard-article-search-input");
+    const revealed = () => area.classList.contains("has-search-options");
+
+    find(".rss-dashboard-hamburger-button").click();
+    input.focus();
+    input.value = "bulk";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    find(".rss-dashboard-article-search-submit-button").click();
+    input.click();
+    expect(revealed()).toBe(true);
+    expect(callbacks.onSearchSubmit).toHaveBeenCalledTimes(1);
+
+    find(".rss-dashboard-mark-read").click();
+    expect(callbacks.onMarkAllAsRead).toHaveBeenCalledTimes(1);
+    expect(revealed()).toBe(false);
+    expect(document.activeElement).not.toBe(input);
+    expect(input.value).toBe("bulk");
+
+    input.focus();
+    expect(revealed()).toBe(true);
+  });
+
   it("submits non-empty search only by button or Enter", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
