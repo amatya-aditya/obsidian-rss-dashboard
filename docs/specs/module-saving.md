@@ -31,6 +31,11 @@ modals.
 - **Template selection is feed-first**: a feed's assigned template wins, then
   the selected global saved template, then the built-in one
   ([ADR 0017](../../docs/adr/0017-select-saved-article-templates-by-feed-then-global-default.md)).
+- **Quoted frontmatter values in a note template are YAML-escaped**: a note
+  template that opens with its own `---` block escapes values that land inside
+  a double-quoted scalar there, while unquoted or single-quoted properties and
+  body occurrences stay raw. The separate frontmatter template path keeps its
+  unconditional escaping ([#2117](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2117)).
 - **A template may override the save version**, so a feed can write its own
   version while the rest follow the default
   ([ADR 0026](../../docs/adr/0026-let-a-saved-template-override-the-save-version.md)).

@@ -20,13 +20,31 @@ function fillYaml(
   return fill(name, { ...options, yamlEscape: true });
 }
 
+/** A note-template variable step: quoted frontmatter values are escaped (#2117). */
+function fillNote(
+  name: TemplateVariableName,
+  options: Omit<
+    VariableStep,
+    "kind" | "name" | "yamlEscape" | "yamlEscapeQuoted"
+  > = {},
+): VariableStep {
+  return fill(name, { ...options, yamlEscapeQuoted: true });
+}
+
 const DATE_FORMAT: TemplateStep = { kind: "dateFormat" };
-const CONTENT: TemplateStep = { kind: "content" };
+const NOTE_DATE_FORMAT: TemplateStep = {
+  kind: "dateFormat",
+  yamlEscapeQuoted: true,
+};
+const NOTE_CONTENT: TemplateStep = {
+  kind: "content",
+  yamlEscapeQuoted: true,
+};
 
 /** The web viewer's `{{source}}` and `{{feedTitle}}` for a page with no feed (#266). */
 const WEB_VIEWER_SOURCE = "Web viewer";
 
-/** `ArticleSaver` fills the dates first in both of its templates. */
+/** `ArticleSaver`'s dates in its frontmatter and filename templates. */
 const ARTICLE_SAVER_DATES: readonly TemplateStep[] = [
   fill("date"),
   fill("dateShort"),
@@ -42,22 +60,31 @@ const ARTICLE_SAVER_DATES: readonly TemplateStep[] = [
 
 /** `ArticleSaver`'s note template. */
 export const ARTICLE_SAVER_NOTE_STEPS: readonly TemplateStep[] = [
-  ...ARTICLE_SAVER_DATES,
-  fill("title"),
-  fill("link"),
-  fill("audioUrl"),
-  fill("author"),
-  fill("source"),
-  fill("feedTitle"),
-  fill("contentSource"),
-  fill("summary"),
-  fill("description"),
-  fill("excerpt"),
-  fill("language"),
-  CONTENT,
-  fill("tags"),
-  fill("guid"),
-  fill("image"),
+  fillNote("date"),
+  fillNote("dateShort"),
+  fillNote("isoDate"),
+  fillNote("isoDateTime"),
+  fillNote("firstSeen"),
+  fillNote("firstSeenISO"),
+  fillNote("saveDate"),
+  fillNote("saveTime12"),
+  fillNote("saveTime24"),
+  NOTE_DATE_FORMAT,
+  fillNote("title"),
+  fillNote("link"),
+  fillNote("audioUrl"),
+  fillNote("author"),
+  fillNote("source"),
+  fillNote("feedTitle"),
+  fillNote("contentSource"),
+  fillNote("summary"),
+  fillNote("description"),
+  fillNote("excerpt"),
+  fillNote("language"),
+  NOTE_CONTENT,
+  fillNote("tags"),
+  fillNote("guid"),
+  fillNote("image"),
 ];
 
 /** `ArticleSaver`'s frontmatter template, including the summary fix already on dev (#674). */
@@ -99,31 +126,31 @@ export const ARTICLE_FILENAME_STEPS: readonly TemplateStep[] = [
  * placeholder is filled (#932).
  */
 export const WEB_VIEWER_NOTE_STEPS: readonly TemplateStep[] = [
-  fill("title"),
-  fill("date", { value: "saveDateLong" }),
-  fill("dateShort"),
-  fill("isoDate"),
-  fill("isoDateTime"),
-  fill("firstSeen"),
-  fill("firstSeenISO"),
-  DATE_FORMAT,
-  fill("saveDate"),
-  fill("saveTime12"),
-  fill("saveTime24"),
-  fill("link"),
-  fill("audioUrl"),
-  fill("author"),
-  fill("source", { defaultValue: WEB_VIEWER_SOURCE }),
-  fill("feedTitle", { defaultValue: WEB_VIEWER_SOURCE }),
-  fill("contentSource"),
-  fill("guid"),
-  fill("tags"),
-  fill("summary"),
-  fill("description"),
-  fill("excerpt"),
-  fill("language"),
-  CONTENT,
-  fill("image"),
+  fillNote("title"),
+  fillNote("date", { value: "saveDateLong" }),
+  fillNote("dateShort"),
+  fillNote("isoDate"),
+  fillNote("isoDateTime"),
+  fillNote("firstSeen"),
+  fillNote("firstSeenISO"),
+  NOTE_DATE_FORMAT,
+  fillNote("saveDate"),
+  fillNote("saveTime12"),
+  fillNote("saveTime24"),
+  fillNote("link"),
+  fillNote("audioUrl"),
+  fillNote("author"),
+  fillNote("source", { defaultValue: WEB_VIEWER_SOURCE }),
+  fillNote("feedTitle", { defaultValue: WEB_VIEWER_SOURCE }),
+  fillNote("contentSource"),
+  fillNote("guid"),
+  fillNote("tags"),
+  fillNote("summary"),
+  fillNote("description"),
+  fillNote("excerpt"),
+  fillNote("language"),
+  NOTE_CONTENT,
+  fillNote("image"),
 ];
 
 /** The web viewer's frontmatter template. Every placeholder is filled (#932). */
