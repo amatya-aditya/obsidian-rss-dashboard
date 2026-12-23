@@ -816,3 +816,141 @@ describe("journal checkpoints (#1387)", () => {
     expect(journalRecords(app)).toHaveLength(1);
   });
 });
+
+describe("journal lines and change numbers that outlive a cleanup (#2158)", () => {
+  function line(
+    seq: number,
+    changes: Record<string, unknown>,
+    guid = GUID,
+  ): string {
+    return JSON.stringify({
+      seq,
+      deviceId: thisDeviceId(),
+      timestamp: 1_760_000_000_000,
+      feedId: "feed-1",
+      guid,
+      changes,
+    });
+  }
+
+  /** A record that only a newer plugin version can read. */
+  function newerVersionLine(seq: number): string {
+    return line(seq, { clearedFields: ["futureField"] });
+  }
+
+  async function writeJournal(content: string): Promise<void> {
+    await adapter(app).mkdir(`${PLUGIN_DIR}/device-local`);
+    await adapter(app).write(JOURNAL_PATH, content);
+  }
+
+  async function writeSnapshot(checkpoint: number): Promise<void> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        checkpointSequence: checkpoint,
+        checkpointByDevice: { [thisDeviceId()]: checkpoint },
+        states: {},
+      }),
+    );
+  }
+
+  it("keeps a newer version's line when a load drops the saved records", async () => {
+    await writeSnapshot(1);
+    await writeJournal(`${line(1, { read: true })}\n${newerVersionLine(2)}\n`);
+
+    await startPlugin({}, { suppressLoadSave: true });
+
+    expect(adapterFiles(app).get(JOURNAL_PATH)).toBe(
+      `${newerVersionLine(2)}\n`,
+    );
+  });
+
+  it("keeps a damaged line in the middle but drops a torn last line", async () => {
+    await writeSnapshot(1);
+    await writeJournal(
+      [
+        line(1, { read: true }),
+        "{damaged",
+        line(2, { starred: true }),
+        '{"seq":3,"dev',
+      ].join("\n"),
+    );
+
+    await startPlugin({}, { suppressLoadSave: true });
+
+    expect(adapterFiles(app).get(JOURNAL_PATH)).toBe(
+      `{damaged\n${line(2, { starred: true })}\n`,
+    );
+  });
+
+  it("keeps a newer version's line when an append repairs a torn last line, and numbers above it", async () => {
+    await writeJournal(`${newerVersionLine(7)}\n{"seq":8,"dev`);
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+
+    await journal.append([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+
+    const lines = (adapterFiles(app).get(JOURNAL_PATH) ?? "").split("\n");
+    expect(lines[0]).toBe(newerVersionLine(7));
+    expect(JSON.parse(lines[1])).toMatchObject({
+      seq: 8,
+      changes: { read: true },
+    });
+  });
+
+  it("keeps a change made while an older snapshot was in place", async () => {
+    await writeSnapshot(10);
+    await startPlugin({}, { suppressLoadSave: true });
+
+    // A sync tool puts an older copy back, and Obsidian restarts.
+    await writeSnapshot(3);
+    const { plugin } = await startPlugin({}, { suppressLoadSave: true });
+    plugin.settings.feeds[0].items[0].read = true;
+    await (
+      plugin as unknown as PluginSeams
+    ).settingsStore.recordArticleStateChanges([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+    expect(journalRecords(app)).toMatchObject([{ seq: 11 }]);
+
+    // The newer copy returns before the next start.
+    await writeSnapshot(10);
+    const { plugin: restarted } = await startPlugin(
+      {},
+      { suppressLoadSave: true },
+    );
+
+    expect(readOf(restarted)).toBe(true);
+    expect(journalRecords(app)).toHaveLength(1);
+  });
+
+  it("continues above its own appended numbers after the journal is emptied", async () => {
+    const change = { feedId: "feed-1", guid: GUID, changes: { read: true } };
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([change, change]);
+    await writeJournal("");
+
+    const restarted = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await restarted.append([change]);
+
+    expect(journalRecords(app)).toMatchObject([{ seq: 3 }]);
+  });
+
+  it("still journals changes when local storage is unavailable", async () => {
+    vi.spyOn(app, "saveLocalStorage").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    vi.spyOn(app, "loadLocalStorage").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+
+    await journal.append([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+
+    expect(journalRecords(app)).toMatchObject([{ seq: 1 }]);
+  });
+});
