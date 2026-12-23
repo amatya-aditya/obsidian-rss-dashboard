@@ -21,7 +21,7 @@ Keep a copy of your feeds, articles and settings, and put it back when something
 2. Under **Portable data bundle**, select **Export portable data bundle**.
 3. Keep the file outside your vault, so that losing the vault does not lose the backup.
 
-On a phone or tablet, the share menu opens so that you can choose where the file goes. The copy button beside each export button puts the same content on the clipboard.
+On an iPhone or iPad, the share menu opens so that you can choose where the file goes. If the device has no share menu for files, as on Android, the file is saved in your vault, in the folder that Obsidian uses for attachments, and a message shows its path. Move it out of the vault with a file manager app. The copy button beside each export button puts the same content on the clipboard.
 
 You can export from a [read-only vault](../concepts/Storage-modes.md#read-only-vaults) too. The bundle then holds what was last saved. While files are still arriving through sync, the export buttons on this page of the settings are off.
 
