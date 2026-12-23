@@ -107,7 +107,7 @@ If you sync your vault, wait until all its files have arrived on one device, and
 3. Select **Migrate**.
 4. Wait for it to finish. The plugin writes the new files, checks them, and only then starts using them.
 
-Your original files are kept. The plugin also keeps an exact copy of the plugin folder's `data.json`, next to it, as `data.json.rss-dashboard-before-v2`. Migration carries over what was last saved, including read marks, playback positions and settings. It does not include anything you did while the vault was read-only.
+Your original files are kept. The plugin also keeps an exact copy of the plugin folder's `data.json`, next to it, as `data.json.rss-dashboard-before-v2`. If an earlier copy with different contents already has that name, it is left as it is and the new copy gets a number, such as `data.json.rss-dashboard-before-v2-2`. Migration carries over what was last saved, including read marks, playback positions and settings. It does not include anything you did while the vault was read-only.
 
 ### Where the new files go
 
