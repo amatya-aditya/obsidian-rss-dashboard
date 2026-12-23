@@ -2035,6 +2035,7 @@ export class Sidebar {
     onLongPress: (event: MouseEvent) => void,
   ): void {
     let longPressTriggered = false;
+    let touchPress = false;
 
     const clearTimer = () => {
       if (this.longPressTimer !== null) {
@@ -2044,9 +2045,10 @@ export class Sidebar {
     };
 
     targetEl.addEventListener("pointerdown", (event: PointerEvent) => {
-      if (event.pointerType === "mouse") return;
-
       longPressTriggered = false;
+      touchPress = event.pointerType !== "mouse";
+      if (!touchPress) return;
+
       clearTimer();
       this.longPressTimer = window.setTimeout(() => {
         longPressTriggered = true;
@@ -2059,6 +2061,24 @@ export class Sidebar {
         onLongPress(syntheticEvent);
       }, 500);
     });
+
+    // Android sends its own contextmenu at about the same time as the timer.
+    // Whichever comes first opens the menu, and the other is dropped (#2208).
+    // Capture runs before the row's own contextmenu listener.
+    targetEl.addEventListener(
+      "contextmenu",
+      (event) => {
+        if (!touchPress) return;
+        if (longPressTriggered) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+        clearTimer();
+        longPressTriggered = true;
+      },
+      true,
+    );
 
     targetEl.addEventListener("pointerup", clearTimer);
     targetEl.addEventListener("pointercancel", clearTimer);
