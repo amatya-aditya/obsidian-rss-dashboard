@@ -37,10 +37,18 @@ type-only. That list may only shrink.
   confirmation cannot diverge between OPML and starred import.
 - **Obsidian conventions**: sentence case, section headings via `setHeading`,
   no `title` attributes, no native close button where a header one exists.
-- **No modal mutates the settings object directly**; it calls the plugin
-  facade or a service, which owns the save.
+- **A modal does not mutate the settings object directly**; it calls the plugin
+  facade or a service, which owns the save. Some modals still break this rule;
+  see the known gaps. Do not add another.
 
 ## Known gaps
+
+Two feed-manager modals change `plugin.settings` in place and then call
+`saveSettings()`: `edit-feed-modal.ts` removes a deleted feed, and
+`feed-manager-modal.ts` empties the feed and folder lists. Other dialogs do the
+same on a smaller scale: `edit-feed-save.ts` writes the edited fields onto the
+feed, `import-starred-modal.ts` adds feeds, and the tag and custom-save modals
+add tags and templates. These are known exceptions, not the pattern to copy.
 
 Modal titles built with static `createEl("h1"–"h4")` are an accepted deviation
 from Obsidian's `setHeading` guidance, recorded as a Note (U4) in

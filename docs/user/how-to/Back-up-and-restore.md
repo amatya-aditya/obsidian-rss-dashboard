@@ -1,0 +1,108 @@
+---
+type: how-to
+since: 2.2.0
+verified: a39ca281
+---
+
+# Back up and restore
+
+Keep a copy of your feeds, articles and settings, and put it back when something goes wrong. Export a portable data bundle now and then. The automatic backups are a small safety net, not a full copy.
+
+## Export a backup
+
+1. Go to **Settings → RSS Dashboard → Import/Export**.
+2. Under **Portable data bundle**, select **Export portable data bundle**.
+3. Keep the file outside your vault, so that losing the vault does not lose the backup.
+
+On a phone or tablet, the share menu opens so that you can choose where the file goes. The copy button beside each export button puts the same content on the clipboard.
+
+You can export from a [read-only vault](../concepts/Storage-modes.md#read-only-vaults) too. The bundle then holds what was last saved. While files are still arriving through sync, the export buttons on this page of the settings are off.
+
+## Choose what to export
+
+| Section in **Import/Export**          | File                                  | What it holds                                                                             |
+| ------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Portable data bundle**              | `rss-dashboard-portable-bundle.json`  | Everything in the next two rows                                                           |
+| **Feed bundle**                       | `rss-dashboard-feed-bundle.json`      | Feeds, folders, tags, articles, and article marks such as read, starred and saved         |
+| **App preferences** (settings bundle) | `rss-dashboard-settings-bundle.json`  | Your preferences, including storage locations. No feeds, folders, tags or articles        |
+| **User preferences file**             | `rss-dashboard-user-preferences.json` | The same preferences, in an older format                                                  |
+| **OPML**                              | `feeds.opml`                          | Feed names, feed addresses and folders. No articles, tags, marks or feed options          |
+| **Backup & restore (data.json)**      | `data.json`                           | Everything in one file, in an older format. For a backup, use the portable bundle instead |
+
+The three bundles are also under **Settings → RSS Dashboard → Storage → Storage actions**.
+
+### What no export holds
+
+For a full backup, also copy these:
+
+- **Notes you saved.** They are ordinary notes in your vault, in `RSS articles` unless you chose another folder.
+- **Downloaded podcast audio**, in `RSS Dashboard/Saved podcasts` unless you chose another folder.
+- **Your FreshRSS username and API password.** An export holds only the name of the secret. On a new device, [create the secret again](Connect-to-FreshRSS.md).
+
+A copy of your whole vault, with its hidden folders, includes the notes, the audio and the plugin's own files. If you copy only the plugin's files, you need [both storage locations](../concepts/Storage-modes.md#where-the-files-are).
+
+## Know what automatic backups do
+
+The plugin can keep a backup copy of three files on this device. Turn each one on or off under **Settings → RSS Dashboard → Import/Export → Automatic backups**.
+
+| Setting                        | Default | What is saved                                                                                                 | Where                                                                                             |
+| ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Back up data.json**          | Off     | `data.json.backup`: feed list, folders, tags and settings. It holds no articles, and no read or starred marks | Beside `data.json`, in your [metadata location](../concepts/Storage-modes.md#where-the-files-are) |
+| **Back up feeds (feeds.opml)** | On      | `feeds.opml.backup`: the same content as an OPML export                                                       | The plugin's folder                                                                               |
+| **Back up user preferences**   | On      | `rss-dashboard-user-preferences.json.backup`: the same content as a user preferences file                     | The plugin's folder                                                                               |
+
+The plugin's folder is normally `.obsidian/plugins/rss-dashboard`. File managers often hide it, because its path starts with a dot.
+
+Backups are written:
+
+- once when the plugin starts, with your data as it was loaded
+- again when the plugin closes, if something changed since then. Obsidian does not wait for this one, so it may not finish.
+
+Automatic backups are paused while the vault is read-only, because it uses an older storage mode or because files are still arriving through sync.
+
+> [!WARNING]
+> There is only one copy of each file, and every start replaces it. If you lose feeds or settings, copy the `.backup` files to another folder **before** you restart Obsidian or turn the plugin off and on.
+
+## Restore from an export
+
+1. Go to **Settings → RSS Dashboard → Import/Export**. Import is off in a read-only vault.
+2. Select the import button in the section that matches your file, for example **Import portable data bundle**, and choose the file.
+3. For a bundle, a preferences file or a legacy `data.json`, a window compares your current data with the file. If you may need your current data, select **Export backup first**.
+4. Select **Replace** or **Overwrite**. **Cancel** changes nothing.
+5. After a portable bundle, a settings bundle or a preferences file, open **Settings → RSS Dashboard → Storage** and check both storage locations. These files can bring the locations of the vault they came from.
+
+If you sync your vault, read [Sync across devices](Sync-across-devices.md) before you restore. Restore on one device only.
+
+### Know what an import replaces
+
+| Import                                                    | Feeds, folders, tags and articles                                                       | Preferences                                                         |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Import portable data bundle**                           | Replaced                                                                                | Replaced by those in the file                                       |
+| **Import feed bundle**                                    | Replaced                                                                                | Kept                                                                |
+| **Import settings bundle**                                | Kept                                                                                    | Replaced by those in the file. Others stay as they are              |
+| **Import user preferences**                               | Kept, unless an older file also holds feeds, folders or tags. Those are then replaced   | Replaced by those in the file. Others stay as they are              |
+| **Import OPML/XML** with **Update** (default)             | New feeds are added. Nothing is removed                                                 | Kept                                                                |
+| **Import OPML/XML** with **Replace**                      | All feeds and folders are replaced, and their articles are removed. Your tag list stays | Kept                                                                |
+| [**Import starred articles**](Import-starred-articles.md) | Articles, feeds and tags are added. Nothing is removed                                  | Kept                                                                |
+| **Import legacy data.json**                               | Replaced                                                                                | Replaced by those in the file. Your storage mode and locations stay |
+
+> [!WARNING]
+> An import that replaces your feeds does not combine them with the ones you have, and you cannot undo it.
+
+## Restore from an automatic backup
+
+First copy the `.backup` files to another folder, as described above. `data.json.backup` is in your metadata location, and the other two are in the plugin's folder.
+
+- **Lost feeds:** select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
+- **Lost preferences:** select **Import user preferences** and choose `rss-dashboard-user-preferences.json.backup`.
+- **A damaged `data.json`:** turn the plugin off in **Settings → Community plugins**. In your metadata location, replace `data.json` with the backup and remove `.backup` from its name. Then turn the plugin on again.
+
+> [!WARNING]
+> Do not choose `data.json.backup` with **Import legacy data.json**. The backup holds no articles, and the import replaces your feeds and removes your current articles. Do not put it in place of `data.json` to bring back feeds you deleted either: their article files are gone, and the vault can become read-only because they are missing. Use `feeds.opml.backup` for that.
+
+## Related pages
+
+- [Storage modes](../concepts/Storage-modes.md)
+- [Sync across devices](Sync-across-devices.md)
+- [Move from any reader with OPML](Move-from-any-reader-with-OPML.md)
+- [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md)

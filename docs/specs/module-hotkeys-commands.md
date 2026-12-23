@@ -13,7 +13,10 @@ parent: architecture
 Own the keyboard map and the command-palette surface: `keymap.ts` holds the
 single keymap data, `dashboard-hotkeys.ts` and `reader-hotkeys.ts` bind it per
 surface. `registerPaletteCommands` registers the commands that need only the
-structural `PaletteCommandPlugin`; the rest are registered in `main.ts`.
+structural `PaletteCommandPlugin`. The podcast and YouTube timestamp commands
+have their own modules in `src/commands/`, the version status bar command is
+registered in `src/settings/version-status-bar.ts`, and the rest are registered
+in `main.ts`.
 
 ## Boundary
 

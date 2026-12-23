@@ -84,7 +84,10 @@ describe("ShortcutHelpModal", () => {
     });
 
     it("matches the keyboard shortcuts guide for the same keys", () => {
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       for (const [key, desc] of expected) {
         const row = guide
           .split("\n")
@@ -114,7 +117,10 @@ describe("ShortcutHelpModal", () => {
     };
 
     function guideRows(heading: string): Array<[string, string]> {
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const body = guide.split(heading + "\n")[1]?.split("\n## ")[0] ?? "";
       return body
         .split("\n")
@@ -213,7 +219,10 @@ describe("ShortcutHelpModal", () => {
     });
 
     it("matches the keyboard shortcuts guide", () => {
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const row = guide.split("\n").find((line) => line.startsWith("| Esc "));
       expect(row).toMatch(/^\| Esc\s+\| Close dialog\s+\|$/);
     });
@@ -252,7 +261,10 @@ describe("ShortcutHelpModal", () => {
     });
 
     it("matches the keyboard shortcuts guide", () => {
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const articleTable = guide
         .split("## Dashboard View")[1]
         ?.split("## Reader View")[0];
@@ -285,7 +297,10 @@ describe("ShortcutHelpModal", () => {
 
       expect(rows.get("Shift + f")).toBe("Toggle video focus mode");
 
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const row = guide
         .split("\n")
         .find((line) => line.startsWith("| Shift + f "));
@@ -312,7 +327,10 @@ describe("ShortcutHelpModal", () => {
 
       expect(rows.get("Shift + C")).toBe("Fetch or restore cover image");
 
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const row = guide
         .split("\n")
         .find((line) => line.startsWith("| Shift + C "));
@@ -341,7 +359,10 @@ describe("ShortcutHelpModal", () => {
       // makes no version claim; the per-article surfaces name it instead.
       expect(rows.get("s")).toBe("Save to notes");
 
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       const row = guide.split("\n").find((line) => line.startsWith("| s "));
       expect(row, "guide row for s").toBeDefined();
       expect(row).toContain("Save to notes");
@@ -367,7 +388,10 @@ describe("ShortcutHelpModal", () => {
 
       expect(rows.get("`")).toBe("Select first article");
 
-      const guide = readFileSync("docs/user/keyboard-shortcuts.md", "utf8");
+      const guide = readFileSync(
+        "docs/user/reference/Keyboard-shortcuts.md",
+        "utf8",
+      );
       // The key cell holds the bare backtick, as the guide's own row-for-row
       // test compares cells literally.
       const row = guide

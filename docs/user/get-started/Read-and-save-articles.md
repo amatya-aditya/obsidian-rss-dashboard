@@ -1,0 +1,121 @@
+---
+type: how-to
+since: 1.0.0
+verified: a39ca281
+---
+
+# Read and save articles
+
+Open articles in the Reader, play videos and podcasts, keep track of what you read, and save articles to your vault as notes. If the dashboard is still empty, [add your first feed](Add-your-first-feed.md).
+
+## Open an article
+
+1. In the sidebar, select **All feeds**, a folder or a feed.
+2. Select an article. It opens in the Reader, beside the dashboard on desktop.
+3. To go back, select **Back to dashboard** at the top of the Reader.
+
+To open articles somewhere else, change **Settings → RSS Dashboard → General → Reader view location**. Desktop offers **Main view (split)**, **Main view (tab)**, **Right sidebar**, **Left sidebar** and **Inline (inside dashboard)**. A phone or tablet offers **Main view** and **Inline (inside dashboard)**.
+
+To change the font, size, line height or alignment, select **Reader settings** in the Reader toolbar.
+
+## Switch between RSS content and fetched content
+
+_Added in 2.8.0._
+
+An article can have two versions:
+
+- **RSS content** is the text that the feed supplied. It can be the whole article or only a short summary.
+- **Fetched content** is the text that the plugin takes from the article's own web page.
+
+The Reader shows the RSS content first and fetches the page in the background. When the page is ready, select **Show fetched content**. Select **Show RSS content** to go back. Each version keeps its own reading position.
+
+- Substack articles that arrive complete are not fetched until you select **Show fetched content**.
+- If the site refuses the request or the page does not load, the Reader keeps the RSS content and tells you why. Select **Try again** to repeat the request. The plugin does not repeat it by itself for 24 hours.
+- To open articles on the fetched version, turn on **Settings → RSS Dashboard → Display → Show fetched content first**. If you have already started to read when the page arrives, the text does not change. One feed can differ: use **Article content shown first** in its feed options. _Added in 3.0.0._
+
+## Watch a video
+
+YouTube and Twitch videos play in the Reader. YouTube videos use the privacy-enhanced player at `youtube-nocookie.com`. **Watch on YouTube** opens the video on YouTube itself.
+
+To hide the description, the related videos and the link, turn on **Settings → RSS Dashboard → Media → Video focus mode**.
+
+### Add a timestamp to a video note
+
+_Added in 3.0.0._
+
+1. Play the YouTube video, then select **Add timestamp** below it. You can also press `Shift+M` while the Reader controls have focus.
+2. The video's note opens with a new line under **Timestamps**. If the video has no saved note yet, the plugin saves one first. The cursor is ready for your comment.
+3. Switch back to the Reader to continue the video.
+
+Each line has a link that returns to that moment in the Reader, and a normal YouTube link that works anywhere. In Reading view, select the Reader link. In Live Preview, hold `Ctrl` or `Cmd` and select it on desktop, or tap it on mobile.
+
+Your timestamps also appear as markers below the video. **Hide note markers** and **Show note markers** switch them off and on. Live streams have no timestamps.
+
+To capture while you type in the note, give **RSS Dashboard: Add YouTube timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
+
+## Listen to a podcast
+
+_Added in 2.0.0._
+
+An episode opens in the podcast player, with the show's other episodes in a list. [Listen to podcasts](../how-to/Listen-to-podcasts.md) covers speed, chapters, timestamps and downloads for offline listening.
+
+## Keep track of what you read
+
+- **Read:** select **Mark as read** on an article. To mark articles when you open them, turn on **Settings → RSS Dashboard → Display → Automatically mark article "read" upon opening**. It is off by default.
+- **Star:** select the star to keep an article easy to find. Old articles are deleted after a time, but starred and saved articles are kept by default. See [How retention works](../concepts/How-retention-works.md).
+- **Tag:** select **Manage tags** to add or remove tags. See [Tags](../concepts/Tags.md).
+- **Resume:** the plugin remembers where you stopped in a podcast or YouTube video. To turn this off, use **Settings → RSS Dashboard → Media → Remember playback progress**. Twitch videos always start again.
+
+## Narrow down the article list
+
+- Select **Filters** at the top of the dashboard to show only **Unread**, **Read**, **Saved**, **Starred**, **Podcast**, **Videos**, **Tagged** or **Untagged** articles. When you select several, **And** needs all of them to match and **Or** needs only one.
+- Select **Menu** (☰) to limit the list by **Age**, from one hour to one year. The same menu has **Sort** (newest or oldest first), **Grouping** (by feed, date or folder), and the list, card and feed views.
+- Use **Search articles...** in the same menu to [find an article by title](../how-to/Search-the-sidebar.md#find-an-article-by-title).
+
+To organize the sidebar, drag feeds and folders to a new place. Select **Add folder** in the sidebar toolbar for a new folder.
+
+## Save an article to your vault
+
+1. In the Reader toolbar, select **Save content**. On the dashboard, use the save button on the article.
+2. Select **Save with default settings** to save at once, or **Save to custom folder...** to choose the folder, template and file name first.
+
+The note goes into the `RSS articles` folder. It holds properties such as the title, date, feed, author, tags and link, followed by the article. It also gets the **Saved** tag. By default the note holds the fetched content. If the page cannot be fetched, it holds the RSS content.
+
+To open the note again, select the save button once more. For a podcast episode, select the button and then **Open saved note**.
+
+Change the folder, the version and the tag under **Settings → RSS Dashboard → Article saving**. To design the note yourself, see [Save articles with a custom template](../how-to/Save-articles-with-a-custom-template.md).
+
+## Swipe between panels on a phone or tablet
+
+_Added in 2.8.0._
+
+Turn on **Settings → RSS Dashboard → General → Swipe between panels**. It is off by default, and desktop does not show it.
+
+| Where you are                                     | Swipe | Result                                             |
+| ------------------------------------------------- | ----- | -------------------------------------------------- |
+| Dashboard                                         | Right | Opens the sidebar                                  |
+| Dashboard                                         | Left  | Returns to the article you last opened or closed   |
+| Sidebar                                           | Left  | Closes the sidebar                                 |
+| Reader in its own tab                             | Right | Returns to the dashboard and closes the Reader tab |
+| Article opened with **Inline (inside dashboard)** | Right | Closes the article                                 |
+
+The plugin remembers the last article only until Obsidian closes.
+
+A swipe does nothing if it starts on a wide table or code block, a text field, a slider, the podcast seek bar, the row of sidebar icons or an enlarged image. Scrolling up and down is never treated as a swipe.
+
+> [!WARNING]
+> While this setting is on, Obsidian's own swipe gestures do not work inside RSS Dashboard. The feature also depends on parts of Obsidian that can change, so an Obsidian update can affect it.
+
+## Refresh your feeds
+
+Select the refresh button on the **All feeds** row in the sidebar, or run **RSS Dashboard: Refresh feeds**.
+
+Automatic refresh is off by default. To turn it on, choose a time under **Settings → RSS Dashboard → General → Auto-refresh interval**. Feeds refresh only while Obsidian is open. See [How refresh works](../concepts/How-refresh-works.md).
+
+## Related pages
+
+- [Listen to podcasts](../how-to/Listen-to-podcasts.md)
+- [Save articles with a custom template](../how-to/Save-articles-with-a-custom-template.md)
+- [Filter articles by keyword](../how-to/Filter-articles-by-keyword.md)
+- [Keyboard shortcuts](../reference/Keyboard-shortcuts.md)
+- [How retention works](../concepts/How-retention-works.md)

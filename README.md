@@ -38,7 +38,7 @@ Podcast episodes whose description lists timestamped chapters get clickable mark
 
 ## Build Your Reading System
 
-Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Automatic refresh keeps your subscriptions current. Find a feed, folder, or tag fast with [Search the sidebar](docs/user/sidebar-search.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
+Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Refresh when you choose, or set an automatic refresh interval (off by default). Find a feed, folder, or tag fast with [Search the sidebar](docs/user/how-to/Search-the-sidebar.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
 
 ![RSS Dashboard dashboard and organization](assets/2.2/2.2_Dashboard.jpg)
 
@@ -48,11 +48,11 @@ Save articles directly to your vault as Markdown. Customize what gets saved with
 
 ## Own Your Data
 
-Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see feed URLs: the CORS proxy fallback (on by default) and favicon requests. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
+Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see part of what you read. The CORS proxy fallback (on by default) sends feed and article URLs to the proxy services. Icon requests send only a site's domain name to Google. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
 
 ## Move Your Data Freely
 
-Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds, YouTube channels, podcasts, and Mastodon accounts. Migrating from Inoreader or FreshRSS? [Import your starred articles](docs/user/starred-import-guide.md) directly. Switch tools anytime—your data comes with you.
+Import and export your subscriptions as OPML. Support for RSS, Atom, JSON feeds, YouTube channels, podcasts, and Mastodon accounts. Migrating from Inoreader or FreshRSS? [Import your starred articles](docs/user/how-to/Import-starred-articles.md) directly. Switch tools anytime—your data comes with you.
 
 ## Screenshots
 
@@ -75,7 +75,16 @@ Version 2.2.0 demo (core experience remains similar).
 4. Search **RSS Dashboard** and click **Install**.
 5. Enable the plugin in Community plugins list.
 
-For BRAT beta testing or manual installation, see [Installation Methods](docs/user/installation.md).
+### Compatibility
+
+| Your Obsidian version | RSS Dashboard version you get |
+| --------------------- | ----------------------------- |
+| 1.13.4 or later       | 3.0 and later                 |
+| 1.8.7 to 1.13.3       | 2.9, the last 2.x line        |
+
+Obsidian picks the right version when you install or update from Community plugins. To move from 2.9 to 3.0, update Obsidian first.
+
+For BRAT beta testing or manual installation, see [Installation Methods](docs/user/get-started/Install.md).
 
 ## Getting Started
 
@@ -84,11 +93,11 @@ For BRAT beta testing or manual installation, see [Installation Methods](docs/us
 3. Click an article to read in the built-in reader.
 4. Optionally save articles to your vault.
 
-For detailed workflows, see [Getting Started Guide](docs/user/getting-started.md).
+For detailed workflows, see [Getting Started Guide](docs/user/get-started/Add-your-first-feed.md).
 
 ## Keyboard shortcuts
 
-Press `?` while the dashboard or reader has focus, run **Show keyboard shortcuts** from the command palette, open the dashboard ☰ menu, or use **Settings → General → Keyboard shortcuts → View** to open the shortcut reference. See the [keyboard shortcuts guide](docs/user/keyboard-shortcuts.md) for the full list.
+Press `?` while the dashboard or reader has focus, run **Show keyboard shortcuts** from the command palette, or use **Settings → RSS Dashboard → General → Keyboard shortcuts → View** to open the shortcut reference. See the [keyboard shortcuts guide](docs/user/reference/Keyboard-shortcuts.md) for the full list.
 
 ## Documentation
 
@@ -103,7 +112,7 @@ Feature direction and what's being explored: [Public Roadmap](docs/planning/publ
 - ♿ [Accessibility](ACCESSIBILITY.md)
 - 💬 [Discord Community](https://discord.gg/9bu7V9BBbs)
 - 🐛 [GitHub Issues](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues)
-- ❓ [Troubleshooting](docs/user/troubleshooting.md)
+- ❓ [Troubleshooting](docs/user/help/Troubleshooting-and-FAQ.md)
 
 ## Contributing
 

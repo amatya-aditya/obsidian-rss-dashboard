@@ -52,11 +52,12 @@ Remote RSS/Atom feed (XML)
   ┌──────────────────────────────────────────────────┐
   │            RETENTION PASS 2 (applyFeedLimits)    │
   │                                                  │
-  │  Time-based:  drop read items older than cutoff  │
+  │  Time-based:  drop unprotected items older than  │
+  │               cutoff, read or unread             │
   │  Count-based: drop oldest non-protected items    │
   │               beyond the max-items limit         │
   │                                                  │
-  │  Protected (starred / saved) → always kept       │
+  │  Protected (starred / saved by default) → kept   │
   └──────────────────────┬───────────────────────────┘
                          │  trimmed FeedItem[]
                          ▼
@@ -89,7 +90,14 @@ file lives depends on `metadataStorageMode`:
 | `vault-shards`    | one shard file per feed, user state embedded in each shard                          | embedded in the shard                                                                                    |
 | `legacy-json`     | `FeedItem[]` inside the metadata file                                               | inside the metadata file                                                                                 |
 
-`vault-shards-v2` is the default for a new installation. The user-state file
+`vault-shards-v2` is the default for a new installation. A fresh install, one
+that finds no `data.json`, also sets `metadataStorageMode: "vault-location"` and
+keeps its data inside the plugin folder: metadata and user state in
+`<plugin folder>/data`, shards in `<plugin folder>/data/feeds`. Uninstalling the
+plugin then removes the data too, and that storage works on one device only
+([ADR 0056](../adr/0056-keep-plugin-folder-storage-single-device.md)). The
+`.rss-dashboard-data` defaults in the table apply when a stored setting is
+missing or empty. The user-state file
 follows `metadataStorageFolder` and is independent of `metadataStorageMode`. The metadata file holds the plain settings
 object (feed configuration, display preferences, tag definitions, highlight
 words, sidebar state, icon ordering, and — in `legacy-json` only — the article
@@ -101,9 +109,11 @@ vault folder such as `<vault>/.rss-dashboard-data/data.json`
 The split between the two shard generations is [ADR 0004](../adr/0004-split-article-state-from-feed-content-in-shard-storage-v2.md):
 Shard v2 keeps frequently changing user state out of the shard, so a synced
 shard conflicts less. [ADR 0006](../adr/0006-deprecate-legacy-json-and-shard-storage-v1.md)
-freezes `legacy-json` and `vault-shards` as read-only in 3.0 while keeping a
-one-way importer to v2. Until that lands, all three modes are live and a
-change to persistence behavior must hold in every mode.
+makes `legacy-json` and `vault-shards` read-only in 3.0, with a one-way importer
+to v2. That cutoff has landed: only v2 is written. A vault on an older mode loads
+and displays, but every write is suppressed until the user migrates
+([ADR 0024](../adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)).
+A change to loading must still handle all three modes.
 
 The storage health check (`src/services/storage-health-check.ts`, v2 only) lists
 `storageFolder` once, compares filenames with every configured feed and, on a
@@ -114,8 +124,8 @@ Not stored: raw RSS/XML documents. There is no hidden local XML archive.
 
 - On startup: the stored state is loaded into memory, shards hydrated per
   feed.
-- On every save: the metadata file is overwritten with the current settings,
-  and shard-backed modes write the affected shards and the user-state file.
+- On every save, in v2 only: the changed shards and the user-state file are
+  written, and the metadata file is overwritten if the settings changed.
 - Single-feed refresh: saves immediately after that feed's merge + retention
   step.
 - Multi-feed batch refresh: one save at the end of the entire batch, not
@@ -386,21 +396,28 @@ Old articles only reappear if:
 
 ### Overview
 
-In addition to feed item storage, the plugin can now store metadata (settings/data.json) in two locations:
+In addition to feed item storage, the plugin can store metadata (settings/data.json) in two locations:
 
-- **Plugin Default**: `<vault>/.obsidian/plugins/rss-dashboard/data.json` (isolated, no sync)
-- **Vault Location**: User-defined path, e.g. `<vault>/.rss-dashboard-data/data.json` (synced with vault)
+- **Plugin Default**: `<vault>/.obsidian/plugins/rss-dashboard/data.json`
+- **Vault Location**: a folder path, e.g. `<vault>/rss-dashboard-data/data.json`. The plugin-default `data.json` then holds only a small pointer to that folder.
 
-This allows users to sync metadata across devices while keeping it separate from feed shards.
+What syncs depends on the folder, not only on the mode:
+
+- **The plugin folder's top-level `data.json`** can sync. Obsidian Sync carries it when **Installed community plugins** is on.
+- **A subfolder of the plugin folder**, such as the `data/` folder of a fresh install, never syncs through Obsidian Sync. A second device receives the pointer but not the data. This is a vault location by mode, but it is single-device storage ([ADR 0056](../adr/0056-keep-plugin-folder-storage-single-device.md)).
+- **A visible vault folder** syncs with the vault. A folder whose name starts with a dot, such as `.rss-dashboard-data`, is skipped by most sync tools.
+
+To use several devices, follow [Sync across devices](../user/how-to/Sync-across-devices.md). The [Real Sync Runbook](./real-sync-runbook.md) covers how we test it.
 
 ### Load and Save Flow
 
 On plugin load:
 
-1. Check `settings.metadataStorageMode`
-2. If "vault-location": Try to load from vault location first
-3. Fall back to plugin-default if vault location unavailable
+1. Load the plugin-default `data.json` and check its `metadataStorageMode`
+2. If "vault-location": Load the full settings from the folder it names
+3. If that file is missing or unreadable, do **not** fall back to other settings and save them. The load counts as failed: a notice and a dashboard message explain it, and nothing is written until a later load succeeds. At startup the session shows defaults in memory only. On a reload the settings already in memory stay.
 4. Merge with default settings using `Object.assign()`
+5. If there is no `data.json` at all, use the fresh-install defaults (section 2). Loading does not save them; the first change does.
 
 On settings save:
 
@@ -431,8 +448,8 @@ On settings save:
 
 The `BackupService` follows metadata storage location:
 
-- Async backups check `metadataStorageMode` and back up from the active location
-- Sync backups (desktop) resolve the absolute path and back up accordingly
+- Backups are asynchronous and use the vault adapter on every platform. They check `metadataStorageMode` and back up `data.json` from the active location
+- `AutoBackupCoordinator` takes one snapshot per session after a trusted load, one more on unload if later changes made it stale, and one before a storage migration. Obsidian does not wait for the unload snapshot, so it is best effort
 - Portable data bundles include `metadataStorageMode` and `metadataStorageFolder` fields
 
 ### Import/Export
@@ -447,6 +464,6 @@ When importing a portable data bundle:
 ### Implementation Details
 
 - **File I/O**: Uses `vault.adapter` for vault-location (mobile-compatible), `Plugin.saveData()` for plugin-default
-- **Error Handling**: All state changes are transactional — revert on any error
+- **Error Handling**: Migration and revert restore the previous mode on any error
 - **Idempotency**: Folder creation handles race conditions and existing folders
 - **Type Safety**: Uses `instanceof TFolder` checks (not `isFolder()` which doesn't exist)

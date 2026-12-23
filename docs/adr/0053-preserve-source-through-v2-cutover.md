@@ -26,6 +26,16 @@ The recommended visible destination is `RSS Dashboard/Feed storage/`. A vault us
 
 For a synced vault, initiate migration on one device. A receiving device that sees the new location before the necessary files arrive waits for the data and keeps writes paused. It must never initialize an empty replacement dataset because files are still syncing.
 
+### Amendment, 2026-12-22
+
+The migration window now shows the destination in **New storage folder** and lets
+the user change it ([#2113](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113)).
+A vault whose source folder is hidden is offered `.rss-dashboard-data-v2`, with a
+note that many sync tools skip hidden folders and a button for the visible
+folder. Any other vault is offered `RSS Dashboard/Feed storage`, or
+`RSS Dashboard v2/Feed storage` when the first overlaps the current storage. The
+folder cannot overlap the current storage or the Obsidian config folder.
+
 ## Consequences
 
 - Migration needs space for a separate v2 dataset while the old data is retained.
@@ -35,6 +45,7 @@ For a synced vault, initiate migration on one device. A receiving device that se
 
 ## Related
 
+- [#2113 — Show and confirm the migration destination](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113)
 - [ADR 0024 — Enforce the 3.0 read-only cutoff at the persistence choke point](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)
 - [#1078 — Storage cutoff plan](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1078)
 - [#1700 — Storage cutoff implementation](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1700)

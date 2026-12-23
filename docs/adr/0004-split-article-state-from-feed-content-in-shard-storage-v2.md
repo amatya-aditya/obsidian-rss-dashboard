@@ -34,6 +34,8 @@ Shard storage v2 is opt-in and backwards compatible with v1 via auto-migration, 
 
 **Later development:** [ADR 0006](0006-deprecate-legacy-json-and-shard-storage-v1.md) deprecates Legacy JSON and Shard storage v1, which ends v2's opt-in status. From 2.7.0, users still on either older mode see a staged prompt to migrate to v2. When 3.0 ships, those modes become read-only, and a one-way importer to v2 remains available. ADR 0006 does not supersede this decision. The state/content split recorded here remains in force, and v2 becomes the single supported feed storage mode.
 
+**Later development (2026-12-22):** `user-state.json` is still the one shared article-state file, but a change now reaches a journal on the device first. [ADR 0059](0059-journal-article-state-changes-on-the-device.md) records that decision. The journal is not shared and does not change the split recorded here.
+
 ## Considered options
 
 ### Keep the v1 shape and rely on sync-tool-level conflict resolution
@@ -46,7 +48,8 @@ Chosen, as Shard storage v2: opt-in and backwards compatible with v1 via auto-mi
 
 ## Related
 
+- [ADR 0059 — Journal article-state changes on the device](0059-journal-article-state-changes-on-the-device.md) — how a change becomes durable before `user-state.json` is written
 - [ADR 0006 — Deprecate Legacy JSON and Shard storage v1](0006-deprecate-legacy-json-and-shard-storage-v1.md) — resolves the storage-mode proliferation described above
 - [ADR 0010 — Hydration-gated user-state garbage collection](0010-hydration-gated-user-state-garbage-collection.md) — lifecycle of state held in `user-state.json`
-- [Vault Shards storage guide](../user/storage-vault-shards-guide.md) — user documentation for the storage modes
-- [Syncing across devices](../user/syncing.md) — user documentation for multi-device sync
+- [Vault Shards storage guide](../user/concepts/Storage-modes.md) — user documentation for the storage modes
+- [Syncing across devices](../user/how-to/Sync-across-devices.md) — user documentation for multi-device sync

@@ -46,6 +46,13 @@ The storage split is the sharp one. `settings.media` is a single sync-merge grou
 
 **The control lives in Podcast downloads, beneath the folder.** `Automatically delete downloads` is a checkbox toggle, off by default, whose description names the rule; `Days to keep downloads` appears beneath it while the toggle is on — a numeric field, default 30, clamped to 1–365, where a blank or unparsable entry restores the stored value. Hiding the field while off is the progressive disclosure that keeps the pane short. The days field is a plain numeric `Setting` rather than the article retention dropdown, because that dropdown's preset-or-custom helper is private to `add-feed-options-section.ts` and extracting it is a refactor with its own ticket.
 
+### Amendment, 2026-12-22
+
+The countdown wording gains one step. A file reads `today` in its final 24 hours,
+`tomorrow` from 24 to 48 hours, and a number of days, such as `3 days left`,
+from 48 hours. `expired` is unchanged. The plugin showed `today` for
+anything under 48 hours until [#2114](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114) was fixed.
+
 ## Consequences
 
 ### Benefits
@@ -103,6 +110,7 @@ Rejected for now: it needs a timer to be owned, cleared and validated across pop
 
 ## Related
 
+- [GitHub Issue #2114 — Podcast deletion countdown shows "today" for up to 48 hours](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114)
 - [GitHub Issue #1915 — Automatically delete old podcast downloads](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1915)
 - [GitHub Issue #1912 — Manage downloaded podcasts in Media Settings](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1912)
 - [GitHub Issue #1758 — Support podcast downloads](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1758)

@@ -9,10 +9,14 @@ When you add a feed URL manually in the **Add Feed** modal:
 - **Platform Resolution**: The plugin first checks if the URL is from a supported platform that isn't a direct RSS feed:
   - **YouTube**: Automatically converts channel or video URLs to their respective RSS feed URLs.
   - **Apple Podcasts**: Resolves podcast page URLs to their backend RSS feeds via the iTunes lookup API.
-  - **Pocket Casts**: Resolves Pocket Casts web player URLs (which contain the `podcast:guid`) using a multi-layered fallback strategy:
-    1.  **CORS Proxy Chain**: Fetches the page through a sequence of proxies (User-configured → AllOrigins → CodeTabs) to bypass 522 timeouts or CORS blocks.
-    2.  **Meta Tag Scraping**: Attempts to find the RSS link in the HTML.
-    3.  **iTunes Fallback**: If the RSS link is hidden, it extracts the podcast title from `og:title` and queries the **iTunes Search API** to find the canonical feed.
+  - **Pocket Casts**: Resolves Pocket Casts web player URLs in this order:
+    1.  **iTunes search by slug**: Searches the **iTunes Search API** for the show name in the URL path (e.g. `darknet-diaries`). It accepts a result only if its name matches the slug. No Pocket Casts page is fetched.
+    2.  **CORS proxy chain**: Only if the search finds nothing and **Enable CORS proxy** is on. Fetches the page through a sequence of proxies (user-configured → AllOrigins → CodeTabs). If the setting is off, the plugin reports an error instead.
+    3.  **RSS link in the page**: Looks for the RSS `<link>` tag in the fetched HTML.
+    4.  **iTunes search by title**: If the link is hidden, it extracts the podcast title from `og:title` and searches iTunes for it.
+
+    A `pca.st` short link uses the first step only.
+
   - **Mastodon**: Automatically auto-discovers and resolves profile URLs to their RSS feeds.
 - **Content Validation**: The system fetches the URL content and performs a "smoke test":
   - It checks the first 2048 characters for common feed signatures: `<rss`, `<feed`, `<rdf:rdf`, or specific XML namespaces (`http://purl.org/rss/1.0/`).
@@ -34,8 +38,8 @@ For bulk imports via OPML files:
 
 To ensure feeds load even when servers have strict cross-origin (CORS) policies:
 
-- **Proxy Fallback**: If a direct fetch fails, the plugin tries several CORS proxies in sequence (AllOrigins, CodeTabs, Cloudflare-protected proxies, etc.).
-- **JSON-to-XML Conversion**: If a site only provides a JSON response, the plugin uses `rss2json` to fetch and reconstruct a valid RSS XML structure for internal processing.
+- **Proxy Fallback**: If a direct fetch fails and **Enable CORS proxy** is on, a feed refresh tries public CORS proxies in sequence: AllOrigins, CodeTabs, Isomorphic-Git, ThingProxy, and RSS2JSON last. On Android it tries only AllOrigins. That is the `auto` setting. If **Proxy URL** names one proxy, the refresh asks only that one, and if it is empty, none.
+- **JSON-to-XML Conversion**: RSS2JSON returns the feed as JSON, so the plugin rebuilds a valid RSS XML structure from its response for internal processing.
 
 ## 4. Technical Implementation
 
@@ -44,12 +48,16 @@ The following files manage the feed validation and redirection logic:
 ### Core Services
 
 - [media-service.ts](../../src/services/media-service.ts): Contains platform-specific detection and URL transformation logic (e.g., `isYouTubeFeed`).
-- [feed-parser.ts](../../src/services/feed-parser.ts): Handles low-level XML parsing, signature detection (`isValidFeed`), and proxy fallbacks for fetching.
+- [feed-parser/](../../src/services/feed-parser/): Handles fetching and parsing. [feed-parser.ts](../../src/services/feed-parser.ts) only re-exports it. The main parts are:
+  - [feed-validation.ts](../../src/services/feed-parser/feed-validation.ts): signature detection (`isValidFeed`).
+  - [feed-fetch.ts](../../src/services/feed-parser/feed-fetch.ts) and [feed-fetch-proxies.ts](../../src/services/feed-parser/feed-fetch-proxies.ts): direct fetch and proxy fallbacks.
+  - [podcast-platform-resolver.ts](../../src/services/feed-parser/podcast-platform-resolver.ts): Apple Podcasts and Pocket Casts resolution.
+  - [xml-parser/](../../src/services/feed-parser/xml-parser/): low-level XML parsing.
 - [opml-manager.ts](../../src/services/opml-manager.ts): Logic for parsing and merging OPML files.
 
 ### UI Components
 
-- [feed-manager-modal.ts](../../src/modals/feed-manager-modal.ts): Implements the `AddFeedModal` and `EditFeedModal` which orchestrate the resolution process and display status updates.
+- [feed-manager/](../../src/modals/feed-manager/): Holds the `AddFeedModal` and `EditFeedModal`, which orchestrate the resolution process and display status updates.
 - [import-opml-modal.ts](../../src/modals/import-opml-modal.ts): Manages the file selection and preliminary validation of OPML files.
 - [feed-preview-modal.ts](../../src/modals/feed-preview-modal.ts): Provides a visual preview of feed content before finalizing additions.
 
@@ -67,10 +75,10 @@ When a podcast platform (like Pocket Casts) hides its RSS feeds or uses private 
 
 ### Proxy Rotation
 
-Many CORS proxies (like AllOrigins) are unreliable. The `resolvePocketCastsUrl` function implements a fallback chain:
+Many CORS proxies (like AllOrigins) are unreliable. Once the iTunes slug search has failed, and only if the user allows the CORS proxy, the `resolvePocketCastsUrl` function implements a fallback chain:
 
 - **Respect User Settings**: If the user selected one proxy, ask only that one.
-- **Failover**: With `auto`, if a proxy returns a timeout (522) or error, immediately retry with the next service.
+- **Failover**: With `auto`, AllOrigins comes first. If a proxy returns a timeout (522) or error, immediately retry with the next service.
 
 ### Metadata-to-Search Fallback
 
@@ -80,4 +88,4 @@ If direct scraping fails because the platform has removed the RSS `<link>` tag:
 2.  **Safeguard against Generic Titles**: Ignore placeholder titles like "Pocket Casts Plus" to prevent incorrect search matches.
 3.  **Cross-Platform Search**: Query a stable, public directory (like the **iTunes Search API**) using the extracted title to find the canonical RSS feed.
 
-This "Scrape → Search" pattern is highly resilient to front-end changes on the source platform.
+This "Search → Scrape → Search" pattern is highly resilient to front-end changes on the source platform.

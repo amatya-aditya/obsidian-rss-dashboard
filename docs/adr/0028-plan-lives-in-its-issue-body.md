@@ -73,6 +73,12 @@ reopens, or a follow-up issue is filed and linked. The retired convention's
 alternative — a file that stays `in-progress` after its issue closes — is
 exactly what produced the staleness above.
 
+### Amendment, 2026-12-22
+
+The move described under _Existing users and data_ is done. The two remaining
+plans moved to `docs/archive/plans/v2.8.0/` at the 2.8.0 release cut, and
+`docs/archive/plans/unreleased/` no longer exists.
+
 ## Consequences
 
 ### Benefits

@@ -53,7 +53,7 @@ Before a meaningful implementation change, identify:
 
 - the module that owns the behavior and the files likely to change;
 - whether the change introduces a new responsibility or crosses an existing seam;
-- whether a touched file is ratcheted, or a touched function is suppressed in
+- whether a touched function is suppressed in
   `scripts/eslint-suppressions.json`;
 - whether the change adds coupling, a runtime cycle, or an import of `main.ts`;
 - whether any `main.ts` change is composition/delegation or implementation.
@@ -69,7 +69,6 @@ never measured.
 
 | Check                        | Where                           | Fails when                                                                                 |
 | ---------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
-| File line ratchet            | `npm run check:architecture`    | A ratcheted file grows, or shrinks without its baseline being lowered in the same change   |
 | `main.ts` importer ratchet   | `npm run check:architecture`    | A new production module imports `main.ts`, or an allowance is no longer needed             |
 | Service dependency direction | `npm run check:architecture`    | A service imports a view, component, modal, settings module, or `main.ts`                  |
 | Utils dependency direction   | `npm run check:architecture`    | A util newly imports a service, UI, settings or `main.ts`, or an allowance is not needed   |
@@ -83,9 +82,11 @@ never measured.
 two non-failing observations: production files over 1,000 lines and functions
 with more than 5 parameters.
 
-### Line ratchets
+### Removed: file line ratchets
 
-File-size ratchets have been removed. They blocked routine bug fixes based on arbitrary line-count ceilings. ESLint’s max-lines-per-function and complexity rules still constrain oversized functions, while the importer, dependency-direction, and runtime-cycle ratchets continue to protect main.ts’s role as the composition root.
+File-size ratchets have been removed, and `scripts/architecture-baseline.json` lists none. They blocked routine bug fixes based on arbitrary line-count ceilings. ESLint’s max-lines-per-function and complexity rules still constrain oversized functions, while the importer, dependency-direction, and runtime-cycle ratchets continue to protect main.ts’s role as the composition root.
+
+The script can still read a `fileMaxLines` entry, and its PASS line still names the check.
 
 ### ESLint suppressions
 
@@ -133,7 +134,8 @@ files and runs their related tests. Run the gates after each commit.
 1. **Move only.** Add the new module as an unused, verbatim copy of the code
    it takes over. Callers and the originals stay untouched.
 2. **Wiring.** Switch the callers to the new module, delete the originals,
-   lower the ratchet, and prune suppressions.
+   remove any `main.ts` importer or cycle allowance that is no longer needed,
+   and prune suppressions.
 
 Reviewers read the pair with `git diff --color-moved`, so the move commit
 shows up as moved lines and the wiring commit carries every real edit.
@@ -161,18 +163,18 @@ ticket names each over-limit function and its planned split up front.
   state. Confirm the owner never reassigns the field, or the new module keeps
   reading the old object.
 
-### Ratchet and suppressions
+### Allowances and suppressions
 
-Both go in the wiring commit. Lower the file's entry in
-`scripts/architecture-baseline.json` to the count `npm run check:architecture`
-reports, which runs one more than `wc -l`. The suppression ledger is empty, so
+Both go in the wiring commit. If the refactor removes a `main.ts` import or a
+runtime cycle, delete its entry from `scripts/architecture-baseline.json`;
+`npm run check:architecture` fails while a stale allowance remains. The
+suppression ledger is empty, so
 there is nothing to prune; if an approved exception ever lands there, run
 `npm run lint:prune` and confirm it touched only the target file's entries.
 
 ## Exceptions
 
-Raising a line ratchet, expanding an importer, cycle, or utils upward-import
-allowance, or adding an ESLint suppression is an architecture exception. It needs a stated
+Expanding an importer, cycle, or utils upward-import allowance, or adding an ESLint suppression, is an architecture exception. It needs a stated
 justification in the PR description, approved by a maintainer: the
 responsibility being added, why the existing seams cannot own it, and the
 follow-up issue that restores the guardrail.
@@ -190,13 +192,13 @@ npm run check:architecture -- --base HEAD
 ```
 
 Use the branch merge-base instead of `HEAD` when reviewing a committed branch.
-Report each ratcheted file's line delta, parameter-count crossings, new
+Report the line deltas of the changed production files, parameter-count crossings, new
 `main.ts` importers, dependency-direction results, and runtime-cycle results
 at handoff, for example:
 
 ```text
-src/components/sidebar.ts LOC delta: -74
-src/services/feed-storage-repository.ts LOC delta: +0
+changed production files: 1
+  src/components/sidebar.ts: -74
 new threshold crossings: 0
 new main.ts importers: none
 new runtime cycles: none
@@ -259,14 +261,18 @@ spans several modules; a module-local gap lives in that module's spec.
   plugin class: 1 at runtime (the settings tab), 15 as types. Two runtime
   cycles are allowed — `dashboard-view ↔ reader-view` and
   `main ↔ settings-tab`. The lists may shrink, never grow.
-- **Storage is mid-migration.** `legacy-json`, `vault-shards`, and
-  `vault-shards-v2` are all live; ADR 0006 freezes the first two read-only for
-  3.0 with a one-way importer. Until then every persistence change has to hold
-  in all three modes.
+- **Two storage modes are read-only.** The plugin still loads `legacy-json` and
+  `vault-shards`, but writes only `vault-shards-v2`
+  ([ADR 0006](../adr/0006-deprecate-legacy-json-and-shard-storage-v1.md),
+  [ADR 0024](../adr/0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)).
+  Migration to v2 is one-way. A change to loading or to the read-only gate has to
+  hold in all three modes.
 - **Integrations are deliberately partial.** YouTube Data API metadata
   ([ADR 0040](../adr/0040-defer-youtube-data-api-pending-compliance.md)), Reddit
-  feed authentication, and the FreshRSS return path are not built; FreshRSS is
-  reachable only through starred import.
+  feed authentication, and the FreshRSS return path are not built. FreshRSS has
+  a one-way client that pulls subscriptions and articles
+  ([ADR 0054](../adr/0054-pull-freshrss-content-one-way-in-3-0.md)); starred
+  import stays separate.
 
 ## Architectural Lessons
 

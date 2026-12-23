@@ -79,6 +79,15 @@ portable export include saved read marks and the last saved playback position;
 session read marks do not change and session playback progress is discarded.
 The settings snapshot captured after load is the source for both operations.
 
+### Amendment, 2026-12-22
+
+Settings rows no longer stay available. On the native settings pages, a row that
+would write is disabled while storage is read-only, and its description ends with
+"Unavailable while vault storage is read-only." A page drawn before storage
+became blocked refuses the write when the user tries it. Actions that write
+nothing, such as export, stay available. Controls outside Settings still return
+before mutation, as decided above. The freeze itself is unchanged.
+
 ## Consequences
 
 ### Benefits
@@ -105,7 +114,9 @@ The settings snapshot captured after load is the source for both operations.
 Users below the 3.0 floor never receive 3.0 and keep writable deprecated modes
 with the staged 2.x prompt. No compatibility path is needed or provided for them
 inside 3.0. See
-[ADR 0023](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md).
+[ADR 0052](0052-set-the-3-0-obsidian-floor-at-1-13-4.md), which replaced
+[ADR 0023](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md) and sets the
+floor at Obsidian 1.13.4.
 
 ## Considered options
 
@@ -139,7 +150,8 @@ importer's import allowlist.
 ## Related
 
 - [ADR 0006 — Deprecate Legacy JSON and Shard storage v1](0006-deprecate-legacy-json-and-shard-storage-v1.md)
-- [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md)
+- [ADR 0052 — Set the 3.0 Obsidian floor at 1.13.4](0052-set-the-3-0-obsidian-floor-at-1-13-4.md)
+- [ADR 0023 — Set the 3.0 support floor at Obsidian 1.11.5](0023-set-the-3-0-support-floor-at-obsidian-1-11-5.md) (superseded by ADR 0052)
 - [Plan: Slice the ADR 0006 read-only cutoff into an implementable spec](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/1078) — the plan of record
 - [Glossary: Storage](../../CONTEXT.md#storage)
 - [ADR 0053 — Preserve the source through the Shard storage v2 cutover](0053-preserve-source-through-v2-cutover.md)

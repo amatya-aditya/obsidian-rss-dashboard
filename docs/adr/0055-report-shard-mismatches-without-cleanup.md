@@ -39,4 +39,4 @@ We will report the mismatches in **Settings → Storage** only, for Shard storag
 ## Related
 
 - [ADR 0057](0057-move-orphan-shards-to-the-trash.md) adds the cleanup this decision left to #319; it refines this ADR and does not supersede it.
-- [User guide](../user/storage-vault-shards-guide.md)
+- [User guide](../user/concepts/Storage-modes.md)

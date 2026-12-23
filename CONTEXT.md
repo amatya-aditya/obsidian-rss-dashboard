@@ -214,19 +214,23 @@ _Avoid_: Search explanation, search help
 ## Reader view
 
 **Reader view**:
-RSS Dashboard's article-reading experience, including dedicated views and the inline presentation inside the dashboard. Use a location-qualified term when the specific presentation matters. External browser is a separate destination, not a Reader view.
+RSS Dashboard's article-reading experience, including dedicated views and the inline presentation inside the dashboard. Use a location-qualified term when the specific presentation matters. Opening an article in the web browser leaves the plugin and is not a Reader view.
 _Avoid_: Dashboard preview, inline article preview, dedicated Reader view (when referring to the general experience)
 
 **RSS content**:
-The article content supplied by the subscribed feed, including RSS, Atom, and JSON Feed. It may already contain the complete article. The Reader uses this label to distinguish the feed-provided version from [[Fetched content]], not to imply a summary or incomplete version. Distinct from [[Feed content]], the existing storage term. See proposed [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+The article content supplied by the subscribed feed, including RSS, Atom, and JSON Feed. It may already contain the complete article. The Reader uses this label to distinguish the feed-provided version from [[Fetched content]], not to imply a summary or incomplete version. Distinct from [[Feed content]], the existing storage term. See [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
 _Avoid_: Partial content, summary (when naming the reading version), Feed content (the storage term)
 
 **Fetched content**:
-The article content extracted from the linked page, offered as another reading version alongside [[RSS content]]. The source label does not promise a complete, longer, or better article; extraction may produce less useful content than the feed provides. See proposed [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+The article content extracted from the linked page, offered as another reading version alongside [[RSS content]]. The source label does not promise a complete, longer, or better article; extraction may produce less useful content than the feed provides. See [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
 _Avoid_: Full content, full article (when naming the reading version), complete version
 
+**Fetched content first**:
+The opt-in choice to open an article on its [[Fetched content]] once the page loads. The **Show fetched content first** setting (off by default) applies it to every feed, and a feed's **Article content shown first** option overrides it. The [[RSS content]] shows while the page loads. A reader who has already started reading stays on the RSS content and gets the **Show fetched content** button instead. See [ADR 0022](docs/adr/0022-rss-first-reader-content-selection.md).
+_Avoid_: Fetched by default, automatic full article
+
 **Reader view location**:
-The setting that chooses where clicked articles and media open: [[Reader view (main split)]], [[Reader view (main tab)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], [[Reader view (inline)]], or [[External browser destination]]. The separate [[Saved article open location]] setting offers the same in-app locations except the main tab and external browser destination.
+The setting that chooses where clicked articles and media open: [[Reader view (main split)]], [[Reader view (main tab)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. On mobile it offers only the main view and inline. The separate [[Saved article open location]] setting offers the same locations except the main tab.
 _Avoid_: Reader view (unqualified when a location matters), article location
 
 **Reader view (main split)**:
@@ -257,12 +261,8 @@ The current location within the article body shown by a [[Reader view]], distinc
 _Avoid_: Scroll position (when referring to the article rather than the dashboard list)
 
 **Saved article open location**:
-The setting that chooses where a saved article opens: [[Reader view (main split)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]]. It does not offer the external browser destination.
+The setting that chooses where a saved article opens: [[Reader view (main split)]], [[Reader view (right sidebar)]], [[Reader view (left sidebar)]], or [[Reader view (inline)]].
 _Avoid_: Reader view location (when referring to this separate setting)
-
-**External browser destination**:
-The Reader view location option that opens an article or media in the external browser instead of a plugin-owned Reader view.
-_Avoid_: External Reader view
 
 **Reader lightbox**:
 The modal overlay presented over the reader view to display an article or hero image in its full resolution with pan and zoom capabilities.
@@ -285,7 +285,7 @@ A recognized YouTube video played inline in article content, built only from the
 _Avoid_: iframe passthrough, inline iframe
 
 **Full-view video player**:
-The Reader's dedicated player for a YouTube feed item (the Reader's video view), shown instead of article content. It plays through the same https embed host as a [[Video embed]] and keeps a "Watch on YouTube" link beneath it. It resumes from a saved position through the host's `start` parameter; live playback-progress events cannot reach the host, so this player does not save new progress. Distinct from a [[Video embed]], which appears inside article content.
+The Reader's dedicated player for a YouTube feed item (the Reader's video view), shown instead of article content. It plays through the same https embed host as a [[Video embed]] and keeps a "Watch on YouTube" link beneath it. It resumes from a saved position through the host's `start` parameter, and saves new progress from the exact position the nested player reports. Until the player reports, it saves nothing. See [ADR 0030](docs/adr/0030-read-video-progress-from-the-nested-player-frame.md). Distinct from a [[Video embed]], which appears inside article content.
 _Avoid_: YouTube player (unqualified), embedded player
 
 ## Full-article fetch
@@ -387,7 +387,7 @@ _Avoid_: Tag definition, tag palette entry
 ## Data retention and article lifecycle
 
 **Auto-delete cutoff**:
-The calculated timestamp before which unprotected articles are deleted from local storage, based on publication date and the configured retention duration.
+The current time minus the configured retention duration. An unprotected article whose [[Effective date]] is at or before it is deleted from local storage. An article with no effective date counts as older than any cutoff, so it is deleted too.
 _Avoid_: Expiration date, purge limit
 
 **Retention protection**:
@@ -399,7 +399,7 @@ The moment this vault's local storage first recorded a given article. Scoped to 
 _Avoid_: First-fetched date, discovery date, seen-at
 
 **Effective date**:
-The single date an article sorts and retains by: its `pubDate` when the source provides one, falling back to its first-seen timestamp when it does not (gated by the "use first-seen date for undated items" setting). The resolved value that sorting and auto-delete logic actually consume, as opposed to either of its two possible sources.
+The single date an article sorts and retains by: its `pubDate` when the source provides one, falling back to its first-seen timestamp when it does not (gated by the "use first-seen date for undated items" setting). The resolved value that sorting and auto-delete logic actually consume, as opposed to either of its two possible sources. An article with neither has no effective date: it sorts last and falls past any [[Auto-delete cutoff]].
 _Avoid_: Sort date, resolved date, display date
 
 ## Import preview
@@ -442,7 +442,7 @@ _Avoid_: Ad hoc tag, user tag, manual tag override
 ## Article metadata pipeline
 
 **Preview**:
-The text shown under an article's title on cards and in the feed view, and the text a keyword rule's **Preview** field matches. It is the guarded [[Feed description]] blurb when the article also ships a body, otherwise the summary, description, then content, cut at 420 characters. Shown only when the Show summary display setting is on, but a keyword rule matches it either way. Its setting label and keyword-rule field keep the stored name `applyToSummary`; **Summary** stays reserved for the legacy `{{summary}}` value.
+The text shown under an article's title on cards and in the feed view, and the text a keyword rule's **Preview** field matches. Both are the guarded [[Feed description]] blurb when the article also ships a body, otherwise the first usable text among the stored [[Summary]], the description, then the content, cut at 420 characters. The stored summary is already cut at about 220 characters, so a preview that comes from it is shorter. The two texts can differ: with no usable blurb, the shown text prefers the page description that a full-article fetch stored, while the matched text never uses it, so opening an article cannot change whether a rule matches. Shown only when the **Show summary** display setting is on, but a keyword rule matches it either way. That setting keeps its older label, and the rule field keeps the stored name `applyToSummary`; **Summary** stays reserved for the legacy `{{summary}}` value.
 _Avoid_: Summary (the frozen legacy `{{summary}}` value), excerpt (the derived metadata fallback)
 
 **Summary**:
@@ -506,13 +506,12 @@ The page's own declared image (`og:image`, else `twitter:image`, else a JSON-LD 
 _Avoid_: Page cover image (the manual fetch's value, stored in `coverImage`), cover image (the feed's), hero image (the displayed slot, not the source)
 
 **Cover image fetch**:
-The manual dashboard action that reads an article page's [[Page cover image]] and stores it as the item's [[Cover image]], offered in an article's context menu, as a control in a card's tag row, and from the dashboard's `Shift+C` shortcut on the selected article, in Card and Feed views while cover-image display is on. One request per activation, sharing a request already in flight for the same link; it stores no page content and changes no other article field. It changes the card, the feed-view hero and `{{image}}`, not the Reader's [[Feed hero]]: the [[RSS content]] version keeps the feed's own picture. Distinct from the Reader's fetch that produces [[Fetched content]]. See [ADR 0031](docs/adr/0031-store-a-manually-fetched-page-cover-image-in-coverimage.md).
+The manual dashboard action that reads an article page's [[Page cover image]] and stores it as the item's [[Cover image]], offered in an article's context menu, as a control in a card's tag row, and from the dashboard's `Shift+C` shortcut on the selected article, in Card and Feed views while cover-image display is on. A button in the dashboard header runs it for every card on the current page that has no fetched cover yet, three at a time; the **Show fetch all covers button** setting hides that button. One request per article, sharing a request already in flight for the same link; it stores no page content and changes no other article field. It changes the card, the feed-view hero and `{{image}}`, not the Reader's [[Feed hero]]: the [[RSS content]] version keeps the feed's own picture. Distinct from the Reader's fetch that produces [[Fetched content]]. See [ADR 0031](docs/adr/0031-store-a-manually-fetched-page-cover-image-in-coverimage.md).
 _Avoid_: Fetch card image, image fetch, full fetch, article fetch (the Reader's fetch)
 
 **Cover image restore**:
 The dashboard action that puts the article's [[Feed cover image]] back after a [[Cover image fetch]] replaced it, recomputed from the fields the item already stores. Local and offline: it makes no request, warms no cache, and touches no other field. When the feed supplies no image it clears the [[Cover image]] instead, which the control labels **Remove fetched cover image**. It drops the [[Cover image provenance]] marker, so the control returns to the fetch labels. Reachable from the same control and context menu as the fetch, and from the dashboard's `Shift+C` shortcut on the selected article, and never from List view, which shows no cover. See [ADR 0032](docs/adr/0032-record-fetched-cover-image-provenance-and-restore-it.md).
 _Avoid_: Unfetch cover, reset image, revert cover image, remove cover image (the feed still wins on the next refresh)
-_Avoid_: Fetch card image, image fetch, full fetch, article fetch (the Reader's fetch)
 
 **Persisted article metadata**:
 The subset of [[Resolved article metadata]] fields written onto `FeedItem` once a full-article fetch resolves them: `publisherDescription` (stored beside `FeedItem.description`, which keeps the [[Feed description]]), `language`, `authors` (`string[]`; overrides the feed-derived value only when the feed side resolved to a single author entry, while `FeedItem.author` stays a string holding the same names joined with `", "`), `canonicalUrl`, `metadataFetchedAt`, `languageSource`, and `pageImage` (the [[Page image]]). First-write-wins — once `metadataFetchedAt` is set on an item, a later feed refresh never overwrites these fields, since [[Feed metadata]] is the pre-fetch fallback, not a rival source. `pageImage` is the exception: it is first-write-wins on its own presence rather than the `metadataFetchedAt` gate, so an item stored before the field existed still gains its page image on the next open, and a refresh keeps it either way. Distinct from `excerpt`, `siteName`, `modifiedAt`, and `descriptionSource`, which stay unpersisted (transient [[Resolved article metadata]] only).
@@ -642,6 +641,10 @@ _Avoid_: Loading articles, shard load, warm-up
 The per-article interaction data — read, starred, tags, saved-to-vault, playback progress — that Shard storage v2 stores in a separate `user-state.json` rather than inside the feed's shard file. The same states referenced by [[retention protection]].
 _Avoid_: User state (as a standalone term outside v2), read state
 
+**Article state journal**:
+The append-only file on this device that records each [[Article state]] change as it happens, before `user-state.json` is rewritten. It lives in the plugin folder at `device-local/user-state-journal.jsonl`, and exports, backups and migration leave it out. Loading replays its pending changes over `user-state.json`, so a change survives an abrupt close or a synced reload. Shard storage v2 only. See [ADR 0059](docs/adr/0059-journal-article-state-changes-on-the-device.md).
+_Avoid_: Event log, sync log, WAL
+
 **Feed removal**:
 A user's deliberate deletion or unsubscription of a feed on this device, singly, by folder, or all at once. Only a feed removal ends a feed's [[Article state]] immediately. Replacing the feed list through an import or restore is not a feed removal. See [ADR 0010](docs/adr/0010-hydration-gated-user-state-garbage-collection.md).
 _Avoid_: Deleted feed (as a state), unsubscribed feed
@@ -651,7 +654,7 @@ _Avoid_: Deleted feed (as a state), unsubscribed feed
 _Avoid_: Orphaned state (reserved for a leftover `user-state.json` file), stale state
 
 **Portable data bundle**:
-A combined export equivalent to a [[Feed bundle]] plus a [[Settings bundle]] together, used to move a full Shard storage setup between devices. Currently exposed identically on both the storage tab and the Import/Export tab; nothing about the bundle's content is tab-specific. See [ADR 0005](docs/adr/0005-split-portable-data-bundle-into-feed-and-settings-bundles.md) for the split, now implemented.
+A combined export equivalent to a [[Feed bundle]] plus a [[Settings bundle]] together, used to move a full Shard storage setup between devices. The Storage tab and the Import/Export tab both import and export the same file. Only the Import/Export tab can also copy it to the clipboard. See [ADR 0005](docs/adr/0005-split-portable-data-bundle-into-feed-and-settings-bundles.md) for the split, now implemented.
 _Avoid_: Shard data, shard export
 
 **Feed bundle**:
@@ -659,7 +662,7 @@ An export containing feeds, folders, tags, articles, and article state, with no 
 _Avoid_: Feed data bundle, subscriptions export
 
 **Settings bundle**:
-An export containing app preferences, including storage settings (display, retention, auto-backup, etc.), with no feeds, folders, tags, or articles. The re-scoped counterpart to the [[Feed bundle]] that together make up the [[Portable data bundle]]; matches the existing `usersettings.json` shape. Introduced by ADR 0005.
+An export containing app preferences, including storage settings (display, retention, auto-backup, etc.), with no feeds, folders, tags, or articles. The re-scoped counterpart to the [[Feed bundle]] that together make up the [[Portable data bundle]]; carries the same preferences as the user preferences file. The Import/Export tab uses three names: the section is **App preferences**, its buttons say **settings bundle** (`rss-dashboard-settings-bundle.json`), and the separate **User preferences file** section exports the preferences alone as `rss-dashboard-user-preferences.json`, called `usersettings.json` in older versions. Introduced by ADR 0005.
 _Avoid_: usersettings bundle, preferences export
 
 **Replacing import**:
@@ -705,7 +708,7 @@ _Avoid_: Backup cleanup, orphan file
 ## CORS proxy
 
 **Proxy check**:
-The on-demand diagnostic in **Settings → RSS Dashboard → General → Proxy** that asks each proxy to fetch one fixed neutral page (`https://example.com/`) and reports that proxy's response time. It answers "which proxy is slow, and does this one still work at all?" for the full-article fetch; feed refresh keeps its own hardcoded proxy list, so a green board says nothing about it. A result is **fast** under 2 s, **slow** up to the shared 5 s deadline, **timed out** past it, or **failed** with the reason, and the fastest is marked. Results last for the session only — the next run replaces them and a reload drops them — and nothing is scored, reordered, or persisted. No request is sent until a button is pressed.
+The on-demand diagnostic in **Settings → RSS Dashboard → General → Proxy** that asks each proxy to fetch one fixed neutral page (`https://example.com/`) and reports that proxy's response time. It answers "which proxy is slow, and does this one still work at all?" for the full-article fetch; with `auto`, feed refresh keeps its own hardcoded proxy list, so a green board says nothing about it. A result is **fast** under 2 s, **slow** up to the shared 5 s deadline, **timed out** past it, or **failed** with the reason, and the fastest is marked. Results last for the session only — the next run replaces them and a reload drops them — and nothing is scored, reordered, or persisted. No request is sent until a button is pressed.
 _Avoid_: Ping (the check times a complete response body, not time to first byte), proxy benchmark
 
 **Proxy health**:

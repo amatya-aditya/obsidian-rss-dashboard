@@ -11,18 +11,22 @@ parent: architecture
 ## Responsibility
 
 Adapt an external service into something the rest of the plugin understands: a
-resolvable feed URL, inherited tags and category, or a platform-specific link
-destination.
+resolvable feed URL, inherited tags and category, a platform-specific link
+destination, or articles pulled from a FreshRSS server.
 
 Entry points: `MediaService` (YouTube RSS resolution, inherited tags and
 category), `MastodonService`, `getYouTubeRssFeed`,
-`resolveApplePodcastsShowUrl`, `media-tag-inheritance`.
+`resolveApplePodcastsShowUrl`, `media-tag-inheritance`,
+`FreshRssConnectionSetup` (connection test and pull), `FreshRssNormalRefresh`
+(routes linked feeds through FreshRSS during a normal refresh).
 
 ## Boundary
 
-A leaf: no service-to-service imports, consumed by views and utilities. It
-owns the knowledge of _how_ a service is addressed — never the fetching
-policy, which belongs to the fetch helpers, and never a UI concern.
+Except for FreshRSS, a leaf: no service-to-service imports, consumed by views
+and utilities. It owns the knowledge of _how_ a service is addressed — never the
+fetching policy, which belongs to the fetch helpers, and never a UI concern.
+The `freshrss-*` services also use the storage and ingestion areas, because a
+pull writes feeds, shards, and its own `freshrss-state.json`.
 
 ## Invariants
 
@@ -40,11 +44,16 @@ policy, which belongs to the fetch helpers, and never a UI concern.
   and FreshRSS stays in core rather than behind a connector boundary until a
   second real consumer exists
   ([ADR 0042](../../docs/adr/0042-keep-freshrss-in-core.md)).
+- **FreshRSS is one-way.** A pull reads subscriptions and articles and writes
+  nothing to the server. A linked feed is fetched only through FreshRSS; read
+  state, stars, tags, and saved notes stay local
+  ([ADR 0054](../../docs/adr/0054-pull-freshrss-content-one-way-in-3-0.md)).
 - Mastodon and YouTube resolution return a plain feed URL, so ingestion stays
   service-agnostic.
 
 ## Known gaps
 
 Integrations are deliberately partial: no YouTube Data API metadata, no Reddit
-feed authentication, and no FreshRSS API client — FreshRSS is reachable only
-through the starred-import path. Each is a tracked issue, not an oversight.
+feed authentication, and no FreshRSS return path — the client pulls and never
+sends article state back. Each is a recorded decision or a tracked issue, not an
+oversight.

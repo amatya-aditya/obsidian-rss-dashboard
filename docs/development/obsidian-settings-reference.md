@@ -2,6 +2,8 @@
 
 This file is a prompt-friendly companion to [`node_modules/obsidian/obsidian.d.ts`](../../node_modules/obsidian/obsidian.d.ts) for building settings tabs and settings-driven UI in this plugin.
 
+Since 3.0 the plugin declares its settings as native pages through `getSettingDefinitions()`. It has no `display()` method. The `Setting` and component APIs below still apply inside custom rows and in dialogs.
+
 Use this file when you need the common settings API surface quickly. Fall back to the full declaration file when you need methods not listed here, inheritance details, or adjacent UI APIs such as `Modal`, `Notice`, `SearchComponent`, or `ColorComponent`.
 
 ## Use This File For
@@ -16,7 +18,9 @@ Use this file when you need the common settings API surface quickly. Fall back t
 - Authoritative API: [`node_modules/obsidian/obsidian.d.ts`](../../node_modules/obsidian/obsidian.d.ts)
 - Current repo examples:
   - [`src/settings/settings-tab.ts`](../../src/settings/settings-tab.ts)
-  - [`src/settings/tabs/tags-settings-tab.ts`](../../src/settings/tabs/tags-settings-tab.ts)
+  - [`src/settings/setting-rows.ts`](../../src/settings/setting-rows.ts): shared row builders and value bindings
+  - [`src/settings/import-export-search-definitions.ts`](../../src/settings/import-export-search-definitions.ts): a small page
+  - [`src/settings/tags-search-definitions.ts`](../../src/settings/tags-search-definitions.ts): a page made of custom rows
 
 This document is intentionally selective. It is not a complete Obsidian API reference.
 
@@ -29,6 +33,9 @@ From `obsidian.d.ts`:
 ```ts
 export abstract class PluginSettingTab extends SettingTab {
   constructor(app: App, plugin: Plugin);
+  getSettingDefinitions(): SettingDefinitionItem[]; // since 1.13.0
+  getControlValue(key: string): unknown; // since 1.13.0
+  setControlValue(key: string, value: unknown): void | Promise<void>; // since 1.13.0
 }
 ```
 
@@ -36,7 +43,8 @@ What matters in practice:
 
 - Extend `PluginSettingTab` for plugin settings screens.
 - Register the tab from plugin `onload()` with `this.addSettingTab(...)`.
-- Render the tab inside `display()`, usually after clearing `this.containerEl`.
+- Return pages, groups, and rows from `getSettingDefinitions()`. Obsidian renders them and adds them to Settings search. Do not override `display()`.
+- `getControlValue()` and `setControlValue()` read and write the value behind a declared control. Call `update()` after a change that adds, removes, or rebuilds rows.
 
 ### `Setting`
 
@@ -139,6 +147,8 @@ export class ButtonComponent extends BaseComponent {
 ## Component Patterns
 
 ### Text Input
+
+These examples build rows by hand, as a custom row's `render` callback or a dialog does. For a plain toggle or dropdown on a settings page, declare it instead (see [Repo Patterns](#repo-patterns)).
 
 Use text inputs for string settings and lightweight inline edits.
 
@@ -248,63 +258,78 @@ async onload() {
 }
 ```
 
-### Extend `PluginSettingTab`
+### Declare Pages In `getSettingDefinitions()`
 
-Settings tab classes should extend `PluginSettingTab`.
+`RssDashboardSettingTab` returns one native page per area. Each page comes from a
+`create*SettingsPage` function in its own file.
 
 ```ts
 export class RssDashboardSettingTab extends PluginSettingTab {
-  plugin: RssDashboardPlugin;
-
-  constructor(app: App, plugin: RssDashboardPlugin) {
-    super(app, plugin);
-    this.plugin = plugin;
-  }
-
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      createDisplaySettingsPage(this.plugin, () => this.update?.()),
+      createImportExportSettingsPage(this.plugin),
+      // ...one call per page
+    ];
   }
 }
 ```
 
-### Use `Setting` Rows For Sections And Controls
+To add a setting, edit the page that owns it. Do not add rows to `settings-tab.ts`.
 
-Section heading:
+### Use The Shared Row Builders
 
-```ts
-new Setting(containerEl).setName("Dashboard").setHeading();
-```
-
-Row bound to saved settings:
+`createRowBuilders()` in `setting-rows.ts` returns `toggle`, `dropdown`, and
+`custom`. They also disable the row, and say why, while storage is read-only.
 
 ```ts
-new Setting(containerEl)
-  .setName("Show summary")
-  .setDesc("Display content summary in card view")
-  .addToggle((toggle) =>
-    toggle
-      .setValue(this.plugin.settings.showSummary)
-      .onChange(async (value) => {
-        this.plugin.settings.showSummary = value;
-        await this.plugin.saveSettings();
-      }),
-  );
+const rows = createRowBuilders(plugin);
+
+const automaticBackups: SettingDefinitionGroup = {
+  type: "group",
+  heading: "Automatic backups",
+  items: [
+    rows.toggle(
+      "Back up data.json",
+      "Saves a copy to data.json.backup beside data.json.",
+      "import-export.backupDataJson",
+    ),
+  ],
+};
+
+return { type: "page", name: "Import/Export", items: [automaticBackups] };
 ```
 
-### Persist Settings With `loadData()` / `saveData()`
+Use `rows.custom(name, desc, (setting, disabled) => { ... })` when a row needs
+controls that the declarative API does not offer. The callback receives a normal
+`Setting`, so the component patterns above apply there. Return a cleanup function
+if the row starts a timer or a listener.
 
-Plugin data should be loaded and saved through the plugin wrapper methods that call Obsidian persistence APIs.
+The row's name and description are what Settings search finds. Add `aliases` for
+other words people may type, and `searchable: false` for a row that makes no sense
+as a search result.
+
+### Bind And Persist Values
+
+A declared control has a key, not a callback. The page keeps a table of bindings
+that read and write the setting for each key. `getControlValue()` and
+`setControlValue()` in `settings-tab.ts` send the key to the page that owns it.
 
 ```ts
-async loadSettings() {
-  this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
-}
-
-async saveSettings() {
-  await this.saveData(this.settings);
-}
+const BINDINGS: Record<string, Binding<Plugin>> = {
+  "import-export.backupDataJson": {
+    read: (plugin) => plugin.settings.autoBackup.backupDataJson,
+    write: async (plugin, value) => {
+      plugin.settings.autoBackup.backupDataJson = !!value;
+      await plugin.saveSettings();
+    },
+  },
+};
 ```
+
+Always save through the plugin's `saveSettings()`. Do not call `loadData()` or
+`saveData()` from settings code: storage has several locations and a read-only
+gate, and `SettingsStore` owns both.
 
 ### Rerender Or Refresh When A Setting Affects Nearby UI
 
@@ -344,7 +369,7 @@ Open the full declaration file instead of relying on this doc when you need:
 Use this when asking an LLM to build or edit settings UI in this repo:
 
 ```text
-Use docs/development/obsidian-settings-reference.md as the primary reference for settings UI patterns in this plugin. Fall back to node_modules/obsidian/obsidian.d.ts only if you need methods or component types not covered there. Follow this repo's conventions: extend PluginSettingTab, register with this.addSettingTab() in onload(), use Setting rows for controls, and persist settings with loadData()/saveData().
+Use docs/development/obsidian-settings-reference.md as the primary reference for settings UI patterns in this plugin. Fall back to node_modules/obsidian/obsidian.d.ts only if you need methods or component types not covered there. Follow this repo's conventions: declare rows in the page's *-search-definitions.ts file and return pages from getSettingDefinitions(), never display(); use the builders in src/settings/setting-rows.ts; use Setting rows only inside custom rows and dialogs; and persist changes with the plugin's saveSettings().
 ```
 
 ## Repo Rule Reminder

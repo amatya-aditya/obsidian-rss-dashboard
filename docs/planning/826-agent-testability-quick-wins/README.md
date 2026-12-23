@@ -73,7 +73,7 @@ Still missing from the original 1a spec, so it becomes a small follow-up in Slic
 
 - 10 palette commands exist (`main.ts:985-1058`, plus the status bar toggle from #816): open dashboard/discover, refresh, OPML and preferences import/export, apply feed limits, toggle sidebar. None cover Reader actions, settings tabs, filters, or view modes.
 - No palette command sets `hotkeys`.
-- Rich in-view shortcuts already exist and are documented in `docs/user/keyboard-shortcuts.md` (mirrored in `src/modals/shortcut-help-modal.ts`). They are registered in `src/hotkeys/dashboard-hotkeys.ts` (DOM keydown on the dashboard) and `src/hotkeys/reader-hotkeys.ts` (Obsidian `Scope` on the Reader). Examples: `r` refresh, `f` star, `m` read/unread, `t` tags, `o`/`Enter` open, `j`/`l` prev/next, `Shift+1/2/3` filters, `1/2/3` view mode, `Shift+s/r/d` focus sidebar/reader/dashboard.
+- Rich in-view shortcuts already exist and are documented in `docs/user/reference/Keyboard-shortcuts.md` (mirrored in `src/modals/shortcut-help-modal.ts`). They are registered in `src/hotkeys/dashboard-hotkeys.ts` (DOM keydown on the dashboard) and `src/hotkeys/reader-hotkeys.ts` (Obsidian `Scope` on the Reader). Examples: `r` refresh, `f` star, `m` read/unread, `t` tags, `o`/`Enter` open, `j`/`l` prev/next, `Shift+1/2/3` filters, `1/2/3` view mode, `Shift+s/r/d` focus sidebar/reader/dashboard.
   - These only fire when the view has focus, are skipped inside inputs and modals, and are unbound for several actions (settings tabs, clear filters, close reader).
   - So palette commands are not a duplicate of the shortcuts: they work from any focus and are discoverable by name. They must delegate to the same view `action*` methods the hotkeys call, not reimplement behavior.
 - The only status bar items are the optional version item (#816) and the transient import-progress item in `src/services/background-import-service.ts`.
@@ -166,6 +166,6 @@ do not get `role="article"`, and selects stay `listbox`/`option` rather than
 
 - [681 — Accessibility Rollout](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/681)
 - [Accessibility declaration](../../../ACCESSIBILITY.md)
-- [Keyboard shortcuts](../../user/keyboard-shortcuts.md)
+- [Keyboard shortcuts](../../user/reference/Keyboard-shortcuts.md)
 - [Issue #502 — Native icon buttons](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/502)
 - [Issue #803](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/803) and [PR #816](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/816) — version status bar (shipped)

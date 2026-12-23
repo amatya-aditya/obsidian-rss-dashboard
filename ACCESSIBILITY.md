@@ -19,7 +19,7 @@ This scope applies to plugin-owned views, controls, accessible names and states,
 - Interactive controls use native semantic elements when available and have names, roles, and states that describe their purpose and current state.
 - Interactive behavior is available by keyboard, with visible focus and a logical focus order. Controls remain usable without hover and on touch screens.
 - State is not conveyed by color alone. Text and controls remain usable across supported themes, zoom, and reduced-motion preferences where applicable.
-- New icon buttons use native buttons with accessible names. Existing custom `div[role="button"]` controls are legacy patterns being migrated under [issue #502](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/502).
+- Icon buttons use native buttons with accessible names. The migration of `div[role="button"]` controls ([issue #502](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/502)) is complete; do not add new ones.
 - Use visible text or an appropriate `aria-label`/Obsidian `setTooltip()` to provide a programmatic name for icon-only controls. Never use the HTML `title` attribute; Obsidian already uses `aria-label` for its tooltip.
 
 The [design spec's accessibility section](docs/development/design-spec.md#accessibility) contains detailed contributor expectations and UI examples. This page defines the project scope and intent; it does not replace those implementation details.
@@ -38,7 +38,7 @@ The rollout plan records how to extend these checks across existing surfaces and
 
 - RSS Dashboard has not completed a plugin-wide accessibility audit, so this page does not claim conformance or complete coverage.
 - The project has no verified support matrix for specific screen reader, browser, operating-system, Obsidian-version, theme, and device combinations. We will report combinations as verified only after checking them.
-- Some existing controls still use custom interactive elements; their migration and verification are tracked in [issue #502](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/502).
+- Some controls still use custom interactive elements instead of native ones, such as the themed dropdowns, the sidebar rows, some menu items, and the filter toggle in Discover. [Issue #502](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/502) covered only `div[role="button"]` controls and is closed.
 - Obsidian host surfaces and third-party article content can introduce barriers RSS Dashboard cannot directly fix. We will distinguish these dependencies from plugin-owned issues when reporting known limitations.
 
 Report an accessibility barrier through [GitHub Issues](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues) with the `accessibility` label. When possible, include the relevant plugin task or view, platform and Obsidian version, keyboard or assistive-technology details, steps to reproduce, and screenshots or other evidence that help explain the barrier. Discord is also available for general support, but GitHub Issues is the trackable path for barriers and fixes.

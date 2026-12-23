@@ -20,10 +20,15 @@ Public listing and review status:
   startup/shutdown orchestration, and thin compatibility delegation.
 - `src/services/`: feed parsing, storage, saving, synchronization, and integrations.
 - `src/views/`, `src/components/`, `src/modals/`, `src/settings/`, `src/discover/`: user-facing behavior.
+- `src/commands/` and `src/hotkeys/`: command palette commands and keyboard shortcuts.
+- `src/release-notes/`: curated What's New notes embedded in the bundle.
+- `src/i18n/`: translated interface text.
 - `src/types/` and `src/utils/`: shared contracts and utilities.
 - `src/styles/`: source CSS compiled into the release stylesheet.
 - `test_files/unit/`: tests organized to mirror the production source areas.
 - `docs/development/`: compliance patterns, data flow, testing, and release workflow.
+- `docs/user/`: user guides, the source of the wiki; update the matching page with
+  every user-visible change and follow `docs/development/wiki-style-guide.md`.
 - `docs/planning/`: supporting documents that serve more than one issue, the
   public roadmap, and dated drafts awaiting an issue. The plan itself lives in
   its issue body.
@@ -41,7 +46,7 @@ these additional documents only when their area is affected:
 - `docs/development/data-flow.md`: feed refresh, merge, retention, and persistence behavior.
 - `docs/development/architecture.md`: module ownership, composition-root policy,
   dependency direction, architecture preflight, and executable ratchets.
-- `docs/user/storage-vault-shards-guide.md`: storage modes and sync-facing behavior.
+- `docs/user/concepts/Storage-modes.md`: storage modes and sync-facing behavior.
 - `docs/SECURITY.md`: external-domain, clipboard, and vault-access disclosures.
 - `docs/development/obsidian-settings-reference.md`: settings UI patterns.
 

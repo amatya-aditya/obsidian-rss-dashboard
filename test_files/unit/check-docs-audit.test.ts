@@ -289,6 +289,24 @@ describe("findNamingIssues", () => {
     ).toEqual([]);
   });
 
+  it("accepts wiki page titles as filenames only inside docs/user sections", () => {
+    expect(
+      findNamingIssues([
+        "docs/user/how-to/Move-from-FreshRSS.md",
+        "docs/user/_Sidebar.md",
+        "docs/user/_Footer.md",
+      ]),
+    ).toEqual([]);
+
+    expect(
+      findNamingIssues([
+        "docs/development/Move-from-FreshRSS.md",
+        "docs/user/Move-from-FreshRSS.md",
+        "docs/user/how-to/Move_from FreshRSS.md",
+      ]),
+    ).toHaveLength(3);
+  });
+
   it("flags underscores and spaces in a filename", () => {
     const issues = findNamingIssues([
       "docs/archive/2.4.0_audit_remediation_plan.md",

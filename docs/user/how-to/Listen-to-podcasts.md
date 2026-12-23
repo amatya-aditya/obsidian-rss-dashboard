@@ -1,0 +1,112 @@
+---
+type: how-to
+since: 2.0.0
+verified: a39ca281
+---
+
+# Listen to podcasts
+
+Play podcast episodes in the Reader, jump between chapters, keep timestamps in a note, and download episodes to hear them offline. To follow a podcast first, [add its feed](../get-started/Add-your-first-feed.md).
+
+## Play an episode
+
+1. Select an episode. It opens in the podcast player, with the show's other episodes in a list below.
+2. Select **Play/Pause**. **Rewind 30 seconds** and **Forward 30 seconds** are beside it, and you can drag the seek bar.
+3. To change the speed, choose a value from `0.75×` to `3×`. The player remembers it for the next episode. You can also set it in **Settings → RSS Dashboard → Media → Default play speed**.
+
+**Sleep timer** stops playback after 5 to 120 minutes, or at **End of episode**. Closing the Reader or opening something else in it cancels the timer.
+
+To continue with the next episode by itself, turn on **Autoplay next episode** above the list. It follows the order you chose there, **Sort: Newest** or **Sort: Oldest**.
+
+The plugin remembers where you stopped. To turn this off, use **Settings → RSS Dashboard → Media → Remember playback progress**. To change the look of the player, use **Player theme** on the same page.
+
+<!-- screenshot: podcast-player-markers | The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it | desktop, dark theme -->
+
+> **Screenshot placeholder:** The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it.
+
+If an episode does not play, see [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md#an-episode-does-not-play).
+
+## Jump between chapters
+
+_Added in 2.8.0._
+
+If the episode description lists chapter times, each chapter gets a marker on the seek bar. Hover over or focus a marker to see its start time, title and length. Select it to jump there. Playing stays playing, and paused stays paused.
+
+Many shows list no times, so most episodes have no markers. To hide them, turn off **Settings → RSS Dashboard → Media → Show chapter markers on the seek bar**, or run **RSS Dashboard: Toggle podcast chapter markers**.
+
+## Add a timestamp to an episode note
+
+_Added in 3.0.0._
+
+1. Select **Add timestamp** below the seek bar, or press `Shift+M` while the player has focus.
+2. The episode's note opens with a new link under **Timestamps**, and the cursor is ready for your comment. If the episode has no saved note yet, the plugin saves one first.
+3. Switch back to the Reader to return to the player.
+
+Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Show note markers** turns these markers on and off.
+
+To capture while you type in the note, give **RSS Dashboard: Add podcast timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
+
+## Download an episode
+
+_Added in 2.9.0._
+
+1. Open the episode, then select **Save content → Download podcast audio** in the Reader toolbar. You can also select **Download** on its row in the episode list.
+2. Wait until the player shows **Downloaded on this device**. To stop, select **Cancel** on the row, or **Save content → Cancel download**. Only one episode downloads at a time.
+
+From then on, the player uses the downloaded file. If the file disappears, the player can go back to the publisher's stream when you are online.
+
+The file goes into `RSS Dashboard/Saved podcasts`, in a folder with the show's name. To use another place, change **Settings → RSS Dashboard → Media → Podcast audio folder**. Files you already downloaded stay in the old folder, and only files in the current folder appear under **Downloaded podcasts**.
+
+You cannot download or delete episodes while the vault is [read-only](../concepts/Storage-modes.md#read-only-vaults).
+
+## Remove downloads
+
+_Added in 2.9.0._
+
+Select **Delete** on an episode's row in the player, or under **Settings → RSS Dashboard → Media → Downloaded podcasts**. In the settings list you can also select several episodes, or a whole show, and then **Delete selected**.
+
+The file moves to the trash when Obsidian closes, or the next time it opens if there was no time. Until then, **Undo** keeps it. Obsidian's own **Deleted files** setting decides which trash is used, or whether the file is deleted permanently.
+
+### Remove old downloads automatically
+
+1. Turn on **Settings → RSS Dashboard → Media → Automatically delete downloads**. It is off by default.
+2. Set **Days to keep downloads**, from 1 to 365. The default is 30.
+3. In **Downloaded podcasts**, select **Keep** on each episode that must stay. You can still delete it yourself.
+
+> [!WARNING]
+> Downloads that are already older than the limit are marked for deletion as soon as you turn this on. Check the list, and select **Undo** and then **Keep** for the ones you want.
+
+While the setting is on, each row shows how long the file has left, for example `3 days left`. It shows `tomorrow` when 24 to 48 hours are left, `today` in the last 24 hours, and `expired` when the time is over.
+
+The time counts from the moment this device finished the download. A file that came through sync, or that you copied in, shows no time and is never deleted automatically. [How retention works](../concepts/How-retention-works.md) explains when the rule runs.
+
+## Play a downloaded episode from a note
+
+_Added in 2.9.0._
+
+The plugin never writes audio into a note. Add it yourself:
+
+1. Download the episode, and find the file in Obsidian's file explorer.
+2. Open the note and drag the file into it. Obsidian adds its own player, which works in the note.
+
+This player does not share its position with the podcast player, and has no chapters or note markers. If you delete the download, the note keeps the link but has nothing to play. Deleting the note leaves the audio file.
+
+## Know what does not sync
+
+| What                                                   | On your other devices                                                                                                         |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| Downloaded audio                                       | May be missing. Sync services can skip audio or large files. See [Obsidian's Sync plans](https://obsidian.md/help/sync/plans) |
+| **Keep** marks, download times and pending deletions   | Never sync. Set **Keep** on each device                                                                                       |
+| Playback position, play speed and the deletion setting | Sync with your other data, if you [set up sync](Sync-across-devices.md)                                                       |
+| Notes with timestamps                                  | Sync like any note                                                                                                            |
+
+> [!WARNING]
+> If the audio folder syncs, a file that one device deletes is also removed from the others, even if you selected **Keep** there.
+
+## Related pages
+
+- [Read and save articles](../get-started/Read-and-save-articles.md)
+- [Add your first feed](../get-started/Add-your-first-feed.md)
+- [How retention works](../concepts/How-retention-works.md)
+- [Keyboard shortcuts](../reference/Keyboard-shortcuts.md)
+- [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md)

@@ -201,9 +201,10 @@ setup, because it needs a sign-in.
 3. **Connect Sync.** The maintainer signs in and connects this vault to the same Sync
    remote. The agent does not open sign-in UI or enter credentials.
 4. **Keep the plugin disabled.** The maintainer leaves RSS Dashboard disabled in Device B.
-   Enabling it before the first pull finishes writes empty defaults that Sync
-   then treats as authoritative, which can wipe the feeds on every device. This
-   is the new-device order in [Syncing](../user/syncing.md).
+   Enabled before the first pull finishes, it finds no settings and starts with
+   an empty feed list. Starting no longer saves that list by itself, but the
+   first change made in Device B does. Sync then treats it as authoritative,
+   which can wipe the feeds on every device. This is the new-device order in [Syncing](../user/how-to/Sync-across-devices.md).
 5. **Wait for the first pull.** Read "Fully synced" on both devices, as above,
    then confirm the pull by reading Device B's `data.json`, `user-state.json` and
    shards and comparing their size and SHA-256 with the real vault's. "Fully
@@ -330,5 +331,5 @@ These hold on every run, whatever the approval says:
 
 - [ADR 0035 — Test real Obsidian Sync in the real vault](../adr/0035-test-real-obsidian-sync-in-the-real-vault.md)
 - [Fixture Vault for Manual Testing](./fixture-vault.md)
-- [Syncing](../user/syncing.md)
+- [Syncing](../user/how-to/Sync-across-devices.md)
 - [Obsidian Test Stub Probes](../../test_files/stubs/obsidian-console-probes.md)
