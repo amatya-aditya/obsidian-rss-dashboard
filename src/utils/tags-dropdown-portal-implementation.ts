@@ -209,7 +209,18 @@ async function deleteTagFromProfile(
   tag: Tag,
 ): Promise<boolean> {
   if (context.onConfirmTagDeletion) {
-    if (!(await context.onConfirmTagDeletion(tag))) return false;
+    // The menu is drawn above Obsidian's dialogs, so it steps below them while
+    // the confirmation is open (#2195). It stays open, so Cancel returns to it.
+    const layers = [context.portalDropdown, context.sheetBackdrop];
+    const behind = "rss-dashboard-tags-behind-dialog";
+    layers.forEach((layer) => layer?.addClass(behind));
+    let confirmed = false;
+    try {
+      confirmed = await context.onConfirmTagDeletion(tag);
+    } finally {
+      layers.forEach((layer) => layer?.removeClass(behind));
+    }
+    if (!confirmed) return false;
 
     const itemHasTag = context.item.tags?.some(
       (currentTag) => currentTag.name === tag.name,

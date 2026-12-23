@@ -283,6 +283,29 @@ describe("createTagsDropdownPortal tag editing", () => {
       close();
     });
 
+    it("moves the menu below the confirmation while it is open (#2195)", async () => {
+      let answer: (value: boolean) => void = () => {};
+      const { close } = openPortal(
+        [{ name: "News", color: "#ff0000" }],
+        () => new Promise((resolve) => (answer = resolve)),
+      );
+      const menu = document.querySelector<HTMLElement>(
+        ".rss-dashboard-tags-dropdown-content-portal",
+      )!;
+
+      document
+        .querySelector<HTMLElement>(".rss-dashboard-tag-delete-button")!
+        .click();
+      expect(menu.hasClass("rss-dashboard-tags-behind-dialog")).toBe(true);
+
+      answer(false);
+      await vi.waitFor(() =>
+        expect(menu.hasClass("rss-dashboard-tags-behind-dialog")).toBe(false),
+      );
+      expect(menu.isConnected).toBe(true);
+      close();
+    });
+
     it("leaves the tag and its references unchanged when deletion is cancelled", async () => {
       const confirm = vi.fn(async () => false);
       const { settings, close, onPersistSettings, onAfterSettingsTagsMutated } =
