@@ -267,22 +267,27 @@ export function mountFeedRefreshTimeout(
     text.inputEl.step = "1";
     text.inputEl.addClass("rss-dashboard-settings-number-input");
     text.setDisabled(disabled);
-    text.setValue(String(lastValidTimeout)).onChange(async (value) => {
+    text.setValue(String(lastValidTimeout));
+
+    const commit = async (): Promise<void> => {
       if (refuseWhileBlocked(plugin, refresh)) return;
-      if (value.trim() === "") return;
-      const normalized = normalizeFeedRefreshTimeoutSeconds(Number(value));
-      if (normalized === undefined) return;
-      lastValidTimeout = normalized;
-      plugin.settings.feedRefreshTimeoutSeconds = normalized;
-      await plugin.saveSettings();
-    });
-    text.inputEl.addEventListener("change", () => {
-      const normalized = text.inputEl.value.trim()
-        ? normalizeFeedRefreshTimeoutSeconds(Number(text.inputEl.value))
+      const value = text.inputEl.value.trim();
+      const normalized = value
+        ? normalizeFeedRefreshTimeoutSeconds(Number(value))
         : undefined;
       if (normalized === undefined) {
         text.setValue(String(lastValidTimeout));
+        return;
       }
+      if (normalized === lastValidTimeout) return;
+      lastValidTimeout = normalized;
+      plugin.settings.feedRefreshTimeoutSeconds = normalized;
+      await plugin.saveSettings();
+    };
+    // Save on `change` (leaving the field or Enter), not on each keystroke:
+    // deleting "60" passes through "6", which is valid on its own.
+    text.inputEl.addEventListener("change", () => {
+      void commit();
     });
   });
 }

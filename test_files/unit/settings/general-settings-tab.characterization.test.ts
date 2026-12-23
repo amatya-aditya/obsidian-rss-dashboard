@@ -466,42 +466,56 @@ describe("renderGeneralSettingsTab() refresh timeout", () => {
     const input = setting.querySelector("input") as HTMLInputElement;
     expect(input.value).toBe("30");
 
-    typeInto(input, "0");
+    commitCustom(input, "0");
     await flushPromises();
     expect(settings.feedRefreshTimeoutSeconds).toBe(0);
-    typeInto(input, "121");
+    commitCustom(input, "121");
     await flushPromises();
     expect(settings.feedRefreshTimeoutSeconds).toBe(0);
-    expect(input.value).toBe("121");
-    input.dispatchEvent(new Event("change"));
     expect(input.value).toBe("0");
-    typeInto(input, "5");
+    commitCustom(input, "5");
     await flushPromises();
     expect(settings.feedRefreshTimeoutSeconds).toBe(5);
-    typeInto(input, "");
+    commitCustom(input, "");
     await flushPromises();
     expect(settings.feedRefreshTimeoutSeconds).toBe(5);
-    expect(input.value).toBe("");
-    input.dispatchEvent(new Event("change"));
     expect(input.value).toBe("5");
     expect(saveSettings).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps an invalid first keystroke editable until the full timeout is entered", async () => {
+  it("keeps the saved timeout when the field is cleared one character at a time", async () => {
+    const { containerEl, settings, saveSettings } = createFixture();
+    const input = getSetting(containerEl, "Feed refresh timeout").querySelector(
+      "input",
+    ) as HTMLInputElement;
+    commitCustom(input, "60");
+    await flushPromises();
+    saveSettings.mockClear();
+
+    typeInto(input, "6");
+    typeInto(input, "");
+    commitCustom(input, "");
+    await flushPromises();
+
+    expect(input.value).toBe("60");
+    expect(settings.feedRefreshTimeoutSeconds).toBe(60);
+    expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("saves only when the field is committed, not while typing", async () => {
     const { containerEl, settings } = createFixture();
     const input = getSetting(containerEl, "Feed refresh timeout").querySelector(
       "input",
     ) as HTMLInputElement;
 
-    input.value = "1";
-    input.dispatchEvent(new Event("input"));
-    expect(input.value).toBe("1");
-    expect(settings.feedRefreshTimeoutSeconds).toBe(30);
-
-    input.value = "10";
-    input.dispatchEvent(new Event("input"));
+    typeInto(input, "1");
+    typeInto(input, "10");
     await flushPromises();
     expect(input.value).toBe("10");
+    expect(settings.feedRefreshTimeoutSeconds).toBe(30);
+
+    commitCustom(input, "10");
+    await flushPromises();
     expect(settings.feedRefreshTimeoutSeconds).toBe(10);
   });
 });
