@@ -6168,6 +6168,7 @@ export class RssDashboardView extends ItemView {
     }
 
     const portal = createReaderFormatPortal({
+      app: this.app,
       anchor,
       format: this.getInlineReaderFormat(),
       defaults: DEFAULT_SETTINGS.readerFormat,

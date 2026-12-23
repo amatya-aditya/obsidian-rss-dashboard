@@ -2959,6 +2959,7 @@ export class ReaderView extends ItemView {
 
     const format = this.getReaderFormat();
     const portal = createReaderFormatPortal({
+      app: this.app,
       anchor: anchor,
       format,
       defaults: DEFAULT_SETTINGS.readerFormat,

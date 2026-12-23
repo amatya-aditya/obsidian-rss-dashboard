@@ -86,6 +86,11 @@
   z-index: calc(var(--layer-modal) - 1);
 }
 
+/* The stand-in that receives Android Back for a panel; it has nothing to show. */
+.suggestion-container.rss-dashboard-back-guard {
+  display: none;
+}
+
 .rss-dashboard-tags-mobile-sheet {
   left: 8px;
   right: 8px;
