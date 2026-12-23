@@ -20,7 +20,8 @@ import {
 } from "../components/article-list/utils/tag-layout-utils";
 import { createTagsDropdownPortal } from "../utils/tags-dropdown-portal";
 import { DEFAULT_TAG_COLOR, randomTagColors } from "../utils/tag-colors";
-import { mergeTagUpdate } from "../utils/tag-settings";
+import { deleteTagFromSettings, mergeTagUpdate } from "../utils/tag-settings";
+import { confirmTagDeletion } from "./tag-deletion-confirmation";
 import { createIconButton } from "../utils/icon-button";
 import { showEditTagModal, updateTagInSettings } from "../utils/tag-utils";
 import { FolderSuggest } from "../components/folder-suggest";
@@ -1117,6 +1118,11 @@ export class ImportStarredModal extends AccessibleModal {
       },
       onTagEdited: (previous, updated) =>
         this.applyItemTagEdit(previous, updated),
+      onConfirmTagDeletion: async (tag) => {
+        if (!(await confirmTagDeletion(this.app, tag.name))) return false;
+        await this.deleteTagEverywhere(tag.name);
+        return true;
+      },
       onOpenTagsSettings: () => this.plugin.openTagsSettings(),
       appContainer: this.previewContainer,
       onClosed: () => {
@@ -1141,6 +1147,27 @@ export class ImportStarredModal extends AccessibleModal {
   private applyItemTagEdit(previous: Tag, updated: Tag): void {
     this.applyTagEditToCandidates(previous, updated);
     this.redrawCandidateTags();
+  }
+
+  /**
+   * A confirmed tag deletion from a row's portal. The portal holds a copy of
+   * the palette, so the real settings and every candidate are updated here.
+   */
+  private async deleteTagEverywhere(tagName: string): Promise<void> {
+    deleteTagFromSettings(this.plugin.settings, tagName);
+    const model = this.previewModel;
+    for (const group of model?.getGroups() ?? []) {
+      for (const { guid } of group.items) {
+        const candidate = model?.getCandidate(guid);
+        if (!candidate?.item.tags) continue;
+        candidate.item.tags = candidate.item.tags.filter(
+          (tag) => tag.name !== tagName,
+        );
+      }
+    }
+    this.redrawCandidateTags();
+    await this.plugin.saveSettings();
+    (await this.plugin.getActiveDashboardView())?.render();
   }
 
   private applyTagEditToCandidates(previous: Tag, updated: Tag): void {
