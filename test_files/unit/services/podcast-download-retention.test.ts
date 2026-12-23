@@ -108,15 +108,24 @@ describe("podcast download countdown", () => {
     ).toBe("2 days left");
   });
 
+  it("says tomorrow from 24 up to 48 hours left", () => {
+    expect(podcastDownloadCountdown(now - 28 * day, 30, now)).toBe(
+      "2 days left",
+    );
+    expect(podcastDownloadCountdown(now - 28 * day - 1, 30, now)).toBe(
+      "tomorrow",
+    );
+    expect(podcastDownloadCountdown(now - 29 * day, 30, now)).toBe("tomorrow");
+  });
+
   it("says today inside the final 24 hours", () => {
-    expect(podcastDownloadCountdown(now - 28 * day - 1, 30, now)).toBe("today");
+    expect(podcastDownloadCountdown(now - 29 * day - 1, 30, now)).toBe("today");
     expect(podcastDownloadCountdown(now - 30 * day + 1, 30, now)).toBe("today");
   });
 
-  it("counts a one-day window down to today rather than to a single day", () => {
-    // A one-day window is already inside its final day, so it never reads
-    // "1 day left".
-    expect(podcastDownloadCountdown(now, 1, now)).toBe("today");
+  it("counts a one-day window down without a single day left", () => {
+    expect(podcastDownloadCountdown(now, 1, now)).toBe("tomorrow");
+    expect(podcastDownloadCountdown(now - 1, 1, now)).toBe("today");
     expect(podcastDownloadCountdown(now - day, 1, now)).toBe("expired");
   });
 
