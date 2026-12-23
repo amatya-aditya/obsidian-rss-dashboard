@@ -31,6 +31,27 @@ const JOURNAL_DEVICE_ID_STORAGE_KEY = "rss-journal-device-id";
 const JOURNAL_LAST_SEQUENCE_STORAGE_KEY = "rss-journal-last-sequence";
 
 /**
+ * Obsidian local-storage key of the highest change number of this device that
+ * was seen saved in the shared snapshot. A snapshot written by a version
+ * without per-device checkpoints does not say it (#2191).
+ */
+const JOURNAL_SAVED_SEQUENCE_STORAGE_KEY = "rss-journal-saved-sequence";
+
+/**
+ * How long this device keeps a record that the shared snapshot already holds,
+ * and how many it keeps at most. A sync tool can still replace the snapshot
+ * with another device's copy that never had the change (#2191).
+ */
+const SAVED_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_SAVED_RECORDS = 2000;
+
+/**
+ * Cleanup waits for this many of this device's expired records, so playback
+ * progress does not rewrite the journal on every save (#2191).
+ */
+const MIN_EXPIRED_RECORDS_TO_REWRITE = 200;
+
+/**
  * Article-state fields that can be absent on an article and therefore need an
  * explicit tombstone to clear on replay: `read`, `starred`, and `saved` are
  * booleans whose `false` value is itself the cleared state, but `tags`,
@@ -375,14 +396,144 @@ export function parseUserStateJournal(raw: string): UserStateJournalRecord[] {
 
 /**
  * True when the snapshot already holds a record: its own device's checkpoint is
- * at or above its sequence. Replay and truncation share this check, so
- * truncation never drops a record that replay would still apply (#2129).
+ * at or above its sequence. Replay and cleanup share this check, so cleanup
+ * never drops a record that replay would still apply (#2129).
  */
 function isCoveredByCheckpoint(
   record: UserStateJournalRecord,
   checkpointByDevice: Readonly<Record<string, number>>,
 ): boolean {
   return record.seq <= (checkpointByDevice[record.deviceId] ?? 0);
+}
+
+/** Every article-state field a record sets or clears on replay. */
+function fieldsWrittenBy(changes: UserStateJournalChanges): string[] {
+  const { clearedFields = [], ...values } = changes;
+  return [
+    ...Object.keys(values),
+    ...clearedFields,
+    ...(changes.saved === false ? ["savedFilePath"] : []),
+  ];
+}
+
+/**
+ * This device's records that the snapshot holds and that are no longer worth
+ * keeping for a later replay: a newer record writes all the same fields, or the
+ * record is past the age or count limit (#2191).
+ */
+function findExpiredRecords(
+  records: readonly UserStateJournalRecord[],
+  deviceId: string,
+  checkpointByDevice: Readonly<Record<string, number>>,
+): Set<UserStateJournalRecord> {
+  const expired = new Set<UserStateJournalRecord>();
+  const newerFieldsByArticle = new Map<string, Set<string>>();
+  const oldestKept = Date.now() - SAVED_RECORD_RETENTION_MS;
+  let kept = 0;
+  for (const record of [...records].reverse()) {
+    if (record.deviceId !== deviceId) continue;
+    const key = `${record.feedId}:${record.guid}`;
+    const newerFields = newerFieldsByArticle.get(key) ?? new Set<string>();
+    newerFieldsByArticle.set(key, newerFields);
+    const fields = fieldsWrittenBy(record.changes);
+    const superseded = fields.every((field) => newerFields.has(field));
+    for (const field of fields) newerFields.add(field);
+    if (!isCoveredByCheckpoint(record, checkpointByDevice)) continue;
+    if (
+      superseded ||
+      record.timestamp < oldestKept ||
+      kept >= MAX_SAVED_RECORDS
+    ) {
+      expired.add(record);
+    } else {
+      kept += 1;
+    }
+  }
+  return expired;
+}
+
+/** What the shared snapshot holds, to compare this device's records with. */
+export interface SavedArticleStates {
+  states: Readonly<Record<string, ArticleUserState>>;
+  checkpointByDevice: Readonly<Record<string, number>>;
+}
+
+/** A field value in a form where every empty value, such as `false`, is equal. */
+function comparableValue(field: string, value: unknown): string {
+  if (!value || (Array.isArray(value) && value.length === 0)) return "";
+  if (field === "tags") return JSON.stringify((value as Tag[]).map(copyTag));
+  if (field === "playbackProgress") {
+    const { position, duration, lastUpdated } = value as NonNullable<
+      ArticleUserState["playbackProgress"]
+    >;
+    return JSON.stringify([position, duration, lastUpdated]);
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * This device's saved records whose value the snapshot no longer has, mapped to
+ * what is left of each record, or null when nothing is. The value was changed
+ * later, by another device, by code that does not journal, or by deleting the
+ * feed, so a kept record must not bring it back (#2191).
+ *
+ * Empty while the newest record of every field agrees with the snapshot, as
+ * older ones then do no harm. A newer playback position is normal during
+ * playback and is not a reason to rewrite the journal.
+ */
+function trimOutdatedRecords(
+  records: readonly UserStateJournalRecord[],
+  deviceId: string,
+  { states, checkpointByDevice }: SavedArticleStates,
+): Map<UserStateJournalRecord, UserStateJournalRecord | null> {
+  const trimmed = new Map<
+    UserStateJournalRecord,
+    UserStateJournalRecord | null
+  >();
+  const checkedFields = new Set<string>();
+  let mustTrim = false;
+  for (const record of [...records].reverse()) {
+    if (record.deviceId !== deviceId) continue;
+    if (!isCoveredByCheckpoint(record, checkpointByDevice)) continue;
+    const key = `${record.feedId}:${record.guid}`;
+    const state = states[key] as ArticleUserState | undefined;
+    const { clearedFields = [], ...values } = record.changes;
+    const isCurrent = (field: string, value: unknown): boolean => {
+      const current =
+        state !== undefined &&
+        comparableValue(field, state[field as keyof ArticleUserState]) ===
+          comparableValue(field, value);
+      const fieldKey = JSON.stringify([key, field]);
+      const isNewest = !checkedFields.has(fieldKey);
+      checkedFields.add(fieldKey);
+      if (!current && isNewest) {
+        mustTrim ||= !(field === "playbackProgress" && state?.playbackProgress);
+      }
+      return current;
+    };
+    const keptValues = Object.entries(values).filter(([field, value]) =>
+      isCurrent(field, value),
+    );
+    const keptCleared = clearedFields.filter((field) =>
+      isCurrent(field, undefined),
+    );
+    if (
+      keptValues.length === Object.keys(values).length &&
+      keptCleared.length === clearedFields.length
+    ) {
+      continue;
+    }
+    const changes: UserStateJournalChanges = {
+      ...Object.fromEntries(keptValues),
+      ...(keptCleared.length > 0 ? { clearedFields: keptCleared } : {}),
+    };
+    trimmed.set(
+      record,
+      Object.keys(changes).length > 0 ? { ...record, changes } : null,
+    );
+  }
+  if (!mustTrim) trimmed.clear();
+  return trimmed;
 }
 
 /**
@@ -462,16 +613,13 @@ function loadOrCreateDeviceId(app: App): string {
   return deviceId;
 }
 
-/** The highest change number this device has stored, or 0 without one (#2158). */
-function loadStoredSequence(app: App): number {
+/** A change number this device has stored, or 0 without one (#2158). */
+function loadStoredSequence(app: App, key: string): number {
   try {
-    const stored = loadVaultLocalStorage(
-      app,
-      JOURNAL_LAST_SEQUENCE_STORAGE_KEY,
-    );
+    const stored = loadVaultLocalStorage(app, key);
     if (Number.isSafeInteger(stored)) return Math.max(0, stored as number);
   } catch (error) {
-    storageError("Failed to read the last journal change number", error);
+    storageError("Failed to read a journal change number", error);
   }
   return 0;
 }
@@ -526,6 +674,8 @@ export class UserStateJournal {
   private operationChain: Promise<unknown> = Promise.resolve();
   /** Highest sequence assigned or read, so appended records stay ordered. */
   lastSequence = 0;
+  /** Highest own sequence seen saved in the shared snapshot (#2191). */
+  savedSequence = 0;
 
   constructor(app: App, options: UserStateJournalOptions) {
     this.app = app;
@@ -533,7 +683,14 @@ export class UserStateJournal {
     this.folder = getUserStateJournalFolder(options.pluginDir);
     this.deviceId = loadOrCreateDeviceId(app);
     this.legacyCheckpointDeviceId = pathHashDeviceId(app);
-    this.lastSequence = loadStoredSequence(app);
+    this.lastSequence = loadStoredSequence(
+      app,
+      JOURNAL_LAST_SEQUENCE_STORAGE_KEY,
+    );
+    this.savedSequence = loadStoredSequence(
+      app,
+      JOURNAL_SAVED_SEQUENCE_STORAGE_KEY,
+    );
   }
 
   /** Every complete record on disk, ordered by sequence. Missing is empty. */
@@ -597,16 +754,23 @@ export class UserStateJournal {
    * (#2158).
    */
   private storeLastSequence(): void {
-    if (!Number.isSafeInteger(this.lastSequence)) return;
+    this.storeSequence(JOURNAL_LAST_SEQUENCE_STORAGE_KEY, this.lastSequence);
+  }
+
+  private storeSequence(key: string, sequence: number): void {
+    if (!Number.isSafeInteger(sequence)) return;
     try {
-      saveVaultLocalStorage(
-        this.app,
-        JOURNAL_LAST_SEQUENCE_STORAGE_KEY,
-        this.lastSequence,
-      );
+      saveVaultLocalStorage(this.app, key, sequence);
     } catch (error) {
-      storageError("Failed to store the last journal change number", error);
+      storageError("Failed to store a journal change number", error);
     }
+  }
+
+  /** Remembers how far the shared snapshot was seen to hold this device. */
+  private raiseSavedSequence(sequence: number): void {
+    if (sequence <= this.savedSequence) return;
+    this.savedSequence = sequence;
+    this.storeSequence(JOURNAL_SAVED_SEQUENCE_STORAGE_KEY, sequence);
   }
 
   private async ensureLoaded(): Promise<void> {
@@ -708,30 +872,66 @@ export class UserStateJournal {
   }
 
   /**
-   * Drops every record its own device's checkpoint has already folded into the
-   * shared snapshot. Each device numbers its own records, so one device's
-   * checkpoint never drops another's (#2129). A line this version cannot read
-   * stays as it is (#2158). Keeps the sequence floor above
-   * this device's checkpoint so records appended later are replayed. The
-   * rewrite goes through a temporary file plus rename so a crash leaves either
-   * the old journal or the new one, never a half-written file; an absent
-   * journal stays valid and only raises the floor (#1387, #1380).
+   * Removes records that the shared snapshot already holds. Each device numbers
+   * its own records, so one device's checkpoint never drops another's (#2129).
+   * Another device's saved record goes at once. This device's own stay for a
+   * while, because a sync tool can replace the snapshot with a copy that never
+   * had them; its lower checkpoint then makes replay apply them again (#2191).
+   * Values that `saved` shows were changed since are taken out of them.
+   * A line this version cannot read stays as it is (#2158). Keeps the sequence
+   * floor above this device's checkpoint so records appended later are
+   * replayed. The rewrite goes through a temporary file plus rename so a crash
+   * leaves either the old journal or the new one, never a half-written file; an
+   * absent journal stays valid and only raises the floor (#1387, #1380).
    */
   public async dropCoveredRecords(
     checkpointByDevice: Readonly<Record<string, number>>,
+    saved?: SavedArticleStates,
   ): Promise<void> {
-    if (Object.keys(checkpointByDevice).length === 0) return;
+    if (
+      Object.keys(checkpointByDevice).length === 0 &&
+      Object.keys(saved?.checkpointByDevice ?? {}).length === 0
+    ) {
+      return;
+    }
     await this.runExclusive(async () => {
       this.ensureSequenceFloor(checkpointByDevice[this.deviceId] ?? 0);
+      this.raiseSavedSequence(checkpointByDevice[this.deviceId] ?? 0);
       await this.ensureLoaded();
       if (!(await this.app.vault.adapter.exists(this.path))) return;
       const raw = await this.app.vault.adapter.read(this.path);
-      const lines = parseJournalLines(raw);
-      const remaining = lines.filter(
-        ({ record }) =>
-          !record || !isCoveredByCheckpoint(record, checkpointByDevice),
+      const allLines = parseJournalLines(raw);
+      const trimmed = saved
+        ? trimOutdatedRecords(recordsInSequence(allLines), this.deviceId, saved)
+        : new Map<UserStateJournalRecord, UserStateJournalRecord | null>();
+      const lines = allLines.flatMap((line): JournalLine[] => {
+        const record = line.record && trimmed.get(line.record);
+        if (record === undefined || line.record === null) return [line];
+        return record
+          ? [{ ...line, record, text: JSON.stringify(record) }]
+          : [];
+      });
+      const expired = findExpiredRecords(
+        recordsInSequence(lines),
+        this.deviceId,
+        checkpointByDevice,
       );
-      if (remaining.length === lines.length) return;
+      const isOtherDeviceSaved = ({ record }: JournalLine) =>
+        record !== null &&
+        record.deviceId !== this.deviceId &&
+        isCoveredByCheckpoint(record, checkpointByDevice);
+      if (
+        trimmed.size === 0 &&
+        expired.size < MIN_EXPIRED_RECORDS_TO_REWRITE &&
+        !lines.some(isOtherDeviceSaved)
+      ) {
+        return;
+      }
+      const remaining = lines.filter(
+        (line) =>
+          !isOtherDeviceSaved(line) &&
+          !(line.record && expired.has(line.record)),
+      );
 
       await this.rewrite(remaining);
     });

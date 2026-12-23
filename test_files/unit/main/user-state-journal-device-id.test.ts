@@ -293,7 +293,7 @@ describe("journal device identity (#2126)", () => {
     await changeAndSave(await startPlugin(device), GUID, { starred: true });
     await startPlugin(device);
 
-    expect(await journalDeviceIds(device)).toEqual([]);
+    expect(await journalDeviceIds(device)).not.toContain(PATH_HASH_DEVICE_ID);
   });
 
   it("does not replay changes a version 3 state file already holds", async () => {
@@ -407,7 +407,7 @@ describe("journal cleanup with another device's records (#2129)", () => {
     const restartedA = await startPlugin(deviceA);
 
     expect(article(restartedA, GUID).read).toBe(true);
-    expect(await journalDeviceIds(deviceA)).toEqual([]);
+    expect(await journalDeviceIds(deviceA)).not.toContain(deviceIdB);
   });
 
   it("keeps another device's change that arrives while this device is running", async () => {
@@ -432,7 +432,7 @@ describe("journal cleanup with another device's records (#2129)", () => {
 
     await changeAndSave(restartedA, SECOND_GUID, { starred: false });
     expect(article(await startPlugin(deviceA), GUID).read).toBe(true);
-    expect(await journalDeviceIds(deviceA)).toEqual([]);
+    expect(await journalDeviceIds(deviceA)).not.toContain(deviceIdB);
   });
 
   it("removes saved old-ID records on a device that has saved nothing itself", async () => {
