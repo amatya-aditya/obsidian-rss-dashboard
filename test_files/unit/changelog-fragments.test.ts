@@ -136,6 +136,7 @@ describe("changelog fragments", () => {
       expect(validateFragments([fragment])).toEqual([]);
       expect(check("dev", "fix/9-example")).toContain("missing docs");
       expect(check("master", "release/2.9.0")).toBe("");
+      expect(check("release/3.0.0", "chore/pick")).toBe("");
     });
   });
 

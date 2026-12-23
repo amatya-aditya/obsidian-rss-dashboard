@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   findCoverageIssues,
   findOutdatedDocs,
+  findUnknownCommits,
   parseCoverage,
 } from "../../scripts/check-docs-current.mjs";
 
@@ -49,11 +50,28 @@ describe("parseCoverage", () => {
     );
   });
 
+  it("reports a line in the list that it cannot read, and reads on", () => {
+    const page = parse(
+      `verified: ${SHA}\ncovers:\n  - src/a.ts # note\n  - src/b.ts`,
+    );
+    expect(page.covers).toEqual(["src/b.ts"]);
+    expect(reasons(page.issues)).toContain("src/a.ts # note");
+  });
+
+  it("reports a path that git would spell differently", () => {
+    const page = parse(
+      `verified: ${SHA}\ncovers:\n  - ./src/a.ts\n  - src\\a.ts\n  - src/tags\n  - src/tags/`,
+    );
+    const issues = findCoverageIssues([page], (path: string) =>
+      path.includes("tags") ? "directory" : "file",
+    );
+    expect(issues).toHaveLength(3);
+  });
+
   it("reports a covered path that no longer exists", () => {
     const page = parse(`verified: ${SHA}\ncovers:\n  - src/a.ts\n  - src/b.ts`);
-    const issues = findCoverageIssues(
-      [page],
-      (path: string) => path !== "src/b.ts",
+    const issues = findCoverageIssues([page], (path: string) =>
+      path === "src/b.ts" ? null : "file",
     );
     expect(reasons(issues)).toContain("covers src/b.ts");
     expect(issues).toHaveLength(1);
@@ -101,5 +119,28 @@ describe("findOutdatedDocs", () => {
       throw new Error("unknown revision");
     });
     expect(reasons(issues)).toContain("not in this checkout");
+  });
+});
+
+describe("findUnknownCommits", () => {
+  const page = parse(`verified: ${SHA}\ncovers: none - links only`);
+  const git =
+    ({ shallow = "false", onDev = true }) =>
+    (args: string[]) => {
+      if (args[0] === "merge-base" && !onDev) throw new Error("not on dev");
+      return args.includes("--is-shallow-repository") ? shallow : "";
+    };
+
+  it("reports a verified commit that is not on dev", () => {
+    expect(findUnknownCommits([page], git({}))).toEqual([]);
+    expect(
+      reasons(findUnknownCommits([page], git({ onDev: false }))),
+    ).toContain("not on origin/dev");
+  });
+
+  it("reports nothing in a shallow checkout", () => {
+    expect(
+      findUnknownCommits([page], git({ shallow: "true", onDev: false })),
+    ).toEqual([]);
   });
 });

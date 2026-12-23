@@ -3,7 +3,6 @@ type: reference
 since: 1.0.0
 verified: a8844609
 covers:
-  - main.ts
   - src/commands/
 ---
 

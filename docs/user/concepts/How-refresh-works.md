@@ -7,6 +7,7 @@ covers:
   - src/services/feed-refresh-runner.ts
   - src/services/feed-refresh-scheduler.ts
   - src/services/feed-timeout.ts
+  - src/services/freshrss-normal-refresh.ts
   - src/utils/proxy-health.ts
   - src/utils/proxy-utils.ts
   - src/utils/refresh-intervals.ts

@@ -5,6 +5,8 @@ verified: a39ca281
 covers:
   - src/services/article-filters.ts
   - src/services/feed-parser/feed-retention.ts
+  - src/services/feed-subscription-service.ts
+  - src/settings/tabs/general-settings-sections.ts
   - src/utils/settings-normalization.ts
 ---
 

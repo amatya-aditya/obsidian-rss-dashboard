@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,9 +45,14 @@ export function parseCoverage(source, filePath) {
   } else if (inline === "") {
     const start = frontMatter.findIndex((line) => line.startsWith("covers:"));
     for (const line of frontMatter.slice(start + 1)) {
+      if (/^\S/.test(line)) break;
       const item = /^\s+-\s+(\S+)\s*$/.exec(line);
-      if (!item) break;
-      covers.push(item[1]);
+      if (item) covers.push(item[1]);
+      else if (line.trim()) {
+        issues.push(
+          problem(`cannot read this \`covers\` line: ${line.trim()}`),
+        );
+      }
     }
     if (covers.length === 0) issues.push(problem("`covers` is empty"));
   } else if (!NO_COVERS_PATTERN.test(inline)) {
@@ -71,22 +76,38 @@ export function listCoveredDocs(rootDir = ROOT_DIR) {
   return [...pages.sort(), ...DURABLE_DOCS];
 }
 
-/** Format problems, plus covered paths that no longer exist. */
-export function findCoverageIssues(pages, pathExists) {
+/**
+ * Format problems, plus covered paths that name nothing. `kindOf` returns
+ * "file", "directory" or null. Paths are compared with git's own spelling, so
+ * any other spelling would never match a change.
+ */
+export function findCoverageIssues(pages, kindOf) {
   return pages.flatMap((page) => [
     ...page.issues,
     ...page.covers
-      .filter((path) => !pathExists(path))
+      .filter(
+        (path) =>
+          /^\.|\\|\/\//.test(path) ||
+          kindOf(path) !== (path.endsWith("/") ? "directory" : "file"),
+      )
       .map((path) => ({
         filePath: page.filePath,
-        reason: `covers ${path}, which does not exist; update the list`,
+        reason: `covers ${path}, which is not a file, or a folder ending in "/", relative to the repository`,
       })),
   ]);
 }
 
 /** The commits `git log` lists, each with the files it changed. */
 function readCommits(git, args) {
-  return git(["log", "--format=commit %H", "--name-only", ...args])
+  // Without rename detection, a file moved out of a covered folder is listed
+  // under its old path too.
+  return git([
+    "log",
+    "--format=commit %H",
+    "--name-only",
+    "--no-renames",
+    ...args,
+  ])
     .split(/^commit /m)
     .slice(1)
     .map((block) => {
@@ -100,13 +121,15 @@ function readCommits(git, args) {
  * pages each one checked, meaning that it changed their `verified` line.
  */
 function readHistory(git, since) {
-  const range = `${since}..HEAD`;
+  // On a release branch, this leaves out the cherry-picks of commits that the
+  // verified commit on dev already has.
+  const range = ["--cherry-pick", "--right-only", `${since}...HEAD`];
   const checks = new Map(
-    readCommits(git, ["-G^verified:", range, "--", "*.md"]).map(
+    readCommits(git, ["-G^verified:", ...range, "--", "*.md"]).map(
       ({ hash, files }) => [hash, new Set(files)],
     ),
   );
-  return readCommits(git, [range]).map((commit) => ({
+  return readCommits(git, range).map((commit) => ({
     ...commit,
     checked: checks.get(commit.hash) ?? new Set(),
   }));
@@ -168,6 +191,38 @@ export function findOutdatedDocs(pages, git) {
   });
 }
 
+/**
+ * Pages whose `verified` commit is not on dev, such as a commit of a pull
+ * request, which is gone after the squash merge. A checkout that cannot tell
+ * (no git, a shallow clone, or no origin/dev) reports nothing.
+ */
+export function findUnknownCommits(pages, git) {
+  try {
+    if (git(["rev-parse", "--is-shallow-repository"]).trim() !== "false") {
+      return [];
+    }
+    git(["rev-parse", "--verify", "--quiet", "origin/dev^{commit}"]);
+  } catch {
+    return [];
+  }
+  const unknown = new Set(
+    [...new Set(pages.map((page) => page.verified))].filter((commit) => {
+      try {
+        git(["merge-base", "--is-ancestor", commit, "origin/dev"]);
+        return false;
+      } catch {
+        return true;
+      }
+    }),
+  );
+  return pages
+    .filter((page) => unknown.has(page.verified))
+    .map((page) => ({
+      filePath: page.filePath,
+      reason: `verified commit ${page.verified} is not on origin/dev`,
+    }));
+}
+
 function runGit(args) {
   return execFileSync("git", args, {
     cwd: ROOT_DIR,
@@ -186,15 +241,19 @@ function readPages() {
 /** Format problems, or, when there are none, the pages to check again. */
 export function auditDocsCurrent({ history = true } = {}) {
   const pages = readPages();
-  const issues = findCoverageIssues(pages, (path) =>
-    existsSync(join(ROOT_DIR, path)),
-  );
-  if (issues.length > 0 || !history) return issues;
-  return findOutdatedDocs(pages, runGit);
+  const issues = findCoverageIssues(pages, (path) => {
+    const stats = statSync(join(ROOT_DIR, path), { throwIfNoEntry: false });
+    if (!stats) return null;
+    return stats.isDirectory() ? "directory" : "file";
+  });
+  if (issues.length > 0) return issues;
+  return history
+    ? findOutdatedDocs(pages, runGit)
+    : findUnknownCommits(pages, runGit);
 }
 
 function main() {
-  // `--validate` reads no history, so it also runs in a shallow CI checkout.
+  // `--validate` also runs without git and in a shallow checkout.
   const history = !process.argv.includes("--validate");
   if (history && !isGitCheckout(ROOT_DIR)) {
     skipWithoutGit("check:docs-current");

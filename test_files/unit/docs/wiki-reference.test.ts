@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   fillBlocks,
+  findSettingsPaths,
   listBlocks,
   mergeTable,
   MISSING_TEXT,
@@ -97,21 +98,20 @@ describe("generated tables", () => {
 describe("settings paths in the wiki", () => {
   const paths = readdirSync(WIKI_DIR, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".md"))
-    .flatMap((name) => {
-      const text = readPage(name).replace(/\s+/g, " ");
-      return [
-        ...text.matchAll(/Settings → RSS Dashboard((?: → [^→*\]]+)+)/g),
-      ].map((match) => ({
-        name,
-        path: match[1]
-          .split(" → ")
-          .slice(1)
-          .map((part) => part.trim()),
-      }));
-    });
+    .flatMap((name) =>
+      findSettingsPaths(readPage(name)).map((path) => ({ name, path })),
+    );
 
-  it("finds the paths", () => {
+  it("finds the paths, with their groups and settings", () => {
+    expect(
+      findSettingsPaths(
+        "Go to **Settings → RSS Dashboard → General →\nProxy → Proxy URL**. See [Settings → RSS Dashboard → Tags](x).",
+      ),
+    ).toEqual([["General", "Proxy", "Proxy URL"], ["Tags"]]);
     expect(paths.length).toBeGreaterThan(50);
+    expect(paths.filter(({ path }) => path.length > 1).length).toBeGreaterThan(
+      25,
+    );
   });
 
   it("names only pages, groups and settings that the app has", () => {

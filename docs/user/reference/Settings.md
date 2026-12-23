@@ -9,7 +9,7 @@ covers: none - a unit test compares the tables with the settings in the code
 
 This page lists every setting of RSS Dashboard, page by page, with its description in the app and its value on a new installation.
 
-Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). An empty **Default** means that the row has no single value, for example because it is a button or a list.
+Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). An empty **Default** means that the row is a button, a list or information, not a setting.
 
 <!-- generated: settings -->
 
@@ -25,18 +25,18 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Image cache limit                              | Maximum storage for cached dashboard preview images, in MiB. Lowering this limit removes least-recently-used cached images immediately.                                                                                                                                        | 100                          |
 | No cache size limit                            | Do not limit total image-cache storage. The one-megabyte limit for each image still applies.                                                                                                                                                                                   | Off                          |
 | Clear image cache                              | Delete the stored preview images. The row shows how much space they use.                                                                                                                                                                                                       |                              |
-| Show summary                                   | Display the content summary in card view and feed view                                                                                                                                                                                                                         | On                           |
-| Cards per row                                  | Set card columns in dashboard card view (0 = auto)                                                                                                                                                                                                                             | 0                            |
-| Card spacing                                   | Adjust the spacing between cards in dashboard card view                                                                                                                                                                                                                        | 15                           |
-| Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views)                                                                                                                                                                                                | 100                          |
-| Card press animation                           | Cards shrink slightly while pressed on touch devices                                                                                                                                                                                                                           | On                           |
-| Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts                                                                                                                                                                                                       | On                           |
+| Show summary                                   | Display the content summary in card view and feed view.                                                                                                                                                                                                                        | On                           |
+| Cards per row                                  | Set card columns in dashboard card view (0 = auto).                                                                                                                                                                                                                            | 0                            |
+| Card spacing                                   | Adjust the spacing between cards in dashboard card view.                                                                                                                                                                                                                       | 15                           |
+| Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views).                                                                                                                                                                                               | 100                          |
+| Card press animation                           | Cards shrink slightly while pressed on touch devices.                                                                                                                                                                                                                          | On                           |
+| Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts.                                                                                                                                                                                                      | On                           |
 | Show version in status bar                     | Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.                                                                                                                                                                                    | Off                          |
 | Pagination position                            | Choose whether dashboard pagination appears above or below the articles. Options: Bottom, Top.                                                                                                                                                                                 | Bottom                       |
-| Automatically mark article "read" upon opening | When an article is opened, it will be automatically marked as read                                                                                                                                                                                                             | Off                          |
+| Automatically mark article "read" upon opening | When an article is opened, it will be automatically marked as read.                                                                                                                                                                                                            | Off                          |
 | Article date display                           | Choose whether article dates are shown as relative ('2 days ago') or absolute ('May 9, 2026, 11:39 AM'). Options: Relative (e.g. '2 days ago'), Absolute (e.g. 'May 9, 2026, 11:39 AM').                                                                                       | Relative (e.g. '2 days ago') |
 | Left-handed layout                             | Mirror the article footer in card and feed view so the read action sits within left-thumb reach on the right. This setting is per device. Turning it on here does not change your other devices.                                                                               | Off                          |
-| Startup filters                                | Choose which status and tag filters to apply when opening the dashboard. With and, an article must match every selected filter; with or, matching any one is enough. Applying also resets the default filter to all.                                                           |                              |
+| Startup filters                                | Choose which status and tag filters to apply when opening the dashboard. With and, an article must match every selected filter; with or, matching any one is enough. Applying also resets the default filter to all.                                                           | All                          |
 
 ### Reader
 
@@ -48,29 +48,35 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Font                       | Choose the reader font family. Options: Theme default, Serif, Sans, Mono.                                                                                                                       | Theme default |
 | Alignment                  | Choose how reader paragraphs align. Options: Justify, Left.                                                                                                                                     | Justify       |
 | Paragraph spacing          | Choose the spacing between reader paragraphs. Options: Theme default, Tight, Normal, Loose.                                                                                                     | Theme default |
-| Reset reader format        | Restore the reader format defaults                                                                                                                                                              |               |
+| Reset reader format        | Restore the reader format defaults.                                                                                                                                                             |               |
 
 ### Mobile toolbar
 
 | Setting                            | What it does                                                                                                                                                                                                                                                | Default                    |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile                                                                                                                                                                                                      | On                         |
-| Show toolbar in list view          | Show per-article action buttons in list view                                                                                                                                                                                                                | On                         |
+| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile.                                                                                                                                                                                                     | On                         |
+| Show toolbar in list view          | Show per-article action buttons in list view.                                                                                                                                                                                                               | On                         |
 | List toolbar style                 | Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Options: Left grid (2x2), Bottom row, Minimal (read/unread only). | Minimal (read/unread only) |
 
 ## General
 
 ### View style and locations
 
-| Setting                     | What it does                                                                                                                                                                                                       | Default           |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
-| Keyboard shortcuts          | Open the reference of the plugin's keyboard shortcuts                                                                                                                                                              |                   |
-| View style                  | Choose between list, card, and feed view for articles. Options: List view, Card view, Feed view.                                                                                                                   | Card view         |
-| Dashboard view location     | Choose where to open the RSS Dashboard. Options: Main view, Right sidebar, Left sidebar.                                                                                                                           | Main view         |
-| Reader view location        | Choose where to open articles/media when clicked. Options: Main view (split), Main view (tab), Right sidebar, Left sidebar, Inline (inside dashboard).                                                             | Main view (split) |
-| Saved article open location | Choose where to open saved article files. Options: Main view (split), Right sidebar, Left sidebar, Inline (inside dashboard).                                                                                      | Main view (split) |
-| Use web viewer              | Use web viewer core plugin for articles when available                                                                                                                                                             | On                |
-| Results shown per page      | Number of articles shown per page across all dashboard views. All shows every article on one page. Mixed appears when the views have different sizes from an earlier version; choosing a size sets them all to it. | 50                |
+| Setting                     | What it does                                                                                                                                                                                                                | Default           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Keyboard shortcuts          | Open the reference of the plugin's keyboard shortcuts.                                                                                                                                                                      |                   |
+| View style                  | Choose between list, card, and feed view for articles. Options: List view, Card view, Feed view.                                                                                                                            | Card view         |
+| Dashboard view location     | Choose where to open the RSS Dashboard. Options: Main view, Right sidebar, Left sidebar.                                                                                                                                    | Main view         |
+| Reader view location        | Choose where to open articles/media when clicked. Options: Main view (split), Main view (tab), Right sidebar, Left sidebar, Inline (inside dashboard). Options on phones and tablets: Main view, Inline (inside dashboard). | Main view (split) |
+| Saved article open location | Choose where to open saved article files. Options: Main view (split), Right sidebar, Left sidebar, Inline (inside dashboard).                                                                                               | Main view (split) |
+| Use web viewer              | Use web viewer core plugin for articles when available.                                                                                                                                                                     | On                |
+| Results shown per page      | Number of articles shown per page across all dashboard views. All shows every article on one page. Mixed appears when the views have different sizes from an earlier version; choosing a size sets them all to it.          | 50                |
+
+### Mobile navigation
+
+| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                | Default |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Swipe between panels | Phones and tablets only. Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead. | Off     |
 
 ### Global feeds
 
@@ -90,20 +96,20 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Protected from auto-deletion
 
-| Setting                  | What it does                                                               | Default |
-| ------------------------ | -------------------------------------------------------------------------- | ------- |
-| Protect starred articles | Keep starred articles when retention limits are applied                    | On      |
-| Protect saved articles   | Keep articles saved to your vault when retention limits are applied        | On      |
-| Protect tagged articles  | Keep articles that have at least one tag when retention limits are applied | Off     |
-| Protect unread articles  | Keep unread articles when retention limits are applied                     | Off     |
+| Setting                  | What it does                                                                | Default |
+| ------------------------ | --------------------------------------------------------------------------- | ------- |
+| Protect starred articles | Keep starred articles when retention limits are applied.                    | On      |
+| Protect saved articles   | Keep articles saved to your vault when retention limits are applied.        | On      |
+| Protect tagged articles  | Keep articles that have at least one tag when retention limits are applied. | Off     |
+| Protect unread articles  | Keep unread articles when retention limits are applied.                     | Off     |
 
 ### Proxy
 
 | Setting                | What it does                                                                                                                                                                                                                     | Default |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | Enable CORS proxy      | On by default, set to auto. When a direct fetch fails (for example a block on iOS), the plugin retries through a third-party CORS proxy, so the feed or article URL is sent to that proxy. Turn this off to keep fetches direct. | On      |
-| Proxy URL              | Base URL of the CORS proxy. The default, auto, tries each built-in proxy in turn when a direct fetch fails, relaying the URL to those third-party services. Pick one proxy or enter your own to use only that.                   |         |
-| Test proxy connections |                                                                                                                                                                                                                                  |         |
+| Proxy URL              | Base URL of the CORS proxy. The default, auto, tries each built-in proxy in turn when a direct fetch fails, relaying the URL to those third-party services. Pick one proxy or enter your own to use only that.                   | auto    |
+| Test proxy connections | Requests https://example.com/ through each proxy: under 2 s is fast, from 2 s to 5 s is slow, and no answer in 5 s is a timeout. Covers full-article fetches only, not feed refresh.                                             |         |
 
 ## Sidebar
 
@@ -112,66 +118,66 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Setting                             | What it does                                                                                                     | Default |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------- |
 | Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds. | Off     |
-| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles                                     | Off     |
-| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch                                                | On      |
+| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                    | Off     |
+| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                               | On      |
 
 ### Unread badges
 
-| Setting         | What it does                                                                                                                    | Default |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| All feeds badge | Show the unread count badge on the All feeds row. Use the switch to turn it on or off, then pick its color or type a hex value. | #8e44ad |
-| Folders badge   | Show the unread count badge on folder rows. Use the switch to turn it on or off, then pick its color or type a hex value.       | #d85b9f |
-| Feeds badge     | Show the unread count badge on feed rows. Use the switch to turn it on or off, then pick its color or type a hex value.         | #8e44ad |
+| Setting         | What it does                                                                                                                    | Default     |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| All feeds badge | Show the unread count badge on the All feeds row. Use the switch to turn it on or off, then pick its color or type a hex value. | On, #8e44ad |
+| Folders badge   | Show the unread count badge on folder rows. Use the switch to turn it on or off, then pick its color or type a hex value.       | On, #d85b9f |
+| Feeds badge     | Show the unread count badge on feed rows. Use the switch to turn it on or off, then pick its color or type a hex value.         | On, #8e44ad |
 
 ### Icon visibility
 
 | Setting                       | What it does                                                               | Default |
 | ----------------------------- | -------------------------------------------------------------------------- | ------- |
 | Toolbar icons                 | Choose which icons appear in the sidebar header toolbar and in what order. |         |
-| Hide toolbar entirely         | Hide all icons in the sidebar header                                       | Off     |
-| Discover                      | Show the Discover icon in the sidebar header                               |         |
-| Divider                       | Show the Divider icon in the sidebar header                                |         |
-| Add feed                      | Show the Add feed icon in the sidebar header                               |         |
-| Manage feeds                  | Show the Manage feeds icon in the sidebar header                           |         |
-| Search                        | Show the Search icon in the sidebar header                                 |         |
-| Tags                          | Show the Tags icon in the sidebar header                                   |         |
-| Add folder                    | Show the Add folder icon in the sidebar header                             |         |
-| Sort                          | Show the Sort icon in the sidebar header                                   |         |
-| Collapse all                  | Show the Collapse all icon in the sidebar header                           |         |
-| Settings                      | Show the Settings icon in the sidebar header                               |         |
-| Reset icon order & visibility |                                                                            |         |
+| Hide toolbar entirely         | Hide all icons in the sidebar header.                                      | Off     |
+| Discover                      | Show the Discover icon in the sidebar header.                              | On      |
+| Divider                       | Show the Divider icon in the sidebar header.                               | On      |
+| Add feed                      | Show the Add feed icon in the sidebar header.                              | On      |
+| Manage feeds                  | Show the Manage feeds icon in the sidebar header.                          | On      |
+| Search                        | Show the Search icon in the sidebar header.                                | On      |
+| Tags                          | Show the Tags icon in the sidebar header.                                  | On      |
+| Add folder                    | Show the Add folder icon in the sidebar header.                            | On      |
+| Sort                          | Show the Sort icon in the sidebar header.                                  | On      |
+| Collapse all                  | Show the Collapse all icon in the sidebar header.                          | On      |
+| Settings                      | Show the Settings icon in the sidebar header.                              | On      |
+| Reset icon order & visibility | Show all toolbar icons again, in the original order.                       |         |
 
 ### Feed icons
 
-| Setting                                  | What it does                                                                                                          | Default |
-| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------- |
-| YouTube profile images                   | YouTube RSS feeds do not provide channel profile images. Videos will always use the default video play icon.          |         |
-| Use site icons/favicons for RSS feeds    | Replace the standard RSS feed icon with the feed's own logo when it has one, otherwise the site favicon               | Off     |
-| Use album/show artwork for Podcast feeds | Replace the standard podcast mic icon with the album/show artwork when one is available                               | Off     |
-| Use profile images for Mastodon feeds    | Replace the standard Mastodon feed icon with the feed profile image when one is available, otherwise the site favicon | Off     |
+| Setting                                  | What it does                                                                                                           | Default |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| YouTube profile images                   | YouTube RSS feeds do not provide channel profile images. Videos will always use the default video play icon.           |         |
+| Use site icons/favicons for RSS feeds    | Replace the standard RSS feed icon with the feed's own logo when it has one, otherwise the site favicon.               | Off     |
+| Use album/show artwork for Podcast feeds | Replace the standard podcast mic icon with the album/show artwork when one is available.                               | Off     |
+| Use profile images for Mastodon feeds    | Replace the standard Mastodon feed icon with the feed profile image when one is available, otherwise the site favicon. | Off     |
 
 ### Sidebar padding
 
-| Setting       | What it does                                                 | Default |
-| ------------- | ------------------------------------------------------------ | ------- |
-| Left padding  | Adjust left padding for folder and feed rows in the sidebar  | 2       |
-| Right padding | Adjust right padding for folder and feed rows in the sidebar | 2       |
+| Setting       | What it does                                                  | Default |
+| ------------- | ------------------------------------------------------------- | ------- |
+| Left padding  | Adjust left padding for folder and feed rows in the sidebar.  | 2       |
+| Right padding | Adjust right padding for folder and feed rows in the sidebar. | 2       |
 
 ### Row spacing
 
-| Setting                 | What it does                                                         | Default |
-| ----------------------- | -------------------------------------------------------------------- | ------- |
-| Sidebar row spacing     | Adjust the height between folder and feed rows in the sidebar        | 10      |
-| Sidebar row indentation | Adjust the indentation of feeds nested inside folders in the sidebar | 20      |
+| Setting                 | What it does                                                          | Default |
+| ----------------------- | --------------------------------------------------------------------- | ------- |
+| Sidebar row spacing     | Adjust the height between folder and feed rows in the sidebar.        | 10      |
+| Sidebar row indentation | Adjust the indentation of feeds nested inside folders in the sidebar. | 20      |
 
 ## Media
 
 ### Playback progress
 
-| Setting                       | What it does                                                                           | Default |
-| ----------------------------- | -------------------------------------------------------------------------------------- | ------- |
-| Remember playback progress    | Save and restore podcast and video playback position across reader and plugin restarts | On      |
-| Clear saved playback progress | Remove all remembered podcast and video resume positions stored by the plugin          |         |
+| Setting                       | What it does                                                                            | Default |
+| ----------------------------- | --------------------------------------------------------------------------------------- | ------- |
+| Remember playback progress    | Save and restore podcast and video playback position across reader and plugin restarts. | On      |
+| Clear saved playback progress | Remove all remembered podcast and video resume positions stored by the plugin.          |         |
 
 ### Video player
 
@@ -199,15 +205,15 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Downloaded podcasts
 
-| Setting             | What it does | Default |
-| ------------------- | ------------ | ------- |
-| Downloaded podcasts |              |         |
+| Setting             | What it does                                                                                          | Default |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | ------- |
+| Downloaded podcasts | The podcast audio on this device, by show. See [Listen to podcasts](../how-to/Listen-to-podcasts.md). |         |
 
 ### Third-party services
 
-| Setting                  | What it does | Default |
-| ------------------------ | ------------ | ------- |
-| YouTube terms of service |              |         |
+| Setting                  | What it does                                                                                                                                                                                                                                          | Default |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| YouTube terms of service | This plugin uses the YouTube IFrame API for video playback. By using this feature, you agree to be bound by the YouTube terms of service. Playing a video in the reader also contacts Obsidian's embed host (releases.obsidian.md) with the video ID. |         |
 
 ## Article saving
 
@@ -216,41 +222,41 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                  | Default         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
 | Save path            | Default folder to save articles. Leave it blank to save to the vault root.                                                                                                                                                                                                                                                                                                    | RSS articles/   |
-| Add saved tag        | Automatically add the saved tag to saved articles                                                                                                                                                                                                                                                                                                                             | On              |
+| Add saved tag        | Automatically add the saved tag to saved articles.                                                                                                                                                                                                                                                                                                                            | On              |
 | Default save version | Choose what `{{content}}` saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. `{{content}}` controls placement in the template; `{{summary}}` keeps its existing output. Options: RSS content, Fetched content. | Fetched content |
-| Fetch timeout        | Timeout in seconds for fetching full article content (prevents hanging)                                                                                                                                                                                                                                                                                                       | 10              |
+| Fetch timeout        | Timeout in seconds for fetching full article content (prevents hanging).                                                                                                                                                                                                                                                                                                      | 10              |
 
 ### Default template
 
-| Setting                  | What it does | Default |
-| ------------------------ | ------------ | ------- |
-| Template precedence      |              |         |
-| Default article template |              |         |
-| Template actions         |              |         |
-| Template variables       |              |         |
+| Setting                  | What it does                                                                                                                                                                                                        | Default |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Template precedence      | Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version. |         |
+| Default article template | The built-in template. It is used when neither the feed nor the global default saved template sets one.                                                                                                             |         |
+| Template actions         | Use the default template for new saves, save it as a named template, reset it, or clear it.                                                                                                                         |         |
+| Template variables       | The placeholders you can use in a template. See [Template variables](Template-variables.md).                                                                                                                        |         |
 
 ### Saved templates
 
-| Setting         | What it does | Default |
-| --------------- | ------------ | ------- |
-| Saved templates |              |         |
+| Setting         | What it does          | Default |
+| --------------- | --------------------- | ------- |
+| Saved templates | Your saved templates. |         |
 
 ## Highlights
 
 ### Highlighting
 
-| Setting                  | What it does                                                        | Default |
-| ------------------------ | ------------------------------------------------------------------- | ------- |
-| Enable word highlighting | Highlight specified words in article titles, summaries, and content | Off     |
+| Setting                  | What it does                                                         | Default |
+| ------------------------ | -------------------------------------------------------------------- | ------- |
+| Enable word highlighting | Highlight specified words in article titles, summaries, and content. | Off     |
 
 ### Highlight locations
 
-| Setting                          | What it does                                                     | Default |
-| -------------------------------- | ---------------------------------------------------------------- | ------- |
-| Choose where to apply highlights |                                                                  |         |
-| Highlight in titles              | Apply highlights to article titles in the list/card view         | On      |
-| Highlight in summaries           | Apply highlights to article summaries in card view and feed view | On      |
-| Highlight in content             | Apply highlights to article content in reader view               | On      |
+| Setting                          | What it does                                                      | Default |
+| -------------------------------- | ----------------------------------------------------------------- | ------- |
+| Choose where to apply highlights | The heading of the settings below.                                |         |
+| Highlight in titles              | Apply highlights to article titles in the list/card view.         | On      |
+| Highlight in summaries           | Apply highlights to article summaries in card view and feed view. | On      |
+| Highlight in content             | Apply highlights to article content in reader view.               | On      |
 
 ### Highlight words
 
@@ -268,39 +274,39 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Keyword rules
 
-| Setting              | What it does                                                                                                                               | Default |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Keyword rules        | Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules. |         |
-| Rule fields          |                                                                                                                                            |         |
-| Bypass keyword rules |                                                                                                                                            |         |
-| Opening an article   |                                                                                                                                            |         |
+| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                       | Default |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Keyword rules        | Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules.                                                                                                                                                                                                                                                         |         |
+| Rule fields          | Each rule can search four fields: title (the article title), preview (the preview text the feed supplied, shown on cards and in the feed view, even when summaries are hidden), content (the article body, or the feed description when there is none), and URL (the article link). Partial matches the keyword anywhere in a field. Exact matches it only as a whole word.                        |         |
+| Bypass keyword rules | The bypass keyword rules option in the dashboard filter menu turns off all keyword rules at once, including per-feed rules, so it also passes every article.                                                                                                                                                                                                                                       |         |
+| Opening an article   | Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited. |         |
 
 ## Tags
 
 ### Auto tagging
 
-| Setting                | What it does                                                                                         | Default |
-| ---------------------- | ---------------------------------------------------------------------------------------------------- | ------- |
-| Tag for video articles | Default tag for RSS articles with detected video content (YouTube feeds use the dedicated tag below) |         |
-| Default Mastodon tag   | Default tag for Mastodon feeds                                                                       |         |
-| Default YouTube tag    | Tag used for auto-tagged YouTube content                                                             |         |
-| Default podcast tag    | Default tag for podcast episodes                                                                     |         |
-| Default RSS tag        | Default tag for RSS articles                                                                         |         |
-| Default smallweb tag   | Default tag for smallweb articles                                                                    |         |
-| Reset tag names        | Restore all tag names to their out-of-the-box defaults.                                              |         |
+| Setting                | What it does                                                                                          | Default  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
+| Tag for video articles | Default tag for RSS articles with detected video content (YouTube feeds use the dedicated tag below). | Video    |
+| Default Mastodon tag   | Default tag for Mastodon feeds.                                                                       | None     |
+| Default YouTube tag    | Tag used for auto-tagged YouTube content.                                                             | Video    |
+| Default podcast tag    | Default tag for podcast episodes.                                                                     | podcast  |
+| Default RSS tag        | Default tag for RSS articles.                                                                         | RSS      |
+| Default smallweb tag   | Default tag for smallweb articles.                                                                    | smallweb |
+| Reset tag names        | Restore all tag names to their out-of-the-box defaults.                                               |          |
 
 ### Tag shape
 
 | Setting   | What it does                                                                                    | Default |
 | --------- | ----------------------------------------------------------------------------------------------- | ------- |
-| Tag shape | Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views. |         |
+| Tag shape | Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views. | Pill    |
 
 ### Tag appearance defaults
 
 | Setting                    | What it does                                                    | Default |
 | -------------------------- | --------------------------------------------------------------- | ------- |
-| Background                 |                                                                 |         |
-| Text                       |                                                                 |         |
+| Background                 | The background color and opacity of new tags.                   | #8a5cf5 |
+| Text                       | The text color and opacity of new tags.                         | #ffffff |
 | Preview                    | Preview the new defaults here. Nothing changes until you apply. |         |
 | Apply tag defaults         | Choose whether existing tags change too, or only new ones.      |         |
 | Reset all tags to defaults | Clear every tag's background and text overrides.                |         |
@@ -324,7 +330,7 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 | Setting                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Default |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Metadata data.json location | Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync. |         |
+| Metadata data.json location | Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync. | Empty   |
 
 ### Default folders
 
@@ -341,9 +347,9 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 | Setting                     | What it does                                                                                                                                                                                                                                                             | Default |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Storage status              |                                                                                                                                                                                                                                                                          |         |
-| Storage health check        |                                                                                                                                                                                                                                                                          |         |
-| Leftover article state file |                                                                                                                                                                                                                                                                          |         |
+| Storage status              | The current storage mode, folders, number of feeds and last check.                                                                                                                                                                                                       |         |
+| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                                                                                                                                                                            |         |
+| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                                                                                                                                                                             |         |
 | Storage actions             | Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows. |         |
 
 ## Import/Export
@@ -359,17 +365,17 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Actions
 
-| Setting                   | What it does | Default |
-| ------------------------- | ------------ | ------- |
-| Import and export actions |              |         |
+| Setting                   | What it does                                                                             | Default |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------- |
+| Import and export actions | Import or export your data. See [Back up and restore](../how-to/Back-up-and-restore.md). |         |
 
 ## FreshRSS
 
 | Setting                 | What it does                                                                           | Default |
 | ----------------------- | -------------------------------------------------------------------------------------- | ------- |
 | FreshRSS setup guide    | How to prepare your server, create the secret and connect.                             |         |
-| FreshRSS endpoint       | Enter your API endpoint. Changes apply when you test the connection.                   |         |
-| SecretStorage reference | Link an Obsidian secret containing a JSON object with username and apiPassword fields. |         |
+| FreshRSS endpoint       | Enter your API endpoint. Changes apply when you test the connection.                   | Empty   |
+| SecretStorage reference | Link an Obsidian secret containing a JSON object with username and apiPassword fields. | Empty   |
 | Test connection         | Save the endpoint and reference, then test the FreshRSS connection.                    |         |
 | FreshRSS pull status    | The most recent FreshRSS pull attempt and successful pull.                             |         |
 
@@ -381,33 +387,33 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### About
 
-| Setting     | What it does | Default |
-| ----------- | ------------ | ------- |
-| Description |              |         |
+| Setting     | What it does                       | Default |
+| ----------- | ---------------------------------- | ------- |
+| Description | A short description of the plugin. |         |
 
 ### Links
 
-| Setting         | What it does | Default |
-| --------------- | ------------ | ------- |
-| GitHub          |              |         |
-| Report issue    |              |         |
-| Discord         |              |         |
-| Security policy |              |         |
+| Setting         | What it does                | Default |
+| --------------- | --------------------------- | ------- |
+| GitHub          | Open the repository.        |         |
+| Report issue    | Open a new issue on GitHub. |         |
+| Discord         | Open the Discord server.    |         |
+| Security policy | Open the security policy.   |         |
 
 ### Support development
 
-| Setting         | What it does | Default |
-| --------------- | ------------ | ------- |
-| Buy me a coffee |              |         |
-| Ko-fi           |              |         |
+| Setting         | What it does        | Default |
+| --------------- | ------------------- | ------- |
+| Buy me a coffee | Support the author. |         |
+| Ko-fi           | Support the author. |         |
 
 ### Other plugins by the author
 
-| Setting               | What it does | Default |
-| --------------------- | ------------ | ------- |
-| Advanced Multi Column |              |         |
-| Media Slider          |              |         |
-| Zen Space             |              |         |
+| Setting               | What it does                 | Default |
+| --------------------- | ---------------------------- | ------- |
+| Advanced Multi Column | Open the page of the plugin. |         |
+| Media Slider          | Open the page of the plugin. |         |
+| Zen Space             | Open the page of the plugin. |         |
 
 <!-- end generated -->
 

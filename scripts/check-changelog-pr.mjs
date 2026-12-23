@@ -31,7 +31,8 @@ export function validatePullRequest({
     ...fragments.flatMap(
       (file) =>
         parseFragment(file.source, file.path, {
-          requireDocs: !isReleaseBranch,
+          // Release branches carry picks of fragments that dev already checked.
+          requireDocs: !isReleaseBranch && !baseRef.startsWith("release/"),
         }).issues,
     ),
   );
