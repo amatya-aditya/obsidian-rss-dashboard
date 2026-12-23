@@ -358,6 +358,43 @@ describe("BackgroundImportService", () => {
     });
   });
 
+  describe("feed names (#2123)", () => {
+    async function importWithName(name: string) {
+      const stored: Feed = {
+        title: name,
+        url: "https://example.com/feed.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+      };
+      const deps = makeDeps({ feeds: [stored] });
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+        ...stored,
+        title: "Website title",
+        items: [{ title: "Article", guid: "a", feedTitle: "Website title" }],
+      });
+      const service = new BackgroundImportService(
+        deps,
+      ) as unknown as TestableBackgroundImportService;
+      service.backgroundImportQueue = [{ ...stored }];
+      service.backgroundImportTotalCount = 1;
+      await service.processBackgroundImportWorker(1, 1, false);
+      const feed = deps._settings.feeds[0];
+      return [feed?.title, feed?.items[0]?.feedTitle];
+    }
+
+    it("keeps the imported name on the feed and its articles", async () => {
+      expect(await importWithName("My name")).toEqual(["My name", "My name"]);
+    });
+
+    it("takes the website title when the import had no name", async () => {
+      expect(await importWithName("Unnamed feed")).toEqual([
+        "Website title",
+        "Website title",
+      ]);
+    });
+  });
+
   describe("parseFeedWithTimeout", () => {
     it("reports a successfully hydrated imported feed for post-import work", async () => {
       const onFeedImported = vi.fn();
@@ -514,7 +551,7 @@ describe("BackgroundImportService", () => {
   // ── mergeBackgroundImportedFeed ──────────────────────────────────────────────
 
   describe("mergeBackgroundImportedFeed", () => {
-    it("updates title, author, and items from parsedFeed when feed URL matches", async () => {
+    it("keeps the stored title and takes author and items from parsedFeed", async () => {
       const existingFeed: Feed = {
         title: "Old Title",
         url: "https://example.com/feed.xml",
@@ -562,7 +599,7 @@ describe("BackgroundImportService", () => {
         service as unknown as TestableBackgroundImportService
       ).mergeBackgroundImportedFeed(feedMetadata, parsedFeed);
 
-      expect(deps._settings.feeds[0].title).toBe("New Title");
+      expect(deps._settings.feeds[0].title).toBe("Old Title");
       expect(deps._settings.feeds[0].author).toBe("Author Name");
       expect(deps._settings.feeds[0].items).toHaveLength(1);
     });
