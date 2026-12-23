@@ -2,6 +2,18 @@
 type: how-to
 since: 2.0.0
 verified: a39ca281
+covers:
+  - src/components/podcast-episode-list.ts
+  - src/services/podcast-deletion-queue.ts
+  - src/services/podcast-download-paths.ts
+  - src/services/podcast-download-retention.ts
+  - src/services/podcast-download-service.ts
+  - src/settings/tabs/downloaded-podcasts-section.ts
+  - src/utils/podcast-chapters.ts
+  - src/views/podcast-download-menu.ts
+  - src/views/podcast-episode-details.ts
+  - src/views/podcast-notes.ts
+  - src/views/podcast-player.ts
 ---
 
 # Listen to podcasts

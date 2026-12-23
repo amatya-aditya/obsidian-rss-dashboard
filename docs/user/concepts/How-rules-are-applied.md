@@ -2,6 +2,13 @@
 type: concept
 since: 2.2.0
 verified: a39ca281
+covers:
+  - src/components/keyword-filter-editor.ts
+  - src/components/keyword-filter-rule-row.ts
+  - src/services/article-filters.ts
+  - src/services/highlight-service.ts
+  - src/services/keyword-auto-read-service.ts
+  - src/services/keyword-filter-service.ts
 ---
 
 # How rules are applied

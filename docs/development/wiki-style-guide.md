@@ -39,12 +39,42 @@ instead.
 type: how-to
 since: 2.8.0
 verified: a39ca281
+covers:
+  - src/services/highlight-service.ts
+  - src/hotkeys/
 ---
 ```
 
 `since` is the first version that has the feature the page describes. `verified`
 is the commit on `dev` at which you checked every behavior claim against the
 code. Update it only when you check the whole page again.
+
+`covers` lists the source files that decide what the page says. End a folder
+with `/`. For a page with no code behind it, write `covers: none - <reason>`.
+`npm run check:docs-coverage` fails in CI when the list is missing or names a
+file that does not exist.
+
+## Keep pages current
+
+- **Changelog fragment.** Each fragment has a `docs:` line with the wiki pages
+  that the change updates, or `none - <reason>`. See the
+  [release notes workflow](release-notes-workflow.md).
+- **Generated tables.** The tables between `<!-- generated: … -->` and
+  `<!-- end generated -->` in [Settings](../user/reference/Settings.md),
+  [Commands](../user/reference/Commands.md) and
+  [Template variables](../user/reference/Template-variables.md) come from the
+  code, and a unit test fails when they differ. After you change a setting, a
+  command or a template variable, run `npm run docs:reference`. It writes the
+  rows. For commands and variables, it keeps the other columns, which are
+  written by hand, and puts `TODO: describe` in a new row. The test fails until
+  you replace that text.
+- **Settings paths.** The same test checks that each
+  `Settings → RSS Dashboard → …` path in the wiki uses names that the app has.
+- **Release gate.** `npm run check:docs-current` lists the pages whose covered
+  code changed after their `verified` commit. Check each page, then set
+  `verified` to the current commit of `dev`. `npm run check:release-ready`
+  fails for a stable version while a page is on the list, and prints the list
+  for a beta. `CONTEXT.md` and `docs/SECURITY.md` are on it too.
 
 ## Page body
 

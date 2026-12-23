@@ -2,11 +2,14 @@
 type: reference
 since: 2.3.0
 verified: a39ca281
+covers:
+  - src/hotkeys/
+  - src/modals/shortcut-help-modal.ts
 ---
 
 # Keyboard shortcuts
 
-This page lists every key that works in the dashboard, the Reader and the sidebar, and every command you can give a hotkey.
+This page lists every key that works in the dashboard, the Reader and the sidebar.
 
 To see the keys inside Obsidian, do one of these:
 
@@ -23,7 +26,7 @@ To keep a copy, select **Save keyboard shortcuts to a vault note** in that windo
 - Dashboard keys do nothing while a button or link has focus.
 - They do nothing together with `Ctrl`, `Cmd` or `Alt`, so your Obsidian hotkeys keep working.
 - If you hold a key, only the keys that move between articles or sidebar items, scroll, or change the font size repeat. All other keys act once.
-- You cannot change these keys. To use other ones, give the matching command a hotkey.
+- You cannot change these keys. To use other ones, give the matching [command](Commands.md) a hotkey.
 
 ## General Navigation
 
@@ -130,64 +133,9 @@ _Added in 3.0.0._
 | --------- | ------------------------------------------------------------------------------------------ |
 | Shift + m | Add a timestamp to the saved note, while the podcast or YouTube player controls have focus |
 
-## Commands without default hotkeys
-
-No command has a default hotkey. To add one, go to **Settings → Hotkeys** and search for `RSS Dashboard`.
-
-### Always available
-
-| Command                        | Action                                                                                                                                                                 |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Open dashboard                 | Open the dashboard                                                                                                                                                     |
-| Open RSS Discover              | Open the Discover page                                                                                                                                                 |
-| Refresh feeds                  | Refresh all feeds                                                                                                                                                      |
-| Apply feed limits to all feeds | Run retention on all feeds now                                                                                                                                         |
-| Import OPML/XML                | Import feeds from a file                                                                                                                                               |
-| Export OPML                    | Export your feeds to a file                                                                                                                                            |
-| Import starred articles        | Import starred articles from another reader                                                                                                                            |
-| Import user preferences        | Import your preferences                                                                                                                                                |
-| Export user preferences        | Export your preferences                                                                                                                                                |
-| Show keyboard shortcuts        | Open the list of keys                                                                                                                                                  |
-| Toggle video focus mode        | Show only the video, without its description                                                                                                                           |
-| Toggle podcast chapter markers | Show or hide chapter markers on the seek bar                                                                                                                           |
-| Toggle version in status bar   | Show or hide the plugin version in the status bar                                                                                                                      |
-| Open settings: (page name)     | Open one settings page. There is a command for each page: general, storage, display, sidebar, media, article saving, highlights, rules, tags, import/export and about. |
-
-### While a dashboard is open
-
-| Command                             | Action                                               |
-| ----------------------------------- | ---------------------------------------------------- |
-| Toggle sidebar                      | Show or hide the sidebar                             |
-| Focus article search                | Move to the article search field                     |
-| Clear dashboard filters             | Remove the active filters                            |
-| Show all articles                   | Show read and unread articles                        |
-| Show unread articles                | Show only unread articles                            |
-| Show read articles                  | Show only read articles                              |
-| Show starred articles               | Show only starred articles                           |
-| Switch to list view                 | Use list view                                        |
-| Switch to card view                 | Use card view                                        |
-| Switch to feed view                 | Use feed view                                        |
-| Collapse all folders                | Close all folders in the sidebar                     |
-| Expand all folders                  | Open all folders in the sidebar                      |
-| Mark all articles in view as read   | Mark the filtered articles as read, without asking   |
-| Mark all articles in view as unread | Mark the filtered articles as unread, without asking |
-
-### While the Reader is open
-
-| Command                          | Action                                                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Go to next article in reader     | Open the next article                                                                                    |
-| Go to previous article in reader | Open the previous article                                                                                |
-| Close reader                     | Close the Reader                                                                                         |
-| Toggle starred in reader         | Star or unstar the article                                                                               |
-| Toggle read in reader            | Mark the article as read or unread                                                                       |
-| Open tags menu in reader         | Open the tags menu                                                                                       |
-| Open original article in browser | Open the article's web page                                                                              |
-| Add podcast timestamp            | Add the current podcast position to the saved note. Listed only for a podcast that can take a timestamp. |
-| Add YouTube timestamp            | Add the current video position to the saved note. Listed only while a YouTube video is open.             |
-
 ## Related pages
 
+- [Commands](Commands.md)
 - [Search the sidebar](../how-to/Search-the-sidebar.md)
 - [Read and save articles](../get-started/Read-and-save-articles.md)
 - [Listen to podcasts](../how-to/Listen-to-podcasts.md)

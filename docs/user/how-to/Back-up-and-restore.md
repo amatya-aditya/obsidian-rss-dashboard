@@ -2,6 +2,13 @@
 type: how-to
 since: 2.2.0
 verified: a39ca281
+covers:
+  - src/services/auto-backup-coordinator.ts
+  - src/services/backup-service.ts
+  - src/services/import-export-service.ts
+  - src/services/settings-import-applier.ts
+  - src/services/storage-bundle-parsers.ts
+  - src/settings/tabs/import-export-settings-sections.ts
 ---
 
 # Back up and restore

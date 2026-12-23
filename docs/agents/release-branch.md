@@ -23,6 +23,8 @@ method those steps leave out.
   with its test, instead of aborting for good.
 - `CHANGELOG.md` conflict context can show lines for PRs you did not pick. Keep only the lines for
   PRs that are on the branch.
+- `release/2.9.0` rejects the `docs:` line of a changelog fragment, because its
+  parser is older than that field. Remove the line from the fragment in the pick.
 - A pick can apply cleanly and still land in the wrong place. Run the gate after each batch.
 
 ## Gate before the PR

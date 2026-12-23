@@ -2,6 +2,10 @@
 type: how-to
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/settings/about-search-definitions.ts
+  - src/utils/build-info.ts
+  - src/utils/github-issue-page.ts
 ---
 
 # Report a bug

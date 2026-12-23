@@ -5,6 +5,33 @@ status: active
 title: Domain vocabulary — the plugin's user-facing terms
 parent: goals
 tags: [domain, vocabulary]
+verified: a39ca281
+covers:
+  - src/services/article-filters.ts
+  - src/services/feed-storage-repository.ts
+  - src/services/feed-storage-shard.ts
+  - src/services/freshrss-normal-refresh.ts
+  - src/services/highlight-service.ts
+  - src/services/keyword-auto-read-service.ts
+  - src/services/keyword-filter-service.ts
+  - src/services/metadata-location.ts
+  - src/services/podcast-deletion-queue.ts
+  - src/services/podcast-download-inventory.ts
+  - src/services/podcast-download-paths.ts
+  - src/services/podcast-download-retention.ts
+  - src/services/podcast-download-service.ts
+  - src/services/settings-store.ts
+  - src/services/sidebar-search-service.ts
+  - src/services/storage-cleanup.ts
+  - src/services/storage-defaults.ts
+  - src/services/storage-health-check.ts
+  - src/services/tag-applier.ts
+  - src/services/user-state-journal.ts
+  - src/services/user-state-store.ts
+  - src/settings/tab-names.ts
+  - src/utils/save-version.ts
+  - src/views/podcast-notes.ts
+  - src/views/podcast-player.ts
 ---
 
 # RSS Dashboard
@@ -70,7 +97,7 @@ The opt-in rule, set in Podcast downloads, that queues a downloaded episode for 
 _Avoid_: Auto-delete (unqualified), cleanup policy, podcast expiry setting, TTL
 
 **Retention countdown**:
-The muted suffix a [[Downloaded podcasts list]] row shows beside its title while [[Podcast download retention]] is on: `3 days left` counted in whole days, `today` inside the final 24 hours, and `expired` once past due. A row with no [[Download time]] and a [[Kept download]] show none.
+The muted suffix a [[Downloaded podcasts list]] row shows beside its title while [[Podcast download retention]] is on: `3 days left` counted in whole days, `tomorrow` when 24 to 48 hours are left, `today` inside the final 24 hours, and `expired` once past due. A row with no [[Download time]] and a [[Kept download]] show none.
 _Avoid_: Expiry date, time remaining, age
 
 **Kept download**:

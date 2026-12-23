@@ -2,6 +2,21 @@
 type: how-to
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/components/plugin-folder-data-missing-banner.ts
+  - src/components/storage-read-only-banner.ts
+  - src/services/feed-parser/feed-discovery.ts
+  - src/services/feed-parser/feed-errors.ts
+  - src/services/feed-parser/feed-fetch.ts
+  - src/services/feed-parser/feed-validation.ts
+  - src/services/uri-action-handler.ts
+  - src/services/youtube-rss-resolver.ts
+  - src/utils/full-article-fetch-failure.ts
+  - src/utils/full-article-fetch.ts
+  - src/utils/proxy-utils.ts
+  - src/utils/reader-article-fetch.ts
+  - src/views/podcast-player.ts
+  - src/views/video-player.ts
 ---
 
 # Troubleshooting and FAQ

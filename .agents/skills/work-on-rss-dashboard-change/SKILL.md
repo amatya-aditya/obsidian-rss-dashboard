@@ -116,7 +116,10 @@ pull request that changes `CHANGELOG.md`, unless a `release/*` branch targets
 
 - After the behavior is complete, write one concise bullet in
   `changelog/<issue>-<slug>.md` under a frontmatter `type:` of `feature`,
-  `fix`, `chore`, or `docs`, following an existing fragment's shape.
+  `fix`, or `developer`, with `issue:` and `docs:` lines. `docs:` names the
+  wiki pages the change updates (`docs: Settings, Tags`) or says
+  `none - <reason>`. Read "Keep pages current" in
+  `docs/development/wiki-style-guide.md`.
 - Put the exact `[GH Issue #N](exact-url)` link in the fragment when a canonical
   GitHub issue URL is supplied. Preserve the exact URL so GitHub can create the
   repository cross-reference.

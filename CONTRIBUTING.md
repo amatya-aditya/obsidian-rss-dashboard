@@ -228,6 +228,8 @@ npm run check:icons           # Every icon id in src is carried by the test stub
 npm run check:node-modules    # No nested node_modules/node_modules (a second jsdom)
 npm run check:test-types      # Type check the tests against the Obsidian stub
 npm run check:doc-links       # Relative links in Markdown resolve
+npm run check:docs-coverage   # Every wiki page lists the source files it covers
+npm run docs:reference        # Rewrite the wiki tables of settings, commands and variables
 npm run format:check          # Prettier formatting of the whole repository
 ```
 

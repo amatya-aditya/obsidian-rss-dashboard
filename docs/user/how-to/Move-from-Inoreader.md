@@ -2,6 +2,14 @@
 type: how-to
 since: 2.7.0
 verified: a39ca281
+covers:
+  - src/modals/import-opml-modal.ts
+  - src/modals/import-starred-modal.ts
+  - src/services/opml-import-preview-model.ts
+  - src/services/opml-manager.ts
+  - src/services/starred-import-mapper.ts
+  - src/services/starred-import-merge.ts
+  - src/services/starred-import-preview-model.ts
 ---
 
 # Move from Inoreader

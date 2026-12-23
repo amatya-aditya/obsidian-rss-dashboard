@@ -2,6 +2,7 @@
 type: concept
 since: 1.0.0
 verified: a39ca281
+covers: none - explains the purpose of the plugin, and each feature has its own page
 ---
 
 # Why RSS Dashboard

@@ -2,6 +2,11 @@
 type: how-to
 since: 2.7.0
 verified: a39ca281
+covers:
+  - src/modals/import-starred-modal.ts
+  - src/services/starred-import-mapper.ts
+  - src/services/starred-import-merge.ts
+  - src/services/starred-import-preview-model.ts
 ---
 
 # Import starred articles
