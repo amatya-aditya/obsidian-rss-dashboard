@@ -2,6 +2,10 @@
 type: concept
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/services/article-filters.ts
+  - src/services/feed-parser/feed-retention.ts
+  - src/utils/settings-normalization.ts
 ---
 
 # How retention works

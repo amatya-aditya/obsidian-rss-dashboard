@@ -2,6 +2,12 @@
 type: how-to
 since: 2.1.8
 verified: a39ca281
+covers:
+  - src/modals/feed-manager/edit-feed-modal.ts
+  - src/modals/feed-manager/edit-feed-options-section.ts
+  - src/modals/feed-manager/edit-feed-save.ts
+  - src/services/keyword-auto-read-service.ts
+  - src/services/keyword-filter-service.ts
 ---
 
 # Give a feed its own rules

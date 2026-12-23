@@ -2,6 +2,11 @@
 type: how-to
 since: 2.2.0
 verified: a39ca281
+covers:
+  - src/modals/import-opml-modal.ts
+  - src/modals/opml-overwrite-confirm-modal.ts
+  - src/services/opml-import-preview-model.ts
+  - src/services/opml-manager.ts
 ---
 
 # Move from any reader with OPML

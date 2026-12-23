@@ -2,6 +2,17 @@
 type: how-to
 since: 2.4.0
 verified: a39ca281
+covers:
+  - src/components/plugin-folder-data-missing-banner.ts
+  - src/components/staged-storage-recovery-status.ts
+  - src/services/feed-storage-repository.ts
+  - src/services/feed-storage-shard.ts
+  - src/services/metadata-location.ts
+  - src/services/settings-group-merge.ts
+  - src/services/settings-store.ts
+  - src/services/storage-defaults.ts
+  - src/services/user-state-journal.ts
+  - src/services/user-state-store.ts
 ---
 
 # Sync across devices

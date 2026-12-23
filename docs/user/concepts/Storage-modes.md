@@ -2,6 +2,17 @@
 type: concept
 since: 2.3.0
 verified: a39ca281
+covers:
+  - src/services/feed-storage-repository.ts
+  - src/services/feed-storage-shard.ts
+  - src/services/metadata-location.ts
+  - src/services/settings-store.ts
+  - src/services/storage-cleanup.ts
+  - src/services/storage-defaults.ts
+  - src/services/storage-health-check.ts
+  - src/services/user-state-journal.ts
+  - src/services/user-state-store.ts
+  - src/settings/tabs/storage-settings-sections.ts
 ---
 
 # Storage modes

@@ -2,6 +2,15 @@
 type: concept
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/services/feed-parser/feed-fetch-proxies.ts
+  - src/services/feed-refresh-runner.ts
+  - src/services/feed-refresh-scheduler.ts
+  - src/services/feed-timeout.ts
+  - src/utils/proxy-health.ts
+  - src/utils/proxy-utils.ts
+  - src/utils/refresh-intervals.ts
+  - src/utils/refresh-timeout.ts
 ---
 
 # How refresh works

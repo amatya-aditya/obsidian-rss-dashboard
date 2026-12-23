@@ -2,6 +2,9 @@
 type: reference
 since: 2.7.0
 verified: a39ca281
+covers:
+  - src/services/starred-import-mapper.ts
+  - src/services/starred-import-merge.ts
 ---
 
 # Starred import compatibility

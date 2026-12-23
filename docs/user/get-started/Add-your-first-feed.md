@@ -2,6 +2,14 @@
 type: tutorial
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/modals/feed-manager/add-feed-modal.ts
+  - src/modals/feed-manager/add-feed-options-section.ts
+  - src/modals/feed-preview-modal.ts
+  - src/services/feed-subscription-service.ts
+  - src/services/uri-action-handler.ts
+  - src/views/discover-view.ts
+  - src/views/kagi-smallweb-view.ts
 ---
 
 # Add your first feed

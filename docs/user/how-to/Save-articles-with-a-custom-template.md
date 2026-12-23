@@ -2,6 +2,14 @@
 type: how-to
 since: 2.1.8
 verified: a39ca281
+covers:
+  - src/modals/custom-save-modal.ts
+  - src/services/article-saver.ts
+  - src/services/article-template/
+  - src/settings/modals/settings-modals.ts
+  - src/settings/tabs/article-saving-templates-section.ts
+  - src/utils/save-version.ts
+  - src/utils/saved-template-utils.ts
 ---
 
 # Save articles with a custom template

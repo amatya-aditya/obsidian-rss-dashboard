@@ -40,9 +40,12 @@ There is no `area: documentation`; use the `documentation` type.
 1. Open PRs against dev.
 2. Do not add a changelog fragment while behavior is incomplete or speculative.
 3. When a user-visible change is complete, add
-   `changelog/<issue>-<slug>.md` with YAML frontmatter fields `type` and
-   `issue`, followed by one Markdown release-note bullet. Supported types are
-   `feature`, `fix`, and `developer`; `issue` is the canonical issue URL.
+   `changelog/<issue>-<slug>.md` with YAML frontmatter fields `type`, `issue`
+   and `docs`, followed by one Markdown release-note bullet. Supported types
+   are `feature`, `fix`, and `developer`; `issue` is the canonical issue URL.
+   `docs` names the wiki pages the change updates, as file names without `.md`
+   (`docs: Settings, Listen-to-podcasts`), or says `none - <reason>`. Fragments
+   from before this field need it only when a PR edits them.
 4. Keep one active fragment per issue. Update an existing fragment when a PR
    supersedes its wording; do not create a duplicate.
 5. For PRs without a release note, apply the `changelog: none` label. CI checks

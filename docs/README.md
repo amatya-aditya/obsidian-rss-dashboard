@@ -35,6 +35,8 @@ Master the everyday tasks that make RSS Dashboard powerful.
 - **[Tags Primer](./user/concepts/Tags.md)** — Organize feeds and articles with automatic and manual tags. Learn precedence, backfill strategies, and filter modes.
 - **[Search the Sidebar](./user/how-to/Search-the-sidebar.md)** — Filter feeds, folders, and tags from the sidebar, open and clear search on desktop and mobile, and find article-title search in the dashboard menu.
 - **[Keyboard Shortcuts](./user/reference/Keyboard-shortcuts.md)** — Quick reference for all available shortcuts. Open it with `?`, the **Show keyboard shortcuts** command, or Settings → RSS Dashboard → General.
+- **[Settings](./user/reference/Settings.md)** — Every setting with its description and default value.
+- **[Commands](./user/reference/Commands.md)** — Every command in the command palette, and when it is available.
 - **[Syncing Guide](./user/how-to/Sync-across-devices.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
 - **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles (one-way).
 - **[Listen to Podcasts](./user/how-to/Listen-to-podcasts.md)** — Add a podcast, play episodes, and download them.

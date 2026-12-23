@@ -29,7 +29,10 @@ export function validatePullRequest({
   );
   issues.push(
     ...fragments.flatMap(
-      (file) => parseFragment(file.source, file.path).issues,
+      (file) =>
+        parseFragment(file.source, file.path, {
+          requireDocs: !isReleaseBranch,
+        }).issues,
     ),
   );
   if (!none && fragments.length === 0 && !isReleaseBranch) {

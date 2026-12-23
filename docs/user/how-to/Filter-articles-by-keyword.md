@@ -2,6 +2,12 @@
 type: how-to
 since: 2.2.0
 verified: a39ca281
+covers:
+  - src/components/keyword-filter-editor.ts
+  - src/components/keyword-filter-rule-row.ts
+  - src/services/keyword-auto-read-service.ts
+  - src/services/keyword-filter-service.ts
+  - src/settings/rules-search-definitions.ts
 ---
 
 # Filter articles by keyword

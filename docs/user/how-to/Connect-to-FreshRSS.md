@@ -2,6 +2,13 @@
 type: how-to
 since: 3.0.0
 verified: a39ca281
+covers:
+  - src/services/freshrss-connection-service.ts
+  - src/services/freshrss-connection-setup.ts
+  - src/services/freshrss-history-pull.ts
+  - src/services/freshrss-normal-refresh.ts
+  - src/services/freshrss-sync-client.ts
+  - src/settings/freshrss-settings.ts
 ---
 
 # Connect to FreshRSS
