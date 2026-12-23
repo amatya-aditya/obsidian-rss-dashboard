@@ -395,6 +395,48 @@ describe("BackgroundImportService", () => {
     });
   });
 
+  it("keeps starred articles imported while the first fetch was waiting", async () => {
+    const url = "https://example.com/feed.xml";
+    const stored: Feed = {
+      title: "My name",
+      url,
+      folder: "Inbox",
+      items: [],
+      lastUpdated: 0,
+    };
+    const article = (guid: string, starred: boolean) => ({
+      title: guid,
+      link: `https://example.com/${guid}`,
+      description: "",
+      pubDate: "Mon, 01 Jan 2024 00:00:00 GMT",
+      guid,
+      read: false,
+      starred,
+      tags: [],
+      feedTitle: "Website title",
+      feedUrl: url,
+      coverImage: "",
+    });
+    const deps = makeDeps({
+      feeds: [{ ...stored, items: [article("old", true), article("a", true)] }],
+    });
+    deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+      ...stored,
+      items: [article("a", false), article("b", false)],
+    });
+    const service = new BackgroundImportService(
+      deps,
+    ) as unknown as TestableBackgroundImportService;
+    service.backgroundImportQueue = [{ ...stored }];
+    service.backgroundImportTotalCount = 1;
+    await service.processBackgroundImportWorker(1, 1, false);
+
+    const items = deps._settings.feeds[0]?.items ?? [];
+    expect(
+      Object.fromEntries(items.map((item) => [item.guid, item.starred])),
+    ).toEqual({ old: true, a: true, b: false });
+  });
+
   describe("parseFeedWithTimeout", () => {
     it("reports a successfully hydrated imported feed for post-import work", async () => {
       const onFeedImported = vi.fn();

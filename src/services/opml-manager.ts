@@ -1,6 +1,15 @@
 import { Feed, Folder, FeedMetadata } from "../types/types";
 import { escapeXml } from "../utils/xml-escape";
 
+/** A blank name counts as no name, so the feed can supply its own later. */
+function outlineFeedTitle(outline: Element): string {
+  return (
+    outline.getAttribute("title")?.trim() ||
+    outline.getAttribute("text")?.trim() ||
+    "Unnamed feed"
+  );
+}
+
 export class OpmlManager {
   private static preProcessOpml(opmlContent: string): string {
     // Replace unescaped & with &amp;
@@ -61,10 +70,7 @@ export class OpmlManager {
           const childOutlines = outline.querySelectorAll(":scope > outline");
           processOutlines(childOutlines, folderPath);
         } else if (type === "rss" || outline.getAttribute("xmlUrl")) {
-          const feedTitle =
-            outline.getAttribute("title") ||
-            outline.getAttribute("text") ||
-            "Unnamed feed";
+          const feedTitle = outlineFeedTitle(outline);
           const xmlUrl = outline.getAttribute("xmlUrl") || "";
           const category =
             outline.getAttribute("category") || currentPath || "Uncategorized";
@@ -189,10 +195,7 @@ export class OpmlManager {
           const childOutlines = outline.querySelectorAll(":scope > outline");
           processOutlines(childOutlines, folderPath);
         } else if (type === "rss" || outline.getAttribute("xmlUrl")) {
-          const feedTitle =
-            outline.getAttribute("title") ||
-            outline.getAttribute("text") ||
-            "Unnamed feed";
+          const feedTitle = outlineFeedTitle(outline);
           const xmlUrl = outline.getAttribute("xmlUrl") || "";
           const category =
             outline.getAttribute("category") || currentPath || "Uncategorized";

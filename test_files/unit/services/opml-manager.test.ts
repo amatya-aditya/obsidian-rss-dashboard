@@ -117,6 +117,19 @@ describe("OpmlManager.parseOpml", () => {
   });
 });
 
+describe("OpmlManager feed names", () => {
+  it.each([
+    ['text="  " title="  "', "Unnamed feed"],
+    ['text="Name" title=" "', "Name"],
+    ['title="  Padded  "', "Padded"],
+  ])("reads %s as %s", (attributes, name) => {
+    const opml = `<opml version="2.0"><body><outline type="rss" ${attributes} xmlUrl="https://example.com/f.xml"/></body></opml>`;
+
+    expect(OpmlManager.parseOpml(opml).feeds[0]?.title).toBe(name);
+    expect(OpmlManager.parseOpmlMetadata(opml).feeds[0]?.title).toBe(name);
+  });
+});
+
 describe("OpmlManager.importOpml", () => {
   it("merges feeds by url and merges folders", () => {
     const opml = `<?xml version="1.0" encoding="UTF-8"?>
