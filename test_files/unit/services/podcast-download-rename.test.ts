@@ -22,8 +22,8 @@ describe("podcast downloads across vault renames (#2153)", () => {
   it("keeps the download time, Keep mark and queued deletion", async () => {
     const app = new App();
     await app.vault.createFolder("Podcasts");
-    await app.vault.createFolder("Renamed");
-    await app.vault.create("Renamed/One.mp3", "x");
+    await app.vault.createFolder("Podcasts/Renamed");
+    await app.vault.create("Podcasts/Renamed/One.mp3", "x");
     const records = new PodcastDownloadRecordStore(app);
     const kept = new PodcastKeptDownloadsStore(app);
     records.record(episode, 5);
@@ -37,18 +37,35 @@ describe("podcast downloads across vault renames (#2153)", () => {
       new PodcastDeletionQueue(app),
     );
 
-    records.followRename(show, "Renamed");
-    kept.followRename(show, "Renamed");
-    service.followRename(show, "Renamed");
+    records.followRename(show, "Podcasts/Renamed");
+    kept.followRename(show, "Podcasts/Renamed");
+    service.followRename(show, "Podcasts/Renamed");
 
     const reloaded = new PodcastDownloadRecordStore(app);
-    expect(reloaded.getDownloadedAt("Renamed/One.mp3")).toBe(5);
+    expect(reloaded.getDownloadedAt("Podcasts/Renamed/One.mp3")).toBe(5);
     expect(reloaded.getDownloadedAt(episode)).toBeNull();
     expect(reloaded.getDownloadedAt(neighbor)).toBe(7);
     expect(new PodcastKeptDownloadsStore(app).keptPaths()).toEqual([
-      "Renamed/One.mp3",
+      "Podcasts/Renamed/One.mp3",
     ]);
-    expect(new PodcastDeletionQueue(app).load()).toEqual(["Renamed/One.mp3"]);
-    expect(service.undoDeletePath("Renamed/One.mp3")).toBe(true);
+    expect(new PodcastDeletionQueue(app).load()).toEqual([
+      "Podcasts/Renamed/One.mp3",
+    ]);
+    expect(service.undoDeletePath("Podcasts/Renamed/One.mp3")).toBe(true);
+  });
+
+  it("does not delete a queued file that was moved out of the podcast folder", () => {
+    const app = new App();
+    new PodcastDeletionQueue(app).save([episode, neighbor]);
+    const service = new PodcastDownloadService(
+      app,
+      () => "Podcasts",
+      undefined,
+      new PodcastDeletionQueue(app),
+    );
+
+    service.followRename(episode, "Podcasts to keep/One.mp3");
+
+    expect(new PodcastDeletionQueue(app).load()).toEqual([neighbor]);
   });
 });

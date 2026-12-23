@@ -9,6 +9,7 @@ import {
 import type { FeedItem } from "../types/types";
 import {
   ensureVaultFolder,
+  folderCaseKey,
   indexedFolderPath,
   trashVaultFile,
 } from "../utils/vault-files";
@@ -276,13 +277,25 @@ export class PodcastDownloadService {
     return this.pendingDeletes.has(normalizePath(path));
   }
 
-  /** Keeps queued deletions on a renamed file or folder, so Undo still works. */
+  /**
+   * Keeps queued deletions on a renamed file or folder, so Undo still works. A
+   * file moved out of the podcast folder leaves the queue: the list no longer
+   * shows it, so nothing could undo its deletion.
+   */
   followRename(oldPath: string, newPath: string): void {
     const queued = [...this.pendingDeletes];
-    const moved = queued.map(
-      (path) => renamedVaultPath(path, oldPath, newPath) ?? path,
-    );
-    if (moved.every((path, index) => path === queued[index])) return;
+    const inFolder = folderCaseKey(`${this.normalizedFolder()}/`);
+    const moved = queued.flatMap((path) => {
+      const target = renamedVaultPath(path, oldPath, newPath);
+      if (target === null) return [path];
+      return folderCaseKey(target).startsWith(inFolder) ? [target] : [];
+    });
+    if (
+      moved.length === queued.length &&
+      moved.every((path, index) => path === queued[index])
+    ) {
+      return;
+    }
     this.pendingDeletes.clear();
     for (const path of moved) this.pendingDeletes.add(path);
     this.persistPendingDeletes();

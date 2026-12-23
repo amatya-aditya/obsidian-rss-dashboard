@@ -121,7 +121,7 @@ The rule is off by default. Turn on **Settings → RSS Dashboard → Media → A
 
 - The age counts from the moment this device finished the download. A file that came through sync, or that you copied in, is never deleted automatically on this device.
 - **Keep** in the **Downloaded podcasts** list protects a file from this rule, on this device only. **Delete** still removes it.
-- When you rename or move a downloaded file, or a folder of them, in Obsidian, its download age, **Keep** mark and queued deletion go with it. A rename made while the plugin is off, or one that arrives through sync, is not followed.
+- When you rename or move a downloaded file, or a folder of them, in Obsidian, its download age, **Keep** mark and queued deletion go with it. If you move a file out of the podcast folder, its queued deletion is canceled. A rename made while the plugin is off, or one that arrives through sync, is not followed.
 - The rule runs when Obsidian opens and when you change one of the two settings.
 - A file that is due is moved to the trash when Obsidian closes. Until then you can select **Undo** in the list.
 - The list shows how long each file has left. It shows `tomorrow` when 24 to 48 hours are left, `today` in the last 24 hours, and `expired` when the time is over.
