@@ -68,7 +68,6 @@ import {
   type DeprecatedStorageMode,
   type DeprecatedVaultSnapshot,
   type StartupRecordWriter,
-  type V2MigrationDestination,
   type V2MigrationWriter,
 } from "./src/services/feed-storage-importer";
 import {
@@ -140,6 +139,17 @@ import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
+import {
+  defaultMigrationFolder,
+  matchExistingFolderCase,
+  migrationFolderProblem,
+  toMigrationDestination,
+  type MigrationSource,
+} from "./src/services/migration-destination";
+import {
+  resolveFeedStorageFolder,
+  resolveMetadataFolder,
+} from "./src/services/storage-defaults";
 import {
   AutoReadRuleConfirmModal,
   type AutoReadRuleMode,
@@ -2610,12 +2620,17 @@ export default class RssDashboardPlugin extends Plugin {
     return pathModule.join(basePath, targetPath);
   }
 
-  public migrateToVaultShardsV2(): Promise<void> {
-    return this.runStorageOperation(() => this.runMigrateToVaultShardsV2());
+  /** Resolves to the new folder, or null when nothing was migrated. */
+  public migrateToVaultShardsV2(folder?: string): Promise<string | null> {
+    return this.runStorageOperation(() =>
+      this.runMigrateToVaultShardsV2(folder),
+    );
   }
 
-  private async runMigrateToVaultShardsV2(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+  private async runMigrateToVaultShardsV2(
+    folder?: string,
+  ): Promise<string | null> {
+    if (this.settingsLoadFailed) return null;
     await this.flushPendingWrites();
     storageLog("Plugin migration v2 requested", {
       currentMode: this.settings.storageMode,
@@ -2624,8 +2639,14 @@ export default class RssDashboardPlugin extends Plugin {
     });
 
     const snapshot = await this.captureDeprecatedVaultSnapshot();
-    if (!snapshot) return;
-    const destination = this.resolveMigrationDestination(snapshot);
+    if (!snapshot) return null;
+    const source = this.migrationSource(snapshot.mode, snapshot.settings);
+    const chosenFolder = folder ?? defaultMigrationFolder(source);
+    const problem = migrationFolderProblem(chosenFolder, source);
+    if (problem) throw new Error(problem);
+    const destination = toMigrationDestination(
+      await matchExistingFolderCase(chosenFolder, this.app.vault.adapter),
+    );
 
     try {
       const migrated = await migrateDeprecatedVaultToV2(
@@ -2644,6 +2665,7 @@ export default class RssDashboardPlugin extends Plugin {
         currentMode: this.settings.storageMode,
         folder: this.settings.storageFolder,
       });
+      return destination.metadataFolder;
     } catch (error) {
       storageError("Plugin migration v2 failed", error, {
         currentMode: this.settings.storageMode,
@@ -2656,8 +2678,31 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  public async backupAndMigrateStorageToV2(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+  /** Null when the vault is not on a deprecated storage mode. */
+  public getMigrationSource(): MigrationSource | null {
+    const settings = this.readOnlySettingsBaseline ?? this.settings;
+    const mode = this.settings.storageMode;
+    if (!isDeprecatedStorageMode(mode)) return null;
+    return this.migrationSource(mode as DeprecatedStorageMode, settings);
+  }
+
+  private migrationSource(
+    mode: DeprecatedStorageMode,
+    settings: RssDashboardSettings,
+  ): MigrationSource {
+    return {
+      mode,
+      storageFolder: resolveFeedStorageFolder(settings.storageFolder),
+      metadataFolder: resolveMetadataFolder(settings.metadataStorageFolder),
+      configDir: this.app.vault.configDir,
+    };
+  }
+
+  /** Resolves to the new folder, or null when nothing was migrated. */
+  public async backupAndMigrateStorageToV2(
+    folder?: string,
+  ): Promise<string | null> {
+    if (this.settingsLoadFailed) return null;
     storageLog("Running backup before migrating to vault-shards-v2");
     try {
       await this.autoBackupCoordinator.backupBeforeMigration();
@@ -2665,7 +2710,7 @@ export default class RssDashboardPlugin extends Plugin {
       storageError("Backup failed before migration", e);
       new Notice("Backup failed, proceeding with migration...");
     }
-    await this.migrateToVaultShardsV2();
+    return this.migrateToVaultShardsV2(folder);
   }
 
   /**
@@ -2704,23 +2749,6 @@ export default class RssDashboardPlugin extends Plugin {
     const dir =
       configuredDir === "." || configuredDir === "/" ? "" : configuredDir;
     return normalizePath(dir ? `${dir}/data.json` : "data.json");
-  }
-
-  /** A default separate destination; Slice 3 adds the user-facing confirmation. */
-  private resolveMigrationDestination(
-    snapshot: DeprecatedVaultSnapshot,
-  ): V2MigrationDestination {
-    const sourceFolder = normalizePath(snapshot.settings.storageFolder);
-    const hidden =
-      sourceFolder === "" ||
-      (sourceFolder.split("/")[0]?.startsWith(".") ?? true);
-    const metadataFolder = hidden
-      ? ".rss-dashboard-data-v2"
-      : "RSS Dashboard/Feed storage";
-    return {
-      metadataFolder,
-      storageFolder: normalizePath(`${metadataFolder}/feeds`),
-    };
   }
 
   private v2MigrationWriter(): V2MigrationWriter {

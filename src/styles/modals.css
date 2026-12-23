@@ -425,6 +425,16 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.rss-dashboard-storage-migration-destination {
+  flex-wrap: wrap;
+}
+.rss-dashboard-storage-migration-destination .setting-item-control,
+.rss-dashboard-storage-migration-destination input {
+  width: 100%;
+}
+.rss-dashboard-storage-migration-visible {
+  margin-block: var(--size-4-2) var(--size-4-4);
+}
 /* The display rule above would otherwise override the hidden attribute. */
 .rss-dashboard-custom-save-modal .rss-dashboard-modal-buttons button[hidden] {
   display: none;
