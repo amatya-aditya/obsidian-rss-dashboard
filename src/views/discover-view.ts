@@ -1,3 +1,4 @@
+import { closeOnAndroidBack } from "../utils/android-back-guard";
 import { ItemView, WorkspaceLeaf, Notice, setIcon } from "obsidian";
 import {
   FeedMetadata,
@@ -70,6 +71,7 @@ export class DiscoverView extends ItemView {
   private resizeHandle: HTMLElement | null = null;
   private hasRegisteredResizeEvents: boolean = false;
   private mobileSidebarModal: MobileDiscoverFiltersModal | null = null;
+  private filtersBackRelease: (() => void) | null = null;
   private lastViewportMobileSidebarMode: boolean | null = null;
   private isAddingAllFeeds = false;
   private bulkAddCompletedCount = 0;
@@ -409,7 +411,13 @@ export class DiscoverView extends ItemView {
     modal.open();
   }
 
+  private releaseFiltersBack(): void {
+    this.filtersBackRelease?.();
+    this.filtersBackRelease = null;
+  }
+
   render(): void {
+    this.releaseFiltersBack();
     const container = this.containerEl.children[1] as HTMLElement;
     container.empty();
     container.addClass("rss-discover-container");
@@ -1137,7 +1145,11 @@ export class DiscoverView extends ItemView {
     mobileFiltersButton.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      mobileFiltersMenu.classList.toggle("active");
+      this.releaseFiltersBack();
+      if (!mobileFiltersMenu.classList.toggle("active")) return;
+      this.filtersBackRelease = closeOnAndroidBack(this.app, () =>
+        mobileFiltersMenu.classList.remove("active"),
+      );
     });
 
     renderDiscoverFeedResults({
@@ -1788,6 +1800,7 @@ export class DiscoverView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.releaseFiltersBack();
     this.closeMobileSidebarModal();
     this.lastViewportMobileSidebarMode = null;
 

@@ -1,8 +1,11 @@
+import type { App } from "obsidian";
+import { closeOnAndroidBack } from "./android-back-guard";
 import type { ReaderFormatSettings } from "../types/types";
 import { createIconButton } from "./icon-button";
 import { isNarrowViewport } from "./platform-utils";
 
 export type ReaderFormatPortalOptions = {
+  app?: App;
   anchor: HTMLElement;
   format: ReaderFormatSettings;
   defaults: ReaderFormatSettings;
@@ -383,6 +386,7 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
     flushSave,
     openReaderDisplaySettings,
     onClosed,
+    app,
   } = options;
   const targetDocument = anchor.ownerDocument;
   const targetBody = targetDocument.body;
@@ -416,6 +420,7 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
   let closed = false;
   let outsideHandler: ((event: MouseEvent) => void) | null = null;
   let viewportCleanup: (() => void) | null = null;
+  let releaseBack: (() => void) | null = null;
   const close = (shouldFlushSave: boolean) => {
     if (closed) return;
     closed = true;
@@ -429,6 +434,8 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
       viewportCleanup();
       viewportCleanup = null;
     }
+    releaseBack?.();
+    releaseBack = null;
     if (shouldFlushSave) {
       const result = flushSave();
       if (result instanceof Promise) {
@@ -451,6 +458,7 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
   if (isMobile) {
     viewportCleanup = configureMobileViewport(portalDropdown, targetWindow);
     backdrop?.addEventListener("click", () => close(true));
+    if (app) releaseBack = closeOnAndroidBack(app, () => close(true));
     return { close };
   }
 
