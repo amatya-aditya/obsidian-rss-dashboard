@@ -38,7 +38,7 @@ For bulk imports via OPML files:
 
 To ensure feeds load even when servers have strict cross-origin (CORS) policies:
 
-- **Proxy Fallback**: If a direct fetch fails and **Enable CORS proxy** is on, a feed refresh tries public CORS proxies in sequence: AllOrigins, CodeTabs, Isomorphic-Git, ThingProxy, and RSS2JSON last. On Android it tries only AllOrigins. A refresh does not yet use the proxy selected in settings ([#2112](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2112)).
+- **Proxy Fallback**: If a direct fetch fails and **Enable CORS proxy** is on, a feed refresh tries public CORS proxies in sequence: AllOrigins, CodeTabs, Isomorphic-Git, ThingProxy, and RSS2JSON last. On Android it tries only AllOrigins. That is the `auto` setting. If **Proxy URL** names one proxy, the refresh asks only that one, and if it is empty, none.
 - **JSON-to-XML Conversion**: RSS2JSON returns the feed as JSON, so the plugin rebuilds a valid RSS XML structure from its response for internal processing.
 
 ## 4. Technical Implementation
@@ -77,8 +77,8 @@ When a podcast platform (like Pocket Casts) hides its RSS feeds or uses private 
 
 Many CORS proxies (like AllOrigins) are unreliable. Once the iTunes slug search has failed, and only if the user allows the CORS proxy, the `resolvePocketCastsUrl` function implements a fallback chain:
 
-- **Prioritize User Settings**: If the user has a custom proxy, try it first.
-- **Failover to AllOrigins, then CodeTabs**: If a proxy returns a timeout (522) or error, immediately retry with the next service.
+- **Respect User Settings**: If the user selected one proxy, ask only that one.
+- **Failover**: With `auto`, AllOrigins comes first. If a proxy returns a timeout (522) or error, immediately retry with the next service.
 
 ### Metadata-to-Search Fallback
 

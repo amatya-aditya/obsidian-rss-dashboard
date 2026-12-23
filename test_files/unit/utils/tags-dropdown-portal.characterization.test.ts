@@ -155,7 +155,7 @@ describe("tags dropdown portal characterization", () => {
     ).toBe("Later");
   });
 
-  it("removes a deleted tag from the palette and unassigns it from the current item", () => {
+  it("confirms deletion before removing the tag and unassigning an external current item", async () => {
     const anchor = document.body.createEl("button", {
       attr: { type: "button" },
     });
@@ -169,12 +169,14 @@ describe("tags dropdown portal characterization", () => {
       settings,
       item: makeItem([tag]),
       onTagAssignmentChange,
+      onConfirmTagDeletion: vi.fn().mockResolvedValue(true),
     });
     document
       .querySelector<HTMLButtonElement>(".rss-dashboard-tag-delete-button")!
       .click();
+    await Promise.resolve();
+    await Promise.resolve();
 
-    expect(settings.availableTags).toEqual([]);
     expect(onTagAssignmentChange).toHaveBeenCalledWith(tag, false);
     expect(document.querySelector(".rss-dashboard-tag-item")).toBeNull();
   });

@@ -57,6 +57,28 @@ export interface PersistSettingsOptions {
   restoresArticlePresence?: boolean;
   /** A confirmed null-load install is creating its first Shard v2 feed data. */
   initializeEmptyUserState?: boolean;
+  /**
+   * Reject when any part of the save cannot be written, instead of skipping it
+   * silently (issue #2127): with a `StorageWriteBlockedError` when nothing was
+   * written yet, and any other error when part of it may have been.
+   */
+  requireWrite?: boolean;
+  /**
+   * The save belongs to the import that holds storage (see
+   * `SettingsStore.holdStorageForImport`), so it does not wait for that import,
+   * and does not load synced changes over what it is about to write (#2127).
+   */
+  withinImport?: boolean;
+}
+
+/** A save was refused before it wrote anything. */
+export class StorageWriteBlockedError extends Error {
+  constructor() {
+    super(
+      "Settings persistence is blocked while storage is read-only or settings are unavailable.",
+    );
+    this.name = "StorageWriteBlockedError";
+  }
 }
 
 export interface FeedStorageHydrationResult {
@@ -455,6 +477,7 @@ export async function persistFeedStorage(
   host: FeedStorageRunnerHost,
 ): Promise<FeedStoragePersistResult> {
   if (settings.storageMode !== "vault-shards-v2") {
+    if (options.requireWrite) throw new StorageWriteBlockedError();
     storageLog("Skipped write for retired storage mode", {
       mode: settings.storageMode,
     });
@@ -463,6 +486,12 @@ export async function persistFeedStorage(
       shardWriteCount: 0,
       shardDeleteCount: 0,
     };
+  }
+  if (
+    options.requireWrite &&
+    !(await host.userState.isSnapshotWritable(settings))
+  ) {
+    throw new StorageWriteBlockedError();
   }
   host.ensureFeedIds(settings);
   if (options.scope === "article-state") {
@@ -538,6 +567,7 @@ export async function persistFeedStorage(
     authoritativeLoadedState: options.authoritativeArticleState,
     restoresArticlePresence: options.restoresArticlePresence,
     initializeEmptySnapshot: options.initializeEmptyUserState,
+    requireWrite: options.requireWrite,
   });
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;

@@ -92,20 +92,23 @@ _Added in 3.0.0._
 If you sync your vault, wait until all its files have arrived on one device, and migrate on that device only.
 
 1. Select **Migrate** in the banner.
-2. In the **Storage is read-only** window, select **Migrate** again.
-3. Wait for it to finish. The plugin writes the new files, checks them, and only then starts using them.
+2. In the **Storage is read-only** window, check **New storage folder**. You can type another folder in your vault.
+3. Select **Migrate**.
+4. Wait for it to finish. The plugin writes the new files, checks them, and only then starts using them.
 
 Your original files are kept. The plugin also keeps an exact copy of the plugin folder's `data.json`, next to it, as `data.json.rss-dashboard-before-v2`. Migration carries over what was last saved, including read marks, playback positions and settings. It does not include anything you did while the vault was read-only.
 
 ### Where the new files go
 
-- If your shards were in a visible vault folder, the new files go to `RSS Dashboard/Feed storage`.
-- If they were in a hidden folder or the default location, the new files go to `.rss-dashboard-data-v2`.
+**New storage folder** starts with a suggestion:
 
-In both cases, the shards are in a `feeds` subfolder. The migration window does not show the destination ([issue 2113](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2113)). After you migrate, both locations are shown on the Storage page.
+- If your old storage folder is visible, it suggests `RSS Dashboard/Feed storage`, or `RSS Dashboard v2/Feed storage` if your vault already uses the first one.
+- If your old storage folder is hidden, it suggests `.rss-dashboard-data-v2`. A button below it offers the visible folder instead.
+
+The folder cannot overlap your current storage or Obsidian's own config folder. The shards go into a `feeds` subfolder. After you migrate, a message names the new folder, and the Storage page shows both locations.
 
 > [!IMPORTANT]
-> Most sync tools skip folders whose names start with a dot. If your data is now in `.rss-dashboard-data-v2` and you sync your vault, change **both** locations to visible folders after you migrate.
+> Most sync tools skip folders whose names start with a dot. If you sync your vault, choose the visible folder before you select **Migrate**. If you already migrated to `.rss-dashboard-data-v2`, change **both** locations to visible folders.
 
 ### If migration stops
 

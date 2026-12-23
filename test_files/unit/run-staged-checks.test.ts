@@ -46,6 +46,7 @@ describe("planStagedChecks", () => {
   it("skips linting and tests when only prose changed", () => {
     expect(planStagedChecks(["README.md", "docs/guide.md"])).toEqual({
       lint: [],
+      needsFullSuite: false,
       tests: { mode: "none", files: [] },
     });
   });
@@ -110,11 +111,11 @@ describe("planStagedChecks", () => {
     "test_files/unit/vitest.setup.ts",
     "test_files/unit/test-dom-polyfills.ts",
     "test_files/unit/fixtures/sample-feed.xml",
-  ])("runs the whole suite when %s changes", (file) => {
-    expect(planStagedChecks(["src/main.ts", file]).tests).toEqual({
-      mode: "all",
-      files: [],
-    });
+  ])("leaves the whole suite to CI when %s changes", (file) => {
+    const plan = planStagedChecks(["src/main.ts", file]);
+
+    expect(plan.needsFullSuite).toBe(true);
+    expect(plan.tests).toEqual({ mode: "related", files: ["src/main.ts"] });
   });
 
   it("runs only related tests when package.json changes nothing a test can see", () => {
@@ -122,16 +123,17 @@ describe("planStagedChecks", () => {
       ["package.json", "scripts/simulate-plugin-folder-sync.mjs"],
       { packageJsonAffectsTests: false },
     );
+    expect(plan.needsFullSuite).toBe(false);
     expect(plan.tests.mode).toBe("related");
     expect(plan.lint).toContain("package.json");
   });
 
-  it("still runs the full suite for a lockfile change, whatever package.json did", () => {
+  it("still needs the full suite for a lockfile change, whatever package.json did", () => {
     expect(
       planStagedChecks(["package.json", "package-lock.json"], {
         packageJsonAffectsTests: false,
-      }).tests.mode,
-    ).toBe("all");
+      }).needsFullSuite,
+    ).toBe(true);
   });
 
   it("lints the staged package manifest for banned dependencies", () => {

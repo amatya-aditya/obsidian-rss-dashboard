@@ -14,6 +14,7 @@ import type {
   SavedTemplate,
   SaveVersion,
 } from "../../../src/types/types";
+import { DEFAULT_SETTINGS } from "../../../src/types/types";
 import {
   ArticleSaver,
   buildArticleFilename,
@@ -695,6 +696,30 @@ title: "{{title}}"
     // Before escaping, the embedded quote and line breaks ended the scalar and
     // left `injected: true` as a real frontmatter key.
     expect(frontmatter).not.toMatch(/^injected: true$/m);
+  });
+
+  it("escapes quotes in the default note template's quoted frontmatter but leaves its body raw (#2117)", async () => {
+    const app = App.createMock();
+    const settings = createSettings({
+      includeFrontmatter: true,
+      defaultTemplate: DEFAULT_SETTINGS.articleSaving.defaultTemplate,
+    });
+    const saver = new ArticleSaver(app, settings);
+    const item = createItem({
+      title: 'He said "hi"',
+      summary: 'Sum "s"\nline',
+      author: 'Ann "A"',
+    });
+
+    const createSpy = vi.spyOn(app.vault, "create");
+    await saver.saveArticle(item, undefined, undefined, "BODY");
+
+    const written = createSpy.mock.calls[0][1];
+    expect(written).toContain('title: "He said \\"hi\\""');
+    expect(written).toContain('summary: "Sum \\"s\\"\\nline"');
+    expect(written).toContain('author: "Ann \\"A\\""');
+    expect(written).toContain('# He said "hi"');
+    expect(written).toContain("[Source](https://example.com/article)");
   });
 
   it("updates an identified saved file at its recorded path", async () => {

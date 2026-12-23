@@ -34,7 +34,7 @@ Add the same tags to every article in a folder, including the feeds in its subfo
 - Each refresh adds the tags to all the articles that a feed keeps, not only to new ones. **Don't update** therefore delays the tags until the feed's next refresh. It does not limit them to new articles.
 - When you remove a tag from the rule and choose **Don't update**, articles that already have the tag keep it.
 - When you move a feed to another folder, its articles keep the old folder's tags. They get the new folder's tags on the next refresh.
-- If you delete a tag with **Delete tag** in an article's **Manage tags** list, the folder rule keeps it, and the tag comes back on the next refresh: see [issue 2122](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2122). Delete it in settings or the sidebar instead.
+- When you delete a tag, it is also removed from the folder rule, so a refresh does not add it again.
 
 > [!WARNING]
 > **Remove all tags** cannot be undone. The next refresh adds the automatic tags again, including the tags that are still selected for this folder. The tags you added yourself do not come back.

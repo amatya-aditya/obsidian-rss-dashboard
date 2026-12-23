@@ -57,12 +57,12 @@ Use `npm ci` (clean install) instead of `npm install` to ensure locked dependenc
 
 `npm ci` points Git at the hooks in `.githooks/` (rerun `npm run hooks:install` if they stop running). They keep commits fast and protect the shared branches:
 
-| Hook         | Runs                                                                                                                                                                                                                                                                       | Typical time                                    |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance:local` (intentionally omits the network-dependent npm audit), then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
-| `pre-push`   | Refuses a push that would delete `dev`, `master` or a `release/*` branch or remove commits from it; runs no tests                                                                                                                                                          | under a second                                  |
+| Hook         | Runs                                                                                                                                                                                                                                                                                | Typical time                                    |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `pre-commit` | Prettier on staged file contents (`git-format-staged` preserves unstaged edits), `check:compliance:local` (the repository-wide format check and the npm audit run in CI), then ESLint on the staged files only and the unit tests related to them (`scripts/run-staged-checks.mjs`) | seconds for prose, under a minute for most code |
+| `pre-push`   | Refuses a push that would delete `dev`, `master` or a `release/*` branch or remove commits from it; runs no tests                                                                                                                                                                   | under a second                                  |
 
-The pre-commit hook runs the full unit suite instead when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
+The pre-commit hook never runs the full unit suite. It tells you that CI has to when you stage a change that can affect every test: `vitest.config.mjs`, `package.json` or `package-lock.json`, a `tsconfig.json`, the Obsidian stub in `test_files/stubs/`, the shared test setup, or a non-TypeScript file under `test_files/` such as a fixture.
 
 Staged-file linting uses ESLint's cache in `node_modules/.cache/eslint/`. Type-aware rules can report a new problem in a file you didn't touch when you change a type it depends on; GitHub Actions runs the uncached full lint and build on pull requests and pushes to `dev`, `master` or a `release/**` branch.
 
@@ -160,7 +160,15 @@ This keeps your feature history linear and readable. (This guidance applies to y
 
 ### 4. Test Before Opening a PR
 
-Run the complete validation gate and the full test suite locally:
+Run the tests your change affects:
+
+```bash
+npx vitest related --run src/path/to/changed-file.ts
+```
+
+The complete gate runs in CI, on draft pull requests too, so you don't need to
+repeat it locally. A new commit cancels the run for the previous one. To
+diagnose a failure, or when CI is unavailable, run the same gate yourself:
 
 ```bash
 npm run build:validated
@@ -173,12 +181,6 @@ GitHub Actions runs this validated build and the full unit suite for each pull
 request; pushes to `dev`, `master` and `release/**` also run the workflow. The plain
 `npm run build` creates only the production bundle for Obsidian's scanner and
 fixture use.
-
-While iterating, run only the tests your change affects:
-
-```bash
-npx vitest related --run src/path/to/changed-file.ts
-```
 
 ---
 

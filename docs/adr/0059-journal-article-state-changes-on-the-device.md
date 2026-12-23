@@ -63,6 +63,9 @@ backups, migration and repair do not include it.
 **A record is dropped only when the shared file is seen to hold it.** The save
 that folds a record in does not remove it. The plugin first reads the checkpoint
 back from the file, because a sync tool can replace the file with an older copy.
+A tool that syncs the whole plugin folder can also deliver another device's
+records, so each record is checked against the checkpoint of the device that
+wrote it ([#2129](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2129)).
 
 **The journal obeys the read-only rule.** A read-only vault, or one whose
 settings failed to load, writes no journal records

@@ -25,6 +25,7 @@ import type {
   FeedStorageRepository,
   PersistSettingsOptions,
 } from "./feed-storage-repository";
+import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
@@ -49,7 +50,11 @@ import {
   mergeSettingsGroups,
 } from "./settings-group-merge";
 import { SettingsAncestorStore } from "./settings-ancestor";
-import { isShardBackedMode, normalizeFolderPath } from "./feed-storage-shard";
+import {
+  getFeedShardPath,
+  isShardBackedMode,
+  normalizeFolderPath,
+} from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
@@ -219,6 +224,12 @@ export class SettingsStore {
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
   private resolveLoadGate: (() => void) | null = null;
+
+  /** Pending while an import holds storage; other loads and saves wait. */
+  private importRun: Promise<void> | null = null;
+
+  /** Saves that have started and not settled, so an import can wait for them. */
+  private readonly runningSaves = new Set<Promise<void>>();
   private articleStateFlushTimer: number | null = null;
   private queuedArticleStateChanges = 0;
   private articleStateFlush: Promise<void> | null = null;
@@ -713,6 +724,7 @@ export class SettingsStore {
   }
 
   async loadSettings(): Promise<void> {
+    while (this.importRun) await this.importRun;
     const loadGeneration = ++this.settingsLoadGeneration;
     const externalV2ValidationGeneration = this.externalV2ValidationGeneration;
     const watchedEventGeneration = this.v2WatchedEventGeneration;
@@ -864,7 +876,7 @@ export class SettingsStore {
       }
       this.settingsLoadFailed = true;
       this.settingsLoadIssueState = { reason: "error" };
-      // Drop the checkpoint the failed load may have remembered without
+      // Drop the checkpoints the failed load may have remembered without
       // truncating anything: its gate is closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
     } finally {
@@ -1003,14 +1015,20 @@ export class SettingsStore {
             }
           }
         }
-        const before = this.captureBeforeReload();
-        await this.options.loadSettings();
-        if (before !== null) await this.keepEditsAfterDelivery(before);
-        await this.flushDeferredStagedArrivalSave();
+        await this.reloadAfterDelivery();
         await this.options.refreshDashboardViews();
         this.options.refreshSettingTab?.();
       })();
     }, 1500);
+  }
+
+  /** Loads what another device delivered, keeping this device's own edits. */
+  private async reloadAfterDelivery(): Promise<void> {
+    while (this.importRun) await this.importRun;
+    const before = this.captureBeforeReload();
+    await this.options.loadSettings();
+    if (before !== null) await this.keepEditsAfterDelivery(before);
+    await this.flushDeferredStagedArrivalSave();
   }
 
   /**
@@ -1114,6 +1132,85 @@ export class SettingsStore {
       this.unseenChangeRefresh = null;
     }
     void this.options.refreshDashboardViews();
+  }
+
+  /** Whether `data.json` holds a change this device has not loaded. */
+  private async hasUnseenSettingsChange(): Promise<boolean> {
+    const metadataPath = getMetadataPath(this.settings);
+    if (metadataPath) {
+      return this.ownWrites.hasUnseenChange(
+        `${metadataPath}/data.json`,
+        (file) => this.readWatchedFile(file),
+      );
+    }
+    const current = await this.options.loadData();
+    return this.describePluginData(current) !== this.pluginDataBaseline;
+  }
+
+  /** Whether a feed's shard holds a change this device has not loaded. */
+  private async hasUnseenShardChange(): Promise<boolean> {
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    const folder = this.settings.storageFolder;
+    const changes = await Promise.all(
+      this.settings.feeds
+        .flatMap((feed) => feed.feedId ?? [])
+        .map((feedId) =>
+          this.ownWrites.hasUnseenChange(
+            getFeedShardPath(folder, feedId),
+            (file) => this.readWatchedFile(file),
+          ),
+        ),
+    );
+    return changes.some(Boolean);
+  }
+
+  /**
+   * Gives `run`, an import, sole use of the settings and storage (#2127). It
+   * starts with running loads and saves finished and synced changes in memory,
+   * so it can copy the current data and put it back. Loads and saves requested
+   * meanwhile wait, except the import's own, which pass `withinImport`.
+   */
+  async holdStorageForImport<T>(run: () => Promise<T>): Promise<T> {
+    do {
+      if (this.importRun) await this.importRun;
+      await this.settleLoadGate();
+      await Promise.allSettled([...this.runningSaves]);
+      await this.loadUnseenChangesBeforeImport();
+    } while (
+      // Work that started during the last step; no await may follow this check.
+      this.importRun ||
+      this.loadGate ||
+      this.runningSaves.size > 0
+    );
+    let finish: () => void = () => {};
+    this.importRun = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      return await run();
+    } finally {
+      this.importRun = null;
+      finish();
+    }
+  }
+
+  /**
+   * Loads synced changes still waiting for their reload, so that an import
+   * replaces them, and a failed import restores them, as part of the current
+   * data (#2127). A save alone would merge a synced `data.json` into the
+   * imported one. A changed `data.json` or shard gets the full reload its
+   * arrival would have run, which also reads `user-state.json`.
+   */
+  private async loadUnseenChangesBeforeImport(): Promise<void> {
+    if (this.isPersistenceSuppressed()) return;
+    if (
+      (await this.hasUnseenSettingsChange()) ||
+      (await this.hasUnseenShardChange())
+    ) {
+      await this.reloadAfterDelivery();
+      return;
+    }
+    await this.loadUnseenChangesBeforeSave();
   }
 
   /**
@@ -1443,8 +1540,9 @@ export class SettingsStore {
   private async savePluginData(
     data: unknown,
     guardUnseenChanges = true,
+    requireWrite = false,
   ): Promise<void> {
-    if (this.isPersistenceSuppressed()) return;
+    if (this.isMetadataWriteBlocked(requireWrite)) return;
     let toWrite = data;
     if (guardUnseenChanges && isRecord(data)) {
       toWrite = await this.mergeUnseenSettingsChanges(
@@ -1653,9 +1751,21 @@ export class SettingsStore {
     return adopted;
   }
 
-  getMetadataSaveCallback(): (data: unknown) => Promise<void> {
+  /**
+   * Whether a metadata write must be skipped. With `requireWrite` it throws
+   * instead: feed shards may already be written, so the save is incomplete.
+   */
+  private isMetadataWriteBlocked(requireWrite: boolean): boolean {
+    if (!this.isPersistenceSuppressed()) return false;
+    if (requireWrite) throw new Error("Storage became read-only while saving.");
+    return true;
+  }
+
+  getMetadataSaveCallback(
+    requireWrite = false,
+  ): (data: unknown) => Promise<void> {
     return async (data: unknown): Promise<void> => {
-      if (this.isPersistenceSuppressed()) return;
+      if (this.isMetadataWriteBlocked(requireWrite)) return;
       let settingsData = data as RssDashboardSettings;
       const metadataPath = getMetadataPath(this.settings);
       if (metadataPath) {
@@ -1702,21 +1812,38 @@ export class SettingsStore {
                 this.settings.metadataStorageSchemaVersion,
             },
             false,
+            requireWrite,
           );
         } catch (error) {
           storageError("Failed to save metadata to vault location", error);
           throw error;
         }
       } else {
-        await this.savePluginData(settingsData);
+        await this.savePluginData(settingsData, true, requireWrite);
         storageLog("Metadata saved to plugin default location");
       }
     };
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    await this.loadUnseenChangesBeforeSave();
-    if (this.isPersistenceSuppressed()) return;
+    if (!options.withinImport) {
+      while (this.importRun) await this.importRun;
+    }
+    const save = this.runSave(options);
+    this.runningSaves.add(save);
+    try {
+      await save;
+    } finally {
+      this.runningSaves.delete(save);
+    }
+  }
+
+  private async runSave(options: PersistSettingsOptions): Promise<void> {
+    if (!options.withinImport) await this.loadUnseenChangesBeforeSave();
+    if (this.isPersistenceSuppressed()) {
+      if (options.requireWrite) throw new StorageWriteBlockedError();
+      return;
+    }
     // Any queued change must be on disk before this write folds the journal
     // into the snapshot and advances its checkpoint (#1387).
     await this.settleJournalAppends();
@@ -1736,7 +1863,7 @@ export class SettingsStore {
           : options;
       const result = await this.feedStorageRepository.persistSettings(
         this.settings,
-        this.getMetadataSaveCallback(),
+        this.getMetadataSaveCallback(options.requireWrite),
         persistOptions,
       );
       storageLog("saveSettings completed", result);

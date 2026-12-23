@@ -67,7 +67,7 @@ Automatic backups are paused while the vault is read-only, because it uses an ol
 
 1. Go to **Settings → RSS Dashboard → Import/Export**. Import is off in a read-only vault.
 2. Select the import button in the section that matches your file, for example **Import portable data bundle**, and choose the file.
-3. For a bundle or a preferences file, a window compares your current data with the file. If you may need your current data, select **Export backup first**.
+3. For a bundle, a preferences file or a legacy `data.json`, a window compares your current data with the file. If you may need your current data, select **Export backup first**.
 4. Select **Replace** or **Overwrite**. **Cancel** changes nothing.
 5. After a portable bundle, a settings bundle or a preferences file, open **Settings → RSS Dashboard → Storage** and check both storage locations. These files can bring the locations of the vault they came from.
 
@@ -75,19 +75,19 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 
 ### Know what an import replaces
 
-| Import                                                    | Feeds, folders, tags and articles                                                       | Preferences                                            |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| **Import portable data bundle**                           | Replaced                                                                                | Replaced by those in the file                          |
-| **Import feed bundle**                                    | Replaced                                                                                | Kept                                                   |
-| **Import settings bundle**                                | Kept                                                                                    | Replaced by those in the file. Others stay as they are |
-| **Import user preferences**                               | Kept, unless an older file also holds feeds, folders or tags. Those are then replaced   | Replaced by those in the file. Others stay as they are |
-| **Import OPML/XML** with **Update** (default)             | New feeds are added. Nothing is removed                                                 | Kept                                                   |
-| **Import OPML/XML** with **Replace**                      | All feeds and folders are replaced, and their articles are removed. Your tag list stays | Kept                                                   |
-| [**Import starred articles**](Import-starred-articles.md) | Articles, feeds and tags are added. Nothing is removed                                  | Kept                                                   |
-| **Import legacy data.json**                               | Replaced                                                                                | Replaced by those in the file                          |
+| Import                                                    | Feeds, folders, tags and articles                                                       | Preferences                                                         |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| **Import portable data bundle**                           | Replaced                                                                                | Replaced by those in the file                                       |
+| **Import feed bundle**                                    | Replaced                                                                                | Kept                                                                |
+| **Import settings bundle**                                | Kept                                                                                    | Replaced by those in the file. Others stay as they are              |
+| **Import user preferences**                               | Kept, unless an older file also holds feeds, folders or tags. Those are then replaced   | Replaced by those in the file. Others stay as they are              |
+| **Import OPML/XML** with **Update** (default)             | New feeds are added. Nothing is removed                                                 | Kept                                                                |
+| **Import OPML/XML** with **Replace**                      | All feeds and folders are replaced, and their articles are removed. Your tag list stays | Kept                                                                |
+| [**Import starred articles**](Import-starred-articles.md) | Articles, feeds and tags are added. Nothing is removed                                  | Kept                                                                |
+| **Import legacy data.json**                               | Replaced                                                                                | Replaced by those in the file. Your storage mode and locations stay |
 
 > [!WARNING]
-> An import that replaces your feeds does not combine them with the ones you have, and you cannot undo it. **Import legacy data.json** does not even ask first: the import starts as soon as you choose the file. Do not use it for a file from a vault that still used an older storage mode. The result is not saved, although a message says that the import succeeded. [Issue 2127](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2127) tracks this.
+> An import that replaces your feeds does not combine them with the ones you have, and you cannot undo it.
 
 ## Restore from an automatic backup
 
@@ -98,7 +98,7 @@ First copy the `.backup` files to another folder, as described above. `data.json
 - **A damaged `data.json`:** turn the plugin off in **Settings → Community plugins**. In your metadata location, replace `data.json` with the backup and remove `.backup` from its name. Then turn the plugin on again.
 
 > [!WARNING]
-> Do not choose `data.json.backup` with **Import legacy data.json**. The backup holds no articles, and the import replaces your feeds. Do not use it to bring back feeds you deleted either: their article files are gone, and the vault can become read-only because they are missing. Use `feeds.opml.backup` for that.
+> Do not choose `data.json.backup` with **Import legacy data.json**. The backup holds no articles, and the import replaces your feeds and removes your current articles. Do not put it in place of `data.json` to bring back feeds you deleted either: their article files are gone, and the vault can become read-only because they are missing. Use `feeds.opml.backup` for that.
 
 ## Related pages
 

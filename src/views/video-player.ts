@@ -14,12 +14,12 @@ import {
   YouTubePlayerUpdate,
 } from "../utils/youtube-player-channel";
 import {
-  TWITCH_PLAYER_ALLOW,
   twitchChannelWatchUrl,
   twitchLivePlayerSourceUrl,
   twitchPlayerSourceUrl,
   twitchVodWatchUrl,
 } from "../utils/twitch-embed";
+import { mountTwitchPlayer } from "../utils/twitch-player-element";
 import { resolveVideoSource, type VideoSource } from "../utils/video-source";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { moveFocusIfRemoved } from "../utils/focus-utils";
@@ -43,6 +43,7 @@ export class VideoPlayer {
   private currentItem: FeedItem | null = null;
   private playerEl: HTMLElement | null = null;
   private iframeEl: HTMLIFrameElement | null = null;
+  private removeTwitchPlayer: (() => void) | null = null;
   private videoContainerEl: HTMLElement | null = null;
   private watchLinkEl: HTMLElement | null = null;
   private progressInterval: number | null = null;
@@ -173,6 +174,9 @@ export class VideoPlayer {
     const source = this.currentItem && resolveVideoSource(this.currentItem);
     if (!this.currentItem || !source) return;
 
+    this.removeTwitchPlayer?.();
+    this.removeTwitchPlayer = null;
+    this.iframeEl = null;
     this.container.empty();
     this.timestampHotkeyAttached = false;
     this.timestampActionsEl = null;
@@ -187,13 +191,12 @@ export class VideoPlayer {
       cls: "rss-video-container",
     });
     this.videoContainerEl = videoContainer;
-    const iframe =
-      source.kind === "youtube"
-        ? this.createYouTubeIframe(videoContainer, source.id)
-        : this.createTwitchIframe(videoContainer, source);
-    this.iframeEl = iframe;
-
-    videoContainer.appendChild(iframe);
+    if (source.kind === "youtube") {
+      this.iframeEl = this.createYouTubeIframe(videoContainer, source.id);
+      videoContainer.appendChild(this.iframeEl);
+    } else {
+      this.mountTwitchPlayer(videoContainer, source);
+    }
     if (
       source.kind === "youtube" &&
       !this.focusMode &&
@@ -206,7 +209,7 @@ export class VideoPlayer {
     }
     // Twitch's embed has no position channel, so only YouTube reports progress.
     // A live stream has no position to resume either way.
-    if (source.kind === "youtube") this.connectPlayer(iframe);
+    if (this.iframeEl) this.connectPlayer(this.iframeEl);
 
     this.tags = this.currentItem.tags;
     this.renderDetails();
@@ -232,19 +235,43 @@ export class VideoPlayer {
     return iframe;
   }
 
-  private createTwitchIframe(
+  private mountTwitchPlayer(
     videoContainer: HTMLElement,
     source: Exclude<VideoSource, { kind: "youtube" }>,
-  ): HTMLIFrameElement {
-    const iframe = videoContainer.win.createEl("iframe");
-    iframe.id = `twitch-player-${Math.random().toString(36).substring(2, 11)}`;
-    iframe.src =
+  ): void {
+    const src =
       source.kind === "twitch-live"
         ? twitchLivePlayerSourceUrl(source.id)
         : twitchPlayerSourceUrl(source.id, { autoplay: true });
-    iframe.setAttribute("allow", TWITCH_PLAYER_ALLOW);
-    iframe.allowFullscreen = true;
-    return iframe;
+    let errorEl: HTMLElement | null = null;
+    this.removeTwitchPlayer = mountTwitchPlayer(
+      videoContainer,
+      src,
+      (failed) => {
+        errorEl?.remove();
+        errorEl = failed ? this.renderLoadError(videoContainer, source) : null;
+      },
+    );
+  }
+
+  /** Carries its own link, because focus mode drops the watch link. */
+  private renderLoadError(
+    videoContainer: HTMLElement,
+    source: VideoSource,
+  ): HTMLElement {
+    const errorEl = videoContainer.createDiv({
+      cls: "rss-video-load-error",
+      attr: { role: "status" },
+    });
+    const message = errorEl.createDiv({
+      text: "The Twitch player could not load. Check your connection. ",
+    });
+    message.createEl("a", {
+      text: "Watch on Twitch",
+      href: this.watchUrl(source),
+      attr: { target: "_blank", rel: "noopener noreferrer" },
+    });
+    return errorEl;
   }
 
   /**
@@ -947,6 +974,8 @@ export class VideoPlayer {
       this.iframeEl.remove();
       this.iframeEl = null;
     }
+    this.removeTwitchPlayer?.();
+    this.removeTwitchPlayer = null;
     this.watchLinkEl?.remove();
     this.watchLinkEl = null;
     this.videoContainerEl = null;

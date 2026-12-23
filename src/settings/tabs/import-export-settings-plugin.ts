@@ -26,6 +26,7 @@ export interface ImportExportSettingsPlugin {
     render(): void;
   } | null>;
   exportDataJson(): Promise<void>;
+  importLegacyDataJsonFromFile(file: File): Promise<ImportResult>;
   copyDataJsonToClipboard(): Promise<void>;
   exportPortableDataBundle(): Promise<void>;
   importPortableDataBundleFromFile(file: File): Promise<ImportResult>;

@@ -522,16 +522,9 @@ describe("journal checkpoints (#1387)", () => {
     const { plugin } = await startPlugin({}, { suppressLoadSave: true });
 
     // The stale read:false is skipped because the legacy checkpoint covers it,
-    // so the snapshot's read:true wins. The record stays, harmless, until this
-    // device's own checkpoint passes it.
+    // so the snapshot's read:true wins. The load removes the stale record even
+    // though this device has no checkpoint of its own yet (#2129).
     expect(readOf(plugin)).toBe(true);
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([1]);
-
-    await plugin.queueArticleStateSave([
-      { feedUrl: FEED_URL, guid: SECOND_GUID, changes: { starred: true } },
-    ]);
-    await plugin.flushPendingWrites();
-    await startPlugin({}, { suppressLoadSave: true });
     expect(journalRecords(app)).toEqual([]);
   });
 

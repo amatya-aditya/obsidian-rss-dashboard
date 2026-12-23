@@ -53,18 +53,28 @@ export class ImportConfirmationModal extends AccessibleModal {
 
     const { confirmation } = this.options;
     const replacing = confirmation.kind === "replacing";
+    const isLegacyDataJson = confirmation.bundleType === "legacy-data-json";
+    const source = isLegacyDataJson
+      ? `the legacy data.json file ${confirmation.fileName}`
+      : confirmation.fileName;
 
     contentEl.createEl("h2", {
       text: replacing ? "Replace your feeds?" : "Overwrite your preferences?",
     });
     contentEl.createEl("p", {
       text: replacing
-        ? `Your current feeds, folders, tags, articles, and article state will be replaced by the ones in ${confirmation.fileName}. This can't be undone, so export a backup first if you might need your current data.`
+        ? `Your current feeds, folders, tags, articles, and article state will be replaced by the ones in ${source}. This can't be undone, so export a backup first if you might need your current data.`
         : `The preferences in ${confirmation.fileName} will overwrite your current ones. Preferences the file doesn't include stay as they are.`,
     });
 
     if (confirmation.feedData) {
       this.renderFeedData(confirmation.feedData);
+    }
+    const incoming = confirmation.feedData?.incoming;
+    if (isLegacyDataJson && incoming?.feeds && incoming.articles === 0) {
+      contentEl.createEl("p", {
+        text: "This file contains no articles. Your current articles will be removed, and feeds will fill again when they refresh.",
+      });
     }
     if (replacing && confirmation.unloadedFeedCount > 0) {
       const count = confirmation.unloadedFeedCount;

@@ -41,8 +41,7 @@ Use this as the **Template body**:
 
 ```text
 ---
-title: >-
-  {{title}}
+title: "{{title}}"
 source: "{{feedTitle}}"
 published: {{dateShort}}
 link: "{{link}}"
@@ -59,7 +58,7 @@ Use this as the **Filename pattern**:
 ```
 
 > [!WARNING]
-> Properties you write in a template are filled in as plain text. An article title that contains a double quote breaks a line such as `title: "{{title}}"`, and Obsidian then cannot read the note's properties: see [issue 2117](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2117). The built-in template has this form. Put free text such as `{{title}}` and `{{summary}}` on its own indented line after `>-`, as in the example.
+> Put double quotes around properties that hold free text, such as `title: "{{title}}"`. RSS Dashboard then escapes the characters that would break the note's properties. Without the quotes, or with single quotes, the text is filled in as it is, and a title with a colon or a quote can stop Obsidian from reading the properties.
 
 ## Use a template for every save
 

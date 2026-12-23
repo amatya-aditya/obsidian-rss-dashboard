@@ -18,6 +18,7 @@ import type { PreviewImageCache } from "./preview-image-cache";
 import {
   FEED_REFRESH_RENDER_THROTTLE_MS,
   type FeedOperationTracker,
+  IMPORT_RUNNING_NOTICE,
 } from "./feed-operation-tracker";
 import {
   RefreshRunTally,
@@ -137,6 +138,7 @@ export class FeedRefreshRunner {
     intent: FeedRefreshIntent = selectedFeeds ? "targeted" : "global",
   ) {
     if (this.options.isReadOnlyStorage?.()) return;
+    if (this.isHeldByImport(isQuietIntent(intent))) return;
     this.beginRefreshAttempt();
     const globalTimeoutMs = this.getGlobalRefreshTimeoutMs();
     try {
@@ -237,6 +239,7 @@ export class FeedRefreshRunner {
 
   public async refreshSelectedFeed(feed: Feed) {
     if (this.options.isReadOnlyStorage?.()) return;
+    if (this.isHeldByImport(false)) return;
     this.beginRefreshAttempt();
     try {
       if (!this.feedParser) {
@@ -277,6 +280,16 @@ export class FeedRefreshRunner {
     } else {
       new Notice("No feeds found in the selected folder");
     }
+  }
+
+  /**
+   * Whether an import holds off refreshes: its feeds may still be undone, and a
+   * refresh result would replace whichever feed has the same URL (#2127).
+   */
+  private isHeldByImport(quiet: boolean): boolean {
+    if (!this.feedOperationTracker.isPaused) return false;
+    if (!quiet) new Notice(IMPORT_RUNNING_NOTICE);
+    return true;
   }
 
   private isFeedExcludedFromRefresh(feed: Feed): boolean {
@@ -395,6 +408,7 @@ export class FeedRefreshRunner {
           signal: cancelSignal,
           timeoutMs,
         });
+        if (cancelSignal.aborted) return;
         tally.recordFeed(
           this.finalizeRefreshAttempt(
             feed,
@@ -575,7 +589,7 @@ export class FeedRefreshRunner {
         this.options.announce(refreshStoppedMessage());
       }
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(cancelSignal);
     }
   }
 

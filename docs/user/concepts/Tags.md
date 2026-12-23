@@ -88,10 +88,10 @@ To remove a tag from many articles:
 Manage your tag list in **Settings → RSS Dashboard → Tags → Tags editor**, or in the sidebar.
 
 - **Rename.** _Added in 2.8.0._ The new name replaces the old one on all articles, in folder and feed rules, and in the feed-type defaults. Two tags cannot have the same name, even with different case.
-- **Delete.** The tag is removed from your tag list, from every article and from folder rules. Feed rules and feed-type defaults that use the name stop adding it. If you create a tag with the same name later, they start again, but folder rules do not.
+- **Delete.** After you confirm, the tag is removed from your tag list, from every article, from folder and feed rules, from the feed-type defaults and from saved tag filters. If you create a tag with the same name later, the old rules do not come back.
 
 > [!CAUTION]
-> The **Delete tag** button in the **Manage tags** list on an article deletes the tag everywhere, without a question. It does not remove the tag from folder rules, so a folder rule can add the tag again on the next refresh: see [issue 2122](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2122). To take a tag off one article, clear its checkbox instead. To delete a tag completely, use settings or the sidebar.
+> The **Delete tag** button in the **Manage tags** list on an article deletes the tag everywhere, not only from that article. To take a tag off one article, clear its checkbox instead.
 
 ## Related pages
 

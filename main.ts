@@ -49,6 +49,7 @@ import {
 } from "./src/views/kagi-smallweb-view";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
 import { FeedParser } from "./src/services/feed-parser";
+import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
@@ -67,7 +68,6 @@ import {
   type DeprecatedStorageMode,
   type DeprecatedVaultSnapshot,
   type StartupRecordWriter,
-  type V2MigrationDestination,
   type V2MigrationWriter,
 } from "./src/services/feed-storage-importer";
 import {
@@ -76,6 +76,7 @@ import {
   type ImportDecision,
   type ImportResult,
 } from "./src/services/import-export-service";
+import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import type { ExportBlobResult } from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
@@ -97,7 +98,10 @@ import {
   createPageCoverFetch,
   type PageCoverImageResult,
 } from "./src/services/page-cover-image-service";
-import { FeedOperationTracker } from "./src/services/feed-operation-tracker";
+import {
+  FeedOperationTracker,
+  IMPORT_RUNNING_NOTICE,
+} from "./src/services/feed-operation-tracker";
 import {
   FeedRefreshRunner,
   type FeedRefreshIntent,
@@ -135,6 +139,17 @@ import { ImportOpmlModal } from "./src/modals/import-opml-modal";
 import { ImportStarredModal } from "./src/modals/import-starred-modal";
 import { AddFeedModal } from "./src/modals/feed-manager/add-feed-modal";
 import { StorageMigrationModal } from "./src/modals/storage-migration-modal";
+import {
+  defaultMigrationFolder,
+  matchExistingFolderCase,
+  migrationFolderProblem,
+  toMigrationDestination,
+  type MigrationSource,
+} from "./src/services/migration-destination";
+import {
+  resolveFeedStorageFolder,
+  resolveMetadataFolder,
+} from "./src/services/storage-defaults";
 import {
   AutoReadRuleConfirmModal,
   type AutoReadRuleMode,
@@ -436,6 +451,7 @@ export default class RssDashboardPlugin extends Plugin {
       isSettingsLoadFailed: () => this.settingsLoadFailed,
       getFeedStorageRepository: () => this.feedStorageRepository,
       getMetadataSaveCallback: () => this.getMetadataSaveCallback(),
+      runExclusiveImport: (run) => this.runExclusiveImport(run),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
@@ -502,7 +518,8 @@ export default class RssDashboardPlugin extends Plugin {
       },
       updateGlobalOperationProgress: (completed, total) =>
         this.feedOperationTracker.updateProgress(completed, total),
-      endGlobalOperation: () => this.feedOperationTracker.end(),
+      endGlobalOperation: (signal) => this.feedOperationTracker.end(signal),
+      trackOperation: () => this.feedOperationTracker.trackOperation(),
       isGlobalOperationCancelled: () => this.feedOperationTracker.isCancelled,
       isFreshRssLinkedFeed: (feed) =>
         this.getFreshRssNormalRefresh().isKnownLinked(feed),
@@ -543,7 +560,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings.availableTags,
       this.settings.media,
       () => this.settings.folders,
-      () => this.settings.corsProxyEnabled,
+      () => feedProxyFromSettings(this.settings),
       () => ({
         protectStarred: this.settings.protectStarred,
         protectSaved: this.settings.protectSaved,
@@ -577,6 +594,8 @@ export default class RssDashboardPlugin extends Plugin {
           preferences,
           kind,
         ),
+      importLegacyData: (data) =>
+        this.settingsImportApplier.applyLegacyDataImport(data),
       confirmImport: (confirmation) => this.confirmImport(confirmation),
       isStorageWriteBlocked: () => this.isStorageWriteBlocked,
       getUnloadedFeedCount: () => this.getUnloadedShardFeedCount(),
@@ -715,7 +734,9 @@ export default class RssDashboardPlugin extends Plugin {
           this.settings.freshRss?.lastPullAttemptAt ?? 0,
         hasConnectedFreshRss: () =>
           canPullFreshRss(this.settings.freshRss?.status),
-        isBatchRunning: () => this.feedOperationTracker.isRunning,
+        isBatchRunning: () =>
+          this.feedOperationTracker.isRunning ||
+          this.feedOperationTracker.isPaused,
         requestGlobalRefresh: async (feeds, pollFreshRss) =>
           await this.refreshFeeds(
             feeds,
@@ -2144,6 +2165,10 @@ export default class RssDashboardPlugin extends Plugin {
    */
   public retryFeedImport(feed: Feed): void {
     if (this.isStorageWriteBlocked) return;
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return;
+    }
     this.backgroundImportService.retryFeedImport(feed);
   }
 
@@ -2151,6 +2176,10 @@ export default class RssDashboardPlugin extends Plugin {
     candidates: FeedIngestionCandidate[],
     options?: FeedIngestionOptions,
   ): Promise<FeedIngestionResult> {
+    if (this.feedOperationTracker.isPaused) {
+      new Notice(IMPORT_RUNNING_NOTICE);
+      return { addedCount: 0, skippedCount: 0, queuedFeeds: [], refused: true };
+    }
     return this.backgroundImportService.ingestFeedsForBackgroundImport(
       candidates,
       options,
@@ -2170,7 +2199,10 @@ export default class RssDashboardPlugin extends Plugin {
       if (!file) return;
       void this.importUserSettingsJsonFromFile(file).catch((error) => {
         new Notice(
-          `Invalid rss-dashboard-user-preferences.json file${error instanceof Error ? `: ${error.message}` : ""}`,
+          importFailureNotice(
+            error,
+            "Invalid rss-dashboard-user-preferences.json file",
+          ),
         );
       });
     };
@@ -2187,6 +2219,13 @@ export default class RssDashboardPlugin extends Plugin {
     if (result === "canceled" && !this.isStorageWriteBlocked) {
       this.showImportCanceledNotice();
     }
+    return result;
+  }
+
+  public async importLegacyDataJsonFromFile(file: File): Promise<ImportResult> {
+    const result =
+      await this.importExportService.importLegacyDataJsonFromFile(file);
+    if (result === "canceled") this.showImportCanceledNotice();
     return result;
   }
 
@@ -2454,6 +2493,31 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  /** Holds off feed updates, cleanup, loads and saves while `run` imports. */
+  private runExclusiveImport<T>(run: () => Promise<T>): Promise<T> {
+    return this.runStorageOperation(async () => {
+      const { idle, resume } = this.feedOperationTracker.pause();
+      try {
+        // First, because a stopped refresh still saves.
+        await idle;
+        return await this.settingsStore.holdStorageForImport(run);
+      } finally {
+        resume();
+      }
+    });
+  }
+
+  /**
+   * Fetches a feed and applies the result, unless unload or an import stops it
+   * first. Returns whether the result was applied.
+   */
+  public runFeedFetch<T>(
+    fetch: (signal: AbortSignal) => Promise<T>,
+    apply: (result: T) => Promise<void>,
+  ): Promise<boolean> {
+    return this.feedOperationTracker.runFetch(fetch, apply);
+  }
+
   /** Why shard cleanup must not run now, or null. */
   public getStorageCleanupBlockReason(): string | null {
     if (this.settingsLoadFailed) return "Settings failed to load.";
@@ -2556,12 +2620,17 @@ export default class RssDashboardPlugin extends Plugin {
     return pathModule.join(basePath, targetPath);
   }
 
-  public migrateToVaultShardsV2(): Promise<void> {
-    return this.runStorageOperation(() => this.runMigrateToVaultShardsV2());
+  /** Resolves to the new folder, or null when nothing was migrated. */
+  public migrateToVaultShardsV2(folder?: string): Promise<string | null> {
+    return this.runStorageOperation(() =>
+      this.runMigrateToVaultShardsV2(folder),
+    );
   }
 
-  private async runMigrateToVaultShardsV2(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+  private async runMigrateToVaultShardsV2(
+    folder?: string,
+  ): Promise<string | null> {
+    if (this.settingsLoadFailed) return null;
     await this.flushPendingWrites();
     storageLog("Plugin migration v2 requested", {
       currentMode: this.settings.storageMode,
@@ -2570,8 +2639,14 @@ export default class RssDashboardPlugin extends Plugin {
     });
 
     const snapshot = await this.captureDeprecatedVaultSnapshot();
-    if (!snapshot) return;
-    const destination = this.resolveMigrationDestination(snapshot);
+    if (!snapshot) return null;
+    const source = this.migrationSource(snapshot.mode, snapshot.settings);
+    const chosenFolder = folder ?? defaultMigrationFolder(source);
+    const problem = migrationFolderProblem(chosenFolder, source);
+    if (problem) throw new Error(problem);
+    const destination = toMigrationDestination(
+      await matchExistingFolderCase(chosenFolder, this.app.vault.adapter),
+    );
 
     try {
       const migrated = await migrateDeprecatedVaultToV2(
@@ -2590,6 +2665,7 @@ export default class RssDashboardPlugin extends Plugin {
         currentMode: this.settings.storageMode,
         folder: this.settings.storageFolder,
       });
+      return destination.metadataFolder;
     } catch (error) {
       storageError("Plugin migration v2 failed", error, {
         currentMode: this.settings.storageMode,
@@ -2602,8 +2678,31 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  public async backupAndMigrateStorageToV2(): Promise<void> {
-    if (this.settingsLoadFailed) return;
+  /** Null when the vault is not on a deprecated storage mode. */
+  public getMigrationSource(): MigrationSource | null {
+    const settings = this.readOnlySettingsBaseline ?? this.settings;
+    const mode = this.settings.storageMode;
+    if (!isDeprecatedStorageMode(mode)) return null;
+    return this.migrationSource(mode as DeprecatedStorageMode, settings);
+  }
+
+  private migrationSource(
+    mode: DeprecatedStorageMode,
+    settings: RssDashboardSettings,
+  ): MigrationSource {
+    return {
+      mode,
+      storageFolder: resolveFeedStorageFolder(settings.storageFolder),
+      metadataFolder: resolveMetadataFolder(settings.metadataStorageFolder),
+      configDir: this.app.vault.configDir,
+    };
+  }
+
+  /** Resolves to the new folder, or null when nothing was migrated. */
+  public async backupAndMigrateStorageToV2(
+    folder?: string,
+  ): Promise<string | null> {
+    if (this.settingsLoadFailed) return null;
     storageLog("Running backup before migrating to vault-shards-v2");
     try {
       await this.autoBackupCoordinator.backupBeforeMigration();
@@ -2611,7 +2710,7 @@ export default class RssDashboardPlugin extends Plugin {
       storageError("Backup failed before migration", e);
       new Notice("Backup failed, proceeding with migration...");
     }
-    await this.migrateToVaultShardsV2();
+    return this.migrateToVaultShardsV2(folder);
   }
 
   /**
@@ -2650,23 +2749,6 @@ export default class RssDashboardPlugin extends Plugin {
     const dir =
       configuredDir === "." || configuredDir === "/" ? "" : configuredDir;
     return normalizePath(dir ? `${dir}/data.json` : "data.json");
-  }
-
-  /** A default separate destination; Slice 3 adds the user-facing confirmation. */
-  private resolveMigrationDestination(
-    snapshot: DeprecatedVaultSnapshot,
-  ): V2MigrationDestination {
-    const sourceFolder = normalizePath(snapshot.settings.storageFolder);
-    const hidden =
-      sourceFolder === "" ||
-      (sourceFolder.split("/")[0]?.startsWith(".") ?? true);
-    const metadataFolder = hidden
-      ? ".rss-dashboard-data-v2"
-      : "RSS Dashboard/Feed storage";
-    return {
-      metadataFolder,
-      storageFolder: normalizePath(`${metadataFolder}/feeds`),
-    };
   }
 
   private v2MigrationWriter(): V2MigrationWriter {
@@ -3123,7 +3205,7 @@ export default class RssDashboardPlugin extends Plugin {
       if (signal.aborted) return { outcome: "cancelled" };
       throw error;
     } finally {
-      await this.feedOperationTracker.end();
+      await this.feedOperationTracker.end(signal);
     }
   }
 

@@ -1013,3 +1013,76 @@ describe("PodcastDownloadService - bulk queueing", () => {
     expect(service.pendingDeletePaths()).toEqual([file.path]);
   });
 });
+
+describe("PodcastDownloadService - folders that differ only in case (#2139)", () => {
+  async function download(app: obsidian.App, folder: string) {
+    mockTransferWrites(app, mockBinaryWrites(app));
+    vi.mocked(window.fetch).mockResolvedValueOnce(
+      streamingResponse([new Uint8Array([1])], { "content-length": "1" }),
+    );
+    const service = new PodcastDownloadService(app, () => folder);
+    const file = await service.downloadEpisode(episode);
+    const fileName = service.getExpectedPath(episode).split("/").pop() ?? "";
+    return { service, file, fileName };
+  }
+
+  it("saves into the configured folder's existing spelling and finds the episode there", async () => {
+    const app = obsidian.App.createMock();
+    await app.vault.createFolder("Media");
+    await app.vault.createFolder("Media/Podcasts");
+
+    const { service, file, fileName } = await download(app, "media/podcasts");
+
+    expect(file?.path).toBe(`Media/Podcasts/Example Show/${fileName}`);
+    expect(service.findDownloadedEpisode(episode)).toBe(file);
+    expect(service.getAudioFileState(episode)).toBe("available");
+    await expect(service.queueDeleteEpisode(episode)).resolves.toBe(true);
+    expect(service.isDeletionPending(episode)).toBe(true);
+  });
+
+  it("saves into a show folder whose case differs from the feed title", async () => {
+    const app = obsidian.App.createMock();
+    await app.vault.createFolder("Audio");
+    await app.vault.createFolder("Audio/EXAMPLE show");
+
+    const { service, file, fileName } = await download(app, "Audio");
+
+    expect(file?.path).toBe(`Audio/EXAMPLE show/${fileName}`);
+    expect(service.findDownloadedEpisode(episode)).toBe(file);
+  });
+
+  it("creates the folder as typed where the file system tells the two apart", async () => {
+    const app = obsidian.App.createMock();
+    // Linux file systems treat "podcasts" and "Podcasts" as different.
+    app.vault.caseSensitiveFileSystem = true;
+    await app.vault.createFolder("Podcasts");
+
+    const { service, file, fileName } = await download(app, "podcasts");
+
+    expect(file?.path).toBe(`podcasts/Example Show/${fileName}`);
+    expect(service.findDownloadedEpisode(episode)).toBe(file);
+  });
+
+  it("does not take another folder's files for its own on desktop Linux", async () => {
+    vi.spyOn(obsidian.Platform, "isLinux", "get").mockReturnValue(true);
+    const app = obsidian.App.createMock();
+    app.vault.caseSensitiveFileSystem = true;
+    await download(app, "Podcasts");
+    const service = new PodcastDownloadService(app, () => "podcasts");
+
+    expect(service.findDownloadedEpisode(episode)).toBeNull();
+  });
+
+  it("tells listeners when the stored copy is deleted from that folder", async () => {
+    const app = obsidian.App.createMock();
+    await app.vault.createFolder("Podcasts");
+    const { service, file } = await download(app, "podcasts");
+    const listener = vi.fn();
+    service.subscribe(listener);
+
+    expect(file?.path).toMatch(/^Podcasts\//);
+    app.vault.trigger("delete", file);
+
+    expect(listener).toHaveBeenCalled();
+  });
+});

@@ -81,10 +81,10 @@ _Added in 2.9.0._
 
 ### Proxy retry
 
-When a feed cannot be fetched directly, RSS Dashboard sends its address to public proxy services, one after the other, until one returns the feed. This is on by default. To keep refreshes direct, turn off **Settings → RSS Dashboard → General → Enable CORS proxy**.
+When a feed cannot be fetched directly, RSS Dashboard sends its address to public proxy services, one after the other, until one returns the feed. If you choose one service in **Proxy URL**, only that one is asked. Proxy retry is on by default. To keep refreshes direct, turn off **Settings → RSS Dashboard → General → Enable CORS proxy**.
 
 > [!NOTE]
-> Refreshes always use the built-in list of services. The **Proxy URL** setting applies to article pages, not to feeds. On Android, only the first service in the list is tried.
+> On Android, only the first service in the built-in list is tried, unless you choose another one in **Proxy URL**.
 
 [Network use](../reference/Network-use.md) lists the services and what they receive.
 

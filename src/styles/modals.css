@@ -250,9 +250,19 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
  * ============================================ */
 .rss-dashboard-modal-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 0.8rem;
+}
+/* Long button labels wrap inside their own button instead of spilling into
+ * the next action's tap target (#2142). */
+.rss-dashboard-modal-buttons button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Confirmation modals whose action row is centered, not end-aligned. */
@@ -424,6 +434,16 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
   height: auto;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.rss-dashboard-storage-migration-destination {
+  flex-wrap: wrap;
+}
+.rss-dashboard-storage-migration-destination .setting-item-control,
+.rss-dashboard-storage-migration-destination input {
+  width: 100%;
+}
+.rss-dashboard-storage-migration-visible {
+  margin-block: var(--size-4-2) var(--size-4-4);
 }
 /* The display rule above would otherwise override the hidden attribute. */
 .rss-dashboard-custom-save-modal .rss-dashboard-modal-buttons button[hidden] {

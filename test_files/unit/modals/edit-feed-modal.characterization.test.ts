@@ -548,7 +548,7 @@ describe("EditFeedModal Load (characterization)", () => {
           ),
         );
       const { modal } = openModal({
-        settings: { corsProxyEnabled: true },
+        settings: { corsProxyEnabled: true, corsProxyUrl: "auto" },
       });
 
       button(modal, "Load").click();
@@ -577,7 +577,7 @@ describe("EditFeedModal Load (characterization)", () => {
       await flushPromises();
 
       expect(statusEl(modal).textContent).toBe(
-        "❌ Failed to load feed: the direct request failed and the CORS proxy is disabled.",
+        "❌ Failed to load feed: the direct request failed and the CORS proxy is disabled or has no URL.",
       );
       expect(
         requestUrl.mock.calls.some((c) =>

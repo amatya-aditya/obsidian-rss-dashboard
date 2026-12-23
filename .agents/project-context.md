@@ -67,9 +67,9 @@ draft names; accepted implementation work receives a canonical GitHub issue
 before coding begins.
 
 Keep fast feedback targeted during implementation. `npm run build` creates
-the production bundle; use `npm run build:validated` for the full compliance,
-lint, type-check, and production-bundle gate before handoff. Run the complete
-unit suite when the skill classifies a change as broad or high risk.
+the production bundle. GitHub Actions runs `npm run build:validated` (the full
+compliance, lint, type-check, and production-bundle gate) and the complete unit
+suite on every pull request, drafts included; do not repeat them locally.
 
 When discovering connected tools, filter by tool name first and inspect full
 descriptions or schemas only for shortlisted candidates. Avoid broad discovery

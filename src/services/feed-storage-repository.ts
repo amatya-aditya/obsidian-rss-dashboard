@@ -45,6 +45,7 @@ import {
   createLoadedShardBaseline,
   hydrateFeedStorage,
   persistFeedStorage,
+  StorageWriteBlockedError,
   type FeedStorageHydrationResult,
   type FeedStoragePersistResult,
   type FeedStorageRunnerHost,
@@ -63,6 +64,33 @@ export type StorageImportTarget = Pick<
   | "metadataStorageMode"
   | "metadataStorageFolder"
 >;
+
+/**
+ * The storage fields a legacy data.json import never changes: the vault's own
+ * mode and locations, and the schema version that belongs to them.
+ */
+export function keptStorageFields(
+  settings: RssDashboardSettings,
+): StorageImportTarget &
+  Pick<RssDashboardSettings, "metadataStorageSchemaVersion"> {
+  return {
+    ...currentStorageTarget(settings),
+    metadataStorageSchemaVersion: settings.metadataStorageSchemaVersion,
+  };
+}
+
+function currentStorageTarget(
+  current: StorageImportTarget,
+): StorageImportTarget {
+  return {
+    storageMode: current.storageMode,
+    storageFolder: normalizeFolderPath(current.storageFolder ?? ""),
+    metadataStorageMode: current.metadataStorageMode,
+    metadataStorageFolder: normalizeFolderPath(
+      current.metadataStorageFolder ?? "",
+    ),
+  };
+}
 
 /** This device's plugin folder and the plugin id its path names. */
 export interface DevicePlugin {
@@ -103,16 +131,7 @@ function resolveImportedStorageFields(
     current.storageMode === "vault-shards-v2" &&
     incoming.storageMode !== undefined &&
     isDeprecatedStorageMode(incoming.storageMode);
-  if (keepsV2StorageLocations) {
-    return {
-      storageMode: current.storageMode,
-      storageFolder: normalizeFolderPath(current.storageFolder ?? ""),
-      metadataStorageMode: current.metadataStorageMode,
-      metadataStorageFolder: normalizeFolderPath(
-        current.metadataStorageFolder ?? "",
-      ),
-    };
-  }
+  if (keepsV2StorageLocations) return currentStorageTarget(current);
 
   return {
     storageMode: incoming.storageMode ?? current.storageMode,
@@ -628,9 +647,7 @@ export class FeedStorageRepository {
     options: PersistSettingsOptions = {},
   ): Promise<FeedStoragePersistResult> {
     if (this.isPersistenceSuppressed?.()) {
-      throw new Error(
-        "Settings persistence is blocked while storage is read-only or settings are unavailable.",
-      );
+      throw new StorageWriteBlockedError();
     }
     return persistFeedStorage(settings, saveData, options, this.runnerHost);
   }

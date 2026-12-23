@@ -1385,22 +1385,24 @@ export class ImportStarredModal extends AccessibleModal {
     const feed = this.plugin.settings.feeds.find((f) => f.url === feedUrl);
     if (!feed) return;
 
-    void this.plugin.feedParser
-      .refreshFeed(feed)
-      .then(async (refreshedFeed) => {
-        const index = this.plugin.settings.feeds.findIndex(
-          (f) => f.url === feedUrl,
-        );
-        if (index < 0) return;
+    void this.plugin
+      .runFeedFetch(
+        () => this.plugin.feedParser.refreshFeed(feed),
+        async (refreshedFeed) => {
+          const index = this.plugin.settings.feeds.findIndex(
+            (f) => f.url === feedUrl,
+          );
+          if (index < 0) return;
 
-        this.plugin.settings.feeds[index] = refreshedFeed;
-        await this.plugin.saveSettings();
+          this.plugin.settings.feeds[index] = refreshedFeed;
+          await this.plugin.saveSettings();
 
-        const view = await this.plugin.getActiveDashboardView();
-        if (view) {
-          view.render();
-        }
-      })
+          const view = await this.plugin.getActiveDashboardView();
+          if (view) {
+            view.render();
+          }
+        },
+      )
       .catch((error) => {
         console.error(
           `[RSS dashboard] Failed to fetch newly imported feed ${feedUrl}:`,
