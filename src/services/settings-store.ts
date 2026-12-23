@@ -1867,6 +1867,9 @@ export class SettingsStore {
         persistOptions,
       );
       storageLog("saveSettings completed", result);
+      // The save loaded synced articles, so their pending reload finds nothing
+      // new and would not show them (#2228).
+      if (result.mergedShardCount) void this.options.refreshDashboardViews();
       try {
         await this.autoBackupCoordinator.recordPersistedChange();
       } catch (error) {
