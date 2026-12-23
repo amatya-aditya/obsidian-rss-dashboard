@@ -3018,6 +3018,25 @@ type StubShape<Real> = {
 type StubMatches<Real, Stub extends StubShape<Real>> = Stub;
 
 export const moment = momentStub as unknown as typeof ObsidianApi.moment;
+/** Open popovers in opening order; Android Back goes to the last one. */
+export class PopoverSuggest<T = unknown> {
+  static opened: unknown[] = [];
+  scope = new ScopeStub() as unknown as ObsidianApi.Scope;
+  renderSuggestion(value: T): void {
+    void value;
+  }
+  constructor(public app: unknown) {}
+  open(): void {
+    PopoverSuggest.opened.push(this);
+  }
+  close(): void {
+    PopoverSuggest.opened = PopoverSuggest.opened.filter((p) => p !== this);
+  }
+  onHistoryBack(): void {
+    this.close();
+  }
+}
+
 export const Platform: typeof ObsidianApi.Platform = PlatformStub;
 export const requestUrl: typeof ObsidianApi.requestUrl = requestUrlImpl;
 export const setIcon: typeof ObsidianApi.setIcon = setIconImpl;

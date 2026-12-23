@@ -1,3 +1,4 @@
+import { closeOnAndroidBack } from "./android-back-guard";
 import { type App, Notice, setIcon } from "obsidian";
 import type { Tag } from "../types/types";
 import { applyTagAppearance } from "./tag-colors";
@@ -55,6 +56,7 @@ interface PortalLifecycle {
   activate(): void;
   setDesktopListener(disposer: (() => void) | null): void;
   setViewportListener(disposer: (() => void) | null): void;
+  setBackRelease(release: () => void): void;
 }
 
 function createPortalContext(
@@ -474,6 +476,7 @@ function createPortalLifecycle(context: PortalContext): PortalLifecycle {
   let removeDesktopListener: (() => void) | null = null;
   let removeViewportListener: (() => void) | null = null;
   let isClosed = false;
+  let releaseBack: (() => void) | null = null;
 
   function handleEscape(ev: KeyboardEvent): void {
     if (ev.key !== "Escape") return;
@@ -498,6 +501,8 @@ function createPortalLifecycle(context: PortalContext): PortalLifecycle {
     removeDesktopListener = null;
     removeViewportListener?.();
     removeViewportListener = null;
+    releaseBack?.();
+    releaseBack = null;
     context.targetDocument.removeEventListener("keydown", handleEscape, true);
     if (context.anchorIsButton) {
       context.anchor.setAttribute("aria-expanded", "false");
@@ -517,6 +522,9 @@ function createPortalLifecycle(context: PortalContext): PortalLifecycle {
     },
     setViewportListener: (disposer) => {
       removeViewportListener = disposer;
+    },
+    setBackRelease: (release) => {
+      releaseBack = release;
     },
   };
 }
@@ -685,9 +693,11 @@ export function createTagsDropdownPortalImplementation(
   }
   lifecycle.activate();
   containTabInPortal(context);
-  return context.isMobile
-    ? positionMobilePortal(context, lifecycle)
-    : positionDesktopPortal(context, lifecycle);
+  if (!context.isMobile) return positionDesktopPortal(context, lifecycle);
+  lifecycle.setBackRelease(
+    closeOnAndroidBack(context.app, () => lifecycle.closeDropdown()),
+  );
+  return positionMobilePortal(context, lifecycle);
 }
 
 /** Refreshes inherited colors on every currently mounted tag selector portal. */
