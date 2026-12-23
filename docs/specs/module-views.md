@@ -40,9 +40,14 @@ settings reload is visible without a rebuild.
 - Reader chrome that mutates article state goes through the same services the
   dashboard uses, so the two surfaces cannot disagree about read, star, or tag
   state.
-- A full `refresh()` keeps the article list scrolled where the reader left it;
-  a selected article's own positioning overrides it, and nothing is restored
-  when no article list is rendered.
+- **An in-place re-render keeps the article list scrolled where the reader
+  left it.** Entering or leaving selection mode, removing a tag from selected
+  articles, undo, and a full `refresh()` put the article that was at the top of
+  the viewport back at the same offset — or the nearest surviving article when
+  it was removed — and fall back to the pixel scroll position when no old row
+  remains. On a full `refresh()` a selected article's own positioning
+  overrides it, and nothing is restored when no article list is rendered. Navigation, filter and page
+  changes still show the top of the new list.
 - All DOM access uses `activeDocument` / `activeWindow` so popout windows keep
   working.
 - **A player that cannot play says so.** `PodcastPlayer` has one failure block
