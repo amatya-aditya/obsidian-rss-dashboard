@@ -35,6 +35,7 @@ import {
   PODCAST_AUDIO_SECONDS,
   podcastAudioByteLength,
 } from "./generate-fixture-vault.mjs";
+import { gauntletResponse } from "./gauntlet-feeds.mjs";
 
 // The committed files the server answers for, by extension, with the content
 // type each one is served as. HTML backs the "Article with no feed
@@ -563,11 +564,14 @@ export function fixtureFeedXml(origin) {
 /**
  * A server that answers each request from the fixture pages folder. `log` is
  * where the line for each request goes: `console.log` unless a caller passes its
- * own sink (a test, or the file-teeing log `main()` builds).
+ * own sink (a test, or the file-teeing log `main()` builds). `gauntlet` says
+ * what the release gauntlet's feeds hold; a caller raises its `round` while the
+ * server runs to publish new articles.
  */
 export function createFixtureServer({
   audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
   log = consoleLog,
+  gauntlet = {},
 } = {}) {
   return createServer((request, response) => {
     const requestPath = request.url ?? "/";
@@ -584,6 +588,20 @@ export function createFixtureServer({
       response.end(body);
       log(`GET ${requestPath} -> 200 (fixture feed)`);
       log(describeRequestIdentity(request.headers));
+      return;
+    }
+
+    const gauntletPage =
+      request.method === "GET"
+        ? gauntletResponse(requestPath, { origin, ...gauntlet })
+        : null;
+    if (gauntletPage) {
+      response.writeHead(200, {
+        "content-type": gauntletPage.contentType,
+        "content-length": String(Buffer.byteLength(gauntletPage.body)),
+      });
+      response.end(gauntletPage.body);
+      log(`GET ${requestPath} -> 200 (gauntlet)`);
       return;
     }
 
@@ -629,8 +647,9 @@ export function startFixtureServer({
   host = FIXTURE_SERVER_HOST,
   audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
   log = consoleLog,
+  gauntlet = {},
 } = {}) {
-  const server = createFixtureServer({ audioBytesPerSecond, log });
+  const server = createFixtureServer({ audioBytesPerSecond, log, gauntlet });
   return new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
     server.once("error", onError);
