@@ -25,6 +25,9 @@ export function closeOnAndroidBack(app: App, onBack: () => void): () => void {
 
   const guard = new BackGuard(app);
   guard.open();
+  // Opening also takes over the keyboard, which the panel does not want: Enter
+  // and Escape must go on reaching whatever handled them before.
+  app.keymap.popScope(guard.scope);
   // The empty popover must not show. Its element is not in the typings.
   (guard as unknown as { suggestEl?: HTMLElement }).suggestEl?.addClass(
     "rss-dashboard-back-guard",

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { App, WorkspaceLeaf } from "obsidian";
+import { App, Platform, WorkspaceLeaf } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type RssDashboardSettings,
@@ -989,6 +989,34 @@ describe("DiscoverView (P1-3)", () => {
       expect(menu.classList.contains("active")).toBe(true);
       opener.click();
       expect(menu.classList.contains("active")).toBe(false);
+    });
+
+    it("closes the menu when another view comes to the front on Android", async () => {
+      const { app, view } = await createView();
+      let leafChanged: (leaf: unknown) => void = () => {};
+      Object.assign(app, {
+        keymap: { popScope: vi.fn() },
+        workspace: {
+          on: (_name: string, callback: typeof leafChanged) => {
+            leafChanged = callback;
+            return {};
+          },
+        },
+      });
+      Platform.isAndroidApp = true;
+      try {
+        await (view as unknown as { onOpen(): Promise<void> }).onOpen();
+        const menu = view.containerEl.querySelector(
+          ".rss-discover-mobile-filters-menu",
+        ) as HTMLElement;
+        menu.querySelector("button")?.click();
+
+        leafChanged(null);
+
+        expect(menu.classList.contains("active")).toBe(false);
+      } finally {
+        Platform.isAndroidApp = false;
+      }
     });
 
     it("renders the mobile filters opener as a named native button", async () => {

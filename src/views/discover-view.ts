@@ -106,6 +106,14 @@ export class DiscoverView extends ItemView {
       this.handleViewportResizeModeTransition();
     });
 
+    // On Android the open filters menu takes the next Back press, so it closes
+    // when another view comes to the front.
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf !== this.leaf) this.closeFiltersForBack();
+      }),
+    );
+
     this.loadData();
     this.render();
     return Promise.resolve();
@@ -409,6 +417,14 @@ export class DiscoverView extends ItemView {
 
     this.mobileSidebarModal = modal;
     modal.open();
+  }
+
+  private closeFiltersForBack(): void {
+    if (!this.filtersBackRelease) return;
+    this.containerEl
+      .querySelector(".rss-discover-mobile-filters-menu")
+      ?.classList.remove("active");
+    this.releaseFiltersBack();
   }
 
   private releaseFiltersBack(): void {
