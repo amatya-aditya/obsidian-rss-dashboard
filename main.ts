@@ -78,7 +78,10 @@ import {
 } from "./src/services/import-export-service";
 import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
-import type { ExportBlobResult } from "./src/utils/export-utils";
+import {
+  saveExportToVault,
+  type ExportBlobResult,
+} from "./src/utils/export-utils";
 import { BackgroundImportService } from "./src/services/background-import-service";
 import { FeedRefreshScheduler } from "./src/services/feed-refresh-scheduler";
 import {
@@ -580,6 +583,8 @@ export default class RssDashboardPlugin extends Plugin {
     this.importExportService = new ImportExportService({
       settings: this.settings,
       isMobile: Platform.isMobileApp,
+      saveToVault: (blob, filename) =>
+        saveExportToVault(this.app, blob, filename),
       getPortableDataBundle: () => this.getPortableDataBundle(),
       importPortableDataBundle: (bundle) =>
         this.settingsImportApplier.applyPortableDataBundleImport(bundle),
@@ -2288,11 +2293,15 @@ export default class RssDashboardPlugin extends Plugin {
    * @returns {void}
    */
   private showExportNotice(result: ExportBlobResult, filename: string): void {
+    if (typeof result === "object") {
+      new Notice(`Saved the export in your vault: ${result.savedPath}`, 10000);
+      return;
+    }
     if (result === "downloaded") {
       new Notice(`Downloading ${filename}`);
       return;
     }
-    if (result === "shared" || result === "opened") {
+    if (result === "shared") {
       new Notice(`Opened save menu for ${filename}`);
       return;
     }

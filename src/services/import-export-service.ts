@@ -10,6 +10,7 @@ import {
   exportBlob,
   copyTextToClipboard,
   type ExportBlobResult,
+  type SaveExportToVault,
 } from "../utils/export-utils";
 import {
   comparePreferences,
@@ -60,6 +61,7 @@ function isImportableFeed(feed: unknown): boolean {
 export class ImportExportService {
   private settings: RssDashboardSettings;
   private isMobile: boolean;
+  private readonly saveToVault?: SaveExportToVault;
   private getPortableDataBundle?: () => PortableDataBundle;
   private importPortableDataBundle?: (bundle: unknown) => Promise<void>;
   private getFeedBundle?: () => FeedBundle;
@@ -88,6 +90,7 @@ export class ImportExportService {
    * @param {Object} options Configuration options
    * @param {RssDashboardSettings} options.settings Plugin settings to export
    * @param {boolean} options.isMobile Whether running on mobile platform
+   * @param {Function} [options.saveToVault] Saves an export in the vault, for a mobile device that cannot share files
    * @param {Function} [options.getPortableDataBundle] Optional function to retrieve portable data bundle
    * @param {Function} [options.importPortableDataBundle] Optional function to import portable data bundle
    * @param {Function} [options.getFeedBundle] Optional function to retrieve the feed bundle
@@ -103,6 +106,7 @@ export class ImportExportService {
   constructor(options: {
     settings: RssDashboardSettings;
     isMobile: boolean;
+    saveToVault?: SaveExportToVault;
     getPortableDataBundle?: () => PortableDataBundle;
     importPortableDataBundle?: (bundle: unknown) => Promise<void>;
     getFeedBundle?: () => FeedBundle;
@@ -128,6 +132,7 @@ export class ImportExportService {
   }) {
     this.settings = options.settings;
     this.isMobile = options.isMobile;
+    this.saveToVault = options.saveToVault;
     this.getPortableDataBundle = options.getPortableDataBundle;
     this.importPortableDataBundle = options.importPortableDataBundle;
     this.getFeedBundle = options.getFeedBundle;
@@ -170,6 +175,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 
@@ -188,6 +194,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 
@@ -208,6 +215,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 
@@ -234,6 +242,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 
@@ -339,6 +348,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 
@@ -419,6 +429,7 @@ export class ImportExportService {
       blob,
       filename,
       isMobile: this.isMobile,
+      saveToVault: this.saveToVault,
     });
   }
 

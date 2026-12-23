@@ -1,12 +1,39 @@
+import type { App } from "obsidian";
+
+/** `savedPath` is the vault path of an export that was saved in the vault. */
 export type ExportBlobResult =
-  "shared" | "downloaded" | "opened" | "canceled" | "failed";
+  "shared" | "downloaded" | "canceled" | "failed" | { savedPath: string };
+
+/** Saves an export in the vault and resolves with its path. */
+export type SaveExportToVault = (
+  blob: Blob,
+  filename: string,
+) => Promise<string>;
+
+/**
+ * Saves an export under a free name in the user's attachment folder, which is
+ * the vault root by default. An earlier export is never overwritten.
+ */
+export async function saveExportToVault(
+  app: App,
+  blob: Blob,
+  filename: string,
+): Promise<string> {
+  const path = await app.fileManager.getAvailablePathForAttachment(
+    filename,
+    "",
+  );
+  await app.vault.create(path, await blob.text());
+  return path;
+}
 
 export async function exportBlob(args: {
   blob: Blob;
   filename: string;
   isMobile: boolean;
+  saveToVault?: SaveExportToVault;
 }): Promise<ExportBlobResult> {
-  const { blob, filename, isMobile } = args;
+  const { blob, filename, isMobile, saveToVault } = args;
 
   if (isMobile) {
     const canShareFn = (navigator as unknown as { canShare?: unknown })
@@ -20,12 +47,11 @@ export async function exportBlob(args: {
         });
 
         if (typeof canShareFn === "function") {
-          const canShare = (
-            navigator as unknown as {
-              canShare: (data: unknown) => boolean;
-            }
-          ).canShare;
-          if (!canShare({ files: [file] })) {
+          // Called on `navigator`: a detached `canShare` throws.
+          const sharer = navigator as unknown as {
+            canShare: (data: unknown) => boolean;
+          };
+          if (!sharer.canShare({ files: [file] })) {
             throw new Error("navigator.canShare returned false");
           }
         }
@@ -52,17 +78,11 @@ export async function exportBlob(args: {
       }
     }
 
+    // Android's web view cannot share files. Opening a `blob:` address there
+    // replaces the whole app with a blank page (#2205).
+    if (!saveToVault) return "failed";
     try {
-      const url = URL.createObjectURL(blob);
-      try {
-        const appWindow = activeWindow;
-        const opened = appWindow.open(url, "_blank");
-        appWindow.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        return opened ? "opened" : "failed";
-      } catch {
-        URL.revokeObjectURL(url);
-        return "failed";
-      }
+      return { savedPath: await saveToVault(blob, filename) };
     } catch {
       return "failed";
     }
