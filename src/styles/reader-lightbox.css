@@ -218,7 +218,10 @@ body .rss-reader-lightbox-backdrop.rss-reader-lightbox-above-modal {
     flex-direction: column;
     justify-content: flex-end;
     gap: 8px;
-    padding: 8px 16px calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 16px
+      calc(
+        8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+      );
     background: linear-gradient(
       0deg,
       rgba(0, 0, 0, 0.6) 0%,
@@ -247,16 +250,22 @@ body .rss-reader-lightbox-backdrop.rss-reader-lightbox-above-modal {
   .rss-reader-lightbox-btn.rss-reader-lightbox-btn-close {
     position: absolute;
     right: 16px;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(
+      8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    );
   }
 
   .rss-reader-lightbox-caption {
-    bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(
+      60px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    );
   }
 
   .rss-reader-lightbox-backdrop.rss-reader-lightbox-has-external-link
     .rss-reader-lightbox-caption {
-    bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(
+      104px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    );
   }
 }
 

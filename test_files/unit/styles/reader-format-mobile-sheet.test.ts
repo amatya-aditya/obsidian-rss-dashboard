@@ -74,7 +74,11 @@ function collectCandidates(): Array<Candidate & { medias: string[] }> {
       rule.walkDecls((decl) => {
         props.push({
           prop: decl.prop,
-          value: decl.value.replace(/\s+/g, " ").trim(),
+          // A wrapped declaration reads the same as a single-line one.
+          value: decl.value
+            .replace(/\s+/g, " ")
+            .replace(/(?<=\() | (?=\))/g, "")
+            .trim(),
           important: decl.important === true,
         });
       });
@@ -154,7 +158,7 @@ describe("Reader format mobile sheet stylesheet", () => {
   it("anchors the sheet to the bottom instead of the shared anchor origin", () => {
     expect(sheet.get("top")?.value).toBe("auto");
     expect(sheet.get("bottom")?.value).toBe(
-      "calc(8px + env(safe-area-inset-bottom, 0px))",
+      "calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
     );
   });
 
@@ -195,7 +199,7 @@ describe("Reader format mobile sheet stylesheet", () => {
   it("gives the tags mobile sheet the same offset in its bottom padding", () => {
     const tags = resolve([PORTAL_BASE, TAGS_MOBILE_SHEET], MOBILE_WIDTH);
     expect(tags.get("padding")?.value).toBe(
-      "8px 0 calc(8px + env(safe-area-inset-bottom, 0px))",
+      "8px 0 calc(8px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))",
     );
   });
 

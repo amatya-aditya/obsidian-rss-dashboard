@@ -416,9 +416,15 @@ export class ArticleHeaderMenu {
       menuDocument
         .querySelector<HTMLElement>(".status-bar")
         ?.getBoundingClientRect().height ?? 0;
-    const available = Math.round(
-      view.innerHeight - menuTop - statusBarHeight - MENU_BOTTOM_GAP_PX,
+    // Obsidian's floating bottom bar on phones also covers the menu (#2207).
+    const navbar = menuDocument
+      .querySelector<HTMLElement>(".mobile-navbar")
+      ?.getBoundingClientRect();
+    const bottom = Math.min(
+      view.innerHeight - statusBarHeight,
+      navbar && navbar.height > 0 ? navbar.top : view.innerHeight,
     );
+    const available = Math.round(bottom - menuTop - MENU_BOTTOM_GAP_PX);
     menu.style.setProperty(
       "--rss-dashboard-dropdown-max-height",
       `${Math.max(MENU_MIN_HEIGHT_PX, available)}px`,
