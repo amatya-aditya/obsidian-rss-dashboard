@@ -124,7 +124,8 @@
   -webkit-user-select: none;
 }
 
-.rss-dashboard-layout.resizing iframe {
+.rss-dashboard-layout.resizing iframe,
+.rss-dashboard-layout.resizing .rss-twitch-webview {
   pointer-events: none;
 }
 

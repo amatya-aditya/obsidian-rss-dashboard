@@ -1,13 +1,13 @@
 /**
  * Recognizing a Twitch VOD or live channel in a feed item and choosing the
- * source for its player iframe.
+ * source for its player.
  *
  * Twitch refuses to play unless the embedding page's host is named in a
  * `parent` query parameter. Obsidian's origin is `app://obsidian.md` on desktop
  * and a Capacitor `localhost` origin on mobile, and Twitch accepts both
  * `localhost` and `obsidian.md` as parents from there. The player URL is built
  * only from a validated numeric VOD ID or channel login, so no feed text
- * reaches the iframe.
+ * reaches the player.
  */
 import type { FeedItem } from "../types/types";
 
