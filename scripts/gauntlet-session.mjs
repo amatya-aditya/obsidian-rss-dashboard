@@ -26,7 +26,7 @@ function script(name, args) {
   );
   if (result.status !== 0) {
     throw new Error(
-      `${name} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`,
+      `${name} failed: ${`${result.stdout}${result.stderr}`.trim()}`,
     );
   }
   return result.stdout;

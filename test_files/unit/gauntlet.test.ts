@@ -48,7 +48,11 @@ import {
   applySetup,
   buildGauntletFiles,
 } from "../../scripts/gauntlet-vault.mjs";
-import { describeBuild, parseArgs } from "../../scripts/gauntlet.mjs";
+import {
+  describeBuild,
+  parseArgs,
+  withoutUserFolders,
+} from "../../scripts/gauntlet.mjs";
 
 const tempDirs: string[] = [];
 
@@ -535,6 +539,20 @@ describe("gauntlet console errors", () => {
 });
 
 describe("gauntlet task checks", () => {
+  it.each([
+    ["Could not read C:\\Users\\Jo Doe\\AppData\\profile\\port."],
+    ["Could not read c:/Users/Jo Doe/AppData/profile/port."],
+    ["at file:///C:/Users/Jo%20Doe/scripts/x.mjs:1"],
+    ["Could not read /home/jo/profile/port."],
+    ["Could not read /Users/jo/profile/port."],
+  ])("keeps the user's name out of a shared report: %s", (error) => {
+    const { rows, runs } = withoutUserFolders({ rows: [{ error }], runs: 5 });
+    expect(rows[0].error).toContain("<user folder>");
+    expect(rows[0].error).not.toMatch(/jo/i);
+    expect(rows[0].error).toMatch(/port|x\.mjs/);
+    expect(runs).toBe(5);
+  });
+
   it("names the articles and settings that did not come back", () => {
     expect(
       changedStates(

@@ -106,6 +106,29 @@ export function describeBuild(folder) {
   };
 }
 
+/**
+ * A copy of `value` that names no user folder in any of its texts. A report can
+ * be shared, and an error can name the folder of a profile or a vault.
+ */
+export function withoutUserFolders(value) {
+  if (typeof value === "string") {
+    return value.replace(
+      /(?:[A-Za-z]:[\\/]+Users|\/Users|\/home)[\\/]+[^\\/\r\n"'<>|:]+/gi,
+      "<user folder>",
+    );
+  }
+  if (Array.isArray(value)) return value.map(withoutUserFolders);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withoutUserFolders(item),
+      ]),
+    );
+  }
+  return value;
+}
+
 function git(args) {
   const result = spawnSync("git", args, { cwd: ROOT_DIR, encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : null;
@@ -159,6 +182,7 @@ async function main() {
 
   // The report may be shared, so it names no folder of this computer.
   for (const build of Object.values(builds)) delete build.dir;
+  result = withoutUserFolders(result);
   mkdirSync(out, { recursive: true });
   writeFileSync(
     join(out, "result.json"),
