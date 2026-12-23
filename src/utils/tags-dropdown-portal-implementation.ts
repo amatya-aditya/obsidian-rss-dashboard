@@ -587,12 +587,14 @@ function positionMobilePortal(
   portalDropdown.style.removeProperty("width");
   portalDropdown.style.removeProperty("min-width");
   portalDropdown.style.removeProperty("max-width");
+  // This inline height wins over the stylesheet, so it leaves out the system
+  // bars itself (#2206).
   const syncMobileViewportHeight = () => {
     const vvp = targetWindow.visualViewport;
     const viewportHeight = vvp?.height ?? targetWindow.innerHeight;
     portalDropdown.style.setProperty(
       "max-height",
-      `${viewportHeight - 16}px`,
+      `calc(${viewportHeight - 16}px - var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) - var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))`,
       "important",
     );
   };
