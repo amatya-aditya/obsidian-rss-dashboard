@@ -642,6 +642,11 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
+  /** Whether the loaded `user-state.json` lacked a change of this device. */
+  public userStateLacksChangesOfThisDevice(): boolean {
+    return this.userState.lacksChangesOfThisDevice();
+  }
+
   public async persistSettings(
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,

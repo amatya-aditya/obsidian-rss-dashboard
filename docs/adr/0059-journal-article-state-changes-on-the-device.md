@@ -72,6 +72,13 @@ again. This device therefore keeps its own saved records for 30 days, at most
 devices: when two devices change the same field of an article, the last replay
 wins.
 
+**A load that replays this device's changes writes them back.** After sync
+replaced the shared file with another device's copy, only this device has its
+replayed changes. The load therefore queues a save, so that the other devices get
+them without another change here
+([#2229](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2229)).
+The new file has checkpoints for both devices, so the exchange stops there.
+
 A kept record must not undo a later change. When the shared file holds a record
 but has another value for the field, the value was changed later: by another
 device, by code that saves without a journal record, or because the feed was
