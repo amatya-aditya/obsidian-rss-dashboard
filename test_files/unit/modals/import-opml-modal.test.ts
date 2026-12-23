@@ -62,6 +62,8 @@ function createMockApp(): MockApp {
 beforeEach(() => {
   installObsidianDomPolyfills();
   document.body.empty();
+  obsidian.Platform.isAndroidApp = false;
+  obsidian.Platform.isIosApp = false;
   Object.defineProperty(window, "innerWidth", {
     value: 1400,
     configurable: true,
@@ -70,6 +72,67 @@ beforeEach(() => {
 });
 
 describe("ImportOpmlModal", () => {
+  it.each([
+    ["Android", true, false, null],
+    ["desktop", false, false, ".opml,.xml,.backup"],
+    ["iOS", false, true, ".opml,.xml,.backup"],
+  ])(
+    "uses the right file picker filter on %s",
+    (_platform, android, ios, expectedAccept) => {
+      obsidian.Platform.isAndroidApp = android;
+      obsidian.Platform.isIosApp = ios;
+      const app = createMockApp();
+      const plugin: TestPlugin = {
+        settings: cloneSettings(),
+        saveSettings: vi.fn(async () => {}),
+        getActiveDashboardView: vi.fn(async () => null),
+        startBackgroundImport: vi.fn(),
+      } as unknown as TestPlugin;
+      const modal = new ImportOpmlModal(
+        app,
+        plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+      );
+      modal.open();
+      modal.contentEl
+        .querySelector<HTMLButtonElement>(".import-file-button")!
+        .click();
+
+      expect(
+        document.body
+          .querySelector<HTMLInputElement>('input[type="file"]')
+          ?.getAttribute("accept"),
+      ).toBe(expectedAccept);
+    },
+  );
+
+  it("rejects unsupported file extensions after selection", async () => {
+    const app = createMockApp();
+    const plugin: TestPlugin = {
+      settings: cloneSettings(),
+      saveSettings: vi.fn(async () => {}),
+      getActiveDashboardView: vi.fn(async () => null),
+      startBackgroundImport: vi.fn(),
+    } as unknown as TestPlugin;
+    const modal = new ImportOpmlModal(
+      app,
+      plugin as unknown as ConstructorParameters<typeof ImportOpmlModal>[1],
+    );
+    modal.open();
+
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File(["not an OPML file"], "notes.txt"),
+    );
+
+    expect(
+      document.querySelector(".import-error-message")?.textContent,
+    ).toContain("valid OPML or XML file");
+    expect(
+      modal.contentEl.querySelector<HTMLButtonElement>(
+        "button.rss-dashboard-primary-button",
+      )?.disabled,
+    ).toBe(true);
+  });
+
   it("keeps the original file, preview, mode, and action reading order", () => {
     const app = createMockApp();
     const plugin: TestPlugin = {
