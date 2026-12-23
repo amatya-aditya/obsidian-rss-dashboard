@@ -69,7 +69,7 @@ The rest of the file still imports.
 You can import the same file, or a newer export from the same reader, more than once. An article from an earlier import is updated, not added again: it gets any new tags and is starred again. Its read state, saved state and other tags stay as they are.
 
 > [!NOTE]
-> This check recognizes articles from an earlier import. If the feed already fetched the same article itself, you usually get a second, starred copy: see [issue 2116](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2116).
+> An article the feed fetched itself is updated only if the link, title and publish time are the same and no other article in the feed has that link. Otherwise you get a second, starred copy.
 
 ## Read the full article
 
