@@ -119,7 +119,8 @@ export function podcastDownloadCountdown(
   const remaining = downloadedAt + days * PODCAST_RETENTION_DAY_MS - now;
   if (remaining <= 0) return "expired";
   const wholeDays = Math.floor(remaining / PODCAST_RETENTION_DAY_MS);
-  if (wholeDays < 2) return "today";
+  if (wholeDays < 1) return "today";
+  if (wholeDays < 2) return "tomorrow";
   return `${wholeDays} days left`;
 }
 
