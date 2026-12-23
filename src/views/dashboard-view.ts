@@ -18,6 +18,7 @@ import {
   tagsPortalHoldsFocus,
 } from "../utils/tags-dropdown-portal";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import {
   Feed,
   FeedKeywordRulesSettings,
@@ -6065,6 +6066,7 @@ export class RssDashboardView extends ItemView {
       onTagAssignmentChange: (tag, checked) => {
         this.toggleInlineArticleTag(item, tag, checked);
       },
+      onConfirmTagDeletion: (tag) => confirmTagDeletion(this.app, tag.name),
       onPersistSettings: () => this.plugin.saveSettings(),
       onAfterSettingsTagsMutated: () => {
         this.refreshInlineArticleTags();

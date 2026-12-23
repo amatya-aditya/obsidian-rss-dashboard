@@ -139,21 +139,32 @@ describe("createTagsDropdownPortal tag editing", () => {
   });
 
   describe("icon controls", () => {
-    const openPortal = (tags = [{ name: "News", color: "#ff0000" }]) => {
+    const openPortal = (
+      tags = [{ name: "News", color: "#ff0000" }],
+      onConfirmTagDeletion: (tag: {
+        name: string;
+        color?: string;
+      }) => Promise<boolean> = async () => true,
+    ) => {
       const { anchor } = createModalWithAnchor();
       const settings = JSON.parse(
         JSON.stringify(DEFAULT_SETTINGS),
       ) as typeof DEFAULT_SETTINGS;
       settings.availableTags = tags;
+      const onPersistSettings = vi.fn();
+      const onAfterSettingsTagsMutated = vi.fn();
       const close = createTagsDropdownPortal({
         app: new App(),
         anchor,
         settings,
         item: makeItem(),
         onTagAssignmentChange: vi.fn(),
+        onConfirmTagDeletion,
+        onPersistSettings,
+        onAfterSettingsTagsMutated,
         onOpenTagsSettings: vi.fn(),
       });
-      return { settings, close };
+      return { settings, close, onPersistSettings, onAfterSettingsTagsMutated };
     };
 
     it.each([
@@ -229,13 +240,74 @@ describe("createTagsDropdownPortal tag editing", () => {
       close();
     });
 
-    it("deletes the tag when the Delete button is clicked", () => {
-      const { settings, close } = openPortal();
+    it("confirms global deletion and keeps the Reader menu open", async () => {
+      const { settings, close, onPersistSettings, onAfterSettingsTagsMutated } =
+        openPortal();
+      settings.feeds = [
+        {
+          url: "https://a.test/feed",
+          customTags: ["News", "Other"],
+          items: [
+            { ...makeItem(), tags: [{ name: "News", color: "#ff0000" }] },
+          ],
+        } as unknown as (typeof settings.feeds)[number],
+      ];
+      settings.folders = [
+        {
+          name: "Tech",
+          subfolders: [],
+          autoTags: [{ name: "News", color: "#ff0000" }],
+        },
+      ];
+      settings.media.defaultVideoTag = "News";
+      settings.media.defaultVideoTags = ["News", "Other"];
+      settings.dashboardMultiFilters.tagFilters = ["News", "Other"];
       document
         .querySelector<HTMLElement>(".rss-dashboard-tag-delete-button")!
         .click();
 
-      expect(settings.availableTags).toHaveLength(0);
+      await vi.waitFor(() => {
+        expect(settings.availableTags).toHaveLength(0);
+      });
+      expect(settings.feeds[0]?.customTags).toEqual(["Other"]);
+      expect(settings.feeds[0]?.items[0]?.tags).toEqual([]);
+      expect(settings.folders[0]?.autoTags).toEqual([]);
+      expect(settings.media.defaultVideoTag).toBe("");
+      expect(settings.media.defaultVideoTags).toEqual(["Other"]);
+      expect(settings.dashboardMultiFilters.tagFilters).toEqual(["Other"]);
+      expect(onPersistSettings).toHaveBeenCalledOnce();
+      expect(onAfterSettingsTagsMutated).toHaveBeenCalledOnce();
+      expect(
+        document.querySelector(".rss-dashboard-tags-dropdown-content-portal"),
+      ).not.toBeNull();
+      close();
+    });
+
+    it("leaves the tag and its references unchanged when deletion is cancelled", async () => {
+      const confirm = vi.fn(async () => false);
+      const { settings, close, onPersistSettings, onAfterSettingsTagsMutated } =
+        openPortal([{ name: "News", color: "#ff0000" }], confirm);
+      settings.feeds = [
+        {
+          url: "https://a.test/feed",
+          customTags: ["News"],
+          items: [
+            { ...makeItem(), tags: [{ name: "News", color: "#ff0000" }] },
+          ],
+        } as unknown as (typeof settings.feeds)[number],
+      ];
+
+      document
+        .querySelector<HTMLElement>(".rss-dashboard-tag-delete-button")!
+        .click();
+      await vi.waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+
+      expect(settings.availableTags).toEqual([
+        { name: "News", color: "#ff0000" },
+      ]);
+      expect(settings.feeds[0]?.customTags).toEqual(["News"]);
+      expect(onPersistSettings).not.toHaveBeenCalled();
+      expect(onAfterSettingsTagsMutated).not.toHaveBeenCalled();
       close();
     });
 

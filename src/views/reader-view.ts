@@ -21,6 +21,7 @@ import {
   setTooltip,
 } from "obsidian";
 import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { getManualTagUpdates } from "../utils/tag-utils";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
@@ -2910,6 +2911,7 @@ export class ReaderView extends ItemView {
       onTagAssignmentChange: (tag, checked) => {
         this.toggleTag(item, tag, checked);
       },
+      onConfirmTagDeletion: (tag) => confirmTagDeletion(this.app, tag.name),
       onPersistSettings: async () => {
         const plugin = this.getRssDashboardPlugin();
         if (!plugin) {
