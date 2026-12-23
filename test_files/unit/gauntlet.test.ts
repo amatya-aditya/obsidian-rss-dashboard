@@ -10,7 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertStartupSetup,
@@ -18,6 +18,10 @@ import {
   startupExpression,
 } from "../../scripts/benchmark-plugin-load.mjs";
 import { startFixtureServer } from "../../scripts/fixture-server.mjs";
+import {
+  checksPassed,
+  formatChecksReport,
+} from "../../scripts/gauntlet-checks.mjs";
 import {
   gauntletArticles,
   gauntletFeeds,
@@ -32,10 +36,23 @@ import {
 } from "../../scripts/gauntlet-load.mjs";
 import { countOtherObsidians } from "../../scripts/gauntlet-session.mjs";
 import {
+  changedStates,
+  snapshotDifferences,
+} from "../../scripts/gauntlet-tasks.mjs";
+import {
+  markControl,
+  markField,
+  pluginError,
+} from "../../scripts/gauntlet-ui.mjs";
+import {
   applySetup,
   buildGauntletFiles,
 } from "../../scripts/gauntlet-vault.mjs";
-import { describeBuild, parseArgs } from "../../scripts/gauntlet.mjs";
+import {
+  describeBuild,
+  parseArgs,
+  withoutUserFolders,
+} from "../../scripts/gauntlet.mjs";
 
 const tempDirs: string[] = [];
 
@@ -120,6 +137,7 @@ describe("gauntlet options", () => {
     [["load", "--runs", "many"]],
     [["load", "--previous"]],
     [["load", "--unknown", "1"]],
+    [["tasks"]],
   ])("refuses %j", (argv: string[]) => {
     expect(() => parseArgs(argv)).toThrow();
   });
@@ -388,5 +406,189 @@ describe("startup measurement", () => {
         line("node C:\\Coding\\obsidian-rss-dashboard\\scripts\\x.mjs"),
       ]),
     ).toBe(2);
+  });
+});
+
+describe("gauntlet feed that answers late", () => {
+  it("holds a refresh open and counts the answers still due", async () => {
+    const gauntlet = { articles: 1, round: 0, delayMs: 60_000, pending: 0 };
+    const server = await startFixtureServer({
+      port: 0,
+      log: () => {},
+      gauntlet,
+    });
+    try {
+      const { port } = server.address() as AddressInfo;
+      const [feed] = gauntletFeeds(1, `http://127.0.0.1:${port}`);
+      const request = get(feed.url);
+      request.on("error", () => {});
+      await vi.waitFor(() => expect(gauntlet.pending).toBe(1));
+      request.destroy();
+      await vi.waitFor(() => expect(gauntlet.pending).toBe(0));
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+describe("gauntlet clicks", () => {
+  const attribute = "data-target";
+  const marked = () => document.querySelector(`[${attribute}]`)?.id;
+
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: Element) {
+        const size = this.closest("[data-hidden]") ? 0 : 20;
+        return new DOMRect(0, 0, size, size);
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  const show = (html: string) => {
+    const page = new DOMParser().parseFromString(html, "text/html");
+    document.body.replaceChildren(...page.body.children);
+  };
+  const click = (name: string, options = {}) =>
+    markControl(document, {
+      name,
+      selector: "button, [role]",
+      attribute,
+      ...options,
+    });
+
+  it("finds a visible control by its label, without the shortcut", () => {
+    show(
+      '<button data-hidden aria-label="Mark as read"></button><button id="read" aria-label="Mark as read (m)"></button>',
+    );
+    expect(click("Mark as read")).toEqual({ ok: true });
+    expect(marked()).toBe("read");
+  });
+
+  it("refuses to choose between two controls with one name", () => {
+    show('<button id="a">Save</button><button id="b">Save</button>');
+    expect(click("Save")).toHaveProperty("error");
+    expect(click("Save", { last: true })).toEqual({ ok: true });
+    expect(marked()).toBe("b");
+  });
+
+  it("clicks the button, not a wider wrapper with the same text", () => {
+    show(
+      '<div role="group" id="row"><button id="import">Import</button></div>',
+    );
+    expect(click("Import")).toEqual({ ok: true });
+    expect(marked()).toBe("import");
+  });
+
+  it("reports a control that is not there", () => {
+    show("<button>Other</button>");
+    expect(click("Save")).toEqual({
+      error: 'No visible control is named "Save".',
+    });
+  });
+
+  it("finds the field that follows a label", () => {
+    show(
+      '<div><span>Name</span><input id="name"><span>Folder</span><input id="folder"></div>',
+    );
+    markField(document, { name: "Folder", attribute });
+    expect(marked()).toBe("folder");
+  });
+});
+
+describe("gauntlet console errors", () => {
+  const logged = (
+    type: string,
+    value: string,
+    url = "app://obsidian.md/app.js",
+  ) => ({
+    type,
+    args: [{ value }],
+    stackTrace: { callFrames: [{ url }] },
+  });
+
+  it("counts errors that name the plugin or come from its code", () => {
+    const method = "Runtime.consoleAPICalled";
+    expect(pluginError(method, logged("error", "[RSS dashboard] Failed"))).toBe(
+      "[RSS dashboard] Failed",
+    );
+    expect(
+      pluginError(method, logged("error", "Failed", "plugin:rss-dashboard")),
+    ).toBe("Failed");
+    expect(pluginError(method, logged("error", "Another plugin"))).toBeNull();
+    expect(
+      pluginError(method, logged("warning", "[RSS dashboard] Slow")),
+    ).toBeNull();
+  });
+
+  it("counts an uncaught exception from the plugin", () => {
+    expect(
+      pluginError("Runtime.exceptionThrown", {
+        exceptionDetails: {
+          text: "Uncaught",
+          exception: { description: "TypeError: x\n  at y" },
+          stackTrace: { callFrames: [{ url: "plugin:rss-dashboard" }] },
+        },
+      }),
+    ).toBe("TypeError: x");
+  });
+});
+
+describe("gauntlet task checks", () => {
+  it.each([
+    ["Could not read C:\\Users\\Jo Doe\\AppData\\profile\\port."],
+    ["Could not read c:/Users/Jo Doe/AppData/profile/port."],
+    ["at file:///C:/Users/Jo%20Doe/scripts/x.mjs:1"],
+    ["Could not read /home/jo/profile/port."],
+    ["Could not read /Users/jo/profile/port."],
+  ])("keeps the user's name out of a shared report: %s", (error) => {
+    const { rows, runs } = withoutUserFolders({ rows: [{ error }], runs: 5 });
+    expect(rows[0].error).toContain("<user folder>");
+    expect(rows[0].error).not.toMatch(/jo/i);
+    expect(rows[0].error).toMatch(/port|x\.mjs/);
+    expect(runs).toBe(5);
+  });
+
+  it("names the articles and settings that did not come back", () => {
+    expect(
+      changedStates(
+        { a: { read: true }, b: { starred: true } },
+        { a: { read: true }, b: {}, c: {} },
+      ),
+    ).toEqual(["b"]);
+    expect(
+      snapshotDifferences(
+        { tags: ["x"], feeds: [1] },
+        { tags: [], feeds: [1] },
+      ),
+    ).toEqual(["tags"]);
+  });
+
+  it("reports each check and links the screenshots of a failure", () => {
+    const passed = { name: "Add a feed", pass: true };
+    const failed = {
+      name: "Add a feed",
+      phase: "after a restart",
+      pass: false,
+      error: "It is gone.",
+      shots: ["1-add.png"],
+    };
+    const result = {
+      builds: { candidate: { version: "3.0.0", hash: "abc" } },
+      obsidian: "1.16.2",
+      date: "2026-12-23",
+      rows: [passed, failed],
+    };
+    expect(checksPassed(result)).toBe(false);
+    expect(checksPassed({ ...result, rows: [passed] })).toBe(true);
+    expect(checksPassed({ ...result, rows: [] })).toBe(false);
+    const report = formatChecksReport("user tasks", result);
+    expect(report).toContain("FAIL (1 of 2 passed)");
+    expect(report).toContain("| Add a feed (after a restart) | FAIL |");
+    expect(report).toContain("It is gone. [1-add.png](screenshots/1-add.png)");
   });
 });

@@ -3,6 +3,8 @@
 //
 //   npm run gauntlet -- load [--previous <build folder>] [--build <build folder>]
 //     [--runs 5] [--feeds 205] [--articles 40] [--out <folder>] [--exe <Obsidian>] [--port 9444]
+//   npm run gauntlet -- tasks --previous <build folder> [--build <folder>] [--out <folder>] [--exe <Obsidian>]
+//   npm run gauntlet -- core [--build <folder>] [--out <folder>] [--exe <Obsidian>]
 //
 // Each run uses new vaults and profiles in a temporary folder and stops only
 // the Obsidian that it started.
@@ -18,6 +20,11 @@ import {
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  checksPassed,
+  formatChecksReport,
+  runChecks,
+} from "./gauntlet-checks.mjs";
 import { DEFAULT_ARTICLES, DEFAULT_FEEDS } from "./gauntlet-feeds.mjs";
 import { formatLoadReport, loadPassed, runLoad } from "./gauntlet-load.mjs";
 import { DEFAULT_INSTALLER, hashFile } from "./obsidian-profile.mjs";
@@ -25,7 +32,10 @@ import { BUILD_FILES } from "./setup-fixture-vault.mjs";
 
 const ROOT_DIR = resolve(import.meta.dirname, "..");
 const USAGE =
-  "usage: npm run gauntlet -- load [--previous <folder>] [--build <folder>] [--runs <n>] [--feeds <n>] [--articles <n>] [--out <folder>] [--exe <path>] [--port <n>]";
+  "usage: npm run gauntlet -- load|tasks|core [--previous <folder>] [--build <folder>] [--runs <n>] [--feeds <n>] [--articles <n>] [--out <folder>] [--exe <path>] [--port <n>]";
+
+const PARTS = ["load", "tasks", "core"];
+const TITLES = { tasks: "user tasks", core: "core Obsidian checks" };
 
 const TEXT_OPTIONS = {
   "--build": "build",
@@ -42,7 +52,7 @@ const NUMBER_OPTIONS = {
 
 export function parseArgs(argv) {
   const [part, ...rest] = argv;
-  if (part !== "load") throw new Error(USAGE);
+  if (!PARTS.includes(part)) throw new Error(USAGE);
   const options = {
     part,
     build: ROOT_DIR,
@@ -71,6 +81,9 @@ export function parseArgs(argv) {
     }
     options[NUMBER_OPTIONS[name]] = number;
   }
+  if (part === "tasks" && !options.previous) {
+    throw new Error("tasks needs --previous: one task upgrades from it.");
+  }
   return options;
 }
 
@@ -91,6 +104,29 @@ export function describeBuild(folder) {
     version,
     hash: hashFile(join(dir, "main.js")).slice(0, 12),
   };
+}
+
+/**
+ * A copy of `value` that names no user folder in any of its texts. A report can
+ * be shared, and an error can name the folder of a profile or a vault.
+ */
+export function withoutUserFolders(value) {
+  if (typeof value === "string") {
+    return value.replace(
+      /(?:[A-Za-z]:[\\/]+Users|\/Users|\/home)[\\/]+[^\\/\r\n"'<>|:]+/gi,
+      "<user folder>",
+    );
+  }
+  if (Array.isArray(value)) return value.map(withoutUserFolders);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        key,
+        withoutUserFolders(item),
+      ]),
+    );
+  }
+  return value;
 }
 
 function git(args) {
@@ -123,7 +159,9 @@ async function main() {
   let result;
   try {
     result = {
-      ...(await runLoad({ ...options, workDir, builds })),
+      ...(options.part === "load"
+        ? await runLoad({ ...options, workDir, builds })
+        : await runChecks({ ...options, out, workDir, builds })),
       builds,
       date,
       machine: {
@@ -144,15 +182,21 @@ async function main() {
 
   // The report may be shared, so it names no folder of this computer.
   for (const build of Object.values(builds)) delete build.dir;
+  result = withoutUserFolders(result);
   mkdirSync(out, { recursive: true });
   writeFileSync(
     join(out, "result.json"),
     `${JSON.stringify(result, null, 2)}\n`,
   );
-  const report = formatLoadReport(result);
+  const report =
+    options.part === "load"
+      ? formatLoadReport(result)
+      : formatChecksReport(TITLES[options.part], result);
   writeFileSync(join(out, "report.md"), report);
   console.log(`\n${report}\nWrote ${join(out, "report.md")}`);
-  if (!loadPassed(result)) process.exitCode = 1;
+  const passed =
+    options.part === "load" ? loadPassed(result) : checksPassed(result);
+  if (!passed) process.exitCode = 1;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

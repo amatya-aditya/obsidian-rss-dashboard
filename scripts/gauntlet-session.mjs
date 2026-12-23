@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { buildOpenScript } from "./fixture-drive-open-script.mjs";
 import {
+  launchObsidian,
   listProcesses,
   profileProcessIds,
   stopProfile,
@@ -25,7 +26,7 @@ function script(name, args) {
   );
   if (result.status !== 0) {
     throw new Error(
-      `${name} ${args.join(" ")} failed:\n${result.stdout}${result.stderr}`,
+      `${name} failed: ${`${result.stdout}${result.stderr}`.trim()}`,
     );
   }
   return result.stdout;
@@ -41,6 +42,15 @@ export async function stopAndWait(profile) {
     }
     await sleep(250);
   }
+}
+
+/**
+ * Closes a session that is used again. Obsidian needs a moment to store that
+ * the vault is trusted, or it asks again at the next start.
+ */
+export async function closeSession(profile) {
+  await sleep(PROFILE_SETTLE_MS);
+  await stopAndWait(profile);
 }
 
 /** Starts Obsidian on a new profile with `vault` open and the plugin enabled. */
@@ -97,4 +107,14 @@ export function countOtherObsidians(processes = listProcesses()) {
       /^"?[^"]*[\\/]obsidian(\.exe)?("|\s|$)/i.test(commandLine) &&
       !commandLine.includes("--type="),
   ).length;
+}
+
+/**
+ * Starts Obsidian again on a profile that `prepareProfile` or `openSession`
+ * made. It opens the profile's last vault by itself.
+ */
+export function relaunch({ exe, profile }) {
+  // Written anew by the start; the old one names a port that is closed.
+  rmSync(join(profile, "DevToolsActivePort"), { force: true });
+  launchObsidian({ installer: exe, profile, log: () => {} });
 }

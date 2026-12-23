@@ -138,6 +138,7 @@ for (let n = 1; n <= 12; n += 1) {
 const PUNCTUATION_KEYS = {
   "?": ["Slash", 191, true],
   "/": ["Slash", 191, false],
+  ",": ["Comma", 188, false],
   "`": ["Backquote", 192, false],
 };
 const STEP_LINE = new RegExp(`^@(?:${STEP_NAMES.join("|")})(?:[ \\t]|$)`);
@@ -725,7 +726,7 @@ export function parseKeySpec(spec) {
     );
   }
   throw new CdpError(
-    `Unknown key "${keyName}" in "${spec}". Use a letter, a digit, ?, / or \`, ` +
+    `Unknown key "${keyName}" in "${spec}". Use a letter, a digit, ?, /, a comma or \`, ` +
       "or a named key such as Tab, Enter, Escape, Space, an arrow key, Home, " +
       "End, PageUp, PageDown, ContextMenu or F1 to F12.",
   );
@@ -1704,7 +1705,11 @@ async function discoverOnce(host, ports) {
 
 export function connect(
   webSocketUrl,
-  { WebSocketImpl = WebSocket, timeoutMs = DEFAULT_CALL_TIMEOUT_MS } = {},
+  {
+    WebSocketImpl = WebSocket,
+    timeoutMs = DEFAULT_CALL_TIMEOUT_MS,
+    onEvent = () => {},
+  } = {},
 ) {
   const socket = new WebSocketImpl(webSocketUrl);
   const pending = new Map();
@@ -1739,6 +1744,10 @@ export function connect(
     try {
       message = JSON.parse(String(event.data));
     } catch {
+      return;
+    }
+    if (message.id === undefined) {
+      onEvent(message);
       return;
     }
     const waiter = pending.get(message.id);
@@ -1900,7 +1909,7 @@ export async function captureShot(
  * moves, buttons activate and `contextmenu` fires the way a keyboard user
  * would see. A synthetic `dispatchEvent` does none of that.
  */
-async function pressKey(connection, key) {
+export async function pressKey(connection, key) {
   const base = {
     key: key.key,
     code: key.code,

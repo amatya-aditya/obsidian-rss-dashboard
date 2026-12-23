@@ -16,6 +16,11 @@ export const DEFAULT_ARTICLES = 40;
 /** How many articles each refresh round adds to a feed. */
 export const NEW_ARTICLES_PER_ROUND = 2;
 
+/** A feed that no vault starts with, for the task that adds one. */
+export const RECENT_FEED_PATH = "/gauntlet/recent.xml";
+export const RECENT_FEED_TITLE = "Gauntlet recent feed";
+export const RECENT_FEED_ARTICLES = 5;
+
 const FEED_PATH = /^\/gauntlet\/feeds\/(\d+)\.xml$/;
 const ARTICLE_PATH = /^\/gauntlet\/articles\/(\d+)-([a-z0-9-]+)$/;
 const HOUR_MS = 60 * 60 * 1000;
@@ -114,6 +119,22 @@ ${items.join("\n")}
 </rss>`;
 }
 
+/**
+ * The articles of the recent feed, one an hour until `now`. A feed that a user
+ * adds keeps only 30 days, so the fixed dates of the other feeds do not fit.
+ */
+export function recentArticles(origin, now = Date.now()) {
+  return Array.from({ length: RECENT_FEED_ARTICLES }, (_, index) =>
+    article(
+      0,
+      `recent-${index + 1}`,
+      `Recent article ${index + 1}`,
+      now - (index + 1) * HOUR_MS,
+      origin,
+    ),
+  );
+}
+
 function articleHtml(title, seed) {
   return `<!doctype html>
 <html lang="en">
@@ -128,6 +149,15 @@ function articleHtml(title, seed) {
  */
 export function gauntletResponse(requestPath, { origin, round, articles }) {
   const [pathname = ""] = String(requestPath).split(/[?#]/);
+  if (pathname === RECENT_FEED_PATH) {
+    return {
+      contentType: "application/rss+xml; charset=utf-8",
+      body: feedXml(
+        { title: RECENT_FEED_TITLE, siteUrl: `${origin}/gauntlet/` },
+        recentArticles(origin),
+      ),
+    };
+  }
   const feedMatch = FEED_PATH.exec(pathname);
   if (feedMatch) {
     const number = Number(feedMatch[1]);

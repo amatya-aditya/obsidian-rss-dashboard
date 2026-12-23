@@ -1313,6 +1313,16 @@ export function stopProfile({
   return { stopped, removed: remove };
 }
 
+/**
+ * A window that other windows cover stops drawing, and then a scroll or a drag
+ * from the debugger never ends. These keep a covered test window drawing.
+ */
+const KEEP_DRAWING_FLAGS = [
+  "--disable-features=CalculateNativeWinOcclusion",
+  "--disable-backgrounding-occluded-windows",
+  "--disable-renderer-backgrounding",
+];
+
 /** Starts the installed app on the primed profile and leaves it running. */
 export function launchObsidian({ installer, profile, log = console.log }) {
   if (!profile) {
@@ -1323,7 +1333,11 @@ export function launchObsidian({ installer, profile, log = console.log }) {
   }
   const child = spawn(
     installer,
-    ["--remote-debugging-port=0", `--user-data-dir=${profile}`],
+    [
+      "--remote-debugging-port=0",
+      `--user-data-dir=${profile}`,
+      ...KEEP_DRAWING_FLAGS,
+    ],
     { detached: true, stdio: "ignore" },
   );
   child.unref();
