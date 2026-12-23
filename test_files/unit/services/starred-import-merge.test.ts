@@ -221,6 +221,11 @@ describe("an article the feed fetched itself (#2116)", () => {
   it.each([
     ["the title differs", [fetched({ title: "Another episode" })]],
     [
+      "only a later episode with that link and title is left",
+      [fetched({ pubDate: "2023-11-15T00:00:00.000Z" })],
+    ],
+    ["the feed gives no date", [fetched({ pubDate: "" })]],
+    [
       "another article shares the link",
       [fetched(), fetched({ guid: "p2", title: "Another episode" })],
     ],
@@ -236,13 +241,33 @@ describe("an article the feed fetched itself (#2116)", () => {
   it("keeps both of two imported entries that share a link and title", () => {
     const feed = makeFeed();
 
-    applyStarredImportCandidateToFeed(feed, makeCandidateItem());
-    applyStarredImportCandidateToFeed(
-      feed,
-      makeCandidateItem({ guid: "tag:google.com,2005:reader/item/02" }),
-    );
+    for (const guid of ["reader/item/01", "reader/item/02"]) {
+      applyStarredImportCandidateToFeed(
+        feed,
+        makeCandidateItem({ guid, starredImportedAt: 1 }),
+      );
+    }
 
     expect(feed.items).toHaveLength(2);
+  });
+
+  it("adds the other episodes when the feed holds one that shares their link and title", () => {
+    const feed = makeFeed([fetched()]);
+    const episodes = ["14", "15", "16"].map((day) =>
+      makeCandidateItem({
+        guid: `reader/item/${day}`,
+        pubDate: `2023-11-${day}T00:00:00.000Z`,
+        starredImportedAt: 1,
+      }),
+    );
+
+    const run = () =>
+      episodes.map((item) => applyStarredImportCandidateToFeed(feed, item));
+
+    expect(run()).toEqual(["updated", "inserted", "inserted"]);
+    // Importing the same file again adds nothing.
+    expect(run()).toEqual(["updated", "updated", "updated"]);
+    expect(feed.items).toHaveLength(3);
   });
 
   it.each(["link", "title"] as const)("needs a %s to match on", (field) => {
