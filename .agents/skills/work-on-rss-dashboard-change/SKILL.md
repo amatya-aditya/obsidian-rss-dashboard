@@ -146,9 +146,10 @@ Use a staged validation ladder:
    TypeScript changes and resolve any enforced regression before continuing.
    For CSS changes, run `npm run check:css-scope` and
    `npm run check:important` early.
-3. Run the full `npm run test:unit` suite for high-risk or broad changes,
-   including storage migrations, synchronization, shared state or types,
-   parser infrastructure, lifecycle orchestration, or multiple subsystems.
+3. For high-risk or broad changes, including storage migrations,
+   synchronization, shared state or types, parser infrastructure, lifecycle
+   orchestration, or multiple subsystems, wait for the full unit suite on the
+   pull request before calling the change validated.
 4. Rely on GitHub Actions to run `npm run build:validated` and the full unit
    suite for the pull request. Run `npm run build:validated` locally when CI is
    unavailable or to diagnose a CI failure; do not repeat the complete gate in

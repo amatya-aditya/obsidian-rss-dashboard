@@ -1,6 +1,6 @@
 // Fast pre-commit gate: lint only the staged files and run only the unit tests
 // that exercise them. CI runs the full lint, type-check, and test suite, so
-// this hook trades breadth for a short loop.
+// this hook trades breadth for a short loop and never runs the whole suite.
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ const STYLESHEET_INPUT = /^src\/styles\/.*\.css$/;
 
 // Files whose change can alter any test's outcome without appearing in a
 // test's import graph: runner configuration, shared setup, the Obsidian stub,
-// dependencies, and fixtures read from disk.
+// dependencies, and fixtures read from disk. The hook leaves these to CI.
 const WHOLE_SUITE_TRIGGERS = [
   /^vitest\.config\.mjs$/,
   /^package(?:-lock)?\.json$/,
@@ -33,7 +33,7 @@ const MAX_EXPLICIT_LINT_FILES = 150;
 /**
  * Whether a package.json edit can change a test's outcome. Adding or editing a
  * script cannot; a dependency, version, or other field can. An unreadable side
- * counts as affecting, so the safe full suite runs.
+ * counts as affecting, so the hook says that CI has to run the full suite.
  */
 export function packageManifestAffectsTests(before, after) {
   try {
@@ -56,15 +56,14 @@ export function planStagedChecks(
   const triggersWholeSuite = (p) =>
     WHOLE_SUITE_TRIGGERS.some((re) => re.test(p)) &&
     !(p === "package.json" && !packageJsonAffectsTests);
-  if (paths.some(triggersWholeSuite)) {
-    return { lint, tests: { mode: "all", files: [] } };
-  }
+  const needsFullSuite = paths.some(triggersWholeSuite);
 
   const hasStylesheetChanges = paths.some((p) => STYLESHEET_INPUT.test(p));
 
   const files = paths.filter(
     (p) =>
       TEST_INPUT.test(p) &&
+      !triggersWholeSuite(p) &&
       (p.startsWith("src/") ||
         p.startsWith("test_files/") ||
         p.startsWith("scripts/") ||
@@ -73,6 +72,7 @@ export function planStagedChecks(
 
   return {
     lint,
+    needsFullSuite,
     tests: hasStylesheetChanges
       ? { mode: "styles", files }
       : files.length > 0
@@ -294,14 +294,12 @@ async function main() {
 
   const vitest = "node_modules/vitest/vitest.mjs";
   const vitestArgs = ["--config", "vitest.config.mjs", "--reporter=dot"];
-  if (plan.tests.mode === "all") {
-    runNode(
-      "Running the full unit suite...",
-      vitest,
-      ["run", ...vitestArgs],
-      vitestFileSummary,
+  if (plan.needsFullSuite) {
+    process.stdout.write(
+      "[pre-commit] This change can affect every unit test. CI runs the full suite on the pull request.\n",
     );
-  } else if (plan.tests.mode === "styles") {
+  }
+  if (plan.tests.mode === "styles") {
     runNode(
       "Running stylesheet contract tests...",
       vitest,
@@ -322,7 +320,7 @@ async function main() {
       vitestFileSummary,
     );
   } else {
-    process.stdout.write("[pre-commit] No staged code; skipping unit tests.\n");
+    process.stdout.write("[pre-commit] No related unit tests to run.\n");
   }
 }
 

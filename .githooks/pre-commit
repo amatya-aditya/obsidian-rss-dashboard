@@ -17,12 +17,14 @@ if [ $? -ne 0 ]; then
   exit 1
 fi
 
-echo "[pre-commit] Running local compliance checks (network-dependent npm audit is omitted)..."
+# The step above already formatted the staged files, so the repository-wide
+# format:check is left to CI, along with the network-dependent npm audit.
+echo "[pre-commit] Running local compliance checks..."
 npm run --silent check:compliance:local
 if [ $? -ne 0 ]; then
   exit 1
 fi
 
 # Lints staged files and runs the unit tests related to them. The full lint,
-# type-check, build, and test suite run in pre-push and CI.
+# type-check, build, and test suite run in CI on the pull request.
 node scripts/run-staged-checks.mjs

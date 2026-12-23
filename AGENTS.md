@@ -159,9 +159,16 @@ that command independent of Git and repository validation. For a fast loop while
 iterating, `npm run check:fast` runs formatting, lint, the production type check
 and the test types — and nothing else: it runs no part of `check:compliance`
 (architecture, CSS scope, platform, doc links, changelog fragments, the audits)
-and builds no bundle, so it is a per-iteration loop, never the hand-off gate. Run
-`npm run build:validated` once before hand-off. For the combined
-local gate, run `npm run build:validated`: it runs `check:compliance`
+and builds no bundle, so it is a per-iteration loop, never the hand-off gate.
+
+The hand-off gate is GitHub Actions on the pull request, draft or ready: it runs
+`npm run build:validated` and the full unit suite. Do not run either locally as
+a routine step, because parallel sessions on one computer slow each other down.
+A push without a pull request starts no run. Report the checks as passed only
+after the run for your latest commit is green, and as not yet run before that.
+
+When CI is unavailable, or to diagnose a CI failure, run the combined gate
+locally with `npm run build:validated`: it runs `check:compliance`
 (including architecture, CSS scope, platform, dependency audit, and
 `format:check`), repository-wide lint, production TypeScript checking, test
 type-checking, and then `npm run build`. The audit step queries the npm
@@ -178,8 +185,8 @@ to apply formatting, and run the focused unit tests separately because
 - Run `npm run check:platform` whenever a `src/` TypeScript file changes.
 - Run `npm run check:settings-layout` (desktop and `--mobile`) for a settings layout change, with the fixture vault open; see [Fixture Vault](./docs/development/fixture-vault/cdp-recipes.md#checking-the-settings-layout).
 - Run `npm run check:architecture` for meaningful production TypeScript changes.
-- Run the focused unit tests covering the change (`npm exec -- vitest related --run <changed files>` selects them from the import graph); run `npm run test:unit` when the change has broad impact.
-- The pre-commit hook lints only staged files and runs only their related tests. The pre-push hook skips local full checks; GitHub Actions runs `npm run build:validated` and the full unit suite on pull requests and pushes to `dev`, `master`, and `release/**`. See **Git Hooks** in `CONTRIBUTING.md`.
+- Run the focused unit tests covering the change (`npm exec -- vitest related --run <changed files>` selects them from the import graph); the full suite runs in CI, so run `npm run test:unit` locally only to diagnose a CI failure.
+- The pre-commit hook lints only staged files and runs only their related tests, never the full suite. The pre-push hook skips local full checks; GitHub Actions runs `npm run build:validated` and the full unit suite on pull requests and pushes to `dev`, `master`, and `release/**`. See **Git Hooks** in `CONTRIBUTING.md`.
 - Run TypeScript type-checking for TypeScript changes: `npm exec -- tsc --noEmit --skipLibCheck`
   for `src/`, and `npm run check:test-types` whenever a test file changes. Plain
   `tsc` does not cover `test_files/`, and CI's `validate` job fails on test type
