@@ -320,6 +320,7 @@ export class FeedStorageRepository {
     lastPersistedShardJsonByFeedId: new ShardBaselines(),
     ownWrites: new OwnWriteRecord(),
     removedFeedShardBaselines: new Map(),
+    shardOperations: new Map(),
     lastStorageFolderPath: null,
     feedShardHealthById: new Map<string, FeedShardHealth>(),
     retainedMissingFeedIds: new Set<string>(),
