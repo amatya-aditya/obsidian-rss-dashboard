@@ -17,6 +17,7 @@ import {
   METADATA_PATH,
   PLUGIN_ID,
   STORAGE_FOLDER,
+  TAGS,
   TEMPLATE_DIR,
   toUserState,
   USER_STATE_PATH,
@@ -25,25 +26,30 @@ import { setupFixtureVault } from "./setup-fixture-vault.mjs";
 
 const DASHBOARD_VIEW_TYPE = "rss-dashboard-view";
 
-/** Every third article is read and every 25th is starred, as in the fixture. */
+/** Every third article is read, every eighth starred and every tenth tagged. */
 function articleState(index) {
-  return { read: index % 3 === 0, starred: index % 25 === 0 };
+  return {
+    read: index % 3 === 0,
+    starred: index % 8 === 0,
+    tags: index % 10 === 0 ? [TAGS.research] : undefined,
+  };
 }
 
 /**
  * The generated data files, as `{ vault path: content }`.
  *
- * @param {{ feeds?: number, articles?: number }} [options]
+ * @param {{ feeds?: number, articles?: number, origin?: string }} [options]
  * @returns {Record<string, string>}
  */
 export function buildGauntletFiles({
   feeds = DEFAULT_FEEDS,
   articles = DEFAULT_ARTICLES,
+  origin,
 } = {}) {
   const files = {};
   const states = {};
-  const configs = gauntletFeeds(feeds).map((feed) => {
-    const entries = gauntletArticles(feed.number, { articles }).map(
+  const configs = gauntletFeeds(feeds, origin).map((feed) => {
+    const entries = gauntletArticles(feed.number, { articles, origin }).map(
       ({ content, ...rest }) => ({
         item: {
           ...rest,
@@ -66,7 +72,7 @@ export function buildGauntletFiles({
     });
     entries.forEach(({ item }, index) => {
       const state = articleState(index + 1);
-      if (state.read || state.starred)
+      if (state.read || state.starred || state.tags)
         states[`${feed.feedId}:${item.guid}`] = toUserState(state);
     });
     return config;
@@ -81,13 +87,19 @@ export function buildGauntletFiles({
  * (`main.js`, `manifest.json` and `styles.css`). Returns the vault path and the
  * plugin version.
  */
-export function setupGauntletVault({ target, buildDir, feeds, articles }) {
+export function setupGauntletVault({
+  target,
+  buildDir,
+  feeds,
+  articles,
+  origin,
+}) {
   const template = mkdtempSync(join(tmpdir(), "gauntlet-template-"));
   try {
     cpSync(TEMPLATE_DIR, template, { recursive: true });
     rmSync(join(template, METADATA_FOLDER), { recursive: true, force: true });
     for (const [path, content] of Object.entries(
-      buildGauntletFiles({ feeds, articles }),
+      buildGauntletFiles({ feeds, articles, origin }),
     )) {
       const file = join(template, ...path.split("/"));
       mkdirSync(dirname(file), { recursive: true });

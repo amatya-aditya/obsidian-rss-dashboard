@@ -297,7 +297,7 @@ function assertBuildPresent(repoRoot) {
   }
 }
 
-function copyBuild(repoRoot, vaultDir) {
+export function copyBuild(repoRoot, vaultDir) {
   assertBuildPresent(repoRoot);
   const pluginDir = vaultPath(vaultDir, PLUGIN_DIR);
   mkdirSync(pluginDir, { recursive: true });

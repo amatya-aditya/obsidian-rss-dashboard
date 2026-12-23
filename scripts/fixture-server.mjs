@@ -566,7 +566,8 @@ export function fixtureFeedXml(origin) {
  * where the line for each request goes: `console.log` unless a caller passes its
  * own sink (a test, or the file-teeing log `main()` builds). `gauntlet` says
  * what the release gauntlet's feeds hold; a caller raises its `round` while the
- * server runs to publish new articles.
+ * server runs to publish new articles, and `delayMs` to keep a refresh waiting;
+ * `pending` then counts the answers still due.
  */
 export function createFixtureServer({
   audioBytesPerSecond = DEFAULT_AUDIO_BYTES_PER_SECOND,
@@ -596,12 +597,24 @@ export function createFixtureServer({
         ? gauntletResponse(requestPath, { origin, ...gauntlet })
         : null;
     if (gauntletPage) {
-      response.writeHead(200, {
-        "content-type": gauntletPage.contentType,
-        "content-length": String(Buffer.byteLength(gauntletPage.body)),
+      const send = () => {
+        response.writeHead(200, {
+          "content-type": gauntletPage.contentType,
+          "content-length": String(Buffer.byteLength(gauntletPage.body)),
+        });
+        response.end(gauntletPage.body);
+        log(`GET ${requestPath} -> 200 (gauntlet)`);
+      };
+      if (!gauntlet.delayMs) {
+        send();
+        return;
+      }
+      gauntlet.pending = (gauntlet.pending ?? 0) + 1;
+      const timer = setTimeout(send, gauntlet.delayMs);
+      response.once("close", () => {
+        clearTimeout(timer);
+        gauntlet.pending -= 1;
       });
-      response.end(gauntletPage.body);
-      log(`GET ${requestPath} -> 200 (gauntlet)`);
       return;
     }
 

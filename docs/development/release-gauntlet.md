@@ -1,9 +1,8 @@
 # Release Gauntlet
 
 The same run on every release candidate, in a real Obsidian, with a pass/fail
-report (#2138). Each part has one command. Part 1, load times, is ready. The
-user tasks and the core Obsidian checks are not scripted yet, and the runs beside
-10 other plugins wait for the 3.0 candidate.
+report (#2138). Each part has one command. The runs beside 10 other plugins wait
+for the 3.0 candidate.
 
 Each run makes its own vaults and profiles in a temporary folder and deletes them
 afterwards. It stops only the Obsidian that it started. Feeds and articles come
@@ -55,3 +54,48 @@ and `result.json` with every start. Compare times only within one report.
 
 For the time that one change adds to `onload`, use the
 [plugin load benchmark](./plugin-load-benchmark.md).
+
+## Part 2: user tasks
+
+```bash
+npm run gauntlet -- tasks --previous <folder with the previous release>
+```
+
+It does what a user does, with real clicks and keys, and finds each control by
+its visible name. After each task it reads the saved files. It then restarts
+Obsidian and checks every task that passed again.
+
+- Add a feed by its address, and refresh all feeds.
+- Change the options of one feed, and add and remove a keyword rule.
+- Add a highlight and see it in the Reader.
+- Create, apply and delete a tag.
+- Mark articles as read, star them, and undo.
+- Save an article as a note, and with a custom template.
+- Save a backup, change something, and restore it.
+- Import `feeds.opml` and `starred.json`.
+- Upgrade a vault from the previous stable release.
+
+A renamed button fails its task. Change the name in `scripts/gauntlet-tasks.mjs`
+together with the button.
+
+The run does not cover phones. Check the OPML file picker on Android by hand.
+
+## Part 3: core Obsidian checks
+
+```bash
+npm run gauntlet -- core
+```
+
+It uses Obsidian itself while the dashboard is open and a refresh of all feeds
+waits for slow answers: notes, the file explorer, search, the quick switcher,
+typing in a note and in a Canvas card, and a popout window. The shortcut letters
+of the dashboard must arrive as text. It then turns RSS Dashboard off and checks
+that nothing of it is left, and that it wrote no error to the console.
+
+## Reports of parts 2 and 3
+
+The report goes to `.agent/gauntlet/<date>-<part>/`, with a screenshot of each
+open window for every failure. A failed check does not stop the run. Each part
+takes about two minutes, and other Obsidian windows can stay open.
+
+Do not type or click in the test window during a run.
