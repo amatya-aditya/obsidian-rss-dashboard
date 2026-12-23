@@ -177,6 +177,27 @@ describe("renderArticleSavingPage()", () => {
     expect(description?.textContent).toBe(expectedDefaultHint);
   });
 
+  it("updates the template hint while typing, before the box loses focus (#2200)", () => {
+    const containerEl = createDiv();
+    const plugin = createPlugin({
+      defaultTemplate: DEFAULT_SETTINGS.articleSaving.defaultTemplate,
+    });
+    renderArticleSavingPage(containerEl, plugin, vi.fn<() => void>());
+    const description = getSettingByName(
+      containerEl,
+      "Default article template",
+    ).querySelector(".setting-item-description");
+    const textarea = containerEl.querySelector(
+      ".rss-dashboard-template-input",
+    ) as HTMLTextAreaElement;
+
+    textarea.value = "X: {{title}}";
+    textarea.dispatchEvent(new Event("input"));
+
+    expect(description?.textContent).toContain("Your custom template.");
+    expect(plugin.mocks.saveSettings).not.toHaveBeenCalled();
+  });
+
   it.each([
     { name: "an emptied path", value: "", expected: "" },
     { name: "whitespace only", value: " \t  ", expected: "" },
