@@ -166,6 +166,13 @@ export class UserStateStore {
    * ran there (#1520).
    */
   private pendingLoadTruncationCheckpoints: Record<string, number> = {};
+  /**
+   * Highest sequence per device that the last load replayed into the loaded
+   * articles, or null when no load replayed the journal. A save folds another
+   * device's records only up to it: a later one is not in memory yet, so the
+   * save would write this device's older values over it (#2129).
+   */
+  private replayedThroughByDevice: Record<string, number> | null = null;
   /** Settles once every save requested so far has finished (#2091). */
   private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
@@ -247,6 +254,7 @@ export class UserStateStore {
    */
   public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
     this.pendingLoadTruncationCheckpoints = {};
+    this.replayedThroughByDevice = null;
     this.restoredUserStateKeys.clear();
     const userStateResult = await this.readUserState(settings);
     this.recordUserStateHealth(userStateResult.status);
@@ -356,8 +364,15 @@ export class UserStateStore {
       checkpointByDevice[this.journal.deviceId] ?? 0,
     );
     const records = await this.journal.read();
-    if (!replay) return;
-    foldUserStateJournalRecords(states, records, checkpointByDevice);
+    if (!replay) {
+      if (trackLoadBookkeeping) this.replayedThroughByDevice = {};
+      return;
+    }
+    const replayedThroughByDevice = foldUserStateJournalRecords(
+      states,
+      records,
+      checkpointByDevice,
+    );
     // This load read the snapshot back with its checkpoints intact, so the
     // records they cover are no longer the only copy. Records replayed just now
     // are not covered until a save writes them (#2129). The load holds the write
@@ -365,6 +380,7 @@ export class UserStateStore {
     // `completeLoad` for once the gate reopens (#1520).
     if (trackLoadBookkeeping) {
       this.pendingLoadTruncationCheckpoints = checkpointByDevice;
+      this.replayedThroughByDevice = replayedThroughByDevice;
     }
   }
 
@@ -1008,7 +1024,16 @@ export class UserStateStore {
     this.journal.ensureSequenceFloor(
       checkpointByDevice[this.journal.deviceId] ?? 0,
     );
-    const records = await this.journal.read();
+    // Another device's record that arrived after the load stays in the journal
+    // for the next load to replay (#2129).
+    const { deviceId } = this.journal;
+    const replayedThrough = this.replayedThroughByDevice;
+    const records = (await this.journal.read()).filter(
+      (record) =>
+        !replayedThrough ||
+        record.deviceId === deviceId ||
+        record.seq <= (replayedThrough[record.deviceId] ?? 0),
+    );
     // The checkpoint covers exactly the records read here and folded below.
     // An append that lands after this read gets a higher sequence and replays
     // next time instead of being truncated unseen (#1387).

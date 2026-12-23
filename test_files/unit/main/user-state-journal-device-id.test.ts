@@ -410,6 +410,31 @@ describe("journal cleanup with another device's records (#2129)", () => {
     expect(await journalDeviceIds(deviceA)).toEqual([]);
   });
 
+  it("keeps another device's change that arrives while this device is running", async () => {
+    const deviceA = await createDevice();
+    const deviceB = await createDevice();
+    await changeAndQuit(await startPlugin(deviceB), GUID, { read: true });
+    const [deviceIdB] = await journalDeviceIds(deviceB);
+    const pluginA = await startPlugin(deviceA);
+    await copyJournal(deviceB, deviceA);
+
+    await changeAndSave(pluginA, SECOND_GUID, { starred: true });
+    await changeAndSave(pluginA, SECOND_GUID, { read: true });
+
+    // A never loaded B's change, so the state file must not claim it.
+    const { checkpointByDevice = {} } = await readSnapshot(deviceA);
+    expect(checkpointByDevice[deviceIdB]).toBeUndefined();
+    expect(await journalDeviceIds(deviceA)).toContain(deviceIdB);
+
+    const restartedA = await startPlugin(deviceA);
+    expect(article(restartedA, GUID).read).toBe(true);
+    expect(article(restartedA, SECOND_GUID).starred).toBe(true);
+
+    await changeAndSave(restartedA, SECOND_GUID, { starred: false });
+    expect(article(await startPlugin(deviceA), GUID).read).toBe(true);
+    expect(await journalDeviceIds(deviceA)).toEqual([]);
+  });
+
   it("removes saved old-ID records on a device that has saved nothing itself", async () => {
     const device = await createDevice();
     await writeSnapshot(device, {
