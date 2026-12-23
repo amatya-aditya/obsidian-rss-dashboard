@@ -12,7 +12,11 @@ import {
   robustFetchDetailed,
   ensureUtf8Meta,
 } from "./platform-utils";
-import { AUTO_PROXY_URL, resolveProxyPrefixes } from "./proxy-utils";
+import {
+  AUTO_PROXY_URL,
+  proxiedUrl,
+  resolveProxyPrefixes,
+} from "./proxy-utils";
 import { proxyHealth, type ProxyOutcome } from "./proxy-health";
 import { isNonPageUrl } from "./fetch-target-guard";
 import { stripAdContainers } from "./ad-containers";
@@ -766,6 +770,14 @@ async function attemptProxyFetch(
 }
 
 /**
+ * The proxied address for an article page. A slash that ends the proxy's path
+ * stays (#2145); a stray one after a query parameter is dropped.
+ */
+function articleProxyTarget(prefix: string, url: string): string {
+  return proxiedUrl(prefix.replace(/=\/$/, "="), url);
+}
+
+/**
  * One proxied attempt that also feeds the proxy health tracker (#955). A
  * deadline that ends the attempt counts against the proxy only when the
  * attempt itself used at least half the configured timeout; otherwise the
@@ -778,7 +790,7 @@ async function attemptTrackedProxy(
   timeoutMs: number,
   attempts: FetchAttempts,
 ): Promise<FullArticleFetchResult | undefined> {
-  const proxyTarget = prefix.replace(/\/$/, "") + encodeURIComponent(url);
+  const proxyTarget = articleProxyTarget(prefix, url);
   const startedAt = Date.now();
   attempts.proxyOutcome = "neutral";
   try {
@@ -817,7 +829,7 @@ async function runProxyFallback(
   const prefixes = resolveProxyPrefixes(proxyUrl, { rawBodyOnly: true });
   if (proxyUrl !== AUTO_PROXY_URL) {
     for (const prefix of prefixes) {
-      const proxyTarget = prefix.replace(/\/$/, "") + encodeURIComponent(url);
+      const proxyTarget = articleProxyTarget(prefix, url);
       const page = await attemptProxyFetch(
         url,
         proxyTarget,

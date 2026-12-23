@@ -8,6 +8,7 @@ import {
 
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const ACTIVE_BATCH_RECHECK_MS = 1_000;
+const WRITE_BLOCKED_RECHECK_MS = 30_000;
 
 export interface FeedRefreshSchedulerOptions {
   getFeeds: () => Feed[];
@@ -16,6 +17,7 @@ export interface FeedRefreshSchedulerOptions {
   getLastFreshRssPullAttemptAt?: () => number;
   hasConnectedFreshRss?: () => boolean;
   isBatchRunning: () => boolean;
+  isStorageWriteBlocked?: () => boolean;
   requestGlobalRefresh: (
     globalFeeds: Feed[],
     pollFreshRss: boolean,
@@ -103,11 +105,15 @@ export class FeedRefreshScheduler {
       return;
     }
 
+    // A refresh returns early while storage is read-only, so the feeds would
+    // stay due and rearm this timer with no delay (#2120).
+    if (this.options.isStorageWriteBlocked?.()) {
+      this.wakeAfter(WRITE_BLOCKED_RECHECK_MS);
+      return;
+    }
+
     if (this.options.isBatchRunning()) {
-      this.timeoutId = window.setTimeout(() => {
-        this.timeoutId = null;
-        void this.handleWakeup();
-      }, ACTIVE_BATCH_RECHECK_MS);
+      this.wakeAfter(ACTIVE_BATCH_RECHECK_MS);
       return;
     }
 
@@ -158,6 +164,13 @@ export class FeedRefreshScheduler {
       this.refreshPending = false;
       this.reschedule();
     }
+  }
+
+  private wakeAfter(delayMs: number): void {
+    this.timeoutId = window.setTimeout(() => {
+      this.timeoutId = null;
+      void this.handleWakeup();
+    }, delayMs);
   }
 
   private clearTimer(): void {
