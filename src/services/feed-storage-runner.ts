@@ -150,6 +150,8 @@ export interface FeedStorageRunnerState {
    * a restart belongs to the storage health check (#318).
    */
   removedFeedShardBaselines: Map<string, RemovedFeedShardBaseline>;
+  /** The last queued write or delete of each shard path (#2204). */
+  shardOperations: Map<string, Promise<void>>;
   lastPersistedMetadataJson: string | null;
   lastStorageFolderPath: string | null;
   shardFolderHiddenFromSync: boolean;
@@ -638,8 +640,45 @@ async function writeFeedShards(
   return { shardWriteCount, currentFeedIds };
 }
 
-async function writeFeedShard(
+/**
+ * Runs the writes and deletes of one shard path one after the other. A write
+ * reads the file back and restores the previous contents when they differ, so
+ * an overlapping save would look like a failed write and be undone (#2204).
+ */
+function runShardOperation<T>(
+  shardPath: string,
+  host: FeedStorageRunnerHost,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const operations = host.state.shardOperations;
+  const run = (operations.get(shardPath) ?? Promise.resolve()).then(operation);
+  const settled = run
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      if (operations.get(shardPath) === settled) operations.delete(shardPath);
+    });
+  operations.set(shardPath, settled);
+  return run;
+}
+
+/** Writes the feed's articles as they are once earlier saves of it finished. */
+function writeFeedShard(
   feed: Feed & { feedId: string },
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<boolean> {
+  const shardPath = getFeedShardPath(context.storageFolder, feed.feedId);
+  return runShardOperation(shardPath, host, () =>
+    writeFeedShardNow(feed, shardPath, context, host),
+  );
+}
+
+async function writeFeedShardNow(
+  feed: Feed & { feedId: string },
+  shardPath: string,
   context: FeedShardWriteContext,
   host: FeedStorageRunnerHost,
 ): Promise<boolean> {
@@ -676,7 +715,6 @@ async function writeFeedShard(
     feed.feedId,
   );
 
-  const shardPath = getFeedShardPath(context.storageFolder, feed.feedId);
   const shardWriteDecision = await getShardWriteDecision(
     host.app,
     shardPath,
@@ -793,14 +831,16 @@ async function deleteRemovedFeedShards(
     }
 
     const shardPath = getFeedShardPath(normalizedStorageFolder, previousFeedId);
-    if (await host.removeShardFile(shardPath)) {
-      storageLog("Deleted shard for removed feed", {
-        feedId: previousFeedId,
-        shardPath,
-      });
-    }
-    host.state.lastPersistedShardJsonByFeedId.delete(previousFeedId);
-    host.state.ownWrites.forget(shardPath);
+    await runShardOperation(shardPath, host, async () => {
+      if (await host.removeShardFile(shardPath)) {
+        storageLog("Deleted shard for removed feed", {
+          feedId: previousFeedId,
+          shardPath,
+        });
+      }
+      host.state.lastPersistedShardJsonByFeedId.delete(previousFeedId);
+      host.state.ownWrites.forget(shardPath);
+    });
     if (!replacesFeedList) {
       host.userState.markFeedRemoved(previousFeedId);
     }

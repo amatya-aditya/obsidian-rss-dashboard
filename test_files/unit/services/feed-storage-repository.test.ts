@@ -485,6 +485,109 @@ describe("FeedStorageRepository", () => {
     expect(saveData).not.toHaveBeenCalled();
   });
 
+  describe("overlapping saves of one feed (#2204)", () => {
+    const FOLDER = "RSS Data/Feeds";
+    const PATH = `${FOLDER}/feed-1.json`;
+
+    /** Obsidian runs its file operations one at a time and takes real time. */
+    function slowDownAdapter(): void {
+      const adapter = app.vault.adapter as unknown as VaultAdapterStub;
+      const write = adapter.write.bind(adapter);
+      const read = adapter.read.bind(adapter);
+      let queue: Promise<unknown> = Promise.resolve();
+      const pause = () =>
+        new Promise<void>((resolve) => window.setTimeout(resolve, 1));
+      vi.spyOn(adapter, "write").mockImplementation((path, content) => {
+        const run = queue.then(pause).then(() => write(path, content));
+        queue = run;
+        return run;
+      });
+      vi.spyOn(adapter, "read").mockImplementation(async (path) => {
+        await pause();
+        return read(path);
+      });
+    }
+
+    async function savedFeed(): Promise<RssDashboardSettings> {
+      const settings = cloneSettings();
+      settings.storageMode = "vault-shards-v2";
+      settings.storageFolder = FOLDER;
+      settings.feeds = [makeFeed({ feedId: "feed-1" })];
+      await repository.persistSettings(settings, saveData, {});
+      slowDownAdapter();
+      return settings;
+    }
+
+    async function storedCover(): Promise<string | undefined> {
+      const shard = JSON.parse(await vaultAdapter(app).read(PATH)) as {
+        items: FeedItem[];
+      };
+      return shard.items[0]?.coverImage;
+    }
+
+    it("keeps a change saved while the save before it is checked", async () => {
+      const settings = await savedFeed();
+      const article = settings.feeds[0].items[0];
+      const adapter = vaultAdapter(app);
+      const write = vi.mocked(adapter.write).getMockImplementation()!;
+      let second: Promise<unknown> | undefined;
+      vi.mocked(adapter.write).mockImplementation(async (path, content) => {
+        await write(path, content);
+        if (path !== PATH || second) return;
+        article.coverImage = "second";
+        second = repository.persistSettings(settings, saveData, {});
+        // Time for an overlapping save to write before the first reads back.
+        await new Promise((resolve) => window.setTimeout(resolve, 50));
+      });
+
+      article.coverImage = "first";
+      await repository.persistSettings(settings, saveData, {});
+      await second;
+
+      expect(await storedCover()).toBe("second");
+      // The next start loads the same article.
+      const restarted = cloneSettings();
+      restarted.storageMode = "vault-shards-v2";
+      restarted.storageFolder = FOLDER;
+      restarted.feeds = [makeFeed({ feedId: "feed-1", items: [] })];
+      await new FeedStorageRepository(app).hydrateSettings(restarted);
+      expect(restarted.feeds[0].items[0]?.coverImage).toBe("second");
+    });
+
+    it("still saves the newer change after the save before it failed", async () => {
+      const settings = await savedFeed();
+      const article = settings.feeds[0].items[0];
+      vi.mocked(vaultAdapter(app).write).mockRejectedValueOnce(
+        new Error("disk full"),
+      );
+
+      article.coverImage = "first";
+      const failing = repository.persistSettings(settings, saveData, {});
+      const failure = expect(failing).rejects.toThrow("disk full");
+      article.coverImage = "second";
+      await repository.persistSettings(settings, saveData, {});
+      await failure;
+
+      expect(await storedCover()).toBe("second");
+    });
+
+    it("does not bring back the file of a feed deleted during its save", async () => {
+      const settings = await savedFeed();
+      settings.feeds[0].items[0].coverImage = "first";
+      const save = repository.persistSettings(settings, saveData, {});
+      await new Promise((resolve) => window.setTimeout(resolve, 2));
+
+      await repository.persistSettings(
+        { ...settings, feeds: [] },
+        saveData,
+        {},
+      );
+      await save;
+
+      expect(await app.vault.adapter.exists(PATH)).toBe(false);
+    });
+  });
+
   it("accepts a verified empty Shard v2 file", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards-v2";
