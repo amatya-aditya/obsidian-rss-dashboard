@@ -759,6 +759,25 @@ describe("ArticleHeaderMenu Component", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
+  it("stops the menu above Obsidian's bottom bar (#2207)", () => {
+    const bar = document.body.createDiv({ cls: "mobile-navbar" });
+    bar.getBoundingClientRect = () => ({ top: 542, height: 52 }) as DOMRect;
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+    const trigger = container.querySelector<HTMLElement>(
+      ".rss-dashboard-hamburger-button",
+    )!;
+    trigger.getBoundingClientRect = () => ({ bottom: 100 }) as DOMRect;
+
+    trigger.click();
+
+    const height = container
+      .querySelector<HTMLElement>(".rss-dashboard-dropdown-menu")!
+      .style.getPropertyValue("--rss-dashboard-dropdown-max-height");
+    expect(parseInt(height, 10)).toBeLessThan(442);
+    expect(parseInt(height, 10)).toBeGreaterThan(400);
+  });
+
   it("closes the open hamburger menu with Escape and restores focus", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
