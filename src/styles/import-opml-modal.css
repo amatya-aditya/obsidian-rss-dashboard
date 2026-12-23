@@ -824,6 +824,18 @@
   background: var(--interactive-hover);
 }
 
+/* Stack the confirm choices on phones so long labels never overlap and each
+ * action keeps its own full-width tap target (#2142). */
+@media (max-width: 768px) {
+  .rss-dashboard-confirm-modal .rss-dashboard-modal-buttons {
+    flex-direction: column;
+  }
+
+  .rss-dashboard-confirm-modal .rss-dashboard-modal-buttons button {
+    width: 100%;
+  }
+}
+
 /* ============================================
    Mobile Responsive
    ============================================ */

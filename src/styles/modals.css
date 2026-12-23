@@ -250,9 +250,19 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
  * ============================================ */
 .rss-dashboard-modal-buttons {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   padding: 0.8rem;
+}
+/* Long button labels wrap inside their own button instead of spilling into
+ * the next action's tap target (#2142). */
+.rss-dashboard-modal-buttons button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Confirmation modals whose action row is centered, not end-aligned. */
