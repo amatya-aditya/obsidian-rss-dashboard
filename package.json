@@ -51,6 +51,7 @@
     "fixture:sync": "node scripts/simulate-sync.mjs",
     "fixture:sync-plugin-folder": "node scripts/simulate-plugin-folder-sync.mjs",
     "fixture:serve": "node scripts/fixture-server.mjs",
+    "gauntlet": "node scripts/gauntlet.mjs",
     "stub:probes": "node scripts/run-stub-probes.mjs",
     "hooks:install": "node scripts/setup-git-hooks.mjs",
     "prepare": "npm run hooks:install",

@@ -44,6 +44,8 @@ const COLD_TIMEOUT_MS = 90_000;
 /** A launch whose window never answers a trivial call is stuck; fail fast instead of waiting. */
 const COLD_CALL_TIMEOUT_MS = 15_000;
 const CALL_TIMEOUT_MS = 120_000;
+/** How long a measured start stays open, so writes the load queues are not cut off. */
+const STARTUP_SETTLE_MS = 2500;
 const TOOL_PROCESS_PATTERN = /vitest|eslint|\btsc\b|esbuild|stryker/i;
 
 export function median(values) {
@@ -295,7 +297,7 @@ export function formatComparison(before, after) {
 
 // --- measurement -----------------------------------------------------------
 
-function toolProcessCount() {
+export function toolProcessCount() {
   const probe =
     process.platform === "win32"
       ? spawnSync(
@@ -444,7 +446,7 @@ export function obsidianLaunchArgs({ port, userDataDir }) {
   return args;
 }
 
-async function launchAndAttach(options) {
+async function launchAndAttach(options, callTimeoutMs = COLD_CALL_TIMEOUT_MS) {
   const existing = await listPages(options.port);
   if (existing.length > 0) {
     throw new Error(
@@ -471,7 +473,7 @@ async function launchAndAttach(options) {
     );
     if (page) {
       const connection = connect(page.webSocketDebuggerUrl, {
-        timeoutMs: COLD_CALL_TIMEOUT_MS,
+        timeoutMs: callTimeoutMs,
       });
       await connection.opened;
       return {
@@ -505,6 +507,93 @@ async function confirmVault(connection, page, expectedVault) {
     expectedVault,
   });
   if (!verdict.ok) throw new Error(verdict.message);
+}
+
+/**
+ * Waits inside the page, so the times do not include the debugger's polling.
+ * It does not wait for the plugin, which makes a start with the plugin off
+ * measurable. `observedLate` is true when the workspace was ready before the
+ * script ran: `layoutReadyMs` is then an upper bound.
+ */
+export function startupExpression(pluginId, { dashboard, timeoutMs }) {
+  return `(async () => {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const deadline = performance.now() + ${timeoutMs};
+  while (typeof app === 'undefined' || !app.workspace) {
+    if (performance.now() > deadline) throw new Error('Obsidian never created its workspace.');
+    await pause();
+  }
+  const observedLate = Boolean(app.workspace.layoutReady);
+  const layoutReadyMs = await new Promise((resolve, reject) => {
+    setTimeout(() => reject(new Error('The workspace never became ready.')), ${timeoutMs});
+    app.workspace.onLayoutReady(() => resolve(performance.now()));
+  });
+  let dashboardReadyMs = null;
+  while (${Boolean(dashboard)} && dashboardReadyMs === null) {
+    if (performance.now() > deadline) throw new Error('The dashboard never finished its first render.');
+    if (document.querySelector('.workspace-leaf-content[data-type="rss-dashboard-view"][data-rss-ready]')) dashboardReadyMs = performance.now();
+    else await pause();
+  }
+  return {
+    observedLate,
+    layoutReadyMs,
+    dashboardReadyMs,
+    pluginLoaded: Boolean(app.plugins.plugins[${JSON.stringify(pluginId)}]),
+    dashboardOpen: app.workspace.getLeavesOfType('rss-dashboard-view').length > 0,
+    pluginVersion: app.plugins.manifests[${JSON.stringify(pluginId)}]?.version ?? null,
+  };
+})()`;
+}
+
+/** Throws when a start was not the setup it is filed under. */
+export function assertStartupSetup(state, { plugin, dashboard }) {
+  if (state.pluginLoaded !== plugin) {
+    throw new Error(
+      plugin
+        ? "The plugin did not load in a start that measures it."
+        : "The plugin loaded in a start that measures Obsidian without it.",
+    );
+  }
+  if (state.dashboardOpen !== dashboard) {
+    throw new Error(
+      dashboard
+        ? "The dashboard tab did not open with the workspace."
+        : "A dashboard tab opened in a start that measures it closed.",
+    );
+  }
+}
+
+/**
+ * One cold start without a profiler: the time until the workspace is ready and,
+ * with `dashboard`, until the dashboard's first render. `options` takes `exe`,
+ * `vault`, `port`, `userDataDir`, `pluginId`, `plugin` (on or off) and
+ * `dashboard` (tab open or closed). Obsidian is left running.
+ */
+export async function measureStartup(options) {
+  const { connection, page } = await launchAndAttach(options, COLD_TIMEOUT_MS);
+  try {
+    const expression = startupExpression(options.pluginId, {
+      dashboard: options.dashboard,
+      timeoutMs: COLD_TIMEOUT_MS / 2,
+    });
+    const state = await evaluate(connection, expression);
+    await confirmVault(connection, page, options.vault);
+    assertStartupSetup(state, options);
+    await sleep(STARTUP_SETTLE_MS);
+    const { version } = await readRunningVersion(connection);
+    return {
+      layoutReadyMs: Math.round(state.layoutReadyMs),
+      dashboardReadyMs:
+        state.dashboardReadyMs === null
+          ? null
+          : Math.round(state.dashboardReadyMs),
+      observedLate: state.observedLate,
+      plugin: state.pluginVersion,
+      obsidian: version ?? "unknown",
+    };
+  } finally {
+    connection.close();
+  }
 }
 
 async function measureCold(options, ambient) {

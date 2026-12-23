@@ -57,7 +57,7 @@ const SCRIPT_DIR = import.meta.dirname;
 const ROOT_DIR = resolve(SCRIPT_DIR, "..");
 const HARNESS = join(SCRIPT_DIR, "obsidian-cdp.mjs");
 
-const DEFAULT_INSTALLER = "C:\\Program Files\\Obsidian\\Obsidian.exe";
+export const DEFAULT_INSTALLER = "C:\\Program Files\\Obsidian\\Obsidian.exe";
 const LOG_NAME = "obsidian.log";
 const INSTALLER_ASAR = "resources/obsidian.asar";
 const FIXTURE_VAULT = ".fixture-vault";

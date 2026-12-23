@@ -99,7 +99,7 @@ export const URL_PATTERN_PIXEL_FILE = "rss-pixel.png";
 export const URL_PATTERN_PIXEL_URL = `${FIXTURE_SERVER_ORIGIN}/${URL_PATTERN_PIXEL_FILE}`;
 
 // 2026-09-01T12:00:00Z. Every seeded timestamp counts back from here.
-const BASE_MS = Date.UTC(2026, 8, 1, 12, 0, 0);
+export const BASE_MS = Date.UTC(2026, 8, 1, 12, 0, 0);
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const LINK_BASE = "https://example.com/rss-dashboard-fixture";
@@ -173,14 +173,14 @@ function paragraph(random, sentences = 4) {
   return parts.join(" ");
 }
 
-function paragraphs(seedText, count) {
+export function paragraphs(seedText, count) {
   const random = createRandom(hashSeed(seedText));
   const result = [];
   for (let i = 0; i < count; i += 1) result.push(paragraph(random));
   return result;
 }
 
-function htmlParagraphs(seedText, count) {
+export function htmlParagraphs(seedText, count) {
   return paragraphs(seedText, count)
     .map((text) => `<p>${text}</p>`)
     .join("\n");
@@ -275,7 +275,7 @@ function tableArticleHtml(seedText) {
 // Items and feeds
 // ---------------------------------------------------------------------------
 
-function rfc822(ms) {
+export function rfc822(ms) {
   return new Date(ms).toUTCString();
 }
 
@@ -979,7 +979,7 @@ function withoutUndefined(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
-function feedConfig(feed, entries) {
+export function feedConfig(feed, entries) {
   const newest = entries.reduce(
     (latest, entry) => Math.max(latest, Date.parse(entry.item.pubDate) || 0),
     0,
@@ -1007,7 +1007,7 @@ function feedConfig(feed, entries) {
   });
 }
 
-function toUserState(state) {
+export function toUserState(state) {
   const result = {
     read: Boolean(state.read),
     starred: Boolean(state.starred),
@@ -1070,7 +1070,7 @@ export function buildFolders() {
  * The persisted settings. Only values that differ from the plugin's defaults
  * are stored; the plugin fills in the rest when it loads them.
  */
-function buildSettings(feedConfigs) {
+export function buildSettings(feedConfigs) {
   return {
     feeds: feedConfigs,
     folders: buildFolders(),
