@@ -39,6 +39,35 @@ export function findMatchingFeedItem(
 }
 
 /**
+ * Items this module appended. They never take part in the link match, so two
+ * export entries that share a link and title are both kept.
+ */
+const appendedByImport = new WeakSet<FeedItem>();
+
+/**
+ * The feed's own copy of an article whose export ID differs from the feed's
+ * (#2116). A link can be shared by many articles, so this matches only when
+ * exactly one item has the candidate's link and it has the same title. In any
+ * doubt the candidate is added, never dropped.
+ */
+function findFetchedItemByLink(
+  existingItems: readonly FeedItem[],
+  candidateItem: Pick<FeedItem, "link" | "title">,
+): FeedItem | undefined {
+  const link = canonicalizeItemIdentityUrl(candidateItem.link || "");
+  const title = candidateItem.title?.trim();
+  if (!link || !title) return undefined;
+
+  const [match, ...others] = existingItems.filter(
+    (existing) => canonicalizeItemIdentityUrl(existing.link || "") === link,
+  );
+  if (!match || others.length > 0 || appendedByImport.has(match)) {
+    return undefined;
+  }
+  return match.title?.trim() === title ? match : undefined;
+}
+
+/**
  * Produces the updated form of an already-imported article for a re-import
  * match. Only two fields are ever changed:
  *
@@ -67,15 +96,18 @@ export function mergeStarredImportIntoExistingItem(
 /**
  * Applies a single starred-import candidate item to its target feed in
  * place: if an existing item with the same guid-or-link identity is found,
- * it is replaced with the merged (update) form; otherwise the candidate is
+ * or the feed already fetched the article itself, it is replaced with the merged (update) form; otherwise the candidate is
  * appended as a brand-new item, unchanged from 234-01's original behavior.
  */
 export function applyStarredImportCandidateToFeed(
   feed: Feed,
   candidateItem: FeedItem,
 ): "inserted" | "updated" {
-  const existingItem = findMatchingFeedItem(feed.items, candidateItem);
+  const existingItem =
+    findMatchingFeedItem(feed.items, candidateItem) ??
+    findFetchedItemByLink(feed.items, candidateItem);
   if (!existingItem) {
+    appendedByImport.add(candidateItem);
     feed.items.push(candidateItem);
     return "inserted";
   }
