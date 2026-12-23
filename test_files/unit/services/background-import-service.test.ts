@@ -358,6 +358,85 @@ describe("BackgroundImportService", () => {
     });
   });
 
+  describe("feed names (#2123)", () => {
+    async function importWithName(name: string) {
+      const stored: Feed = {
+        title: name,
+        url: "https://example.com/feed.xml",
+        folder: "Inbox",
+        items: [],
+        lastUpdated: 0,
+      };
+      const deps = makeDeps({ feeds: [stored] });
+      deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+        ...stored,
+        title: "Website title",
+        items: [{ title: "Article", guid: "a", feedTitle: "Website title" }],
+      });
+      const service = new BackgroundImportService(
+        deps,
+      ) as unknown as TestableBackgroundImportService;
+      service.backgroundImportQueue = [{ ...stored }];
+      service.backgroundImportTotalCount = 1;
+      await service.processBackgroundImportWorker(1, 1, false);
+      const feed = deps._settings.feeds[0];
+      return [feed?.title, feed?.items[0]?.feedTitle];
+    }
+
+    it("keeps the imported name on the feed and its articles", async () => {
+      expect(await importWithName("My name")).toEqual(["My name", "My name"]);
+    });
+
+    it("takes the website title when the import had no name", async () => {
+      expect(await importWithName("Unnamed feed")).toEqual([
+        "Website title",
+        "Website title",
+      ]);
+    });
+  });
+
+  it("keeps starred articles imported while the first fetch was waiting", async () => {
+    const url = "https://example.com/feed.xml";
+    const stored: Feed = {
+      title: "My name",
+      url,
+      folder: "Inbox",
+      items: [],
+      lastUpdated: 0,
+    };
+    const article = (guid: string, starred: boolean) => ({
+      title: guid,
+      link: `https://example.com/${guid}`,
+      description: "",
+      pubDate: "Mon, 01 Jan 2024 00:00:00 GMT",
+      guid,
+      read: false,
+      starred,
+      tags: [],
+      feedTitle: "Website title",
+      feedUrl: url,
+      coverImage: "",
+    });
+    const deps = makeDeps({
+      feeds: [{ ...stored, items: [article("old", true), article("a", true)] }],
+    });
+    deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
+      ...stored,
+      items: [article("a", false), article("b", false)],
+    });
+    const service = new BackgroundImportService(
+      deps,
+    ) as unknown as TestableBackgroundImportService;
+    service.backgroundImportQueue = [{ ...stored }];
+    service.backgroundImportTotalCount = 1;
+    await service.processBackgroundImportWorker(1, 1, false);
+
+    const items = deps._settings.feeds[0]?.items ?? [];
+    expect(
+      Object.fromEntries(items.map((item) => [item.guid, item.starred])),
+    ).toEqual({ old: true, a: true, b: false });
+  });
+
   describe("parseFeedWithTimeout", () => {
     it("reports a successfully hydrated imported feed for post-import work", async () => {
       const onFeedImported = vi.fn();
@@ -514,7 +593,7 @@ describe("BackgroundImportService", () => {
   // ── mergeBackgroundImportedFeed ──────────────────────────────────────────────
 
   describe("mergeBackgroundImportedFeed", () => {
-    it("updates title, author, and items from parsedFeed when feed URL matches", async () => {
+    it("keeps the stored title and takes author and items from parsedFeed", async () => {
       const existingFeed: Feed = {
         title: "Old Title",
         url: "https://example.com/feed.xml",
@@ -562,7 +641,7 @@ describe("BackgroundImportService", () => {
         service as unknown as TestableBackgroundImportService
       ).mergeBackgroundImportedFeed(feedMetadata, parsedFeed);
 
-      expect(deps._settings.feeds[0].title).toBe("New Title");
+      expect(deps._settings.feeds[0].title).toBe("Old Title");
       expect(deps._settings.feeds[0].author).toBe("Author Name");
       expect(deps._settings.feeds[0].items).toHaveLength(1);
     });

@@ -26,6 +26,7 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
+import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import type { TrackedOperation } from "./feed-operation-tracker";
@@ -903,18 +904,29 @@ export class BackgroundImportService {
     if (!existingFeed) {
       return null;
     }
+    // A name from the OPML file or typed in the preview stays (#2123); the
+    // OPML parser's stand-in for a nameless outline gives way to the feed's own.
+    const title =
+      (existingFeed.title !== "Unnamed feed" && existingFeed.title) ||
+      parsedFeed.title ||
+      feedMetadata.title;
     const importedFeed: Feed = {
       ...existingFeed,
-      title: parsedFeed.title || existingFeed.title || feedMetadata.title,
+      title,
       author: parsedFeed.author ?? existingFeed.author,
       siteUrl: parsedFeed.siteUrl ?? existingFeed.siteUrl,
       language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
-      items: parsedFeed.items.slice(
-        0,
-        existingFeed.maxItemsLimit || settings.maxItems,
-      ),
+      // Articles the feed already holds stay, such as starred ones imported
+      // while this fetch was still waiting.
+      items: mergeFeedHistoryItems(
+        parsedFeed.items.slice(
+          0,
+          existingFeed.maxItemsLimit || settings.maxItems,
+        ),
+        existingFeed.items,
+      ).map((item) => ({ ...item, feedTitle: title })),
       lastUpdated: Date.now(),
     };
     delete importedFeed.importPending;
