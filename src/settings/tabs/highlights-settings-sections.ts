@@ -1,5 +1,6 @@
 /** Custom word-list and add-form rows for the native Highlights page. */
 import { Notice, Setting, setTooltip } from "obsidian";
+import { t } from "../../i18n";
 import {
   HighlightWordEditModal,
   ConfirmDeleteModal,
@@ -137,7 +138,7 @@ function editHighlightWord(
     if (nextTextRaw === null || plugin.isStorageWriteBlocked) return;
     const nextText = nextTextRaw.trim();
     if (!nextText) {
-      new Notice("Please enter a word to highlight");
+      new Notice(t("Please enter a word to highlight"));
       return;
     }
     if (
@@ -147,7 +148,7 @@ function editHighlightWord(
         index,
       )
     ) {
-      new Notice("This word is already in the list");
+      new Notice(t("This word is already in the list"));
       return;
     }
     const h = ensureHighlights(plugin);
@@ -177,7 +178,7 @@ async function deleteHighlightWord(
   const h = ensureHighlights(plugin);
   h.words.splice(index, 1);
   await plugin.saveSettings();
-  new Notice(`Deleted highlight word "${word.text}"`);
+  new Notice(t('Deleted highlight word "{word}"', { word: word.text }));
   onRefresh();
   await refreshHighlightStatusBarOnly();
   await rerenderHighlightViews();
@@ -193,10 +194,10 @@ function renderHighlightWordRow(
   disabled: boolean,
 ): void {
   const { rerenderHighlightViews } = refreshers;
-  const matchMode = word.wholeWord ? "Whole word" : "Partial match";
-  const enabledState = word.enabled ? "Enabled" : "Disabled";
+  const matchMode = word.wholeWord ? t("Whole word") : t("Partial match");
+  const enabledState = word.enabled ? t("Enabled") : t("Disabled");
   const statusParts = [matchMode, enabledState];
-  if (word.caseSensitive) statusParts.push("Case sensitive");
+  if (word.caseSensitive) statusParts.push(t("Case sensitive"));
 
   const openEditModal = () => {
     editHighlightWord(plugin, word, index, onRefresh, refreshers);
@@ -239,9 +240,9 @@ function renderHighlightWordRow(
     )
     .addButton((button) =>
       button
-        .setButtonText(word.wholeWord ? "Whole word" : "Partial")
+        .setButtonText(word.wholeWord ? t("Whole word") : t("Partial"))
         .setDisabled(disabled)
-        .setTooltip("Toggle whole-word matching")
+        .setTooltip(t("Toggle whole-word matching"))
         .onClick(async () => {
           if (plugin.isStorageWriteBlocked) return;
           const h = ensureHighlights(plugin);
@@ -255,9 +256,9 @@ function renderHighlightWordRow(
     )
     .addButton((button) => {
       button
-        .setButtonText(word.caseSensitive ? "Case: on" : "Case: off")
+        .setButtonText(word.caseSensitive ? t("Case: on") : t("Case: off"))
         .setDisabled(disabled)
-        .setTooltip("Toggle case sensitivity");
+        .setTooltip(t("Toggle case sensitivity"));
       button.buttonEl.setAttribute(
         "aria-pressed",
         word.caseSensitive ? "true" : "false",
@@ -278,7 +279,7 @@ function renderHighlightWordRow(
       button
         .setDisabled(disabled)
         .setIcon("pencil")
-        .setTooltip(`Edit "${word.text}"`)
+        .setTooltip(t('Edit "{word}"', { word: word.text }))
         .onClick(openEditModal),
     )
     .addButton((button) => {
@@ -286,7 +287,7 @@ function renderHighlightWordRow(
       button
         .setDisabled(disabled)
         .setIcon("trash")
-        .setTooltip(`Delete "${word.text}"`)
+        .setTooltip(t('Delete "{word}"', { word: word.text }))
         .onClick(async () => {
           if (plugin.isStorageWriteBlocked) return;
           await deleteHighlightWord(plugin, word, index, onRefresh, refreshers);
@@ -303,7 +304,7 @@ function renderHighlightWordRow(
   actionGroup.append(...actions);
 
   wordSetting.nameEl.addClass("rss-dashboard-highlight-word-name-click");
-  setTooltip(wordSetting.nameEl, `Edit "${word.text}"`);
+  setTooltip(wordSetting.nameEl, t('Edit "{word}"', { word: word.text }));
   wordSetting.nameEl.addEventListener("click", openEditModal);
 }
 
@@ -348,24 +349,24 @@ export function renderNewHighlightWordForm(
   const newWordContainer = containerEl.createDiv();
 
   const wordInputSetting = new Setting(newWordContainer)
-    .setName("Word or phrase")
+    .setName(t("Word or phrase"))
     .addText((text) => {
-      text.setPlaceholder("Enter word to highlight").setDisabled(disabled);
+      text.setPlaceholder(t("Enter word to highlight")).setDisabled(disabled);
       addInputClearButton(text.inputEl, { fill: true }).disabled = disabled;
     });
 
   const wholeWordSetting = new Setting(newWordContainer)
-    .setName("Whole word only")
-    .setDesc("Only highlight complete words (not partial matches)")
+    .setName(t("Whole word only"))
+    .setDesc(t("Only highlight complete words (not partial matches)"))
     .addToggle((toggle) => toggle.setValue(false).setDisabled(disabled));
 
   const caseSensitiveSetting = new Setting(newWordContainer)
-    .setName("Case sensitive")
-    .setDesc("Only match this word/phrase with exact letter case")
+    .setName(t("Case sensitive"))
+    .setDesc(t("Only match this word/phrase with exact letter case"))
     .addToggle((toggle) => toggle.setValue(false).setDisabled(disabled));
 
   const colorSetting = new Setting(newWordContainer)
-    .setName("Highlight color")
+    .setName(t("Highlight color"))
     .setClass("rss-dashboard-highlight-color-setting")
     .addColorPicker((colorPicker) =>
       colorPicker
@@ -375,7 +376,7 @@ export function renderNewHighlightWordForm(
 
   new Setting(newWordContainer).addButton((button) =>
     button
-      .setButtonText("Add word")
+      .setButtonText(t("Add word"))
       .setDisabled(disabled)
       .onClick(async () => {
         if (plugin.isStorageWriteBlocked) return;
@@ -399,14 +400,14 @@ export function renderNewHighlightWordForm(
         const caseSensitive = caseSensitiveToggle.getValue();
 
         if (!text) {
-          new Notice("Please enter a word to highlight");
+          new Notice(t("Please enter a word to highlight"));
           return;
         }
 
         const h = ensureHighlights(plugin);
 
         if (isHighlightWordDuplicate(h.words, text)) {
-          new Notice("This word is already in the list");
+          new Notice(t("This word is already in the list"));
           return;
         }
 

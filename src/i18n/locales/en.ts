@@ -31,4 +31,96 @@ export const en = {
   "Security policy": "Security policy",
   "Support development": "Support development",
   "Other plugins by the author": "Other plugins by the author",
+  "The built-in template. It is used when neither the feed nor the global default saved template sets one.":
+    "The built-in template. It is used when neither the feed nor the global default saved template sets one.",
+  "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.":
+    "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.",
+  "RSS content": "RSS content",
+  "Fetched content": "Fetched content",
+  Saving: "Saving",
+  "Save path": "Save path",
+  "Default folder to save articles. Leave it blank to save to the vault root.":
+    "Default folder to save articles. Leave it blank to save to the vault root.",
+  "Clear folder": "Clear folder",
+  "Add saved tag": "Add saved tag",
+  "Automatically add the saved tag to saved articles":
+    "Automatically add the saved tag to saved articles",
+  "Default save version": "Default save version",
+  "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.":
+    "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.",
+  "Fetch timeout": "Fetch timeout",
+  "Timeout in seconds for fetching full article content (prevents hanging)":
+    "Timeout in seconds for fetching full article content (prevents hanging)",
+  "{value} seconds": "{value} seconds",
+  "Default template": "Default template",
+  "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.":
+    "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.",
+  "Default article template": "Default article template",
+  "Use as default": "Use as default",
+  "Save as template": "Save as template",
+  Reset: "Reset",
+  Clear: "Clear",
+  "Default saves use: the template above":
+    "Default saves use: the template above",
+  "Default saves use: {name}": "Default saves use: {name}",
+  "Template reset to default": "Template reset to default",
+  "Template cleared": "Template cleared",
+  "Template variables": "Template variables",
+  'Template "{name}" saved': 'Template "{name}" saved',
+  "Saved templates": "Saved templates",
+  "No saved templates yet. Save the current template using the button above.":
+    "No saved templates yet. Save the current template using the button above.",
+  "Global default": "Global default",
+  Edit: "Edit",
+  'Template "{name}" updated': 'Template "{name}" updated',
+  "Delete this template": "Delete this template",
+  'Template "{name}" deleted': 'Template "{name}" deleted',
+  Highlighting: "Highlighting",
+  "Enable word highlighting": "Enable word highlighting",
+  "Highlight specified words in article titles, summaries, and content":
+    "Highlight specified words in article titles, summaries, and content",
+  "Highlight locations": "Highlight locations",
+  "Choose where to apply highlights:": "Choose where to apply highlights:",
+  "Highlight in titles": "Highlight in titles",
+  "Apply highlights to article titles in the list/card view":
+    "Apply highlights to article titles in the list/card view",
+  "Highlight in summaries": "Highlight in summaries",
+  "Apply highlights to article summaries in card view and feed view":
+    "Apply highlights to article summaries in card view and feed view",
+  "Highlight in content": "Highlight in content",
+  "Apply highlights to article content in reader view":
+    "Apply highlights to article content in reader view",
+  "Please enter a word to highlight": "Please enter a word to highlight",
+  "This word is already in the list": "This word is already in the list",
+  'Deleted highlight word "{word}"': 'Deleted highlight word "{word}"',
+  "Whole word": "Whole word",
+  "Partial match": "Partial match",
+  Enabled: "Enabled",
+  Disabled: "Disabled",
+  "Case sensitive": "Case sensitive",
+  Partial: "Partial",
+  "Toggle whole-word matching": "Toggle whole-word matching",
+  "Case: on": "Case: on",
+  "Case: off": "Case: off",
+  "Toggle case sensitivity": "Toggle case sensitivity",
+  'Edit "{word}"': 'Edit "{word}"',
+  'Delete "{word}"': 'Delete "{word}"',
+  "Highlight words": "Highlight words",
+  "Words and phrases to highlight in articles:":
+    "Words and phrases to highlight in articles:",
+  "Highlight word list": "Highlight word list",
+  "No words yet. Add one below.": "No words yet. Add one below.",
+  "New word": "New word",
+  "Add a word or phrase to the highlight list.":
+    "Add a word or phrase to the highlight list.",
+  "Add new word": "Add new word",
+  "Word or phrase": "Word or phrase",
+  "Enter word to highlight": "Enter word to highlight",
+  "Whole word only": "Whole word only",
+  "Only highlight complete words (not partial matches)":
+    "Only highlight complete words (not partial matches)",
+  "Only match this word/phrase with exact letter case":
+    "Only match this word/phrase with exact letter case",
+  "Highlight color": "Highlight color",
+  "Add word": "Add word",
 } as const;

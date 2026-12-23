@@ -5,6 +5,7 @@ import type {
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
+import { t } from "../i18n";
 import { DEFAULT_SETTINGS } from "../types/types";
 import {
   createRowBuilders,
@@ -95,11 +96,13 @@ function createHighlightingGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Highlighting",
+    heading: t("Highlighting"),
     items: [
       rows.toggle(
-        "Enable word highlighting",
-        "Highlight specified words in article titles, summaries, and content",
+        t("Enable word highlighting"),
+        t(
+          "Highlight specified words in article titles, summaries, and content",
+        ),
         "highlights.enabled",
       ),
     ],
@@ -111,7 +114,7 @@ function createLocationsGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Highlight locations",
+    heading: t("Highlight locations"),
     items: [
       {
         name: "Choose where to apply highlights",
@@ -120,24 +123,24 @@ function createLocationsGroup(
           setting.settingEl.empty();
           setting.settingEl.removeClass("setting-item");
           setting.settingEl.createEl("p", {
-            text: "Choose where to apply highlights:",
+            text: t("Choose where to apply highlights:"),
             cls: "rss-dashboard-settings-description",
           });
         },
       },
       rows.toggle(
-        "Highlight in titles",
-        "Apply highlights to article titles in the list/card view",
+        t("Highlight in titles"),
+        t("Apply highlights to article titles in the list/card view"),
         "highlights.highlightInTitles",
       ),
       rows.toggle(
-        "Highlight in summaries",
-        "Apply highlights to article summaries in card view and feed view",
+        t("Highlight in summaries"),
+        t("Apply highlights to article summaries in card view and feed view"),
         "highlights.highlightInSummaries",
       ),
       rows.toggle(
-        "Highlight in content",
-        "Apply highlights to article content in reader view",
+        t("Highlight in content"),
+        t("Apply highlights to article content in reader view"),
         "highlights.highlightInContent",
       ),
     ],
@@ -151,16 +154,16 @@ function createWordListGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Highlight words",
+    heading: t("Highlight words"),
     items: [
       customBlock(
-        "Highlight word list",
-        "Words and phrases to highlight in articles:",
+        t("Highlight word list"),
+        t("Words and phrases to highlight in articles:"),
         rows,
         (containerEl, isDisabled, setting) => {
           // Set while drawing: the page definition can be older than the list.
           if (!plugin.settings.highlights?.words.length) {
-            setting.setDesc("No words yet. Add one below.");
+            setting.setDesc(t("No words yet. Add one below."));
           }
           renderHighlightWordList(
             containerEl,
@@ -182,11 +185,11 @@ function createAddWordGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Add new word",
+    heading: t("Add new word"),
     items: [
       customBlock(
-        "New word",
-        "Add a word or phrase to the highlight list.",
+        t("New word"),
+        t("Add a word or phrase to the highlight list."),
         rows,
         (containerEl, isDisabled) =>
           renderNewHighlightWordForm(
