@@ -17,6 +17,9 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-major
+      # The obsidian package pins its @codemirror peers to exact versions, so
+      # these move by hand together with it.
+      - dependency-name: "@codemirror/*"
     groups:
       # vitest and its plugins pin each other exactly, so they must update
       # together. A dependency joins the first group it matches, so this
