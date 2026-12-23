@@ -81,7 +81,7 @@ A feed's own template wins over the global default. The full order is in [Templa
 
 1. Select the save button of an article, then select **Save to custom folder...**.
 2. Check **Save to folder:**. The folder you leave here is used as it is. A blank field saves to the vault root.
-3. Choose a **Saved template:**, or edit the text in **Use template:**. An edit applies to this save only, unless you select **Save as new template**. A template you create here does not keep the **Include article references and credits** option ([issue 2119](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2119)). Turn it on later with **Edit**.
+3. Choose a **Saved template:**, or edit the text in **Use template:**. An edit applies to this save only, unless you select **Save as new template**. A template you create here keeps the **Include article references and credits** option.
 4. To use another file name once, enter a **Filename pattern override (optional):**. **Filename preview:** shows the result.
 5. Select **Save**.
 

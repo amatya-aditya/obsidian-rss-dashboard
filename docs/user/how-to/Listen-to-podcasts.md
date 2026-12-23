@@ -76,7 +76,7 @@ The file moves to the trash when Obsidian closes, or the next time it opens if t
 > [!WARNING]
 > Downloads that are already older than the limit are marked for deletion as soon as you turn this on. Check the list, and select **Undo** and then **Keep** for the ones you want.
 
-While the setting is on, each row shows how long the file has left, for example `3 days left`. It shows `expired` when the time is over. `today` can appear up to 48 hours before the end: see [issue 2114](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114).
+While the setting is on, each row shows how long the file has left, for example `3 days left`. It shows `tomorrow` when 24 to 48 hours are left, `today` in the last 24 hours, and `expired` when the time is over.
 
 The time counts from the moment this device finished the download. A file that came through sync, or that you copied in, shows no time and is never deleted automatically. [How retention works](../concepts/How-retention-works.md) explains when the rule runs.
 

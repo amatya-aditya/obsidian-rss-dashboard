@@ -50,8 +50,8 @@ The storage split is the sharp one. `settings.media` is a single sync-merge grou
 
 The countdown wording gains one step. A file reads `today` in its final 24 hours,
 `tomorrow` from 24 to 48 hours, and a number of days, such as `3 days left`,
-from 48 hours. `expired` is unchanged. The plugin does not do this yet: it shows
-`today` for anything under 48 hours. [#2114](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114) tracks the fix.
+from 48 hours. `expired` is unchanged. The plugin showed `today` for
+anything under 48 hours until [#2114](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2114) was fixed.
 
 ## Consequences
 
