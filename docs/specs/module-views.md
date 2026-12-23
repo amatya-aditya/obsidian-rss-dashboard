@@ -45,8 +45,8 @@ settings reload is visible without a rebuild.
   articles, undo, and a full `refresh()` put the article that was at the top of
   the viewport back at the same offset — or the nearest surviving article when
   it was removed — and fall back to the pixel scroll position when no old row
-  remains. A selected article's own positioning overrides it, and nothing is
-  restored when no article list is rendered. Navigation, filter and page
+  remains. On a full `refresh()` a selected article's own positioning
+  overrides it, and nothing is restored when no article list is rendered. Navigation, filter and page
   changes still show the top of the new list.
 - All DOM access uses `activeDocument` / `activeWindow` so popout windows keep
   working.

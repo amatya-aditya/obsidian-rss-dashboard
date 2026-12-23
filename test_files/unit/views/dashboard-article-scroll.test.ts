@@ -260,6 +260,26 @@ describe("Dashboard article list scroll", () => {
     expect(listContainer(view).scrollTop).toBe(250);
   });
 
+  it("keeps the list where it was after an article was opened earlier", async () => {
+    const view = createView();
+    view.render();
+    Object.assign(view, { selectedArticle: makeArticles(1)[0] });
+    listContainer(view).scrollTop = 250;
+
+    chooseSelectArticles(view);
+    await settle();
+    expect(listContainer(view).scrollTop).toBe(250);
+    find(view, ".rss-dashboard-selection-cancel").click();
+    await settle();
+    expect(listContainer(view).scrollTop).toBe(250);
+
+    await removeTagFromFirstTwoRows(view);
+    expect(listContainer(view).scrollTop).toBe(50);
+    find(view, ".rss-dashboard-tag-removal-undo").click();
+    await settle();
+    expect(listContainer(view).scrollTop).toBe(250);
+  });
+
   it("drops a pending scroll snapshot when the view closes", async () => {
     const view = createView();
     view.render();

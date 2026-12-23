@@ -5289,7 +5289,7 @@ export class RssDashboardView extends ItemView {
     // alone, because pulling it back into the search field would raise a phone's
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
-    this.renderPreservingArticleScroll();
+    this.renderPreservingArticleScroll(undefined, true);
     if (menuWasOpen) this.reopenArticleSearchMenu();
   }
 
@@ -5308,8 +5308,10 @@ export class RssDashboardView extends ItemView {
    * Re-renders the dashboard while keeping the article list where the reader
    * left it (#1855, #2141). render() replaces the list's scroll container, so
    * remember the reader's place before it goes and put it back in the frame
-   * after. A selected article keeps its own position, and a second render
-   * before the frame reuses the first capture, because the live container is
+   * after. A full refresh leaves a selected article's own position alone
+   * (`selectedArticleWins`); selection, tag removal and undo do not, because an
+   * article opened earlier may be far from where the reader is now. A second
+   * render before the frame reuses the first capture, because the live container is
    * already back at the top. A pending capture is only reused by the render
    * that follows it, so one held across a frame the document never delivered
    * (hidden tab or popout) cannot outlive an intervening plain render.
@@ -5318,11 +5320,12 @@ export class RssDashboardView extends ItemView {
    */
   private renderPreservingArticleScroll(
     snapshot?: ArticleScrollSnapshot | null,
+    selectedArticleWins = false,
   ): void {
     const pendingIsCurrent =
       this.pendingArticleScroll !== null &&
       this.pendingArticleScroll.renderGeneration === this.renderGeneration;
-    if (this.selectedArticle) {
+    if (selectedArticleWins && this.selectedArticle) {
       this.pendingArticleScroll = null;
     } else if (!pendingIsCurrent) {
       const captured =
