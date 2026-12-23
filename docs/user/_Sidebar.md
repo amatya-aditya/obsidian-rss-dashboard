@@ -36,6 +36,8 @@
 
 **Reference**
 
+- [Settings](reference/Settings.md)
+- [Commands](reference/Commands.md)
 - [Template variables](reference/Template-variables.md)
 - [Keyboard shortcuts](reference/Keyboard-shortcuts.md)
 - [Starred import compatibility](reference/Starred-import-compatibility.md)

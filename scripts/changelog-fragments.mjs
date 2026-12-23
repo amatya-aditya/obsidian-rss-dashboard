@@ -6,7 +6,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const CHANGELOG_TYPES = Object.freeze({
@@ -20,6 +20,9 @@ const ISSUE_URL_PATTERN =
 const FRAGMENT_NAME_PATTERN = /^(\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const ROOT_DIR = join(import.meta.dirname, "..");
 const FRAGMENTS_DIR = join(ROOT_DIR, "changelog");
+const WIKI_DIR = join(ROOT_DIR, "docs", "user");
+const NO_DOCS_PATTERN = /^none\b/i;
+const NO_DOCS_REASON_PATTERN = /^none\s+-\s+\S/;
 
 function changelogBody(fragment) {
   return parseFragment(fragment.source, fragment.path).body.replace(
@@ -28,7 +31,45 @@ function changelogBody(fragment) {
   );
 }
 
-export function parseFragment(source, filePath) {
+/** The wiki's page names: the Markdown files in the section folders. */
+export function listWikiPages(directory = WIKI_DIR) {
+  if (!existsSync(directory)) return new Set();
+  return new Set(
+    readdirSync(directory, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .flatMap((section) => readdirSync(join(directory, section.name)))
+      .filter((name) => name.endsWith(".md"))
+      .map((name) => basename(name, ".md")),
+  );
+}
+
+/** Problems with a `docs:` value: wiki page names, or `none - <reason>`. */
+function findDocsFieldIssues(docs, filePath, wikiPages) {
+  if (NO_DOCS_PATTERN.test(docs)) {
+    return NO_DOCS_REASON_PATTERN.test(docs)
+      ? []
+      : [`${filePath}: docs: none needs a reason, as "none - <reason>"`];
+  }
+  return docs
+    .split(",")
+    .map((page) => page.trim())
+    .filter((page) => !wikiPages.has(page))
+    .map(
+      (page) =>
+        `${filePath}: docs names "${page}", which is not a wiki page; use a file name from docs/user/<section>/ without .md`,
+    );
+}
+
+/**
+ * Parses and validates one fragment. `docs` is checked whenever it is present;
+ * `requireDocs` also makes it mandatory. Only the pull request check sets that,
+ * so fragments written before the field existed stay valid until edited.
+ */
+export function parseFragment(
+  source,
+  filePath,
+  { requireDocs = false, wikiPages = listWikiPages() } = {},
+) {
   const issues = [];
   const lines = source.replace(/^\uFEFF/, "").split(/\r?\n/);
   if (lines[0] !== "---") {
@@ -50,7 +91,7 @@ export function parseFragment(source, filePath) {
   }
   const fields = new Map();
   for (const line of lines.slice(1, closingIndex)) {
-    const match = /^(type|issue):\s*(.*?)\s*$/.exec(line);
+    const match = /^(type|issue|docs):\s*(.*?)\s*$/.exec(line);
     if (!match) {
       issues.push(`${filePath}: unsupported frontmatter field: ${line}`);
       continue;
@@ -68,6 +109,12 @@ export function parseFragment(source, filePath) {
   else if (!ISSUE_URL_PATTERN.test(issue))
     issues.push(
       `${filePath}: issue must be a canonical RSS Dashboard issue URL`,
+    );
+  const docs = fields.get("docs");
+  if (docs) issues.push(...findDocsFieldIssues(docs, filePath, wikiPages));
+  else if (requireDocs || docs === "")
+    issues.push(
+      `${filePath}: missing docs; name the wiki pages this change updates, or write "docs: none - <reason>"`,
     );
   const name = filePath.replaceAll("\\", "/").split("/").at(-1);
   const filenameMatch = FRAGMENT_NAME_PATTERN.exec(name);

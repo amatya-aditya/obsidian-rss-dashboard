@@ -2,6 +2,12 @@
 type: how-to
 since: 2.4.0
 verified: a39ca281
+covers:
+  - src/components/sidebar-folder-menu.ts
+  - src/modals/feed-manager/folder-auto-tag-modal.ts
+  - src/modals/feed-manager/tag-application-confirm-modal.ts
+  - src/services/tag-applier.ts
+  - src/utils/folder-tag-sync.ts
 ---
 
 # Auto-tag a folder

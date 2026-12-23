@@ -100,6 +100,12 @@ untouched files are recorded, not blocking. The full procedure, rules, and
 sign-off are in [docs-audit-checklist.md](docs-audit-checklist.md). Run
 `npm run check:docs-audit` to see the report before the version bump.
 
+It also lists each wiki page, and `CONTEXT.md` and `docs/SECURITY.md`, whose
+code changed since the page was last checked. A stable release fails until the
+list is empty; a beta only prints it. Run `npm run check:docs-current` to see
+the list early, and follow
+[Keep pages current](wiki-style-guide.md#keep-pages-current).
+
 ## Manual
 
 These are either about local/working-tree state (which CI can't see, and

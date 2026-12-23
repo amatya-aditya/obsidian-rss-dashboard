@@ -2,6 +2,26 @@
 type: reference
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/services/apple-podcasts-service.ts
+  - src/services/feed-parser/feed-fetch-direct.ts
+  - src/services/feed-parser/feed-fetch-proxies.ts
+  - src/services/feed-parser/feed-fetch.ts
+  - src/services/feed-parser/podcast-platform-resolver.ts
+  - src/services/freshrss-request-url-client.ts
+  - src/services/image-cache-service.ts
+  - src/services/mastodon-service.ts
+  - src/services/page-cover-image-service.ts
+  - src/services/youtube-rss-resolver.ts
+  - src/utils/favicon-utils.ts
+  - src/utils/fetch-target-guard.ts
+  - src/utils/full-article-fetch.ts
+  - src/utils/proxy-health.ts
+  - src/utils/proxy-utils.ts
+  - src/utils/request-headers.ts
+  - src/views/discover-view.ts
+  - src/views/kagi-smallweb-view.ts
+  - src/views/video-player.ts
 ---
 
 # Network use

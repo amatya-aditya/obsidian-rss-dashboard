@@ -2,6 +2,15 @@
 type: concept
 since: 2.4.0
 verified: a39ca281
+covers:
+  - src/modals/add-tag-modal.ts
+  - src/modals/edit-tag-modal.ts
+  - src/modals/tag-deletion-confirmation.ts
+  - src/services/media-tag-inheritance.ts
+  - src/services/tag-applier.ts
+  - src/settings/tabs/tags-settings-tab.ts
+  - src/utils/folder-tag-sync.ts
+  - src/utils/tag-utils.ts
 ---
 
 # Tags

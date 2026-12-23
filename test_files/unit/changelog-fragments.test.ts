@@ -27,9 +27,10 @@ const makeFragment = (
   number: number,
   type = "feature",
   body = "- A user-visible change.",
+  docs = "docs: none - no page describes this\n",
 ) => ({
   path: `changelog/${number}-example-change.md`,
-  source: `---\ntype: ${type}\nissue: ${issueUrl(number)}\n---\n\n${body}\n`,
+  source: `---\ntype: ${type}\nissue: ${issueUrl(number)}\n${docs}---\n\n${body}\n`,
 });
 
 describe("changelog fragments", () => {
@@ -99,6 +100,44 @@ describe("changelog fragments", () => {
         changedFiles: [{ ...makeFragment(9), source: "bad" }],
       }).issues,
     ).not.toEqual([]);
+  });
+
+  describe("docs field", () => {
+    const issuesFor = (docs: string, requireDocs = true) =>
+      parseFragment(
+        makeFragment(9, "fix", "- A change.", docs).source,
+        "changelog/9-example-change.md",
+        { requireDocs, wikiPages: new Set(["Settings", "Tags"]) },
+      ).issues.join(" ");
+
+    it("accepts wiki pages, or none with a reason", () => {
+      expect(issuesFor("docs: Settings\n")).toBe("");
+      expect(issuesFor("docs: Settings, Tags\n")).toBe("");
+      expect(issuesFor("docs: none - only the build changed\n")).toBe("");
+    });
+
+    it("rejects an unknown page, an empty value and none without a reason", () => {
+      expect(issuesFor("docs: Setings\n")).toContain('names "Setings"');
+      expect(issuesFor("docs: Settings,\n")).toContain('names ""');
+      expect(issuesFor("docs:\n", false)).toContain("missing docs");
+      expect(issuesFor("docs: none\n")).toContain("needs a reason");
+      expect(issuesFor("docs: none -\n")).toContain("needs a reason");
+    });
+
+    it("is required for a fragment in a pull request, not for older ones", () => {
+      const fragment = makeFragment(9, "fix", "- A change.", "");
+      const check = (baseRef: string, headRef: string) =>
+        validatePullRequest({
+          labels: [],
+          changedFiles: [fragment],
+          baseRef,
+          headRef,
+        }).issues.join(" ");
+      expect(validateFragments([fragment])).toEqual([]);
+      expect(check("dev", "fix/9-example")).toContain("missing docs");
+      expect(check("master", "release/2.9.0")).toBe("");
+      expect(check("release/3.0.0", "chore/pick")).toBe("");
+    });
   });
 
   it("rejects direct generated changelog edits outside a release PR to master", () => {

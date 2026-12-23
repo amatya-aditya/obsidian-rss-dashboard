@@ -2,6 +2,14 @@
 type: how-to
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/components/article-filter-menu.ts
+  - src/components/reader-content-versions.ts
+  - src/modals/custom-save-modal.ts
+  - src/services/article-saver.ts
+  - src/utils/swipe-gesture.ts
+  - src/views/reader-view.ts
+  - src/views/youtube-notes.ts
 ---
 
 # Read and save articles

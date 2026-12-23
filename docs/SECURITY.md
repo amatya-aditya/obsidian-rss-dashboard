@@ -1,3 +1,26 @@
+<!--
+verified: a39ca281
+covers:
+  - src/services/article-saver.ts
+  - src/services/feed-parser/feed-fetch-proxies.ts
+  - src/services/feed-parser/feed-fetch.ts
+  - src/services/freshrss-request-url-client.ts
+  - src/services/media-service.ts
+  - src/services/podcast-download-service.ts
+  - src/services/user-state-store.ts
+  - src/utils/export-utils.ts
+  - src/utils/fetch-target-guard.ts
+  - src/utils/full-article-fetch.ts
+  - src/utils/proxy-health.ts
+  - src/utils/proxy-utils.ts
+  - src/utils/request-headers.ts
+  - src/utils/safe-html.ts
+  - src/utils/youtube-embed.ts
+  - src/utils/youtube-player-channel.ts
+  - src/views/podcast-player.ts
+  - src/views/video-player.ts
+-->
+
 # Security & Privacy Policy
 
 ## Overview

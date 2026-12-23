@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { buildDocsAudit, findDocsAuditIssues } from "./check-docs-audit.mjs";
+import { auditDocsCurrent } from "./check-docs-current.mjs";
 import {
   findMissingNoteIssue,
   isMajorMinorRelease,
@@ -246,8 +247,20 @@ function main() {
   // A beta keeps its fragments active until the stable cut, so compilation
   // and fragment-archive checks apply to stable versions only.
   const stable = !isPrerelease(targetVersion);
+  // The wiki is published with the stable release, so a beta only lists the
+  // pages that are still to be checked.
+  const outdatedDocs = auditDocsCurrent();
+  if (!stable && outdatedDocs.length > 0) {
+    console.log(
+      `check:release-ready: ${outdatedDocs.length} page(s) to check before the stable release:`,
+    );
+    for (const { filePath, reason } of outdatedDocs) {
+      console.log(`- ${filePath}: ${reason}`);
+    }
+  }
   const issues = [
     ...(docsAudit ? findDocsAuditIssues(docsAudit) : []),
+    ...(stable ? outdatedDocs : []),
     stable ? findChangelogHeadingIssue(changelogSource, targetVersion) : null,
     stable ? findUnreleasedLeftoverIssue(changelogSource) : null,
     stable
@@ -292,7 +305,7 @@ function main() {
   console.log(
     `Release-ready check passed for ${targetVersion} ` +
       `(${stable ? "changelog heading, compiled fragments, public summary, " : ""}${noteScope}, ` +
-      `versions.json, clean tree, ${stable ? "archived plans, " : ""}npm audit).`,
+      `versions.json, clean tree, ${stable ? "archived plans, checked wiki pages, " : ""}npm audit).`,
   );
 }
 

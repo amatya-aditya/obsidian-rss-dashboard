@@ -2,6 +2,14 @@
 type: reference
 since: 1.0.0
 verified: a39ca281
+covers:
+  - src/modals/custom-save-modal.ts
+  - src/modals/web-viewer-save-modal.ts
+  - src/services/article-saver.ts
+  - src/services/article-template/
+  - src/services/web-viewer-integration.ts
+  - src/utils/save-version.ts
+  - src/utils/saved-template-utils.ts
 ---
 
 # Template variables
@@ -19,6 +27,8 @@ This page lists every placeholder you can use in a saved-note template and in a 
 
 The article date is the publish date. If the feed gives none, it is the date the article was first seen, but only when **Use first-seen date for undated items** is on. Otherwise it is the time of the save.
 
+<!-- generated: Article dates -->
+
 | Variable          | Becomes                                                                                            | Example                    |
 | ----------------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
 | `{{date}}`        | The article date in the long format of your device's language                                      | `March 4, 2026`            |
@@ -26,6 +36,8 @@ The article date is the publish date. If the feed gives none, it is the date the
 | `{{date:FORMAT}}` | The article date in a [Moment.js format](https://momentjs.com/docs/#/displaying/). Added in 2.2.0. | See the next table         |
 | `{{isoDate}}`     | The article date and time as a full ISO 8601 timestamp                                             | `2026-03-04T12:00:00.000Z` |
 | `{{isoDateTime}}` | The same value as `{{isoDate}}`                                                                    | `2026-03-04T12:00:00.000Z` |
+
+<!-- end generated -->
 
 Format letters are case-sensitive: `MM` is the month and `mm` is the minutes.
 
@@ -39,14 +51,20 @@ Format letters are case-sensitive: `MM` is the month and `mm` is the minutes.
 
 These give the date when this vault first recorded the article. They do not depend on **Use first-seen date for undated items**. If no first-seen date is recorded, they use the article date.
 
+<!-- generated: First-seen dates -->
+
 | Variable           | Becomes                                                                           |
 | ------------------ | --------------------------------------------------------------------------------- |
 | `{{firstSeen}}`    | The first-seen date in the long format of your device's language. Added in 2.7.0. |
 | `{{firstSeenISO}}` | The first-seen date as `YYYY-MM-DD`. Added in 2.8.0.                              |
 
+<!-- end generated -->
+
 ## Save date and time
 
 _Added in 2.7.0._
+
+<!-- generated: Save date and time -->
 
 | Variable         | Becomes                              | Example      |
 | ---------------- | ------------------------------------ | ------------ |
@@ -54,7 +72,11 @@ _Added in 2.7.0._
 | `{{saveTime12}}` | The time of the save, 12-hour clock  | `02:45 PM`   |
 | `{{saveTime24}}` | The time of the save, 24-hour clock  | `14:45`      |
 
+<!-- end generated -->
+
 ## Article and feed details
+
+<!-- generated: Article and feed details -->
 
 | Variable        | Becomes                                                                                                                                                                  |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -66,15 +88,21 @@ _Added in 2.7.0._
 | `{{tags}}`      | The article's tag names, joined with a comma and a space. It includes `Saved` when **Add saved tag** is on. For a list property, write `tags: [{{tags}}]`.               |
 | `{{language}}`  | The language code, such as `en-US`: from the article page if it was fetched, otherwise from the feed. The line is left out when the language is unknown. Added in 2.8.0. |
 
+<!-- end generated -->
+
 ## Content
+
+<!-- generated: Content -->
 
 | Variable            | Becomes                                                                                                                                                                                               |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `{{content}}`       | The article text as Markdown, in the version this save writes. See [Which text the content variable holds](#which-text-the-content-variable-holds).                                                   |
-| `{{contentSource}}` | `RSS content` or `Fetched content`: the version that was written, which is not always the one you asked for. Added in 2.8.0.                                                                          |
 | `{{summary}}`       | The first 220 characters of the feed's text, without formatting. `...` follows if the text was cut.                                                                                                   |
 | `{{description}}`   | The article page's own description, if the page was fetched. Otherwise the feed's description, unless it is unsuitable, for example because it only repeats the title or the article. Added in 2.8.0. |
 | `{{excerpt}}`       | A short preview. It has a value only when there is no `{{description}}`. Added in 2.8.0.                                                                                                              |
+| `{{content}}`       | The article text as Markdown, in the version this save writes. See [Which text the content variable holds](#which-text-the-content-variable-holds).                                                   |
+| `{{contentSource}}` | `RSS content` or `Fetched content`: the version that was written, which is not always the one you asked for. Added in 2.8.0.                                                                          |
+
+<!-- end generated -->
 
 ### Which text the content variable holds
 
@@ -86,11 +114,15 @@ The **Save version** of the template decides it. If the template has none, the *
 
 ## Links and media
 
+<!-- generated: Links and media -->
+
 | Variable       | Becomes                                                                                                                                |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `{{link}}`     | The article's web address                                                                                                              |
 | `{{audioUrl}}` | The publisher's audio address. It is empty if the article has no audio, and it is never the path of a downloaded file. Added in 2.8.0. |
 | `{{image}}`    | The address of the article's cover image. Added in 2.4.0.                                                                              |
+
+<!-- end generated -->
 
 `{{image}}` is only an address. To show the picture, write `![]({{image}})`.
 
