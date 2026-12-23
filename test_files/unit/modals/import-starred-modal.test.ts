@@ -449,6 +449,35 @@ describe("ImportStarredModal", () => {
     });
   });
 
+  it("refreshes the dashboard, so an open mobile drawer follows the import (#2220)", async () => {
+    const view = { refresh: vi.fn(), render: vi.fn() };
+    const plugin = createTestPlugin(cloneSettings(), {
+      getActiveDashboardView: vi.fn(async () => view as unknown as null),
+    });
+    const modal = new ImportStarredModal(
+      createMockApp(),
+      plugin as unknown as ConstructorParameters<typeof ImportStarredModal>[1],
+    );
+    (modal as unknown as TestModal).open();
+    await (modal as unknown as TestModal).handleFileSelection(
+      new File([readFixture()], "starred.json"),
+    );
+    (
+      modal as unknown as { newFeedMetadataRefreshEnabled: boolean }
+    ).newFeedMetadataRefreshEnabled = true;
+
+    (modal as unknown as TestModal).contentEl
+      .querySelector<HTMLButtonElement>(
+        ".rss-dashboard-modal-buttons .rss-dashboard-primary-button",
+      )!
+      .click();
+    await flushPromises();
+
+    // Once for the import, once more when each new feed's fetch lands.
+    expect(view.refresh.mock.calls.length).toBeGreaterThan(1);
+    expect(view.render).not.toHaveBeenCalled();
+  });
+
   it("creates the missing source feed, assigns it to the default folder, and inserts its starred item immediately without waiting on the fetch, when the metadata-refresh toggle is on", async () => {
     const app = createMockApp();
     const settings = cloneSettings();

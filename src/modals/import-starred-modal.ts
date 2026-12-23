@@ -1350,7 +1350,7 @@ export class ImportStarredModal extends AccessibleModal {
 
     const view = await this.plugin.getActiveDashboardView();
     if (view) {
-      view.render();
+      view.refresh();
     }
 
     // Fire-and-forget: populate each newly created feed's metadata and
@@ -1397,7 +1397,7 @@ export class ImportStarredModal extends AccessibleModal {
 
         const view = await this.plugin.getActiveDashboardView();
         if (view) {
-          view.render();
+          view.refresh();
         }
       })
       .catch((error) => {

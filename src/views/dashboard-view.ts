@@ -5125,9 +5125,8 @@ export class RssDashboardView extends ItemView {
     }
   }
 
-  refreshSidebarOnly(): void {
-    this.settings = this.plugin.settings;
-    const sidebarOptions: SidebarOptions = {
+  private currentSidebarOptions(): SidebarOptions {
+    return {
       currentFolder: this.currentFolder,
       currentFeed: this.currentFeed,
       selectedTags: this.selectedTags,
@@ -5136,6 +5135,11 @@ export class RssDashboardView extends ItemView {
       selectedFolders: this.selectedFolders,
       selectedFeeds: this.selectedFeeds,
     };
+  }
+
+  refreshSidebarOnly(): void {
+    this.settings = this.plugin.settings;
+    const sidebarOptions = this.currentSidebarOptions();
     // On mobile the visible sidebar is the navigation drawer's own instance,
     // so refresh status and the current selection have to reach it while the
     // drawer stays open.
@@ -5181,6 +5185,8 @@ export class RssDashboardView extends ItemView {
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
     this.renderPreservingArticleScroll(undefined, true);
+    // render() draws only the inline sidebar; an open drawer has its own (#2220).
+    this.mobileSidebarModal?.refreshSidebar(this.currentSidebarOptions());
     if (menuWasOpen) this.reopenArticleSearchMenu();
   }
 
