@@ -647,15 +647,15 @@ export class FeedRefreshRunner {
       }
     } catch (error) {
       this.feedOperationTracker.recordSettled();
+      // A feed cut off by Stop or by unloading did not fail (#2201).
       if (!this.feedOperationTracker.isCancelled) {
         this.finalizeRefreshAttempt(currentFeed, undefined, error);
         tally.recordThrown(error);
+        console.error(
+          `[RSS dashboard] Error refreshing feed ${currentFeed.title}:`,
+          error,
+        );
       }
-
-      console.error(
-        `[RSS dashboard] Error refreshing feed ${currentFeed.title}:`,
-        error,
-      );
     } finally {
       this.feedOperationTracker.clearFeedStatus(currentFeed.url);
       this.feedOperationTracker.scheduleSidebarRender(
