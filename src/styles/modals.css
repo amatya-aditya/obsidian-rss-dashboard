@@ -438,6 +438,13 @@ body .rss-folder-name-modal-input.rss-folder-name-modal-input-error {
 .rss-dashboard-storage-migration-destination {
   flex-wrap: wrap;
 }
+/* A phone keyboard covers the bottom of the window, so the sheet ends above
+ * it (#2210). Obsidian sets --keyboard-height on mobile. */
+body.is-phone .modal-container .modal.rss-dashboard-storage-migration-modal {
+  bottom: var(--keyboard-height, 0px);
+  max-height: calc(90vh - var(--keyboard-height, 0px));
+  overflow-y: auto;
+}
 .rss-dashboard-storage-migration-destination .setting-item-control,
 .rss-dashboard-storage-migration-destination input {
   width: 100%;
