@@ -1,7 +1,9 @@
+import type { App } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import {
   copyTextToClipboard,
   exportBlob,
+  saveExportToVault,
 } from "../../../src/utils/export-utils";
 
 describe("export-utils", () => {
@@ -101,76 +103,100 @@ describe("export-utils", () => {
     }
   });
 
-  it("falls back to opening the blob URL on mobile when share is unavailable", async () => {
-    vi.useFakeTimers();
-
-    const originalShareDesc = Object.getOwnPropertyDescriptor(
-      navigator,
-      "share",
-    );
-    Object.defineProperty(navigator, "share", {
-      value: undefined,
-      configurable: true,
+  /** Sets navigator properties for one test and returns the undo. */
+  function stubNavigator(props: Record<string, unknown>): () => void {
+    const undo = Object.entries(props).map(([key, value]) => {
+      const original = Object.getOwnPropertyDescriptor(navigator, key);
+      Object.defineProperty(navigator, key, { value, configurable: true });
+      return () => {
+        if (original) Object.defineProperty(navigator, key, original);
+        else Reflect.deleteProperty(navigator, key);
+      };
     });
+    return () => undo.forEach((restore) => restore());
+  }
 
-    const originalCreateObjectURLDesc = Object.getOwnPropertyDescriptor(
-      URL,
-      "createObjectURL",
-    );
-    const originalRevokeObjectURLDesc = Object.getOwnPropertyDescriptor(
-      URL,
-      "revokeObjectURL",
-    );
-    const createObjectURLMock = vi.fn(() => "blob:mock");
-    const revokeObjectURLMock = vi.fn();
-    Object.defineProperty(URL, "createObjectURL", {
-      value: createObjectURLMock,
-      configurable: true,
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      value: revokeObjectURLMock,
-      configurable: true,
-    });
-
+  it("saves the export in the vault on mobile when share is unavailable (#2205)", async () => {
+    const restore = stubNavigator({ share: undefined, canShare: undefined });
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => window);
+    const blob = new Blob(["<opml/>"], { type: "text/xml" });
+    const saveToVault = vi.fn().mockResolvedValue("feeds.opml");
 
-    const result = await exportBlob({
-      blob: new Blob(["{}"], { type: "application/json" }),
-      filename: "data.json",
-      isMobile: true,
+    try {
+      const result = await exportBlob({
+        blob,
+        filename: "feeds.opml",
+        isMobile: true,
+        saveToVault,
+      });
+
+      expect(result).toEqual({ savedPath: "feeds.opml" });
+      expect(saveToVault).toHaveBeenCalledWith(blob, "feeds.opml");
+      expect(openSpy).not.toHaveBeenCalled();
+    } finally {
+      openSpy.mockRestore();
+      restore();
+    }
+  });
+
+  it("reports a failed export when the vault save fails", async () => {
+    const restore = stubNavigator({ share: undefined, canShare: undefined });
+
+    try {
+      const result = await exportBlob({
+        blob: new Blob(["{}"]),
+        filename: "data.json",
+        isMobile: true,
+        saveToVault: vi.fn().mockRejectedValue(new Error("disk full")),
+      });
+
+      expect(result).toBe("failed");
+    } finally {
+      restore();
+    }
+  });
+
+  it("calls canShare on navigator, as browsers require", async () => {
+    const restore = stubNavigator({
+      share: vi.fn().mockResolvedValue(undefined),
+      canShare(this: unknown) {
+        if (this !== navigator) throw new TypeError("Illegal invocation");
+        return true;
+      },
     });
+    const saveToVault = vi.fn();
 
-    expect(result).toBe("opened");
-    expect(openSpy).toHaveBeenCalledWith("blob:mock", "_blank");
+    try {
+      const result = await exportBlob({
+        blob: new Blob(["{}"]),
+        filename: "data.json",
+        isMobile: true,
+        saveToVault,
+      });
 
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(revokeObjectURLMock).toHaveBeenCalledWith("blob:mock");
+      expect(result).toBe("shared");
+      expect(saveToVault).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
 
-    vi.useRealTimers();
-    openSpy.mockRestore();
-    if (originalCreateObjectURLDesc) {
-      Object.defineProperty(
-        URL,
-        "createObjectURL",
-        originalCreateObjectURLDesc,
-      );
-    } else {
-      delete (URL as unknown as Record<string, unknown>)["createObjectURL"];
-    }
-    if (originalRevokeObjectURLDesc) {
-      Object.defineProperty(
-        URL,
-        "revokeObjectURL",
-        originalRevokeObjectURLDesc,
-      );
-    } else {
-      delete (URL as unknown as Record<string, unknown>)["revokeObjectURL"];
-    }
-    if (originalShareDesc) {
-      Object.defineProperty(navigator, "share", originalShareDesc);
-    } else {
-      delete (navigator as unknown as Record<string, unknown>)["share"];
-    }
+  it("saves under the free name that Obsidian returns", async () => {
+    const create = vi.fn().mockResolvedValue(undefined);
+    const app = {
+      fileManager: {
+        getAvailablePathForAttachment: vi
+          .fn()
+          .mockResolvedValue("files/feeds 1.opml"),
+      },
+      vault: { create },
+    } as unknown as App;
+    const blob = { text: () => Promise.resolve("<opml/>") } as Blob;
+
+    await expect(saveExportToVault(app, blob, "feeds.opml")).resolves.toBe(
+      "files/feeds 1.opml",
+    );
+    expect(create).toHaveBeenCalledWith("files/feeds 1.opml", "<opml/>");
   });
 
   it("downloads via anchor on desktop", async () => {
