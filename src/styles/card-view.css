@@ -663,10 +663,10 @@
   outline-offset: 2px;
 }
 
-.rss-dashboard-read-toggle:focus,
-.rss-dashboard-star-toggle:focus,
-.rss-dashboard-save-toggle:focus,
-.rss-dashboard-tags-toggle:focus {
+.rss-dashboard-read-toggle:focus-visible,
+.rss-dashboard-star-toggle:focus-visible,
+.rss-dashboard-save-toggle:focus-visible,
+.rss-dashboard-tags-toggle:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 2px;
 }
