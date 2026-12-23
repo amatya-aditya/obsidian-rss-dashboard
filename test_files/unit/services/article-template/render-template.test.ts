@@ -183,6 +183,64 @@ describe("renderArticleTemplate", () => {
     );
   });
 
+  it("leaves quoted text inside frontmatter comments raw", () => {
+    const text = renderArticleTemplate(
+      '---\n# note: "quoted {{title}}"\ntitle: "{{title}}"\n---',
+      [{ kind: "variable", name: "title", yamlEscapeQuoted: true }],
+      createValues({ title: 'He said "hi"' }),
+    );
+
+    expect(text).toBe(
+      '---\n# note: "quoted He said "hi""\ntitle: "He said \\"hi\\""\n---',
+    );
+  });
+
+  it("does not escape placeholders in block scalars or plain multiline continuations", () => {
+    const steps: TemplateStep[] = [
+      { kind: "variable", name: "summary", yamlEscapeQuoted: true },
+      { kind: "variable", name: "title", yamlEscapeQuoted: true },
+      { kind: "variable", name: "author", yamlEscapeQuoted: true },
+      { kind: "variable", name: "feedTitle", yamlEscapeQuoted: true },
+    ];
+
+    const text = renderArticleTemplate(
+      '---\nsummary: >-\n  "{{summary}}"\ntitle: |-\n  "{{title}}"\nplain: first\n  "{{author}}"\nafter: "{{feedTitle}}"\n---\nbody',
+      steps,
+      createValues({
+        summary: 'Sum "s"',
+        title: 'T "t"',
+        author: 'Ann "A"',
+        feedTitle: 'Feed "F"',
+      }),
+    );
+
+    expect(text).toBe(
+      '---\nsummary: >-\n  "Sum "s""\ntitle: |-\n  "T "t""\nplain: first\n  "Ann "A""\nafter: "Feed \\"F\\""\n---\nbody',
+    );
+  });
+
+  it("escapes double-quoted scalars with tags or anchors at the value start", () => {
+    const steps: TemplateStep[] = [
+      { kind: "variable", name: "title", yamlEscapeQuoted: true },
+      { kind: "variable", name: "author", yamlEscapeQuoted: true },
+      { kind: "variable", name: "feedTitle", yamlEscapeQuoted: true },
+    ];
+
+    const text = renderArticleTemplate(
+      '---\ntitle: !!str "{{title}}"\nauthor: &a "{{author}}"\nfeedTitle: &b !!str "{{feedTitle}}"\n---',
+      steps,
+      createValues({
+        title: 'T "t"',
+        author: 'Ann "A"',
+        feedTitle: 'Feed "F"',
+      }),
+    );
+
+    expect(text).toBe(
+      '---\ntitle: !!str "T \\"t\\""\nauthor: &a "Ann \\"A\\""\nfeedTitle: &b !!str "Feed \\"F\\""\n---',
+    );
+  });
+
   it("escapes {{content}} and {{date:FORMAT}} inside a quoted frontmatter scalar", () => {
     const steps: TemplateStep[] = [
       { kind: "content", yamlEscapeQuoted: true },
@@ -214,7 +272,7 @@ describe("renderArticleTemplate", () => {
 
   it("leaves single-quoted frontmatter values raw", () => {
     const text = renderArticleTemplate(
-      `---\ntitle: '{{title}}'\nsummary: "{{summary}}"\n---`,
+      `---\ntitle: 'Note: "{{title}}"'\nsummary: "{{summary}}"\n---`,
       [
         { kind: "variable", name: "title", yamlEscapeQuoted: true },
         { kind: "variable", name: "summary", yamlEscapeQuoted: true },
@@ -223,7 +281,7 @@ describe("renderArticleTemplate", () => {
     );
 
     expect(text).toBe(
-      `---\ntitle: 'He said "hi"'\nsummary: "Sum \\"s\\""\n---`,
+      `---\ntitle: 'Note: "He said "hi""'\nsummary: "Sum \\"s\\""\n---`,
     );
   });
 

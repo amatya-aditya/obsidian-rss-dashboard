@@ -91,8 +91,13 @@ interface QuoteScan {
   readonly index: number;
 }
 
-interface PlainScan extends QuoteScan {
-  readonly atValueStart: boolean;
+interface ScanState {
+  context: YamlQuoteContext;
+  atValueStart: boolean;
+  flowDepth: number;
+  continuationIndent: number | null;
+  lineIndent: number;
+  atLineStart: boolean;
 }
 
 function scanDoubleQuoted(
@@ -131,16 +136,114 @@ function startsYamlComment(
   return /\s/.test(text.charAt(index - 1));
 }
 
-const YAML_VALUE_INDICATORS = new Set([":", "[", "{", ",", "?"]);
+function isWhitespaceOrEnd(text: string, index: number): boolean {
+  const next = text.charAt(index + 1);
+  return next === "" || isInlineSpace(next) || next === "\r" || next === "\n";
+}
 
-function startsYamlValueAfter(
-  ch: string,
+function skipLineContent(text: string, index: number, limit: number): number {
+  const newline = text.indexOf("\n", index);
+  return newline === -1 || newline >= limit ? limit : newline;
+}
+
+function consumeNewline(text: string, index: number, limit: number): number {
+  if (text.charAt(index) === "\r" && text.charAt(index + 1) === "\n") {
+    return Math.min(index + 2, limit);
+  }
+  return index + 1;
+}
+
+function skipYamlToken(text: string, index: number, limit: number): number {
+  let i = index + 1;
+  while (i < limit) {
+    const ch = text.charAt(i);
+    if (isInlineSpace(ch) || ch === "\r" || ch === "\n") break;
+    i++;
+  }
+  return i;
+}
+
+function startPlainScalar(state: ScanState): void {
+  if (state.flowDepth === 0) {
+    state.continuationIndent = state.lineIndent;
+  }
+  state.atValueStart = false;
+}
+
+function scanTemplatePlaceholder(
   text: string,
   index: number,
-  atValueStart: boolean,
-): boolean {
-  if (YAML_VALUE_INDICATORS.has(ch)) return true;
-  return ch === "-" && atValueStart && /\s/.test(text.charAt(index + 1));
+  limit: number,
+  state: ScanState,
+): number {
+  startPlainScalar(state);
+  const close = text.indexOf("}}", index + 2);
+  if (close === -1 || close + 2 > limit) return index + 1;
+  return close + 2;
+}
+
+function scanFlowStructure(
+  text: string,
+  index: number,
+  state: ScanState,
+): number | null {
+  if (state.flowDepth === 0) return null;
+  const ch = text.charAt(index);
+  if (ch === ",") {
+    state.atValueStart = true;
+    state.continuationIndent = null;
+    return index + 1;
+  }
+  if (ch === "]" || ch === "}") {
+    state.flowDepth -= 1;
+    state.atValueStart = false;
+    state.continuationIndent = null;
+    return index + 1;
+  }
+  return null;
+}
+
+function scanPlainColon(
+  text: string,
+  index: number,
+  state: ScanState,
+): number | null {
+  if (text.charAt(index) !== ":") return null;
+  if (state.flowDepth === 0 && !isWhitespaceOrEnd(text, index)) return null;
+  state.continuationIndent = null;
+  state.atValueStart = true;
+  return index + 1;
+}
+
+function scanValueStart(
+  text: string,
+  index: number,
+  limit: number,
+  state: ScanState,
+): number {
+  const ch = text.charAt(index);
+  if (ch === '"' || ch === "'") {
+    state.context = ch === '"' ? "double" : "single";
+    return index + 1;
+  }
+  if (ch === "!" || ch === "&") {
+    return skipYamlToken(text, index, limit);
+  }
+  if (ch === "*") {
+    state.atValueStart = false;
+    return skipYamlToken(text, index, limit);
+  }
+  if (ch === "[" || ch === "{") {
+    state.flowDepth += 1;
+    state.continuationIndent = null;
+    return index + 1;
+  }
+  if ((ch === "-" || ch === "?") && isWhitespaceOrEnd(text, index)) {
+    state.continuationIndent = null;
+    return index + 1;
+  }
+  startPlainScalar(state);
+  return index + 1;
 }
 
 function scanPlainYamlChar(
@@ -148,34 +251,58 @@ function scanPlainYamlChar(
   index: number,
   limit: number,
   start: number,
-  atValueStart: boolean,
-): PlainScan {
+  state: ScanState,
+): number {
   const ch = text.charAt(index);
-  if (ch === "\r" || ch === "\n") {
-    return { context: "plain", atValueStart: true, index: index + 1 };
-  }
-  if (isInlineSpace(ch)) {
-    return { context: "plain", atValueStart, index: index + 1 };
-  }
+  if (isInlineSpace(ch)) return index + 1;
   if (startsYamlComment(text, index, start)) {
-    const newline = text.indexOf("\n", index);
-    return {
-      context: "plain",
-      atValueStart: true,
-      index: newline === -1 || newline >= limit ? limit : newline + 1,
-    };
+    return skipLineContent(text, index, limit);
   }
-  if (startsYamlValueAfter(ch, text, index, atValueStart)) {
-    return { context: "plain", atValueStart: true, index: index + 1 };
+  if (ch === "{" && text.charAt(index + 1) === "{") {
+    return scanTemplatePlaceholder(text, index, limit, state);
   }
-  if (atValueStart && (ch === '"' || ch === "'")) {
-    return {
-      context: ch === '"' ? "double" : "single",
-      atValueStart,
-      index: index + 1,
-    };
+  const flow = scanFlowStructure(text, index, state);
+  if (flow !== null) return flow;
+  if (state.atValueStart) {
+    return scanValueStart(text, index, limit, state);
   }
-  return { context: "plain", atValueStart: false, index: index + 1 };
+  const colon = scanPlainColon(text, index, state);
+  return colon ?? index + 1;
+}
+
+function scanLinePrefix(
+  text: string,
+  index: number,
+  limit: number,
+  state: ScanState,
+): number {
+  let i = index;
+  let indent = 0;
+  while (i < limit) {
+    const ch = text.charAt(i);
+    if (ch === " " || ch === "\t") {
+      indent++;
+      i++;
+      continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      state.lineIndent = 0;
+      state.atLineStart = true;
+      return consumeNewline(text, i, limit);
+    }
+    break;
+  }
+  if (i >= limit) return limit;
+  state.lineIndent = indent;
+  state.atLineStart = false;
+  if (state.continuationIndent !== null && indent > state.continuationIndent) {
+    return skipLineContent(text, i, limit);
+  }
+  if (state.continuationIndent !== null) {
+    state.continuationIndent = null;
+    state.atValueStart = true;
+  }
+  return i;
 }
 
 function scanYamlQuoteContext(
@@ -183,30 +310,40 @@ function scanYamlQuoteContext(
   start: number,
   limit: number,
 ): YamlQuoteContext {
-  let context: YamlQuoteContext = "plain";
-  let atValueStart = true;
+  const state: ScanState = {
+    context: "plain",
+    atValueStart: true,
+    flowDepth: 0,
+    continuationIndent: null,
+    lineIndent: 0,
+    atLineStart: true,
+  };
   let i = start;
   while (i < limit) {
-    if (context === "double") {
-      const next = scanDoubleQuoted(text, i, limit);
-      context = next.context;
-      if (context === "plain") atValueStart = false;
+    if (state.context !== "plain") {
+      const next =
+        state.context === "double"
+          ? scanDoubleQuoted(text, i, limit)
+          : scanSingleQuoted(text, i, limit);
+      state.context = next.context;
+      if (state.context === "plain") state.atValueStart = false;
       i = next.index;
       continue;
     }
-    if (context === "single") {
-      const next = scanSingleQuoted(text, i, limit);
-      context = next.context;
-      if (context === "plain") atValueStart = false;
-      i = next.index;
+    if (state.atLineStart) {
+      i = scanLinePrefix(text, i, limit, state);
       continue;
     }
-    const next = scanPlainYamlChar(text, i, limit, start, atValueStart);
-    context = next.context;
-    atValueStart = next.atValueStart;
-    i = next.index;
+    const ch = text.charAt(i);
+    if (ch === "\r" || ch === "\n") {
+      state.atLineStart = true;
+      state.lineIndent = 0;
+      i = consumeNewline(text, i, limit);
+      continue;
+    }
+    i = scanPlainYamlChar(text, i, limit, start, state);
   }
-  return context;
+  return state.context;
 }
 
 /**
