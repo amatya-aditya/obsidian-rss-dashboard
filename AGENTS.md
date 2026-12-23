@@ -164,8 +164,9 @@ and builds no bundle, so it is a per-iteration loop, never the hand-off gate.
 The hand-off gate is GitHub Actions on the pull request, draft or ready: it runs
 `npm run build:validated` and the full unit suite. Do not run either locally as
 a routine step, because parallel sessions on one computer slow each other down.
-A push without a pull request starts no run. Report the checks as passed only
-after the run for your latest commit is green, and as not yet run before that.
+A push without a pull request starts no run, so open a draft to get one before
+review. Report the checks as passed only after the run for your latest commit is
+green, and as not yet run before that.
 
 When CI is unavailable, or to diagnose a CI failure, run the combined gate
 locally with `npm run build:validated`: it runs `check:compliance`
