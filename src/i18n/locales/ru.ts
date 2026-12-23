@@ -31,4 +31,92 @@ export const ru: LocaleCatalog = {
   "Security policy": "Политика безопасности",
   "Support development": "Поддержать разработку",
   "Other plugins by the author": "Другие плагины автора",
+  "The built-in template. It is used when neither the feed nor the global default saved template sets one.":
+    "Встроенный шаблон. Он используется, если шаблон не задан ни для ленты, ни глобальным сохранённым шаблоном по умолчанию.",
+  "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.":
+    "Ваш собственный шаблон. Он используется, если шаблон не задан ни для ленты, ни глобальным сохранённым шаблоном по умолчанию. Свойства frontmatter могут начинаться с начала каждой строки.",
+  "RSS content": "RSS-контент",
+  "Fetched content": "Загруженное",
+  "Save path": "Путь сохранения",
+  "Default folder to save articles. Leave it blank to save to the vault root.":
+    "Папка по умолчанию для сохранения статей. Оставьте поле пустым, чтобы сохранять в корень хранилища.",
+  "Clear folder": "Очистить путь",
+  "Add saved tag": "Добавлять тег сохранения",
+  "Automatically add the saved tag to saved articles":
+    "Автоматически добавлять тег сохранения к сохранённым статьям",
+  "Default save version": "Версия сохранения по умолчанию",
+  "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.":
+    "Выберите, что сохраняет {{content}}. «RSS-контент» — это контент элемента ленты; если его нет, используется описание ленты, затем краткое содержание. «Загруженное» — это страница статьи; если загрузка не удалась, сохраняется RSS-контент с пометкой о запасном варианте. {{content}} определяет место в шаблоне; {{summary}} выводится как и раньше.",
+  "Fetch timeout": "Тайм-аут загрузки",
+  "Timeout in seconds for fetching full article content (prevents hanging)":
+    "Тайм-аут в секундах для загрузки полного текста статьи (предотвращает зависание)",
+  "{value} seconds": "{value} с",
+  "Default template": "Шаблон по умолчанию",
+  "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.":
+    "При сохранении статьи сначала используется шаблон, назначенный ленте, затем глобальный сохранённый шаблон по умолчанию, затем отдельный запасной шаблон ниже. Тег сохранения остаётся глобальной настройкой; у сохранённого шаблона может быть своя версия сохранения.",
+  "Default article template": "Шаблон статьи по умолчанию",
+  "Use as default": "Использовать по умолчанию",
+  "Save as template": "Сохранить как шаблон",
+  Reset: "Сбросить",
+  Clear: "Очистить",
+  "Default saves use: the template above":
+    "По умолчанию сохранение использует шаблон выше",
+  "Default saves use: {name}": "По умолчанию сохранение использует: {name}",
+  "Template reset to default": "Шаблон сброшен до значения по умолчанию",
+  "Template cleared": "Шаблон очищен",
+  "Template variables": "Переменные шаблона",
+  'Template "{name}" saved': "Шаблон «{name}» сохранён",
+  "Saved templates": "Сохранённые шаблоны",
+  "No saved templates yet. Save the current template using the button above.":
+    "Сохранённых шаблонов пока нет. Сохраните текущий шаблон кнопкой выше.",
+  "Global default": "Глобальный по умолчанию",
+  Edit: "Изменить",
+  'Template "{name}" updated': "Шаблон «{name}» обновлён",
+  "Delete this template": "Удалить этот шаблон",
+  'Template "{name}" deleted': "Шаблон «{name}» удалён",
+  "Enable word highlighting": "Включить подсветку слов",
+  "Highlight specified words in article titles, summaries, and content":
+    "Подсвечивать заданные слова в заголовках, кратких содержаниях и тексте статей",
+  "Highlight locations": "Где подсвечивать",
+  "Choose where to apply highlights:": "Выберите, где применять подсветку:",
+  "Highlight in titles": "Подсвечивать в заголовках",
+  "Apply highlights to article titles in the list/card view":
+    "Применять подсветку к заголовкам статей в виде списка и карточек",
+  "Highlight in summaries": "Подсвечивать в кратких содержаниях",
+  "Apply highlights to article summaries in card view and feed view":
+    "Применять подсветку к кратким содержаниям статей в виде карточек и в виде ленты",
+  "Highlight in content": "Подсвечивать в тексте",
+  "Apply highlights to article content in reader view":
+    "Применять подсветку к тексту статей в режиме чтения",
+  "Please enter a word to highlight": "Введите слово для подсветки",
+  "This word is already in the list": "Это слово уже есть в списке",
+  'Deleted highlight word "{word}". Refresh the dashboard to apply highlight changes.':
+    "Слово подсветки «{word}» удалено. Обновите панель, чтобы изменения подсветки вступили в силу.",
+  "Whole word": "Целое слово",
+  "Partial match": "Частичное совпадение",
+  Enabled: "Включено",
+  Disabled: "Отключено",
+  "Case sensitive": "С учётом регистра",
+  Partial: "Частично",
+  "Toggle whole-word matching": "Переключить поиск целых слов",
+  "Case: on": "Регистр: вкл.",
+  "Case: off": "Регистр: выкл.",
+  "Toggle case sensitivity": "Переключить учёт регистра",
+  'Edit "{word}"': "Изменить «{word}»",
+  'Delete "{word}"': "Удалить «{word}»",
+  "Highlight words": "Подсвечиваемые слова",
+  "Words and phrases to highlight in articles:":
+    "Слова и фразы для подсветки в статьях:",
+  "No highlight words configured. Add words below to highlight them in articles.":
+    "Слова для подсветки не заданы. Добавьте слова ниже, чтобы подсвечивать их в статьях.",
+  "Add new word": "Добавить новое слово",
+  "Word or phrase": "Слово или фраза",
+  "Enter word to highlight": "Введите слово для подсветки",
+  "Whole word only": "Только целые слова",
+  "Only highlight complete words (not partial matches)":
+    "Подсвечивать только целые слова (не частичные совпадения)",
+  "Only match this word/phrase with exact letter case":
+    "Искать это слово или фразу только с точным регистром букв",
+  "Highlight color": "Цвет подсветки",
+  "Add word": "Добавить слово",
 };
