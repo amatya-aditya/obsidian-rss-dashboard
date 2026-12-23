@@ -42,6 +42,7 @@
       "annotations": [],
       "origin": {
         "streamId": "feed/6",
+        "feedUrl": "https://freshrss-example.test/feed.xml",
         "title": "FreshRSS Source",
         "htmlUrl": "https://freshrss-example.test/blog/"
       },

@@ -440,8 +440,19 @@ describe("mapStarredExportToCandidates", () => {
 });
 
 describe("FreshRSS-compatible export shape", () => {
+  it("identifies the source feed by origin.feedUrl (#2115)", () => {
+    const [candidate] = mapStarredExportToCandidates(
+      loadFreshRssFixture(),
+      EXISTING_FEEDS,
+    ).candidates;
+
+    expect(candidate?.feedUrl).toBe("https://freshrss-example.test/feed.xml");
+    expect(candidate?.feedSiteUrl).toBe("https://freshrss-example.test/blog/");
+  });
+
   it("imports the FreshRSS item using origin.htmlUrl as the source-URL fallback for its instance-local numeric streamId", () => {
     const parsed = loadFreshRssFixture();
+    delete parsed.items?.[0]?.origin?.feedUrl;
 
     const { candidates, unimportable } = mapStarredExportToCandidates(
       parsed,

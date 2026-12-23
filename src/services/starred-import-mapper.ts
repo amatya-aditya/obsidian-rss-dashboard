@@ -22,6 +22,8 @@ export interface StarredJsonHref {
 
 export interface StarredJsonOrigin {
   streamId?: string;
+  /** The feed address, written by FreshRSS. */
+  feedUrl?: string;
   title?: string;
   htmlUrl?: string;
 }
@@ -148,7 +150,8 @@ function isHttpUrl(value: string | undefined): value is string {
  * instance-local numeric stream IDs some Google-Reader-API-compatible
  * services (notably FreshRSS, e.g. `feed/6`) emit instead of a real feed URL.
  *
- * Prefers `origin.streamId` (with its `feed/` prefix stripped) when that
+ * `origin.feedUrl`, when it is an HTTP(S) URL, is the feed address itself and
+ * wins (#2115). Next comes `origin.streamId` (with its `feed/` prefix stripped) when that
  * value is itself an HTTP(S) URL — this is the only path for the historical
  * Inoreader-shaped export, where `streamId` already *is* the feed URL. When
  * it isn't (missing, or an opaque/numeric instance-local ID), falls back to
@@ -159,6 +162,9 @@ function isHttpUrl(value: string | undefined): value is string {
  * non-URL value as a `Feed.url`.
  */
 function resolveSourceUrl(item: StarredJsonItem): string | undefined {
+  const feedUrl = item.origin?.feedUrl;
+  if (isHttpUrl(feedUrl)) return feedUrl;
+
   const streamId = item.origin?.streamId;
   const normalizedStreamId = streamId
     ? normalizeStreamIdToFeedUrl(streamId)
