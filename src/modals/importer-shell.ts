@@ -25,7 +25,7 @@ export interface ImporterShellOptions<
   TParsed,
   TModel extends ImporterPreviewModel,
 > {
-  acceptedFileTypes: string;
+  acceptedFileTypes?: string;
   /**
    * Runs at the start of every file selection, including ones made through
    * the shell's own "Import file..." picker, so importers can reset
@@ -200,8 +200,11 @@ export class ImporterShell<TParsed, TModel extends ImporterPreviewModel> {
 
   private openFilePicker(): void {
     const input = activeDocument.body.createEl("input", {
-      attr: { type: "file", accept: this.options.acceptedFileTypes },
+      attr: { type: "file" },
     });
+    if (this.options.acceptedFileTypes) {
+      input.setAttribute("accept", this.options.acceptedFileTypes);
+    }
     input.onchange = async () => {
       const file = input.files?.[0];
       if (file) await this.handleFileSelection(file);
