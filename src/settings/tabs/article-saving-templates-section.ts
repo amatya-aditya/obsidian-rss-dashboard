@@ -130,6 +130,9 @@ export class DefaultTemplateControls {
     input.value = this.articleSaving.defaultTemplate;
     input.disabled = disabled;
     this.templateInput = input;
+    // The hint can change height, which moves the buttons under it. It follows
+    // the typing, so nothing moves when a button click blurs the box (#2200).
+    input.addEventListener("input", () => this.sync());
     input.addEventListener("change", () => {
       void (async () => {
         if (this.blocked) {
@@ -227,10 +230,10 @@ export class DefaultTemplateControls {
 
   private sync(): void {
     const { templateInput, buttons } = this;
-    if (this.statusEl) {
-      this.statusEl.setText(
-        `Default saves use: ${this.resolveGlobalDefaultName() ?? "the template above"}`,
-      );
+    const status = `Default saves use: ${this.resolveGlobalDefaultName() ?? "the template above"}`;
+    // Rewriting the same text would announce the live region on every keystroke.
+    if (this.statusEl && this.statusEl.textContent !== status) {
+      this.statusEl.setText(status);
     }
     if (buttons) {
       // Use as default stays focusable and bright while the box is already the
