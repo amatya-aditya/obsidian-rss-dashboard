@@ -5,6 +5,13 @@ on:
     branches: [master, dev, "release/**"]
   pull_request:
 
+# A new commit on a pull request cancels the run for the commit it replaces.
+# Pushes to dev, master and release branches group under their own run id, so
+# every commit there keeps a complete result.
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Lint, type-check, and policy checks run beside the unit tests, not before
   # them, so a pull request waits for the slower of the two instead of both.
