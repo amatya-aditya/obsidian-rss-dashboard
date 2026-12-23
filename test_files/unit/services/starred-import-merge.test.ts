@@ -198,3 +198,61 @@ describe("applyStarredImportCandidateToFeed", () => {
     expect(feed.items[0].tags).toEqual([userFavoriteTag]);
   });
 });
+
+describe("an article the feed fetched itself (#2116)", () => {
+  const fetched = (overrides: Partial<FeedItem> = {}) =>
+    makeCandidateItem({
+      guid: "https://example-feed.test/?p=1",
+      starred: false,
+      ...overrides,
+    });
+
+  it("is updated when the link and title match only it", () => {
+    const feed = makeFeed([fetched()]);
+
+    expect(applyStarredImportCandidateToFeed(feed, makeCandidateItem())).toBe(
+      "updated",
+    );
+    expect(feed.items).toHaveLength(1);
+    expect(feed.items[0]?.starred).toBe(true);
+    expect(feed.items[0]?.guid).toBe("https://example-feed.test/?p=1");
+  });
+
+  it.each([
+    ["the title differs", [fetched({ title: "Another episode" })]],
+    [
+      "another article shares the link",
+      [fetched(), fetched({ guid: "p2", title: "Another episode" })],
+    ],
+  ])("is not matched when %s", (_case, items) => {
+    const feed = makeFeed([...items]);
+
+    expect(applyStarredImportCandidateToFeed(feed, makeCandidateItem())).toBe(
+      "inserted",
+    );
+    expect(feed.items).toHaveLength(items.length + 1);
+  });
+
+  it("keeps both of two imported entries that share a link and title", () => {
+    const feed = makeFeed();
+
+    applyStarredImportCandidateToFeed(feed, makeCandidateItem());
+    applyStarredImportCandidateToFeed(
+      feed,
+      makeCandidateItem({ guid: "tag:google.com,2005:reader/item/02" }),
+    );
+
+    expect(feed.items).toHaveLength(2);
+  });
+
+  it.each(["link", "title"] as const)("needs a %s to match on", (field) => {
+    const feed = makeFeed([fetched({ [field]: "" })]);
+
+    expect(
+      applyStarredImportCandidateToFeed(
+        feed,
+        makeCandidateItem({ [field]: "" }),
+      ),
+    ).toBe("inserted");
+  });
+});
