@@ -564,6 +564,35 @@ export function assertStartupSetup(state, { plugin, dashboard }) {
 }
 
 /**
+ * Evaluates `expression` in the vault's page. The debugger can already list the
+ * window under the vault's address while its page is still blank. The vault page
+ * then replaces the blank one, and what was running in it is lost.
+ *
+ * @param {{ send: (method: string, params?: object) => Promise<any> }} connection
+ */
+export async function evaluateInVaultPage(
+  connection,
+  expression,
+  timeoutMs = COLD_TIMEOUT_MS,
+) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    try {
+      const href = await evaluate(connection, "location.href");
+      if (String(href).startsWith(VAULT_PAGE_PREFIX)) {
+        return await evaluate(connection, expression);
+      }
+    } catch (error) {
+      if (!/context was destroyed|Cannot find.*context/i.test(error.message)) {
+        throw error;
+      }
+    }
+    await sleep(5);
+  }
+  throw new Error("The vault page did not load in time.");
+}
+
+/**
  * One cold start without a profiler: the time until the workspace is ready and,
  * with `dashboard`, until the dashboard's first render. `options` takes `exe`,
  * `vault`, `port`, `userDataDir`, `pluginId`, `plugin` (on or off) and
@@ -576,7 +605,7 @@ export async function measureStartup(options) {
       dashboard: options.dashboard,
       timeoutMs: COLD_TIMEOUT_MS / 2,
     });
-    const state = await evaluate(connection, expression);
+    const state = await evaluateInVaultPage(connection, expression);
     await confirmVault(connection, page, options.vault);
     assertStartupSetup(state, options);
     await sleep(STARTUP_SETTLE_MS);
