@@ -33,8 +33,7 @@ To bring starred articles too, you need a separate `starred.json` export from a 
 
 The feeds appear in the sidebar at once. RSS Dashboard then fetches their articles in the background.
 
-> [!NOTE]
-> When a feed's articles arrive, the feed takes the name that the feed itself supplies. This replaces the name from the file and any name you typed in the preview: see [issue 2123](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2123). To use your own name, rename the feed after its articles arrive.
+Each feed keeps the name from the file, or the name you typed in the preview. A feed without a name in the file takes the name that the feed itself supplies.
 
 If another refresh of several feeds is running, the import does not start. Wait for it to finish, or stop it, and import again.
 

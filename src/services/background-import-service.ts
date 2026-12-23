@@ -903,18 +903,23 @@ export class BackgroundImportService {
     if (!existingFeed) {
       return null;
     }
+    // A name from the OPML file or typed in the preview stays (#2123); the
+    // OPML parser's stand-in for a nameless outline gives way to the feed's own.
+    const title =
+      (existingFeed.title !== "Unnamed feed" && existingFeed.title) ||
+      parsedFeed.title ||
+      feedMetadata.title;
     const importedFeed: Feed = {
       ...existingFeed,
-      title: parsedFeed.title || existingFeed.title || feedMetadata.title,
+      title,
       author: parsedFeed.author ?? existingFeed.author,
       siteUrl: parsedFeed.siteUrl ?? existingFeed.siteUrl,
       language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
-      items: parsedFeed.items.slice(
-        0,
-        existingFeed.maxItemsLimit || settings.maxItems,
-      ),
+      items: parsedFeed.items
+        .slice(0, existingFeed.maxItemsLimit || settings.maxItems)
+        .map((item) => ({ ...item, feedTitle: title })),
       lastUpdated: Date.now(),
     };
     delete importedFeed.importPending;
