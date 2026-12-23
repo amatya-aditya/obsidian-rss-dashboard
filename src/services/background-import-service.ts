@@ -26,6 +26,7 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
+import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import type { TrackedOperation } from "./feed-operation-tracker";
@@ -917,9 +918,15 @@ export class BackgroundImportService {
       language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
-      items: parsedFeed.items
-        .slice(0, existingFeed.maxItemsLimit || settings.maxItems)
-        .map((item) => ({ ...item, feedTitle: title })),
+      // Articles the feed already holds stay, such as starred ones imported
+      // while this fetch was still waiting.
+      items: mergeFeedHistoryItems(
+        parsedFeed.items.slice(
+          0,
+          existingFeed.maxItemsLimit || settings.maxItems,
+        ),
+        existingFeed.items,
+      ).map((item) => ({ ...item, feedTitle: title })),
       lastUpdated: Date.now(),
     };
     delete importedFeed.importPending;
