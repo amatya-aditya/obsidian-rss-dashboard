@@ -6,7 +6,8 @@ import type {
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
-import { DEFAULT_SETTINGS } from "../types/types";
+import { t } from "../i18n";
+import { DEFAULT_SETTINGS, type SaveVersion } from "../types/types";
 import {
   isSaveVersion,
   resolveSaveVersion,
@@ -73,6 +74,16 @@ export function writeArticleSavingSettingValue(
   return writeBoundValue(BINDINGS, plugin, key, value);
 }
 
+/** The label of a save version in the Default save version dropdown. */
+function saveVersionOptionLabel(version: SaveVersion): string {
+  switch (version) {
+    case "rss":
+      return t("RSS content");
+    case "fetched":
+      return t("Fetched content");
+  }
+}
+
 /** A block that is not a preference: left out of Settings search. */
 function block(
   name: string,
@@ -88,11 +99,13 @@ function createSavingGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Saving",
+    heading: t("Saving"),
     items: [
       custom(
-        "Save path",
-        "Default folder to save articles. Leave it blank to save to the vault root.",
+        t("Save path"),
+        t(
+          "Default folder to save articles. Leave it blank to save to the vault root.",
+        ),
         (setting, disabled) => {
           setting.setClass("rss-dashboard-settings-full-width");
           setting.setClass("rss-dashboard-article-saving-row");
@@ -111,26 +124,33 @@ function createSavingGroup(
                 await plugin.saveSettings();
               });
             new VaultFolderSuggest(plugin.app, text.inputEl);
-            addInputClearButton(text.inputEl, { label: "Clear folder" });
+            addInputClearButton(text.inputEl, { label: t("Clear folder") });
           });
         },
       ),
       toggle(
-        "Add saved tag",
-        "Automatically add the saved tag to saved articles",
+        t("Add saved tag"),
+        t("Automatically add the saved tag to saved articles"),
         "articleSaving.addSavedTag",
       ),
       dropdown(
-        "Default save version",
-        "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.",
+        t("Default save version"),
+        t(
+          "Choose what {{content}} saves. RSS content is the feed item's content, falling back to the feed description, then the summary. Fetched content is the article page; if fetching fails, the RSS content is saved and marked as a fallback. {{content}} controls placement in the template; {{summary}} keeps its existing output.",
+        ),
         "articleSaving.saveVersion",
         Object.fromEntries(
-          SAVE_VERSION_OPTIONS.map((option) => [option.value, option.label]),
+          SAVE_VERSION_OPTIONS.map(({ value }) => [
+            value,
+            saveVersionOptionLabel(value),
+          ]),
         ),
       ),
       custom(
-        "Fetch timeout",
-        "Timeout in seconds for fetching full article content (prevents hanging)",
+        t("Fetch timeout"),
+        t(
+          "Timeout in seconds for fetching full article content (prevents hanging)",
+        ),
         (setting, disabled) => {
           setting.setClass("rss-dashboard-article-saving-row");
           const defaultTimeout = DEFAULT_SETTINGS.articleSaving.fetchTimeout;
@@ -140,7 +160,7 @@ function createSavingGroup(
             min: 5,
             max: 30,
             disabled,
-            format: (value) => `${value} seconds`,
+            format: (value) => t("{value} seconds", { value }),
             apply: async (value) => {
               if (plugin.isStorageWriteBlocked) {
                 // A page drawn before storage became blocked snaps back.
@@ -169,11 +189,11 @@ function createDefaultTemplateGroup(
       : FILES_ARRIVING_REASON;
   return {
     type: "group",
-    heading: "Default template",
+    heading: t("Default template"),
     items: [
       block("Template precedence", mountTemplatePrecedenceNote),
       custom(
-        "Default article template",
+        t("Default article template"),
         // The hint follows the box; this is the text before the first edit.
         "",
         (setting, disabled) => {
@@ -195,7 +215,7 @@ function createSavedTemplatesGroup(
 ): SettingDefinitionGroup {
   return {
     type: "group",
-    heading: "Saved templates",
+    heading: t("Saved templates"),
     items: [
       block("Saved templates", (setting) =>
         mountSavedTemplates(

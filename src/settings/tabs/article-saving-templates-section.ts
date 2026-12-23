@@ -5,6 +5,7 @@
  */
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
+import { t } from "../../i18n";
 import {
   DEFAULT_SETTINGS,
   type SavedTemplate,
@@ -40,18 +41,16 @@ export interface ArticleSavingPluginLike {
   isStorageWriteBlocked?: boolean;
 }
 
-const defaultTemplateHint =
-  "The built-in template. It is used when neither the feed nor the global default saved template sets one.";
-const customTemplateHint =
-  "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.";
-
-export const TEMPLATE_PRECEDENCE_NOTE =
-  "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.";
-
+// Translated when called, not at import, so the active language is the one in
+// effect when the page is drawn.
 function getArticleTemplateHint(template: string): string {
   return template === DEFAULT_SETTINGS.articleSaving.defaultTemplate
-    ? defaultTemplateHint
-    : customTemplateHint;
+    ? t(
+        "The built-in template. It is used when neither the feed nor the global default saved template sets one.",
+      )
+    : t(
+        "Your custom template. It is used when neither the feed nor the global default saved template sets one. Frontmatter properties can start at the beginning of each line.",
+      );
 }
 
 /**
@@ -72,7 +71,9 @@ function mountBlock(setting: Setting, inset = true): HTMLElement {
 export function mountTemplatePrecedenceNote(setting: Setting): void {
   mountBlock(setting).createEl("p", {
     cls: "rss-dashboard-settings-note",
-    text: TEMPLATE_PRECEDENCE_NOTE,
+    text: t(
+      "Article saves use a feed-assigned template first, then the global default saved template, then the standalone fallback below. The saved tag remains a global option; a saved template can set its own save version.",
+    ),
   });
 }
 
@@ -82,7 +83,7 @@ export function mountTemplateVariables(setting: Setting): void {
     cls: "rss-dashboard-template-variables",
     attr: { open: "true" },
   });
-  details.createEl("summary", { text: "Template variables" });
+  details.createEl("summary", { text: t("Template variables") });
   const helpText = details.createDiv({
     cls: "setting-item-description rss-dashboard-template-help",
   });
@@ -169,10 +170,10 @@ export class DefaultTemplateControls {
       return button;
     };
     const buttons = {
-      useAsDefault: createButton("circle-check-big", "Use as default"),
-      saveAs: createButton("save", "Save as template"),
-      reset: createButton("rotate-ccw", "Reset"),
-      clear: createButton("eraser", "Clear"),
+      useAsDefault: createButton("circle-check-big", t("Use as default")),
+      saveAs: createButton("save", t("Save as template")),
+      reset: createButton("rotate-ccw", t("Reset")),
+      clear: createButton("eraser", t("Clear")),
     };
     settingsUiCompatibility.markDestructiveElement(buttons.clear);
     this.buttons = buttons;
@@ -187,6 +188,8 @@ export class DefaultTemplateControls {
         await this.plugin.saveSettings();
       })();
     };
+    // The confirmation dialogs keep their English text on purpose: the dialog
+    // class has its own buttons, and the dialogs are translated together later.
     buttons.reset.onclick = () => {
       if (this.blocked) return;
       void this.confirmThenSetBox(
@@ -197,7 +200,7 @@ export class DefaultTemplateControls {
           confirmLabel: "Reset",
         },
         DEFAULT_SETTINGS.articleSaving.defaultTemplate,
-        "Template reset to default",
+        t("Template reset to default"),
       );
     };
     buttons.clear.onclick = () => {
@@ -210,7 +213,7 @@ export class DefaultTemplateControls {
           confirmLabel: "Clear",
         },
         MINIMAL_ARTICLE_TEMPLATE,
-        "Template cleared",
+        t("Template cleared"),
       );
     };
     buttons.saveAs.onclick = () => {
@@ -230,7 +233,11 @@ export class DefaultTemplateControls {
 
   private sync(): void {
     const { templateInput, buttons } = this;
-    const status = `Default saves use: ${this.resolveGlobalDefaultName() ?? "the template above"}`;
+    const globalName = this.resolveGlobalDefaultName();
+    const status =
+      globalName === undefined
+        ? t("Default saves use: the template above")
+        : t("Default saves use: {name}", { name: globalName });
     // Rewriting the same text would announce the live region on every keystroke.
     if (this.statusEl && this.statusEl.textContent !== status) {
       this.statusEl.setText(status);
@@ -334,7 +341,7 @@ async function saveBoxAsTemplate(
     plugin.settings.articleSaving.globalDefaultTemplateId = newTemplate.id;
   }
   await plugin.saveSettings();
-  new Notice(`Template "${newTemplate.name}" saved`);
+  new Notice(t('Template "{name}" saved', { name: newTemplate.name }));
   refresh();
 }
 
@@ -351,7 +358,9 @@ export function mountSavedTemplates(
 
   if (savedTemplates.length === 0) {
     host.createEl("p", {
-      text: "No saved templates yet. Save the current template using the button above.",
+      text: t(
+        "No saved templates yet. Save the current template using the button above.",
+      ),
       cls: "rss-dashboard-settings-note rss-dashboard-no-saved-templates",
     });
     return;
@@ -365,12 +374,12 @@ export function mountSavedTemplates(
       .setName(template.name)
       .setDesc(
         template.id === plugin.settings.articleSaving.globalDefaultTemplateId
-          ? "Global default"
+          ? t("Global default")
           : "",
       )
       .addButton((button) =>
         button
-          .setButtonText("Edit")
+          .setButtonText(t("Edit"))
           .setDisabled(disabled)
           .onClick(async () => {
             if (plugin.isStorageWriteBlocked) return;
@@ -415,14 +424,14 @@ export function mountSavedTemplates(
               plugin.settings.articleSaving.globalDefaultTemplateId = undefined;
             }
             await plugin.saveSettings();
-            new Notice(`Template "${current.name}" updated`);
+            new Notice(t('Template "{name}" updated', { name: current.name }));
             refresh();
           }),
       )
       .addButton((button) =>
         button
           .setIcon("trash")
-          .setTooltip("Delete this template")
+          .setTooltip(t("Delete this template"))
           .setDisabled(disabled)
           .onClick(() => {
             void (async () => {
@@ -449,7 +458,9 @@ export function mountSavedTemplates(
                 clearTemplateAssignments(plugin.settings.feeds, deleted.id);
               }
               await plugin.saveSettings();
-              new Notice(`Template "${template.name}" deleted`);
+              new Notice(
+                t('Template "{name}" deleted', { name: template.name }),
+              );
               refresh();
             })();
           }),
