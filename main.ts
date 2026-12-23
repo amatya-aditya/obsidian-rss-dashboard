@@ -1229,8 +1229,10 @@ export default class RssDashboardPlugin extends Plugin {
     await this.previewImageCache.initialize();
     this.settingsStore.registerVaultMetadataChangeListeners(
       (ref) => this.registerEvent(ref),
-      (file, oldPath, isFolder) =>
-        this.handleSavedArticleVaultRename(file, oldPath, isFolder),
+      (file, oldPath, isFolder) => {
+        this.followPodcastDownloadRename(oldPath, file.path);
+        this.handleSavedArticleVaultRename(file, oldPath, isFolder);
+      },
     );
 
     try {
@@ -1995,6 +1997,12 @@ export default class RssDashboardPlugin extends Plugin {
         );
       }),
     );
+  }
+
+  private followPodcastDownloadRename(oldPath: string, newPath: string): void {
+    this.podcastDownloadRecords.followRename(oldPath, newPath);
+    this.podcastDownloadRetention.followRename(oldPath, newPath);
+    this.podcastDownloadService.followRename(oldPath, newPath);
   }
 
   private handleSavedArticleVaultRename(
