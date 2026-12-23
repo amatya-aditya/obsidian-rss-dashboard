@@ -52,19 +52,31 @@ describe("settings root", () => {
 
     expect(definitions.every(isPage)).toBe(true);
     expect(definitions.filter(isPage).map((page) => page.name)).toEqual([
-      "Display",
       "General",
+      "Storage",
+      "Display",
       "Sidebar",
       "Media",
       "Article saving",
-      "Highlights",
       "Rules",
-      "Tags",
-      "Storage",
+      "Highlights",
       "Import/Export",
+      "Tags",
       "FreshRSS",
       "About",
     ]);
+  });
+
+  it("gives every page a decorative icon and no description text", () => {
+    const pages = createTab().tab.getSettingDefinitions().filter(isPage);
+
+    for (const page of pages) {
+      const desc = page.desc as DocumentFragment;
+      const icon = desc.querySelector(".rss-dashboard-settings-page-icon");
+      expect(icon?.getAttribute("aria-hidden"), page.name).toBe("true");
+      expect(icon?.querySelector("svg"), page.name).not.toBeNull();
+      expect(desc.textContent, page.name).toBe("");
+    }
   });
 
   it("shows the recovery notice above the pages only while there is a problem", () => {

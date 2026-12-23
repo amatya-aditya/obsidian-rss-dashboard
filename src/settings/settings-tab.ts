@@ -9,6 +9,7 @@ import { createTagsSettingsPage } from "./tags-search-definitions";
 import { createAboutSettingsPage } from "./about-search-definitions";
 import { createRecoveryNotice } from "./recovery-notice-definition";
 import type { NativePageName } from "./tab-names";
+import { withPageIcon } from "./page-icons";
 import { getSettingManager } from "../utils/settings-manager";
 import {
   createDisplaySettingsPage,
@@ -96,6 +97,7 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   constructor(app: App, plugin: RssDashboardPlugin) {
     super(app, plugin);
     this.plugin = plugin;
+    this.containerEl.addClass("rss-dashboard-settings-root");
   }
 
   /**
@@ -132,23 +134,23 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
-    return [
-      ...createRecoveryNotice(this.plugin),
-      createDisplaySettingsPage(this.plugin, () => this.update?.()),
+    const pages = [
       createGeneralSettingsPage(this.plugin, () => this.redrawDefinitions()),
+      createStorageSettingsPage(this.plugin, () => this.redrawDefinitions()),
+      createDisplaySettingsPage(this.plugin, () => this.update?.()),
       createSidebarSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createMediaSettingsPage(this.plugin),
       createArticleSavingSettingsPage(this.plugin, () =>
         this.redrawDefinitions(),
       ),
-      createHighlightsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createRulesSettingsPage(this.plugin),
-      createTagsSettingsPage(this.plugin, () => this.redrawDefinitions()),
-      createStorageSettingsPage(this.plugin, () => this.redrawDefinitions()),
+      createHighlightsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createImportExportSettingsPage(this.plugin),
+      createTagsSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createFreshRssSettingsPage(this.plugin),
       createAboutSettingsPage(this.plugin),
     ];
+    return [...createRecoveryNotice(this.plugin), ...pages.map(withPageIcon)];
   }
 
   getControlValue(key: string): unknown {

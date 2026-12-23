@@ -94,6 +94,7 @@ describe("openSettingsToTab()", () => {
       // FreshRSS has no command or button that opens it.
       .filter((key) => key !== "FreshRSS");
 
-    expect(declared).toEqual([...NATIVE_PAGE_NAMES]);
+    // The list order is its own; see the orchestrator test.
+    expect(declared.sort()).toEqual([...NATIVE_PAGE_NAMES].sort());
   });
 });
