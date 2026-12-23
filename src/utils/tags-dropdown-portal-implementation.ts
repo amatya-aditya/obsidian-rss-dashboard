@@ -5,6 +5,7 @@ import { showEditTagModal } from "./tag-utils";
 import { createIconButton } from "./icon-button";
 import { isNarrowViewport, windowInstanceOf } from "./platform-utils";
 import { addInputClearButton } from "./input-clear-button";
+import { deleteTagFromSettings } from "./tag-settings";
 import type { TagsDropdownPortalOptions } from "./tags-dropdown-portal";
 
 const TAB_STOP_SELECTOR = [
@@ -25,6 +26,7 @@ interface PortalContext {
   onTagAssignmentChange: TagsDropdownPortalOptions["onTagAssignmentChange"];
   onPersistSettings: TagsDropdownPortalOptions["onPersistSettings"];
   onAfterSettingsTagsMutated: TagsDropdownPortalOptions["onAfterSettingsTagsMutated"];
+  onConfirmTagDeletion: TagsDropdownPortalOptions["onConfirmTagDeletion"];
   onTagEdited: TagsDropdownPortalOptions["onTagEdited"];
   onOpenTagsSettings: TagsDropdownPortalOptions["onOpenTagsSettings"];
   appContainer: HTMLElement | null | undefined;
@@ -66,6 +68,7 @@ function createPortalContext(
     onTagAssignmentChange,
     onPersistSettings,
     onAfterSettingsTagsMutated,
+    onConfirmTagDeletion,
     onTagEdited,
     onOpenTagsSettings,
     appContainer,
@@ -103,6 +106,7 @@ function createPortalContext(
     onTagAssignmentChange,
     onPersistSettings,
     onAfterSettingsTagsMutated,
+    onConfirmTagDeletion,
     onTagEdited,
     onOpenTagsSettings,
     appContainer,
@@ -200,11 +204,34 @@ function updateTagSeparatorVisibility(context: PortalContentContext): void {
   context.tagSeparator.style.display = hasTags ? "" : "none";
 }
 
-function deleteTagFromProfile(context: PortalContentContext, tag: Tag): void {
+async function deleteTagFromProfile(
+  context: PortalContentContext,
+  tag: Tag,
+): Promise<boolean> {
+  if (context.onConfirmTagDeletion) {
+    if (!(await context.onConfirmTagDeletion(tag))) return false;
+
+    const itemHasTag = context.item.tags?.some(
+      (currentTag) => currentTag.name === tag.name,
+    );
+    const itemIsStored = context.settings.feeds.some((feed) =>
+      feed.items.includes(context.item),
+    );
+    deleteTagFromSettings(context.settings, tag.name);
+    if (itemHasTag && !itemIsStored) {
+      context.onTagAssignmentChange(tag, false);
+    }
+    persistSettings(context);
+    notifySettingsTagsMutated(context);
+    new Notice(`Tag "${tag.name}" deleted successfully!`);
+    updateTagSeparatorVisibility(context);
+    return true;
+  }
+
   const tagIndex = context.settings.availableTags.findIndex(
     (t) => t.name === tag.name,
   );
-  if (tagIndex === -1) return;
+  if (tagIndex === -1) return false;
 
   context.settings.availableTags.splice(tagIndex, 1);
   context.settings.feeds.forEach((feed) => {
@@ -223,6 +250,7 @@ function deleteTagFromProfile(context: PortalContentContext, tag: Tag): void {
   notifySettingsTagsMutated(context);
   new Notice(`Tag "${tag.name}" deleted successfully!`);
   updateTagSeparatorVisibility(context);
+  return true;
 }
 
 function appendTagItem(
@@ -313,8 +341,9 @@ function createTagItemButtons(
     onClick: (e) => {
       e.preventDefault();
       e.stopPropagation();
-      deleteTagFromProfile(context, tag);
-      tagItem.remove();
+      void deleteTagFromProfile(context, tag).then((deleted) => {
+        if (deleted) tagItem.remove();
+      });
     },
   });
   tagItem.appendChild(deleteButton);

@@ -28,6 +28,7 @@ import {
   sameTagColor,
 } from "../utils/tag-colors";
 import { AddTagModal } from "../modals/add-tag-modal";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { showEditTagModal } from "../utils/tag-utils";
 import { deleteTagFromSettings } from "../utils/tag-settings";
 import { windowInstanceOf } from "../utils/platform-utils";
@@ -3043,12 +3044,9 @@ export class Sidebar {
         .setTitle("Delete tag")
         .setIcon("trash")
         .onClick(() => {
-          this.showConfirmModal(
-            `Are you sure you want to delete the tag "${tag.name}"? This will remove the tag from all articles.`,
-            () => {
-              this.deleteTag(tag);
-            },
-          );
+          void confirmTagDeletion(this.app, tag.name).then((confirmed) => {
+            if (confirmed) this.deleteTag(tag);
+          });
         });
     });
 

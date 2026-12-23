@@ -25,6 +25,7 @@ import {
 } from "../../utils/tag-colors";
 import { showEditTagModal } from "../../utils/tag-utils";
 import { deleteTagFromSettings } from "../../utils/tag-settings";
+import { confirmTagDeletion } from "../../modals/tag-deletion-confirmation";
 import {
   ApplyTagDefaultsModal,
   ConfirmActionModal,
@@ -563,13 +564,7 @@ function renderTagSettingsRow(
         .setTooltip("Delete tag")
         .onClick(() => {
           void (async () => {
-            const confirm = new ConfirmActionModal(plugin.app, {
-              title: "Delete tag?",
-              message: `"${tag.name}" will be removed from your tags and from every article using it.`,
-              confirmLabel: "Delete",
-            });
-            confirm.open();
-            const shouldDelete = await confirm.waitForClose();
+            const shouldDelete = await confirmTagDeletion(plugin.app, tag.name);
             if (!shouldDelete) return;
             deleteTagFromSettings(plugin.settings, tag.name);
             await plugin.saveSettings();
