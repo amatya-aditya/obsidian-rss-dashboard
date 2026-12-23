@@ -16,6 +16,7 @@ import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
+import { renamedVaultPath } from "./podcast-download-rename";
 
 export const PODCAST_DOWNLOAD_RECORDS_KEY = "rss-podcast-download-times";
 
@@ -84,6 +85,20 @@ export class PodcastDownloadRecordStore {
       const normalized = normalizePath(path);
       if (records.entries[normalized] === undefined) continue;
       delete records.entries[normalized];
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+
+  /** Moves the times of a renamed file or folder to their new paths. */
+  followRename(oldPath: string, newPath: string): void {
+    const { entries } = this.records();
+    let changed = false;
+    for (const [path, time] of Object.entries(entries)) {
+      const moved = renamedVaultPath(path, oldPath, newPath);
+      if (moved === null) continue;
+      delete entries[path];
+      entries[moved] = time;
       changed = true;
     }
     if (changed) this.persist();

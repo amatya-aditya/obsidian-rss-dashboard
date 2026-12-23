@@ -24,6 +24,7 @@ import {
 } from "../utils/vault-local-storage";
 import { buildPodcastDownloadInventory } from "./podcast-download-inventory";
 import { indexedPodcastAudioFolder } from "./podcast-download-paths";
+import { renamedVaultPath } from "./podcast-download-rename";
 
 /** Keep marks: a device-local fact, keyed by normalized vault path. */
 export const PODCAST_KEPT_DOWNLOADS_KEY = "rss-podcast-kept-downloads";
@@ -83,6 +84,23 @@ export class PodcastKeptDownloadsStore {
       paths,
     });
     return true;
+  }
+
+  /** Moves the marks of a renamed file or folder to their new paths. */
+  followRename(oldPath: string, newPath: string): void {
+    const paths = this.kept();
+    let changed = false;
+    paths.forEach((path, index) => {
+      const moved = renamedVaultPath(path, oldPath, newPath);
+      if (moved === null) return;
+      paths[index] = moved;
+      changed = true;
+    });
+    if (!changed) return;
+    saveVaultLocalStorage(this.app, PODCAST_KEPT_DOWNLOADS_KEY, {
+      version: KEPT_VERSION,
+      paths,
+    });
   }
 
   /** The marked files, in the order they were marked. */
@@ -217,6 +235,10 @@ export class PodcastDownloadRetention {
   setKept(path: string, kept: boolean): boolean {
     if (this.deps.isReadOnlyStorage?.()) return false;
     return this.keptStore.setKept(path, kept);
+  }
+
+  followRename(oldPath: string, newPath: string): void {
+    this.keptStore.followRename(oldPath, newPath);
   }
 
   /**
