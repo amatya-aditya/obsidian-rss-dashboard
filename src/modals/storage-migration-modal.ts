@@ -16,6 +16,7 @@ const DESTINATION_NOTE_ID = "rss-dashboard-storage-migration-note";
 const ERROR_ID = "rss-dashboard-storage-migration-error";
 
 /** Opened by the user's persistent Migrate action for a deprecated vault. */
+const KEYBOARD_OPEN_DELAY_MS = 300;
 export class StorageMigrationModal extends AccessibleModal {
   private plugin: RssDashboardPlugin;
   private errorEl: HTMLElement | null = null;
@@ -118,6 +119,12 @@ export class StorageMigrationModal extends AccessibleModal {
           label: "Clear folder",
         });
         this.folderInput = text.inputEl;
+        // Once the keyboard is up and the window has shrunk, show the field.
+        text.inputEl.addEventListener("focus", () => {
+          window.setTimeout(() => {
+            text.inputEl.scrollIntoView({ block: "center" });
+          }, KEYBOARD_OPEN_DELAY_MS);
+        });
       });
     setting.descEl.id = DESTINATION_DESC_ID;
     setting.settingEl.addClass("rss-dashboard-storage-migration-destination");

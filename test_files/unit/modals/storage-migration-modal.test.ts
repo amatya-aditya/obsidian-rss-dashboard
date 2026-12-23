@@ -80,6 +80,19 @@ beforeEach(() => {
 });
 
 describe("StorageMigrationModal", () => {
+  it("brings the folder field into view once the keyboard has opened (#2210)", () => {
+    vi.useFakeTimers();
+    const input = folderInput(openModal(createPlugin()));
+    const scrollIntoView = vi.fn();
+    input.scrollIntoView = scrollIntoView;
+
+    input.dispatchEvent(new FocusEvent("focus"));
+    vi.advanceTimersByTime(300);
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
+    vi.useRealTimers();
+  });
+
   it("offers migration, export, and cancel", async () => {
     const plugin = createPlugin();
     const modal = openModal(plugin);
