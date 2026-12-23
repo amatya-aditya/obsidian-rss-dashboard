@@ -219,6 +219,28 @@ describe("renderArticleTemplate", () => {
     );
   });
 
+  it("escapes every quoted item of a block list", () => {
+    const text = renderArticleTemplate(
+      '---\nrelated:\n  - "{{title}}"\n  - "{{title}}"\n---',
+      [{ kind: "variable", name: "title", yamlEscapeQuoted: true }],
+      createValues({ title: 'T "t"' }),
+    );
+
+    expect(text).toBe('---\nrelated:\n  - "T \\"t\\""\n  - "T \\"t\\""\n---');
+  });
+
+  it("escapes every quoted key of a list item's mapping", () => {
+    const text = renderArticleTemplate(
+      '---\nrelated:\n  - name: feed\n    title: "{{title}}"\n  - summary: >\n      folded "{{title}}"\n    title: "{{title}}"\n  - plain\n    more "{{title}}"\n---',
+      [{ kind: "variable", name: "title", yamlEscapeQuoted: true }],
+      createValues({ title: 'T "t"' }),
+    );
+
+    expect(text).toBe(
+      '---\nrelated:\n  - name: feed\n    title: "T \\"t\\""\n  - summary: >\n      folded "T "t""\n    title: "T \\"t\\""\n  - plain\n    more "T "t""\n---',
+    );
+  });
+
   it("escapes double-quoted scalars with tags or anchors at the value start", () => {
     const steps: TemplateStep[] = [
       { kind: "variable", name: "title", yamlEscapeQuoted: true },

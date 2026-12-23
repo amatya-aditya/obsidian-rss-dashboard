@@ -97,6 +97,8 @@ interface ScanState {
   flowDepth: number;
   continuationIndent: number | null;
   lineIndent: number;
+  /** Column of the first key after a `- `, until its colon makes it the indent. */
+  itemKeyIndent: number | null;
   atLineStart: boolean;
 }
 
@@ -210,6 +212,10 @@ function scanPlainColon(
 ): number | null {
   if (text.charAt(index) !== ":") return null;
   if (state.flowDepth === 0 && !isWhitespaceOrEnd(text, index)) return null;
+  if (state.flowDepth === 0 && state.itemKeyIndent !== null) {
+    state.lineIndent = state.itemKeyIndent;
+    state.itemKeyIndent = null;
+  }
   state.continuationIndent = null;
   state.atValueStart = true;
   return index + 1;
@@ -240,6 +246,9 @@ function scanValueStart(
   }
   if ((ch === "-" || ch === "?") && isWhitespaceOrEnd(text, index)) {
     state.continuationIndent = null;
+    let key = index + 1;
+    while (isInlineSpace(text.charAt(key))) key++;
+    state.itemKeyIndent = key - (text.lastIndexOf("\n", index) + 1);
     return index + 1;
   }
   startPlainScalar(state);
@@ -294,14 +303,14 @@ function scanLinePrefix(
   }
   if (i >= limit) return limit;
   state.lineIndent = indent;
+  state.itemKeyIndent = null;
   state.atLineStart = false;
   if (state.continuationIndent !== null && indent > state.continuationIndent) {
     return skipLineContent(text, i, limit);
   }
-  if (state.continuationIndent !== null) {
-    state.continuationIndent = null;
-    state.atValueStart = true;
-  }
+  state.continuationIndent = null;
+  // Outside a flow collection, a line that continues no scalar starts an entry.
+  if (state.flowDepth === 0) state.atValueStart = true;
   return i;
 }
 
@@ -316,6 +325,7 @@ function scanYamlQuoteContext(
     flowDepth: 0,
     continuationIndent: null,
     lineIndent: 0,
+    itemKeyIndent: null,
     atLineStart: true,
   };
   let i = start;
