@@ -23,6 +23,14 @@ export const USER_STATE_JOURNAL_FILE = "user-state-journal.jsonl";
 const JOURNAL_DEVICE_ID_STORAGE_KEY = "rss-journal-device-id";
 
 /**
+ * Obsidian local-storage key of the highest change number this device has used
+ * (#2158). It is kept next to the device ID because neither the journal, which
+ * cleanup empties, nor `user-state.json`, which a sync tool can replace with an
+ * older copy, always remembers it.
+ */
+const JOURNAL_LAST_SEQUENCE_STORAGE_KEY = "rss-journal-last-sequence";
+
+/**
  * Article-state fields that can be absent on an article and therefore need an
  * explicit tombstone to clear on replay: `read`, `starred`, and `saved` are
  * booleans whose `false` value is itself the cleared state, but `tags`,
@@ -312,25 +320,57 @@ function toJournalRecord(value: unknown): UserStateJournalRecord | null {
   return { seq, deviceId, timestamp, feedId, guid, changes };
 }
 
+/** One journal line as written, with its record when this version can read it. */
+interface JournalLine {
+  text: string;
+  record: UserStateJournalRecord | null;
+  /** The line's change number, or 0 when it has none. */
+  seq: number;
+}
+
+/**
+ * Every journal line in file order, without a torn final line. A line that is
+ * not a valid record has a null record: a newer plugin version may have written
+ * it, so a rewrite must keep its text (#2158).
+ */
+function parseJournalLines(raw: string): JournalLine[] {
+  const texts = raw.split("\n").filter((text) => text.trim().length > 0);
+  const lines: JournalLine[] = [];
+  texts.forEach((text, index) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      // An interrupted append can only cut the final line short.
+      if (index < texts.length - 1) lines.push({ text, record: null, seq: 0 });
+      return;
+    }
+    const record = toJournalRecord(parsed);
+    const seq = isRecord(parsed) ? parsed.seq : undefined;
+    lines.push({
+      text,
+      record,
+      seq: record?.seq ?? (Number.isSafeInteger(seq) ? (seq as number) : 0),
+    });
+  });
+  return lines;
+}
+
+function recordsInSequence(
+  lines: readonly JournalLine[],
+): UserStateJournalRecord[] {
+  return lines
+    .flatMap((line) => (line.record ? [line.record] : []))
+    .sort((left, right) => left.seq - right.seq);
+}
+
 /**
  * Parses journal lines in order, skipping any line that is not a complete,
  * valid record. An interrupted append leaves a partial final line; skipping it
  * keeps every earlier record and never fails startup.
  */
 export function parseUserStateJournal(raw: string): UserStateJournalRecord[] {
-  const records: UserStateJournalRecord[] = [];
-  for (const line of raw.split("\n")) {
-    if (line.trim().length === 0) continue;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(line) as unknown;
-    } catch {
-      continue;
-    }
-    const record = toJournalRecord(parsed);
-    if (record) records.push(record);
-  }
-  return records.sort((left, right) => left.seq - right.seq);
+  return recordsInSequence(parseJournalLines(raw));
 }
 
 /**
@@ -422,6 +462,20 @@ function loadOrCreateDeviceId(app: App): string {
   return deviceId;
 }
 
+/** The highest change number this device has stored, or 0 without one (#2158). */
+function loadStoredSequence(app: App): number {
+  try {
+    const stored = loadVaultLocalStorage(
+      app,
+      JOURNAL_LAST_SEQUENCE_STORAGE_KEY,
+    );
+    if (Number.isSafeInteger(stored)) return Math.max(0, stored as number);
+  } catch (error) {
+    storageError("Failed to read the last journal change number", error);
+  }
+  return 0;
+}
+
 /**
  * The identifier earlier versions derived from the vault path, or null where
  * the adapter exposes no path (mobile). Two computers with the same vault path
@@ -479,6 +533,7 @@ export class UserStateJournal {
     this.folder = getUserStateJournalFolder(options.pluginDir);
     this.deviceId = loadOrCreateDeviceId(app);
     this.legacyCheckpointDeviceId = pathHashDeviceId(app);
+    this.lastSequence = loadStoredSequence(app);
   }
 
   /** Every complete record on disk, ordered by sequence. Missing is empty. */
@@ -489,11 +544,9 @@ export class UserStateJournal {
     if (!exists) return [];
     try {
       const raw = await this.app.vault.adapter.read(this.path);
-      const records = parseUserStateJournal(raw);
-      for (const record of records) {
-        this.ensureSequenceFloor(record.seq);
-      }
-      return records;
+      const lines = parseJournalLines(raw);
+      this.ensureSequenceAbove(lines);
+      return recordsInSequence(lines);
     } catch (error) {
       storageError("Failed to read the user-state journal", error);
       return [];
@@ -526,7 +579,34 @@ export class UserStateJournal {
   public ensureSequenceFloor(sequence: number): void {
     if (!Number.isFinite(sequence)) return;
     const floor = Math.floor(sequence);
-    if (floor > this.lastSequence) this.lastSequence = floor;
+    if (floor <= this.lastSequence) return;
+    this.lastSequence = floor;
+    this.storeLastSequence();
+  }
+
+  /** Raises the floor over every line, also one this version cannot read. */
+  private ensureSequenceAbove(lines: readonly JournalLine[]): void {
+    this.ensureSequenceFloor(
+      lines.reduce((highest, line) => Math.max(highest, line.seq), 0),
+    );
+  }
+
+  /**
+   * Remembers the highest number outside the journal and the shared snapshot,
+   * so a restart with an empty journal and an older snapshot never reuses one
+   * (#2158).
+   */
+  private storeLastSequence(): void {
+    if (!Number.isSafeInteger(this.lastSequence)) return;
+    try {
+      saveVaultLocalStorage(
+        this.app,
+        JOURNAL_LAST_SEQUENCE_STORAGE_KEY,
+        this.lastSequence,
+      );
+    } catch (error) {
+      storageError("Failed to store the last journal change number", error);
+    }
   }
 
   private async ensureLoaded(): Promise<void> {
@@ -560,17 +640,12 @@ export class UserStateJournal {
   }
 
   /**
-   * Rewrites the journal with every complete record through a temporary file
-   * plus rename, so a crash leaves either the old file or the new one. The
+   * Rewrites the journal with the given lines, unchanged, through a temporary
+   * file plus rename, so a crash leaves either the old file or the new one. The
    * caller has already validated that a rewrite is needed.
    */
-  private async rewrite(
-    records: readonly UserStateJournalRecord[],
-  ): Promise<void> {
-    const content =
-      records.length > 0
-        ? `${records.map((record) => JSON.stringify(record)).join("\n")}\n`
-        : "";
+  private async rewrite(lines: readonly JournalLine[]): Promise<void> {
+    const content = lines.map((line) => `${line.text}\n`).join("");
     const tempPath = `${this.path}.tmp`;
     await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
     await replaceFileWithTemp(this.app.vault.adapter, tempPath, this.path);
@@ -586,9 +661,9 @@ export class UserStateJournal {
     const raw = await this.app.vault.adapter.read(this.path);
     if (this.hasCompleteTail(raw)) return;
 
-    const records = parseUserStateJournal(raw);
-    for (const record of records) this.ensureSequenceFloor(record.seq);
-    await this.rewrite(records);
+    const lines = parseJournalLines(raw);
+    this.ensureSequenceAbove(lines);
+    await this.rewrite(lines);
   }
 
   /**
@@ -623,6 +698,7 @@ export class UserStateJournal {
         );
       }
       if (lines.length === 0) return;
+      this.storeLastSequence();
 
       if (!(await this.app.vault.adapter.exists(this.folder))) {
         await this.app.vault.adapter.mkdir(this.folder);
@@ -634,7 +710,8 @@ export class UserStateJournal {
   /**
    * Drops every record its own device's checkpoint has already folded into the
    * shared snapshot. Each device numbers its own records, so one device's
-   * checkpoint never drops another's (#2129). Keeps the sequence floor above
+   * checkpoint never drops another's (#2129). A line this version cannot read
+   * stays as it is (#2158). Keeps the sequence floor above
    * this device's checkpoint so records appended later are replayed. The
    * rewrite goes through a temporary file plus rename so a crash leaves either
    * the old journal or the new one, never a half-written file; an absent
@@ -649,11 +726,12 @@ export class UserStateJournal {
       await this.ensureLoaded();
       if (!(await this.app.vault.adapter.exists(this.path))) return;
       const raw = await this.app.vault.adapter.read(this.path);
-      const records = parseUserStateJournal(raw);
-      const remaining = records.filter(
-        (record) => !isCoveredByCheckpoint(record, checkpointByDevice),
+      const lines = parseJournalLines(raw);
+      const remaining = lines.filter(
+        ({ record }) =>
+          !record || !isCoveredByCheckpoint(record, checkpointByDevice),
       );
-      if (remaining.length === records.length) return;
+      if (remaining.length === lines.length) return;
 
       await this.rewrite(remaining);
     });

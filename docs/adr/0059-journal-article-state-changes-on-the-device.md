@@ -55,6 +55,9 @@ device, so one device's progress never hides another device's pending changes.
 Each device creates a random ID once and keeps it in Obsidian's local storage, not
 in a vault file, so that sync cannot give two devices the same ID
 ([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
+The highest change number it has used is kept there too, so that an empty journal
+and an older shared file cannot make it use a number twice
+([#2158](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2158)).
 
 **The journal stays out of everything that leaves the device.** It lives in the
 plugin folder, outside the metadata and shard folders. Exports, automatic
@@ -66,6 +69,8 @@ back from the file, because a sync tool can replace the file with an older copy.
 A tool that syncs the whole plugin folder can also deliver another device's
 records, so each record is checked against the checkpoint of the device that
 wrote it ([#2129](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2129)).
+A line that this version cannot read stays in the journal, because a newer version
+may have written it.
 
 **The journal obeys the read-only rule.** A read-only vault, or one whose
 settings failed to load, writes no journal records
