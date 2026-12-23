@@ -2777,16 +2777,15 @@ export default class RssDashboardPlugin extends Plugin {
     const backupPath = `${dataPath}.rss-dashboard-before-v2`;
     return {
       preserveBackup: async (content) => {
-        if (await this.app.vault.adapter.exists(backupPath)) {
-          const existing = await this.app.vault.adapter.read(backupPath);
-          if (existing !== content) {
-            throw new Error(
-              `Migration backup already exists with different contents: ${backupPath}`,
-            );
-          }
-          return;
+        // An older backup is never overwritten: the current copy takes the next
+        // free name, so a retry is not blocked (ADR 0053).
+        const { adapter } = this.app.vault;
+        let path = backupPath;
+        for (let copy = 2; await adapter.exists(path); copy += 1) {
+          if ((await adapter.read(path)) === content) return;
+          path = `${backupPath}-${copy}`;
         }
-        await this.app.vault.adapter.write(backupPath, content);
+        await adapter.write(path, content);
       },
       write: (content) => this.saveData(JSON.parse(content)),
     };

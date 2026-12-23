@@ -2609,7 +2609,7 @@ describe("storage mode change metadata routing", () => {
     expect(snapshot?.settings.feeds[0]?.items[0]?.title).toBe(originalTitle);
   });
 
-  it("preserves an existing migration backup and rejects different contents", async () => {
+  it("keeps an older migration backup and writes the next free name", async () => {
     const backupPath = "data.json.rss-dashboard-before-v2";
     const originalBackup = '{ "olderBackup": true }\r\n';
     const adapter = plugin.app.vault.adapter as unknown as {
@@ -2628,12 +2628,17 @@ describe("storage mode change metadata routing", () => {
     await expect(
       startup.preserveBackup(originalBackup),
     ).resolves.toBeUndefined();
-    await expect(
-      startup.preserveBackup('{ "newSource": true }\n'),
-    ).rejects.toThrow(
-      /Migration backup already exists with different contents/,
-    );
+    await startup.preserveBackup('{ "newSource": true }\n');
+    await startup.preserveBackup('{ "newSource": true }\n');
+    await startup.preserveBackup('{ "laterSource": true }\n');
+
     await expect(adapter.read(backupPath)).resolves.toBe(originalBackup);
+    await expect(adapter.read(`${backupPath}-2`)).resolves.toBe(
+      '{ "newSource": true }\n',
+    );
+    await expect(adapter.read(`${backupPath}-3`)).resolves.toBe(
+      '{ "laterSource": true }\n',
+    );
   });
 });
 
