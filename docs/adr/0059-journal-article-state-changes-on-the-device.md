@@ -55,10 +55,29 @@ device, so one device's progress never hides another device's pending changes.
 Each device creates a random ID once and keeps it in Obsidian's local storage, not
 in a vault file, so that sync cannot give two devices the same ID
 ([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
+The highest change number it has used is kept there too, so that an empty journal
+and an older shared file cannot make it use a number twice
+([#2158](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2158)).
 
 **The journal stays out of everything that leaves the device.** It lives in the
 plugin folder, outside the metadata and shard folders. Exports, automatic
 backups, migration and repair do not include it.
+
+**A saved record stays for a while after the shared file holds it.** A sync tool
+can replace the shared file with another device's copy that never had the change.
+That copy has a lower checkpoint for this device, so replay applies the change
+again. This device therefore keeps its own saved records for 30 days, at most
+2,000 of them, and drops one when a newer record writes all the same fields
+([#2191](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2191)). The journal still does not merge
+devices: when two devices change the same field of an article, the last replay
+wins.
+
+A kept record must not undo a later change. When the shared file holds a record
+but has another value for the field, the value was changed later: by another
+device, by code that saves without a journal record, or because the feed was
+deleted. Cleanup then takes the field out of the record. Versions before 2.8.0
+write no checkpoint for each device. For their files, this device uses the
+highest number that it has already seen saved, which it keeps in local storage.
 
 **A record is dropped only when the shared file is seen to hold it.** The save
 that folds a record in does not remove it. The plugin first reads the checkpoint
@@ -66,6 +85,8 @@ back from the file, because a sync tool can replace the file with an older copy.
 A tool that syncs the whole plugin folder can also deliver another device's
 records, so each record is checked against the checkpoint of the device that
 wrote it ([#2129](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2129)).
+A line that this version cannot read stays in the journal, because a newer version
+may have written it.
 
 **The journal obeys the read-only rule.** A read-only vault, or one whose
 settings failed to load, writes no journal records
@@ -88,6 +109,17 @@ The deprecated storage modes never use a journal.
   store that owns both.
 - The shared file carries an extra checkpoint entry for each device.
 - The journal does not resolve edits to the same article on two devices.
+- Without a sync in between, an older change on one device can win over a newer
+  change to the same field on another device. The shared file does not store when
+  a field changed, so replay cannot compare them. That needs a new file format.
+- A change saved without a journal record, such as deleting a tag, is not
+  protected when another device's file replaces the shared file.
+- An older `user-state.json` that a user puts back by hand gets this device's
+  later changes from the last 30 days again. The plugin cannot tell it from a
+  synced copy.
+- An older plugin version keeps a line that it cannot read, but its next save
+  moves this device's checkpoint above that line. A newer version then counts the
+  line as saved and skips it.
 - Copying only the vault's data folder to another device leaves pending changes
   behind until the next save.
 

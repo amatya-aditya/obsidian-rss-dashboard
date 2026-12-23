@@ -937,6 +937,13 @@
   margin-inline-start: 0;
 }
 
+/* The stretch below would turn the color circle into a bar. */
+.rss-dashboard-settings-reviewed.rss-dashboard-settings-custom-block
+  .setting-item-control
+  input[type="color"] {
+  flex: 0 0 auto;
+}
+
 /* A toggle keeps its own width; `:where()` leaves the specificity unchanged. */
 .rss-dashboard-settings-reviewed.rss-dashboard-settings-custom-block
   .setting-item-control
@@ -1025,8 +1032,6 @@
   :is(.rss-dashboard-badge-colors, .rss-dashboard-highlight-word-setting)
   input[type="color"] {
   flex: 0 0 auto;
-  width: 36px;
-  max-width: 36px;
 }
 
 .rss-dashboard-settings-reviewed
@@ -1095,8 +1100,6 @@
   .rss-dashboard-badge-colors
   input[type="color"] {
   flex: 0 0 auto;
-  width: 36px;
-  max-width: 36px;
 }
 
 .rss-dashboard-sidebar-badge-setting
@@ -1251,4 +1254,35 @@
 
 .rss-dashboard-storage-cleanup-result {
   margin-block: var(--size-4-2);
+}
+
+/* The settings page list. A page definition has no icon option, so the icon
+ * arrives in the description and is placed before the name here. It shows
+ * nowhere else, such as beside a search result. */
+.rss-dashboard-settings-page-icon {
+  display: none;
+}
+
+.rss-dashboard-settings-root .setting-item.mod-navigable .setting-item-name {
+  padding-inline-start: 28px;
+}
+
+/* No inline inset: the icon keeps the start edge of the text column. */
+.rss-dashboard-settings-root
+  .setting-item.mod-navigable
+  .rss-dashboard-settings-page-icon {
+  display: block;
+  position: absolute;
+  top: calc(50% - 9px);
+  width: 18px;
+  height: 18px;
+  color: var(--text-muted);
+  contain: layout style;
+}
+
+.rss-dashboard-settings-page-icon > svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  will-change: transform;
 }

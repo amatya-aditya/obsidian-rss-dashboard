@@ -314,29 +314,23 @@ export function renderHighlightWordList(
   refreshers: HighlightViewRefreshers,
   disabled: boolean,
 ): void {
+  const words = plugin.settings.highlights?.words ?? [];
+  // The row's description says the list is empty.
+  if (words.length === 0) return;
   const wordsContainer = containerEl.createDiv({
     cls: "rss-dashboard-highlights-words-container",
   });
-
-  const words = plugin.settings.highlights?.words ?? [];
-  if (words.length === 0) {
-    wordsContainer.createEl("p", {
-      text: "No highlight words configured. Add words below to highlight them in articles.",
-      cls: "rss-dashboard-settings-note",
-    });
-  } else {
-    words.forEach((word, index) => {
-      renderHighlightWordRow(
-        wordsContainer,
-        plugin,
-        word,
-        index,
-        onRefresh,
-        refreshers,
-        disabled,
-      );
-    });
-  }
+  words.forEach((word, index) => {
+    renderHighlightWordRow(
+      wordsContainer,
+      plugin,
+      word,
+      index,
+      onRefresh,
+      refreshers,
+      disabled,
+    );
+  });
 }
 
 // ── Add new word ──────────────────────────────────────────────────────────
@@ -372,6 +366,7 @@ export function renderNewHighlightWordForm(
 
   const colorSetting = new Setting(newWordContainer)
     .setName("Highlight color")
+    .setClass("rss-dashboard-highlight-color-setting")
     .addColorPicker((colorPicker) =>
       colorPicker
         .setValue(plugin.settings.highlights?.defaultColor ?? "#ffd700")

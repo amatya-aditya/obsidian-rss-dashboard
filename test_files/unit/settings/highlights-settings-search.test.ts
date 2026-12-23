@@ -116,6 +116,21 @@ describe("Highlights settings page definitions", () => {
     ]);
   });
 
+  it("says the word list is empty on its own row", () => {
+    const list = rows(createPlugin()).find(
+      ([, row]) => row.name === "Highlight word list",
+    )?.[1];
+    const setting = new Setting(document.body.createDiv());
+
+    list?.render?.(
+      setting,
+      {} as Parameters<SettingDefinitionRender["render"]>[1],
+    );
+
+    expect(setting.descEl.textContent).toBe("No words yet. Add one below.");
+    expect(setting.controlEl.childElementCount).toBe(0);
+  });
+
   it.each([
     [true, "vault storage is read-only"],
     [false, "synced files are arriving"],

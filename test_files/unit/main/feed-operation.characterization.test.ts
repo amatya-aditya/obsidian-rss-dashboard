@@ -1235,6 +1235,35 @@ describe("global feed operation: background import (OPML import, Discover add al
   });
 });
 
+describe("global feed operation: console errors (#2201)", () => {
+  it.each([
+    ["Stop", (plugin: Harness["plugin"]) => plugin.cancelGlobalRefresh()],
+    ["unload", (plugin: Harness["plugin"]) => plugin.onunload()],
+  ])("logs no error for feeds cut off by %s", async (_name, cancel) => {
+    const { plugin } = createHarness([createFeed("a"), createFeed("b")]);
+    const refresh = plugin.refreshFeeds();
+    await flush();
+
+    cancel(plugin);
+    await refresh;
+
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it("still logs a feed that really fails", async () => {
+    const harness = createHarness([createFeed("a"), createFeed("b")]);
+    const refresh = harness.plugin.refreshFeeds();
+    await flush();
+    const [first, second] = heldUrls(harness);
+
+    heldFetch(harness, first).fail(new Error("boom"));
+    await settle(harness, second);
+    await refresh;
+
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("global feed operation: Stop", () => {
   it("defers the next automatic refresh, then aborts, then says so", async () => {
     const feeds = [createFeed("a"), createFeed("b")];

@@ -180,6 +180,15 @@ export default defineConfig([
     files: ["**/*.ts"],
     rules: {
       "no-restricted-syntax": ["error", ...RESTRICTED_SYNTAX],
+      // Obsidian 1.16 types deprecate instanceOf for instanceof, which is only
+      // said to work across windows from 1.16. Remove this entry when the
+      // minimum Obsidian version reaches 1.16.
+      "@typescript-eslint/no-deprecated": [
+        "warn",
+        {
+          allow: [{ from: "lib", name: "caretRangeFromPoint" }, "instanceOf"],
+        },
+      ],
     },
   },
   {

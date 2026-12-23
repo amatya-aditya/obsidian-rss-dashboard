@@ -237,7 +237,7 @@ describe("Highlights settings tab characterization: pure helpers", () => {
 });
 
 describe("Highlights settings tab characterization: layout", () => {
-  it("renders the sections in a fixed order with an empty-state note", () => {
+  it("renders the sections in a fixed order with no empty-state note", () => {
     const { containerEl, plugin, onRefresh } = createFixture();
     renderHighlightsSettingsTab(containerEl, plugin, onRefresh);
 
@@ -266,14 +266,10 @@ describe("Highlights settings tab characterization: layout", () => {
         "Choose where to apply highlights:",
         "rss-dashboard-settings-description",
       ],
-      [
-        "No highlight words configured. Add words below to highlight them in articles.",
-        "rss-dashboard-settings-note",
-      ],
     ]);
     expect(
       containerEl.querySelector(".rss-dashboard-highlights-words-container"),
-    ).not.toBeNull();
+    ).toBeNull();
   });
 
   it("describes each setting", () => {

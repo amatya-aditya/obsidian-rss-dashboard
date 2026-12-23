@@ -78,6 +78,14 @@
   z-index: var(--z-index-modal-dropdown);
 }
 
+/* Under Obsidian's dialogs while one is asking about a tag (#2195). */
+.rss-dashboard-tags-dropdown-content.rss-dashboard-tags-dropdown-content-portal.rss-dashboard-tags-behind-dialog,
+.modal-container
+  .rss-dashboard-tags-sheet-backdrop.rss-dashboard-tags-behind-dialog,
+.rss-dashboard-tags-sheet-backdrop.rss-dashboard-tags-behind-dialog {
+  z-index: calc(var(--layer-modal) - 1);
+}
+
 .rss-dashboard-tags-mobile-sheet {
   left: 8px;
   right: 8px;
