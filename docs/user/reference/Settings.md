@@ -13,51 +13,6 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 <!-- generated: settings -->
 
-## Display
-
-### Dashboard
-
-| Setting                                        | What it does                                                                                                                                                                                                                                                                   | Default                      |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
-| Show cover images                              | Display cover-image previews in dashboard card and feed views. Turning this off reduces remote image loading and can improve browsing performance.                                                                                                                             | On                           |
-| Show fetch all covers button                   | Show a button in the dashboard header that fetches cover images for every card on the page. It needs cover images to be shown.                                                                                                                                                 | On                           |
-| Allow image caching                            | Store card and feed preview images locally to improve browsing performance. Each image is limited to one megabyte and uses additional vault storage. RSS Dashboard does not include this cache in feed or settings sync, but a sync tool that copies plugin files may copy it. | Off                          |
-| Image cache limit                              | Maximum storage for cached dashboard preview images, in MiB. Lowering this limit removes least-recently-used cached images immediately.                                                                                                                                        | 100                          |
-| No cache size limit                            | Do not limit total image-cache storage. The one-megabyte limit for each image still applies.                                                                                                                                                                                   | Off                          |
-| Clear image cache                              | Delete the stored preview images. The row shows how much space they use.                                                                                                                                                                                                       |                              |
-| Show summary                                   | Display the content summary in card view and feed view.                                                                                                                                                                                                                        | On                           |
-| Cards per row                                  | Set card columns in dashboard card view (0 = auto).                                                                                                                                                                                                                            | 0                            |
-| Card spacing                                   | Adjust the spacing between cards in dashboard card view.                                                                                                                                                                                                                       | 15                           |
-| Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views).                                                                                                                                                                                               | 100                          |
-| Card press animation                           | Cards shrink slightly while pressed on touch devices.                                                                                                                                                                                                                          | On                           |
-| Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts.                                                                                                                                                                                                      | On                           |
-| Show version in status bar                     | Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.                                                                                                                                                                                    | Off                          |
-| Pagination position                            | Choose whether dashboard pagination appears above or below the articles. Options: Bottom, Top.                                                                                                                                                                                 | Bottom                       |
-| Automatically mark article "read" upon opening | When an article is opened, it will be automatically marked as read.                                                                                                                                                                                                            | Off                          |
-| Article date display                           | Choose whether article dates are shown as relative ('2 days ago') or absolute ('May 9, 2026, 11:39 AM'). Options: Relative (e.g. '2 days ago'), Absolute (e.g. 'May 9, 2026, 11:39 AM').                                                                                       | Relative (e.g. '2 days ago') |
-| Left-handed layout                             | Mirror the article footer in card and feed view so the read action sits within left-thumb reach on the right. This setting is per device. Turning it on here does not change your other devices.                                                                               | Off                          |
-| Startup filters                                | Choose which status and tag filters to apply when opening the dashboard. With and, an article must match every selected filter; with or, matching any one is enough. Applying also resets the default filter to all.                                                           | All                          |
-
-### Reader
-
-| Setting                    | What it does                                                                                                                                                                                    | Default       |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| Show fetched content first | Open articles on the fetched page instead of the RSS content once it loads. An article you have already started reading stays on the RSS content. A feed can override this in its feed options. | Off           |
-| Font size                  | Choose the reader body font size preset. Options: 80%, 90%, 100%, 110%, 120%, 130%, 150%, 175%, 200%.                                                                                           | 100%          |
-| Line height                | Choose the reader line height preset. Options: 100%, 110%, 120%, 130%, 140%, 150%, 160%, 180%, 200%.                                                                                            | 160%          |
-| Font                       | Choose the reader font family. Options: Theme default, Serif, Sans, Mono.                                                                                                                       | Theme default |
-| Alignment                  | Choose how reader paragraphs align. Options: Justify, Left.                                                                                                                                     | Justify       |
-| Paragraph spacing          | Choose the spacing between reader paragraphs. Options: Theme default, Tight, Normal, Loose.                                                                                                     | Theme default |
-| Reset reader format        | Restore the reader format defaults.                                                                                                                                                             |               |
-
-### Mobile toolbar
-
-| Setting                            | What it does                                                                                                                                                                                                                                                | Default                    |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile.                                                                                                                                                                                                     | On                         |
-| Show toolbar in list view          | Show per-article action buttons in list view.                                                                                                                                                                                                               | On                         |
-| List toolbar style                 | Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Options: Left grid (2x2), Bottom row, Minimal (read/unread only). | Minimal (read/unread only) |
-
 ## General
 
 ### View style and locations
@@ -110,6 +65,86 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Enable CORS proxy      | On by default, set to auto. When a direct fetch fails (for example a block on iOS), the plugin retries through a third-party CORS proxy, so the feed or article URL is sent to that proxy. Turn this off to keep fetches direct. | On      |
 | Proxy URL              | Base URL of the CORS proxy. The default, auto, tries each built-in proxy in turn when a direct fetch fails, relaying the URL to those third-party services. Pick one proxy or enter your own to use only that.                   | auto    |
 | Test proxy connections | Requests https://example.com/ through each proxy: under 2 s is fast, from 2 s to 5 s is slow, and no answer in 5 s is a timeout. Covers full-article fetches only, not feed refresh.                                             |         |
+
+## Storage
+
+### Storage
+
+| Setting             | What it does                                                                                                                                                                                            | Default                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Feed storage mode   | Shard storage v2 is the supported mode.                                                                                                                                                                 | Shard storage v2          |
+| Feed storage folder | Vault folder for per-feed shard files. A change takes effect only after you apply it. Adding a '.' prefix to the path will hide the folder. The '.' must be removed for Obsidian sync to work properly. | .rss-dashboard-data/feeds |
+
+### Metadata storage
+
+| Setting                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Default |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Metadata data.json location | Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync. | Empty   |
+
+### Default folders
+
+| Setting                 | What it does                                                                                          | Default  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
+| Default Mastodon folder | Folder for new Mastodon feeds. Existing feeds keep their folder. An empty value means the vault root. | Mastodon |
+| Default YouTube folder  | Folder for new YouTube feeds. Existing feeds keep their folder. An empty value means the vault root.  | Videos   |
+| Default podcast folder  | Folder for new podcast feeds. Existing feeds keep their folder. An empty value means the vault root.  | Podcasts |
+| Default RSS folder      | Folder for new RSS feeds. Existing feeds keep their folder. An empty value means the vault root.      | RSS      |
+| Default smallweb folder | Folder for new smallweb feeds. Existing feeds keep their folder. An empty value means the vault root. | Smallweb |
+| Reset folder names      | Restore all folder names to their out-of-the-box defaults.                                            |          |
+
+### Status and actions
+
+| Setting                     | What it does                                                                                                                                                                                                                                                             | Default |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Storage status              | The current storage mode, folders, number of feeds and last check.                                                                                                                                                                                                       |         |
+| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                                                                                                                                                                            |         |
+| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                                                                                                                                                                             |         |
+| Storage actions             | Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows. |         |
+
+## Display
+
+### Dashboard
+
+| Setting                                        | What it does                                                                                                                                                                                                                                                                   | Default                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------- |
+| Show cover images                              | Display cover-image previews in dashboard card and feed views. Turning this off reduces remote image loading and can improve browsing performance.                                                                                                                             | On                           |
+| Show fetch all covers button                   | Show a button in the dashboard header that fetches cover images for every card on the page. It needs cover images to be shown.                                                                                                                                                 | On                           |
+| Allow image caching                            | Store card and feed preview images locally to improve browsing performance. Each image is limited to one megabyte and uses additional vault storage. RSS Dashboard does not include this cache in feed or settings sync, but a sync tool that copies plugin files may copy it. | Off                          |
+| Image cache limit                              | Maximum storage for cached dashboard preview images, in MiB. Lowering this limit removes least-recently-used cached images immediately.                                                                                                                                        | 100                          |
+| No cache size limit                            | Do not limit total image-cache storage. The one-megabyte limit for each image still applies.                                                                                                                                                                                   | Off                          |
+| Clear image cache                              | Delete the stored preview images. The row shows how much space they use.                                                                                                                                                                                                       |                              |
+| Show summary                                   | Display the content summary in card view and feed view.                                                                                                                                                                                                                        | On                           |
+| Cards per row                                  | Set card columns in dashboard card view (0 = auto).                                                                                                                                                                                                                            | 0                            |
+| Card spacing                                   | Adjust the spacing between cards in dashboard card view.                                                                                                                                                                                                                       | 15                           |
+| Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views).                                                                                                                                                                                               | 100                          |
+| Card press animation                           | Cards shrink slightly while pressed on touch devices.                                                                                                                                                                                                                          | On                           |
+| Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts.                                                                                                                                                                                                      | On                           |
+| Show version in status bar                     | Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.                                                                                                                                                                                    | Off                          |
+| Pagination position                            | Choose whether dashboard pagination appears above or below the articles. Options: Bottom, Top.                                                                                                                                                                                 | Bottom                       |
+| Automatically mark article "read" upon opening | When an article is opened, it will be automatically marked as read.                                                                                                                                                                                                            | Off                          |
+| Article date display                           | Choose whether article dates are shown as relative ('2 days ago') or absolute ('May 9, 2026, 11:39 AM'). Options: Relative (e.g. '2 days ago'), Absolute (e.g. 'May 9, 2026, 11:39 AM').                                                                                       | Relative (e.g. '2 days ago') |
+| Left-handed layout                             | Mirror the article footer in card and feed view so the read action sits within left-thumb reach on the right. This setting is per device. Turning it on here does not change your other devices.                                                                               | Off                          |
+| Startup filters                                | Choose which status and tag filters to apply when opening the dashboard. With and, an article must match every selected filter; with or, matching any one is enough. Applying also resets the default filter to all.                                                           | All                          |
+
+### Reader
+
+| Setting                    | What it does                                                                                                                                                                                    | Default       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Show fetched content first | Open articles on the fetched page instead of the RSS content once it loads. An article you have already started reading stays on the RSS content. A feed can override this in its feed options. | Off           |
+| Font size                  | Choose the reader body font size preset. Options: 80%, 90%, 100%, 110%, 120%, 130%, 150%, 175%, 200%.                                                                                           | 100%          |
+| Line height                | Choose the reader line height preset. Options: 100%, 110%, 120%, 130%, 140%, 150%, 160%, 180%, 200%.                                                                                            | 160%          |
+| Font                       | Choose the reader font family. Options: Theme default, Serif, Sans, Mono.                                                                                                                       | Theme default |
+| Alignment                  | Choose how reader paragraphs align. Options: Justify, Left.                                                                                                                                     | Justify       |
+| Paragraph spacing          | Choose the spacing between reader paragraphs. Options: Theme default, Tight, Normal, Loose.                                                                                                     | Theme default |
+| Reset reader format        | Restore the reader format defaults.                                                                                                                                                             |               |
+
+### Mobile toolbar
+
+| Setting                            | What it does                                                                                                                                                                                                                                                | Default                    |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile.                                                                                                                                                                                                     | On                         |
+| Show toolbar in list view          | Show per-article action buttons in list view.                                                                                                                                                                                                               | On                         |
+| List toolbar style                 | Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Options: Left grid (2x2), Bottom row, Minimal (read/unread only). | Minimal (read/unread only) |
 
 ## Sidebar
 
@@ -241,6 +276,17 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | --------------- | --------------------- | ------- |
 | Saved templates | Your saved templates. |         |
 
+## Rules
+
+### Keyword rules
+
+| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                       | Default |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Keyword rules        | Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules.                                                                                                                                                                                                                                                         |         |
+| Rule fields          | Each rule can search four fields: title (the article title), preview (the preview text the feed supplied, shown on cards and in the feed view, even when summaries are hidden), content (the article body, or the feed description when there is none), and URL (the article link). Partial matches the keyword anywhere in a field. Exact matches it only as a whole word.                        |         |
+| Bypass keyword rules | The bypass keyword rules option in the dashboard filter menu turns off all keyword rules at once, including per-feed rules, so it also passes every article.                                                                                                                                                                                                                                       |         |
+| Opening an article   | Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited. |         |
+
 ## Highlights
 
 ### Highlighting
@@ -270,16 +316,22 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | -------- | ------------------------------------------- | ------- |
 | New word | Add a word or phrase to the highlight list. |         |
 
-## Rules
+## Import/Export
 
-### Keyword rules
+### Automatic backups
 
-| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                       | Default |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Keyword rules        | Create global include/exclude keyword rules. Rules are case-insensitive, and per-feed settings can optionally override these global rules.                                                                                                                                                                                                                                                         |         |
-| Rule fields          | Each rule can search four fields: title (the article title), preview (the preview text the feed supplied, shown on cards and in the feed view, even when summaries are hidden), content (the article body, or the feed description when there is none), and URL (the article link). Partial matches the keyword anywhere in a field. Exact matches it only as a whole word.                        |         |
-| Bypass keyword rules | The bypass keyword rules option in the dashboard filter menu turns off all keyword rules at once, including per-feed rules, so it also passes every article.                                                                                                                                                                                                                                       |         |
-| Opening an article   | Opening an article can fetch a page description, which changes the preview text shown on its card. Keyword rules ignore that fetched description: the preview scope matches only the text the feed supplied. Opening an article therefore never changes whether a rule includes or excludes it. Rules are re-checked every time the article list is drawn, and immediately after a rule is edited. |         |
+| Setting                    | What it does                                                                                                                                                                                                             | Default |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| Backup timing              | Automatic backup copies of your data files. A backup is written on the first meaningful change in each session, again when the plugin unloads only if later changes made it stale, and before a storage migration to v2. |         |
+| Back up data.json          | Saves a copy to data.json.backup beside data.json: in the plugin folder, or in the metadata folder when a metadata location is set.                                                                                      | Off     |
+| Back up feeds (feeds.opml) | Saves a copy to feeds.opml.backup in the plugin folder.                                                                                                                                                                  | On      |
+| Back up user preferences   | Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.                                                                                                                                         | On      |
+
+### Actions
+
+| Setting                   | What it does                                                                             | Default |
+| ------------------------- | ---------------------------------------------------------------------------------------- | ------- |
+| Import and export actions | Import or export your data. See [Back up and restore](../how-to/Back-up-and-restore.md). |         |
 
 ## Tags
 
@@ -316,58 +368,6 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Setting     | What it does                    | Default |
 | ----------- | ------------------------------- | ------- |
 | Tags editor | Add, edit and delete your tags. |         |
-
-## Storage
-
-### Storage
-
-| Setting             | What it does                                                                                                                                                                                            | Default                   |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| Feed storage mode   | Shard storage v2 is the supported mode.                                                                                                                                                                 | Shard storage v2          |
-| Feed storage folder | Vault folder for per-feed shard files. A change takes effect only after you apply it. Adding a '.' prefix to the path will hide the folder. The '.' must be removed for Obsidian sync to work properly. | .rss-dashboard-data/feeds |
-
-### Metadata storage
-
-| Setting                     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Default |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Metadata data.json location | Optional vault folder for metadata data.json. Leave empty to keep metadata in the plugin folder. A change takes effect only when you click Apply metadata location. Article state (user-state.json) is always stored in this folder, or in .rss-dashboard-data when the field is empty, and Shard storage v2 is the only mode that reads it. After you move to a new folder, you can delete the previous data.json and, in v2, user-state.json, or keep them as a backup. Outside v2, an orphaned user-state.json is kept as a backup. Clearing the field moves the vault data.json to the trash after you confirm. Use a folder without a '.' prefix for Obsidian Sync. | Empty   |
-
-### Default folders
-
-| Setting                 | What it does                                                                                          | Default  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- | -------- |
-| Default Mastodon folder | Folder for new Mastodon feeds. Existing feeds keep their folder. An empty value means the vault root. | Mastodon |
-| Default YouTube folder  | Folder for new YouTube feeds. Existing feeds keep their folder. An empty value means the vault root.  | Videos   |
-| Default podcast folder  | Folder for new podcast feeds. Existing feeds keep their folder. An empty value means the vault root.  | Podcasts |
-| Default RSS folder      | Folder for new RSS feeds. Existing feeds keep their folder. An empty value means the vault root.      | RSS      |
-| Default smallweb folder | Folder for new smallweb feeds. Existing feeds keep their folder. An empty value means the vault root. | Smallweb |
-| Reset folder names      | Restore all folder names to their out-of-the-box defaults.                                            |          |
-
-### Status and actions
-
-| Setting                     | What it does                                                                                                                                                                                                                                                             | Default |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Storage status              | The current storage mode, folders, number of feeds and last check.                                                                                                                                                                                                       |         |
-| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                                                                                                                                                                            |         |
-| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                                                                                                                                                                             |         |
-| Storage actions             | Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows. |         |
-
-## Import/Export
-
-### Automatic backups
-
-| Setting                    | What it does                                                                                                                                                                                                             | Default |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Backup timing              | Automatic backup copies of your data files. A backup is written on the first meaningful change in each session, again when the plugin unloads only if later changes made it stale, and before a storage migration to v2. |         |
-| Back up data.json          | Saves a copy to data.json.backup beside data.json: in the plugin folder, or in the metadata folder when a metadata location is set.                                                                                      | Off     |
-| Back up feeds (feeds.opml) | Saves a copy to feeds.opml.backup in the plugin folder.                                                                                                                                                                  | On      |
-| Back up user preferences   | Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.                                                                                                                                         | On      |
-
-### Actions
-
-| Setting                   | What it does                                                                             | Default |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------- |
-| Import and export actions | Import or export your data. See [Back up and restore](../how-to/Back-up-and-restore.md). |         |
 
 ## FreshRSS
 

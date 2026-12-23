@@ -1,5 +1,6 @@
 /** Native Highlights settings page: persistent highlight preferences, searchable. */
 import type {
+  Setting,
   SettingDefinition,
   SettingDefinitionGroup,
   SettingDefinitionPage,
@@ -74,14 +75,14 @@ function customBlock(
   name: string,
   desc: string,
   rows: ReturnType<typeof createRowBuilders>,
-  draw: (containerEl: HTMLElement, disabled: boolean) => void,
+  draw: (containerEl: HTMLElement, disabled: boolean, setting: Setting) => void,
 ): SettingDefinition {
   const block = rows.custom(name, desc, (setting, disabled) => {
     setting
       .setClass("rss-dashboard-settings-reviewed")
       .setClass("rss-dashboard-settings-custom-block")
       .setDisabled(disabled);
-    draw(setting.controlEl, disabled);
+    draw(setting.controlEl, disabled, setting);
   });
   return {
     ...block,
@@ -156,14 +157,19 @@ function createWordListGroup(
         "Highlight word list",
         "Words and phrases to highlight in articles:",
         rows,
-        (containerEl, isDisabled) =>
+        (containerEl, isDisabled, setting) => {
+          // Set while drawing: the page definition can be older than the list.
+          if (!plugin.settings.highlights?.words.length) {
+            setting.setDesc("No words yet. Add one below.");
+          }
           renderHighlightWordList(
             containerEl,
             plugin,
             refresh,
             createHighlightViewRefreshers(plugin),
             isDisabled,
-          ),
+          );
+        },
       ),
     ],
   };

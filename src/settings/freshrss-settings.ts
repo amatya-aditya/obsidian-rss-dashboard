@@ -275,7 +275,6 @@ export function createFreshRssSettingsPage(
   return {
     type: "page",
     name: "FreshRSS",
-    desc: "Configure a one-way FreshRSS connection",
     items: [
       GUIDE_ROW,
       {

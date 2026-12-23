@@ -324,6 +324,15 @@ that is shrinking and clip the value.
   targets only. Keep the existing Storage, Rules,
   and About presentation. Keep Storage action placement and its full-width
   Feed storage folder and Metadata data.json location fields.
+- The settings page list runs General, Storage, Display, Sidebar, Media,
+  Article saving, Rules, Highlights, Import/Export, Tags, FreshRSS, About.
+  Pages carry no description. Each shows a muted 18px icon before its name. A
+  page definition has no icon option, so `src/settings/page-icons.ts` puts the
+  icon in the page's description and `src/styles/settings.css` places it; the
+  icon is hidden everywhere but the list, and from assistive technology.
+- Every color picker on the Tags, Highlights, and Sidebar pages is one circle,
+  22px on desktop and 28px on mobile, set through Obsidian's swatch variables.
+  Without that a phone draws a full-width bar.
 - Position simple switches at the trailing edge beside the label and help. Let
   descriptions wrap with a clear gap to the switch. Keep ordinary text inputs,
   folder paths, and template editors full width where the layout calls for it.

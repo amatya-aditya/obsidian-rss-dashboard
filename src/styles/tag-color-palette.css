@@ -326,6 +326,12 @@
  * color picker the plugin draws. */
 .rss-dashboard-tag-color-setting input[type="color"]:hover,
 .rss-dashboard-tag-color-setting input[type="color"]:focus-visible,
+.rss-dashboard-badge-colors input[type="color"]:hover,
+.rss-dashboard-badge-colors input[type="color"]:focus-visible,
+.rss-dashboard-highlight-word-setting input[type="color"]:hover,
+.rss-dashboard-highlight-word-setting input[type="color"]:focus-visible,
+.rss-dashboard-highlight-color-setting input[type="color"]:hover,
+.rss-dashboard-highlight-color-setting input[type="color"]:focus-visible,
 body .rss-dashboard-tag-modal-color-picker:hover,
 body .rss-dashboard-tag-modal-color-picker:focus-visible,
 body .rss-dashboard-tag-color-picker:hover,
@@ -453,4 +459,66 @@ body .rss-dashboard-tag-color-picker:focus-visible,
     flex: 0 0 auto;
     width: 36px;
   }
+}
+
+/* One color circle for Tags, highlight words, and Sidebar badges, sized by
+ * Obsidian's swatch variables. Left alone, a phone draws a full-width bar. */
+body .rss-dashboard-tag-color-setting .setting-item-control input[type="color"],
+body .setting-item-control .rss-dashboard-badge-colors input[type="color"],
+body
+  .rss-dashboard-highlight-word-setting
+  .setting-item-control
+  input[type="color"],
+body
+  .rss-dashboard-highlight-color-setting
+  .setting-item-control
+  input[type="color"] {
+  --swatch-width: 22px;
+  --swatch-height: 22px;
+  flex: 0 0 auto;
+  width: var(--swatch-width);
+  min-width: var(--swatch-width);
+  max-width: var(--swatch-width);
+  height: var(--swatch-height);
+  min-height: var(--swatch-height);
+  border-radius: 50%;
+}
+
+body
+  .rss-dashboard-tag-color-setting
+  .setting-item-control
+  input[type="color"]::-webkit-color-swatch-wrapper,
+body
+  .setting-item-control
+  .rss-dashboard-badge-colors
+  input[type="color"]::-webkit-color-swatch-wrapper,
+body
+  .rss-dashboard-highlight-word-setting
+  .setting-item-control
+  input[type="color"]::-webkit-color-swatch-wrapper,
+body
+  .rss-dashboard-highlight-color-setting
+  .setting-item-control
+  input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+body.is-mobile
+  .rss-dashboard-tag-color-setting
+  .setting-item-control
+  input[type="color"],
+body.is-mobile
+  .setting-item-control
+  .rss-dashboard-badge-colors
+  input[type="color"],
+body.is-mobile
+  .rss-dashboard-highlight-word-setting
+  .setting-item-control
+  input[type="color"],
+body.is-mobile
+  .rss-dashboard-highlight-color-setting
+  .setting-item-control
+  input[type="color"] {
+  --swatch-width: 28px;
+  --swatch-height: 28px;
 }
