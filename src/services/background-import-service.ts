@@ -25,6 +25,7 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
+import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import { setCssProps } from "../utils/platform-utils";
@@ -855,9 +856,14 @@ export class BackgroundImportService {
       language: parsedFeed.language ?? existingFeed.language,
       iconUrl: parsedFeed.iconUrl ?? existingFeed.iconUrl,
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
-      items: parsedFeed.items.slice(
-        0,
-        existingFeed.maxItemsLimit || settings.maxItems,
+      // Articles the feed already holds stay, such as starred ones imported
+      // while this fetch was still waiting.
+      items: mergeFeedHistoryItems(
+        parsedFeed.items.slice(
+          0,
+          existingFeed.maxItemsLimit || settings.maxItems,
+        ),
+        existingFeed.items,
       ),
       lastUpdated: Date.now(),
     };
