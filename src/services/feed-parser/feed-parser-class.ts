@@ -556,13 +556,14 @@ export class FeedParser {
       delete refreshedFeed.importStatus;
       return refreshedFeed;
     } catch (error) {
+      // The caller cancelled the fetch, so there is no failure to log.
+      if (options?.signal?.aborted) {
+        throw error;
+      }
       console.error(
         `[RSS dashboard] Error parsing feed ${feed.title} (${feed.url}):`,
         error,
       );
-      if (options?.signal?.aborted) {
-        throw error;
-      }
       // Persist the clean error message so the sidebar can show the badge
       feed.lastFetchError = parseFetchErrorMessage(error);
       return feed;
