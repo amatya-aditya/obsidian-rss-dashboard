@@ -651,7 +651,7 @@ export class SettingsStore {
         this.options.bindSettingsBackedServices();
       }
       this.settingsLoadFailed = true;
-      // Drop the checkpoint the failed load may have remembered without
+      // Drop the checkpoints the failed load may have remembered without
       // truncating anything: its gate is closed (#1520).
       await this.feedStorageRepository.completeUserStateLoad();
     } finally {

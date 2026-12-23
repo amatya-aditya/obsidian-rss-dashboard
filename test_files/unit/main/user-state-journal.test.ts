@@ -507,7 +507,7 @@ describe("device-local user-state journal (#1386)", () => {
       { feedId: "feed-1", guid: GUID, changes: { read: true } },
     ]);
 
-    await journal.truncateThrough(9);
+    await journal.dropCoveredRecords({ [journal.deviceId]: 9 });
     await journal.append([
       { feedId: "feed-1", guid: SECOND_GUID, changes: { starred: true } },
     ]);
@@ -524,7 +524,7 @@ describe("device-local user-state journal (#1386)", () => {
     refuseRenameOntoExisting(app);
     const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
 
-    await journal.truncateThrough(1);
+    await journal.dropCoveredRecords({ "device-test": 1 });
 
     expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
     expect(adapterFiles(app).has(`${JOURNAL_PATH}.tmp`)).toBe(false);

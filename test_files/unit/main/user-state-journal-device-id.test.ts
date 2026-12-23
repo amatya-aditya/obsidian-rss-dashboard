@@ -155,13 +155,19 @@ async function writeJournal(
   await adapter(app).write(JOURNAL_PATH, `${lines.join("\n")}\n`);
 }
 
-async function journalDeviceIds(app: App): Promise<string[]> {
+async function journalRecords(
+  app: App,
+): Promise<{ seq: number; deviceId: string }[]> {
   if (!(await adapter(app).exists(JOURNAL_PATH))) return [];
   const raw = await adapter(app).read(JOURNAL_PATH);
   return raw
     .split("\n")
     .filter((line) => line.length > 0)
-    .map((line) => (JSON.parse(line) as { deviceId: string }).deviceId);
+    .map((line) => JSON.parse(line) as { seq: number; deviceId: string });
+}
+
+async function journalDeviceIds(app: App): Promise<string[]> {
+  return (await journalRecords(app)).map((record) => record.deviceId);
 }
 
 async function startPlugin(app: App): Promise<RssDashboardPlugin> {
@@ -347,5 +353,107 @@ describe("journal device identity (#2126)", () => {
     await changeAndQuit(await startPlugin(device), GUID, { read: true });
 
     expect(article(await startPlugin(device), GUID).read).toBe(true);
+  });
+});
+
+describe("journal cleanup with another device's records (#2129)", () => {
+  /** A device whose own checkpoint is above the other device's sequences. */
+  async function createDeviceWithHighCheckpoint(): Promise<App> {
+    const device = await createDevice();
+    const plugin = await startPlugin(device);
+    await changeAndSave(plugin, SECOND_GUID, { read: true });
+    await changeAndSave(plugin, SECOND_GUID, { starred: true });
+    await changeAndSave(plugin, SECOND_GUID, { starred: false });
+    return device;
+  }
+
+  /** What a tool that syncs the whole plugin folder does to the journal. */
+  async function copyJournal(from: App, to: App): Promise<void> {
+    await adapter(to).write(
+      JOURNAL_PATH,
+      await adapter(from).read(JOURNAL_PATH),
+    );
+  }
+
+  it("keeps another device's unsaved changes when a load ends without a save", async () => {
+    const deviceA = await createDeviceWithHighCheckpoint();
+    const deviceB = await createDevice();
+    await changeAndQuit(await startPlugin(deviceB), GUID, { read: true });
+    const [deviceIdB] = await journalDeviceIds(deviceB);
+    await copyJournal(deviceB, deviceA);
+
+    await startPlugin(deviceA);
+
+    expect(await journalDeviceIds(deviceA)).toEqual([deviceIdB]);
+    await copyJournal(deviceA, deviceB);
+    expect(article(await startPlugin(deviceB), GUID).read).toBe(true);
+  });
+
+  it("removes another device's changes only after a later read shows them saved", async () => {
+    const deviceA = await createDeviceWithHighCheckpoint();
+    const deviceB = await createDevice();
+    await changeAndQuit(await startPlugin(deviceB), GUID, { read: true });
+    const [deviceIdB] = await journalDeviceIds(deviceB);
+    await copyJournal(deviceB, deviceA);
+    const pluginA = await startPlugin(deviceA);
+
+    await changeAndSave(pluginA, SECOND_GUID, { starred: true });
+
+    expect(
+      (await readSnapshot(deviceA)).states[`feed-1:${GUID}`],
+    ).toMatchObject({ read: true });
+    expect(await journalDeviceIds(deviceA)).toContain(deviceIdB);
+
+    const restartedA = await startPlugin(deviceA);
+
+    expect(article(restartedA, GUID).read).toBe(true);
+    expect(await journalDeviceIds(deviceA)).toEqual([]);
+  });
+
+  it("keeps another device's change that arrives while this device is running", async () => {
+    const deviceA = await createDevice();
+    const deviceB = await createDevice();
+    await changeAndQuit(await startPlugin(deviceB), GUID, { read: true });
+    const [deviceIdB] = await journalDeviceIds(deviceB);
+    const pluginA = await startPlugin(deviceA);
+    await copyJournal(deviceB, deviceA);
+
+    await changeAndSave(pluginA, SECOND_GUID, { starred: true });
+    await changeAndSave(pluginA, SECOND_GUID, { read: true });
+
+    // A never loaded B's change, so the state file must not claim it.
+    const { checkpointByDevice = {} } = await readSnapshot(deviceA);
+    expect(checkpointByDevice[deviceIdB]).toBeUndefined();
+    expect(await journalDeviceIds(deviceA)).toContain(deviceIdB);
+
+    const restartedA = await startPlugin(deviceA);
+    expect(article(restartedA, GUID).read).toBe(true);
+    expect(article(restartedA, SECOND_GUID).starred).toBe(true);
+
+    await changeAndSave(restartedA, SECOND_GUID, { starred: false });
+    expect(article(await startPlugin(deviceA), GUID).read).toBe(true);
+    expect(await journalDeviceIds(deviceA)).toEqual([]);
+  });
+
+  it("removes saved old-ID records on a device that has saved nothing itself", async () => {
+    const device = await createDevice();
+    await writeSnapshot(device, {
+      version: 5,
+      checkpointSequence: 1,
+      checkpointByDevice: { [PATH_HASH_DEVICE_ID]: 1 },
+      states: { [`feed-1:${GUID}`]: { read: true } },
+    });
+    await writeJournal(device, [
+      { seq: 1, guid: GUID, changes: { read: true } },
+      { seq: 2, guid: GUID, changes: { starred: true } },
+    ]);
+
+    const plugin = await startPlugin(device);
+
+    expect(article(plugin, GUID).starred).toBe(true);
+    // Only the record the state file does not cover yet is left.
+    expect(await journalRecords(device)).toMatchObject([
+      { seq: 2, deviceId: PATH_HASH_DEVICE_ID },
+    ]);
   });
 });
