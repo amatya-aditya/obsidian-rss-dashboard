@@ -132,6 +132,13 @@ export interface FeedItem {
    */
   starredImportedAt?: number;
 
+  /**
+   * The feed's own guid for a starred import whose export ID differs from it
+   * (#2180). Set when a refresh first recognizes the article, so later
+   * refreshes find it even after the feed changes its title or date.
+   */
+  starredImportFeedGuid?: string;
+
   ieee?: {
     pubYear?: string;
     volume?: string;

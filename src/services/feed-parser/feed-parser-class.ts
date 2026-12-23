@@ -28,6 +28,7 @@ import {
   applyFeedRetentionLimits,
   mergeFeedHistoryItems,
 } from "./feed-retention.js";
+import { absorbFetchedCopiesOfImports } from "../starred-import-merge.js";
 import {
   collectCarriedForwardItems,
   collectRefreshedItems,
@@ -421,7 +422,6 @@ export class FeedParser {
         itemContext,
       );
 
-    const refreshedItems = [...updatedItems, ...newItems];
     const carriedForward = collectCarriedForwardItems(
       existingFeed,
       url,
@@ -430,7 +430,15 @@ export class FeedParser {
       itemContext,
     );
 
-    newFeed.items = mergeFeedHistoryItems(carriedForward, refreshedItems);
+    const { stored, fetched } = absorbFetchedCopiesOfImports(
+      carriedForward,
+      newItems,
+      updatedItems,
+    );
+    newFeed.items = mergeFeedHistoryItems(stored, [
+      ...updatedItems,
+      ...fetched,
+    ]);
     newFeed.lastUpdated = Date.now();
 
     const mergedItemCountBeforeRetention = newFeed.items.length;
