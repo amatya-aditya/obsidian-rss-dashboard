@@ -38,33 +38,45 @@ export function findMatchingFeedItem(
   );
 }
 
-/**
- * Items this module appended. They never take part in the link match, so two
- * export entries that share a link and title are both kept.
- */
-const appendedByImport = new WeakSet<FeedItem>();
+/** Two copies of one article carry the same publish time, give or take rounding. */
+const SAME_PUBLISH_TIME_MS = 60_000;
+
+function publishedTogether(
+  a: Pick<FeedItem, "pubDate">,
+  b: Pick<FeedItem, "pubDate">,
+): boolean {
+  const gap = Math.abs(Date.parse(a.pubDate) - Date.parse(b.pubDate));
+  // An unreadable date gives NaN, which is never a match.
+  return gap <= SAME_PUBLISH_TIME_MS;
+}
 
 /**
  * The feed's own copy of an article whose export ID differs from the feed's
  * (#2116). A link can be shared by many articles, so this matches only when
- * exactly one item has the candidate's link and it has the same title. In any
- * doubt the candidate is added, never dropped.
+ * exactly one fetched item has the candidate's link and it has the same title and
+ * publish time. The time matters because a feed can hold only its latest
+ * article of a series that reuses one link and title. Items from an earlier
+ * import never match, so two export entries are both kept. In any doubt the
+ * candidate is added, never dropped.
  */
 function findFetchedItemByLink(
   existingItems: readonly FeedItem[],
-  candidateItem: Pick<FeedItem, "link" | "title">,
+  candidateItem: Pick<FeedItem, "link" | "title" | "pubDate">,
 ): FeedItem | undefined {
   const link = canonicalizeItemIdentityUrl(candidateItem.link || "");
   const title = candidateItem.title?.trim();
   if (!link || !title) return undefined;
 
   const [match, ...others] = existingItems.filter(
-    (existing) => canonicalizeItemIdentityUrl(existing.link || "") === link,
+    (existing) =>
+      existing.starredImportedAt === undefined &&
+      canonicalizeItemIdentityUrl(existing.link || "") === link,
   );
-  if (!match || others.length > 0 || appendedByImport.has(match)) {
-    return undefined;
-  }
-  return match.title?.trim() === title ? match : undefined;
+  if (!match || others.length > 0) return undefined;
+  return match.title?.trim() === title &&
+    publishedTogether(match, candidateItem)
+    ? match
+    : undefined;
 }
 
 /**
@@ -107,7 +119,6 @@ export function applyStarredImportCandidateToFeed(
     findMatchingFeedItem(feed.items, candidateItem) ??
     findFetchedItemByLink(feed.items, candidateItem);
   if (!existingItem) {
-    appendedByImport.add(candidateItem);
     feed.items.push(candidateItem);
     return "inserted";
   }
