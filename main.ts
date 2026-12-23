@@ -743,6 +743,7 @@ export default class RssDashboardPlugin extends Plugin {
             pollFreshRss ? "scheduled" : "scheduled-direct",
           ),
         requestDueFeeds: async (feeds) => await this.refreshFeeds(feeds, "due"),
+        isStorageWriteBlocked: () => this.isStorageWriteBlocked,
       });
     }
 

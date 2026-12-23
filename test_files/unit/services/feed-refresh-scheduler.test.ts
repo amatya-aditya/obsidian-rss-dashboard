@@ -19,6 +19,37 @@ describe("FeedRefreshScheduler", () => {
     vi.setSystemTime(1_000);
   });
 
+  it("waits while storage is read-only and resumes when it is writable (#2120)", async () => {
+    let readOnly = true;
+    let completedAt = 0;
+    const requestGlobalRefresh = vi.fn().mockImplementation(async () => {
+      completedAt = Date.now();
+    });
+    const scheduler = new FeedRefreshScheduler({
+      getFeeds: () => [createFeed()],
+      getGlobalIntervalMinutes: () => 30,
+      getLastGlobalRefreshCompletedAt: () => completedAt,
+      isBatchRunning: () => false,
+      isStorageWriteBlocked: () => readOnly,
+      requestGlobalRefresh,
+      requestDueFeeds: vi.fn().mockResolvedValue(undefined),
+    });
+    const timers = vi.spyOn(window, "setTimeout");
+
+    scheduler.start();
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(requestGlobalRefresh).not.toHaveBeenCalled();
+    expect(timers.mock.calls.length).toBeLessThanOrEqual(2);
+
+    readOnly = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(requestGlobalRefresh).toHaveBeenCalledTimes(1);
+    scheduler.stop();
+    timers.mockRestore();
+  });
+
   it("arms one timer for the nearest due feed and requests a due snapshot", async () => {
     const near = createFeed({
       scanInterval: 1,
