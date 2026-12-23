@@ -126,6 +126,31 @@ describe("deleteTagFromSettings", () => {
     expect(afterDelete.map((tag) => tag.name)).not.toContain("Video");
   });
 
+  it("removes deleted names from auto-tag sources and saved filters", () => {
+    const settings = makeSettings();
+
+    deleteTagFromSettings(settings, "Video");
+
+    expect(settings.feeds.map((feed) => feed.customTags)).toEqual([
+      ["News"],
+      ["News"],
+    ]);
+    expect(settings.media).toMatchObject({
+      defaultVideoTag: "",
+      defaultVideoTags: [],
+      defaultYouTubeTag: "",
+      defaultYouTubeTags: ["News"],
+      defaultPodcastTags: [],
+      defaultRssTag: "",
+      defaultRssTags: [],
+      defaultSmallwebTag: "",
+      defaultSmallwebTags: [],
+      defaultMastodonTag: "",
+      defaultMastodonTags: [],
+    });
+    expect(settings.dashboardMultiFilters.tagFilters).toEqual(["News"]);
+  });
+
   it("leaves unrelated tags and folders untouched", () => {
     const settings = makeSettings();
 

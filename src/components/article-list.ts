@@ -10,6 +10,7 @@ import {
   Tag,
 } from "../types/types";
 import { ArticleHeader } from "./article-header";
+import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import type { ArticleMenuSearchControl } from "./article-header-menu";
 import { ArticleEmptyState } from "./article-empty-state";
 import { withBindingHint } from "../hotkeys/keymap";
@@ -2342,6 +2343,7 @@ export class ArticleList {
       settings: this.settings,
       item: article,
       onTagAssignmentChange: onTagChange,
+      onConfirmTagDeletion: (tag) => confirmTagDeletion(this.app, tag.name),
       onPersistSettings: () => this.persistSettings(),
       onAfterSettingsTagsMutated: () => {
         this.refreshVisibleArticleTags();
