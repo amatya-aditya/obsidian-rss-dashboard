@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   assertStartupSetup,
+  evaluateInVaultPage,
   startupExpression,
 } from "../../scripts/benchmark-plugin-load.mjs";
 import { startFixtureServer } from "../../scripts/fixture-server.mjs";
@@ -304,6 +305,57 @@ describe("gauntlet load times", () => {
 });
 
 describe("startup measurement", () => {
+  const vaultPage = "app://obsidian.md/index.html";
+  /** A page that answers each call with the next reply. */
+  const pageThatAnswers = (replies: (string | Error)[]) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      send: (_method: string, params?: object) => {
+        asked.push((params as { expression: string }).expression);
+        const reply = replies.shift();
+        return reply instanceof Error
+          ? Promise.reject(reply)
+          : Promise.resolve({ result: { value: reply } });
+      },
+    };
+  };
+
+  it("waits until the blank page is replaced by the vault", async () => {
+    const page = pageThatAnswers(["about:blank", vaultPage, "measured"]);
+    await expect(evaluateInVaultPage(page, "measure()")).resolves.toBe(
+      "measured",
+    );
+    expect(page.asked).toEqual(["location.href", "location.href", "measure()"]);
+  });
+
+  it("measures again when the page is replaced during the measurement", async () => {
+    const page = pageThatAnswers([
+      vaultPage,
+      new Error("Execution context was destroyed."),
+      vaultPage,
+      "measured",
+    ]);
+    await expect(evaluateInVaultPage(page, "measure()")).resolves.toBe(
+      "measured",
+    );
+  });
+
+  it("reports any other failure, and a vault that never loads", async () => {
+    await expect(
+      evaluateInVaultPage(
+        pageThatAnswers([
+          vaultPage,
+          new Error("The dashboard never finished."),
+        ]),
+        "measure()",
+      ),
+    ).rejects.toThrow("never finished");
+    await expect(
+      evaluateInVaultPage(pageThatAnswers(["about:blank"]), "measure()", 1),
+    ).rejects.toThrow("did not load in time");
+  });
+
   it("does not wait for the plugin, so a start with it off can be measured", async () => {
     const state: unknown = await vm.runInNewContext(
       startupExpression("rss-dashboard", { dashboard: false, timeoutMs: 1000 }),
