@@ -76,6 +76,8 @@ You can import the same file, or a newer export from the same reader, more than 
 > [!NOTE]
 > An article the feed fetched itself is updated only if the link, title and publish time are the same and no other article in the feed has that link. Otherwise you get a second, starred copy.
 
+If you import an article before its feed fetches it, the feed does not add it again. The link, title and publish time must be the same, and no other article may share all three. Your import keeps its star, tags, read state and text.
+
 ## Read the full article
 
 An imported article shows the text that came with the file, which can be a full article or a short summary. RSS Dashboard does not fetch the web page when you open it. The reader shows a banner instead:

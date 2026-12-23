@@ -418,11 +418,25 @@ describe("BackgroundImportService", () => {
       coverImage: "",
     });
     const deps = makeDeps({
-      feeds: [{ ...stored, items: [article("old", true), article("a", true)] }],
+      feeds: [
+        {
+          ...stored,
+          items: [
+            article("old", true),
+            article("a", true),
+            // The feed has this one under its own ID (#2180).
+            {
+              ...article("c", true),
+              guid: "reader/item/c",
+              starredImportedAt: 1,
+            },
+          ],
+        },
+      ],
     });
     deps.feedParser.parseFeed = vi.fn().mockResolvedValue({
       ...stored,
-      items: [article("a", false), article("b", false)],
+      items: [article("a", false), article("b", false), article("c", false)],
     });
     const service = new BackgroundImportService(
       deps,
@@ -434,7 +448,7 @@ describe("BackgroundImportService", () => {
     const items = deps._settings.feeds[0]?.items ?? [];
     expect(
       Object.fromEntries(items.map((item) => [item.guid, item.starred])),
-    ).toEqual({ old: true, a: true, b: false });
+    ).toEqual({ old: true, a: true, b: false, "reader/item/c": true });
   });
 
   describe("parseFeedWithTimeout", () => {

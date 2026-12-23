@@ -26,7 +26,7 @@ import {
   MAX_CONCURRENT_FETCHES,
   TIMED_OUT_MESSAGE,
 } from "./feed-timeout";
-import { mergeFeedHistoryItems } from "./feed-parser/feed-retention";
+import { mergeFirstFetchItems } from "./starred-import-merge";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import type { TrackedOperation } from "./feed-operation-tracker";
@@ -920,7 +920,7 @@ export class BackgroundImportService {
       mediaType: parsedFeed.mediaType ?? existingFeed.mediaType,
       // Articles the feed already holds stay, such as starred ones imported
       // while this fetch was still waiting.
-      items: mergeFeedHistoryItems(
+      items: mergeFirstFetchItems(
         parsedFeed.items.slice(
           0,
           existingFeed.maxItemsLimit || settings.maxItems,
