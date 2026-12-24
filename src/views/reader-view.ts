@@ -2647,6 +2647,7 @@ export class ReaderView extends ItemView {
       e.stopPropagation();
       const source = resolveFullResolutionImageSource(img);
       const lightbox = new ReaderLightbox({
+        app: this.app,
         source,
         doc: this.containerEl.ownerDocument,
       });
