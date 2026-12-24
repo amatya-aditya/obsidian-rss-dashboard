@@ -150,6 +150,7 @@ import {
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
+import { findLiveFeed } from "../utils/live-feed";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import type { ArticleMenuSearchControl } from "../components/article-header-menu";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
@@ -3717,13 +3718,14 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleDeleteFeed(feed: Feed): void {
+    const live = findLiveFeed(this.plugin.settings.feeds, feed) ?? feed;
     this.plugin.settings.feeds = this.plugin.settings.feeds.filter(
-      (f: Feed) => f !== feed,
+      (f: Feed) => f !== live,
     );
-    void this.plugin.removeCachedImagesForDeletedFeed(feed);
+    void this.plugin.removeCachedImagesForDeletedFeed(live);
     void this.plugin.saveSettings();
 
-    if (this.currentFeed === feed) {
+    if (this.currentFeed === feed || this.currentFeed === live) {
       this.currentFeed = null;
     }
     // Drop the deleted feed from a multi-selection so the header title

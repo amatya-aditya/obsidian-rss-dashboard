@@ -15,6 +15,7 @@ import type { FeedOperationTracker } from "./feed-operation-tracker";
 import { FEED_SOFT_TIMEOUT_MS } from "./feed-timeout";
 import { MediaService } from "./media-service";
 import type { PreviewImageCache } from "./preview-image-cache";
+import { findLiveFeed } from "../utils/live-feed";
 
 /** The outcome of a global-operation add parse bounded by the soft timeout. */
 type ParseOutcome =
@@ -510,10 +511,11 @@ export class FeedSubscriptionService {
     newUrl: string,
     newFolder: string,
   ): Promise<void> {
+    const live = findLiveFeed(this.settings.feeds, feed) ?? feed;
     if (
-      newUrl !== feed.url &&
+      newUrl !== live.url &&
       this.settings.feeds.some(
-        (other) => other !== feed && other.url === newUrl,
+        (other) => other !== live && other.url === newUrl,
       )
     ) {
       new Notice("This feed URL already exists");
@@ -527,20 +529,25 @@ export class FeedSubscriptionService {
       });
     }
 
-    const oldTitle = feed.title;
-    const oldUrl = feed.url;
-    feed.title = newTitle;
-    feed.url = newUrl;
-    feed.folder = newFolder;
+    const target = findLiveFeed(this.settings.feeds, feed);
+    if (!target) {
+      new Notice("This feed no longer exists");
+      return;
+    }
+    const oldTitle = target.title;
+    const oldUrl = target.url;
+    target.title = newTitle;
+    target.url = newUrl;
+    target.folder = newFolder;
 
     if (oldUrl !== newUrl) {
-      feed.lastRefreshAttemptCompletedAt = 0;
-      feed.lastFetchError = undefined;
+      target.lastRefreshAttemptCompletedAt = 0;
+      target.lastFetchError = undefined;
     }
 
     // Update feedTitle for all articles in this feed when the title changes
     if (oldTitle !== newTitle) {
-      for (const item of feed.items) {
+      for (const item of target.items) {
         item.feedTitle = newTitle;
       }
     }

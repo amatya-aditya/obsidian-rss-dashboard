@@ -321,6 +321,87 @@ describe("journal checkpoints (#1387)", () => {
     expect(snapshot(app).states["feed-1:guid-1"]?.read).toBe(true);
   });
 
+  describe("sharing changes a synced file does not hold (#2229)", () => {
+    /** Another device's newer copy, which never had this device's changes. */
+    async function syncInOtherDevicesFile(): Promise<void> {
+      await adapter(app).write(
+        USER_STATE_PATH,
+        JSON.stringify({
+          version: 5,
+          checkpointSequence: 7,
+          checkpointByDevice: { "other-device": 7 },
+          states: { [`feed-1:${SECOND_GUID}`]: { read: true } },
+        }),
+      );
+    }
+
+    async function starFirstArticle(plugin: RssDashboardPlugin): Promise<void> {
+      await plugin.updateArticle(GUID, FEED_URL, { starred: true }, false);
+      await plugin.flushPendingWrites();
+      expect(snapshot(app).states[`feed-1:${GUID}`]?.starred).toBe(true);
+    }
+
+    function expectBothDevicesChanges(): void {
+      const { states, checkpointByDevice } = snapshot(app);
+      expect(states[`feed-1:${GUID}`]?.starred).toBe(true);
+      expect(states[`feed-1:${SECOND_GUID}`]?.read).toBe(true);
+      expect(checkpointByDevice?.["other-device"]).toBe(7);
+      expect(checkpointByDevice?.[thisDeviceId()]).toBeGreaterThan(0);
+    }
+
+    it("writes this device's star back without another change", async () => {
+      const { plugin } = await startPlugin();
+      vi.useFakeTimers();
+      await starFirstArticle(plugin);
+
+      await syncInOtherDevicesFile();
+      await plugin.loadSettings();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expectBothDevicesChanges();
+    });
+
+    it("writes the star back after a restart", async () => {
+      const { plugin } = await startPlugin();
+      await starFirstArticle(plugin);
+      await syncInOtherDevicesFile();
+
+      vi.useFakeTimers();
+      await startPlugin();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expectBothDevicesChanges();
+    });
+
+    it("stops writing once the file holds both devices' changes", async () => {
+      const { plugin } = await startPlugin();
+      vi.useFakeTimers();
+      await starFirstArticle(plugin);
+      await syncInOtherDevicesFile();
+      await plugin.loadSettings();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      const settled = adapterFiles(app).get(USER_STATE_PATH);
+      const save = vi.spyOn(plugin, "saveSettings");
+      await plugin.loadSettings();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(save).not.toHaveBeenCalled();
+      expect(adapterFiles(app).get(USER_STATE_PATH)).toBe(settled);
+    });
+
+    it("writes nothing while user-state.json is missing", async () => {
+      const { plugin } = await startPlugin();
+      vi.useFakeTimers();
+      await starFirstArticle(plugin);
+      adapterFiles(app).delete(USER_STATE_PATH);
+      await plugin.loadSettings();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(adapterFiles(app).has(USER_STATE_PATH)).toBe(false);
+    });
+  });
+
   it("keeps a saved record when a later load reads the checkpoint back from disk", async () => {
     const { plugin } = await startPlugin();
     plugin.settings.feeds[0].items[0].read = true;

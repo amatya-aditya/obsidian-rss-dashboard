@@ -15,6 +15,7 @@ import {
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
+import { mergeUnseenShard } from "./unseen-shard-merge";
 import {
   createComparableFeedShardJson,
   createFeedShard,
@@ -91,6 +92,8 @@ export interface FeedStoragePersistResult {
   metadataSaved: boolean;
   shardWriteCount: number;
   shardDeleteCount: number;
+  /** Feeds whose unseen synced articles this save loaded, if any (#2228). */
+  mergedShardCount?: number;
 }
 
 /** A shard hydration read, kept so its baseline can be built on demand. */
@@ -319,7 +322,8 @@ async function hydrateFeedShards(
   const loadedShards = new Map<string, LoadedShard>();
   let didDropInvalidItems = false;
   const repairedFeedIds = new Set<string>();
-  for (const feed of settings.feeds) {
+  // A copy: a feed added while the shards load has none to read yet (#2227).
+  for (const feed of [...settings.feeds]) {
     const result = await hydrateFeedShard(
       feed,
       settings,
@@ -524,13 +528,14 @@ export async function persistFeedStorage(
 
   await ensureStorageFolderExists(host.app, normalizedStorageFolder);
 
-  const { shardWriteCount, currentFeedIds } = await writeFeedShards(
-    settings,
-    normalizedStorageFolder,
-    forceAllShards,
-    storageFolderChanged,
-    host,
-  );
+  const { shardWriteCount, currentFeedIds, mergedFeedIds } =
+    await writeFeedShards(
+      settings,
+      normalizedStorageFolder,
+      forceAllShards,
+      storageFolderChanged,
+      host,
+    );
 
   if (storageFolderChanged && host.state.lastStorageFolderPath) {
     // Once every shard has moved out, drop the emptied folder and any
@@ -583,6 +588,7 @@ export async function persistFeedStorage(
     metadataSaved: shouldSaveMetadata,
     shardWriteCount,
     shardDeleteCount,
+    ...(mergedFeedIds.size > 0 ? { mergedShardCount: mergedFeedIds.size } : {}),
   };
 }
 
@@ -601,6 +607,9 @@ async function persistArticleState(
 }
 
 interface FeedShardWriteContext {
+  settings: RssDashboardSettings;
+  /** Filled with the feeds whose unseen synced articles this save loaded. */
+  mergedFeedIds: Set<string>;
   storageFolder: string;
   forceAllShards: boolean;
   storageFolderChanged: boolean;
@@ -613,9 +622,14 @@ async function writeFeedShards(
   forceAllShards: boolean,
   storageFolderChanged: boolean,
   host: FeedStorageRunnerHost,
-): Promise<{ shardWriteCount: number; currentFeedIds: Set<string> }> {
+): Promise<{
+  shardWriteCount: number;
+  currentFeedIds: Set<string>;
+  mergedFeedIds: Set<string>;
+}> {
   let shardWriteCount = 0;
   const currentFeedIds = new Set<string>();
+  const mergedFeedIds = new Set<string>();
   const isV2 = settings.storageMode === "vault-shards-v2";
   for (const feed of settings.feeds) {
     if (!feed.feedId) {
@@ -626,6 +640,8 @@ async function writeFeedShards(
     const wroteShard = await writeFeedShard(
       feed as Feed & { feedId: string },
       {
+        settings,
+        mergedFeedIds,
         storageFolder: normalizedStorageFolder,
         forceAllShards,
         storageFolderChanged,
@@ -637,7 +653,7 @@ async function writeFeedShards(
       shardWriteCount += 1;
     }
   }
-  return { shardWriteCount, currentFeedIds };
+  return { shardWriteCount, currentFeedIds, mergedFeedIds };
 }
 
 /**
@@ -705,12 +721,7 @@ async function writeFeedShardNow(
     return false;
   }
 
-  const shard = createFeedShard(feed, context.isV2);
-  const shardJson = JSON.stringify(shard, null, 2);
-  const currentComparableJson = createComparableFeedShardJson(
-    feed,
-    context.isV2,
-  );
+  let currentComparableJson = createComparableFeedShardJson(feed, context.isV2);
   const previousJson = host.state.lastPersistedShardJsonByFeedId.get(
     feed.feedId,
   );
@@ -727,6 +738,14 @@ async function writeFeedShardNow(
     const previousShard = hadPreviousShard
       ? await host.app.vault.adapter.read(shardPath)
       : null;
+    if (await loadUnseenShard(feed, shardPath, previousShard, context, host)) {
+      currentComparableJson = createComparableFeedShardJson(feed, context.isV2);
+    }
+    const shardJson = JSON.stringify(
+      createFeedShard(feed, context.isV2),
+      null,
+      2,
+    );
     const rollbackOwnWrite = host.state.ownWrites.recordPendingWrite(
       shardPath,
       shardJson,
@@ -795,6 +814,41 @@ async function writeFeedShardNow(
   }
 
   return shardWriteDecision.needsWrite;
+}
+
+/**
+ * Loads a synced shard change the feed's pending reload has not read yet, so
+ * the write that follows keeps it (#2228). The Own write record says what this
+ * device last had; without one there is nothing to compare, and the shard is
+ * written as before. Returns whether the feed's articles were merged.
+ */
+async function loadUnseenShard(
+  feed: Feed & { feedId: string },
+  shardPath: string,
+  shardOnDisk: string | null,
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<boolean> {
+  if (!context.isV2 || shardOnDisk === null) return false;
+  const baseline = host.state.ownWrites.comparableOf(shardPath);
+  if (baseline === undefined) return false;
+  if (comparableFromText(shardOnDisk) === baseline) return false;
+  const added = mergeUnseenShard(feed, baseline, shardOnDisk);
+  if (added === null) return false;
+  context.mergedFeedIds.add(feed.feedId);
+  storageLog("Merged a synced shard change before saving", {
+    feedId: feed.feedId,
+    addedCount: added.length,
+  });
+  if (added.length > 0) {
+    const guids = host.state.hydratedShardGuidsByFeedId.get(feed.feedId);
+    for (const item of added) guids?.add(item.guid);
+    await host.userState.applyToFeed(context.settings, {
+      ...feed,
+      items: added,
+    });
+  }
+  return true;
 }
 
 async function restorePreviousShard(
