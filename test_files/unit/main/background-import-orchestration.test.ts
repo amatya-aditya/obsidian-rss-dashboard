@@ -189,6 +189,9 @@ describe("background import orchestration", () => {
     ]);
     await flushMicrotasks();
     expect(mockParseFeed).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(resolveInitialSave).toEqual(expect.any(Function));
+    });
 
     const refreshPromise = plugin.refreshFeeds();
     await flushMicrotasks();
