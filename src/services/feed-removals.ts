@@ -1,4 +1,4 @@
-import type { FeedRemovals } from "../types/types";
+import type { Feed, FeedRemovals } from "../types/types";
 
 /**
  * How long a record is kept. A device that was away longer can bring a deleted
@@ -73,17 +73,10 @@ export function removedFeedIds(removals: unknown): Set<string> {
   );
 }
 
-export function isFeedRemoved(removals: unknown, feedId: string): boolean {
-  return removedFeedIds(removals).has(feedId);
-}
-
-/** Whether the record says anything about a feed, a delete or a restore. */
-export function hasFeedRemovalEntry(
-  removals: unknown,
-  feedId: string,
-): boolean {
+/** The ids of the feeds the record says anything about, a delete or a restore. */
+export function recordedFeedIds(removals: unknown): Set<string> {
   const { deleted, restored } = read(removals);
-  return deleted.has(feedId) || restored.has(feedId);
+  return new Set([...deleted.keys(), ...restored.keys()]);
 }
 
 /** Whether `removals` holds a delete or restore that `other` lacks. */
@@ -101,20 +94,22 @@ export function hasNewerFeedRemovals(
 }
 
 /**
- * Notes that a feed is back. The time is after the delete even when this
+ * Notes that feeds are back. The time is after the delete even when this
  * device's clock is behind the one that deleted it.
  */
-export function restoreFeed(
+export function restoreFeeds(
   removals: unknown,
-  feedId: string,
+  feedIds: readonly string[],
   now = Date.now(),
 ): FeedRemovals | undefined {
-  const deletedAt = read(removals).deleted.get(feedId) ?? 0;
-  return mergeFeedRemovals(
-    removals,
-    { restored: { [feedId]: Math.max(now, deletedAt + 1) } },
-    now,
+  const { deleted } = read(removals);
+  const restored = Object.fromEntries(
+    feedIds.map((feedId) => [
+      feedId,
+      Math.max(now, (deleted.get(feedId) ?? 0) + 1),
+    ]),
   );
+  return mergeFeedRemovals(removals, { restored }, now);
 }
 
 /**
@@ -137,9 +132,49 @@ export function stampFeedRemovals(
     if (listed.has(feedId) || removed.has(feedId)) continue;
     deleted[feedId] = Math.max(now, (restored.get(feedId) ?? 0) + 1);
   }
-  let stamped = mergeFeedRemovals(removals, { deleted }, now);
-  for (const feedId of listed) {
-    if (removed.has(feedId)) stamped = restoreFeed(stamped, feedId, now);
-  }
-  return stamped;
+  return restoreFeeds(
+    mergeFeedRemovals(removals, { deleted }, now),
+    [...listed].filter((feedId) => removed.has(feedId)),
+    now,
+  );
+}
+
+/** The feed list and record that this device last loaded, saved or merged. */
+export interface KnownFeeds {
+  feedIds: string[];
+  removals?: FeedRemovals;
+}
+
+interface FeedListSettings {
+  feeds: readonly Partial<Feed>[];
+  feedRemovals?: FeedRemovals;
+}
+
+function feedIdsOf(feeds: readonly Partial<Feed>[]): string[] {
+  return feeds.flatMap((feed) => (feed.feedId ? [feed.feedId] : []));
+}
+
+export function knownFeedsOf(settings: FeedListSettings): KnownFeeds {
+  return {
+    feedIds: feedIdsOf(settings.feeds),
+    removals: settings.feedRemovals,
+  };
+}
+
+/**
+ * Notes in the settings which feeds the user deleted or put back since `known`.
+ * Every way to do so ends in a save or a reload, so none has to do this itself.
+ */
+export function recordFeedRemovals(
+  settings: FeedListSettings,
+  known: KnownFeeds,
+): void {
+  const removals = stampFeedRemovals(
+    known.feedIds,
+    feedIdsOf(settings.feeds),
+    // An import can replace the settings with ones from before a delete.
+    mergeFeedRemovals(known.removals, settings.feedRemovals),
+  );
+  if (removals) settings.feedRemovals = removals;
+  else delete settings.feedRemovals;
 }

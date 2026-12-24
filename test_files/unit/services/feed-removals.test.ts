@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   FEED_REMOVAL_LIFETIME_MS,
   hasNewerFeedRemovals,
-  isFeedRemoved,
+  removedFeedIds,
   mergeFeedRemovals,
   stampFeedRemovals,
 } from "../../../src/services/feed-removals";
@@ -14,8 +14,8 @@ describe("the shared record of deleted feeds", () => {
     const removals = stampFeedRemovals(["a", "b"], ["b"], undefined, NOW);
 
     expect(removals).toEqual({ deleted: { a: NOW }, restored: {} });
-    expect(isFeedRemoved(removals, "a")).toBe(true);
-    expect(isFeedRemoved(removals, "b")).toBe(false);
+    expect(removedFeedIds(removals).has("a")).toBe(true);
+    expect(removedFeedIds(removals).has("b")).toBe(false);
   });
 
   it("stays absent while nothing was deleted", () => {
@@ -36,13 +36,13 @@ describe("the shared record of deleted feeds", () => {
     const restored = stampFeedRemovals([], ["a"], deleted, NOW - 60_000);
     const again = stampFeedRemovals(["a"], [], restored, NOW - 50_000);
 
-    expect(isFeedRemoved(restored, "a")).toBe(false);
-    expect(isFeedRemoved(mergeFeedRemovals(deleted, restored, NOW), "a")).toBe(
-      false,
-    );
-    expect(isFeedRemoved(mergeFeedRemovals(restored, again, NOW), "a")).toBe(
-      true,
-    );
+    expect(removedFeedIds(restored).has("a")).toBe(false);
+    expect(
+      removedFeedIds(mergeFeedRemovals(deleted, restored, NOW)).has("a"),
+    ).toBe(false);
+    expect(
+      removedFeedIds(mergeFeedRemovals(restored, again, NOW)).has("a"),
+    ).toBe(true);
   });
 
   it("merges to the same record in either order", () => {

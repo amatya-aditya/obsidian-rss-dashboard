@@ -54,11 +54,13 @@ import {
   type SettingsAncestor,
 } from "./settings-group-merge";
 import {
-  hasFeedRemovalEntry,
-  isFeedRemoved,
+  type KnownFeeds,
+  knownFeedsOf,
   mergeFeedRemovals,
+  recordedFeedIds,
+  recordFeedRemovals,
   removedFeedIds,
-  restoreFeed,
+  restoreFeeds,
 } from "./feed-removals";
 import { SettingsAncestorStore } from "./settings-ancestor";
 import {
@@ -134,6 +136,8 @@ interface SettingsBeforeReload {
    * delivered values, which must not count as written here (#2237).
    */
   ancestor: SettingsAncestor | null;
+  /** To tell a feed the user deleted and no save noted yet (#2259). */
+  knownFeeds: KnownFeeds;
 }
 
 export interface SettingsStoreOptions {
@@ -690,13 +694,14 @@ export class SettingsStore {
     const ancestor = this.loadAncestor();
     const removals = this.joinFeedRemovals(ancestor);
     const removed = removedFeedIds(removals);
+    const recorded = recordedFeedIds(removals);
     if (removed.size === 0 && !ancestor?.deletedFeeds?.length) return false;
     this.settings.feeds = this.settings.feeds.filter((feed) => {
       const { feedId } = feed;
       if (feedId === undefined) return true;
       const isDeletedHere =
         ancestor !== null &&
-        !hasFeedRemovalEntry(removals, feedId) &&
+        !recorded.has(feedId) &&
         isFeedDeletedHere(ancestor, feedId) &&
         this.feedStorageRepository.getFeedShardHealth(feed) === "missing";
       if (!removed.has(feedId) && !isDeletedHere) return true;
@@ -705,6 +710,33 @@ export class SettingsStore {
       return false;
     });
     return this.droppedFeedIds.size > 0;
+  }
+
+  /**
+   * Takes the loaded feed list, without what the load dropped, as the one the
+   * next deletes are found against. From before the shard reads, so a feed
+   * deleted during them still counts.
+   */
+  private noteLoadedFeeds(): void {
+    if (this.settings.storageMode !== "vault-shards-v2") return;
+    const loaded = (this.loadedSnapshot?.feeds ?? []) as Feed[];
+    this.feedStorageRepository.noteKnownFeeds(
+      knownFeedsOf({
+        feeds: loaded.filter(
+          (feed) => !this.droppedFeedIds.has(feed.feedId ?? ""),
+        ),
+        feedRemovals: this.settings.feedRemovals,
+      }),
+    );
+  }
+
+  /**
+   * Notes the feeds the user deleted around a load, before a merge also takes
+   * out feeds for other reasons (#2259).
+   */
+  private recordUnsavedRemovals(replaced: SettingsBeforeReload | null): void {
+    if (replaced) recordFeedRemovals(replaced.memory, replaced.knownFeeds);
+    recordFeedRemovals(this.settings, this.feedStorageRepository.knownFeeds());
   }
 
   /**
@@ -720,11 +752,13 @@ export class SettingsStore {
       this.settings.feedRemovals,
       ancestor?.feedRemovals,
     );
-    for (const { feedId } of this.settings.feeds) {
-      if (!feedId || !file || !ancestor) continue;
-      if (!isFeedRemoved(file.feedRemovals, feedId)) continue;
-      if (!isFeedDeleteSpent(ancestor, file, feedId)) continue;
-      removals = restoreFeed(removals, feedId);
+    if (file && ancestor) {
+      const refused = removedFeedIds(file.feedRemovals);
+      const kept = this.settings.feeds
+        .map((feed) => feed.feedId ?? "")
+        .filter((feedId) => refused.has(feedId))
+        .filter((feedId) => isFeedDeleteSpent(ancestor, file, feedId));
+      if (kept.length > 0) removals = restoreFeeds(removals, kept);
     }
     if (removals) this.settings.feedRemovals = removals;
     else delete this.settings.feedRemovals;
@@ -957,6 +991,7 @@ export class SettingsStore {
         loadedItemsByFeedId,
       );
       const didDropDeletedFeeds = this.dropDeletedFeeds();
+      this.noteLoadedFeeds();
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
       // The replaced settings hold these edits and any later ones, so they are
       // put back from there; this is for a load that has none to read.
@@ -1144,6 +1179,7 @@ export class SettingsStore {
     if (wasNullLoad) return false;
     if (this.settings.storageMode !== "vault-shards-v2") return false;
     if (this.settingsLoadFailed || this.loadedSnapshot === null) return false;
+    this.recordUnsavedRemovals(replaced);
     const live = this.feedStorageRepository.snapshotSettings(this.settings);
     // With edits still waiting for a save, all that differs from the same file
     // is an edit; what was last saved may already hold some of them.
@@ -1630,6 +1666,7 @@ export class SettingsStore {
       filePath,
       itemsBefore: this.collectLoadedItems(),
       ancestor: this.loadAncestor(),
+      knownFeeds: this.feedStorageRepository.knownFeeds(),
     };
   }
 
@@ -1696,6 +1733,7 @@ export class SettingsStore {
     before: SettingsBeforeReload,
     file: Record<string, unknown>,
   ): Promise<void> {
+    this.recordUnsavedRemovals(before);
     const ancestor = before.ancestor;
     // Unrecorded, a dropped feed reads as added if the other device keeps it.
     const merging = this.withoutDroppedFeeds(file);
@@ -1706,7 +1744,7 @@ export class SettingsStore {
       ancestor,
       merging,
       before.memory as unknown as Record<string, unknown>,
-      { diskWinsConflicts: true },
+      { diskWinsConflicts: true, deliveredRemovals: file.feedRemovals },
     );
     this.ancestor.settle(file, result.merged, !this.isStagedArrivalReadOnly);
     if (this.isStagedArrivalReadOnly && Array.isArray(merging.feeds)) {
@@ -1779,6 +1817,7 @@ export class SettingsStore {
           ?.items;
       if (items) feed.items = items;
     }
+    this.feedStorageRepository.noteKnownFeeds(knownFeedsOf(this.settings));
     storageLog("Kept edits made here over a delivered settings file", {
       groups: applied,
     });
@@ -1799,10 +1838,23 @@ export class SettingsStore {
     const loadedItems = new Map(
       this.settings.feeds.map((feed) => [feed.feedId ?? "", feed.items]),
     );
+    const loadedRemovals = this.settings.feedRemovals;
     this.adoptMergedSettings(
       this.normalizeKeptGroups(this.lastLoadedFile, groups),
       {},
     );
+    // These groups are older than the loaded file. A feed that only one of them
+    // lists was not deleted or put back by the user (#2259).
+    const removals = mergeFeedRemovals(
+      loadedRemovals,
+      this.settings.feedRemovals,
+    );
+    if (removals) this.settings.feedRemovals = removals;
+    const removed = removedFeedIds(removals);
+    this.settings.feeds = this.settings.feeds.filter(
+      (feed) => !removed.has(feed.feedId ?? ""),
+    );
+    this.feedStorageRepository.noteKnownFeeds(knownFeedsOf(this.settings));
     for (const feed of this.settings.feeds) {
       if (feed.items.length === 0) {
         const feedId = feed.feedId ?? "";
@@ -2076,6 +2128,9 @@ export class SettingsStore {
         });
       }
       const applied = this.adoptMergedSettings(merged, data);
+      this.feedStorageRepository.noteKnownFeeds(
+        knownFeedsOf(merged as unknown as RssDashboardSettings),
+      );
       if (applied.length === 0) return merged;
       storageLog("Adopting synced settings groups before saving", {
         where,

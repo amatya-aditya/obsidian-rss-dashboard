@@ -43,8 +43,8 @@ Keep a record of feed deletes and restores in `data.json`, under
 - **A delete beats an edit.** A feed that the record calls deleted leaves the feed
   list in every load and merge, whatever a device changed in it. The next save
   moves its shard to the trash, as for any deleted feed.
-- **Recording.** Each save compares its feed list with the last one saved or
-  loaded. A feed that is gone was deleted here. A feed that is listed although
+- **Recording.** Each save compares its feed list with the last one saved,
+  loaded or merged. A feed that is gone was deleted here. A feed that is listed although
   the record calls it deleted was put back here, because loads take deleted feeds
   out. No delete or restore button has to know about the record.
 - **Restores.** Adding a feed again gives it a new id, so an old record does not

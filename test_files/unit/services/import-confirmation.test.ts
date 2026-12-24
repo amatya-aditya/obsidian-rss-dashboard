@@ -452,6 +452,7 @@ describe("Import confirmation", () => {
           ...settingsOnly,
           // Sync bookkeeping written into data.json, not a preference.
           _syncNonce: "123-4",
+          feedRemovals: { deleted: { "feed-gone": 5 }, restored: {} },
           ...overrides,
           feeds: incomingFeeds.feeds,
           folders: incomingFeeds.folders,

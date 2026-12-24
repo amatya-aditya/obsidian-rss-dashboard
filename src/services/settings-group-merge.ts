@@ -137,6 +137,8 @@ const MAX_OVERRIDES = 5;
 export interface SettingsMergeOptions {
   /** Take the delivered value, so two devices settle on one in a round. */
   diskWinsConflicts?: boolean;
+  /** The delivered record of deleted feeds, where `disk` holds a joined one. */
+  deliveredRemovals?: unknown;
 }
 
 /** A 53-bit string hash (cyrb53). It compares content; it is not security. */
@@ -950,6 +952,30 @@ export function mergeSettingsGroups(
 }
 
 /**
+ * The ancestor without the feeds that only one side knows are back after a
+ * delete. The side that lists such a feed then reads as having added it, also
+ * when the feed is the same as before the delete (#2259).
+ */
+function forgetRestoredFeeds(
+  ancestor: SettingsAncestor,
+  onDisk: unknown,
+  inMemory: unknown,
+): SettingsAncestor {
+  const sides = [onDisk, inMemory];
+  const removed = removedFeedIds(mergeFeedRemovals(sides[0], sides[1]));
+  const restored = sides
+    .flatMap((side) => [...removedFeedIds(side)])
+    .filter((feedId) => !removed.has(feedId));
+  if (restored.length === 0 || ancestor.feeds === undefined) return ancestor;
+  const feeds = { ...ancestor.feeds };
+  for (const feedId of restored) delete feeds[feedAncestorKey("i", feedId)];
+  // Without its own hash, the list is merged per feed.
+  const groups = { ...ancestor.groups };
+  delete groups.feeds;
+  return { ...ancestor, groups, feeds };
+}
+
+/**
  * Joins both sides' records of deleted feeds and takes those feeds out of the
  * merged list, whatever either side changed in them (#2259).
  */
@@ -984,11 +1010,16 @@ function applyFeedRemovals(
  * in `conflicts`, so the caller knows a local value was dropped.
  */
 export function mergeSettingsAgainstAncestor(
-  ancestor: SettingsAncestor,
+  shared: SettingsAncestor,
   disk: Record<string, unknown>,
   memory: Record<string, unknown>,
   options: SettingsMergeOptions = {},
 ): SettingsGroupMerge {
+  const ancestor = forgetRestoredFeeds(
+    shared,
+    options.deliveredRemovals ?? disk[FEED_REMOVALS_KEY],
+    memory[FEED_REMOVALS_KEY],
+  );
   const merged = { ...memory };
   const adopted: string[] = [];
   const conflicts: string[] = [];
