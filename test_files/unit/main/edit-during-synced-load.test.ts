@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import { EditFeedModal } from "../../../src/modals/feed-manager/edit-feed-modal";
+import { TagApplicationConfirmModal } from "../../../src/modals/feed-manager/tag-application-confirm-modal";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -733,5 +734,119 @@ describe("edits made while synced files load (#2227)", () => {
 
     expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("an Edit feed window that stays open while files sync (#2240)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "debug").mockImplementation(() => undefined);
+    vi.spyOn(TagApplicationConfirmModal.prototype, "open").mockImplementation(
+      () => undefined,
+    );
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  interface WindowState {
+    title: string;
+    customTags: string[];
+    folderInput: HTMLInputElement;
+    titleInput: HTMLInputElement;
+  }
+
+  async function openWindow() {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    feedById(plugin, "feed-2").customTags = ["a"];
+    const synced = await syncedCopy(plugin);
+    const deliver = async (change: () => void): Promise<void> => {
+      change();
+      await deliverSettings(plugin, synced);
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    };
+    await deliver(() => (synced.refreshInterval += 1));
+    const feed = feedById(plugin, "feed-2");
+    const modal = new EditFeedModal(app, plugin, feed, () => undefined);
+    modal.open();
+    const save = async (): Promise<void> => {
+      modal.contentEl
+        .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+        ?.click();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    };
+    const state = modal as unknown as WindowState;
+    return { plugin, synced, deliver, modal, state, save };
+  }
+
+  it("keeps a synced tag and title after the tag question was cancelled", async () => {
+    const { synced, deliver, state, save } = await openWindow();
+    await deliver(() =>
+      Object.assign(synced.feeds[1], {
+        customTags: ["a", "synced"],
+        title: "Synced title",
+      }),
+    );
+    const answer = vi.spyOn(
+      TagApplicationConfirmModal.prototype,
+      "waitForClose",
+    );
+    state.customTags = ["a", "mine"];
+    answer.mockResolvedValueOnce("cancel_save");
+    await save();
+    expect(state.title).toBe(state.titleInput.value);
+
+    // The tag picker hands over its whole selection, which began at "a".
+    state.customTags = ["a", "mine", "more"];
+    answer.mockResolvedValueOnce("future_only");
+    await save();
+
+    expect(dataFile.feeds[1]).toMatchObject({
+      title: "Synced title",
+      customTags: ["a", "synced", "mine", "more"],
+    });
+  });
+
+  it("stays open when the feed is deleted elsewhere during the tag question", async () => {
+    const { synced, deliver, modal, state, save } = await openWindow();
+    let answer: (choice: "future_only") => void = () => undefined;
+    vi.spyOn(
+      TagApplicationConfirmModal.prototype,
+      "waitForClose",
+    ).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const close = vi.spyOn(modal, "close");
+    state.customTags = ["a", "mine"];
+    await save();
+    await deliver(() => synced.feeds.splice(1, 1));
+
+    answer("future_only");
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it("keeps a setting that syncs while a new folder is created", async () => {
+    const { plugin, synced, deliver, state, save } = await openWindow();
+    let created: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => (created = resolve));
+    const ensureFolder = plugin.ensureFolderExists.bind(plugin);
+    vi.spyOn(plugin, "ensureFolderExists").mockImplementation(async (path) => {
+      const isCreated = await ensureFolder(path);
+      await waiting;
+      return isCreated;
+    });
+    state.folderInput.value = "Mine";
+    await save();
+    await deliver(() => Object.assign(synced.feeds[1], { scanInterval: 60 }));
+
+    created();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    expect(dataFile.feeds[1]).toMatchObject({
+      folder: "Mine",
+      scanInterval: 60,
+    });
   });
 });
