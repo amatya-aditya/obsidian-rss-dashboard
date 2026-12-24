@@ -1515,8 +1515,13 @@ export class SettingsStore {
       live,
     );
     for (const feed of this.settings.feeds) {
-      const items = before.itemsBefore.get(feed.feedId ?? "");
-      if (feed.items.length === 0 && items) feed.items = items;
+      if (feed.items.length > 0) continue;
+      // A feed added after the reload started is not in `itemsBefore` (#2227).
+      const items =
+        before.itemsBefore.get(feed.feedId ?? "") ??
+        before.memory.feeds.find((entry) => entry.feedId === feed.feedId)
+          ?.items;
+      if (items) feed.items = items;
     }
     storageLog("Kept edits made here over a delivered settings file", {
       groups: applied,

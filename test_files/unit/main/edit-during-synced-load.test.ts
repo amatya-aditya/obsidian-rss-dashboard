@@ -310,6 +310,31 @@ describe("edits made while synced files load (#2227)", () => {
       expect(titlesOnDisk()).toEqual(both);
     });
 
+    it("keeps an added feed with its articles when another device's data.json loads", async () => {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      // A first real save gives the file the form another device would send.
+      plugin.settings.refreshInterval += 5;
+      await plugin.saveSettings();
+      const delivered = structuredClone(dataFile);
+      delivered.feeds[0].title = "Renamed elsewhere";
+      dataFile = delivered;
+      await plugin.onExternalSettingsChange();
+      const load = hold(plugin);
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+      expect(load.reached()).toBe(true);
+
+      await addFeed(plugin);
+      load.release();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+      expect(guids(feedById(plugin, "feed-3"))).toEqual(["guid-added"]);
+      expect(titlesOnDisk()).toContain("Added");
+      expect(await adapter(app).read(`${SHARD_FOLDER}/feed-3.json`)).toContain(
+        "guid-added",
+      );
+    });
+
     it("keeps a changed setting and a deleted feed", async () => {
       const plugin = await startPlugin();
       vi.useFakeTimers();
