@@ -185,6 +185,8 @@ export class SettingsStore {
   private hasDeferredStagedArrivalSave = false;
   /** Feeds the last load dropped because this device deleted them (#2244). */
   private readonly droppedFeedIds = new Set<string>();
+  /** Feeds dropped since startup, in case their shard was only late (#2244). */
+  private readonly droppedFeeds = new Map<string, Feed>();
   private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
   private pluginFolderDataMissing = false;
@@ -672,6 +674,7 @@ export class SettingsStore {
   private dropFeedsDeletedHere(): boolean {
     this.droppedFeedIds.clear();
     if (this.settings.storageMode !== "vault-shards-v2") return false;
+    if (this.lastLoadedFile) this.ancestor.noteListedFeeds(this.lastLoadedFile);
     const ancestor = this.loadAncestor();
     if (!ancestor?.deletedFeeds?.length) return false;
     this.settings.feeds = this.settings.feeds.filter((feed) => {
@@ -679,10 +682,31 @@ export class SettingsStore {
         feed.feedId !== undefined &&
         isFeedDeletedHere(ancestor, feed.feedId) &&
         this.feedStorageRepository.getFeedShardHealth(feed) === "missing";
-      if (isGone && feed.feedId) this.droppedFeedIds.add(feed.feedId);
+      if (isGone && feed.feedId) {
+        this.droppedFeedIds.add(feed.feedId);
+        this.droppedFeeds.set(feed.feedId, feed);
+      }
       return !isGone;
     });
     return this.droppedFeedIds.size > 0;
+  }
+
+  /**
+   * Puts back a dropped feed whose shard has arrived since: another device
+   * restored it after the delete, or still added articles to it (#2244).
+   */
+  private async restoreDroppedFeeds(): Promise<void> {
+    for (const [feedId, feed] of [...this.droppedFeeds]) {
+      const isListed = this.settings.feeds.some(
+        (entry) => entry.feedId === feedId || entry.url === feed.url,
+      );
+      const path = getFeedShardPath(this.settings.storageFolder, feedId);
+      if (!isListed && !(await this.app.vault.adapter.exists(path))) continue;
+      this.droppedFeeds.delete(feedId);
+      if (isListed) continue;
+      this.settings.feeds.push({ ...feed, items: [] });
+      this.hasDeferredStagedArrivalSave = true;
+    }
   }
 
   /** The delivered file without the feeds its load dropped (#2244). */
@@ -868,6 +892,7 @@ export class SettingsStore {
       this.loadedSnapshot = this.feedStorageRepository.snapshotSettings(
         this.settings,
       );
+      await this.restoreDroppedFeeds();
       const hydrated = await this.feedStorageRepository.hydrateSettings(
         this.settings,
         loadedItemsByFeedId,

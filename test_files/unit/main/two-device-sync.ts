@@ -133,15 +133,22 @@ export async function syncFiles(from: Device, to: Device): Promise<number> {
   return changed.length;
 }
 
-/** Delivers one device's files while the other's own changes stay unsent. */
-export async function deliverOneWay(from: Device, to: Device): Promise<void> {
-  const now = sharedFiles(from.files);
-  for (const [path, content] of now) {
-    if (content === from.synced.get(path)) continue;
-    to.files.set(path, content);
-    to.reload(path);
+/**
+ * Delivers one device's changed files, or only the one at `path`, while the
+ * other's own changes stay unsent.
+ */
+export async function deliverOneWay(
+  from: Device,
+  to: Device,
+  path?: string,
+): Promise<void> {
+  for (const [sent, content] of sharedFiles(from.files)) {
+    if (path !== undefined && sent !== path) continue;
+    if (content === from.synced.get(sent)) continue;
+    to.files.set(sent, content);
+    from.synced.set(sent, content);
+    to.reload(sent);
   }
-  from.synced = now;
   await vi.advanceTimersByTimeAsync(SETTLE_MS);
 }
 

@@ -120,4 +120,66 @@ describe("an older settings file that arrives after a feed was deleted (#2244)",
 
     await expectSettled(["feed-x:1", "Renamed:1"]);
   });
+
+  describe("a feed that is added back with its id", () => {
+    async function restoreFeedOnB(): Promise<void> {
+      b.plugin.settings.feeds.push(feed("feed-y"));
+      await b.plugin.saveSettings();
+    }
+
+    /** Copies all of one device's files to the other, which is closed. */
+    async function restartWithFilesOf(
+      from: Device,
+      closed: Device,
+    ): Promise<Device> {
+      const files = sharedFiles(from.files);
+      for (const path of sharedFiles(closed.files).keys()) {
+        if (!files.has(path)) closed.files.delete(path);
+      }
+      for (const [path, content] of files) closed.files.set(path, content);
+      from.synced = files;
+      return startDevice(undefined, closed);
+    }
+
+    it("stays when its articles arrive after the list, and the other device closed", async () => {
+      await deleteFeedOnA("feed-y");
+      await syncUntilQuiet(a, b);
+      await restoreFeedOnB();
+      await deliverOneWay(b, a, DATA_PATH);
+      await deliverOneWay(b, a);
+      expect(feedState(a)).toEqual(["feed-x:1", "feed-y:1"]);
+      b = await restartWithFilesOf(a, b);
+
+      await expectSettled(["feed-x:1", "feed-y:1"]);
+    });
+
+    it("stays when its articles arrive after this device started", async () => {
+      await deleteFeedOnA("feed-y");
+      await syncUntilQuiet(a, b);
+      await restoreFeedOnB();
+      a.files.set(DATA_PATH, b.files.get(DATA_PATH) ?? "");
+      b.synced.set(DATA_PATH, b.files.get(DATA_PATH) ?? "");
+      const synced = a.synced;
+      a = await startDevice(undefined, a);
+      a.synced = synced;
+      await deliverOneWay(b, a);
+
+      await expectSettled(["feed-x:1", "feed-y:1"]);
+    });
+
+    it("stays when the other device had deleted it while this one was closed", async () => {
+      b.plugin.settings.feeds.splice(1, 1);
+      await b.plugin.saveSettings();
+      a = await restartWithFilesOf(b, a);
+      a.plugin.settings.refreshInterval += 5;
+      await a.plugin.saveSettings();
+      await syncUntilQuiet(a, b);
+      await restoreFeedOnB();
+      await deliverOneWay(b, a, DATA_PATH);
+
+      expect(feedState(a)).toEqual(["feed-x:1", "feed-y:0"]);
+      await deliverOneWay(b, a);
+      await expectSettled(["feed-x:1", "feed-y:1"]);
+    });
+  });
 });

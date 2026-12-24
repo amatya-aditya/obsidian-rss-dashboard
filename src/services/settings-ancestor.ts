@@ -74,7 +74,18 @@ function readOverrides(value: unknown): SettingsOverrides | undefined {
  * Content hashes only, so no feed title or URL is stored.
  */
 export class SettingsAncestorStore {
+  /** Keys of the feeds in the file this device last loaded or wrote (#2244). */
+  private listedFeeds: string[] = [];
+
   constructor(private readonly app: App) {}
+
+  /**
+   * Notes the feeds of a loaded file. A later write that lacks one of them
+   * deletes it here; one that was already gone was deleted elsewhere.
+   */
+  noteListedFeeds(file: Record<string, unknown>): void {
+    this.listedFeeds = Object.keys(digestSettings(file).feeds ?? {});
+  }
 
   /** The stored ancestor, or null when none was recorded or it is unreadable. */
   load(): SettingsAncestor | null {
@@ -128,11 +139,17 @@ export class SettingsAncestorStore {
    * moves the ancestor, and does nothing before there is one.
    */
   noteOwnWrite(file: Record<string, unknown>): void {
+    const written = digestSettings(file);
+    const listed = this.listedFeeds;
+    this.listedFeeds = Object.keys(written.feeds ?? {});
     const ancestor = this.load();
     if (ancestor === null) return;
-    const written = digestSettings(file);
     const own = addOwnValues(ancestor, written);
-    const deletedFeeds = deletedFeedsAfterWrite(ancestor, written);
+    const deletedFeeds = deletedFeedsAfterWrite(
+      ancestor.deletedFeeds,
+      listed,
+      written,
+    );
     const isSame = deletedFeeds.join() === (ancestor.deletedFeeds ?? []).join();
     if (own === null && isSame) return;
     this.save({ ...ancestor, ...(own && { own }), deletedFeeds });

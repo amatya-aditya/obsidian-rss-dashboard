@@ -742,17 +742,18 @@ export function digestSettings(
   return ancestor;
 }
 
-/** The feeds deleted here, once this device wrote `written` (#2244). */
+/**
+ * The feeds deleted here, once this device wrote `written` over a file that
+ * listed the feeds in `listed` (#2244).
+ */
 export function deletedFeedsAfterWrite(
-  ancestor: SettingsAncestor,
+  deletedFeeds: readonly string[] | undefined,
+  listed: readonly string[],
   written: SettingsAncestor,
 ): string[] {
-  const known = new Set([
-    ...(ancestor.deletedFeeds ?? []),
-    ...Object.keys(ancestor.feeds ?? {}),
-    ...Object.keys(ancestor.own?.feeds ?? {}),
-  ]);
-  return [...known].filter((key) => written.feeds?.[key] === undefined);
+  return [...new Set([...(deletedFeeds ?? []), ...listed])].filter(
+    (key) => written.feeds?.[key] === undefined,
+  );
 }
 
 /** Whether this device deleted a feed that a delivered file still lists. */
