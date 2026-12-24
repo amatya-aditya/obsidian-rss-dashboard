@@ -794,7 +794,8 @@ export class SettingsStore {
 
   /**
    * Queues an article-state save when the load replayed changes of this device
-   * that `user-state.json` does not hold. Sync keeps only one device's copy of
+   * that `user-state.json` does not hold, or kept state of a feed that another
+   * device deleted (#2258). Sync keeps only one device's copy of
    * the file, so without this save the other devices would not see them until
    * the next change made here (#2229). The written file covers every replayed
    * change, so loading it again queues nothing.

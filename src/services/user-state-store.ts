@@ -395,12 +395,12 @@ export class UserStateStore {
     if (this.lastKnownStates === null) return;
     const listed = new Set(settings.feeds.map((feed) => feed.feedId ?? ""));
     const { path, states } = this.lastKnownStates;
+    const isListed = (key: string) => listed.has(feedIdOfStateKey(key));
+    if (Object.keys(states).every(isListed)) return;
     this.lastKnownStates = {
       path,
       states: Object.fromEntries(
-        Object.entries(states).filter(([key]) =>
-          listed.has(feedIdOfStateKey(key)),
-        ),
+        Object.entries(states).filter(([key]) => isListed(key)),
       ),
     };
   }

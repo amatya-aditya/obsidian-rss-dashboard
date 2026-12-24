@@ -4,6 +4,7 @@
  * comes back, and its article state has to come back with it (#2258).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FeedItem } from "../../../src/types/types";
 import {
   type Device,
   feed,
@@ -84,7 +85,7 @@ describe("article state of a feed that another device deleted (#2258)", () => {
   async function change(
     device: Device,
     feedId: string,
-    changes: { starred?: boolean; read?: boolean },
+    changes: Partial<Pick<FeedItem, "starred" | "read" | "tags">>,
   ): Promise<void> {
     await device.plugin.updateArticle(
       `guid-${feedId}`,
@@ -150,6 +151,33 @@ describe("article state of a feed that another device deleted (#2258)", () => {
       }
     },
   );
+
+  it("keeps read marks and tags too", async () => {
+    await addStarredFeedOnA("new");
+    const tags = [{ name: "Later", color: "#112233" }];
+    await change(a, "new", { read: true, tags });
+    expect(await syncUntilQuiet(a, b)).toBe(true);
+
+    await deleteOnB(["new"]);
+    await exchange(["state", "data", "shards"]);
+
+    for (const device of [a, b]) {
+      expect(article(device, "new")).toMatchObject({ read: true, tags });
+    }
+  });
+
+  it("does not restore a star removed here while the devices were apart", async () => {
+    await addStarredFeedOnA("new");
+    expect(await syncUntilQuiet(a, b)).toBe(true);
+
+    await change(a, "new", { starred: false });
+    await deleteOnB(["new"]);
+    await exchange(["state", "data", "shards"]);
+
+    for (const device of [a, b]) {
+      expect(article(device, "new")?.starred).toBe(false);
+    }
+  });
 
   it("still takes a star that the other device removed", async () => {
     await addStarredFeedOnA("new");
