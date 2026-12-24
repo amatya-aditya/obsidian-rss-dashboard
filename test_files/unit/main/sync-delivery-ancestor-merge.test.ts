@@ -230,6 +230,128 @@ describe.each(["plugin-default", "vault-location"] as const)(
       expect(notices()).toBe(1);
     });
 
+    it("keeps a second rename when the delivery holds this device's first one (#2237)", async () => {
+      const { plugin, initial, deliver, titles, notices } =
+        await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      await deliver(
+        fileFrom(initial, { "feed-x": "First", "feed-y": "Y on B" }),
+      );
+
+      const expected = ["feed-x:Second", "feed-y:Y on B"];
+      expect(titles().memory).toEqual(expected);
+      expect(titles().disk).toEqual(expected);
+      expect(notices()).toBe(0);
+    });
+
+    it("keeps the second rename when an older delivery came in between (#2237)", async () => {
+      const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      // B sent this before it received either rename.
+      await deliver(fileFrom(initial, { "feed-y": "Y on B" }));
+      await deliver(
+        fileFrom(initial, { "feed-x": "First", "feed-y": "Y on B again" }),
+      );
+
+      expect(titles().disk).toEqual(["feed-x:Second", "feed-y:Y on B again"]);
+    });
+
+    it("keeps a setting changed twice here (#2237)", async () => {
+      const { plugin, initial, deliver, diskSettings } =
+        await startPlugin(mode);
+
+      plugin.settings.refreshInterval = 45;
+      await plugin.saveSettings();
+      plugin.settings.refreshInterval = 90;
+      await plugin.saveSettings();
+      await deliver({
+        ...fileFrom(initial, { "feed-y": "Y on B" }),
+        refreshInterval: 45,
+      });
+
+      expect(plugin.settings.refreshInterval).toBe(90);
+      expect(diskSettings().refreshInterval).toBe(90);
+    });
+
+    it("lets the other device return to an older name once both agreed on a newer one (#2237)", async () => {
+      const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      // B has the second rename, so the first one is a new choice from here on.
+      await deliver(
+        fileFrom(initial, { "feed-x": "Second", "feed-y": "Y on B" }),
+      );
+      await renameHere(plugin, "feed-x", "Third");
+      await deliver(fileFrom(initial, { "feed-x": "First" }));
+
+      expect(titles().disk).toEqual(["feed-x:First", "feed-y:Y"]);
+    });
+
+    it.each(["feed", "setting"] as const)(
+      "settles when the other device sets a %s back to this device's earlier value (#2237)",
+      async (kind) => {
+        const a = await startPlugin(mode);
+        const b = await startPlugin(mode);
+        const change = async (
+          { plugin }: Harness,
+          title: string,
+          interval: number,
+        ): Promise<void> => {
+          if (kind === "feed") return renameHere(plugin, "feed-x", title);
+          plugin.settings.refreshInterval = interval;
+          return plugin.saveSettings();
+        };
+        const state = ({ titles, diskSettings }: Harness): string =>
+          `${titles().memory[0]} ${titles().disk[0]} ${String(diskSettings().refreshInterval)}`;
+
+        await change(b, "First", 45);
+        await change(b, "Second", 90);
+        await a.deliver(b.diskSettings());
+        await change(a, "First", 45);
+
+        for (let round = 0; round < 8; round += 1) {
+          await b.deliver(a.diskSettings());
+          await a.deliver(b.diskSettings());
+        }
+
+        expect(state(a)).toBe(state(b));
+        const settled = state(a);
+        await b.deliver(a.diskSettings());
+        expect(state(b)).toBe(settled);
+      },
+    );
+
+    it("lets the delivery win a conflict when another edit is saved inside the load (#2237)", async () => {
+      const { app, plugin, initial, deliver, titles, notices } =
+        await startPlugin(mode);
+      await renameHere(plugin, "feed-x", "X on A");
+      await renameHere(plugin, "feed-x", "X on A again");
+      const adapter = app.vault.adapter as unknown as VaultAdapterStub;
+      const read = adapter.read.bind(adapter);
+      let edited = false;
+      vi.spyOn(adapter, "read").mockImplementation(async (path) => {
+        const content = await read(path);
+        if (path.startsWith(SHARD_FOLDER) && !edited) {
+          edited = true;
+          plugin.settings.refreshInterval = 77;
+        }
+        return content;
+      });
+
+      await deliver(fileFrom(initial, { "feed-x": "X on B" }));
+
+      expect(edited).toBe(true);
+      expect(titles().memory[0]).toBe("feed-x:X on B");
+      expect(titles().disk[0]).toBe("feed-x:X on B");
+      expect(plugin.settings.refreshInterval).toBe(77);
+      expect(notices()).toBe(1);
+    });
+
     it("writes nothing more once the merged file has settled (no loop)", async () => {
       const { plugin, initial, deliver, diskSettings } =
         await startPlugin(mode);
@@ -391,13 +513,13 @@ describe.each(["plugin-default", "vault-location"] as const)(
 
     it("lets the delivered file stand when the merge cannot run, and merges the next one", async () => {
       const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "X renamed on A");
       const load = vi
         .spyOn(SettingsAncestorStore.prototype, "load")
         .mockImplementationOnce(() => {
           throw new Error("storage unavailable");
         });
-
-      await renameHere(plugin, "feed-x", "X renamed on A");
       await deliver(fileFrom(initial, { "feed-y": "Y on B" }));
       expect(titles().memory).toEqual(["feed-x:X", "feed-y:Y on B"]);
       load.mockRestore();

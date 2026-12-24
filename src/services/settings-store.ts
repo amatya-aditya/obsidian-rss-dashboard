@@ -49,6 +49,7 @@ import {
   groupsKeptFromMemory,
   mergeSettingsAgainstAncestor,
   mergeSettingsGroups,
+  type SettingsAncestor,
 } from "./settings-group-merge";
 import { SettingsAncestorStore } from "./settings-ancestor";
 import {
@@ -119,6 +120,11 @@ interface SettingsBeforeReload {
   filePath: string | null;
   /** Articles in memory before the load, for a feed the file lacks. */
   itemsBefore: Map<string, FeedItem[]>;
+  /**
+   * The ancestor from before the load: a save inside the load writes the
+   * delivered values, which must not count as written here (#2237).
+   */
+  ancestor: SettingsAncestor | null;
 }
 
 export interface SettingsStoreOptions {
@@ -1484,7 +1490,18 @@ export class SettingsStore {
         : this.pluginDataBaseline,
       filePath,
       itemsBefore: this.collectLoadedItems(),
+      ancestor: this.loadAncestor(),
     };
+  }
+
+  /** Without a readable one, the delivered file stands. */
+  private loadAncestor(): SettingsAncestor | null {
+    try {
+      return this.ancestor.load();
+    } catch (error) {
+      storageLog("Could not read the settings ancestor", { error });
+      return null;
+    }
   }
 
   /**
@@ -1540,7 +1557,7 @@ export class SettingsStore {
     before: SettingsBeforeReload,
     file: Record<string, unknown>,
   ): Promise<void> {
-    const ancestor = this.ancestor.load();
+    const ancestor = before.ancestor;
     this.ancestor.record(file);
     if (ancestor === null) return;
     const result = mergeSettingsAgainstAncestor(
@@ -1549,6 +1566,7 @@ export class SettingsStore {
       before.memory as unknown as Record<string, unknown>,
       { diskWinsConflicts: true },
     );
+    this.ancestor.settle(file, result.merged, !this.isStagedArrivalReadOnly);
     if (this.isStagedArrivalReadOnly && Array.isArray(file.feeds)) {
       const asFeedEntries = (value: unknown): Record<string, unknown>[] =>
         Array.isArray(value)
@@ -2070,7 +2088,18 @@ export class SettingsStore {
         await this.savePluginData(settingsData, true, requireWrite);
         storageLog("Metadata saved to plugin default location");
       }
+      this.noteOwnSettingsWrite(settingsData);
     };
+  }
+
+  /** A failure only costs a later merge its hint, so it never fails the save. */
+  private noteOwnSettingsWrite(written: RssDashboardSettings): void {
+    if (this.settings.storageMode !== "vault-shards-v2") return;
+    try {
+      this.ancestor.noteOwnWrite(written as unknown as Record<string, unknown>);
+    } catch (error) {
+      storageLog("Could not record this device's settings write", { error });
+    }
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {

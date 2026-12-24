@@ -61,6 +61,20 @@ whole.
   edited the same entry, the delivery wins and the discarded local value is logged
   by entry id. If one side edited an entry and the other deleted it, the edit
   wins, logged by id.
+- **This device's own earlier values.** Beside the ancestor, the device keeps
+  hashes of the last values it wrote for each entry. If both sides seem to have
+  changed an entry, but the delivery holds one of those values, the other device
+  only received an earlier change made here. This device's newer value then
+  stands, without a Notice. The values of an entry are dropped once a delivery
+  and the merged result agree on it (#2237).
+- **Giving way.** The device counts how often one of its values stood against the
+  same delivered value. After five deliveries it takes the delivered value, with
+  the usual Notice. Without a limit, two devices that each keep their own value
+  overwrite each other for as long as both run, for example when the other
+  device sets an entry back to its earlier value. The limit is above one because
+  a device can send its old value again before the newer file reaches it.
+  Deliveries that arrive while storage is read-only are not counted, and neither
+  is an entry that only one side has (#2237).
 - **Order.** When the delivery wins its conflicts, the delivered order of feeds
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
@@ -94,6 +108,13 @@ whole.
   sees A's rename and renames the feed back, A keeps its rename. If B deletes a
   feed after seeing A's edit, A's edit resurrects it. The merge errs toward
   keeping data.
+- An entry changed twice here and set back to its first state still takes the
+  delivered value, because it then looks unchanged.
+- A feed or folder added and removed here, or renamed and then removed, between
+  two deliveries can come back.
+- If one device deletes a feed or folder that the other just added or renamed,
+  before the other received any file from it, both keep their own state and
+  write again after each delivery. The limit above does not end that.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.
