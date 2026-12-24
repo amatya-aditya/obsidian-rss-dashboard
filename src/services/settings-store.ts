@@ -228,6 +228,8 @@ export class SettingsStore {
   /** The article-state refresh a save started for an unseen synced change. */
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
+  /** A delivery's reload, until this device's own edits are merged back. */
+  private deliveryReload: Promise<void> | null = null;
   private resolveLoadGate: (() => void) | null = null;
 
   /** What the last load read, before any edit, in the form a save writes. */
@@ -1147,22 +1149,41 @@ export class SettingsStore {
     }, 1500);
   }
 
-  /** Resolves once no import, load or save is running. */
+  /** Resolves once no import, load, delivery merge or save is running. */
   private async settleStorageWork(): Promise<void> {
-    while (this.importRun || this.loadGate || this.runningSaves.size > 0) {
+    while (
+      this.importRun ||
+      this.loadGate ||
+      this.deliveryReload ||
+      this.runningSaves.size > 0
+    ) {
       if (this.importRun) await this.importRun;
+      if (this.deliveryReload) await this.deliveryReload;
       await this.settleLoadGate();
       await Promise.allSettled([...this.runningSaves]);
     }
   }
 
-  /** Loads what another device delivered, keeping this device's own edits. */
+  /**
+   * Loads what another device delivered, keeping this device's own edits. One
+   * at a time: a reload that started between another's load and its merge closed
+   * the write gate, so the merge was skipped and the edits were lost (#2227).
+   */
   private async reloadAfterDelivery(): Promise<void> {
     await this.settleStorageWork();
-    const before = this.captureBeforeReload();
-    await this.options.loadSettings();
-    if (before !== null) await this.keepEditsAfterDelivery(before);
-    await this.flushDeferredStagedArrivalSave();
+    let finish: () => void = () => {};
+    this.deliveryReload = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    try {
+      const before = this.captureBeforeReload();
+      await this.options.loadSettings();
+      if (before !== null) await this.keepEditsAfterDelivery(before);
+      await this.flushDeferredStagedArrivalSave();
+    } finally {
+      this.deliveryReload = null;
+      finish();
+    }
   }
 
   /**
@@ -1306,14 +1327,13 @@ export class SettingsStore {
    */
   async holdStorageForImport<T>(run: () => Promise<T>): Promise<T> {
     do {
-      if (this.importRun) await this.importRun;
-      await this.settleLoadGate();
-      await Promise.allSettled([...this.runningSaves]);
+      await this.settleStorageWork();
       await this.loadUnseenChangesBeforeImport();
     } while (
       // Work that started during the last step; no await may follow this check.
       this.importRun ||
       this.loadGate ||
+      this.deliveryReload ||
       this.runningSaves.size > 0
     );
     let finish: () => void = () => {};

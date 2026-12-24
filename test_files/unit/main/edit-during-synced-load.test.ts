@@ -381,6 +381,35 @@ describe("edits made while synced files load (#2227)", () => {
     );
   });
 
+  it("keeps edits when a second reload waits for the one that is running", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    // A first real save gives the file the form another device would send.
+    plugin.settings.refreshInterval += 5;
+    await plugin.saveSettings();
+    const delivered = structuredClone(dataFile);
+    delivered.feeds[0].title = "Renamed elsewhere";
+    dataFile = delivered;
+    await plugin.onExternalSettingsChange();
+    const load = holdBeforeReplacing(plugin);
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    expect(load.reached()).toBe(true);
+
+    await renameOther(plugin);
+    await addFeed(plugin);
+    // The shard's own reload is due while the first one still runs.
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    load.release();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    const all = ["Renamed elsewhere", "Renamed", "Added"];
+    expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
+    expect(titlesOnDisk()).toEqual(all);
+    expect(guids(feedById(plugin, "feed-3"))).toEqual(["guid-added"]);
+    expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
+  });
+
   it("lets a save that is still writing finish before it loads", async () => {
     const plugin = await startPlugin();
     vi.useFakeTimers();
