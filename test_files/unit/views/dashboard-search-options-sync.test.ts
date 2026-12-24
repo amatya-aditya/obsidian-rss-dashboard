@@ -48,8 +48,11 @@ describe("Search settings shared by the sidebar and Dashboard", () => {
     await internals.render();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     internals.mobileSidebarModal?.close();
+    // Closing the view clears its sidebar's search timer, which would otherwise
+    // fire after jsdom is gone (#2248).
+    await view.onClose();
     document.body.empty();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
