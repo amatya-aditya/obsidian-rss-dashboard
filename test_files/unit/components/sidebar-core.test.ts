@@ -1178,6 +1178,40 @@ describe("Sidebar Core", () => {
       );
     });
 
+    it("marks a feed whose file is too large for Obsidian Sync Standard and says why in the refresh details", () => {
+      const largeFeed = createFeed({ title: "Large", feedId: "feed-large" });
+      const smallFeed = createFeed({
+        title: "Small",
+        feedId: "feed-small",
+        url: "https://example.com/small.xml",
+      });
+      settings.feeds = [largeFeed, smallFeed];
+      plugin.getLargeShardBytes = vi.fn((feed: Feed) =>
+        feed.feedId === "feed-large" ? 5.2 * 1024 * 1024 : null,
+      );
+
+      const sidebar = new Sidebar(
+        app,
+        container,
+        plugin as unknown as RssDashboardPlugin,
+        settings,
+        options,
+        callbacks,
+      );
+      sidebar.render();
+
+      const text = document.body.textContent ?? "";
+      // Later tests assert on the whole body, so leave it empty.
+      const badges = container.querySelectorAll(
+        ".rss-dashboard-feed-shard-warning-badge",
+      );
+      document.body.empty();
+      expect(badges).toHaveLength(1);
+      expect(text).toContain(
+        "This feed's file is 5.2 MB. Obsidian Sync Standard does not sync files over 5 MB",
+      );
+    });
+
     it("leaves per-feed missing-shard warnings to the dashboard's single alert when the storage folder is hidden from sync", () => {
       settings.feeds = [
         createFeed({ title: "Missing one", feedId: "feed-1" }),
