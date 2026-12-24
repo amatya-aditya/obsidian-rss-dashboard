@@ -230,6 +230,68 @@ describe.each(["plugin-default", "vault-location"] as const)(
       expect(notices()).toBe(1);
     });
 
+    it("keeps a second rename when the delivery holds this device's first one (#2237)", async () => {
+      const { plugin, initial, deliver, titles, notices } =
+        await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      await deliver(
+        fileFrom(initial, { "feed-x": "First", "feed-y": "Y on B" }),
+      );
+
+      const expected = ["feed-x:Second", "feed-y:Y on B"];
+      expect(titles().memory).toEqual(expected);
+      expect(titles().disk).toEqual(expected);
+      expect(notices()).toBe(0);
+    });
+
+    it("keeps the second rename when an older delivery came in between (#2237)", async () => {
+      const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      // B sent this before it received either rename.
+      await deliver(fileFrom(initial, { "feed-y": "Y on B" }));
+      await deliver(
+        fileFrom(initial, { "feed-x": "First", "feed-y": "Y on B again" }),
+      );
+
+      expect(titles().disk).toEqual(["feed-x:Second", "feed-y:Y on B again"]);
+    });
+
+    it("keeps a setting changed twice here (#2237)", async () => {
+      const { plugin, initial, deliver, diskSettings } =
+        await startPlugin(mode);
+
+      plugin.settings.refreshInterval = 45;
+      await plugin.saveSettings();
+      plugin.settings.refreshInterval = 90;
+      await plugin.saveSettings();
+      await deliver({
+        ...fileFrom(initial, { "feed-y": "Y on B" }),
+        refreshInterval: 45,
+      });
+
+      expect(plugin.settings.refreshInterval).toBe(90);
+      expect(diskSettings().refreshInterval).toBe(90);
+    });
+
+    it("lets the other device return to an older name once both agreed on a newer one (#2237)", async () => {
+      const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "First");
+      await renameHere(plugin, "feed-x", "Second");
+      // B has the second rename, so the first one is a new choice from here on.
+      await deliver(
+        fileFrom(initial, { "feed-x": "Second", "feed-y": "Y on B" }),
+      );
+      await renameHere(plugin, "feed-x", "Third");
+      await deliver(fileFrom(initial, { "feed-x": "First" }));
+
+      expect(titles().disk).toEqual(["feed-x:First", "feed-y:Y"]);
+    });
+
     it("writes nothing more once the merged file has settled (no loop)", async () => {
       const { plugin, initial, deliver, diskSettings } =
         await startPlugin(mode);
@@ -391,13 +453,13 @@ describe.each(["plugin-default", "vault-location"] as const)(
 
     it("lets the delivered file stand when the merge cannot run, and merges the next one", async () => {
       const { plugin, initial, deliver, titles } = await startPlugin(mode);
+
+      await renameHere(plugin, "feed-x", "X renamed on A");
       const load = vi
         .spyOn(SettingsAncestorStore.prototype, "load")
         .mockImplementationOnce(() => {
           throw new Error("storage unavailable");
         });
-
-      await renameHere(plugin, "feed-x", "X renamed on A");
       await deliver(fileFrom(initial, { "feed-y": "Y on B" }));
       expect(titles().memory).toEqual(["feed-x:X", "feed-y:Y on B"]);
       load.mockRestore();

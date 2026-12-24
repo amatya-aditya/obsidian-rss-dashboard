@@ -601,7 +601,7 @@ A change to a watched file (`data.json` or `user-state.json` in [[Metadata stora
 _Avoid_: Suppression window, echo
 
 **Ancestor**:
-The `data.json` state this device last knew to be shared with the others: what the last [[Sync delivery]] it loaded held, never what it last saved. A delivery is merged against it per entry, so an edit made here survives a delivery that never saw it. It is device-local and never synced. Without one, the delivery wins whole (#1452).
+The `data.json` state this device last knew to be shared with the others: what the last [[Sync delivery]] it loaded held, never what it last saved. Beside it, the device keeps hashes of the values it wrote itself, so its own earlier change coming back is not read as another device's edit (#2237). A delivery is merged against it per entry, so an edit made here survives a delivery that never saw it. It is device-local and never synced. Without one, the delivery wins whole (#1452).
 _Avoid_: Common base, last synced copy
 
 **Sync delivery**:

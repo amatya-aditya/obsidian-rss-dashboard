@@ -61,6 +61,12 @@ whole.
   edited the same entry, the delivery wins and the discarded local value is logged
   by entry id. If one side edited an entry and the other deleted it, the edit
   wins, logged by id.
+- **This device's own earlier values.** Beside the ancestor, the device keeps
+  hashes of the last values it wrote for each entry. If both sides seem to have
+  changed an entry, but the delivery holds one of those values, the other device
+  only received an earlier change made here. This device's newer value then
+  stands, without a Notice. The values of an entry are dropped once a delivery
+  and the merged result agree on it (#2237).
 - **Order.** When the delivery wins its conflicts, the delivered order of feeds
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
@@ -94,6 +100,12 @@ whole.
   sees A's rename and renames the feed back, A keeps its rename. If B deletes a
   feed after seeing A's edit, A's edit resurrects it. The merge errs toward
   keeping data.
+- An entry changed twice here and set back to its first state still takes the
+  delivered value, because it then looks unchanged. Keeping this device's value
+  there could make two devices that toggle the same switch overwrite each other
+  without end. In theory, that can still happen when both devices give one entry
+  the same two new values in opposite order before they sync.
+- A feed or folder added and removed here between two deliveries can come back.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.

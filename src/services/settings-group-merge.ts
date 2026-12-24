@@ -75,6 +75,18 @@ export interface SettingsAncestor {
   groups: Record<string, string>;
   feeds?: Record<string, string>;
   folders?: Record<string, string>;
+  own?: OwnSettingsValues;
+}
+
+/**
+ * Hashes of the values this device wrote for an entry, newest last, under the
+ * ancestor's keys. A delivery that holds one of them carries this device's own
+ * earlier change, not an edit of the other device (#2237).
+ */
+export interface OwnSettingsValues {
+  groups: Record<string, string[]>;
+  feeds: Record<string, string[]>;
+  folders: Record<string, string[]>;
 }
 
 /** How a merge settles a group or entry both sides changed (ADR 0036). */
@@ -286,6 +298,8 @@ interface EntryMerge {
 interface EntryMergeOptions {
   /** The ancestor's hash for an entry, or undefined when it held none. */
   baseHash: (key: string, entry: Entry | undefined) => string | undefined;
+  /** The values this device wrote for an entry (#2237). */
+  ownHashes: (key: string, entry: Entry | undefined) => string[] | undefined;
   disk: Map<string, Entry>;
   memory: Map<string, Entry>;
   group: SettingsEntryGroup;
@@ -331,6 +345,13 @@ function mergeEntries(options: EntryMergeOptions): EntryMerge {
         chosen.set(key, options.project(onDisk, inMemory));
         adopted.push(entryRef(options.group, key));
       }
+      continue;
+    }
+
+    // The other device only holds an earlier change made here (#2237).
+    const own = options.ownHashes(key, onDisk ?? inMemory);
+    if (inMemory !== undefined && own?.includes(diskHash)) {
+      chosen.set(key, options.project(inMemory, inMemory));
       continue;
     }
 
@@ -485,12 +506,12 @@ function feedAncestorKey(kind: "i" | "u", value: string): string {
   return hashText(`${kind}:${value}`);
 }
 
-/** The ancestor's hash for a resolved feed key, by id, else by url. */
-function feedBaseHash(
-  stored: Record<string, string>,
+/** What an ancestor stores for a resolved feed key, by id, else by url. */
+function storedForFeed<T>(
+  stored: Record<string, T>,
   key: string,
   entry: Entry | undefined,
-): string | undefined {
+): T | undefined {
   const url = typeof entry?.url === "string" ? entry.url : undefined;
   return (
     stored[feedAncestorKey("i", key)] ??
@@ -512,7 +533,9 @@ function mergeFeedsGroup(
   if (stored === undefined || onDisk === null || inMemory === null) return null;
 
   const merged = mergeEntries({
-    baseHash: (key, entry) => feedBaseHash(stored, key, entry),
+    baseHash: (key, entry) => storedForFeed(stored, key, entry),
+    ownHashes: (key, entry) =>
+      storedForFeed(ancestor.own?.feeds ?? {}, key, entry),
     disk: onDisk.entries,
     memory: inMemory.entries,
     group: "feeds",
@@ -549,6 +572,7 @@ function mergeFoldersGroup(
 
   const merged = mergeEntries({
     baseHash: (path) => stored[hashText(path)],
+    ownHashes: (path) => ancestor.own?.folders[hashText(path)],
     disk: onDisk.entries,
     memory: inMemory.entries,
     group: "folders",
@@ -657,6 +681,74 @@ export function digestSettings(
   return ancestor;
 }
 
+/** Old values kept per entry; more changes than this between syncs are rare. */
+const OWN_VALUES_PER_ENTRY = 20;
+
+/**
+ * Adds the values of a settings file this device wrote to its own values, or
+ * returns null when it holds nothing new. A value the ancestor already has is
+ * left out, and so are the settings every device rewrites on its own.
+ */
+export function addOwnValues(
+  ancestor: SettingsAncestor,
+  written: SettingsAncestor,
+): OwnSettingsValues | null {
+  const own = structuredClone(
+    ancestor.own ?? { groups: {}, feeds: {}, folders: {} },
+  );
+  let changed = false;
+  const add = (
+    values: Record<string, string[]>,
+    shared: Record<string, string> | undefined,
+    hashes: Record<string, string> | undefined,
+  ): void => {
+    for (const [key, hash] of Object.entries(hashes ?? {})) {
+      const known = values[key] ?? [];
+      if (known.at(-1) === hash) continue;
+      if (known.length === 0 && shared?.[key] === hash) continue;
+      values[key] = [...known.filter((value) => value !== hash), hash].slice(
+        -OWN_VALUES_PER_ENTRY,
+      );
+      changed = true;
+    }
+  };
+  // `feeds` and `folders` are kept per entry, not as one value.
+  const groups = Object.fromEntries(
+    Object.entries(written.groups).filter(
+      ([key]) =>
+        key !== "feeds" && key !== "folders" && !SETTINGS_BOOKKEEPING.has(key),
+    ),
+  );
+  add(own.groups, ancestor.groups, groups);
+  add(own.feeds, ancestor.feeds, written.feeds);
+  add(own.folders, ancestor.folders, written.folders);
+  return changed ? own : null;
+}
+
+/**
+ * Drops the own values of every entry the delivered file and the merged result
+ * agree on: both devices have it, so an older value coming back is a new edit.
+ */
+export function dropSettledOwnValues(
+  own: OwnSettingsValues,
+  delivered: SettingsAncestor,
+  merged: SettingsAncestor,
+): OwnSettingsValues {
+  const unsettled = (
+    values: Record<string, string[]>,
+    left: Record<string, string> | undefined,
+    right: Record<string, string> | undefined,
+  ): Record<string, string[]> =>
+    Object.fromEntries(
+      Object.entries(values).filter(([key]) => left?.[key] !== right?.[key]),
+    );
+  return {
+    groups: unsettled(own.groups, delivered.groups, merged.groups),
+    feeds: unsettled(own.feeds, delivered.feeds, merged.feeds),
+    folders: unsettled(own.folders, delivered.folders, merged.folders),
+  };
+}
+
 /**
  * Three-way merge of the settings file (#1431), per top-level group, with
  * `feeds` and `folders` merged per entry so two devices can each change a
@@ -729,6 +821,7 @@ export function mergeSettingsAgainstAncestor(
     }
     const perEntry = perEntryMerge(key, ancestor, disk, memory, options);
     if (perEntry === null) {
+      if (ancestor.own?.groups[key]?.includes(onDisk)) continue;
       const quiet =
         options.diskWinsConflicts === true && SETTINGS_BOOKKEEPING.has(key);
       if (!quiet) conflicts.push(key);

@@ -54,6 +54,52 @@ describe("SettingsAncestorStore", () => {
     expect(store.load()).toBeNull();
   });
 
+  it("keeps this device's own values when a delivery moves the ancestor (#2237)", () => {
+    store.record({ refreshInterval: 30 });
+    store.noteOwnWrite({ refreshInterval: 45 });
+    store.noteOwnWrite({ refreshInterval: 90 });
+
+    store.record({ refreshInterval: 30, other: true });
+
+    const own = new SettingsAncestorStore(app).load()?.own;
+    expect(own?.groups.refreshInterval).toHaveLength(2);
+  });
+
+  it("forgets the own values of an entry once a delivery settled it (#2237)", () => {
+    store.record({ refreshInterval: 30, other: 1 });
+    store.noteOwnWrite({ refreshInterval: 45, other: 2 });
+
+    store.settle(
+      { refreshInterval: 45, other: 1 },
+      { refreshInterval: 45, other: 2 },
+    );
+
+    expect(Object.keys(store.load()?.own?.groups ?? {})).toEqual(["other"]);
+  });
+
+  it("stores nothing for a write that changes nothing, or a refresh time (#2237)", () => {
+    store.record({ refreshInterval: 30, lastRefreshTimestamp: 1 });
+
+    store.noteOwnWrite({ refreshInterval: 30, lastRefreshTimestamp: 2 });
+
+    expect(store.load()?.own).toBeUndefined();
+  });
+
+  it("notes no write before there is an ancestor (#2237)", () => {
+    store.noteOwnWrite({ refreshInterval: 45 });
+
+    expect(store.load()).toBeNull();
+  });
+
+  it("drops malformed own values but keeps the ancestor (#2237)", () => {
+    app.saveLocalStorage(SETTINGS_ANCESTOR_STORAGE_KEY, {
+      groups: { a: "h" },
+      own: { groups: { a: "not a list" }, feeds: {}, folders: {} },
+    });
+
+    expect(store.load()).toEqual({ groups: { a: "h" } });
+  });
+
   it("drops a malformed feeds map but keeps the groups", () => {
     app.saveLocalStorage(SETTINGS_ANCESTOR_STORAGE_KEY, {
       groups: { a: "h" },

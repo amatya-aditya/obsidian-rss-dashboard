@@ -1319,6 +1319,7 @@ export class SettingsStore {
       before.memory as unknown as Record<string, unknown>,
       { diskWinsConflicts: true },
     );
+    this.ancestor.settle(file, result.merged);
     if (this.isStagedArrivalReadOnly && Array.isArray(file.feeds)) {
       const asFeedEntries = (value: unknown): Record<string, unknown>[] =>
         Array.isArray(value)
@@ -1822,7 +1823,18 @@ export class SettingsStore {
         await this.savePluginData(settingsData, true, requireWrite);
         storageLog("Metadata saved to plugin default location");
       }
+      this.noteOwnSettingsWrite(settingsData);
     };
+  }
+
+  /** A failure only costs a later merge its hint, so it never fails the save. */
+  private noteOwnSettingsWrite(written: RssDashboardSettings): void {
+    if (this.settings.storageMode !== "vault-shards-v2") return;
+    try {
+      this.ancestor.noteOwnWrite(written as unknown as Record<string, unknown>);
+    } catch (error) {
+      storageLog("Could not record this device's settings write", { error });
+    }
   }
 
   async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
