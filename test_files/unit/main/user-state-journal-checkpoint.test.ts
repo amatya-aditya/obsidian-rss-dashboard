@@ -20,6 +20,7 @@ import {
 } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
 import { UserStateJournal } from "../../../src/services/user-state-journal";
 import {
   DEFAULT_SETTINGS,
@@ -1246,5 +1247,113 @@ describe("saved changes outlive another device's snapshot (#2191)", () => {
 
     expect(rename).not.toHaveBeenCalled();
     expect(journalRecords(app)).toHaveLength(2);
+  });
+});
+
+describe("kept journal records and a switch back to Shard storage v2 (#2191)", () => {
+  const KEEP = { name: "Keep", color: "#ffffff" };
+
+  /** Leaves v2 with one kept record per article, then changes one article in legacy mode. */
+  async function legacyPluginWithKeptRecords(): Promise<RssDashboardPlugin> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        states: {
+          [`feed-1:${GUID}`]: { starred: true, tags: [KEEP] },
+          [`feed-1:${SECOND_GUID}`]: { starred: true, tags: [KEEP] },
+        },
+      }),
+    );
+    const { plugin } = await startPlugin();
+    for (const guid of [GUID, SECOND_GUID]) {
+      await changeArticle(plugin, guid, { read: true });
+    }
+    expect(journalRecords(app)).toHaveLength(2);
+    await plugin.revertToLegacyJsonStorageWithOptions({
+      deleteShardFolder: false,
+    });
+
+    const { plugin: legacy } = await startPlugin({
+      storageMode: "legacy-json",
+      feeds: structuredClone(plugin.settings.feeds),
+    });
+    await changeArticle(legacy, SECOND_GUID, { read: false });
+    return legacy;
+  }
+
+  async function changeArticle(
+    plugin: RssDashboardPlugin,
+    guid: string,
+    changes: Partial<FeedItem>,
+  ): Promise<void> {
+    const target = plugin.settings.feeds[0].items.find(
+      (entry) => entry.guid === guid,
+    );
+    Object.assign(target ?? {}, changes);
+    await plugin.queueArticleStateSave([{ feedUrl: FEED_URL, guid, changes }]);
+    await plugin.flushPendingWrites();
+  }
+
+  function expectLegacyStateKept(plugin: RssDashboardPlugin): void {
+    expect(
+      plugin.settings.feeds[0].items.map(({ guid, read, starred, tags }) => ({
+        guid,
+        read,
+        starred,
+        tags: tags?.map((tag) => tag.name),
+      })),
+    ).toEqual([
+      { guid: GUID, read: true, starred: true, tags: ["Keep"] },
+      { guid: SECOND_GUID, read: false, starred: true, tags: ["Keep"] },
+    ]);
+  }
+
+  it("keeps article state when the leftover user-state.json was deleted", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    adapterFiles(app).delete(USER_STATE_PATH);
+
+    await plugin.migrateToVaultShardsV2();
+
+    expectLegacyStateKept(plugin);
+    expect(snapshot(app).states[`feed-1:${GUID}`]).toMatchObject({
+      read: true,
+      starred: true,
+    });
+  });
+
+  it("keeps article state when the switch uses another folder", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    plugin.settings.storageFolder = "news/feeds";
+
+    await plugin.migrateToVaultShardsV2();
+
+    expectLegacyStateKept(plugin);
+  });
+
+  it("keeps article state when a settings bundle switches the storage mode", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    const repository = new FeedStorageRepository(app);
+    repository.configureDeviceLocalJournal({
+      pluginDir: PLUGIN_DIR,
+      isPersistenceSuppressed: () => false,
+      getStorageMode: () => plugin.settings.storageMode,
+    });
+    const bundle = repository.buildSettingsBundle({
+      ...plugin.settings,
+      storageMode: "vault-shards-v2",
+      storageFolder: "news/feeds",
+      metadataStorageMode: "vault-location",
+      metadataStorageFolder: "news",
+    });
+
+    await repository.importSettingsBundle(
+      bundle,
+      plugin.settings,
+      vi.fn<(data: unknown) => Promise<void>>().mockResolvedValue(undefined),
+    );
+
+    expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+    expectLegacyStateKept(plugin);
   });
 });
