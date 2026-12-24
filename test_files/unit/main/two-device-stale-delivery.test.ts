@@ -11,6 +11,7 @@ import {
   feedState,
   FOLDER,
   SETTLE_MS,
+  SHARDS,
   sharedFiles,
   startDevice,
   syncUntilQuiet,
@@ -119,6 +120,23 @@ describe("an older settings file that arrives after a feed was deleted (#2244)",
     await deliverOneWay(b, a);
 
     await expectSettled(["feed-x:1", "Renamed:1"]);
+  });
+
+  it("ignores an old article file once both devices agree on the delete", async () => {
+    const shard = `${SHARDS}/feed-y.json`;
+    const oldShard = b.files.get(shard) ?? "";
+    await deleteFeedOnA("feed-y");
+    await changeSettingOnB();
+    await deliverOneWay(b, a);
+    await syncUntilQuiet(a, b);
+    await changeSettingOnB();
+    await syncUntilQuiet(a, b);
+
+    a.files.set(shard, oldShard);
+    a.reload(shard);
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+
+    await expectSettled(["feed-x:1"]);
   });
 
   describe("a feed that is added back with its id", () => {

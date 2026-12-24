@@ -123,12 +123,14 @@ export async function syncFiles(from: Device, to: Device): Promise<number> {
   );
   for (const path of changed) {
     const content = now.get(path);
-    if (content === undefined) to.files.delete(path);
-    else to.files.set(path, content);
+    // What the other device changed itself since stays unsent.
+    for (const files of [to.files, to.synced]) {
+      if (content === undefined) files.delete(path);
+      else files.set(path, content);
+    }
     to.reload(path);
   }
   from.synced = now;
-  to.synced = sharedFiles(to.files);
   await vi.advanceTimersByTimeAsync(SETTLE_MS);
   return changed.length;
 }

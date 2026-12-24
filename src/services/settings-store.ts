@@ -709,6 +709,20 @@ export class SettingsStore {
     }
   }
 
+  /**
+   * Forgets a dropped feed that a delivered file no longer lists: the other
+   * device took the delete, so a shard that arrives later is an old one (#2244).
+   */
+  private forgetAgreedDeletes(file: Record<string, unknown>): void {
+    if (!Array.isArray(file.feeds)) return;
+    const listed = new Set(
+      (file.feeds as Partial<Feed>[]).map((feed) => feed?.feedId),
+    );
+    for (const feedId of [...this.droppedFeeds.keys()]) {
+      if (!listed.has(feedId)) this.droppedFeeds.delete(feedId);
+    }
+  }
+
   /** The delivered file without the feeds its load dropped (#2244). */
   private withoutDroppedFeeds(
     file: Record<string, unknown>,
@@ -1629,6 +1643,7 @@ export class SettingsStore {
     const ancestor = before.ancestor;
     // Unrecorded, a dropped feed reads as added if the other device keeps it.
     const merging = this.withoutDroppedFeeds(file);
+    this.forgetAgreedDeletes(file);
     this.ancestor.record(merging);
     if (ancestor === null) return;
     const result = mergeSettingsAgainstAncestor(

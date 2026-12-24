@@ -85,7 +85,9 @@ whole.
   the shard in read-only mode, and the merge treats the file as if it did not list
   the feed. If the other device changed the feed, it writes the feed and its shard
   again, and the feed then comes back with its articles. A dropped feed also comes
-  back when its shard arrives later, because another device then restored it. The
+  back when its shard arrives later, because another device then restored it, or
+  refreshed it before it saw the delete. Once a delivered file no longer lists the
+  feed, both devices agree on the delete, and a later shard is ignored. The
   dropped entry is kept in memory only, since device-local storage holds no feed
   title or URL. A restart between the list and the shard therefore leaves the feed
   deleted (#2244).
