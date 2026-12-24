@@ -683,6 +683,11 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
+  /** Forgets the last known article state of feeds that are not listed. */
+  public forgetUnlistedArticleState(settings: RssDashboardSettings): void {
+    this.userState.forgetUnlistedStates(settings);
+  }
+
   /** Whether the loaded `user-state.json` lacked a change of this device. */
   public userStateLacksChangesOfThisDevice(): boolean {
     return this.userState.lacksChangesOfThisDevice();

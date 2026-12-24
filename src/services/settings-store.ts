@@ -794,7 +794,8 @@ export class SettingsStore {
 
   /**
    * Queues an article-state save when the load replayed changes of this device
-   * that `user-state.json` does not hold. Sync keeps only one device's copy of
+   * that `user-state.json` does not hold, or kept state of a feed that another
+   * device deleted (#2258). Sync keeps only one device's copy of
    * the file, so without this save the other devices would not see them until
    * the next change made here (#2229). The written file covers every replayed
    * change, so loading it again queues nothing.
@@ -1335,11 +1336,22 @@ export class SettingsStore {
       const before = this.captureBeforeReload();
       await this.options.loadSettings();
       if (before !== null) await this.keepEditsAfterDelivery(before);
+      this.forgetRemovedArticleState();
       await this.flushDeferredStagedArrivalSave();
     } finally {
       this.deliveryReload = null;
       finish();
     }
+  }
+
+  /**
+   * Once a delivery is merged, a feed that is gone was deleted on both devices.
+   * Its article state must not return if the feed is added again (#2258).
+   */
+  private forgetRemovedArticleState(): void {
+    if (this.settingsLoadFailed || this.wasNullSettingsLoad) return;
+    if (this.isStagedArrivalReadOnly) return;
+    this.feedStorageRepository.forgetUnlistedArticleState(this.settings);
   }
 
   /**
