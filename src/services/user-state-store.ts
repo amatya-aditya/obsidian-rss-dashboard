@@ -178,9 +178,18 @@ export class UserStateStore {
   private replayedThroughByDevice: Record<string, number> | null = null;
   /**
    * Whether the last load replayed a change of this device that the snapshot
-   * it read does not hold (#2229).
+   * it read does not hold (#2229), or kept state that it lacks (#2258).
    */
   private hasUnsharedChanges = false;
+  /**
+   * Article state as this session last loaded or saved it. A feed deleted on
+   * another device loses its state in the shared file there. If this device
+   * keeps the feed, that file must not clear the state here too (#2258).
+   */
+  private lastKnownStates: {
+    path: string;
+    states: Record<string, ArticleUserState>;
+  } | null = null;
   /** Settles once every save requested so far has finished (#2091). */
   private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
@@ -274,6 +283,8 @@ export class UserStateStore {
       userState,
       settings,
     );
+    const didKeepStates =
+      userState !== null && this.keepKnownStates(settings, resolvedStates);
     // An unreadable snapshot cannot be rewritten, so its file also refuses
     // every save. Replaying pending records over it would show state this
     // session can never persist, so replay is skipped and the default state is
@@ -284,6 +295,14 @@ export class UserStateStore {
       resolvedStates,
       userStateResult.status !== "unreadable",
     );
+    // After the replay, which sets it for the journal's own changes.
+    if (didKeepStates) this.hasUnsharedChanges = true;
+    if (userState) {
+      this.lastKnownStates = {
+        path: this.getUserStatePath(settings),
+        states: { ...this.knownStatesFor(settings), ...resolvedStates },
+      };
+    }
     for (const feed of settings.feeds) {
       const feedId = feed.feedId ?? "";
       for (const item of feed.items) {
@@ -318,6 +337,7 @@ export class UserStateStore {
       userState,
       scopedSettings,
     );
+    if (userState) this.keepKnownStates(scopedSettings, states);
     await this.replayJournal(
       scopedSettings,
       userState,
@@ -338,6 +358,51 @@ export class UserStateStore {
         delete item.playbackProgress;
       }
     }
+  }
+
+  private knownStatesFor(
+    settings: RssDashboardSettings,
+  ): Record<string, ArticleUserState> {
+    return this.lastKnownStates?.path === this.getUserStatePath(settings)
+      ? this.lastKnownStates.states
+      : {};
+  }
+
+  /**
+   * Adds the last known state of each loaded article that the file has no entry
+   * for, and returns whether it added any. A star or read mark that another
+   * device removed keeps its entry, so a missing one is no such change (#2258).
+   */
+  private keepKnownStates(
+    settings: RssDashboardSettings,
+    states: Record<string, ArticleUserState>,
+  ): boolean {
+    const known = this.knownStatesFor(settings);
+    let didKeep = false;
+    for (const feed of settings.feeds) {
+      for (const item of feed.items) {
+        const key = userStateKey(feed.feedId ?? "", item.guid);
+        if (states[key] || !known[key]) continue;
+        states[key] = cloneJson(known[key]);
+        didKeep = true;
+      }
+    }
+    return didKeep;
+  }
+
+  /** A feed that is gone here must not get its state back later (#2258). */
+  public forgetUnlistedStates(settings: RssDashboardSettings): void {
+    if (this.lastKnownStates === null) return;
+    const listed = new Set(settings.feeds.map((feed) => feed.feedId ?? ""));
+    const { path, states } = this.lastKnownStates;
+    this.lastKnownStates = {
+      path,
+      states: Object.fromEntries(
+        Object.entries(states).filter(([key]) =>
+          listed.has(feedIdOfStateKey(key)),
+        ),
+      ),
+    };
   }
 
   private getMetadataFolder(settings: RssDashboardSettings): string {
@@ -415,7 +480,8 @@ export class UserStateStore {
 
   /**
    * Whether `user-state.json` lacked a change of this device when it was last
-   * loaded, such as after sync replaced it with another device's copy. Other
+   * loaded, such as after sync replaced it with another device's copy, or the
+   * state of a feed this device keeps (#2258). Other
    * devices see that change only once this device writes the file again
    * (#2229). Another device's records do not count: that device writes them.
    */
@@ -760,6 +826,8 @@ export class UserStateStore {
       checkpointByDevice,
     });
     this.restoredUserStateKeys = stagedRestoredKeys;
+    this.lastKnownStates = { path: this.getUserStatePath(settings), states };
+    this.forgetUnlistedStates(settings);
     settleRemovals();
     storageLog(
       "Saved user-state.json with " + Object.keys(states).length + " entries.",

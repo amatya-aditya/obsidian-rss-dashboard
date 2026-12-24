@@ -79,6 +79,14 @@ them without another change here
 ([#2229](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2229)).
 The new file has checkpoints for both devices, so the exchange stops there.
 
+The shared file can also lack all state of a feed that this device keeps, because
+the device that deleted the feed removed it there. The load then uses the state
+this session last loaded or saved, and queues the same save. A star or read mark
+that another device removed keeps its entry in the file, so a missing entry never
+stands for such a change. The last known state is kept in memory only, so a file
+that arrives while Obsidian is closed still clears it
+([#2258](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2258)).
+
 A kept record must not undo a later change. When the shared file holds a record
 but has another value for the field, the value was changed later: by another
 device, by code that saves without a journal record, or because the feed was

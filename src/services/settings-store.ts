@@ -1335,11 +1335,22 @@ export class SettingsStore {
       const before = this.captureBeforeReload();
       await this.options.loadSettings();
       if (before !== null) await this.keepEditsAfterDelivery(before);
+      this.forgetRemovedArticleState();
       await this.flushDeferredStagedArrivalSave();
     } finally {
       this.deliveryReload = null;
       finish();
     }
+  }
+
+  /**
+   * Once a delivery is merged, a feed that is gone was deleted on both devices.
+   * Its article state must not return if the feed is added again (#2258).
+   */
+  private forgetRemovedArticleState(): void {
+    if (this.settingsLoadFailed || this.wasNullSettingsLoad) return;
+    if (this.isStagedArrivalReadOnly) return;
+    this.feedStorageRepository.forgetUnlistedArticleState(this.settings);
   }
 
   /**
