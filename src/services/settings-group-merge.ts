@@ -76,6 +76,7 @@ export interface SettingsAncestor {
   feeds?: Record<string, string>;
   folders?: Record<string, string>;
   own?: OwnSettingsValues;
+  overrides?: SettingsOverrides;
 }
 
 /**
@@ -88,6 +89,31 @@ export interface OwnSettingsValues {
   feeds: Record<string, string[]>;
   folders: Record<string, string[]>;
 }
+
+/** How often this device kept one value over the same delivered one. */
+export interface SettingsOverride {
+  /** The delivered hash and the kept one. */
+  pair: string;
+  times: number;
+}
+
+/**
+ * The entries this device's value stood for in the last deliveries, under the
+ * ancestor's keys. Two devices that each keep their own value would overwrite
+ * each other without end, so one that keeps meeting the same value gives way
+ * (#2237).
+ */
+export interface SettingsOverrides {
+  groups: Record<string, SettingsOverride>;
+  feeds: Record<string, SettingsOverride>;
+  folders: Record<string, SettingsOverride>;
+}
+
+/**
+ * More than one, because the other device can send its old value again before
+ * this device's file reaches it.
+ */
+const MAX_OVERRIDES = 5;
 
 /** How a merge settles a group or entry both sides changed (ADR 0036). */
 export interface SettingsMergeOptions {
@@ -121,6 +147,23 @@ function withoutKeys(entry: Entry, keys: readonly string[]): Entry {
   const copy = { ...entry };
   for (const key of keys) delete copy[key];
   return copy;
+}
+
+function overridePair(delivered: string, kept: string): string {
+  return `${delivered}:${kept}`;
+}
+
+/** Whether this device kept its value over this delivered one often enough. */
+function isOverrideSpent(
+  override: SettingsOverride | undefined,
+  delivered: string,
+  kept: string,
+): boolean {
+  return (
+    override !== undefined &&
+    override.times >= MAX_OVERRIDES &&
+    override.pair === overridePair(delivered, kept)
+  );
 }
 
 /** One top-level group's value, compared by content with sorted keys. */
@@ -300,6 +343,10 @@ interface EntryMergeOptions {
   baseHash: (key: string, entry: Entry | undefined) => string | undefined;
   /** The values this device wrote for an entry (#2237). */
   ownHashes: (key: string, entry: Entry | undefined) => string[] | undefined;
+  override: (
+    key: string,
+    entry: Entry | undefined,
+  ) => SettingsOverride | undefined;
   disk: Map<string, Entry>;
   memory: Map<string, Entry>;
   group: SettingsEntryGroup;
@@ -335,7 +382,12 @@ function mergeEntries(options: EntryMergeOptions): EntryMerge {
     const diskChanged = diskHash !== before;
     const memoryChanged = memoryHash !== before;
 
-    if (!diskChanged || diskHash === memoryHash) {
+    const mustYield =
+      onDisk !== undefined &&
+      inMemory !== undefined &&
+      isOverrideSpent(options.override(key, onDisk), diskHash, memoryHash);
+
+    if ((!diskChanged && !mustYield) || diskHash === memoryHash) {
       if (inMemory !== undefined)
         chosen.set(key, options.project(inMemory, inMemory));
       continue;
@@ -350,7 +402,7 @@ function mergeEntries(options: EntryMergeOptions): EntryMerge {
 
     // The other device only holds an earlier change made here (#2237).
     const own = options.ownHashes(key, onDisk ?? inMemory);
-    if (inMemory !== undefined && own?.includes(diskHash)) {
+    if (!mustYield && inMemory !== undefined && own?.includes(diskHash)) {
       chosen.set(key, options.project(inMemory, inMemory));
       continue;
     }
@@ -536,6 +588,8 @@ function mergeFeedsGroup(
     baseHash: (key, entry) => storedForFeed(stored, key, entry),
     ownHashes: (key, entry) =>
       storedForFeed(ancestor.own?.feeds ?? {}, key, entry),
+    override: (key, entry) =>
+      storedForFeed(ancestor.overrides?.feeds ?? {}, key, entry),
     disk: onDisk.entries,
     memory: inMemory.entries,
     group: "feeds",
@@ -573,6 +627,7 @@ function mergeFoldersGroup(
   const merged = mergeEntries({
     baseHash: (path) => stored[hashText(path)],
     ownHashes: (path) => ancestor.own?.folders[hashText(path)],
+    override: (path) => ancestor.overrides?.folders[hashText(path)],
     disk: onDisk.entries,
     memory: inMemory.entries,
     group: "folders",
@@ -749,6 +804,62 @@ export function dropSettledOwnValues(
   };
 }
 
+/** Whether this device has to give way on a group, or on an entry in it. */
+function hasSpentOverride(
+  ancestor: SettingsAncestor,
+  key: string,
+  delivered: string,
+  kept: string,
+): boolean {
+  const overrides = ancestor.overrides;
+  if (overrides === undefined) return false;
+  if (key === "feeds" || key === "folders") {
+    return Object.values(overrides[key]).some(
+      (override) => override.times >= MAX_OVERRIDES,
+    );
+  }
+  return isOverrideSpent(overrides.groups[key], delivered, kept);
+}
+
+/**
+ * Counts each entry whose merged value stood against the delivered one, or
+ * starts again when either value is new. An entry that only one side has is
+ * not counted: giving way there would delete it.
+ */
+export function countOverrides(
+  previous: SettingsOverrides | undefined,
+  delivered: SettingsAncestor,
+  merged: SettingsAncestor,
+): SettingsOverrides {
+  const count = (
+    before: Record<string, SettingsOverride> | undefined,
+    left: Record<string, string> | undefined,
+    right: Record<string, string> | undefined,
+  ): Record<string, SettingsOverride> => {
+    const counted: Record<string, SettingsOverride> = {};
+    for (const [key, hash] of Object.entries(left ?? {})) {
+      const kept = right?.[key];
+      if (kept === undefined || kept === hash) continue;
+      const pair = overridePair(hash, kept);
+      const known = before?.[key];
+      counted[key] = {
+        pair,
+        times: known?.pair === pair ? known.times + 1 : 1,
+      };
+    }
+    return counted;
+  };
+  const groups = count(previous?.groups, delivered.groups, merged.groups);
+  // Counted per entry.
+  delete groups.feeds;
+  delete groups.folders;
+  return {
+    groups,
+    feeds: count(previous?.feeds, delivered.feeds, merged.feeds),
+    folders: count(previous?.folders, delivered.folders, merged.folders),
+  };
+}
+
 /**
  * Three-way merge of the settings file (#1431), per top-level group, with
  * `feeds` and `folders` merged per entry so two devices can each change a
@@ -804,8 +915,9 @@ export function mergeSettingsAgainstAncestor(
   for (const key of keys) {
     const base = ancestor.groups[key] ?? missing;
     const onDisk = groupHash(disk[key]);
-    if (onDisk === base) continue;
     const inMemory = groupHash(memory[key]);
+    const mustYield = hasSpentOverride(ancestor, key, onDisk, inMemory);
+    if (onDisk === base && !mustYield) continue;
     if (inMemory === onDisk) continue;
     if (inMemory === base) {
       adoptWholeGroup(
@@ -821,7 +933,7 @@ export function mergeSettingsAgainstAncestor(
     }
     const perEntry = perEntryMerge(key, ancestor, disk, memory, options);
     if (perEntry === null) {
-      if (ancestor.own?.groups[key]?.includes(onDisk)) continue;
+      if (!mustYield && ancestor.own?.groups[key]?.includes(onDisk)) continue;
       const quiet =
         options.diskWinsConflicts === true && SETTINGS_BOOKKEEPING.has(key);
       if (!quiet) conflicts.push(key);

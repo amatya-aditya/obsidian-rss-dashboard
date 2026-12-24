@@ -72,9 +72,27 @@ describe("SettingsAncestorStore", () => {
     store.settle(
       { refreshInterval: 45, other: 1 },
       { refreshInterval: 45, other: 2 },
+      true,
     );
 
     expect(Object.keys(store.load()?.own?.groups ?? {})).toEqual(["other"]);
+  });
+
+  it("counts a value that stands against the same delivered one (#2237)", () => {
+    store.record({ refreshInterval: 30 });
+    const times = (): number | undefined =>
+      store.load()?.overrides?.groups.refreshInterval?.times;
+
+    store.settle({ refreshInterval: 30 }, { refreshInterval: 45 }, false);
+    expect(times()).toBeUndefined();
+    store.settle({ refreshInterval: 30 }, { refreshInterval: 45 }, true);
+    store.record({ refreshInterval: 30 });
+    store.settle({ refreshInterval: 30 }, { refreshInterval: 45 }, true);
+    expect(times()).toBe(2);
+    store.settle({ refreshInterval: 30 }, { refreshInterval: 60 }, true);
+    expect(times()).toBe(1);
+    store.settle({ refreshInterval: 60 }, { refreshInterval: 60 }, true);
+    expect(times()).toBeUndefined();
   });
 
   it("stores nothing for a write that changes nothing, or a refresh time (#2237)", () => {

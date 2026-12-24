@@ -67,6 +67,14 @@ whole.
   only received an earlier change made here. This device's newer value then
   stands, without a Notice. The values of an entry are dropped once a delivery
   and the merged result agree on it (#2237).
+- **Giving way.** The device counts how often one of its values stood against the
+  same delivered value. After five deliveries it takes the delivered value, with
+  the usual Notice. Without a limit, two devices that each keep their own value
+  overwrite each other for as long as both run, for example when the other
+  device sets an entry back to its earlier value. The limit is above one because
+  a device can send its old value again before the newer file reaches it.
+  Deliveries that arrive while storage is read-only are not counted, and neither
+  is an entry that only one side has (#2237).
 - **Order.** When the delivery wins its conflicts, the delivered order of feeds
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
@@ -101,11 +109,9 @@ whole.
   feed after seeing A's edit, A's edit resurrects it. The merge errs toward
   keeping data.
 - An entry changed twice here and set back to its first state still takes the
-  delivered value, because it then looks unchanged. Keeping this device's value
-  there could make two devices that toggle the same switch overwrite each other
-  without end. In theory, that can still happen when both devices give one entry
-  the same two new values in opposite order before they sync.
-- A feed or folder added and removed here between two deliveries can come back.
+  delivered value, because it then looks unchanged.
+- A feed or folder added and removed here, or renamed and then removed, between
+  two deliveries can come back.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.

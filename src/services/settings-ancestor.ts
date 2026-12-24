@@ -6,10 +6,13 @@ import {
 } from "../utils/vault-local-storage";
 import {
   addOwnValues,
+  countOverrides,
   digestSettings,
   dropSettledOwnValues,
   type OwnSettingsValues,
   type SettingsAncestor,
+  type SettingsOverride,
+  type SettingsOverrides,
 } from "./settings-group-merge";
 
 function isHashMap(value: unknown): value is Record<string, string> {
@@ -41,6 +44,29 @@ function readOwnValues(value: unknown): OwnSettingsValues | undefined {
   return { groups, feeds, folders };
 }
 
+function isOverrideMap(
+  value: unknown,
+): value is Record<string, SettingsOverride> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value as Record<string, unknown>).every((entry) => {
+      if (typeof entry !== "object" || entry === null) return false;
+      const { pair, times } = entry as Record<string, unknown>;
+      return typeof pair === "string" && typeof times === "number";
+    })
+  );
+}
+
+function readOverrides(value: unknown): SettingsOverrides | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { groups, feeds, folders } = value as Record<string, unknown>;
+  if (!isOverrideMap(groups) || !isOverrideMap(feeds)) return undefined;
+  if (!isOverrideMap(folders)) return undefined;
+  return { groups, feeds, folders };
+}
+
 /**
  * The `data.json` state this device last knew to be shared (ADR 0036), kept in
  * Obsidian's device-local storage for the vault so Sync never carries it.
@@ -56,13 +82,18 @@ export class SettingsAncestorStore {
       SETTINGS_ANCESTOR_STORAGE_KEY,
     );
     if (typeof stored !== "object" || stored === null) return null;
-    const { groups, feeds, folders, own } = stored as Record<string, unknown>;
+    const { groups, feeds, folders, own, overrides } = stored as Record<
+      string,
+      unknown
+    >;
     if (!isHashMap(groups)) return null;
     const ancestor: SettingsAncestor = { groups };
     if (isHashMap(feeds)) ancestor.feeds = feeds;
     if (isHashMap(folders)) ancestor.folders = folders;
     const ownValues = readOwnValues(own);
     if (ownValues) ancestor.own = ownValues;
+    const overrideCounts = readOverrides(overrides);
+    if (overrideCounts) ancestor.overrides = overrideCounts;
     return ancestor;
   }
 
@@ -72,13 +103,17 @@ export class SettingsAncestorStore {
 
   /** Makes a file this device loaded from outside the new ancestor. */
   record(file: Record<string, unknown>): void {
-    let own: OwnSettingsValues | undefined;
+    let previous: SettingsAncestor | null = null;
     try {
-      own = this.load()?.own;
+      previous = this.load();
     } catch {
       // Without them, an earlier change made here reads as the other device's.
     }
-    this.save({ ...digestSettings(file), ...(own && { own }) });
+    this.save({
+      ...digestSettings(file),
+      ...(previous?.own && { own: previous.own }),
+      ...(previous?.overrides && { overrides: previous.overrides }),
+    });
   }
 
   /**
@@ -93,20 +128,28 @@ export class SettingsAncestorStore {
     if (own !== null) this.save({ ...ancestor, own });
   }
 
-  /** Forgets this device's own values for all that a delivery settled. */
+  /**
+   * Forgets this device's own values for all that a delivery settled, and
+   * counts the values that stood against it. `isWritten` is false while
+   * storage is read-only: the other device cannot have seen them yet.
+   */
   settle(
     delivered: Record<string, unknown>,
     merged: Record<string, unknown>,
+    isWritten: boolean,
   ): void {
     const ancestor = this.load();
-    if (!ancestor?.own) return;
+    if (ancestor === null) return;
+    const left = digestSettings(delivered);
+    const right = digestSettings(merged);
     this.save({
       ...ancestor,
-      own: dropSettledOwnValues(
-        ancestor.own,
-        digestSettings(delivered),
-        digestSettings(merged),
-      ),
+      ...(ancestor.own && {
+        own: dropSettledOwnValues(ancestor.own, left, right),
+      }),
+      ...(isWritten && {
+        overrides: countOverrides(ancestor.overrides, left, right),
+      }),
     });
   }
 
