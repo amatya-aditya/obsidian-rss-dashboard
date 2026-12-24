@@ -112,6 +112,9 @@ whole.
   delivered value, because it then looks unchanged.
 - A feed or folder added and removed here, or renamed and then removed, between
   two deliveries can come back.
+- If one device deletes a feed or folder that the other just added or renamed,
+  before the other received any file from it, both keep their own state and
+  write again after each delivery. The limit above does not end that.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.
