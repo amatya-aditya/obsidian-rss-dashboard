@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { EditFeedModal } from "../../../src/modals/feed-manager/edit-feed-modal";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -161,7 +162,7 @@ async function startPlugin(): Promise<RssDashboardPlugin> {
 }
 
 /** Another device's copy of the first feed's shard arriving through sync. */
-async function syncInArticle(): Promise<void> {
+async function syncInArticle(guid = "guid-new"): Promise<void> {
   await adapter(app).write(
     SHARD_PATH,
     JSON.stringify({
@@ -169,10 +170,55 @@ async function syncInArticle(): Promise<void> {
       feedId: "feed-1",
       feedUrl: FEED_URL,
       updatedAt: 1,
-      items: [item("guid-new"), item(GUID_A), item(GUID_B)],
+      items: [item(guid), item(GUID_A), item(GUID_B)],
     }),
   );
   modifyHandler?.({ path: SHARD_PATH });
+}
+
+/** `data.json` as another device holds it, before the edits made here. */
+async function syncedCopy(
+  plugin: RssDashboardPlugin,
+): Promise<RssDashboardSettings> {
+  // A first real save gives the file the form another device would send.
+  plugin.settings.refreshInterval += 5;
+  await plugin.saveSettings();
+  return structuredClone(dataFile);
+}
+
+async function deliverSettings(
+  plugin: RssDashboardPlugin,
+  file: RssDashboardSettings,
+): Promise<void> {
+  dataFile = structuredClone(file);
+  await plugin.onExternalSettingsChange();
+}
+
+/** A feed another device added, as `data.json` lists it. */
+function syncedFeed(feedId: string): Feed {
+  return {
+    title: feedId,
+    url: `https://example.com/${feedId}.xml`,
+    folder: "",
+    lastUpdated: 0,
+    feedId,
+    items: [],
+  };
+}
+
+async function syncInShard(feedId: string): Promise<void> {
+  const path = `${SHARD_FOLDER}/${feedId}.json`;
+  await adapter(app).write(
+    path,
+    JSON.stringify({
+      version: 1,
+      feedId,
+      feedUrl: `https://example.com/${feedId}.xml`,
+      updatedAt: 1,
+      items: [item(`guid-${feedId}`)],
+    }),
+  );
+  modifyHandler?.({ path });
 }
 
 interface Hold {
@@ -424,6 +470,144 @@ describe("edits made while synced files load (#2227)", () => {
     expect(feedById(plugin, "feed-2").title).toBe("Renamed");
     expect(feedById(plugin, "feed-2").items[0].feedTitle).toBe("Renamed");
     expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed"]);
+  });
+
+  it("keeps every edit when two more reloads wait for the one that is running", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    const synced = await syncedCopy(plugin);
+    await renameOther(plugin);
+    const load = holdAfterReplacing();
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    expect(load.reached()).toBe(true);
+
+    // The other device's file, sent before it had the rename made here.
+    synced.feeds[0].title = "Renamed elsewhere";
+    await deliverSettings(plugin, synced);
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    await syncInArticle("guid-later");
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    load.release();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    const both = ["Renamed elsewhere", "Renamed"];
+    expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(both);
+    expect(titlesOnDisk()).toEqual(both);
+  });
+
+  describe("while a synced feed still waits for its articles", () => {
+    /** Delivers a feed without its shard, which blocks writes until it comes. */
+    async function deliverFeedWithoutShard(): Promise<{
+      plugin: RssDashboardPlugin;
+      synced: RssDashboardSettings;
+    }> {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      const synced = await syncedCopy(plugin);
+      await renameOther(plugin);
+      synced.feeds.push(syncedFeed("feed-y"));
+      await deliverSettings(plugin, synced);
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+      expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual([
+        "Example Feed",
+        "Renamed",
+        "feed-y",
+      ]);
+      expect(titlesOnDisk()).toContain("Other Feed");
+      return { plugin, synced };
+    }
+
+    it("keeps what a second synced file adds and renames", async () => {
+      const { plugin, synced } = await deliverFeedWithoutShard();
+
+      synced.feeds[0].title = "Renamed elsewhere";
+      synced.feeds.push(syncedFeed("feed-z"));
+      await deliverSettings(plugin, synced);
+      await syncInShard("feed-y");
+      await syncInShard("feed-z");
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 3);
+
+      const all = ["Renamed elsewhere", "Renamed", "feed-y", "feed-z"];
+      expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
+      expect(titlesOnDisk()).toEqual(all);
+      expect(guids(feedById(plugin, "feed-z"))).toEqual(["guid-feed-z"]);
+      expect(await adapter(app).read(`${SHARD_FOLDER}/feed-z.json`)).toContain(
+        "guid-feed-z",
+      );
+    });
+
+    it("keeps the later of two renames", async () => {
+      const { plugin } = await deliverFeedWithoutShard();
+
+      const other = feedById(plugin, "feed-2");
+      await plugin.editFeed(other, "Renamed again", other.url, "");
+      await syncInShard("feed-y");
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 3);
+
+      const all = ["Example Feed", "Renamed again", "feed-y"];
+      expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
+      expect(titlesOnDisk()).toEqual(all);
+    });
+
+    it("keeps a feed deleted that was renamed before", async () => {
+      const { plugin } = await deliverFeedWithoutShard();
+
+      plugin.settings.feeds = plugin.settings.feeds.filter(
+        (feed) => feed.feedId !== "feed-2",
+      );
+      await plugin.saveSettings();
+      await syncInShard("feed-y");
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 3);
+
+      const all = ["Example Feed", "feed-y"];
+      expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
+      expect(titlesOnDisk()).toEqual(all);
+    });
+  });
+
+  it("keeps the settings and the edit when saving it fails", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const load = holdAfterReplacing();
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    await renameOther(plugin);
+    const save = vi
+      .spyOn(plugin, "saveSettings")
+      .mockRejectedValueOnce(new Error("shard could not be verified"));
+    load.release();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    expect(save).toHaveBeenCalled();
+    save.mockRestore();
+
+    expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual([
+      "Example Feed",
+      "Renamed",
+    ]);
+    await plugin.saveSettings();
+    expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed"]);
+  });
+
+  it("saves an Edit feed window that was open while synced files loaded", async () => {
+    const plugin = await startPlugin();
+    const opened = feedById(plugin, "feed-2");
+    const modal = new EditFeedModal(app, plugin, opened, () => undefined);
+    modal.open();
+    vi.useFakeTimers();
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    expect(feedById(plugin, "feed-2")).not.toBe(opened);
+
+    (modal as unknown as { title: string }).title = "Renamed in the window";
+    modal.contentEl
+      .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+      ?.click();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+
+    expect(feedById(plugin, "feed-2").title).toBe("Renamed in the window");
+    expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed in the window"]);
   });
 
   it("lets a save that is still writing finish before it loads", async () => {

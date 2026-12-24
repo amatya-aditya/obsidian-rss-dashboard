@@ -699,6 +699,13 @@ export class SettingsStore {
     return this.options.clearMissingSavedArticlePaths();
   }
 
+  private async notifyClearedAssociations(
+    updates: SavedArticleAssociationUpdate[],
+  ): Promise<void> {
+    if (updates.length === 0) return;
+    await this.options.notifySavedArticleAssociationUpdates(updates);
+  }
+
   /**
    * Takes the session's recovery baseline of the loaded state without
    * persisting anything. The baseline used to exist only because a load that
@@ -786,17 +793,7 @@ export class SettingsStore {
       if (this.options.hasFolderService()) {
         this.options.bindSettingsBackedServices();
       }
-      // A fresh install keeps its feed shards and article state inside the
-      // plugin folder, so uninstalling the plugin removes them too. Only a
-      // null load is changed: existing installs keep the vault folder they
-      // already use, and a synced data.json that arrives later replaces this.
-      if (data === null) {
-        const pluginDir = normalizePath(this.resolvePluginDir());
-        this.settings.metadataStorageMode = "vault-location";
-        this.settings.metadataStorageFolder = `${pluginDir}/data`;
-        this.settings.metadataStorageSchemaVersion = 2;
-        this.settings.storageFolder = `${pluginDir}/data/feeds`;
-      }
+      if (data === null) this.useFreshInstallStorage();
       // Two feeds sharing a feedId cannot both be refreshed or opened, since
       // lookups take the first match. Heal it before anything reads the list
       // (#1764).
@@ -812,7 +809,11 @@ export class SettingsStore {
         loadedItemsByFeedId,
       );
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
-      this.reapplyDeferredStagedArrivalGroups(loadedItemsByFeedId);
+      // The replaced settings hold these edits and any later ones, so they are
+      // put back from there; this is for a load that has none to read.
+      if (replaced === null) {
+        this.reapplyDeferredStagedArrivalGroups(loadedItemsByFeedId);
+      }
       storageLog("Settings hydrated", {
         mode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -861,27 +862,23 @@ export class SettingsStore {
         originalSettingsJson,
       });
       if (shouldSave || didKeepEdits) {
-        // On the first load, onload() has not initialized the services yet,
-        // and this save's backup snapshot needs the backup service.
-        if (!this.options.hasBackupService()) {
-          this.options.initializeSettingsBackedServices();
-        }
-        await this.options.saveSettings(
+        await this.saveAfterLoad(
           this.loadSaveOptions(
             didMigrateKeywordRules,
             didCollapseDuplicateFeeds,
             didKeepEdits,
           ),
+          didKeepEdits,
         );
       }
       // A load that saved has already taken the baseline; this is a no-op then.
       await this.recordRecoveryBaseline(wasNullLoad, hydrated);
-      await this.flushDeferredStagedArrivalSave();
-      if (savedArticleAssociationUpdates.length > 0) {
-        await this.options.notifySavedArticleAssociationUpdates(
-          savedArticleAssociationUpdates,
-        );
+      // A delivery's reload still has to merge this device's edits; it flushes
+      // after that.
+      if (this.deliveryReload === null) {
+        await this.flushDeferredStagedArrivalSave();
       }
+      await this.notifyClearedAssociations(savedArticleAssociationUpdates);
       this.options.getAutoRefreshScheduler()?.reschedule();
       // A successful load ends any recovery from an unreadable pointer.
       this.pendingMetadataFolder = null;
@@ -905,6 +902,45 @@ export class SettingsStore {
     } finally {
       this.loadDepth -= 1;
       releaseLoadGate();
+    }
+  }
+
+  /**
+   * A fresh install keeps its feed shards and article state inside the plugin
+   * folder, so uninstalling the plugin removes them too. Only a null load is
+   * changed: existing installs keep the vault folder they already use, and a
+   * synced data.json that arrives later replaces this.
+   */
+  private useFreshInstallStorage(): void {
+    const pluginDir = normalizePath(this.resolvePluginDir());
+    this.settings.metadataStorageMode = "vault-location";
+    this.settings.metadataStorageFolder = `${pluginDir}/data`;
+    this.settings.metadataStorageSchemaVersion = 2;
+    this.settings.storageFolder = `${pluginDir}/data/feeds`;
+  }
+
+  /**
+   * Saves what a load changed. When that includes an edit made meanwhile, a
+   * failure must not read as a failed load, which would replace the settings
+   * with defaults and lose the edit (#2227); the next save writes it.
+   */
+  private async saveAfterLoad(
+    options: PersistSettingsOptions | undefined,
+    didKeepEdits: boolean,
+  ): Promise<void> {
+    // On the first load, onload() has not initialized the services yet, and
+    // this save's backup snapshot needs the backup service.
+    if (!this.options.hasBackupService()) {
+      this.options.initializeSettingsBackedServices();
+    }
+    try {
+      await this.options.saveSettings(options);
+    } catch (error) {
+      if (!didKeepEdits) throw error;
+      storageError("Could not save edits made during a load", error);
+      if (this.loadedSnapshot) {
+        this.feedStorageRepository.resetLastSavedSettings(this.loadedSnapshot);
+      }
     }
   }
 
@@ -955,14 +991,19 @@ export class SettingsStore {
     if (this.settings.storageMode !== "vault-shards-v2") return false;
     if (this.settingsLoadFailed || this.loadedSnapshot === null) return false;
     const live = this.feedStorageRepository.snapshotSettings(this.settings);
+    // With edits still waiting for a save, all that differs from the same file
+    // is an edit; what was last saved may already hold some of them.
+    const saved = this.hasDeferredStagedArrivalSave
+      ? this.loadedSnapshot
+      : lastSaved;
     const canCarry =
-      replaced !== null && lastSaved !== null && this.isSameFile(replaced);
+      replaced !== null && saved !== null && this.isSameFile(replaced);
     const { merged, groups } = findEditsDuringLoad(
       this.loadedSnapshot,
       live,
       canCarry
         ? {
-            saved: lastSaved,
+            saved,
             memory: this.feedStorageRepository.snapshotSettings(
               replaced.memory,
             ),
@@ -1149,14 +1190,18 @@ export class SettingsStore {
     }, 1500);
   }
 
+  private isStorageBusy(): boolean {
+    return (
+      this.importRun !== null ||
+      this.loadGate !== null ||
+      this.deliveryReload !== null ||
+      this.runningSaves.size > 0
+    );
+  }
+
   /** Resolves once no import, load, delivery merge or save is running. */
   private async settleStorageWork(): Promise<void> {
-    while (
-      this.importRun ||
-      this.loadGate ||
-      this.deliveryReload ||
-      this.runningSaves.size > 0
-    ) {
+    while (this.isStorageBusy()) {
       if (this.importRun) await this.importRun;
       if (this.deliveryReload) await this.deliveryReload;
       await this.settleLoadGate();
@@ -1170,7 +1215,9 @@ export class SettingsStore {
    * the write gate, so the merge was skipped and the edits were lost (#2227).
    */
   private async reloadAfterDelivery(): Promise<void> {
-    await this.settleStorageWork();
+    // Several reloads can wait for the same work and wake together, so the one
+    // that comes second has to see the first; no await may follow this check.
+    while (this.isStorageBusy()) await this.settleStorageWork();
     let finish: () => void = () => {};
     this.deliveryReload = new Promise<void>((resolve) => {
       finish = resolve;
@@ -1331,10 +1378,7 @@ export class SettingsStore {
       await this.loadUnseenChangesBeforeImport();
     } while (
       // Work that started during the last step; no await may follow this check.
-      this.importRun ||
-      this.loadGate ||
-      this.deliveryReload ||
-      this.runningSaves.size > 0
+      this.isStorageBusy()
     );
     let finish: () => void = () => {};
     this.importRun = new Promise<void>((resolve) => {
@@ -1518,7 +1562,10 @@ export class SettingsStore {
       );
     }
     const kept = groupsKeptFromMemory(ancestor, file, result.merged);
-    if (kept.length === 0) return;
+    if (kept.length === 0) {
+      this.deferredStagedArrivalGroups = null;
+      return;
+    }
     const keptGroups = Object.fromEntries(
       kept
         .filter((group) => group in result.merged)

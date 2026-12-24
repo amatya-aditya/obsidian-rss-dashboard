@@ -15,6 +15,7 @@ import type { FeedOperationTracker } from "./feed-operation-tracker";
 import { FEED_SOFT_TIMEOUT_MS } from "./feed-timeout";
 import { MediaService } from "./media-service";
 import type { PreviewImageCache } from "./preview-image-cache";
+import { findLiveFeed } from "../utils/live-feed";
 
 /** The outcome of a global-operation add parse bounded by the soft timeout. */
 type ParseOutcome =
@@ -510,10 +511,11 @@ export class FeedSubscriptionService {
     newUrl: string,
     newFolder: string,
   ): Promise<void> {
+    const live = findLiveFeed(this.settings.feeds, feed) ?? feed;
     if (
-      newUrl !== feed.url &&
+      newUrl !== live.url &&
       this.settings.feeds.some(
-        (other) => other !== feed && other.url === newUrl,
+        (other) => other !== live && other.url === newUrl,
       )
     ) {
       new Notice("This feed URL already exists");
@@ -527,12 +529,11 @@ export class FeedSubscriptionService {
       });
     }
 
-    // Synced files that loaded since the caller took `feed` replaced it, and an
-    // edit to the old object would be lost (#2227).
-    const target =
-      this.settings.feeds.find(
-        (entry) => entry.feedId !== undefined && entry.feedId === feed.feedId,
-      ) ?? feed;
+    const target = findLiveFeed(this.settings.feeds, feed);
+    if (!target) {
+      new Notice("This feed no longer exists");
+      return;
+    }
     const oldTitle = target.title;
     const oldUrl = target.url;
     target.title = newTitle;

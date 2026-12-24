@@ -25,6 +25,7 @@ import { renderEditFeedOptionsSection } from "./edit-feed-options-section";
 import type { EditFeedOptionsHost } from "./edit-feed-options-section";
 import { saveEditedFeed } from "./edit-feed-save";
 import type { EditFeedSaveHost } from "./edit-feed-save";
+import { findLiveFeed } from "../../utils/live-feed";
 
 /**
  * The edit modal's read-only label for the refresh kind. The dialog uses the
@@ -42,7 +43,7 @@ export interface EditFeedModalOptions {
 const PER_FEED_HIGHLIGHT_DURATION_MS = 3000;
 
 export class EditFeedModal extends AccessibleModal {
-  feed: Feed;
+  private readonly openedFeed: Feed;
   plugin: RssDashboardPlugin;
   onSave: () => void;
 
@@ -82,7 +83,7 @@ export class EditFeedModal extends AccessibleModal {
     private options?: EditFeedModalOptions,
   ) {
     super(app);
-    this.feed = feed;
+    this.openedFeed = feed;
     this.plugin = plugin;
     this.onSave = onSave;
 
@@ -115,6 +116,14 @@ export class EditFeedModal extends AccessibleModal {
           includeLogic: "AND",
           rules: [],
         };
+  }
+
+  /** The feed this window edits, also after synced files replaced it (#2227). */
+  get feed(): Feed {
+    return (
+      findLiveFeed(this.plugin.settings.feeds, this.openedFeed) ??
+      this.openedFeed
+    );
   }
 
   onOpen() {
@@ -404,6 +413,10 @@ export class EditFeedModal extends AccessibleModal {
         new Notice(validation.error || "Invalid feed title");
         return;
       }
+      if (!findLiveFeed(this.plugin.settings.feeds, this.openedFeed)) {
+        new Notice("This feed no longer exists");
+        return;
+      }
       if (
         this.url !== this.feed.url &&
         this.plugin.settings.feeds.some(
@@ -507,10 +520,11 @@ export class EditFeedModal extends AccessibleModal {
             if (this.options?.onDelete) {
               this.options.onDelete();
             } else {
+              const deleted = this.feed;
               this.plugin.settings.feeds = this.plugin.settings.feeds.filter(
-                (f: Feed) => f !== this.feed,
+                (f: Feed) => f !== deleted,
               );
-              await this.plugin.removeCachedImagesForDeletedFeed?.(this.feed);
+              await this.plugin.removeCachedImagesForDeletedFeed?.(deleted);
               await this.plugin.saveSettings();
               this.onSave();
             }
