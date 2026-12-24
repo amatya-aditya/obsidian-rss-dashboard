@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.2.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/import-opml-modal.ts
   - src/modals/opml-overwrite-confirm-modal.ts

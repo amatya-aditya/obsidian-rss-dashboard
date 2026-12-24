@@ -9,7 +9,7 @@ covers: none - a unit test compares the tables with the settings in the code
 
 This page lists every setting of RSS Dashboard, page by page, with its description in the app and its value on a new installation.
 
-Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). An empty **Default** means that the row is a button, a list or information, not a setting.
+Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). You can also type the name of a setting in the search field of Obsidian's **Settings** window. _Added in 3.0.0._ In the tables below, an empty **Default** means that the row is a button, a list or information, not a setting.
 
 <!-- generated: settings -->
 

@@ -1,7 +1,7 @@
 ---
 type: reference
 since: 2.7.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/starred-import-mapper.ts
   - src/services/starred-import-merge.ts

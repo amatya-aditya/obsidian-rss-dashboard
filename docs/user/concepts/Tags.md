@@ -1,7 +1,7 @@
 ---
 type: concept
 since: 2.4.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/add-tag-modal.ts
   - src/modals/edit-tag-modal.ts

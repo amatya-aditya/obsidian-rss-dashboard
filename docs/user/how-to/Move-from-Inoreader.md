@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.7.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/import-opml-modal.ts
   - src/modals/import-starred-modal.ts
@@ -65,7 +65,7 @@ For invalid names, folders and the **Replace** mode, see [Move from any reader w
 
 An article joins a feed you imported if the feed address is the same in both files. Read later articles from feeds you no longer follow create those feeds in the folder `Starred imports`. You can change that folder under **New-feed folder**.
 
-If an article is still in its feed, you can see it twice: once from the feed and once, starred, from the import.
+If an article is still in its feed, the import stars that copy when the link, title and publish time are the same. In other cases you can see the article twice: once from the feed and once, starred, from the import.
 
 For the other options and how to get the full text of an article, see [Import starred articles](Import-starred-articles.md).
 

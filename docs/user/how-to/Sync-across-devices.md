@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.4.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/components/plugin-folder-data-missing-banner.ts
   - src/components/staged-storage-recovery-status.ts
@@ -117,7 +117,9 @@ Version 3.0 is more careful than earlier versions. It does not save the empty li
 ## Use the plugin on several devices
 
 - **Changes on two devices are combined.** _Added in 2.8.0._ If you edit different feeds, folders or settings on two open devices, both edits are kept. If you edit the same one on both, only one edit is kept. Usually it is the edit that arrives by sync, and a notice tells you.
-- **Let sync finish before you switch.** Changes that arrive while Obsidian is closed are not combined in this way.
+- **Read marks, stars and tags are combined too.** Each device remembers its own changes for 30 days, up to 2,000 of them. If a synced file does not have them, the device adds them again.
+- **A feed or folder that you delete can come back.** This can happen when another device just added or changed it. A notice tells you. Delete it again after the next refresh.
+- **Let sync finish before you switch.** Changes to feeds, folders and settings that arrive while Obsidian is closed are not combined in this way.
 - **Every save counts as a change.** The plugin gives the settings file a slightly different size each time it saves that file, so that Obsidian Sync notices small edits such as a renamed folder.
 - **Wait before you clean up.** Files that you move to the trash in a synced folder are removed from your other devices too.
 

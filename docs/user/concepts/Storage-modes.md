@@ -1,7 +1,7 @@
 ---
 type: concept
 since: 2.3.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/feed-storage-repository.ts
   - src/services/feed-storage-shard.ts

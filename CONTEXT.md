@@ -5,7 +5,7 @@ status: active
 title: Domain vocabulary — the plugin's user-facing terms
 parent: goals
 tags: [domain, vocabulary]
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/article-filters.ts
   - src/services/feed-storage-repository.ts
@@ -404,7 +404,7 @@ The case-insensitive Saved article-tag assignment used as a convenience indicato
 _Avoid_: Saved state (the tag is a separate indicator), starred tag
 
 **Tag definition**:
-A named tag in the available-tag collection, with a color and which can be assigned to articles. Deleting a tag definition from a tag-management control also removes its [[Tag assignment|assignments]] from every article. See [ADR 0020](docs/adr/0020-keep-tag-changes-consistent-across-reader-views.md).
+A named tag in the available-tag collection, with a color and which can be assigned to articles. Deleting a tag definition from a tag-management control also removes its [[Tag assignment|assignments]] from every article, and its name from folder and feed auto-tags, feed-type defaults and saved tag filters. See [ADR 0020](docs/adr/0020-keep-tag-changes-consistent-across-reader-views.md).
 _Avoid_: Tag palette entry (when discussing the tag itself rather than its color)
 
 **Tag assignment**:
@@ -669,7 +669,7 @@ The per-article interaction data — read, starred, tags, saved-to-vault, playba
 _Avoid_: User state (as a standalone term outside v2), read state
 
 **Article state journal**:
-The append-only file on this device that records each [[Article state]] change as it happens, before `user-state.json` is rewritten. It lives in the plugin folder at `device-local/user-state-journal.jsonl`, and exports, backups and migration leave it out. Loading replays its pending changes over `user-state.json`, so a change survives an abrupt close or a synced reload. Shard storage v2 only. See [ADR 0059](docs/adr/0059-journal-article-state-changes-on-the-device.md).
+The append-only file on this device that records each [[Article state]] change as it happens, before `user-state.json` is rewritten. It lives in the plugin folder at `device-local/user-state-journal.jsonl`, and exports, backups and migration leave it out. Loading replays its pending changes over `user-state.json`, so a change survives an abrupt close or a synced reload. Changes already in `user-state.json` stay for 30 days, up to 2,000, and are applied again when a [[Sync delivery]] lacks them (#2191). Shard storage v2 only. See [ADR 0059](docs/adr/0059-journal-article-state-changes-on-the-device.md).
 _Avoid_: Event log, sync log, WAL
 
 **Feed removal**:

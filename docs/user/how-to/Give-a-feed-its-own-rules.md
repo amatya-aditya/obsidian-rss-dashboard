@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.1.8
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/feed-manager/edit-feed-modal.ts
   - src/modals/feed-manager/edit-feed-options-section.ts

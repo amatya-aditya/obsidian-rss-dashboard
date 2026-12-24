@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.1.8
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/custom-save-modal.ts
   - src/services/article-saver.ts
