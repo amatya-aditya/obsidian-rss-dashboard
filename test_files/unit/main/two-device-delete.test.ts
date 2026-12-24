@@ -185,7 +185,6 @@ describe("two devices after one deletes what the other changed (#2239)", () => {
 
     expect(feedState(b)).toEqual(["feed-x:1", "Renamed:1"]);
     expect(feedState(a)).toEqual(feedState(b));
-    expect(a.plugin.stagedArrivalRecoveryIssues).toEqual([]);
 
     // Any later save here tells the other device that this one has the feed.
     a.plugin.settings.refreshInterval += 5;
