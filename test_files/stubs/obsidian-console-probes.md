@@ -1767,3 +1767,40 @@ no run produced. A second device on another machine.
 **Follow-ups.** None filed from this run. The simulator preset work stays with
 #1454, which should now also cover the config-folder key merge and the Notice
 after an edit loses.
+
+## Real Sync pass, run 4: plugin-folder storage does not reach a second device
+
+**Run:** 2026-12-23, for the last criterion of #2028 (ADR 0056). Two disposable
+vaults on one Sync remote, not the maintainer's vault: Device A on Windows
+desktop with Obsidian 1.16.2, Device B on an Android 16 emulator with Obsidian
+1.15.1. Sync carried the plugin files.
+
+**Build.** `origin/dev` at `c0804093` (3.0.0-dev).
+
+**Steps.** With RSS Dashboard off on both devices, every file it had written was
+deleted on A, and Sync removed the same files from B. RSS Dashboard was then
+turned on for A only, as a new install with the default storage, and two feeds
+with three articles each were added.
+
+**Observed.**
+
+- A wrote `data/data.json`, `data/user-state.json` and two files in
+  `data/feeds/` inside its plugin folder, next to the small top-level
+  `data.json`.
+- After 35 s, B's plugin folder held only `data.json`, `main.js`,
+  `manifest.json` and `styles.css`. It had no `data/` folder.
+- A's Sync log shows an upload of the plugin's top-level `data.json` and no
+  entry for any file under `data/`.
+- B's `data.json` was A's pointer, unchanged: `vault-location`, with the folder
+  `.obsidian/plugins/rss-dashboard/data`.
+- With RSS Dashboard turned on, B showed the "This device has no feed data"
+  banner (#2034).
+- After both storage locations on A were moved to visible folders, as
+  [Sync across devices](../../docs/user/how-to/Sync-across-devices.md)
+  describes, the four storage files reached B within seconds and both devices
+  listed the same feeds and articles.
+
+This confirms the earlier reading of the app code: Sync carries only the four
+top-level files of a plugin folder, never a subfolder.
+
+**Not observed.** A physical phone, iOS, and sync tools other than Obsidian Sync.
