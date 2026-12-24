@@ -17,6 +17,11 @@ import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
 import { mergeUnseenShard } from "./unseen-shard-merge";
 import {
+  largeFeedFilesNotice,
+  sizeOverSyncLimit,
+  type LargeFeedFile,
+} from "../utils/sync-file-size";
+import {
   createComparableFeedShardJson,
   createFeedShard,
   dropInvalidShardItems,
@@ -158,6 +163,8 @@ export interface FeedStorageRunnerState {
   lastPersistedMetadataJson: string | null;
   lastStorageFolderPath: string | null;
   shardFolderHiddenFromSync: boolean;
+  /** Bytes of each shard Obsidian Sync Standard is too small for (#2230). */
+  largeShardBytesByFeedId: Map<string, number>;
 }
 
 /**
@@ -204,6 +211,7 @@ export async function hydrateFeedStorage(
   let shardCount = 0;
 
   host.state.shardFolderHiddenFromSync = false;
+  host.state.largeShardBytesByFeedId.clear();
   if (!isShardBackedMode(settings.storageMode)) {
     host.state.feedShardHealthById.clear();
     host.state.retainedMissingFeedIds.clear();
@@ -414,6 +422,7 @@ async function hydrateFeedShard(
       );
     }
     host.state.ownWrites.recordRead(shardPath, raw, stamp);
+    noteShardSize(feed, raw, settings.storageFolder, host);
     storageLog("Hydrated feed from shard", {
       feedId: feed.feedId,
       title: feed.title,
@@ -437,6 +446,33 @@ async function hydrateFeedShard(
     );
     return { hydrated: false, droppedCount: 0 };
   }
+}
+
+/**
+ * Records whether the shard is over the Obsidian Sync Standard limit. A hidden
+ * folder never syncs, so its shards are not recorded. A shard that was not over
+ * the limit before is also added to `newLargeFiles`.
+ */
+function noteShardSize(
+  feed: Feed,
+  shardText: string,
+  storageFolder: string,
+  host: FeedStorageRunnerHost,
+  newLargeFiles?: LargeFeedFile[],
+): void {
+  if (!feed.feedId) return;
+  const largeShards = host.state.largeShardBytesByFeedId;
+  const bytes = isHiddenFromSync(storageFolder)
+    ? null
+    : sizeOverSyncLimit(shardText);
+  if (bytes === null) {
+    largeShards.delete(feed.feedId);
+    return;
+  }
+  if (!largeShards.has(feed.feedId)) {
+    newLargeFiles?.push({ title: feed.title, bytes });
+  }
+  largeShards.set(feed.feedId, bytes);
 }
 
 /** Logs and records a shard repair; returns whether anything was dropped. */
@@ -606,10 +642,14 @@ async function persistArticleState(
   return { metadataSaved: false, shardWriteCount: 0, shardDeleteCount: 0 };
 }
 
+const LARGE_FILE_NOTICE_MS = 15000;
+
 interface FeedShardWriteContext {
   settings: RssDashboardSettings;
   /** Filled with the feeds whose unseen synced articles this save loaded. */
   mergedFeedIds: Set<string>;
+  /** Filled with the feeds whose shard this save took over the Sync limit. */
+  newLargeFiles: LargeFeedFile[];
   storageFolder: string;
   forceAllShards: boolean;
   storageFolderChanged: boolean;
@@ -630,27 +670,36 @@ async function writeFeedShards(
   let shardWriteCount = 0;
   const currentFeedIds = new Set<string>();
   const mergedFeedIds = new Set<string>();
+  const newLargeFiles: LargeFeedFile[] = [];
   const isV2 = settings.storageMode === "vault-shards-v2";
-  for (const feed of settings.feeds) {
-    if (!feed.feedId) {
-      continue;
-    }
+  try {
+    for (const feed of settings.feeds) {
+      if (!feed.feedId) {
+        continue;
+      }
 
-    currentFeedIds.add(feed.feedId);
-    const wroteShard = await writeFeedShard(
-      feed as Feed & { feedId: string },
-      {
-        settings,
-        mergedFeedIds,
-        storageFolder: normalizedStorageFolder,
-        forceAllShards,
-        storageFolderChanged,
-        isV2,
-      },
-      host,
-    );
-    if (wroteShard) {
-      shardWriteCount += 1;
+      currentFeedIds.add(feed.feedId);
+      const wroteShard = await writeFeedShard(
+        feed as Feed & { feedId: string },
+        {
+          settings,
+          mergedFeedIds,
+          newLargeFiles,
+          storageFolder: normalizedStorageFolder,
+          forceAllShards,
+          storageFolderChanged,
+          isV2,
+        },
+        host,
+      );
+      if (wroteShard) {
+        shardWriteCount += 1;
+      }
+    }
+  } finally {
+    // Also when a later feed fails: these files are written and marked.
+    if (newLargeFiles.length > 0) {
+      new Notice(largeFeedFilesNotice(newLargeFiles), LARGE_FILE_NOTICE_MS);
     }
   }
   return { shardWriteCount, currentFeedIds, mergedFeedIds };
@@ -782,6 +831,13 @@ async function writeFeedShardNow(
       feed.feedId,
       currentComparableJson,
     );
+    noteShardSize(
+      feed,
+      shardJson,
+      context.storageFolder,
+      host,
+      context.newLargeFiles,
+    );
     const recoveredHealth =
       shardWriteDecision.recoveredHealth ??
       host.state.feedShardHealthById.get(feed.feedId);
@@ -893,6 +949,7 @@ async function deleteRemovedFeedShards(
         });
       }
       host.state.lastPersistedShardJsonByFeedId.delete(previousFeedId);
+      host.state.largeShardBytesByFeedId.delete(previousFeedId);
       host.state.ownWrites.forget(shardPath);
     });
     if (!replacesFeedList) {

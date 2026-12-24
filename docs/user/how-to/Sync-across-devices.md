@@ -13,6 +13,7 @@ covers:
   - src/services/storage-defaults.ts
   - src/services/user-state-journal.ts
   - src/services/user-state-store.ts
+  - src/utils/sync-file-size.ts
 ---
 
 # Sync across devices
@@ -75,6 +76,19 @@ A new install keeps its data in the plugin's own folder. That storage works on o
 3. Open **Settings → RSS Dashboard → Storage** and check that both locations match your existing device exactly. They sync by themselves, but a difference here causes problems later.
 
 If the plugin says that it is read-only because files are still arriving, leave Obsidian open. It starts saving again when the rest is there.
+
+## If one feed stops syncing
+
+_Added in 3.0.0._
+
+Obsidian Sync Standard does not sync files over 5 MB. Each feed has its own file in your feed storage folder, and a feed with many or long articles, such as a podcast with a long history, can pass that limit. The feed then stops syncing. Sync still shows "Fully synced", but its activity log says "File too large to sync". A new device may also stay read-only, because it waits for the missing file.
+
+The plugin shows a message when a feed's file grows over 5 MB. The feed also gets a warning triangle in the sidebar. To read the reason, hover over the feed, or open its menu and select **Refresh details**.
+
+You can ignore the warning if your sync service allows larger files. Otherwise, make the file smaller: right-click the feed, select **Edit feed**, open **Feed options** and lower **Max items limit**.
+
+> [!WARNING]
+> **Save** removes the oldest articles above the new limit immediately. Protected articles, such as starred and saved ones, stay and do not count toward the limit, so a feed with many of them can stay too large. See [How retention works](../concepts/How-retention-works.md).
 
 ## If your feeds do not appear
 

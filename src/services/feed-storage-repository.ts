@@ -325,6 +325,7 @@ export class FeedStorageRepository {
     feedShardHealthById: new Map<string, FeedShardHealth>(),
     retainedMissingFeedIds: new Set<string>(),
     shardFolderHiddenFromSync: false,
+    largeShardBytesByFeedId: new Map(),
     /**
      * Feed IDs whose shard was successfully read and structurally validated
      * in this plugin session, with the GUIDs present in that validated read.
@@ -452,6 +453,13 @@ export class FeedStorageRepository {
   public getFeedShardHealth(feed: Feed): FeedShardHealth | null {
     return feed.feedId
       ? (this.state.feedShardHealthById.get(feed.feedId) ?? null)
+      : null;
+  }
+
+  /** Bytes of the feed's shard when Obsidian Sync Standard would skip it. */
+  public getLargeShardBytes(feed: Feed): number | null {
+    return feed.feedId
+      ? (this.state.largeShardBytesByFeedId.get(feed.feedId) ?? null)
       : null;
   }
 

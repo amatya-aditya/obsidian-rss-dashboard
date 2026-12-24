@@ -2601,6 +2601,10 @@ export default class RssDashboardPlugin extends Plugin {
     return this.feedStorageRepository.getFeedShardHealth(feed);
   }
 
+  public getLargeShardBytes(feed: Feed): number | null {
+    return this.feedStorageRepository.getLargeShardBytes(feed);
+  }
+
   public clearFeedShardHealth(feed: Feed): void {
     this.feedStorageRepository.clearFeedShardHealth(feed);
   }
