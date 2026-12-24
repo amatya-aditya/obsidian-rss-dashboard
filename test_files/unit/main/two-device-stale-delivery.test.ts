@@ -4,6 +4,7 @@
  * device wrote before it saw the delete (#2244).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Feed } from "../../../src/types/types";
 import {
   deliverOneWay,
   type Device,
@@ -87,7 +88,10 @@ describe("an older settings file that arrives after a feed was deleted (#2244)",
     a.reload(DATA_PATH);
     await vi.advanceTimersByTimeAsync(SETTLE_MS);
 
-    expect(a.files.get(DATA_PATH)).not.toContain("feed-y");
+    const written = JSON.parse(a.files.get(DATA_PATH) ?? "{}") as {
+      feeds: Feed[];
+    };
+    expect(written.feeds.map((entry) => entry.feedId)).toEqual(["feed-x"]);
     await expectSettled(["feed-x:1"]);
   });
 
@@ -113,13 +117,13 @@ describe("an older settings file that arrives after a feed was deleted (#2244)",
     await expectSettled(["feed-x:1", "feed-y:1"]);
   });
 
-  it("agrees when the other device renamed the feed before it saw the delete", async () => {
+  it("keeps the feed deleted when the other device renamed the feed before it saw the delete", async () => {
     await deleteFeedOnA("feed-y");
     b.plugin.settings.feeds[1].title = "Renamed";
     await b.plugin.saveSettings();
     await deliverOneWay(b, a);
 
-    await expectSettled(["feed-x:1", "Renamed:1"]);
+    await expectSettled(["feed-x:1"]);
   });
 
   it("ignores an old article file once both devices agree on the delete", async () => {

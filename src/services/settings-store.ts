@@ -48,10 +48,18 @@ import {
 import {
   groupsKeptFromMemory,
   isFeedDeletedHere,
+  isFeedDeleteSpent,
   mergeSettingsAgainstAncestor,
   mergeSettingsGroups,
   type SettingsAncestor,
 } from "./settings-group-merge";
+import {
+  hasFeedRemovalEntry,
+  isFeedRemoved,
+  mergeFeedRemovals,
+  removedFeedIds,
+  restoreFeed,
+} from "./feed-removals";
 import { SettingsAncestorStore } from "./settings-ancestor";
 import {
   findEditsDuringLoad,
@@ -183,7 +191,7 @@ export class SettingsStore {
   /** Latest external v2 event covered by a successful complete load. */
   private validatedExternalV2ValidationGeneration = 0;
   private hasDeferredStagedArrivalSave = false;
-  /** Feeds the last load dropped because this device deleted them (#2244). */
+  /** Feeds the last load dropped because they were deleted (#2244, #2259). */
   private readonly droppedFeedIds = new Set<string>();
   /** Feeds dropped since startup, in case their shard was only late (#2244). */
   private readonly droppedFeeds = new Map<string, Feed>();
@@ -666,29 +674,61 @@ export class SettingsStore {
   }
 
   /**
-   * Drops feeds that this device deleted and a delivered file still lists. Their
-   * shards went with the delete, so storage would stay read-only waiting for
-   * them (#2244). A feed whose shard is there stays, for the merge to settle:
-   * the other device kept it, and its articles, over the delete.
+   * Drops the deleted feeds that a loaded file still lists. The record the
+   * devices share decides, joined with this device's copy, since the file can
+   * be older than the delete (#2259).
+   *
+   * A delete from before the record existed is only known here. Its shard went
+   * with it, so storage would stay read-only waiting for it (#2244). Such a feed
+   * stays when its shard is there, for the merge to settle: the other device
+   * kept it, and its articles, over the delete.
    */
-  private dropFeedsDeletedHere(): boolean {
+  private dropDeletedFeeds(): boolean {
     this.droppedFeedIds.clear();
     if (this.settings.storageMode !== "vault-shards-v2") return false;
     if (this.lastLoadedFile) this.ancestor.noteListedFeeds(this.lastLoadedFile);
     const ancestor = this.loadAncestor();
-    if (!ancestor?.deletedFeeds?.length) return false;
+    const removals = this.joinFeedRemovals(ancestor);
+    const removed = removedFeedIds(removals);
+    if (removed.size === 0 && !ancestor?.deletedFeeds?.length) return false;
     this.settings.feeds = this.settings.feeds.filter((feed) => {
-      const isGone =
-        feed.feedId !== undefined &&
-        isFeedDeletedHere(ancestor, feed.feedId) &&
+      const { feedId } = feed;
+      if (feedId === undefined) return true;
+      const isDeletedHere =
+        ancestor !== null &&
+        !hasFeedRemovalEntry(removals, feedId) &&
+        isFeedDeletedHere(ancestor, feedId) &&
         this.feedStorageRepository.getFeedShardHealth(feed) === "missing";
-      if (isGone && feed.feedId) {
-        this.droppedFeedIds.add(feed.feedId);
-        this.droppedFeeds.set(feed.feedId, feed);
-      }
-      return !isGone;
+      if (!removed.has(feedId) && !isDeletedHere) return true;
+      this.droppedFeedIds.add(feedId);
+      if (isDeletedHere) this.droppedFeeds.set(feedId, feed);
+      return false;
     });
     return this.droppedFeedIds.size > 0;
+  }
+
+  /**
+   * Joins the loaded record of deleted feeds with this device's copy. A file
+   * that lists a feed its own record calls deleted comes from a version that
+   * does not read the record, so after a few rounds the feed is restored.
+   */
+  private joinFeedRemovals(
+    ancestor: SettingsAncestor | null,
+  ): RssDashboardSettings["feedRemovals"] {
+    const file = this.lastLoadedFile;
+    let removals = mergeFeedRemovals(
+      this.settings.feedRemovals,
+      ancestor?.feedRemovals,
+    );
+    for (const { feedId } of this.settings.feeds) {
+      if (!feedId || !file || !ancestor) continue;
+      if (!isFeedRemoved(file.feedRemovals, feedId)) continue;
+      if (!isFeedDeleteSpent(ancestor, file, feedId)) continue;
+      removals = restoreFeed(removals, feedId);
+    }
+    if (removals) this.settings.feedRemovals = removals;
+    else delete this.settings.feedRemovals;
+    return removals;
   }
 
   /**
@@ -723,14 +763,18 @@ export class SettingsStore {
     }
   }
 
-  /** The delivered file without the feeds its load dropped (#2244). */
+  /**
+   * The delivered file as its load left it: without the feeds it dropped, and
+   * with the joined record of deleted feeds (#2244, #2259).
+   */
   private withoutDroppedFeeds(
-    file: Record<string, unknown>,
+    delivered: Record<string, unknown>,
   ): Record<string, unknown> {
-    if (this.droppedFeedIds.size === 0 || !Array.isArray(file.feeds)) {
+    const file = { ...delivered, feedRemovals: this.settings.feedRemovals };
+    if (this.droppedFeedIds.size === 0 || !Array.isArray(delivered.feeds)) {
       return file;
     }
-    const feeds = (file.feeds as Partial<Feed>[]).filter(
+    const feeds = (delivered.feeds as Partial<Feed>[]).filter(
       (feed) => !this.droppedFeedIds.has(feed?.feedId ?? ""),
     );
     return { ...file, feeds };
@@ -912,7 +956,7 @@ export class SettingsStore {
         this.settings,
         loadedItemsByFeedId,
       );
-      const didDropDeletedFeeds = this.dropFeedsDeletedHere();
+      const didDropDeletedFeeds = this.dropDeletedFeeds();
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
       // The replaced settings hold these edits and any later ones, so they are
       // put back from there; this is for a load that has none to read.
@@ -1665,7 +1709,7 @@ export class SettingsStore {
       { diskWinsConflicts: true },
     );
     this.ancestor.settle(file, result.merged, !this.isStagedArrivalReadOnly);
-    if (this.isStagedArrivalReadOnly && Array.isArray(file.feeds)) {
+    if (this.isStagedArrivalReadOnly && Array.isArray(merging.feeds)) {
       const asFeedEntries = (value: unknown): Record<string, unknown>[] =>
         Array.isArray(value)
           ? value.filter(
@@ -1686,7 +1730,7 @@ export class SettingsStore {
           .map((feed) => feed.feedId)
           .filter((feedId): feedId is string => typeof feedId === "string"),
       );
-      const newlyDeliveredFeeds = asFeedEntries(file.feeds).filter(
+      const newlyDeliveredFeeds = asFeedEntries(merging.feeds).filter(
         (feed) =>
           typeof feed.feedId === "string" &&
           !priorFeedIds.has(feed.feedId) &&

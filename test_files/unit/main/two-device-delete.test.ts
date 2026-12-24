@@ -15,6 +15,13 @@ import {
 } from "../../../src/types/types";
 import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 
+// The device that deletes runs a version from before the shared record of
+// deleted feeds (#2259), so no record is written.
+vi.mock(import("../../../src/services/feed-removals"), async (original) => ({
+  ...(await original()),
+  stampFeedRemovals: () => undefined,
+}));
+
 const FOLDER = "Sync/rss";
 const SHARDS = `${FOLDER}/feeds`;
 const SETTLE_MS = 5000;

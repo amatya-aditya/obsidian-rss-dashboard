@@ -4,6 +4,7 @@ import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
+import { hasNewerFeedRemovals, mergeFeedRemovals } from "./feed-removals";
 import {
   addOwnValues,
   countOverrides,
@@ -94,8 +95,15 @@ export class SettingsAncestorStore {
       SETTINGS_ANCESTOR_STORAGE_KEY,
     );
     if (typeof stored !== "object" || stored === null) return null;
-    const { groups, feeds, folders, own, overrides, deletedFeeds } =
-      stored as Record<string, unknown>;
+    const {
+      groups,
+      feeds,
+      folders,
+      own,
+      overrides,
+      deletedFeeds,
+      feedRemovals,
+    } = stored as Record<string, unknown>;
     if (!isHashMap(groups)) return null;
     const ancestor: SettingsAncestor = { groups };
     if (isHashMap(feeds)) ancestor.feeds = feeds;
@@ -110,6 +118,8 @@ export class SettingsAncestorStore {
     ) {
       ancestor.deletedFeeds = deletedFeeds;
     }
+    const removals = mergeFeedRemovals(feedRemovals, undefined);
+    if (removals) ancestor.feedRemovals = removals;
     return ancestor;
   }
 
@@ -125,11 +135,16 @@ export class SettingsAncestorStore {
     } catch {
       // Without them, an earlier change made here reads as the other device's.
     }
+    const feedRemovals = mergeFeedRemovals(
+      previous?.feedRemovals,
+      file.feedRemovals,
+    );
     this.save({
       ...digestSettings(file),
       ...(previous?.own && { own: previous.own }),
       ...(previous?.overrides && { overrides: previous.overrides }),
       ...(previous?.deletedFeeds && { deletedFeeds: previous.deletedFeeds }),
+      ...(feedRemovals && { feedRemovals }),
     });
   }
 
@@ -150,9 +165,20 @@ export class SettingsAncestorStore {
       listed,
       written,
     );
-    const isSame = deletedFeeds.join() === (ancestor.deletedFeeds ?? []).join();
+    const feedRemovals = mergeFeedRemovals(
+      ancestor.feedRemovals,
+      file.feedRemovals,
+    );
+    const isSame =
+      deletedFeeds.join() === (ancestor.deletedFeeds ?? []).join() &&
+      !hasNewerFeedRemovals(feedRemovals, ancestor.feedRemovals);
     if (own === null && isSame) return;
-    this.save({ ...ancestor, ...(own && { own }), deletedFeeds });
+    this.save({
+      ...ancestor,
+      ...(own && { own }),
+      deletedFeeds,
+      ...(feedRemovals && { feedRemovals }),
+    });
   }
 
   /**

@@ -118,7 +118,9 @@ Version 3.0 is more careful than earlier versions. It does not save the empty li
 
 - **Changes on two devices are combined.** _Added in 2.8.0._ If you edit different feeds, folders or settings on two open devices, both edits are kept. If you edit the same one on both, only one edit is kept. Usually it is the edit that arrives by sync, and a notice tells you.
 - **Read marks, stars and tags are combined too.** Each device remembers its own changes for 30 days, up to 2,000 of them. If a synced file does not have them, the device adds them again.
-- **A feed or folder that you delete can come back.** This can happen when another device just added or changed it. A notice tells you. Delete it again after the next refresh.
+- **A feed that you delete is deleted on all devices.** _Added in 3.0.0._ This also applies when another device renamed the feed or starred its articles while it was offline: the feed, its new name and those stars go too. You can add the feed again at any time, or restore it from a backup.
+- **Install version 3.0 on all your devices.** An earlier version does not know which feeds were deleted, so it can bring a deleted feed back. A device that was offline for more than a year can do this too.
+- **A folder that you delete can come back.** This can happen when another device just added or changed it. Delete it again after the next refresh.
 - **Let sync finish before you switch.** Changes to feeds, folders and settings that arrive while Obsidian is closed are not combined in this way.
 - **Every save counts as a change.** The plugin gives the settings file a slightly different size each time it saves that file, so that Obsidian Sync notices small edits such as a renamed folder.
 - **Wait before you clean up.** Files that you move to the trash in a synced folder are removed from your other devices too.

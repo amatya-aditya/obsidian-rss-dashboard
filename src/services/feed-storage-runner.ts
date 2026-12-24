@@ -12,6 +12,7 @@ import {
   type FileStamp,
   type OwnWriteRecord,
 } from "./own-write-record";
+import { mergeFeedRemovals, stampFeedRemovals } from "./feed-removals";
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
@@ -594,6 +595,7 @@ export async function persistFeedStorage(
     host,
   );
 
+  recordFeedRemovals(settings, Boolean(options.replacesFeedList), host);
   const persistedSettings = host.createPersistedSettings(settings);
   const metadataJson = JSON.stringify(persistedSettings, null, 2);
   const shouldSaveMetadata =
@@ -628,6 +630,32 @@ export async function persistFeedStorage(
     shardDeleteCount,
     ...(mergedFeedIds.size > 0 ? { mergedShardCount: mergedFeedIds.size } : {}),
   };
+}
+
+/**
+ * Notes the feeds deleted or put back since the last save or load in the record
+ * the devices share (#2259). Every way to delete or restore a feed ends in a
+ * save, so none has to do this itself. A feed that an import or restore leaves
+ * out of its new list was not deleted by the user, so it is not noted.
+ */
+function recordFeedRemovals(
+  settings: RssDashboardSettings,
+  replacesFeedList: boolean,
+  host: FeedStorageRunnerHost,
+): void {
+  const json = host.state.lastPersistedMetadataJson;
+  const last =
+    json === null ? null : (JSON.parse(json) as Partial<RssDashboardSettings>);
+  const feedIds = (feeds: readonly Feed[] | undefined): string[] =>
+    (feeds ?? []).flatMap((feed) => (feed.feedId ? [feed.feedId] : []));
+  const removals = stampFeedRemovals(
+    replacesFeedList ? [] : feedIds(last?.feeds),
+    feedIds(settings.feeds),
+    // An import can replace the settings with ones from before a delete.
+    mergeFeedRemovals(last?.feedRemovals, settings.feedRemovals),
+  );
+  if (removals) settings.feedRemovals = removals;
+  else delete settings.feedRemovals;
 }
 
 /**

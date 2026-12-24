@@ -16,6 +16,13 @@ import {
   syncUntilQuiet,
 } from "./two-device-sync";
 
+// The device that deletes runs a version from before the shared record of
+// deleted feeds (#2259), so no record is written.
+vi.mock(import("../../../src/services/feed-removals"), async (original) => ({
+  ...(await original()),
+  stampFeedRemovals: () => undefined,
+}));
+
 type FileKind = "data" | "shards" | "state";
 
 const ORDERS: FileKind[][] = [

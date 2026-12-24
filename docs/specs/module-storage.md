@@ -46,6 +46,9 @@ service cycle exists today.
   ([ADR 0036](../../docs/adr/0036-merge-a-synced-data-json-against-an-ancestor.md),
   [ADR 0027](../../docs/adr/0027-merge-imported-settings-one-group-deep.md)).
   An ancestor is seeded only on a device's first load.
+- **A deleted feed stays deleted on every device**: a record of deletes and
+  restores in `data.json` decides, over any edit of the feed
+  ([ADR 0060](../../docs/adr/0060-share-a-record-of-deleted-feeds.md)).
 - **Article-state writes are batched on a fixed window**: a 2 s flush that is
   not restarted by later changes, a 25-change threshold, and 500 ms coalescing
   for playback progress. A write path that bypasses the queue breaks the
