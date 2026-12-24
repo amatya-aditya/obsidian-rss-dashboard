@@ -393,22 +393,6 @@ export class FeedStorageRepository {
     }
   }
 
-  /**
-   * Whether a switch to Shard storage v2 finds no `user-state.json`. The journal
-   * can still hold saved records from an earlier use of v2. They carry only the
-   * fields that changed then, so the loaded articles must win (#2191).
-   */
-  private async isFirstV2Snapshot(
-    settings: RssDashboardSettings,
-    previousMode: RssDashboardSettings["storageMode"],
-  ): Promise<boolean> {
-    return (
-      previousMode !== "vault-shards-v2" &&
-      settings.storageMode === "vault-shards-v2" &&
-      (await this.userState.load(settings)) === null
-    );
-  }
-
   public async migrateToVaultShardsV2(
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,
@@ -433,10 +417,6 @@ export class FeedStorageRepository {
       await this.persistSettings(settings, saveData, {
         forceAllShards: true,
         forceMetadata: true,
-        authoritativeArticleState: await this.isFirstV2Snapshot(
-          settings,
-          snapshot.storageMode,
-        ),
       });
       this.lastRepairResult = "Migration completed (v2)";
       storageLog("Completed migration to vault shards v2");
@@ -842,7 +822,6 @@ export class FeedStorageRepository {
   ): Promise<void> {
     const bundle = this.validateSettingsBundle(input);
     const backupBundle = this.buildSettingsBundle(settings);
-    const previousMode = settings.storageMode;
 
     storageLog("Starting settings bundle import", {
       sourceStorageMode: bundle.settings.storageMode,
@@ -864,10 +843,6 @@ export class FeedStorageRepository {
       await this.persistSettings(settings, saveData, {
         forceAllShards: true,
         forceMetadata: true,
-        authoritativeArticleState: await this.isFirstV2Snapshot(
-          settings,
-          previousMode,
-        ),
       });
 
       storageLog("Completed settings bundle import", {

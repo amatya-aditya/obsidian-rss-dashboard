@@ -607,10 +607,15 @@ export class UserStateStore {
       ? new Set(this.restoredUserStateKeys)
       : this.restoredUserStateKeys;
 
+    // After a switch to v2, the journal can still hold saved records from an
+    // earlier use of v2. They carry only the fields that changed then, so with
+    // no file to complete them the loaded articles must win (#2191).
+    const isFirstSnapshotAfterSwitch =
+      existing.status === "missing" && this.replayedThroughByDevice === null;
     const currentFeedIds = this.mergeLoadedItems(
       settings,
       states,
-      Boolean(options.authoritativeLoadedState),
+      Boolean(options.authoritativeLoadedState) || isFirstSnapshotAfterSwitch,
       options.restoresArticlePresence ? stagedRestoredKeys : undefined,
     );
     // A stateless restored article can have an old timer but no entry in

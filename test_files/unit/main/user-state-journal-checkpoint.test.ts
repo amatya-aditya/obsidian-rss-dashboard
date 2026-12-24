@@ -21,6 +21,7 @@ import {
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
 import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
+import type { SettingsImportApplier } from "../../../src/services/settings-import-applier";
 import { UserStateJournal } from "../../../src/services/user-state-journal";
 import {
   DEFAULT_SETTINGS,
@@ -1329,6 +1330,49 @@ describe("kept journal records and a switch back to Shard storage v2 (#2191)", (
     await plugin.migrateToVaultShardsV2();
 
     expectLegacyStateKept(plugin);
+  });
+
+  it.each(["overwriting", "replacing"] as const)(
+    "keeps article state when a preferences import (%s) switches the storage mode",
+    async (kind) => {
+      const plugin = await legacyPluginWithKeptRecords();
+      adapterFiles(app).delete(USER_STATE_PATH);
+
+      const { settingsImportApplier } = plugin as unknown as {
+        settingsImportApplier: SettingsImportApplier;
+      };
+      await settingsImportApplier.applyUserPreferencesImport(
+        { storageMode: "vault-shards-v2" },
+        kind,
+      );
+
+      expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+      expectLegacyStateKept(plugin);
+    },
+  );
+
+  it("keeps a user-state.json that syncs in during the switch", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    plugin.settings.storageFolder = "news/feeds";
+    const write = adapter(app).write.bind(adapter(app));
+    vi.spyOn(adapter(app), "write").mockImplementation(
+      async (path, content) => {
+        await write(path, content);
+        if (path.startsWith("news/feeds/")) {
+          await write(
+            "news/user-state.json",
+            JSON.stringify({
+              version: 5,
+              states: { [`feed-1:${GUID}`]: { read: false, saved: true } },
+            }),
+          );
+        }
+      },
+    );
+
+    await plugin.migrateToVaultShardsV2();
+
+    expect(plugin.settings.feeds[0].items[0].saved).toBe(true);
   });
 
   it("keeps article state when a settings bundle switches the storage mode", async () => {
