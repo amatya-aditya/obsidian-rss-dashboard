@@ -322,7 +322,8 @@ async function hydrateFeedShards(
   const loadedShards = new Map<string, LoadedShard>();
   let didDropInvalidItems = false;
   const repairedFeedIds = new Set<string>();
-  for (const feed of settings.feeds) {
+  // A copy: a feed added while the shards load has none to read yet (#2227).
+  for (const feed of [...settings.feeds]) {
     const result = await hydrateFeedShard(
       feed,
       settings,

@@ -900,6 +900,16 @@ describe("Dashboard lifecycle", () => {
       expect(settings.feeds[0].url).toBe("https://b.com/feed");
     });
 
+    it("removes a feed that synced files replaced while the dialog was open (#2227)", async () => {
+      const settings = cloneSettings();
+      const opened = { ...makeFeed("https://a.com/feed"), feedId: "feed-a" };
+      const other = { ...makeFeed("https://b.com/feed"), feedId: "feed-b" };
+      settings.feeds = [structuredClone(opened), other];
+      const view = await makeView(settings);
+      view.handleDeleteFeed(opened);
+      expect(settings.feeds).toEqual([other]);
+    });
+
     it("removes cached preview images for the deleted feed", async () => {
       const settings = cloneSettings();
       const feed1 = makeFeed("https://a.com/feed", "", [
