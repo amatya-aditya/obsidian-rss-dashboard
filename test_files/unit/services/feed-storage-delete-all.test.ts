@@ -133,7 +133,7 @@ describe("deleting every feed on a phone", () => {
   });
 
   it("removes the files one at a time when Obsidian leaves the folder in place", async () => {
-    vi.spyOn(app.fileManager, "trashFile").mockResolvedValueOnce(undefined);
+    vi.spyOn(app.fileManager, "trashFile").mockResolvedValueOnce(false);
     settings.feeds = [];
     await save();
 
@@ -149,7 +149,7 @@ describe("deleting every feed on a phone", () => {
         async (file) => {
           resolve();
           await held;
-          await trashFile(file);
+          return trashFile(file);
         },
       );
     });
