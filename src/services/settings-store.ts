@@ -689,6 +689,22 @@ export class SettingsStore {
   }
 
   /**
+   * Queues an article-state save when the load replayed changes of this device
+   * that `user-state.json` does not hold. Sync keeps only one device's copy of
+   * the file, so without this save the other devices would not see them until
+   * the next change made here (#2229). The written file covers every replayed
+   * change, so loading it again queues nothing.
+   */
+  private shareReplayedArticleState(
+    wasNullLoad: boolean,
+    hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>,
+  ): void {
+    if (!this.isTrustedLoad(wasNullLoad, hydrated)) return;
+    if (!this.feedStorageRepository.userStateLacksChangesOfThisDevice()) return;
+    void this.queueArticleStateSave();
+  }
+
+  /**
    * Takes the session's recovery baseline of the loaded state without
    * persisting anything. The baseline used to exist only because a load that
    * changed nothing still saved. A load that cannot be trusted takes none, as
@@ -851,6 +867,7 @@ export class SettingsStore {
           ),
         );
       }
+      this.shareReplayedArticleState(wasNullLoad, hydrated);
       // A load that saved has already taken the baseline; this is a no-op then.
       await this.recordRecoveryBaseline(wasNullLoad, hydrated);
       await this.flushDeferredStagedArrivalSave();

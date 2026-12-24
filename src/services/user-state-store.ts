@@ -176,6 +176,11 @@ export class UserStateStore {
    * save would write this device's older values over it (#2129).
    */
   private replayedThroughByDevice: Record<string, number> | null = null;
+  /**
+   * Whether the last load replayed a change of this device that the snapshot
+   * it read does not hold (#2229).
+   */
+  private hasUnsharedChanges = false;
   /** Settles once every save requested so far has finished (#2091). */
   private saveChain: Promise<void> = Promise.resolve();
   /** Configured by the settings store, which owns the one write gate. */
@@ -258,6 +263,7 @@ export class UserStateStore {
   public async applyToFeeds(settings: RssDashboardSettings): Promise<boolean> {
     this.pendingLoadTruncation = null;
     this.replayedThroughByDevice = null;
+    this.hasUnsharedChanges = false;
     this.restoredUserStateKeys.clear();
     const userStateResult = await this.readUserState(settings);
     this.recordUserStateHealth(userStateResult.status);
@@ -387,6 +393,10 @@ export class UserStateStore {
         checkpointByDevice,
       };
       this.replayedThroughByDevice = replayedThroughByDevice;
+      const { deviceId } = this.journal;
+      this.hasUnsharedChanges =
+        (replayedThroughByDevice[deviceId] ?? 0) >
+        (checkpointByDevice[deviceId] ?? 0);
     }
   }
 
@@ -401,6 +411,16 @@ export class UserStateStore {
     const loaded = this.pendingLoadTruncation;
     this.pendingLoadTruncation = null;
     if (loaded) await this.truncateJournal(loaded.checkpointByDevice, loaded);
+  }
+
+  /**
+   * Whether `user-state.json` lacked a change of this device when it was last
+   * loaded, such as after sync replaced it with another device's copy. Other
+   * devices see that change only once this device writes the file again
+   * (#2229). Another device's records do not count: that device writes them.
+   */
+  public lacksChangesOfThisDevice(): boolean {
+    return this.hasUnsharedChanges;
   }
 
   /**
