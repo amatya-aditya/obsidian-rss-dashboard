@@ -40,6 +40,8 @@ export interface YouTubePlayerUpdate {
   duration?: number;
   /** The IFrame API state: 1 playing, 2 paused, 0 ended, 3 buffering. */
   playerState?: number;
+  /** The IFrame API error code: the player cannot play this video. */
+  error?: number;
 }
 
 interface PlayerMessage {
@@ -107,6 +109,11 @@ export function parseYouTubePlayerMessage(
   if (message.event === "onStateChange") {
     const playerState = numberOrUndefined(message.info);
     return playerState === undefined ? null : { playerState };
+  }
+
+  if (message.event === "onError") {
+    const error = numberOrUndefined(message.info);
+    return error === undefined ? null : { error };
   }
 
   if (

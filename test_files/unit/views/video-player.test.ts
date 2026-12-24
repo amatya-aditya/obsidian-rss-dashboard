@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VideoPlayer } from "../../../src/views/video-player";
 import { youTubeWatchUrl } from "../../../src/utils/youtube-embed";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
@@ -56,13 +56,14 @@ describe("VideoPlayer", () => {
 
   function report(
     player: { postMessage: ReturnType<typeof vi.fn> },
-    info: Record<string, unknown>,
+    info: Record<string, unknown> | number,
+    eventName = "infoDelivery",
   ) {
     const event = new Event("message");
     Object.defineProperties(event, {
       source: { value: player },
       origin: { value: "https://www.youtube-nocookie.com" },
-      data: { value: JSON.stringify({ event: "infoDelivery", info }) },
+      data: { value: JSON.stringify({ event: eventName, info }) },
     });
     window.dispatchEvent(event);
   }
@@ -288,7 +289,7 @@ describe("VideoPlayer", () => {
     player.showTimestampFallback(300);
 
     expect(container.textContent).toContain(
-      "Timestamp 300 seconds is outside the known video duration.",
+      "Timestamp 5:00 is outside the known video duration.",
     );
     expect(frame.postMessage).not.toHaveBeenCalled();
     player.destroy();
@@ -580,6 +581,229 @@ describe("VideoPlayer", () => {
       expect(container.textContent).toContain("Reopen at timestamp");
       player.destroy();
       vi.useRealTimers();
+    });
+  });
+
+  describe("timestamp recovery", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const settle = () =>
+      new Promise((resolve) => window.setTimeout(resolve, 0));
+    const paused = {
+      videoData: { video_id: VIDEO_ID },
+      currentTime: 10,
+      duration: 300,
+      playerState: 2,
+    };
+
+    function setup(
+      load?: { startSeconds: number; autoplay: boolean },
+      read: YouTubeNotesActions["read"] = async () => ({
+        path: "Videos/Fixture.md",
+        markers: [{ start: 65, description: "First" }],
+      }),
+    ) {
+      const container = createContainer();
+      const capture = vi.fn(async () => {});
+      const notes: YouTubeNotesActions = {
+        identity: () => ({ video: VIDEO_ID, guid: "guid-1" }),
+        canCapture: () => true,
+        capture,
+        read,
+      };
+      const player = new VideoPlayer(
+        container,
+        undefined,
+        undefined,
+        false,
+        false,
+        false,
+        { notes },
+      );
+      player.loadVideo(baseItem({ description: "Long text" }), load);
+      const src = () =>
+        container.querySelector("iframe")?.getAttribute("src") ?? "";
+      const connect = () =>
+        playerFrame(container.querySelector("iframe") as HTMLIFrameElement);
+      const fallback = () =>
+        container.querySelector(".youtube-timestamp-fallback");
+      return { container, player, capture, src, connect, fallback };
+    }
+
+    it("cues again when a second link is opened before the first play", () => {
+      const { player, src, fallback } = setup({
+        startSeconds: 42,
+        autoplay: false,
+      });
+
+      expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 90 })).toBe(
+        true,
+      );
+
+      expect(src()).toContain("start=90");
+      expect(src()).not.toContain("autoplay=1");
+      expect(fallback()).toBeNull();
+      player.destroy();
+    });
+
+    it("keeps autoplay when a link is opened while a video is loading", () => {
+      const { player, src } = setup();
+
+      expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 90 })).toBe(
+        true,
+      );
+
+      expect(src()).toContain("start=90");
+      expect(src()).toContain("autoplay=1");
+      player.destroy();
+    });
+
+    it("shows a fallback under the controls, above the description", () => {
+      const { container, player, connect, fallback } = setup();
+      report(connect(), paused);
+      player.showTimestampFallback(80);
+
+      expect(fallback()?.getAttribute("role")).toBe("status");
+      expect(fallback()?.previousElementSibling?.className).toBe(
+        "youtube-timestamp-actions",
+      );
+      expect(
+        fallback()?.nextElementSibling?.classList.contains("rss-video-details"),
+      ).toBe(true);
+      expect(container.querySelectorAll(".rss-video-details")).toHaveLength(1);
+      player.destroy();
+    });
+
+    it("removes the fallback when a slow seek lands after all", () => {
+      vi.useFakeTimers();
+      const { player, connect, fallback } = setup();
+      const frame = connect();
+      report(frame, paused);
+      player.seekToTimestamp({ video: VIDEO_ID, seconds: 80 });
+      vi.advanceTimersByTime(4000);
+      expect(fallback()).not.toBeNull();
+
+      report(frame, { ...paused, currentTime: 80 });
+
+      expect(fallback()).toBeNull();
+      player.destroy();
+    });
+
+    it("offers YouTube at the requested time when the video cannot play", () => {
+      const { container, player, connect, fallback } = setup({
+        startSeconds: 42,
+        autoplay: false,
+      });
+      report(connect(), 150, "onError");
+
+      expect(fallback()?.textContent).toContain("cannot play this video");
+      expect(fallback()?.querySelector("a")?.getAttribute("href")).toBe(
+        `${youTubeWatchUrl(VIDEO_ID)}&t=42s`,
+      );
+      expect(
+        container.querySelector(".youtube-timestamp-status")?.textContent,
+      ).toContain("cannot play this video");
+      player.destroy();
+    });
+
+    it("explains a marker that cannot seek after the player switched videos", async () => {
+      const { container, player, connect, fallback } = setup();
+      const frame = connect();
+      report(frame, paused);
+      await settle();
+      report(frame, { ...paused, videoData: { video_id: "dQw4w9WgXcQ" } });
+
+      container
+        .querySelector<HTMLButtonElement>(".seek-bar-note-marker")
+        ?.click();
+
+      expect(fallback()?.textContent).toContain("Reopen at timestamp");
+      player.destroy();
+    });
+
+    it("names the marker toggle for its real state after focus mode", async () => {
+      const { container, player, connect } = setup();
+      report(connect(), paused);
+      await settle();
+      const toggle = () =>
+        Array.from(
+          container.querySelectorAll<HTMLButtonElement>(
+            ".youtube-timestamp-actions button",
+          ),
+        ).at(-1);
+      toggle()?.click();
+
+      player.setFocusMode(true);
+      player.setFocusMode(false);
+      await settle();
+
+      expect(toggle()?.textContent).toBe("Show note markers");
+      expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
+      expect(container.querySelector(".seek-bar-note-marker")).toBeNull();
+
+      toggle()?.click();
+      await settle();
+      expect(container.querySelectorAll(".seek-bar-note-marker")).toHaveLength(
+        1,
+      );
+      player.destroy();
+    });
+
+    it("keeps focus on a marker while the player repeats its reports", async () => {
+      const { container, player, connect } = setup();
+      const frame = connect();
+      report(frame, paused);
+      await settle();
+      const marker = container.querySelector<HTMLButtonElement>(
+        ".seek-bar-note-marker",
+      );
+      expect(marker?.getAttribute("aria-label")).toBe(
+        "Note marker, 1:05, First",
+      );
+      marker?.focus();
+
+      report(frame, { ...paused, currentTime: 11 });
+      await settle();
+
+      expect(marker?.isConnected).toBe(true);
+      expect(document.activeElement).toBe(marker);
+      player.destroy();
+    });
+
+    it("ignores a note read that finishes after the player is closed", async () => {
+      let finish: (value: {
+        path: string;
+        markers: { start: number; description: string }[];
+      }) => void = () => {};
+      const { container, player, connect } = setup(
+        undefined,
+        () => new Promise((resolve) => (finish = resolve)),
+      );
+      report(connect(), paused);
+      player.destroy();
+
+      finish({ path: "a.md", markers: [{ start: 1, description: "" }] });
+      await settle();
+
+      expect(container.querySelector(".seek-bar-note-marker")).toBeNull();
+    });
+
+    it("takes timestamps while loading and says why it cannot capture yet", async () => {
+      const { container, player, capture } = setup({
+        startSeconds: 42,
+        autoplay: false,
+      });
+
+      expect(player.acceptsTimestamps()).toBe(true);
+      await player.captureTimestamp();
+
+      expect(capture).not.toHaveBeenCalled();
+      expect(
+        container.querySelector(".youtube-timestamp-status")?.textContent,
+      ).toBe("Start the video to add a timestamp.");
+      player.destroy();
     });
   });
 
