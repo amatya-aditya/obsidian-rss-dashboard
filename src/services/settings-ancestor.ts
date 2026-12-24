@@ -7,6 +7,7 @@ import {
 import {
   addOwnValues,
   countOverrides,
+  deletedFeedsAfterWrite,
   digestSettings,
   dropSettledOwnValues,
   type OwnSettingsValues,
@@ -82,10 +83,8 @@ export class SettingsAncestorStore {
       SETTINGS_ANCESTOR_STORAGE_KEY,
     );
     if (typeof stored !== "object" || stored === null) return null;
-    const { groups, feeds, folders, own, overrides } = stored as Record<
-      string,
-      unknown
-    >;
+    const { groups, feeds, folders, own, overrides, deletedFeeds } =
+      stored as Record<string, unknown>;
     if (!isHashMap(groups)) return null;
     const ancestor: SettingsAncestor = { groups };
     if (isHashMap(feeds)) ancestor.feeds = feeds;
@@ -94,6 +93,12 @@ export class SettingsAncestorStore {
     if (ownValues) ancestor.own = ownValues;
     const overrideCounts = readOverrides(overrides);
     if (overrideCounts) ancestor.overrides = overrideCounts;
+    if (
+      Array.isArray(deletedFeeds) &&
+      deletedFeeds.every((key) => typeof key === "string")
+    ) {
+      ancestor.deletedFeeds = deletedFeeds;
+    }
     return ancestor;
   }
 
@@ -113,6 +118,7 @@ export class SettingsAncestorStore {
       ...digestSettings(file),
       ...(previous?.own && { own: previous.own }),
       ...(previous?.overrides && { overrides: previous.overrides }),
+      ...(previous?.deletedFeeds && { deletedFeeds: previous.deletedFeeds }),
     });
   }
 
@@ -124,8 +130,12 @@ export class SettingsAncestorStore {
   noteOwnWrite(file: Record<string, unknown>): void {
     const ancestor = this.load();
     if (ancestor === null) return;
-    const own = addOwnValues(ancestor, digestSettings(file));
-    if (own !== null) this.save({ ...ancestor, own });
+    const written = digestSettings(file);
+    const own = addOwnValues(ancestor, written);
+    const deletedFeeds = deletedFeedsAfterWrite(ancestor, written);
+    const isSame = deletedFeeds.join() === (ancestor.deletedFeeds ?? []).join();
+    if (own === null && isSame) return;
+    this.save({ ...ancestor, ...(own && { own }), deletedFeeds });
   }
 
   /**
@@ -144,6 +154,10 @@ export class SettingsAncestorStore {
     const right = digestSettings(merged);
     this.save({
       ...ancestor,
+      deletedFeeds: (ancestor.deletedFeeds ?? []).filter(
+        (key) =>
+          left.feeds?.[key] !== undefined && right.feeds?.[key] === undefined,
+      ),
       ...(ancestor.own && {
         own: dropSettledOwnValues(ancestor.own, left, right),
       }),

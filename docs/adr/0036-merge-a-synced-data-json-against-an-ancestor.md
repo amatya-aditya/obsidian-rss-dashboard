@@ -79,6 +79,12 @@ whole.
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
   order alone is not tracked per entry.
+- **Feeds deleted here.** The ancestor also keeps the keys of the feeds this
+  device deleted, until a delivery no longer lists them. When a delivered file
+  still lists one and its shard is gone, the load drops it instead of waiting for
+  the shard in read-only mode, and the merge treats the file as if it did not list
+  the feed. If the other device changed the feed, it writes the feed and its shard
+  again, and the feed then comes back with its articles (#2244).
 - **Bookkeeping.** Settings every device rewrites on its own refresh or launch
   (`lastRefreshTimestamp`, `lastGlobalRefreshCompletedAt`, `lastShownVersion`)
   take the delivered value without a report or a Notice, since no edit was lost.

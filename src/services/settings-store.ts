@@ -47,6 +47,7 @@ import {
 } from "./own-write-record";
 import {
   groupsKeptFromMemory,
+  isFeedDeletedHere,
   mergeSettingsAgainstAncestor,
   mergeSettingsGroups,
   type SettingsAncestor,
@@ -182,6 +183,8 @@ export class SettingsStore {
   /** Latest external v2 event covered by a successful complete load. */
   private validatedExternalV2ValidationGeneration = 0;
   private hasDeferredStagedArrivalSave = false;
+  /** Feeds the last load dropped because this device deleted them (#2244). */
+  private readonly droppedFeedIds = new Set<string>();
   private deferredStagedArrivalGroups: Record<string, unknown> | null = null;
   private hasNotifiedVaultMetadataFailure = false;
   private pluginFolderDataMissing = false;
@@ -605,6 +608,7 @@ export class SettingsStore {
     hydrated,
     didMigrateKeywordRules,
     didCollapseDuplicateFeeds,
+    didDropDeletedFeeds,
     didNormalizeAndDedupeItems,
     didClearMissingSavedArticlePaths,
     originalSettingsJson,
@@ -613,6 +617,7 @@ export class SettingsStore {
     hydrated: Awaited<ReturnType<FeedStorageRepository["hydrateSettings"]>>;
     didMigrateKeywordRules: boolean;
     didCollapseDuplicateFeeds: boolean;
+    didDropDeletedFeeds: boolean;
     didNormalizeAndDedupeItems: boolean;
     didClearMissingSavedArticlePaths: boolean;
     originalSettingsJson: string;
@@ -632,6 +637,8 @@ export class SettingsStore {
       this.isTrustedLoad(wasNullLoad, hydrated) &&
       (didMigrateKeywordRules ||
         didCollapseDuplicateFeeds ||
+        // The merge that follows a delivery saves this with this device's edits.
+        (didDropDeletedFeeds && this.deliveryReload === null) ||
         hydrated.didChange ||
         didNormalizeAndDedupeItems ||
         didClearMissingSavedArticlePaths ||
@@ -654,6 +661,41 @@ export class SettingsStore {
   ): boolean {
     const isV2 = this.settings.storageMode === "vault-shards-v2";
     return !wasNullLoad && !(isV2 && hydrated.userStateLoaded === false);
+  }
+
+  /**
+   * Drops feeds that this device deleted and a delivered file still lists. Their
+   * shards went with the delete, so storage would stay read-only waiting for
+   * them (#2244). A feed whose shard is there stays, for the merge to settle:
+   * the other device kept it, and its articles, over the delete.
+   */
+  private dropFeedsDeletedHere(): boolean {
+    this.droppedFeedIds.clear();
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    const ancestor = this.loadAncestor();
+    if (!ancestor?.deletedFeeds?.length) return false;
+    this.settings.feeds = this.settings.feeds.filter((feed) => {
+      const isGone =
+        feed.feedId !== undefined &&
+        isFeedDeletedHere(ancestor, feed.feedId) &&
+        this.feedStorageRepository.getFeedShardHealth(feed) === "missing";
+      if (isGone && feed.feedId) this.droppedFeedIds.add(feed.feedId);
+      return !isGone;
+    });
+    return this.droppedFeedIds.size > 0;
+  }
+
+  /** The delivered file without the feeds its load dropped (#2244). */
+  private withoutDroppedFeeds(
+    file: Record<string, unknown>,
+  ): Record<string, unknown> {
+    if (this.droppedFeedIds.size === 0 || !Array.isArray(file.feeds)) {
+      return file;
+    }
+    const feeds = (file.feeds as Partial<Feed>[]).filter(
+      (feed) => !this.droppedFeedIds.has(feed?.feedId ?? ""),
+    );
+    return { ...file, feeds };
   }
 
   private setStagedArrivalIssues(
@@ -830,6 +872,7 @@ export class SettingsStore {
         this.settings,
         loadedItemsByFeedId,
       );
+      const didDropDeletedFeeds = this.dropFeedsDeletedHere();
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
       // The replaced settings hold these edits and any later ones, so they are
       // put back from there; this is for a load that has none to read.
@@ -878,6 +921,7 @@ export class SettingsStore {
         hydrated,
         didMigrateKeywordRules,
         didCollapseDuplicateFeeds,
+        didDropDeletedFeeds,
         didNormalizeAndDedupeItems,
         didClearMissingSavedArticlePaths:
           savedArticleAssociationUpdates.length > 0,
@@ -1558,11 +1602,13 @@ export class SettingsStore {
     file: Record<string, unknown>,
   ): Promise<void> {
     const ancestor = before.ancestor;
-    this.ancestor.record(file);
+    // Unrecorded, a dropped feed reads as added if the other device keeps it.
+    const merging = this.withoutDroppedFeeds(file);
+    this.ancestor.record(merging);
     if (ancestor === null) return;
     const result = mergeSettingsAgainstAncestor(
       ancestor,
-      file,
+      merging,
       before.memory as unknown as Record<string, unknown>,
       { diskWinsConflicts: true },
     );
@@ -1592,7 +1638,8 @@ export class SettingsStore {
         (feed) =>
           typeof feed.feedId === "string" &&
           !priorFeedIds.has(feed.feedId) &&
-          !mergedFeedIds.has(feed.feedId),
+          !mergedFeedIds.has(feed.feedId) &&
+          !isFeedDeletedHere(ancestor, feed.feedId),
       );
       if (newlyDeliveredFeeds.length > 0) {
         result.merged.feeds = [...mergedFeeds, ...newlyDeliveredFeeds];

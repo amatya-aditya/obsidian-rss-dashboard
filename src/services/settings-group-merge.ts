@@ -77,6 +77,12 @@ export interface SettingsAncestor {
   folders?: Record<string, string>;
   own?: OwnSettingsValues;
   overrides?: SettingsOverrides;
+  /**
+   * Keys of the feeds this device deleted, until a delivery no longer lists
+   * them. A feed another device added is missing here too, but not in this list
+   * (#2244).
+   */
+  deletedFeeds?: string[];
 }
 
 /**
@@ -734,6 +740,27 @@ export function digestSettings(
     }
   }
   return ancestor;
+}
+
+/** The feeds deleted here, once this device wrote `written` (#2244). */
+export function deletedFeedsAfterWrite(
+  ancestor: SettingsAncestor,
+  written: SettingsAncestor,
+): string[] {
+  const known = new Set([
+    ...(ancestor.deletedFeeds ?? []),
+    ...Object.keys(ancestor.feeds ?? {}),
+    ...Object.keys(ancestor.own?.feeds ?? {}),
+  ]);
+  return [...known].filter((key) => written.feeds?.[key] === undefined);
+}
+
+/** Whether this device deleted a feed that a delivered file still lists. */
+export function isFeedDeletedHere(
+  ancestor: SettingsAncestor,
+  feedId: string,
+): boolean {
+  return ancestor.deletedFeeds?.includes(feedAncestorKey("i", feedId)) === true;
 }
 
 /** Old values kept per entry; more changes than this between syncs are rare. */
