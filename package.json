@@ -55,6 +55,7 @@
     "stub:probes": "node scripts/run-stub-probes.mjs",
     "hooks:install": "node scripts/setup-git-hooks.mjs",
     "prepare": "npm run hooks:install",
+    "wiki:build": "node scripts/build-wiki.mjs docs/user .wiki-build",
     "version": "node version-bump.mjs && git add manifest.json versions.json"
   },
   "keywords": [],

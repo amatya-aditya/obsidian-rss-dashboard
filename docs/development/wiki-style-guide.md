@@ -76,6 +76,20 @@ file that does not exist.
   fails for a stable version while a page is on the list, and prints the list
   for a beta. `CONTEXT.md` and `docs/SECURITY.md` are on it too.
 
+## Build and publish
+
+`npm run wiki:build` writes the wiki pages to `.wiki-build/`, which Git ignores.
+The build fails on a link to a missing page or file, and on two pages whose names
+differ only in case. A unit test builds the real pages, so CI finds these errors
+in a pull request.
+
+A page directly in `docs/user/` is a pointer from an old guide address. The build
+leaves these out of the wiki, so put new pages in a section folder.
+
+The **Publish wiki** workflow uploads the pages from `master`. It is switched off
+until the repository variable `WIKI_PUBLISH_ENABLED` is `true`
+([#924](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/924)).
+
 ## Page body
 
 - Start with an H1 that matches the file name, then one or two sentences that

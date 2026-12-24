@@ -56,3 +56,6 @@ skills-lock.json
 docs/archive/beads-export/*
 image-cache/*
 *.backup
+
+# Wiki pages built by `npm run wiki:build`
+.wiki-build/

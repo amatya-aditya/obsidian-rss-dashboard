@@ -1,0 +1,39 @@
+name: Publish wiki
+
+# Publishing is switched off (#922). The job runs only on `master`, and only
+# when the repository variable WIKI_PUBLISH_ENABLED is `true`. #924 sets the
+# variable and adds the release trigger from ADR 0058:
+#   push:
+#     branches: [master]
+#     paths: [docs/user/**, scripts/build-wiki.mjs, .github/workflows/publish-wiki.yml]
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish-wiki:
+    if: vars.WIKI_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # The default token needs this to push to the wiki's own Git repository.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Build the wiki pages
+        run: node scripts/build-wiki.mjs docs/user .wiki-build
+      # build-wiki.mjs already rewrote the links, so preprocessing stays off.
+      - uses: Andrew-Chen-Wang/github-wiki-action@1bbb4280446f9630e8e21a18012cbacf3b0f992e # v5.0.6
+        with:
+          path: .wiki-build
+          preprocess: false
+          disable-empty-commits: true

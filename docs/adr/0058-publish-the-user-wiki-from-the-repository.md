@@ -10,8 +10,10 @@ accepted
 
 Decided in [#921](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/921)
 and its two correction comments, which hold the full specification. The build
-script and the publish workflow are not merged yet
-([#922](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/922)), so
+script and the publish workflow exist
+([#922](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/922)), but
+the workflow is switched off until
+[#924](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/924), so
 nothing publishes the wiki today.
 
 ## Date
