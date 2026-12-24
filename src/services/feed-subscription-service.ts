@@ -527,20 +527,26 @@ export class FeedSubscriptionService {
       });
     }
 
-    const oldTitle = feed.title;
-    const oldUrl = feed.url;
-    feed.title = newTitle;
-    feed.url = newUrl;
-    feed.folder = newFolder;
+    // Synced files that loaded since the caller took `feed` replaced it, and an
+    // edit to the old object would be lost (#2227).
+    const target =
+      this.settings.feeds.find(
+        (entry) => entry.feedId !== undefined && entry.feedId === feed.feedId,
+      ) ?? feed;
+    const oldTitle = target.title;
+    const oldUrl = target.url;
+    target.title = newTitle;
+    target.url = newUrl;
+    target.folder = newFolder;
 
     if (oldUrl !== newUrl) {
-      feed.lastRefreshAttemptCompletedAt = 0;
-      feed.lastFetchError = undefined;
+      target.lastRefreshAttemptCompletedAt = 0;
+      target.lastFetchError = undefined;
     }
 
     // Update feedTitle for all articles in this feed when the title changes
     if (oldTitle !== newTitle) {
-      for (const item of feed.items) {
+      for (const item of target.items) {
         item.feedTitle = newTitle;
       }
     }

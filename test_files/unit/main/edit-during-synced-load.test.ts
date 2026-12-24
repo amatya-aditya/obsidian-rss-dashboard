@@ -410,6 +410,22 @@ describe("edits made while synced files load (#2227)", () => {
     expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
   });
 
+  it("applies an edit begun on a feed that a reload has since replaced", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    // What an open Edit feed window holds while the files arrive.
+    const opened = feedById(plugin, "feed-2");
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    expect(feedById(plugin, "feed-2")).not.toBe(opened);
+
+    await plugin.editFeed(opened, "Renamed", opened.url, "");
+
+    expect(feedById(plugin, "feed-2").title).toBe("Renamed");
+    expect(feedById(plugin, "feed-2").items[0].feedTitle).toBe("Renamed");
+    expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed"]);
+  });
+
   it("lets a save that is still writing finish before it loads", async () => {
     const plugin = await startPlugin();
     vi.useFakeTimers();
