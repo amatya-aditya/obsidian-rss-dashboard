@@ -25,6 +25,8 @@ import { renderEditFeedOptionsSection } from "./edit-feed-options-section";
 import type { EditFeedOptionsHost } from "./edit-feed-options-section";
 import { saveEditedFeed } from "./edit-feed-save";
 import type { EditFeedSaveHost } from "./edit-feed-save";
+import { readEditFeedFields, rebaseEditFeedFields } from "./edit-feed-fields";
+import type { EditFeedFields } from "./edit-feed-fields";
 import { findLiveFeed } from "../../utils/live-feed";
 
 /**
@@ -44,6 +46,8 @@ const PER_FEED_HIGHLIGHT_DURATION_MS = 3000;
 
 export class EditFeedModal extends AccessibleModal {
   private readonly openedFeed: Feed;
+  /** The feed's values the window started from. */
+  private openedFields: EditFeedFields;
   plugin: RssDashboardPlugin;
   onSave: () => void;
 
@@ -87,35 +91,68 @@ export class EditFeedModal extends AccessibleModal {
     this.plugin = plugin;
     this.onSave = onSave;
 
-    // Initialize state from feed
-    this.url = this.feed.url;
-    this.title = this.feed.title;
-    this.folder = this.feed.folder;
+    const fields = this.readFeedFields();
+    this.openedFields = fields;
+    this.url = fields.url;
+    this.title = fields.title;
+    this.folder = fields.folder;
+    this.originalCustomTags = [...fields.customTags];
+    this.customTags = [...fields.customTags];
+    this.feedEncoding = fields.feedEncoding;
+    this.articleContentFirst = fields.articleContentFirst;
+    this.autoDeleteDuration = fields.autoDeleteDuration;
+    this.maxItemsLimit = fields.maxItemsLimit;
+    this.scanInterval = fields.scanInterval;
+    this.refreshTimeoutSeconds = fields.refreshTimeoutSeconds;
+    this.excludeFromRefresh = fields.excludeFromRefresh;
+    this.customTemplate = fields.customTemplate;
+    // The rules editor changes them in place.
+    this.feedKeywordRules = structuredClone(fields.feedKeywordRules);
+  }
 
-    this.originalCustomTags = [...(this.feed.customTags ?? [])];
-    this.customTags = [...(this.feed.customTags ?? [])];
-    this.feedEncoding = this.feed.feedEncoding ?? "auto";
-    this.articleContentFirst = this.feed.articleContentFirst;
+  private readFeedFields(): EditFeedFields {
+    return readEditFeedFields(this.feed, this.plugin.settings.maxItems);
+  }
 
-    this.autoDeleteDuration = this.feed.autoDeleteDuration || 0;
-    this.maxItemsLimit =
-      this.feed.maxItemsLimit ?? this.plugin.settings.maxItems;
-    this.scanInterval = this.feed.scanInterval ?? 0;
-    this.refreshTimeoutSeconds = this.feed.refreshTimeoutSeconds;
-    this.excludeFromRefresh = !!this.feed.excludeFromRefresh;
-    this.customTemplate = this.feed.customTemplate || "";
+  private windowFields(): EditFeedFields {
+    return {
+      url: this.url,
+      title: this.title,
+      folder: this.folderInput?.value || this.folder,
+      customTags: this.customTags,
+      feedEncoding: this.feedEncoding,
+      articleContentFirst: this.articleContentFirst,
+      autoDeleteDuration: this.autoDeleteDuration,
+      maxItemsLimit: this.maxItemsLimit,
+      scanInterval: this.scanInterval,
+      refreshTimeoutSeconds: this.refreshTimeoutSeconds,
+      excludeFromRefresh: this.excludeFromRefresh,
+      customTemplate: this.customTemplate,
+      feedKeywordRules: this.feedKeywordRules,
+    };
+  }
 
-    this.feedKeywordRules = this.feed.keywordRules
-      ? {
-          overrideGlobalRules: this.feed.keywordRules.overrideGlobalRules,
-          includeLogic: this.feed.keywordRules.includeLogic,
-          rules: [...this.feed.keywordRules.rules],
-        }
-      : {
-          overrideGlobalRules: false,
-          includeLogic: "AND",
-          rules: [],
-        };
+  private setWindowFields(fields: EditFeedFields, opened: EditFeedFields) {
+    Object.assign(this, fields);
+    if (this.folderInput) this.folderInput.value = fields.folder;
+    this.originalCustomTags = [...opened.customTags];
+    this.openedFields = opened;
+  }
+
+  /** Keeps what synced files changed since the window opened (#2240). */
+  takeSyncedFields(): void {
+    const live = this.readFeedFields();
+    this.setWindowFields(
+      rebaseEditFeedFields(this.windowFields(), this.openedFields, live),
+      live,
+    );
+  }
+
+  /** Whether the feed still exists; tells the user when it does not. */
+  checkFeedExists(): boolean {
+    if (findLiveFeed(this.plugin.settings.feeds, this.openedFeed)) return true;
+    new Notice("This feed no longer exists");
+    return false;
   }
 
   /** The feed this window edits, also after synced files replaced it (#2227). */
@@ -413,10 +450,12 @@ export class EditFeedModal extends AccessibleModal {
         new Notice(validation.error || "Invalid feed title");
         return;
       }
-      if (!findLiveFeed(this.plugin.settings.feeds, this.openedFeed)) {
-        new Notice("This feed no longer exists");
-        return;
-      }
+      if (!this.checkFeedExists()) return;
+      const shown = this.windowFields();
+      const opened = this.openedFields;
+      // The controls still show these when the window stays open.
+      const keepOpen = () => this.setWindowFields(shown, opened);
+      this.takeSyncedFields();
       if (
         this.url !== this.feed.url &&
         this.plugin.settings.feeds.some(
@@ -424,10 +463,13 @@ export class EditFeedModal extends AccessibleModal {
         )
       ) {
         new Notice("This feed URL already exists");
+        keepOpen();
         return;
       }
 
-      void saveEditedFeed(this.asSaveHost());
+      void saveEditedFeed(this.asSaveHost()).then((saved) => {
+        if (!saved) keepOpen();
+      });
     };
     cancelBtn.onclick = () => this.close();
     deleteBtn.onclick = () => this.handleDeleteFeed();
