@@ -663,6 +663,41 @@ describe("edits made while synced files load (#2227)", () => {
     expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed in the window"]);
   });
 
+  it("keeps synced feed changes that an open Edit feed window did not touch (#2240)", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    const synced = await syncedCopy(plugin);
+    const modal = new EditFeedModal(
+      app,
+      plugin,
+      feedById(plugin, "feed-2"),
+      () => undefined,
+    );
+    modal.open();
+    Object.assign(synced.feeds[1], {
+      title: "Renamed elsewhere",
+      folder: "News",
+      scanInterval: 60,
+      maxItemsLimit: 40,
+    });
+    await deliverSettings(plugin, synced);
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    Object.assign(modal, { refreshTimeoutSeconds: 90, maxItemsLimit: 70 });
+    modal.contentEl
+      .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+      ?.click();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+
+    expect(dataFile.feeds[1]).toMatchObject({
+      title: "Renamed elsewhere",
+      folder: "News",
+      scanInterval: 60,
+      maxItemsLimit: 70,
+      refreshTimeoutSeconds: 90,
+    });
+  });
+
   it("lets a save that is still writing finish before it loads", async () => {
     const plugin = await startPlugin();
     vi.useFakeTimers();

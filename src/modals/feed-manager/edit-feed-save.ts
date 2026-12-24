@@ -38,6 +38,8 @@ export interface EditFeedSaveHost {
   readonly articleContentFirst: ArticleContentFirst | undefined;
   readonly customTemplate: string;
   readonly feedKeywordRules: FeedKeywordRulesSettings;
+  /** Takes over what synced files changed on the feed (#2240). */
+  takeSyncedFields(): void;
   close(): void;
   onSave(): void;
 }
@@ -98,6 +100,8 @@ async function confirmCustomTagChange(
   if (result === "cancel_save") {
     return false;
   }
+  // Synced files can load while the question is open.
+  host.takeSyncedFields();
 
   if (result === "apply_existing") {
     const oldSet = new Set(host.originalCustomTags);
