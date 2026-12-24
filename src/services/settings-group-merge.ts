@@ -384,7 +384,6 @@ function mergeEntries(options: EntryMergeOptions): EntryMerge {
 
     const mustYield =
       onDisk !== undefined &&
-      inMemory !== undefined &&
       isOverrideSpent(options.override(key, onDisk), diskHash, memoryHash);
 
     if ((!diskChanged && !mustYield) || diskHash === memoryHash) {
@@ -408,7 +407,9 @@ function mergeEntries(options: EntryMergeOptions): EntryMerge {
     }
 
     conflicts.push(entryRef(options.group, key));
-    const winner = chooseConflictWinner(options, onDisk, inMemory);
+    const winner = mustYield
+      ? onDisk
+      : chooseConflictWinner(options, onDisk, inMemory);
     if (winner !== undefined)
       chosen.set(key, options.project(winner, inMemory));
   }
@@ -823,8 +824,9 @@ function hasSpentOverride(
 
 /**
  * Counts each entry whose merged value stood against the delivered one, or
- * starts again when either value is new. An entry that only one side has is
- * not counted: giving way there would delete it.
+ * starts again when either value is new. A feed or folder deleted here counts
+ * too, so it comes back in the end (#2239). One that the delivered file lacks
+ * does not: giving way there would delete it.
  */
 export function countOverrides(
   previous: SettingsOverrides | undefined,
@@ -835,10 +837,11 @@ export function countOverrides(
     before: Record<string, SettingsOverride> | undefined,
     left: Record<string, string> | undefined,
     right: Record<string, string> | undefined,
+    whenDeleted?: string,
   ): Record<string, SettingsOverride> => {
     const counted: Record<string, SettingsOverride> = {};
     for (const [key, hash] of Object.entries(left ?? {})) {
-      const kept = right?.[key];
+      const kept = right?.[key] ?? whenDeleted;
       if (kept === undefined || kept === hash) continue;
       const pair = overridePair(hash, kept);
       const known = before?.[key];
@@ -850,13 +853,19 @@ export function countOverrides(
     return counted;
   };
   const groups = count(previous?.groups, delivered.groups, merged.groups);
+  const missing = entryHash(undefined, []);
   // Counted per entry.
   delete groups.feeds;
   delete groups.folders;
   return {
     groups,
-    feeds: count(previous?.feeds, delivered.feeds, merged.feeds),
-    folders: count(previous?.folders, delivered.folders, merged.folders),
+    feeds: count(previous?.feeds, delivered.feeds, merged.feeds, missing),
+    folders: count(
+      previous?.folders,
+      delivered.folders,
+      merged.folders,
+      missing,
+    ),
   };
 }
 

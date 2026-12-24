@@ -73,8 +73,10 @@ whole.
   overwrite each other for as long as both run, for example when the other
   device sets an entry back to its earlier value. The limit is above one because
   a device can send its old value again before the newer file reaches it.
-  Deliveries that arrive while storage is read-only are not counted, and neither
-  is an entry that only one side has (#2237).
+  Deliveries that arrive while storage is read-only are not counted (#2237).
+  A feed or folder deleted here, which the other device keeps because it changed
+  or added it, counts too and comes back after the same limit. An entry only this
+  device has is not counted, because giving way would delete it (#2239).
 - **Order.** When the delivery wins its conflicts, the delivered order of feeds
   and folders is the skeleton, and an entry only this device holds returns beside
   the neighbour it had here. Both devices then settle on one order. A change of
@@ -113,8 +115,11 @@ whole.
 - A feed or folder added and removed here, or renamed and then removed, between
   two deliveries can come back.
 - If one device deletes a feed or folder that the other just added or renamed,
-  before the other received any file from it, both keep their own state and
-  write again after each delivery. The limit above does not end that.
+  before the other received any file from it, the two write over each other until
+  the limit above is reached. The deleted entry then comes back. Deleting it
+  again removes it on both once this device has saved its settings with the
+  entry in them, for example at a refresh. Before that save the other device has
+  no sign that this one accepted the entry, so it comes back again.
 - A delivery that arrives while Obsidian is closed is not recovered, because
   restoring the local value would need a full device-local copy of the last
   written file.
