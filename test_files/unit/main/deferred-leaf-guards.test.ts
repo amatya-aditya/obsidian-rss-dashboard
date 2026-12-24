@@ -47,7 +47,9 @@ function openTrackedLeaf(app: MockApp, viewType: string): string[] {
     events.push("loadIfDeferred");
     await loadIfDeferred();
   });
-  vi.spyOn(app.workspace, "getLeavesOfType").mockReturnValue([leaf] as never);
+  vi.spyOn(app.workspace, "getLeavesOfType").mockImplementation(
+    (type) => (type === viewType ? [leaf] : []) as never,
+  );
 
   return events;
 }
