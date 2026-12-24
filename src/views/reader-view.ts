@@ -189,6 +189,7 @@ export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
   private openInBrowserButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
+  private storageBanner: HTMLElement | null = null;
   private titleElement!: HTMLElement;
   private articleSaverProvider: () => ArticleSaver;
   private settingsProvider: () => RssDashboardSettings;
@@ -1290,14 +1291,7 @@ export class ReaderView extends ItemView {
 
     this.renderToolbar(header);
 
-    renderStorageReadOnlyBanner(this.contentEl, {
-      isReadOnly: this.isReadOnlyStorage(),
-      storageMode: this.settings.storageMode,
-      onMigrate: () =>
-        this.getRssDashboardPlugin()?.openStorageMigrationModal?.(),
-      onExport: () =>
-        void this.getRssDashboardPlugin()?.exportPortableDataBundle?.(),
-    });
+    this.syncStorageReadOnlyBanner();
 
     this.readingContainer = this.contentEl.createDiv({
       cls: "rss-reader-content",
@@ -1319,6 +1313,23 @@ export class ReaderView extends ItemView {
 
     this.applyReaderFormat();
     return Promise.resolve();
+  }
+
+  /** Shows or removes the banner to match storage, which migration changes (#2231). */
+  public syncStorageReadOnlyBanner(): void {
+    this.storageBanner?.remove();
+    this.storageBanner = renderStorageReadOnlyBanner(this.contentEl, {
+      isReadOnly: this.isReadOnlyStorage(),
+      storageMode: this.settings.storageMode,
+      onMigrate: () =>
+        this.getRssDashboardPlugin()?.openStorageMigrationModal?.(),
+      onExport: () =>
+        void this.getRssDashboardPlugin()?.exportPortableDataBundle?.(),
+    });
+    // A later sync must not append it below the article.
+    if (this.storageBanner && this.readingContainer) {
+      this.contentEl.insertBefore(this.storageBanner, this.readingContainer);
+    }
   }
 
   private isReadOnlyStorage(): boolean {
