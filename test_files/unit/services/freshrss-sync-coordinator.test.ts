@@ -707,7 +707,7 @@ describe("FreshRSS inbound sync", () => {
       outcome: "synced",
       createdFeedCount: 0,
       linkedFeedCount: 1,
-      importedArticleCount: 1,
+      importedArticleCount: 0,
     });
 
     expect(settings.feeds).toHaveLength(2);

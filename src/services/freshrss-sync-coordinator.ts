@@ -399,6 +399,8 @@ function prepareImportedArticles(
 ): {
   articles: FreshRssRemoteArticle[];
   items: FeedItem[];
+  /** Articles the feed did not hold before this pull. */
+  newArticleCount: number;
   ambiguous: boolean;
 } {
   const localItemsByLink = new Map<string, FeedItem[]>();
@@ -434,15 +436,17 @@ function prepareImportedArticles(
     }
   }
 
+  let newArticleCount = 0;
   const items = importableArticles.map((article) => {
     const item = toFeedItem(article, feed);
     const existing = feed.items.find(
       (candidate) => candidate.guid === item.guid,
     );
     if (existing) Object.assign(item, articleStateFromItem(existing));
+    else newArticleCount++;
     return item;
   });
-  return { articles: importableArticles, items, ambiguous };
+  return { articles: importableArticles, items, newArticleCount, ambiguous };
 }
 
 async function commitFreshRssSync(input: {
@@ -826,7 +830,7 @@ export class FreshRssSyncCoordinator {
       });
     }
     if (newItems.length > 0) {
-      syncState.importedArticleCount += newItems.length;
+      syncState.importedArticleCount += prepared.newArticleCount;
       syncState.settingsChanged = true;
       syncState.changedFeedIds.add(feedId);
     }
