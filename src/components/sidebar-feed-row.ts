@@ -1,9 +1,5 @@
 import { setIcon, setTooltip } from "obsidian";
-import type {
-  Feed,
-  FeedShardHealth,
-  RssDashboardSettings,
-} from "../types/types";
+import type { Feed, RssDashboardSettings } from "../types/types";
 import { MediaService } from "../services/media-service";
 import { MastodonService } from "../services/mastodon-service";
 import { formatFeedErrorBadgeLabel, hasFeedError } from "../utils/feed-error";
@@ -155,7 +151,7 @@ export function renderFeedBadges(
   feed: Feed,
   status: {
     unreadCount: number;
-    shardHealth: FeedShardHealth | null;
+    hasShardWarning: boolean;
     isProcessing: boolean;
     isQueuedForImport: boolean;
     isRefreshProcessing: boolean;
@@ -166,7 +162,7 @@ export function renderFeedBadges(
 ): void {
   const {
     unreadCount,
-    shardHealth,
+    hasShardWarning,
     isProcessing,
     isQueuedForImport,
     isRefreshProcessing,
@@ -186,7 +182,7 @@ export function renderFeedBadges(
     renderFeedErrorBadge(feedNameContainer, feed, onOpenFeedError);
   }
 
-  if (shardHealth) {
+  if (hasShardWarning) {
     const shardWarning = feedNameContainer.createDiv({
       cls: "rss-dashboard-feed-shard-warning-badge",
     });

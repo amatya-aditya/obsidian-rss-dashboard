@@ -111,6 +111,7 @@ import {
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getEffectiveRefreshIntervalMinutes } from "../utils/refresh-intervals";
+import { largeFeedFileWarning } from "../utils/sync-file-size";
 import { smoothScrollBehavior } from "../utils/motion-preference";
 
 export interface SidebarOptions {
@@ -302,9 +303,7 @@ export class Sidebar {
           `Next scheduled refresh: ${status.nextDueAt === 0 ? "Due now" : formatRefreshStatusTime(status.nextDueAt, true)}`,
         );
       }
-      const shardHealth = this.getReportedShardHealth(feed);
-      if (shardHealth)
-        lines.push(this.getFeedShardWarningMessage(shardHealth, feed));
+      lines.push(...this.getFeedShardWarnings(feed));
       if (status.refreshingCount > 0) lines.push("In progress");
       if (feed.excludeFromRefresh) lines.push("Excluded from global refresh");
       return lines;
@@ -1191,7 +1190,7 @@ export class Sidebar {
       this.plugin.activeRefreshState?.get(feed.url)?.status ?? "",
       this.processingImportFeedUrls.has(feed.url),
       this.pendingImportFeedUrls.has(feed.url),
-      this.getReportedShardHealth(feed) !== null,
+      this.getFeedShardWarnings(feed).length > 0,
       feed.importStatus ?? "",
       feed.importError ?? "",
     ].join("|");
@@ -1811,7 +1810,7 @@ export class Sidebar {
     const refreshState = this.plugin.activeRefreshState?.get(feed.url);
     const isRefreshProcessing = refreshState?.status === "processing";
     const isQueuedForRefresh = refreshState?.status === "pending";
-    const shardHealth = this.getReportedShardHealth(feed);
+    const hasShardWarning = this.getFeedShardWarnings(feed).length > 0;
     this.feedRowStates.set(feedEl, this.getFeedRowState(feed));
 
     renderFeedIcon(
@@ -1832,7 +1831,7 @@ export class Sidebar {
       feed,
       {
         unreadCount,
-        shardHealth,
+        hasShardWarning,
         isProcessing,
         isQueuedForImport,
         isRefreshProcessing,
@@ -2014,6 +2013,15 @@ export class Sidebar {
   private getReportedShardHealth(feed: Feed): FeedShardHealth | null {
     if (this.plugin.isShardFolderHiddenFromSync) return null;
     return this.plugin.getFeedShardHealth?.(feed) ?? null;
+  }
+
+  private getFeedShardWarnings(feed: Feed): string[] {
+    const health = this.getReportedShardHealth(feed);
+    const largeBytes = this.plugin.getLargeShardBytes?.(feed) ?? null;
+    return [
+      ...(health ? [this.getFeedShardWarningMessage(health, feed)] : []),
+      ...(largeBytes === null ? [] : [largeFeedFileWarning(largeBytes)]),
+    ];
   }
 
   private getFeedShardWarningMessage(
