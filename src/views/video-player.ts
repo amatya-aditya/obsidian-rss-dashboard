@@ -664,7 +664,7 @@ export class VideoPlayer {
     );
   }
 
-  /** Shows the message under the video controls, where it is in view. */
+  /** Shows the message under the video controls and brings it into view. */
   private renderFallback(message: string, seconds: number): HTMLElement | null {
     const item = this.currentItem;
     if (!this.playerEl || !item?.videoId) return null;
@@ -685,6 +685,8 @@ export class VideoPlayer {
     });
     open.target = "_blank";
     open.rel = "noopener noreferrer";
+    // A video as wide as the window pushes the controls below its lower edge.
+    fallback.scrollIntoView({ block: "nearest" });
     return fallback;
   }
 

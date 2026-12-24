@@ -26,6 +26,8 @@ describe("VideoPlayer", () => {
     installObsidianDomPolyfills();
     getObsidianBody().empty();
     vi.restoreAllMocks();
+    // jsdom has no layout and leaves this out.
+    HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
   function baseItem(overrides: Partial<FeedItem> = {}): FeedItem {
@@ -666,6 +668,9 @@ describe("VideoPlayer", () => {
       player.showTimestampFallback(80);
 
       expect(fallback()?.getAttribute("role")).toBe("status");
+      expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledWith({
+        block: "nearest",
+      });
       expect(fallback()?.previousElementSibling?.className).toBe(
         "youtube-timestamp-actions",
       );
