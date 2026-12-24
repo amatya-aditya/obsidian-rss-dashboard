@@ -5,7 +5,7 @@ import { keepAndroidTapForTimestamp } from "../../../src/commands/timestamp-edit
 
 const TIMESTAMP = "[0:06](obsidian://rss-dashboard) note";
 
-function setup(line: string) {
+function setup(line: string, linkOffset = 0) {
   const host = activeDocument.body.createDiv();
   const obsidianHandler = vi.fn();
   host.addEventListener("mousedown", obsidianHandler, { capture: true });
@@ -15,6 +15,7 @@ function setup(line: string) {
     parent: host,
   });
   vi.spyOn(editor.state, "field").mockReturnValue({ file: {} });
+  vi.spyOn(editor, "posAtDOM").mockReturnValue(linkOffset);
   const link = editor.contentDOM.querySelector(".cm-line") as HTMLElement;
   link.classList.add("cm-link");
   const removers: (() => void)[] = [];
@@ -56,6 +57,11 @@ describe("timestamp links in the editor on Android", () => {
 
   it("leaves other links to Obsidian", () => {
     expect(setup("[site](https://example.com)")).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the YouTube link on a timestamp line to Obsidian", () => {
+    const line = "[0:06](obsidian://rss-dashboard) [YouTube](https://y.test) -";
+    expect(setup(line, line.indexOf("YouTube"))).toHaveBeenCalledOnce();
   });
 
   it("does nothing on other platforms", () => {

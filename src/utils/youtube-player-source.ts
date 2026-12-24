@@ -69,6 +69,7 @@ export function youTubePlayerSourceUrl(
 
   params.set("rel", "0");
   params.set("enablejsapi", "1");
+  if (options.autoplay) params.set("autoplay", "1");
   if (startSeconds > 0) params.set("start", String(startSeconds));
   return `${DIRECT_EMBED_URL}/${videoId}?${params.toString()}`;
 }

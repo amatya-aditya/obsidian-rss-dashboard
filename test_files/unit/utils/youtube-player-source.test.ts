@@ -58,6 +58,16 @@ describe("youTubePlayerSourceUrl", () => {
     expect(() => youTubePlayerSourceUrl(videoId, {}, true)).toThrow();
   });
 
+  it("asks the direct embed to autoplay from the start time too", () => {
+    const url = youTubePlayerSourceUrl(
+      VIDEO_ID,
+      { autoplay: true, startSeconds: 61 },
+      false,
+    );
+    expect(url).toContain("autoplay=1");
+    expect(url).toContain("start=61");
+  });
+
   it("exposes a permission set the host player can autoplay under", () => {
     expect(YOUTUBE_PLAYER_ALLOW).toContain("autoplay");
     expect(YOUTUBE_PLAYER_ALLOW).toContain("encrypted-media");
