@@ -1,7 +1,7 @@
 ---
 type: reference
 since: 1.0.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/apple-podcasts-service.ts
   - src/services/feed-parser/feed-fetch-direct.ts

@@ -1,7 +1,7 @@
 ---
 type: tutorial
 since: 1.0.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/feed-manager/add-feed-modal.ts
   - src/modals/feed-manager/add-feed-options-section.ts

@@ -1,5 +1,5 @@
 <!--
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/article-saver.ts
   - src/services/feed-parser/feed-fetch-proxies.ts
@@ -72,7 +72,8 @@ RSS Dashboard is an Obsidian plugin that requires access to certain sensitive Ob
   - User-approved article save locations. Timestamps you add to a podcast or video also go into its saved note
   - Plugin configuration directories (`.obsidian/plugins/rss-dashboard/`), including the image cache and automatic backups
   - The **Feed storage folder** and the **Metadata data.json location** in **Settings → RSS Dashboard → Storage**. New installs keep both in a `data` folder inside the plugin folder. Installs from before 2.7.0 keep the folders they had, by default `.rss-dashboard-data` in the vault
-  - The new storage folders that **Migrate** creates when it copies a vault to Shard storage v2: `RSS Dashboard/Feed storage` or `.rss-dashboard-data-v2`
+  - The new storage folder that **Migrate** creates when it copies a vault to Shard storage v2. The migration window shows it and lets you change it. The suggestion is `RSS Dashboard/Feed storage`, `RSS Dashboard v2/Feed storage` or `.rss-dashboard-data-v2`
+  - Your attachment folder, only when you select an export on a device that cannot share or download files, such as Android
   - The podcast audio folder, only when you download an episode (by default `RSS Dashboard/Saved podcasts`)
   - A `keyboard-shortcuts.md` note, only when you select **Save keyboard shortcuts to a vault note** in the shortcut help
 - ✅ Users retain full control over saved article content and metadata
@@ -169,9 +170,9 @@ The FreshRSS connection is off until you set it up in **Settings → RSS Dashboa
 
 **What is stored, and where:**
 
-- Your username and API password stay in Obsidian's SecretStorage, in an entry that you create and manage. The plugin reads the entry and never writes to it
+- Your API password stays in Obsidian's SecretStorage, with your username, in an entry that you create and manage. The plugin reads the entry and never writes to it
 - The plugin's settings hold only the server address, the name of that entry, the connection status and the times of the last pulls. Settings bundles and synced settings can carry the entry's name, but never its value ([ADR 0039](adr/0039-use-user-managed-secretstorage-references.md))
-- `freshrss-state.json`, in your metadata folder, holds the server address, your FreshRSS user ID, and the links between local and FreshRSS feeds and articles. It holds no password
+- `freshrss-state.json`, in your metadata folder, holds the server address, your FreshRSS username, and the links between local and FreshRSS feeds and articles. It holds no password. After you switch accounts, the earlier account's file stays beside it under a name that starts with `freshrss-state.quarantine-`. If the metadata folder syncs, so do these files
 - The session token that the server returns is kept in memory only
 
 **What is sent, and when:**
@@ -258,7 +259,7 @@ Only this minimal information per video/podcast:
 
 Progress is stored in the same place on desktop and mobile:
 
-- **Shard storage v2**: in `user-state.json`, in your metadata folder. Recent changes are first written to a small journal in the plugin folder on that device (`device-local/user-state-journal.jsonl`), which protects them if Obsidian closes unexpectedly
+- **Shard storage v2**: in `user-state.json`, in your metadata folder. Recent changes are first written to a small journal in the plugin folder on that device (`device-local/user-state-journal.jsonl`), which protects them if Obsidian closes unexpectedly or a sync tool brings back an older file. The journal keeps saved changes for up to 30 days
 - **Legacy JSON and Shard storage v1**: these are read-only from version 3.0. Positions that were already saved still work, but new ones are discarded when the session ends
 
 Older versions kept podcast progress in the app's local storage. The plugin moves it into its own files at startup.
@@ -478,6 +479,6 @@ If you have questions about this security policy or concerns about data privacy,
 
 ---
 
-**Last Updated**: December 22, 2026  
+**Last Updated**: December 24, 2026  
 **Document Version**: 1.0  
 **Plugin**: RSS Dashboard for Obsidian

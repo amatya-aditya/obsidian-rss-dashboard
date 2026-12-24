@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.2.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/auto-backup-coordinator.ts
   - src/services/backup-service.ts
@@ -44,7 +44,7 @@ For a full backup, also copy these:
 
 - **Notes you saved.** They are ordinary notes in your vault, in `RSS articles` unless you chose another folder.
 - **Downloaded podcast audio**, in `RSS Dashboard/Saved podcasts` unless you chose another folder.
-- **Your FreshRSS username and API password.** An export holds only the name of the secret. On a new device, [create the secret again](Connect-to-FreshRSS.md).
+- **Your FreshRSS username and API password.** Bundles, the preferences file and `data.json` hold only the server address and the name of the secret. On a new device, [create the secret again](Connect-to-FreshRSS.md).
 
 A copy of your whole vault, with its hidden folders, includes the notes, the audio and the plugin's own files. If you copy only the plugin's files, you need [both storage locations](../concepts/Storage-modes.md#where-the-files-are).
 

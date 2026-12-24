@@ -1,7 +1,7 @@
 ---
 type: concept
 since: 1.0.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/article-filters.ts
   - src/services/feed-parser/feed-retention.ts

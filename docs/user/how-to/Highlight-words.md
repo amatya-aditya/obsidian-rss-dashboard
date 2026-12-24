@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.2.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/highlight-service.ts
   - src/settings/tabs/highlights-settings-sections.ts

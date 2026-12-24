@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 3.0.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/services/freshrss-connection-service.ts
   - src/services/freshrss-connection-setup.ts

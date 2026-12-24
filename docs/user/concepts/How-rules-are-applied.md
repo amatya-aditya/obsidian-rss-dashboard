@@ -1,7 +1,7 @@
 ---
 type: concept
 since: 2.2.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/components/keyword-filter-editor.ts
   - src/components/keyword-filter-rule-row.ts

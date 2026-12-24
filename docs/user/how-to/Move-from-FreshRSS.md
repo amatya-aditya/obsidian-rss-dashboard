@@ -1,7 +1,7 @@
 ---
 type: how-to
 since: 2.7.0
-verified: a39ca281
+verified: 9bb49ab4
 covers:
   - src/modals/import-opml-modal.ts
   - src/modals/import-starred-modal.ts
@@ -82,7 +82,7 @@ Each FreshRSS category becomes a folder. Feeds in the `Uncategorized` category a
 
 Starred articles join the feeds you imported from OPML. If a feed's address differs from the one in the export, RSS Dashboard creates a feed for it in the folder `Starred imports`.
 
-A refresh can add a second copy of an imported article ([issue 2116](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2116)).
+If a feed already holds one of these articles, the import stars that copy when the link, title and publish time are the same. In other cases you can see the article twice. See [Import the same file again](Import-starred-articles.md#import-the-same-file-again).
 
 For the other options and how to get the full text of an article, see [Import starred articles](Import-starred-articles.md).
 
