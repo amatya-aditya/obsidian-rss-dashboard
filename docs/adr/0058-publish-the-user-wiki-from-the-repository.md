@@ -10,8 +10,10 @@ accepted
 
 Decided in [#921](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/921)
 and its two correction comments, which hold the full specification. The build
-script and the publish workflow are not merged yet
-([#922](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/922)), so
+script and the publish workflow exist
+([#922](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/922)), but
+the workflow is switched off until
+[#924](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/924), so
 nothing publishes the wiki today.
 
 ## Date
@@ -49,9 +51,9 @@ overwritten by the next publish.
 **The project owns the build step.** A tested script in this repository turns the
 source into the flat set of pages that a GitHub Wiki needs. It removes front
 matter, rewrites links and image paths, adds an "Edit this page" link to each
-page, and fails on duplicate page names. A pinned release of
-`Andrew-Chen-Wang/github-wiki-action` only uploads the result, with its own
-preprocessing turned off.
+page, and fails on duplicate page names. The link opens the page on `dev`, where
+pull requests go. The workflow then pushes the result to the wiki repository with
+plain Git commands.
 
 **The wiki publishes from `master`.** A release merge, or a manual run, publishes
 it. The wiki therefore describes the released plugin, not the work on `dev`.
@@ -101,6 +103,13 @@ the code it describes.
 No script to maintain. Rejected after a trial on a fork: the released version
 showed front matter as page text and broke links and images in subfolder pages.
 The fixes existed only on the Action's unreleased branch.
+
+### Upload with a pinned release of the Action
+
+The first plan was `Andrew-Chen-Wang/github-wiki-action` for the upload only.
+Rejected in review: it downloads an installer and unlocked packages on each run,
+so a pinned commit does not fix the code that receives a token with write access
+to this repository. It also force-pushes, which can drop a wiki edit.
 
 ### Publish from `dev`
 

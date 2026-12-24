@@ -9,3 +9,6 @@ reports/
 # carries its own .gitignore, but Prettier reads only this file, so its
 # unformatted output would otherwise fail `format:check` and `npm run build`.
 .thinkrail/
+
+# Wiki pages built by `npm run wiki:build`.
+.wiki-build/

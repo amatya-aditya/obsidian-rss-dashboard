@@ -1,0 +1,56 @@
+name: Publish wiki
+
+# Publishing is switched off (#922). The job runs only on `master`, and only
+# when the repository variable WIKI_PUBLISH_ENABLED is `true`. #924 sets the
+# variable and adds the release trigger from ADR 0058:
+#   push:
+#     branches: [master]
+#     paths: [docs/user/**, scripts/build-wiki.mjs, .github/workflows/publish-wiki.yml]
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish-wiki:
+    if: vars.WIKI_PUBLISH_ENABLED == 'true' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # The default token needs this to push to the wiki's own Git repository.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Build the wiki pages
+        run: node scripts/build-wiki.mjs docs/user .wiki-build
+      # The wiki is a separate Git repository. Pages missing from the build are
+      # deleted. The push is not forced, so it fails if someone edited the wiki
+      # meanwhile; run the workflow again in that case.
+      - name: Push the pages to the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          wiki="$RUNNER_TEMP/wiki"
+          git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" "$wiki"
+          find "$wiki" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R .wiki-build/* "$wiki/"
+          cd "$wiki"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish from $GITHUB_SHA"
+          git push origin HEAD
