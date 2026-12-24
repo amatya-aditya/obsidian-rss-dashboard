@@ -1,0 +1,395 @@
+/**
+ * An edit made while synced files load is kept (#2227). A reload replaces the
+ * settings object and suppresses saves while it runs, so an edit to the replaced
+ * object was dropped and one to the loaded object was never written. These tests
+ * hold the reload open at a chosen step, edit through the plugin facade, and
+ * assert what is in memory and on disk once it finishes.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App, type PluginManifest } from "obsidian";
+import RssDashboardPlugin from "../../../main";
+import {
+  DEFAULT_SETTINGS,
+  type Feed,
+  type FeedItem,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+
+// The default folder: the watcher matches it in plugin-default mode.
+const METADATA_FOLDER = ".rss-dashboard-data";
+const SHARD_FOLDER = `${METADATA_FOLDER}/feeds`;
+const SHARD_PATH = `${SHARD_FOLDER}/feed-1.json`;
+const USER_STATE_PATH = `${METADATA_FOLDER}/user-state.json`;
+const FEED_URL = "https://example.com/feed.xml";
+const GUID_A = "guid-a";
+const GUID_B = "guid-b";
+const RELOAD_DEBOUNCE_MS = 1_500;
+
+interface VaultAdapterStub {
+  read(path: string): Promise<string>;
+  write(path: string, content: string): Promise<void>;
+  rename(oldPath: string, newPath: string): Promise<void>;
+  mkdir(path: string): Promise<void>;
+}
+
+interface StoreSeams {
+  registerVaultMetadataChangeListeners(
+    registerEvent: (ref: unknown) => void,
+  ): void;
+}
+
+function item(guid: string): FeedItem {
+  return {
+    title: guid,
+    link: `https://example.com/${guid}`,
+    description: "",
+    pubDate: "2026-01-01T00:00:00Z",
+    guid,
+    read: false,
+    starred: false,
+    tags: [],
+    feedTitle: "Example Feed",
+    feedUrl: FEED_URL,
+    coverImage: "",
+  };
+}
+
+function settings(): RssDashboardSettings {
+  const base = JSON.parse(
+    JSON.stringify(DEFAULT_SETTINGS),
+  ) as RssDashboardSettings;
+  const feed: Feed = {
+    title: "Example Feed",
+    url: FEED_URL,
+    folder: "",
+    lastUpdated: 0,
+    feedId: "feed-1",
+    items: [],
+  };
+  base.storageMode = "vault-shards-v2";
+  base.storageFolder = SHARD_FOLDER;
+  base.metadataStorageMode = "plugin-default";
+  base.metadataStorageFolder = METADATA_FOLDER;
+  base.startupRefreshDelaySeconds = 3600;
+  const other: Feed = {
+    ...feed,
+    title: "Other Feed",
+    url: "https://example.com/other.xml",
+    feedId: "feed-2",
+  };
+  base.feeds = [feed, other];
+  return base;
+}
+
+function adapter(app: App): VaultAdapterStub {
+  return app.vault.adapter as unknown as VaultAdapterStub;
+}
+
+let app: App;
+/** The plugin's own `data.json`. */
+let dataFile: RssDashboardSettings;
+let modifyHandler: ((file: { path: string }) => void) | undefined;
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  modifyHandler = undefined;
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+async function startPlugin(): Promise<RssDashboardPlugin> {
+  app = App.createMock();
+  await adapter(app).mkdir(SHARD_FOLDER);
+  await adapter(app).write(
+    SHARD_PATH,
+    JSON.stringify({
+      version: 1,
+      feedId: "feed-1",
+      feedUrl: FEED_URL,
+      updatedAt: 0,
+      items: [item(GUID_A), item(GUID_B)],
+    }),
+  );
+  await adapter(app).write(
+    USER_STATE_PATH,
+    JSON.stringify({ version: 3, states: {} }),
+  );
+  await adapter(app).write(
+    `${SHARD_FOLDER}/feed-2.json`,
+    JSON.stringify({
+      version: 1,
+      feedId: "feed-2",
+      feedUrl: "https://example.com/other.xml",
+      updatedAt: 0,
+      items: [item("guid-other")],
+    }),
+  );
+  const plugin = new RssDashboardPlugin(app, {
+    id: "rss-dashboard",
+    name: "RSS Dashboard",
+    version: "2.7.0",
+    minAppVersion: "1.8.7",
+    author: "test",
+    description: "test",
+    dir: "plugins/rss-dashboard",
+  } as PluginManifest);
+  dataFile = settings();
+  plugin.loadData = vi
+    .fn()
+    .mockImplementation(() => Promise.resolve(structuredClone(dataFile)));
+  plugin.saveData = vi.fn().mockImplementation((data) => {
+    dataFile = structuredClone(data as RssDashboardSettings);
+    return Promise.resolve();
+  });
+  vi.spyOn(console, "debug").mockImplementation(() => undefined);
+  await plugin.loadSettings();
+  // Capture the watcher's modify handler the way onload() registers it.
+  (app.vault as unknown as { on: unknown }).on = (
+    event: string,
+    callback: (file: { path: string }) => void,
+  ) => {
+    if (event === "modify") modifyHandler = callback;
+    return {};
+  };
+  (
+    plugin as unknown as { settingsStore: StoreSeams }
+  ).settingsStore.registerVaultMetadataChangeListeners(() => undefined);
+  return plugin;
+}
+
+/** Another device's copy of the first feed's shard arriving through sync. */
+async function syncInArticle(): Promise<void> {
+  await adapter(app).write(
+    SHARD_PATH,
+    JSON.stringify({
+      version: 1,
+      feedId: "feed-1",
+      feedUrl: FEED_URL,
+      updatedAt: 1,
+      items: [item("guid-new"), item(GUID_A), item(GUID_B)],
+    }),
+  );
+  modifyHandler?.({ path: SHARD_PATH });
+}
+
+interface Hold {
+  reached: () => boolean;
+  release: () => void;
+}
+
+/** Holds the reload open at its read of `data.json`, before it replaces the settings. */
+function holdBeforeReplacing(plugin: RssDashboardPlugin): Hold {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  const load = plugin.loadData.bind(plugin);
+  plugin.loadData = async () => {
+    const data: unknown = await load();
+    held = true;
+    await gate;
+    return data;
+  };
+  return { reached: () => held, release: () => release() };
+}
+
+/** Holds the reload open at its last shard read, after it replaced the settings. */
+function holdAfterReplacing(): Hold {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let held = false;
+  const read = adapter(app).read.bind(adapter(app));
+  vi.spyOn(adapter(app), "read").mockImplementation(async (path) => {
+    if (path.endsWith("/feed-2.json") && !held) {
+      held = true;
+      await gate;
+    }
+    return read(path);
+  });
+  return { reached: () => held, release: () => release() };
+}
+
+const HOLDS: [string, (plugin: RssDashboardPlugin) => Hold][] = [
+  ["before the load replaces the settings", holdBeforeReplacing],
+  ["after the load replaced the settings", holdAfterReplacing],
+];
+
+function feedById(plugin: RssDashboardPlugin, feedId: string): Feed {
+  const found = plugin.settings.feeds.find((entry) => entry.feedId === feedId);
+  if (!found) throw new Error(`missing ${feedId}`);
+  return found;
+}
+
+function guids(feed: Feed): string[] {
+  return feed.items.map((entry) => entry.guid).sort();
+}
+
+function titlesOnDisk(): string[] {
+  return dataFile.feeds.map((feed) => feed.title);
+}
+
+async function renameOther(plugin: RssDashboardPlugin): Promise<void> {
+  const other = feedById(plugin, "feed-2");
+  await plugin.editFeed(other, "Renamed", other.url, "");
+}
+
+async function addFeed(plugin: RssDashboardPlugin): Promise<void> {
+  plugin.settings.feeds.push({
+    title: "Added",
+    url: "https://example.com/added.xml",
+    folder: "",
+    lastUpdated: 0,
+    feedId: "feed-3",
+    items: [{ ...item("guid-added"), feedTitle: "Added" }],
+  });
+  await plugin.saveSettings();
+}
+
+describe("edits made while synced files load (#2227)", () => {
+  describe.each(HOLDS)("%s", (_name, hold) => {
+    it("keeps a rename and saves it", async () => {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      const load = hold(plugin);
+      await syncInArticle();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+      expect(load.reached()).toBe(true);
+
+      await renameOther(plugin);
+      load.release();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+      expect(feedById(plugin, "feed-2").title).toBe("Renamed");
+      expect(feedById(plugin, "feed-2").items[0].feedTitle).toBe("Renamed");
+      expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed"]);
+      // The load itself still did its work.
+      expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
+    });
+
+    it("keeps an added feed with its articles and saves both", async () => {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      const load = hold(plugin);
+      await syncInArticle();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+      expect(load.reached()).toBe(true);
+
+      await addFeed(plugin);
+      load.release();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+      expect(guids(feedById(plugin, "feed-3"))).toEqual(["guid-added"]);
+      expect(titlesOnDisk()).toContain("Added");
+      expect(await adapter(app).read(`${SHARD_FOLDER}/feed-3.json`)).toContain(
+        "guid-added",
+      );
+    });
+
+    it("keeps an edit when another device's data.json is what loads", async () => {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      // A first real save gives the file the form another device would send.
+      plugin.settings.refreshInterval += 5;
+      await plugin.saveSettings();
+      const delivered = structuredClone(dataFile);
+      delivered.feeds[0].title = "Renamed elsewhere";
+      dataFile = delivered;
+      await plugin.onExternalSettingsChange();
+      const load = hold(plugin);
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+      expect(load.reached()).toBe(true);
+
+      await renameOther(plugin);
+      load.release();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+      const both = ["Renamed elsewhere", "Renamed"];
+      expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(both);
+      expect(titlesOnDisk()).toEqual(both);
+    });
+
+    it("keeps a changed setting and a deleted feed", async () => {
+      const plugin = await startPlugin();
+      vi.useFakeTimers();
+      const load = hold(plugin);
+      await syncInArticle();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+      expect(load.reached()).toBe(true);
+
+      const interval = plugin.settings.refreshInterval + 5;
+      plugin.settings.refreshInterval = interval;
+      plugin.settings.feeds = plugin.settings.feeds.filter(
+        (feed) => feed.feedId !== "feed-2",
+      );
+      await plugin.saveSettings();
+      load.release();
+      await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+      expect(plugin.settings.refreshInterval).toBe(interval);
+      expect(dataFile.refreshInterval).toBe(interval);
+      expect(plugin.settings.feeds.map((feed) => feed.feedId)).toEqual([
+        "feed-1",
+      ]);
+      expect(titlesOnDisk()).toEqual(["Example Feed"]);
+    });
+  });
+
+  it("keeps an added feed when more synced files arrive during the load", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    const load = holdAfterReplacing();
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
+    expect(load.reached()).toBe(true);
+
+    await addFeed(plugin);
+    modifyHandler?.({ path: USER_STATE_PATH });
+    load.release();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 3);
+
+    expect(guids(feedById(plugin, "feed-3"))).toEqual(["guid-added"]);
+    expect(titlesOnDisk()).toContain("Added");
+    expect(await adapter(app).read(`${SHARD_FOLDER}/feed-3.json`)).toContain(
+      "guid-added",
+    );
+  });
+
+  it("lets a save that is still writing finish before it loads", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS - 10);
+
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const write = adapter(app).write.bind(adapter(app));
+    vi.spyOn(adapter(app), "write").mockImplementation(
+      async (path, content) => {
+        if (path.endsWith("/feed-2.json")) await gate;
+        return write(path, content);
+      },
+    );
+    const renamed = renameOther(plugin);
+    await vi.advanceTimersByTimeAsync(100);
+    release();
+    await renamed;
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    expect(feedById(plugin, "feed-2").title).toBe("Renamed");
+    expect(titlesOnDisk()).toEqual(["Example Feed", "Renamed"]);
+    expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
+  });
+
+  it("saves nothing when nothing was edited during the load", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    const save = vi.spyOn(plugin, "saveSettings");
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    expect(guids(feedById(plugin, "feed-1"))).toContain("guid-new");
+    expect(save).not.toHaveBeenCalled();
+  });
+});

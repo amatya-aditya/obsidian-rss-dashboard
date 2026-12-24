@@ -642,6 +642,30 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
+  /**
+   * The settings in the form a save writes to `data.json`, to compare with
+   * another snapshot. A feed without an id stays without one: a save would give
+   * it a new id each time, so the same feed would not match itself.
+   */
+  public snapshotSettings(
+    settings: RssDashboardSettings,
+  ): Record<string, unknown> {
+    const snapshot = this.createPersistedSettings(settings);
+    return {
+      ...snapshot,
+      feeds: snapshot.feeds.map((feed, index) => ({
+        ...feed,
+        feedId: settings.feeds[index]?.feedId,
+      })),
+    };
+  }
+
+  /** The same form of the settings as this device last saved or loaded them. */
+  public lastSavedSettings(): Record<string, unknown> | null {
+    const json = this.state.lastPersistedMetadataJson;
+    return json === null ? null : (JSON.parse(json) as Record<string, unknown>);
+  }
+
   public async persistSettings(
     settings: RssDashboardSettings,
     saveData: (data: unknown) => Promise<void>,

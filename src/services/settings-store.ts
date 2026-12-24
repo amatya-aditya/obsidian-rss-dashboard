@@ -12,6 +12,7 @@ import {
 } from "./storage-defaults";
 import {
   DEFAULT_SETTINGS,
+  type Feed,
   type FeedItem,
   type RssDashboardSettings,
   type SettingsLoadIssue,
@@ -50,6 +51,10 @@ import {
   mergeSettingsGroups,
 } from "./settings-group-merge";
 import { SettingsAncestorStore } from "./settings-ancestor";
+import {
+  findEditsDuringLoad,
+  mergeOverLiveSettings,
+} from "./settings-load-edits";
 import {
   getFeedShardPath,
   isShardBackedMode,
@@ -224,6 +229,9 @@ export class SettingsStore {
   private unseenChangeRefresh: Promise<void> | null = null;
   private loadGateHolders = 0;
   private resolveLoadGate: (() => void) | null = null;
+
+  /** What the last load read, before any edit, in the form a save writes. */
+  private loadedSnapshot: Record<string, unknown> | null = null;
 
   /** Pending while an import holds storage; other loads and saves wait. */
   private importRun: Promise<void> | null = null;
@@ -577,8 +585,9 @@ export class SettingsStore {
   private loadSaveOptions(
     didMigrate: boolean,
     didCollapseDuplicateFeeds: boolean,
+    didKeepEdits: boolean,
   ): PersistSettingsOptions | undefined {
-    return didMigrate || didCollapseDuplicateFeeds
+    return didMigrate || didCollapseDuplicateFeeds || didKeepEdits
       ? { forceMetadata: true }
       : undefined;
   }
@@ -732,6 +741,7 @@ export class SettingsStore {
     this.hasStartedSettingsLoad = true;
     this.wasNullSettingsLoad = false;
     this.loadDepth += 1;
+    const replaced = this.captureReplacedSettings(isInitialLoad);
     const releaseLoadGate = this.closeLoadGate();
     try {
       // A synced reload replaces the in-memory snapshot. Pending local changes
@@ -760,6 +770,7 @@ export class SettingsStore {
       const mergedSettings = Object.assign({}, DEFAULT_SETTINGS, data ?? {});
       const originalSettingsJson = serializeWithoutArticles(mergedSettings);
       const loadedItemsByFeedId = this.collectLoadedItems();
+      const lastSaved = this.feedStorageRepository.lastSavedSettings();
       this.options.setSettings(loadAndNormalizeSettings(data));
       // A fresh install has no data.json yet. Record the installed release
       // in memory so the first real save stores it, and What's New does not
@@ -790,12 +801,16 @@ export class SettingsStore {
       const didCollapseDuplicateFeeds = this.collapseDuplicateFeeds();
       const didMigrateKeywordRules = this.options.migrateLegacySettings();
       await this.options.repairMissingFolderPathsForFeeds();
+      // Taken before the slow shard reads, so an edit made meanwhile shows.
+      this.loadedSnapshot = this.feedStorageRepository.snapshotSettings(
+        this.settings,
+      );
       const hydrated = await this.feedStorageRepository.hydrateSettings(
         this.settings,
         loadedItemsByFeedId,
       );
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
-      this.reapplyDeferredStagedArrivalGroups();
+      this.reapplyDeferredStagedArrivalGroups(loadedItemsByFeedId);
       storageLog("Settings hydrated", {
         mode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -827,6 +842,11 @@ export class SettingsStore {
         watchedEventGeneration,
       );
       this.seedAncestor(wasNullLoad, isInitialLoad);
+      const didKeepEdits = this.keepEditsMadeDuringLoad(
+        replaced,
+        lastSaved,
+        this.isTrustedLoad(wasNullLoad, hydrated),
+      );
       releaseLoadGate();
       const shouldSave = this.shouldSaveAfterLoad({
         wasNullLoad,
@@ -838,7 +858,7 @@ export class SettingsStore {
           savedArticleAssociationUpdates.length > 0,
         originalSettingsJson,
       });
-      if (shouldSave) {
+      if (shouldSave || didKeepEdits) {
         // On the first load, onload() has not initialized the services yet,
         // and this save's backup snapshot needs the backup service.
         if (!this.options.hasBackupService()) {
@@ -848,6 +868,7 @@ export class SettingsStore {
           this.loadSaveOptions(
             didMigrateKeywordRules,
             didCollapseDuplicateFeeds,
+            didKeepEdits,
           ),
         );
       }
@@ -899,6 +920,107 @@ export class SettingsStore {
     this.ancestor.seedIfMissing(
       this.settings as unknown as Record<string, unknown>,
     );
+  }
+
+  /**
+   * The settings a reload is about to replace, with the file they came from, so
+   * edits still made to them while it runs can be kept (#2227). Null when they
+   * are not this device's own loaded settings, such as the defaults a failed or
+   * empty load left. Called before the load closes the write gate.
+   */
+  private captureReplacedSettings(
+    isInitialLoad: boolean,
+  ): SettingsBeforeReload | null {
+    if (isInitialLoad || this.settingsLoadFailed) return null;
+    if (this.settings.storageMode !== "vault-shards-v2") return null;
+    return this.describeSettingsBeforeReload();
+  }
+
+  /**
+   * Puts edits made while the load ran into the loaded settings, and returns
+   * whether there were any to save (#2227). Saves are suppressed during a load,
+   * so without this an edit to the replaced settings was gone, and one to the
+   * loaded settings was never written. When another device's `data.json` was
+   * loaded, `keepEditsAfterDelivery` merges the replaced settings instead.
+   * Runs without an await, so no edit can land in between.
+   */
+  private keepEditsMadeDuringLoad(
+    replaced: SettingsBeforeReload | null,
+    lastSaved: Record<string, unknown> | null,
+    isTrustedLoad: boolean,
+  ): boolean {
+    if (!isTrustedLoad) return false;
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    if (this.settingsLoadFailed || this.loadedSnapshot === null) return false;
+    const live = this.feedStorageRepository.snapshotSettings(this.settings);
+    const canCarry =
+      replaced !== null && lastSaved !== null && this.isSameFile(replaced);
+    const { merged, groups } = findEditsDuringLoad(
+      this.loadedSnapshot,
+      live,
+      canCarry
+        ? {
+            saved: lastSaved,
+            memory: this.feedStorageRepository.snapshotSettings(
+              replaced.memory,
+            ),
+          }
+        : null,
+    );
+    if (groups.length === 0) return false;
+    storageLog("Kept edits made while settings were loading", { groups });
+    this.adoptOverLoadedFeeds(merged, live, replaced?.memory.feeds ?? []);
+    if (!this.isStagedArrivalReadOnly) return true;
+    this.hasDeferredStagedArrivalSave = true;
+    this.deferredStagedArrivalGroups = {
+      ...this.deferredStagedArrivalGroups,
+      ...Object.fromEntries(
+        groups.map((group) => [group, structuredClone(merged[group])]),
+      ),
+    };
+    return false;
+  }
+
+  /** Whether the load read the `data.json` this device already had. */
+  private isSameFile(before: SettingsBeforeReload): boolean {
+    const metadataPath = getMetadataPath(this.settings);
+    return (
+      this.lastLoadedFile !== null &&
+      (metadataPath ? `${metadataPath}/data.json` : null) === before.filePath &&
+      comparableSnapshotJson(this.lastLoadedFile) === before.fileComparable
+    );
+  }
+
+  /**
+   * Adopts merged settings, taking the articles of a feed the load did not know
+   * from the replaced settings, and a kept rename into the loaded articles.
+   */
+  private adoptOverLoadedFeeds(
+    merged: Record<string, unknown>,
+    live: Record<string, unknown>,
+    replacedFeeds: readonly Feed[],
+  ): void {
+    const known = new Set(this.settings.feeds.map((feed) => feed.feedId));
+    const loadedTitles = new Map(
+      ((this.loadedSnapshot?.feeds ?? []) as Feed[]).map((feed) => [
+        feed.feedId,
+        feed.title,
+      ]),
+    );
+    const adopted = this.adoptMergedSettings(merged, live);
+    for (const feed of this.settings.feeds) {
+      if (!known.has(feed.feedId)) {
+        const replaced = replacedFeeds.find((f) => f.feedId === feed.feedId);
+        if (replaced) feed.items = replaced.items;
+      } else if ((loadedTitles.get(feed.feedId) ?? feed.title) !== feed.title) {
+        for (const item of feed.items) item.feedTitle = feed.title;
+      }
+    }
+    if (adopted.length === 0) return;
+    // The services hold the lists the adoption replaced.
+    if (this.options.hasFolderService()) {
+      this.options.bindSettingsBackedServices();
+    }
   }
 
   /** The articles each feed holds now, so a reload can keep them (#1441). */
@@ -1002,6 +1124,9 @@ export class SettingsStore {
             watchedEventGeneration,
           );
         }
+        // Marking the change blocks writes, which would cut off a save that is
+        // still writing and leave its edit out of `data.json` (#2227).
+        await this.settleStorageWork();
         if (this.settings.storageMode === "vault-shards-v2") {
           if (hasExternalChange) {
             const wasReadOnly = this.isStagedArrivalReadOnly;
@@ -1022,9 +1147,18 @@ export class SettingsStore {
     }, 1500);
   }
 
+  /** Resolves once no import, load or save is running. */
+  private async settleStorageWork(): Promise<void> {
+    while (this.importRun || this.loadGate || this.runningSaves.size > 0) {
+      if (this.importRun) await this.importRun;
+      await this.settleLoadGate();
+      await Promise.allSettled([...this.runningSaves]);
+    }
+  }
+
   /** Loads what another device delivered, keeping this device's own edits. */
   private async reloadAfterDelivery(): Promise<void> {
-    while (this.importRun) await this.importRun;
+    await this.settleStorageWork();
     const before = this.captureBeforeReload();
     await this.options.loadSettings();
     if (before !== null) await this.keepEditsAfterDelivery(before);
@@ -1245,6 +1379,10 @@ export class SettingsStore {
   private captureBeforeReload(): SettingsBeforeReload | null {
     if (this.settings.storageMode !== "vault-shards-v2") return null;
     if (this.loadDepth > 0 || this.loadGate) return null;
+    return this.describeSettingsBeforeReload();
+  }
+
+  private describeSettingsBeforeReload(): SettingsBeforeReload {
     const metadataPath = getMetadataPath(this.settings);
     const filePath = metadataPath ? `${metadataPath}/data.json` : null;
     return {
@@ -1366,9 +1504,15 @@ export class SettingsStore {
         .filter((group) => group in result.merged)
         .map((group) => [group, result.merged[group]]),
     );
+    // An edit made to the loaded settings since the load is newer (#2227).
+    const live = this.feedStorageRepository.snapshotSettings(this.settings);
     const applied = this.adoptMergedSettings(
-      this.normalizeKeptGroups(file, keptGroups),
-      {},
+      mergeOverLiveSettings(
+        this.loadedSnapshot ?? live,
+        live,
+        this.normalizeKeptGroups(file, keptGroups),
+      ),
+      live,
     );
     for (const feed of this.settings.feeds) {
       const items = before.itemsBefore.get(feed.feedId ?? "");
@@ -1385,7 +1529,10 @@ export class SettingsStore {
     await this.options.saveSettings();
   }
 
-  private reapplyDeferredStagedArrivalGroups(): void {
+  /** `itemsBefore` has the articles of a deferred feed that is not saved yet. */
+  private reapplyDeferredStagedArrivalGroups(
+    itemsBefore: ReadonlyMap<string, FeedItem[]>,
+  ): void {
     const groups = this.deferredStagedArrivalGroups;
     if (groups === null || !this.lastLoadedFile) return;
     const loadedItems = new Map(
@@ -1397,7 +1544,8 @@ export class SettingsStore {
     );
     for (const feed of this.settings.feeds) {
       if (feed.items.length === 0) {
-        const items = loadedItems.get(feed.feedId ?? "");
+        const feedId = feed.feedId ?? "";
+        const items = loadedItems.get(feedId) ?? itemsBefore.get(feedId);
         if (items) feed.items = items;
       }
     }
