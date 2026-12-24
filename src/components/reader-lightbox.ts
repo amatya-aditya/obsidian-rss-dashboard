@@ -1,7 +1,10 @@
-import { Notice, setIcon } from "obsidian";
+import { App, Notice, setIcon } from "obsidian";
+import { closeOnAndroidBack } from "../utils/android-back-guard";
 import type { ResolvedImageSource } from "../utils/full-size-image-resolver";
 
 export interface ReaderLightboxOptions {
+  /** Lets the Android Back button close the viewer (#2246). */
+  app: App;
   source: ResolvedImageSource;
   doc?: Document;
   /**
@@ -13,6 +16,7 @@ export interface ReaderLightboxOptions {
 
 export class ReaderLightbox {
   private readonly source: ResolvedImageSource;
+  private readonly app: App;
   private readonly doc: Document;
   private readonly win: Window;
   private readonly backdropClass: string | undefined;
@@ -45,6 +49,7 @@ export class ReaderLightbox {
 
   constructor(options: ReaderLightboxOptions) {
     this.source = options.source;
+    this.app = options.app;
     this.doc = options.doc ?? activeDocument;
     this.win = this.doc.defaultView ?? window;
     this.backdropClass = options.backdropClass;
@@ -68,6 +73,7 @@ export class ReaderLightbox {
     this.renderToolbar();
     this.renderViewport();
     this.attachEventListeners();
+    this.cleanups.push(closeOnAndroidBack(this.app, () => this.close()));
 
     // Trigger opening animation
     this.win.setTimeout(() => {

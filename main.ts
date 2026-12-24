@@ -832,6 +832,13 @@ export default class RssDashboardPlugin extends Plugin {
         view.refresh();
       }
     }
+    for (const leaf of this.app.workspace.getLeavesOfType(
+      RSS_READER_VIEW_TYPE,
+    )) {
+      // A deferred Reader renders its banner from current storage when it loads.
+      if (leaf.view instanceof ReaderView)
+        leaf.view.syncStorageReadOnlyBanner();
+    }
   }
 
   /** Updates only refresh affordances so active work never resets article scroll. */
@@ -2599,6 +2606,10 @@ export default class RssDashboardPlugin extends Plugin {
 
   public getFeedShardHealth(feed: Feed): FeedShardHealth | null {
     return this.feedStorageRepository.getFeedShardHealth(feed);
+  }
+
+  public getLargeShardBytes(feed: Feed): number | null {
+    return this.feedStorageRepository.getLargeShardBytes(feed);
   }
 
   public clearFeedShardHealth(feed: Feed): void {

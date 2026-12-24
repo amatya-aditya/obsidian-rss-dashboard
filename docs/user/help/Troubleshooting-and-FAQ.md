@@ -182,6 +182,7 @@ The audio stays on the device that downloaded it and may not sync, so the player
 1. Open **Settings → RSS Dashboard → Storage** on both devices. **Feed storage folder** and **Metadata data.json location** must be the same on both.
 2. Use folder names that do not start with a dot. Most sync services skip hidden folders. For example, use `rss-dashboard-data`, not `.rss-dashboard-data`.
 3. In Obsidian Sync, check that the settings listed in [Sync across devices](../how-to/Sync-across-devices.md) are on.
+4. If only one feed is affected, its file may be too large. Obsidian Sync Standard does not sync files over 5 MB. See [If one feed stops syncing](../how-to/Sync-across-devices.md#if-one-feed-stops-syncing).
 
 ### The dashboard says that storage is read-only
 

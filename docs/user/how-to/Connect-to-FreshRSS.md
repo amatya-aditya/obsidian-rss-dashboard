@@ -83,7 +83,7 @@ For a home network without a public domain, Caddy can issue its own certificate 
 5. Wait for **Connected. Use dashboard refresh to pull articles.**
 6. Open the dashboard and refresh all feeds. The test itself downloads no articles.
 
-Your username and password stay in Obsidian's secret storage. RSS Dashboard's own files hold only the name of the secret.
+Your API password stays in Obsidian's secret storage. RSS Dashboard's own files hold the server address, your username and the name of the secret, and they can sync with your vault. After you switch accounts, the earlier account's address and username stay in a file named `freshrss-state.quarantine-` followed by a number.
 
 <!-- screenshot: freshrss-connected | The FreshRSS settings page with an endpoint, a selected secret and the Connected message | desktop, dark theme -->
 
