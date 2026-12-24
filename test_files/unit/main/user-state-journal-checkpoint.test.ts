@@ -3,10 +3,10 @@
  *
  * The producer appends a device-local journal record when an article-state
  * change is queued. A coalesced checkpoint folds those records into the shared
- * `user-state.json` snapshot, advances the per-device checkpoint, and keeps the
- * journal until a later load or checkpoint reads that checkpoint back from
- * disk. A load trims the covered records once hydration has reopened its write
- * gate (#1520). These tests drive the settings-store load/save surface through
+ * `user-state.json` snapshot, advances the per-device checkpoint, and keeps
+ * this device's records for a while, because a sync tool can still replace the
+ * snapshot (#2191). A load trims the journal once hydration has reopened its
+ * write gate (#1520). These tests drive the settings-store load/save surface through
  * the plugin facade and assert what is on disk and what survives a reload.
  */
 import {
@@ -20,6 +20,8 @@ import {
 } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 import RssDashboardPlugin from "../../../main";
+import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
+import type { SettingsImportApplier } from "../../../src/services/settings-import-applier";
 import { UserStateJournal } from "../../../src/services/user-state-journal";
 import {
   DEFAULT_SETTINGS,
@@ -321,7 +323,7 @@ describe("journal checkpoints (#1387)", () => {
     expect(snapshot(app).states["feed-1:guid-1"]?.read).toBe(true);
   });
 
-  it("drops records once a later load reads the checkpoint back from disk", async () => {
+  it("keeps a saved record when a later load reads the checkpoint back from disk", async () => {
     const { plugin } = await startPlugin();
     plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
@@ -333,10 +335,10 @@ describe("journal checkpoints (#1387)", () => {
     await loadSettingsWithoutSave(plugin);
 
     expect(readOf(plugin)).toBe(true);
-    expect(journalRecords(app)).toEqual([]);
+    expect(journalRecords(app)).toHaveLength(1);
   });
 
-  it("drops the previous checkpoint's records when the next checkpoint finds it intact", async () => {
+  it("keeps the previous checkpoint's records when the next checkpoint finds it intact", async () => {
     const { plugin } = await startPlugin();
     plugin.settings.feeds[0].items[0].read = true;
     await plugin.queueArticleStateSave([
@@ -350,7 +352,7 @@ describe("journal checkpoints (#1387)", () => {
     await plugin.flushPendingWrites();
 
     expect(snapshot(app).checkpointSequence).toBe(2);
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 2]);
   });
 
   it("coalesces a burst of queued changes into one checkpoint", async () => {
@@ -410,7 +412,7 @@ describe("journal checkpoints (#1387)", () => {
     expect(journalRecords(app)).toHaveLength(2);
   });
 
-  it("truncates through this device's entry after it is read back, leaving the foreign entry", async () => {
+  it("keeps this device's record after its entry is read back, leaving the foreign entry", async () => {
     // A phone checkpoints to seq 5 before this device ever writes.
     await adapter(app).write(
       USER_STATE_PATH,
@@ -435,12 +437,11 @@ describe("journal checkpoints (#1387)", () => {
     const written = snapshot(app);
     expect(written.checkpointByDevice?.["device-phone"]).toBe(5);
     expect(written.checkpointSequence).toBe(5);
-    // The record stays until a load reads this device's checkpoint back.
     expect(journalRecords(app)).toHaveLength(1);
 
     await loadSettingsWithoutSave(plugin);
 
-    expect(journalRecords(app)).toEqual([]);
+    expect(journalRecords(app)).toHaveLength(1);
     expect(readOf(plugin)).toBe(true);
   });
 
@@ -479,7 +480,7 @@ describe("journal checkpoints (#1387)", () => {
 
     await loadSettingsWithoutSave(plugin);
 
-    expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 2]);
 
     // The surviving record replays on the next load.
     const { plugin: reloaded } = await startPlugin();
@@ -814,5 +815,589 @@ describe("journal checkpoints (#1387)", () => {
     expect(readOf(plugin)).toBe(false);
     expect(adapterFiles(app).get(USER_STATE_PATH)).toBe("{not valid json");
     expect(journalRecords(app)).toHaveLength(1);
+  });
+});
+
+describe("journal lines and change numbers that outlive a cleanup (#2158)", () => {
+  function line(
+    seq: number,
+    changes: Record<string, unknown>,
+    deviceId = thisDeviceId(),
+  ): string {
+    return JSON.stringify({
+      seq,
+      deviceId,
+      timestamp: 1_760_000_000_000,
+      feedId: "feed-1",
+      guid: GUID,
+      changes,
+    });
+  }
+
+  /** Another device's record, which cleanup drops as soon as it is saved. */
+  function savedElsewhereLine(): string {
+    return line(1, { read: true }, "device-other");
+  }
+
+  /** A record that only a newer plugin version can read. */
+  function newerVersionLine(seq: number): string {
+    return line(seq, { clearedFields: ["futureField"] });
+  }
+
+  async function writeJournal(content: string): Promise<void> {
+    await adapter(app).mkdir(`${PLUGIN_DIR}/device-local`);
+    await adapter(app).write(JOURNAL_PATH, content);
+  }
+
+  async function writeSnapshot(checkpoint: number): Promise<void> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        checkpointSequence: checkpoint,
+        checkpointByDevice: {
+          [thisDeviceId()]: checkpoint,
+          "device-other": 1,
+        },
+        states: {},
+      }),
+    );
+  }
+
+  it("keeps a newer version's line when a load drops the saved records", async () => {
+    await writeSnapshot(1);
+    await writeJournal(`${savedElsewhereLine()}\n${newerVersionLine(2)}\n`);
+
+    await startPlugin({}, { suppressLoadSave: true });
+
+    expect(adapterFiles(app).get(JOURNAL_PATH)).toBe(
+      `${newerVersionLine(2)}\n`,
+    );
+  });
+
+  it("keeps a damaged line in the middle but drops a torn last line", async () => {
+    await writeSnapshot(1);
+    await writeJournal(
+      [
+        savedElsewhereLine(),
+        "{damaged",
+        line(2, { starred: true }),
+        '{"seq":3,"dev',
+      ].join("\n"),
+    );
+
+    await startPlugin({}, { suppressLoadSave: true });
+
+    expect(adapterFiles(app).get(JOURNAL_PATH)).toBe(
+      `{damaged\n${line(2, { starred: true })}\n`,
+    );
+  });
+
+  it("keeps a newer version's line when an append repairs a torn last line, and numbers above it", async () => {
+    await writeJournal(`${newerVersionLine(7)}\n{"seq":8,"dev`);
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+
+    await journal.append([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+
+    const lines = (adapterFiles(app).get(JOURNAL_PATH) ?? "").split("\n");
+    expect(lines[0]).toBe(newerVersionLine(7));
+    expect(JSON.parse(lines[1])).toMatchObject({
+      seq: 8,
+      changes: { read: true },
+    });
+  });
+
+  it("keeps a change made while an older snapshot was in place", async () => {
+    await writeSnapshot(10);
+    await startPlugin({}, { suppressLoadSave: true });
+
+    // A sync tool puts an older copy back, and Obsidian restarts.
+    await writeSnapshot(3);
+    const { plugin } = await startPlugin({}, { suppressLoadSave: true });
+    plugin.settings.feeds[0].items[0].read = true;
+    await (
+      plugin as unknown as PluginSeams
+    ).settingsStore.recordArticleStateChanges([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+    expect(journalRecords(app)).toMatchObject([{ seq: 11 }]);
+
+    // The newer copy returns before the next start.
+    await writeSnapshot(10);
+    const { plugin: restarted } = await startPlugin(
+      {},
+      { suppressLoadSave: true },
+    );
+
+    expect(readOf(restarted)).toBe(true);
+    expect(journalRecords(app)).toHaveLength(1);
+  });
+
+  it("continues above its own appended numbers after the journal is emptied", async () => {
+    const change = { feedId: "feed-1", guid: GUID, changes: { read: true } };
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([change, change]);
+    await writeJournal("");
+
+    const restarted = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await restarted.append([change]);
+
+    expect(journalRecords(app)).toMatchObject([{ seq: 3 }]);
+  });
+
+  it("still journals changes when local storage is unavailable", async () => {
+    vi.spyOn(app, "saveLocalStorage").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    vi.spyOn(app, "loadLocalStorage").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+
+    await journal.append([
+      { feedId: "feed-1", guid: GUID, changes: { read: true } },
+    ]);
+
+    expect(journalRecords(app)).toMatchObject([{ seq: 1 }]);
+  });
+});
+
+describe("saved changes outlive another device's snapshot (#2191)", () => {
+  const change = (guid: string, changes: Record<string, unknown>) => ({
+    feedId: "feed-1",
+    guid,
+    changes,
+  });
+
+  async function changeAndSave(
+    plugin: RssDashboardPlugin,
+    guid: string,
+    changes: Partial<FeedItem>,
+  ): Promise<void> {
+    const target = plugin.settings.feeds[0].items.find(
+      (entry) => entry.guid === guid,
+    );
+    if (!target) throw new Error("Expected the seeded article");
+    Object.assign(target, changes);
+    await plugin.queueArticleStateSave([{ feedUrl: FEED_URL, guid, changes }]);
+    await plugin.flushPendingWrites();
+  }
+
+  /** The newer copy of a device that never received this device's changes. */
+  async function deliverOtherDeviceSnapshot(): Promise<void> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        checkpointSequence: 7,
+        checkpointByDevice: { "device-other": 7 },
+        states: {
+          "feed-1:guid-2": { read: true, starred: false, saved: false },
+        },
+      }),
+    );
+  }
+
+  it.each([{ obsidian: "open" }, { obsidian: "closed" }])(
+    "keeps every separately saved change with Obsidian $obsidian",
+    async ({ obsidian }) => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { read: true });
+      await changeAndSave(plugin, GUID, { starred: true });
+      await changeAndSave(plugin, SECOND_GUID, { starred: true });
+
+      await deliverOtherDeviceSnapshot();
+      let after = plugin;
+      if (obsidian === "open") await plugin.loadSettings();
+      else after = (await startPlugin()).plugin;
+
+      const [first, second] = after.settings.feeds[0].items;
+      expect(first).toMatchObject({ read: true, starred: true });
+      // Both devices changed different fields of the second article.
+      expect(second).toMatchObject({ read: true, starred: true });
+
+      await after.saveSettings();
+      expect(snapshot(app).states).toMatchObject({
+        "feed-1:guid-1": { read: true, starred: true },
+        "feed-1:guid-2": { read: true, starred: true },
+      });
+      expect(snapshot(app).checkpointByDevice).toEqual({
+        "device-other": 7,
+        [thisDeviceId()]: 3,
+      });
+    },
+  );
+
+  it("does not apply a saved change again over a snapshot that holds it", async () => {
+    const { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true });
+    const held = snapshot(app);
+    held.states["feed-1:guid-1"].read = false;
+    await adapter(app).write(USER_STATE_PATH, JSON.stringify(held));
+
+    const { plugin: restarted } = await startPlugin();
+
+    expect(readOf(restarted)).toBe(false);
+  });
+
+  it("keeps only the last of many saved changes to the same field", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([
+      change(GUID, { read: true }),
+      ...Array.from({ length: 300 }, (_, position) =>
+        change(GUID, {
+          playbackProgress: { position, duration: 300, lastUpdated: position },
+        }),
+      ),
+    ]);
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 301 });
+
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([1, 301]);
+  });
+
+  it("limits how many saved records it keeps and never drops an unsaved one", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append(
+      Array.from({ length: 2500 }, (_, index) =>
+        change(`guid-${index}`, { read: true }),
+      ),
+    );
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 2400 });
+
+    const kept = journalRecords(app).map((record) => record.seq);
+    expect(kept).toHaveLength(2100);
+    expect(kept[0]).toBe(401);
+    expect(kept[2099]).toBe(2500);
+  });
+
+  it("drops saved records after 30 days", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    clock.mockReturnValue(now - 31 * 24 * 60 * 60 * 1000);
+    await journal.append(
+      Array.from({ length: 200 }, (_, index) =>
+        change(`guid-${index}`, { read: true }),
+      ),
+    );
+    clock.mockReturnValue(now);
+    await journal.append([change("guid-recent", { read: true })]);
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 201 });
+
+    expect(journalRecords(app).map((record) => record.seq)).toEqual([201]);
+  });
+
+  describe("values changed after a record was saved", () => {
+    const TAG = { name: "keep", color: "#111111" };
+
+    it("does not bring back a tag removed by a save without a journal record", async () => {
+      const { plugin } = await startPlugin();
+      plugin.settings.availableTags.push(TAG);
+      await changeAndSave(plugin, GUID, { read: true, tags: [TAG] });
+      plugin.settings.feeds[0].items[0].tags = [];
+      await plugin.saveSettings();
+
+      await deliverOtherDeviceSnapshot();
+      const { plugin: restarted } = await startPlugin();
+
+      // The read mark of the same record is still current, so it is kept.
+      expect(restarted.settings.feeds[0].items[0]).toMatchObject({
+        read: true,
+        tags: [],
+      });
+    });
+
+    it("does not bring back an unread mark after a bulk mark as read", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, SECOND_GUID, { read: true });
+      await changeAndSave(plugin, SECOND_GUID, { read: false });
+      for (const entry of plugin.settings.feeds[0].items) entry.read = true;
+      await plugin.saveSettings();
+
+      await deliverOtherDeviceSnapshot();
+      const { plugin: restarted } = await startPlugin();
+
+      expect(readOf(restarted, SECOND_GUID)).toBe(true);
+    });
+
+    it("forgets a star that another device removed after seeing it", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { starred: true });
+      const seen = snapshot(app);
+      seen.states["feed-1:guid-1"].starred = false;
+      await adapter(app).write(USER_STATE_PATH, JSON.stringify(seen));
+      await startPlugin({}, { suppressLoadSave: true });
+
+      expect(journalRecords(app)).toEqual([]);
+    });
+
+    it("drops the records of a deleted feed", async () => {
+      const { plugin } = await startPlugin();
+      await changeAndSave(plugin, GUID, { read: true });
+      const states = snapshot(app).states;
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states,
+        checkpointByDevice,
+      });
+      expect(journalRecords(app)).toHaveLength(1);
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {},
+        checkpointByDevice,
+      });
+      expect(journalRecords(app)).toEqual([]);
+    });
+
+    it("keeps an unsaved record that differs from the snapshot", async () => {
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      await journal.append([
+        change(GUID, { starred: true }),
+        change(GUID, { read: true }),
+      ]);
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {},
+        checkpointByDevice,
+      });
+
+      expect(journalRecords(app).map((record) => record.seq)).toEqual([2]);
+    });
+
+    it("does not rewrite the journal while the playback position moves on", async () => {
+      const progress = { position: 10, duration: 90, lastUpdated: 1 };
+      const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+      await journal.append([change(GUID, { playbackProgress: progress })]);
+      const checkpointByDevice = { [journal.deviceId]: 1 };
+      const rename = vi.spyOn(adapter(app), "rename");
+
+      await journal.dropCoveredRecords(checkpointByDevice, {
+        states: {
+          "feed-1:guid-1": {
+            playbackProgress: { ...progress, position: 12, lastUpdated: 2 },
+          },
+        },
+        checkpointByDevice,
+      });
+
+      expect(rename).not.toHaveBeenCalled();
+      expect(journalRecords(app)).toHaveLength(1);
+    });
+  });
+
+  it("lets a device on 2.7.0 undo a saved mark every time", async () => {
+    let { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true, starred: true });
+    await plugin.saveSettings();
+
+    for (let round = 0; round < 3; round += 1) {
+      // 2.7.0 writes version 3 without any checkpoint.
+      await adapter(app).write(
+        USER_STATE_PATH,
+        JSON.stringify({
+          version: 3,
+          states: {
+            "feed-1:guid-1": { read: false, starred: false, saved: false },
+          },
+        }),
+      );
+      ({ plugin } = await startPlugin());
+      expect(plugin.settings.feeds[0].items[0]).toMatchObject({
+        read: false,
+        starred: false,
+      });
+    }
+  });
+
+  it("still applies a change that was not saved yet over a 2.7.0 file", async () => {
+    const { plugin } = await startPlugin();
+    await changeAndSave(plugin, GUID, { read: true });
+    await plugin.saveSettings();
+    await (
+      plugin as unknown as PluginSeams
+    ).settingsStore.recordArticleStateChanges([
+      change(SECOND_GUID, { starred: true }),
+    ]);
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({ version: 3, states: {} }),
+    );
+
+    const { plugin: restarted } = await startPlugin();
+
+    expect(restarted.settings.feeds[0].items[1].starred).toBe(true);
+  });
+
+  it("does not rewrite the journal for every replaced record", async () => {
+    const journal = new UserStateJournal(app, { pluginDir: PLUGIN_DIR });
+    await journal.append([
+      change(GUID, { read: true }),
+      change(GUID, { read: false }),
+    ]);
+    const rename = vi.spyOn(adapter(app), "rename");
+
+    await journal.dropCoveredRecords({ [journal.deviceId]: 2 });
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(journalRecords(app)).toHaveLength(2);
+  });
+});
+
+describe("kept journal records and a switch back to Shard storage v2 (#2191)", () => {
+  const KEEP = { name: "Keep", color: "#ffffff" };
+
+  /** Leaves v2 with one kept record per article, then changes one article in legacy mode. */
+  async function legacyPluginWithKeptRecords(): Promise<RssDashboardPlugin> {
+    await adapter(app).write(
+      USER_STATE_PATH,
+      JSON.stringify({
+        version: 5,
+        states: {
+          [`feed-1:${GUID}`]: { starred: true, tags: [KEEP] },
+          [`feed-1:${SECOND_GUID}`]: { starred: true, tags: [KEEP] },
+        },
+      }),
+    );
+    const { plugin } = await startPlugin();
+    for (const guid of [GUID, SECOND_GUID]) {
+      await changeArticle(plugin, guid, { read: true });
+    }
+    expect(journalRecords(app)).toHaveLength(2);
+    await plugin.revertToLegacyJsonStorageWithOptions({
+      deleteShardFolder: false,
+    });
+
+    const { plugin: legacy } = await startPlugin({
+      storageMode: "legacy-json",
+      feeds: structuredClone(plugin.settings.feeds),
+    });
+    await changeArticle(legacy, SECOND_GUID, { read: false });
+    return legacy;
+  }
+
+  async function changeArticle(
+    plugin: RssDashboardPlugin,
+    guid: string,
+    changes: Partial<FeedItem>,
+  ): Promise<void> {
+    const target = plugin.settings.feeds[0].items.find(
+      (entry) => entry.guid === guid,
+    );
+    Object.assign(target ?? {}, changes);
+    await plugin.queueArticleStateSave([{ feedUrl: FEED_URL, guid, changes }]);
+    await plugin.flushPendingWrites();
+  }
+
+  function expectLegacyStateKept(plugin: RssDashboardPlugin): void {
+    expect(
+      plugin.settings.feeds[0].items.map(({ guid, read, starred, tags }) => ({
+        guid,
+        read,
+        starred,
+        tags: tags?.map((tag) => tag.name),
+      })),
+    ).toEqual([
+      { guid: GUID, read: true, starred: true, tags: ["Keep"] },
+      { guid: SECOND_GUID, read: false, starred: true, tags: ["Keep"] },
+    ]);
+  }
+
+  it("keeps article state when the leftover user-state.json was deleted", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    adapterFiles(app).delete(USER_STATE_PATH);
+
+    await plugin.migrateToVaultShardsV2();
+
+    expectLegacyStateKept(plugin);
+    expect(snapshot(app).states[`feed-1:${GUID}`]).toMatchObject({
+      read: true,
+      starred: true,
+    });
+  });
+
+  it("keeps article state when the switch uses another folder", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    plugin.settings.storageFolder = "news/feeds";
+
+    await plugin.migrateToVaultShardsV2();
+
+    expectLegacyStateKept(plugin);
+  });
+
+  it.each(["overwriting", "replacing"] as const)(
+    "keeps article state when a preferences import (%s) switches the storage mode",
+    async (kind) => {
+      const plugin = await legacyPluginWithKeptRecords();
+      adapterFiles(app).delete(USER_STATE_PATH);
+
+      const { settingsImportApplier } = plugin as unknown as {
+        settingsImportApplier: SettingsImportApplier;
+      };
+      await settingsImportApplier.applyUserPreferencesImport(
+        { storageMode: "vault-shards-v2" },
+        kind,
+      );
+
+      expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+      expectLegacyStateKept(plugin);
+    },
+  );
+
+  it("keeps a user-state.json that syncs in during the switch", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    plugin.settings.storageFolder = "news/feeds";
+    const write = adapter(app).write.bind(adapter(app));
+    vi.spyOn(adapter(app), "write").mockImplementation(
+      async (path, content) => {
+        await write(path, content);
+        if (path.startsWith("news/feeds/")) {
+          await write(
+            "news/user-state.json",
+            JSON.stringify({
+              version: 5,
+              states: { [`feed-1:${GUID}`]: { read: false, saved: true } },
+            }),
+          );
+        }
+      },
+    );
+
+    await plugin.migrateToVaultShardsV2();
+
+    expect(plugin.settings.feeds[0].items[0].saved).toBe(true);
+  });
+
+  it("keeps article state when a settings bundle switches the storage mode", async () => {
+    const plugin = await legacyPluginWithKeptRecords();
+    const repository = new FeedStorageRepository(app);
+    repository.configureDeviceLocalJournal({
+      pluginDir: PLUGIN_DIR,
+      isPersistenceSuppressed: () => false,
+      getStorageMode: () => plugin.settings.storageMode,
+    });
+    const bundle = repository.buildSettingsBundle({
+      ...plugin.settings,
+      storageMode: "vault-shards-v2",
+      storageFolder: "news/feeds",
+      metadataStorageMode: "vault-location",
+      metadataStorageFolder: "news",
+    });
+
+    await repository.importSettingsBundle(
+      bundle,
+      plugin.settings,
+      vi.fn<(data: unknown) => Promise<void>>().mockResolvedValue(undefined),
+    );
+
+    expect(plugin.settings.storageMode).toBe("vault-shards-v2");
+    expectLegacyStateKept(plugin);
   });
 });
