@@ -399,8 +399,6 @@ function prepareImportedArticles(
 ): {
   articles: FreshRssRemoteArticle[];
   items: FeedItem[];
-  /** Articles the feed did not hold before this pull. */
-  newArticleCount: number;
   ambiguous: boolean;
 } {
   const localItemsByLink = new Map<string, FeedItem[]>();
@@ -436,17 +434,15 @@ function prepareImportedArticles(
     }
   }
 
-  let newArticleCount = 0;
   const items = importableArticles.map((article) => {
     const item = toFeedItem(article, feed);
     const existing = feed.items.find(
       (candidate) => candidate.guid === item.guid,
     );
     if (existing) Object.assign(item, articleStateFromItem(existing));
-    else newArticleCount++;
     return item;
   });
-  return { articles: importableArticles, items, newArticleCount, ambiguous };
+  return { articles: importableArticles, items, ambiguous };
 }
 
 async function commitFreshRssSync(input: {
@@ -805,7 +801,8 @@ export class FreshRssSyncCoordinator {
 
     const prepared = prepareImportedArticles(pullResult.articles, feed);
     const newItems = prepared.items;
-    syncState.feeds[feedIndex] = applyFeedRetentionLimits(
+    const heldGuids = new Set(feed.items.map((item) => item.guid));
+    const updatedFeed = applyFeedRetentionLimits(
       {
         ...feed,
         items: mergeFeedHistoryItems(feed.items, newItems),
@@ -821,6 +818,7 @@ export class FreshRssSyncCoordinator {
         useFirstSeenDateFallback: settings.useFirstSeenDateFallback,
       },
     );
+    syncState.feeds[feedIndex] = updatedFeed;
 
     for (const article of prepared.articles) {
       syncState.articleBindings.push({
@@ -830,7 +828,9 @@ export class FreshRssSyncCoordinator {
       });
     }
     if (newItems.length > 0) {
-      syncState.importedArticleCount += prepared.newArticleCount;
+      syncState.importedArticleCount += updatedFeed.items.filter(
+        (item) => !heldGuids.has(item.guid),
+      ).length;
       syncState.settingsChanged = true;
       syncState.changedFeedIds.add(feedId);
     }

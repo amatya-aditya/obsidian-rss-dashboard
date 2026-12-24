@@ -2580,6 +2580,26 @@ describe("FreshRSS pulls larger than the per-refresh budget", () => {
     expect(harness.requestedContentIds).toHaveLength(301);
   });
 
+  it("counts only the articles a pull adds after an account switch", async () => {
+    const harness = createHistoryHarness(idRange(1, 60));
+    harness.settings.maxItems = 30;
+    harness.settings.protectUnread = false;
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 30,
+    });
+
+    await harness.repository.activate({ ...scope, remoteUserId: "other" });
+    await harness.repository.activate(scope);
+    harness.publish([61]);
+
+    await expect(harness.pull()).resolves.toMatchObject({
+      ...complete,
+      importedArticleCount: 1,
+    });
+    expect(harness.importedIds()).toEqual(idRange(32, 61).reverse());
+  });
+
   it("imports the whole history again for a feed the user deleted locally", async () => {
     const harness = createHistoryHarness(idRange(1, 260));
     await harness.pull();
