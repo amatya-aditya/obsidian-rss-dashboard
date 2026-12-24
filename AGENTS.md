@@ -168,6 +168,12 @@ A push without a pull request starts no run, so open a draft to get one before
 review. Report the checks as passed only after the run for your latest commit is
 green, and as not yet run before that.
 
+Wait for a run once instead of checking it repeatedly: start
+`gh pr checks <number> --watch` as a background command after the checks appear
+on the pull request, then continue other work or end the turn until it exits. A
+run takes about six minutes, and every extra check resends the whole
+conversation.
+
 When CI is unavailable, or to diagnose a CI failure, run the combined gate
 locally with `npm run build:validated`: it runs `check:compliance`
 (including architecture, CSS scope, platform, dependency audit, and
