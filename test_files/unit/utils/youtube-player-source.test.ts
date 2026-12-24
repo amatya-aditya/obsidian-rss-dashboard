@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   YOUTUBE_PLAYER_ALLOW,
+  usesYouTubeEmbedHost,
   youTubePlayerSourceUrl,
 } from "../../../src/utils/youtube-player-source";
 
@@ -9,47 +10,42 @@ const HOST_PREFIX = "https://releases.obsidian.md/youtube";
 const DIRECT_PREFIX = "https://www.youtube-nocookie.com/embed";
 
 describe("youTubePlayerSourceUrl", () => {
-  it("routes a non-https origin through Obsidian's embed host", () => {
-    expect(youTubePlayerSourceUrl(VIDEO_ID, {}, "app:")).toBe(
+  it("builds the URL of Obsidian's embed host", () => {
+    expect(youTubePlayerSourceUrl(VIDEO_ID, {}, true)).toBe(
       `${HOST_PREFIX}?v=${VIDEO_ID}&enablejsapi=1`,
     );
   });
 
-  it("routes iOS and Android origins through the host too", () => {
-    for (const protocol of ["capacitor:", "http:"]) {
-      expect(youTubePlayerSourceUrl(VIDEO_ID, {}, protocol)).toContain(
-        HOST_PREFIX,
-      );
-    }
+  it("uses the host except on an https origin and in the Android app", () => {
+    expect(usesYouTubeEmbedHost("app:", false)).toBe(true);
+    expect(usesYouTubeEmbedHost("capacitor:", false)).toBe(true);
+    expect(usesYouTubeEmbedHost("http:", true)).toBe(false);
+    expect(usesYouTubeEmbedHost("https:", false)).toBe(false);
   });
 
-  it("uses the direct nocookie embed only on an https origin", () => {
-    expect(youTubePlayerSourceUrl(VIDEO_ID, {}, "https:")).toBe(
+  it("builds the direct nocookie embed URL without the host", () => {
+    expect(youTubePlayerSourceUrl(VIDEO_ID, {}, false)).toBe(
       `${DIRECT_PREFIX}/${VIDEO_ID}?rel=0&enablejsapi=1`,
     );
   });
 
   it("asks the host to autoplay when requested", () => {
-    expect(youTubePlayerSourceUrl(VIDEO_ID, { autoplay: true }, "app:")).toBe(
+    expect(youTubePlayerSourceUrl(VIDEO_ID, { autoplay: true }, true)).toBe(
       `${HOST_PREFIX}?v=${VIDEO_ID}&enablejsapi=1&autoplay=1`,
     );
   });
 
   it("forwards a resume position as a whole number of seconds", () => {
-    const url = youTubePlayerSourceUrl(
-      VIDEO_ID,
-      { startSeconds: 61.9 },
-      "app:",
-    );
+    const url = youTubePlayerSourceUrl(VIDEO_ID, { startSeconds: 61.9 }, true);
     expect(url).toContain("start=61");
   });
 
   it("omits start at zero or a negative position", () => {
     expect(
-      youTubePlayerSourceUrl(VIDEO_ID, { startSeconds: 0 }, "app:"),
+      youTubePlayerSourceUrl(VIDEO_ID, { startSeconds: 0 }, true),
     ).not.toContain("start");
     expect(
-      youTubePlayerSourceUrl(VIDEO_ID, { startSeconds: -5 }, "app:"),
+      youTubePlayerSourceUrl(VIDEO_ID, { startSeconds: -5 }, true),
     ).not.toContain("start");
   });
 
@@ -59,7 +55,7 @@ describe("youTubePlayerSourceUrl", () => {
     ["a non-URL-safe ID", "abc def!hijk"],
     ["an empty ID", ""],
   ])("rejects %s", (_label, videoId) => {
-    expect(() => youTubePlayerSourceUrl(videoId, {}, "app:")).toThrow();
+    expect(() => youTubePlayerSourceUrl(videoId, {}, true)).toThrow();
   });
 
   it("exposes a permission set the host player can autoplay under", () => {

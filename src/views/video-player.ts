@@ -31,6 +31,8 @@ import type { YouTubeNotesActions } from "./youtube-notes";
 
 const FRESH_PLAYING_REPORT_MS = 10000;
 const SEEK_CONFIRMATION_TOLERANCE_SECONDS = 8;
+const SWITCHED_VIDEO_MESSAGE =
+  "The player switched videos. Reload this Reader item before capturing a timestamp.";
 
 interface VideoPlayerOptions {
   notes?: YouTubeNotesActions;
@@ -461,9 +463,7 @@ export class VideoPlayer {
     ) {
       this.stopTracking();
       this.playerState = null;
-      this.refreshTimestampControls(
-        "The player switched videos. Reload this Reader item before capturing a timestamp.",
-      );
+      this.refreshTimestampControls();
       return;
     }
     if (update.duration !== undefined && update.duration > 0) {
@@ -701,6 +701,15 @@ export class VideoPlayer {
       return false;
     }
     if (!seekYouTubePlayer(this.iframeEl, seconds)) return false;
+    if (
+      this.playerState === 2 &&
+      Math.abs((this.reportedPosition ?? Number.NaN) - seconds) < 1
+    ) {
+      // A paused player that is already there has nothing new to report.
+      this.clearPendingSeek();
+      this.playerEl?.querySelector(".youtube-timestamp-fallback")?.remove();
+      return true;
+    }
     this.beginSeekConfirmation(seconds);
     return true;
   }
@@ -784,7 +793,7 @@ export class VideoPlayer {
       text: "Reopen at timestamp",
       attr: { type: "button" },
     });
-    fallback.insertBefore(reopen, fallback.lastElementChild);
+    fallback.querySelector("a")?.before(reopen);
     reopen.addEventListener("click", () =>
       this.loadVideo(item, {
         startSeconds: seconds,
@@ -861,12 +870,12 @@ export class VideoPlayer {
     }
   }
 
-  private refreshTimestampControls(message?: string): void {
+  private refreshTimestampControls(): void {
     const button = this.captureButtonEl;
     const status = this.captureStatusEl;
     if (!button || !status) return;
     button.disabled = !this.canCaptureTimestamp();
-    const text = message ?? this.captureUnavailableReason();
+    const text = this.captureUnavailableReason();
     // Rewriting a live region can repeat its announcement.
     if (status.textContent !== text) status.textContent = text;
   }
@@ -878,9 +887,9 @@ export class VideoPlayer {
     if (this.isLiveVideo === true)
       return "Live streams do not have a stable timestamp timeline.";
     if (!videoId || this.playerVideoId !== videoId) {
-      return this.cuedSeconds !== null && !this.autoplay
+      return this.playerVideoId === null
         ? "Start the video to add a timestamp."
-        : "Waiting for the current YouTube video to load.";
+        : SWITCHED_VIDEO_MESSAGE;
     }
     if (!this.hasKnownTimeline())
       return "Waiting for YouTube to confirm this video's timeline.";

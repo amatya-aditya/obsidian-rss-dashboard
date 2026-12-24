@@ -681,6 +681,20 @@ describe("VideoPlayer", () => {
       player.destroy();
     });
 
+    it("shows no fallback for a jump to where the video is already paused", () => {
+      vi.useFakeTimers();
+      const { player, connect, fallback } = setup();
+      report(connect(), { ...paused, currentTime: 18.4 });
+
+      expect(player.seekToTimestamp({ video: VIDEO_ID, seconds: 18 })).toBe(
+        true,
+      );
+      vi.advanceTimersByTime(10000);
+
+      expect(fallback()).toBeNull();
+      player.destroy();
+    });
+
     it("removes the fallback when a slow seek lands after all", () => {
       vi.useFakeTimers();
       const { player, connect, fallback } = setup();
@@ -688,7 +702,13 @@ describe("VideoPlayer", () => {
       report(frame, paused);
       player.seekToTimestamp({ video: VIDEO_ID, seconds: 80 });
       vi.advanceTimersByTime(4000);
-      expect(fallback()).not.toBeNull();
+      expect(
+        Array.from(fallback()?.children ?? []).map((el) => el.textContent),
+      ).toEqual([
+        "YouTube did not confirm that seek.",
+        "Reopen at timestamp",
+        "Open on YouTube at timestamp",
+      ]);
 
       report(frame, { ...paused, currentTime: 80 });
 

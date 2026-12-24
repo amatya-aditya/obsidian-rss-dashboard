@@ -6,13 +6,15 @@
  * Obsidian's `app://` (desktop) or `capacitor://` (iOS) origin makes YouTube
  * report "This video is unavailable" / Error 153 - YouTube sees no usable
  * `Referer` (#969, #1173, #1178). The host serves the same nocookie iframe from
- * an `https` origin, so YouTube accepts it. The plugin mirrors that routing
- * instead of inventing its own.
+ * an `https` origin, so YouTube accepts it. Android is the exception: the host
+ * answers 404 to its user agent, which does not name Obsidian (seen on
+ * 1.13.4), and the direct embed plays from its `http://localhost` origin.
  *
  * The host forwards every query parameter to the iframe it nests, so
  * `enablejsapi`, `autoplay` and `start` reach the player. `enablejsapi=1` lets
  * `youtube-player-channel.ts` read the nested player's position (#1236).
  */
+import { Platform } from "obsidian";
 import { isYouTubeVideoId } from "./youtube-embed";
 
 const EMBED_HOST_URL = "https://releases.obsidian.md/youtube";
@@ -24,6 +26,14 @@ export const YOUTUBE_PLAYER_ALLOW =
 
 export const YOUTUBE_PLAYER_REFERRER_POLICY = "strict-origin-when-cross-origin";
 
+/** Whether the player loads through Obsidian's embed host on this device. */
+export function usesYouTubeEmbedHost(
+  protocol: string = window.location.protocol,
+  isAndroidApp: boolean = Platform.isAndroidApp,
+): boolean {
+  return protocol !== "https:" && !isAndroidApp;
+}
+
 export interface YouTubePlayerSourceOptions {
   /** Start the video at this many seconds in, for resume. */
   startSeconds?: number;
@@ -33,14 +43,14 @@ export interface YouTubePlayerSourceOptions {
 
 /**
  * The iframe `src` for one video, built only from the validated 11-character
- * ID. `protocol` defaults to the current origin and exists so the routing can
+ * ID. `viaHost` defaults to the current device and exists so the routing can
  * be tested for every platform. Throws on an ID that is not 11 URL-safe
  * characters, so no other value can reach the iframe.
  */
 export function youTubePlayerSourceUrl(
   videoId: string,
   options: YouTubePlayerSourceOptions = {},
-  protocol: string = window.location.protocol,
+  viaHost: boolean = usesYouTubeEmbedHost(),
 ): string {
   if (!isYouTubeVideoId(videoId)) {
     throw new Error("youTubePlayerSourceUrl needs an 11-character video ID.");
@@ -49,7 +59,7 @@ export function youTubePlayerSourceUrl(
   const startSeconds = Math.floor(options.startSeconds ?? 0);
   const params = new URLSearchParams();
 
-  if (protocol !== "https:") {
+  if (viaHost) {
     params.set("v", videoId);
     params.set("enablejsapi", "1");
     if (options.autoplay) params.set("autoplay", "1");

@@ -1,12 +1,6 @@
 import { EditorView } from "@codemirror/view";
 import { Prec } from "@codemirror/state";
-import {
-  editorInfoField,
-  Notice,
-  Platform,
-  type App,
-  type Plugin,
-} from "obsidian";
+import { Notice, type App, type Plugin } from "obsidian";
 import type { Feed } from "../types/types";
 import {
   parsePodcastTimestampLink,
@@ -15,6 +9,10 @@ import {
 } from "../utils/podcast-timestamps";
 import { isDomNode } from "../utils/dom-node";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "../views/reader-view";
+import {
+  keepAndroidTapForTimestamp,
+  timestampLinkLine,
+} from "./timestamp-editor-links";
 
 function openReaders(app: App): ReaderView[] {
   return app.workspace
@@ -68,21 +66,8 @@ export function registerPodcastTimestampLinks(
     Prec.highest(
       EditorView.domEventHandlers({
         click(event, editor) {
-          const target = event.target;
-          if (
-            event.button !== 0 ||
-            (!Platform.isMobile && !event.ctrlKey && !event.metaKey) ||
-            !isDomNode(target) ||
-            !target.instanceOf(HTMLElement)
-          )
-            return false;
-          const link = target.closest(".cm-link");
-          if (!link || !editor.state.field(editorInfoField, false)?.file)
-            return false;
-          const offset = editor.posAtDOM(link);
-          const line = editor.state.doc.lineAt(offset);
-          if (offset - line.from > line.text.indexOf("]")) return false;
-          const parsed = parsePodcastTimestampLine(line.text);
+          const line = timestampLinkLine(event, editor);
+          const parsed = line && parsePodcastTimestampLine(line);
           if (!parsed) return false;
           jump(event, parsed.timestamp);
           return true;
@@ -95,6 +80,11 @@ export function registerPodcastTimestampLinks(
   const attach = (doc: Document): void => {
     if (attached.has(doc)) return;
     attached.add(doc);
+    keepAndroidTapForTimestamp(
+      plugin,
+      doc,
+      (line) => parsePodcastTimestampLine(line) !== null,
+    );
     plugin.registerDomEvent(
       doc,
       "click",
