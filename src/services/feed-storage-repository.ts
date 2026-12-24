@@ -321,6 +321,7 @@ export class FeedStorageRepository {
     ownWrites: new OwnWriteRecord(),
     removedFeedShardBaselines: new Map(),
     shardOperations: new Map(),
+    shardFolderOperation: Promise.resolve(),
     lastStorageFolderPath: null,
     feedShardHealthById: new Map<string, FeedShardHealth>(),
     retainedMissingFeedIds: new Set<string>(),

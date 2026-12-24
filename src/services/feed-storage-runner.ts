@@ -1,4 +1,4 @@
-import { App, Notice, TFile, TFolder } from "obsidian";
+import { App, Notice, Platform, TFile, TFolder } from "obsidian";
 import type {
   Feed,
   FeedItem,
@@ -160,6 +160,8 @@ export interface FeedStorageRunnerState {
   removedFeedShardBaselines: Map<string, RemovedFeedShardBaseline>;
   /** The last queued write or delete of each shard path (#2204). */
   shardOperations: Map<string, Promise<void>>;
+  /** The last queued removal of the whole shard folder (#2247). */
+  shardFolderOperation: Promise<void>;
   lastPersistedMetadataJson: string | null;
   lastStorageFolderPath: string | null;
   shardFolderHiddenFromSync: boolean;
@@ -716,7 +718,10 @@ function runShardOperation<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   const operations = host.state.shardOperations;
-  const run = (operations.get(shardPath) ?? Promise.resolve()).then(operation);
+  const run = Promise.all([
+    operations.get(shardPath),
+    host.state.shardFolderOperation,
+  ]).then(operation);
   const settled = run
     .then(
       () => undefined,
@@ -726,6 +731,25 @@ function runShardOperation<T>(
       if (operations.get(shardPath) === settled) operations.delete(shardPath);
     });
   operations.set(shardPath, settled);
+  return run;
+}
+
+/**
+ * Runs an operation on the whole shard folder once every queued shard operation
+ * finished. Shard operations queued after it wait for it.
+ */
+function runShardFolderOperation<T>(
+  host: FeedStorageRunnerHost,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const run = Promise.all([
+    host.state.shardFolderOperation,
+    ...host.state.shardOperations.values(),
+  ]).then(operation);
+  host.state.shardFolderOperation = run.then(
+    () => undefined,
+    () => undefined,
+  );
   return run;
 }
 
@@ -935,14 +959,20 @@ async function deleteRemovedFeedShards(
   host: FeedStorageRunnerHost,
 ): Promise<number> {
   let shardDeleteCount = 0;
-  for (const previousFeedId of host.state.lastPersistedShardJsonByFeedId.keys()) {
-    if (currentFeedIds.has(previousFeedId)) {
-      continue;
-    }
-
+  const removedFeedIds = host.state.lastPersistedShardJsonByFeedId
+    .keys()
+    .filter((feedId) => !currentFeedIds.has(feedId));
+  const folderTrashed =
+    Platform.isMobile &&
+    currentFeedIds.size === 0 &&
+    removedFeedIds.length > 1 &&
+    (await runShardFolderOperation(host, () =>
+      trashShardFolder(normalizedStorageFolder, removedFeedIds, host),
+    ));
+  for (const previousFeedId of removedFeedIds) {
     const shardPath = getFeedShardPath(normalizedStorageFolder, previousFeedId);
     await runShardOperation(shardPath, host, async () => {
-      if (await host.removeShardFile(shardPath)) {
+      if (!folderTrashed && (await host.removeShardFile(shardPath))) {
         storageLog("Deleted shard for removed feed", {
           feedId: previousFeedId,
           shardPath,
@@ -958,6 +988,56 @@ async function deleteRemovedFeedShards(
     shardDeleteCount += 1;
   }
   return shardDeleteCount;
+}
+
+/**
+ * Moves the shard folder to the trash in one step and creates it again. With
+ * every feed gone this replaces one trash call for each shard, which Obsidian
+ * runs one after another and which takes about a second each on Android
+ * (#2247). On desktop those calls are fast, so it keeps them. Only a folder that holds nothing but the removed feeds' shards goes:
+ * otherwise nothing is touched and the shards are removed one at a time.
+ */
+async function trashShardFolder(
+  storageFolder: string,
+  removedFeedIds: readonly string[],
+  host: FeedStorageRunnerHost,
+): Promise<boolean> {
+  const { vault, fileManager } = host.app;
+  const folder = storageFolder
+    ? vault.getAbstractFileByPath(storageFolder)
+    : null;
+  if (!(folder instanceof TFolder)) return false;
+
+  const shardPaths = new Set(
+    removedFeedIds.map((feedId) => getFeedShardPath(storageFolder, feedId)),
+  );
+  // Obsidian indexes JSON files only with "Detect all file extensions" on.
+  // Other shards are removed by path, which is fast already.
+  const isIndexed = (path: string) =>
+    vault.getAbstractFileByPath(path) !== null;
+  if (![...shardPaths].some(isIndexed)) return false;
+  try {
+    // The adapter also lists the hidden files that the vault index leaves out.
+    const { files, folders } = await vault.adapter.list(storageFolder);
+    if (folders.length > 0 || !files.every((file) => shardPaths.has(file))) {
+      return false;
+    }
+    await fileManager.trashFile(folder);
+    // Obsidian can report a failed move with a notice instead of an error.
+    if (await vault.adapter.exists(storageFolder)) return false;
+  } catch (error) {
+    storageError("Failed to trash the shard folder", error, { storageFolder });
+    return false;
+  }
+  try {
+    await ensureStorageFolderExists(host.app, storageFolder);
+  } catch (error) {
+    // Every save creates the folder when it is missing.
+    storageError("Failed to create the shard folder again", error, {
+      storageFolder,
+    });
+  }
+  return true;
 }
 
 /**
