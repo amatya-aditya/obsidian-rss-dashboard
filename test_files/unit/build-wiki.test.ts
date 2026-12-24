@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { buildWiki, stripFrontMatter } from "../../scripts/build-wiki.mjs";
 
 const REPO = "https://github.com/amatya-aditya/obsidian-rss-dashboard";
@@ -129,7 +130,7 @@ describe("build-wiki", () => {
     build();
 
     expect(read("First.md")).toContain(
-      `[Edit this page](${REPO}/edit/master/docs/wiki/a/First.md)`,
+      `[Edit this page](${REPO}/edit/dev/docs/wiki/a/First.md)`,
     );
     expect(read("_Sidebar.md")).not.toContain("Edit this page");
     expect(read("_Footer.md")).not.toContain("Edit this page");
@@ -172,6 +173,113 @@ describe("build-wiki", () => {
       expect(() => build()).toThrow(/would overwrite/);
     }
     expect(fs.existsSync(path.join(root, "docs/wiki/a/First.md"))).toBe(true);
+  });
+
+  it("deletes only an empty folder or an earlier build", () => {
+    write("docs/wiki/a/First.md", "# First\n");
+    write("src/main.ts", "code");
+    out = path.join(root, "src");
+    expect(() => build()).toThrow(/did not write/);
+    expect(fs.existsSync(path.join(root, "src/main.ts"))).toBe(true);
+
+    out = path.join(root, ".wiki-build");
+    build();
+    fs.rmSync(path.join(root, "docs/wiki/a/First.md"));
+    write("docs/wiki/a/Second.md", "# Second\n");
+    build();
+    expect(fs.existsSync(path.join(out, "First.md"))).toBe(false);
+
+    write("docs/wiki/a/Second.md", "[gone](Missing.md)\n");
+    expect(() => build()).toThrow(/Broken link/);
+    expect(read("Second.md")).toContain("# Second");
+  });
+
+  it("fails when a required page is missing", () => {
+    write("docs/wiki/a/First.md", "# First\n");
+    expect(() =>
+      buildWiki({
+        sourceDir: path.join(root, "docs/wiki"),
+        outDir: out,
+        repoRoot: root,
+        requiredPages: ["Home", "First"],
+      }),
+    ).toThrow("Missing required page(s): Home");
+  });
+
+  it.each([
+    "[t](B.md (title))",
+    "[t](<B.md>)",
+    "[a [x] b](B.md)",
+    "[![i](https://example.com/i.png)](B.md)",
+    "> [r]: B.md",
+    '<a href="B.md">b</a>',
+    '<img src="i.png">',
+  ])("fails on a relative link it cannot rewrite: %s", (link) => {
+    write("docs/wiki/a/B.md", "# B\n");
+    write("docs/wiki/a/First.md", `${link}\n`);
+    expect(() => build()).toThrow(/Unsupported link form|Broken link/);
+  });
+
+  it("rewrites reference links and keeps link titles", () => {
+    write("docs/wiki/a/B.md", "# B\n");
+    write("docs/wiki/a/First.md", '[t](B.md "it\'s") [r]\n\n[r]: B.md\n');
+    build();
+    expect(read("First.md")).toContain('[t](B "it\'s") [r]\n\n[r]: B\n');
+  });
+
+  it("handles encoded names and repo images", () => {
+    write("docs/wiki/a/my pic.png", new Uint8Array([1]));
+    write("images/logo.png", new Uint8Array([1]));
+    write(
+      "docs/wiki/a/First.md",
+      "![p](my%20pic.png) ![l](../../../images/logo.png)\n",
+    );
+    build();
+    expect(read("First.md")).toContain("![p](images/my%20pic.png)");
+    expect(read("First.md")).toContain(`(${REPO}/raw/master/images/logo.png)`);
+
+    write("docs/wiki/a/First.md", "[x](100%.md)\n");
+    expect(() => build()).toThrow(/First\.md: invalid % encoding/);
+  });
+
+  it("checks the case of links to repo files", () => {
+    write("README.md", "# readme\n");
+    write("docs/wiki/a/First.md", "[r](../../../readme.md)\n");
+    expect(() => build()).toThrow(/does not exist/);
+  });
+
+  it.each([
+    "~~~\n[y](nope.md)\n~~~",
+    "````md\n```\n[y](nope.md)\n```\n[z](nope.md)\n````",
+    "`` a ` [y](nope.md) ``",
+    "<!-- [y](nope.md) -->",
+  ])("leaves links in code and comments alone: %s", (code) => {
+    write("docs/wiki/a/B.md", "# B\n");
+    write("docs/wiki/a/First.md", `${code}\n\n[b](B.md)\n`);
+    build();
+    expect(read("First.md")).toContain(`${code}\n\n[b](B)\n`);
+  });
+
+  it("removes a BOM and keeps text after an opening rule", () => {
+    expect(stripFrontMatter("\uFEFF---\na: 1\n---\n# T\n")).toBe("# T\n");
+    expect(stripFrontMatter("---\n\nText\n\n---\n")).toContain("Text");
+  });
+
+  it("treats image names that differ only in case as duplicates", () => {
+    write("docs/wiki/a/Logo.png", new Uint8Array([1]));
+    write("docs/wiki/b/logo.png", new Uint8Array([2]));
+    expect(() => build()).toThrow(/Duplicate image name/);
+  });
+
+  it("exits with an error code when the build fails", () => {
+    write("docs/wiki/a/First.md", "# First\n");
+    const result = spawnSync(
+      process.execPath,
+      [path.resolve("scripts/build-wiki.mjs"), "docs/wiki"],
+      { cwd: root, encoding: "utf8" },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Missing required page(s)");
   });
 
   it("builds the user guides of this repository", () => {

@@ -31,9 +31,26 @@ jobs:
           node-version-file: .nvmrc
       - name: Build the wiki pages
         run: node scripts/build-wiki.mjs docs/user .wiki-build
-      # build-wiki.mjs already rewrote the links, so preprocessing stays off.
-      - uses: Andrew-Chen-Wang/github-wiki-action@1bbb4280446f9630e8e21a18012cbacf3b0f992e # v5.0.6
-        with:
-          path: .wiki-build
-          preprocess: false
-          disable-empty-commits: true
+      # The wiki is a separate Git repository. Pages missing from the build are
+      # deleted. The push is not forced, so it fails if someone edited the wiki
+      # meanwhile; run the workflow again in that case.
+      - name: Push the pages to the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          wiki="$RUNNER_TEMP/wiki"
+          git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" "$wiki"
+          find "$wiki" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp -R .wiki-build/* "$wiki/"
+          cd "$wiki"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The wiki is up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish from $GITHUB_SHA"
+          git push origin HEAD

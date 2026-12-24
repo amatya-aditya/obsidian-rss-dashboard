@@ -79,8 +79,8 @@ file that does not exist.
 ## Build and publish
 
 `npm run wiki:build` writes the wiki pages to `.wiki-build/`, which Git ignores.
-The build fails on a link to a missing page or file, and on two pages whose names
-differ only in case. A unit test builds the real pages, so CI finds these errors
+The build fails on a link to a missing page or file, on a relative link that is not
+written as `[text](path)`, and on two pages whose names differ only in case. A unit test builds the real pages, so CI finds these errors
 in a pull request.
 
 A page directly in `docs/user/` is a pointer from an old guide address. The build
