@@ -627,21 +627,6 @@ export class FeedStorageRepository {
     await this.userState.completeLoad();
   }
 
-  /** Resolves once no requested `user-state.json` save is still running. */
-  public settleUserStateSaves(): Promise<void> {
-    return this.userState.settleSaves();
-  }
-
-  /**
-   * Finishes a settings load's article-state work once the write gate has
-   * reopened, dropping the journal records the snapshot read during that load
-   * already covers. Hydration cannot do it itself: the gate is closed for the
-   * whole load (#1520).
-   */
-  public async completeUserStateLoad(): Promise<void> {
-    await this.userState.completeLoad();
-  }
-
   /**
    * The settings in the form a save writes to `data.json`, to compare with
    * another snapshot. A feed without an id stays without one: a save would give
@@ -664,6 +649,21 @@ export class FeedStorageRepository {
   public lastSavedSettings(): Record<string, unknown> | null {
     const json = this.state.lastPersistedMetadataJson;
     return json === null ? null : (JSON.parse(json) as Record<string, unknown>);
+  }
+
+  /** Resolves once no requested `user-state.json` save is still running. */
+  public settleUserStateSaves(): Promise<void> {
+    return this.userState.settleSaves();
+  }
+
+  /**
+   * Finishes a settings load's article-state work once the write gate has
+   * reopened, dropping the journal records the snapshot read during that load
+   * already covers. Hydration cannot do it itself: the gate is closed for the
+   * whole load (#1520).
+   */
+  public async completeUserStateLoad(): Promise<void> {
+    await this.userState.completeLoad();
   }
 
   public async persistSettings(
