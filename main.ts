@@ -3006,7 +3006,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async retryStagedStorageRecovery(): Promise<void> {
-    await this.loadSettings();
+    await this.settingsStore.reloadAfterDelivery();
     await this.refreshDashboardViews();
     this.settingTab?.refresh();
   }

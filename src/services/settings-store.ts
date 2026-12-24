@@ -748,9 +748,9 @@ export class SettingsStore {
     const watchedEventGeneration = this.v2WatchedEventGeneration;
     const isInitialLoad = !this.hasStartedSettingsLoad;
     this.hasStartedSettingsLoad = true;
+    const replaced = this.captureReplacedSettings(isInitialLoad);
     this.wasNullSettingsLoad = false;
     this.loadDepth += 1;
-    const replaced = this.captureReplacedSettings(isInitialLoad);
     const releaseLoadGate = this.closeLoadGate();
     try {
       // A synced reload replaces the in-memory snapshot. Pending local changes
@@ -848,7 +848,7 @@ export class SettingsStore {
       const didKeepEdits = this.keepEditsMadeDuringLoad(
         replaced,
         lastSaved,
-        this.isTrustedLoad(wasNullLoad, hydrated),
+        wasNullLoad,
       );
       releaseLoadGate();
       const shouldSave = this.shouldSaveAfterLoad({
@@ -970,6 +970,7 @@ export class SettingsStore {
     isInitialLoad: boolean,
   ): SettingsBeforeReload | null {
     if (isInitialLoad || this.settingsLoadFailed) return null;
+    if (this.wasNullSettingsLoad) return null;
     if (this.settings.storageMode !== "vault-shards-v2") return null;
     return this.describeSettingsBeforeReload();
   }
@@ -980,14 +981,16 @@ export class SettingsStore {
    * so without this an edit to the replaced settings was gone, and one to the
    * loaded settings was never written. When another device's `data.json` was
    * loaded, `keepEditsAfterDelivery` merges the replaced settings instead.
+   * A load without a usable `user-state.json` keeps them too: storage is
+   * read-only then, so they wait for a later save.
    * Runs without an await, so no edit can land in between.
    */
   private keepEditsMadeDuringLoad(
     replaced: SettingsBeforeReload | null,
     lastSaved: Record<string, unknown> | null,
-    isTrustedLoad: boolean,
+    wasNullLoad: boolean,
   ): boolean {
-    if (!isTrustedLoad) return false;
+    if (wasNullLoad) return false;
     if (this.settings.storageMode !== "vault-shards-v2") return false;
     if (this.settingsLoadFailed || this.loadedSnapshot === null) return false;
     const live = this.feedStorageRepository.snapshotSettings(this.settings);
@@ -1214,7 +1217,7 @@ export class SettingsStore {
    * at a time: a reload that started between another's load and its merge closed
    * the write gate, so the merge was skipped and the edits were lost (#2227).
    */
-  private async reloadAfterDelivery(): Promise<void> {
+  async reloadAfterDelivery(): Promise<void> {
     // Several reloads can wait for the same work and wake together, so the one
     // that comes second has to see the first; no await may follow this check.
     while (this.isStorageBusy()) await this.settleStorageWork();
