@@ -541,7 +541,7 @@ describe("edits made while synced files load (#2227)", () => {
       const { plugin } = await deliverFeedWithoutShard();
 
       const userState = await adapter(app).read(USER_STATE_PATH);
-      await adapter(app).remove(USER_STATE_PATH);
+      await app.vault.adapter.remove(USER_STATE_PATH);
       await syncInArticle();
       await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
       await adapter(app).write(USER_STATE_PATH, userState);
@@ -596,6 +596,27 @@ describe("edits made while synced files load (#2227)", () => {
       expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
       expect(titlesOnDisk()).toEqual(all);
     });
+  });
+
+  it("keeps every feed when the settings file was half synced at first", async () => {
+    const plugin = await startPlugin();
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const synced = await syncedCopy(plugin);
+    vi.mocked(plugin.loadData).mockRejectedValueOnce(
+      new SyntaxError("Unexpected end of JSON input"),
+    );
+    await syncInArticle();
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+    expect(plugin.settings.feeds).toEqual([]);
+
+    synced.feeds[0].title = "Renamed elsewhere";
+    await deliverSettings(plugin, synced);
+    await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
+
+    const all = ["Renamed elsewhere", "Other Feed"];
+    expect(plugin.settings.feeds.map((feed) => feed.title)).toEqual(all);
+    expect(titlesOnDisk()).toEqual(all);
   });
 
   it("keeps the settings and the edit when saving it fails", async () => {

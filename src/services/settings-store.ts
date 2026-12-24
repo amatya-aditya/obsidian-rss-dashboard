@@ -1441,11 +1441,19 @@ export class SettingsStore {
   /**
    * Takes what a reload replaces, before it runs: the settings object, and the
    * comparable content of the file this device last wrote or loaded. Null
-   * outside Shard v2 and during a load.
+   * outside Shard v2 and during a load. Also null when a failed or empty load
+   * left the defaults in memory: merged as this device's settings, their empty
+   * feed list would delete every feed (#2227).
    */
   private captureBeforeReload(): SettingsBeforeReload | null {
     if (this.settings.storageMode !== "vault-shards-v2") return null;
     if (this.loadDepth > 0 || this.loadGate) return null;
+    if (
+      this.wasNullSettingsLoad ||
+      this.settingsLoadIssueState?.reason === "error"
+    ) {
+      return null;
+    }
     return this.describeSettingsBeforeReload();
   }
 
