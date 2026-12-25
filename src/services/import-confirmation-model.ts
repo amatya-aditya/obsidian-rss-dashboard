@@ -4,6 +4,8 @@
  * written so the user can cancel.
  */
 
+import { FEED_REMOVALS_KEY } from "./feed-removals";
+
 /** Replacing imports discard the feed data; Overwriting imports set preferences. */
 export type ImportKind = "replacing" | "overwriting";
 
@@ -156,8 +158,12 @@ export function feedsWithBundleItems(bundle: BundleFeedData): CountableFeed[] {
 /** Feed data keys, which a preferences comparison leaves out. */
 const FEED_DATA_KEYS = new Set(["feeds", "folders", "availableTags"]);
 
-/** Written into data.json to force sync tools to notice it; not preferences. */
-const SYNC_BOOKKEEPING_KEYS = new Set(["_syncNonce", "_syncPad"]);
+/** Written into data.json for sync between devices; not preferences. */
+const SYNC_BOOKKEEPING_KEYS = new Set([
+  "_syncNonce",
+  "_syncPad",
+  FEED_REMOVALS_KEY,
+]);
 
 /**
  * Compares each preference the file carries with the current value. Keys

@@ -676,6 +676,10 @@ _Avoid_: Event log, sync log, WAL
 A user's deliberate deletion or unsubscription of a feed on this device, singly, by folder, or all at once. Only a feed removal ends a feed's [[Article state]] immediately. Replacing the feed list through an import or restore is not a feed removal. See [ADR 0010](docs/adr/0010-hydration-gated-user-state-garbage-collection.md).
 _Avoid_: Deleted feed (as a state), unsubscribed feed
 
+**Feed removal record**:
+The times, by feed id, at which any device made a [[Feed removal]] or put a removed feed back. It travels in `data.json` as `feedRemovals`, and the later time wins, so a removal holds on every device whatever that device knew or changed. It holds no title or address, and an entry goes after a year. See [ADR 0060](docs/adr/0060-share-a-record-of-deleted-feeds.md).
+_Avoid_: Tombstone, delete log
+
 **Unrecognized feed state**:
 [[Article state]] whose feed is not in this device's feed list and was not the subject of a [[Feed removal]] here. It is kept, because the feed may exist on another device or return through a restore, and expires only after the 90-day horizon without the feed reappearing.
 _Avoid_: Orphaned state (reserved for a leftover `user-state.json` file), stale state

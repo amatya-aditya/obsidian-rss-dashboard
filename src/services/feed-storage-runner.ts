@@ -12,6 +12,11 @@ import {
   type FileStamp,
   type OwnWriteRecord,
 } from "./own-write-record";
+import {
+  type KnownFeeds,
+  knownFeedsOf,
+  recordFeedRemovals,
+} from "./feed-removals";
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
@@ -163,6 +168,7 @@ export interface FeedStorageRunnerState {
   /** The last queued removal of the whole shard folder (#2247). */
   shardFolderOperation: Promise<void>;
   lastPersistedMetadataJson: string | null;
+  knownFeeds: KnownFeeds;
   lastStorageFolderPath: string | null;
   shardFolderHiddenFromSync: boolean;
   /** Bytes of each shard Obsidian Sync Standard is too small for (#2230). */
@@ -594,6 +600,14 @@ export async function persistFeedStorage(
     host,
   );
 
+  const { knownFeeds } = host.state;
+  // A feed that a replaced list leaves out was not deleted by the user (#2259).
+  recordFeedRemovals(
+    settings,
+    options.replacesFeedList ? { ...knownFeeds, feedIds: [] } : knownFeeds,
+  );
+  // Before the write, which can take in feeds from a file it has not loaded.
+  host.state.knownFeeds = knownFeedsOf(settings);
   const persistedSettings = host.createPersistedSettings(settings);
   const metadataJson = JSON.stringify(persistedSettings, null, 2);
   const shouldSaveMetadata =

@@ -445,9 +445,36 @@ function prepareImportedArticles(
   return { articles: importableArticles, items, ambiguous };
 }
 
+function feedKey(feed: Feed): string {
+  return feed.feedId ?? feed.url;
+}
+
+/**
+ * The pulled feed list with what the user added or deleted since the pull
+ * started. Without it the save would undo that, and record it as the user's own
+ * delete or restore on every device (#2259).
+ */
+function withFeedsChangedMeanwhile(
+  pulled: readonly Feed[],
+  startKeys: ReadonlySet<string>,
+  current: readonly Feed[],
+): Feed[] {
+  const currentKeys = new Set(current.map(feedKey));
+  const pulledKeys = new Set(pulled.map(feedKey));
+  return [
+    ...pulled.filter(
+      (feed) => !startKeys.has(feedKey(feed)) || currentKeys.has(feedKey(feed)),
+    ),
+    ...current.filter(
+      (feed) => !startKeys.has(feedKey(feed)) && !pulledKeys.has(feedKey(feed)),
+    ),
+  ];
+}
+
 async function commitFreshRssSync(input: {
   settings: RssDashboardSettings;
-  originalFeeds: Feed[];
+  /** The feeds listed when the pull started. */
+  startKeys: ReadonlySet<string>;
   sidecar: FreshRssSidecarFile;
   nextSidecar: FreshRssSidecarFile;
   nextFeeds: Feed[];
@@ -465,12 +492,22 @@ async function commitFreshRssSync(input: {
   input.owner.beginCommit();
   let sidecarWriteAttempted = false;
   let settingsWriteAttempted = false;
+  const originalFeeds = input.settings.feeds;
   try {
     if (input.settingsChanged) {
-      input.settings.feeds = input.nextFeeds;
+      input.settings.feeds = withFeedsChangedMeanwhile(
+        input.nextFeeds,
+        input.startKeys,
+        originalFeeds,
+      );
       settingsWriteAttempted = true;
       await input.saveSettings();
-      await input.verifyPersistedFeeds(input.changedFeeds);
+      const { feeds } = input.settings;
+      await input.verifyPersistedFeeds(
+        input.changedFeeds.filter((feed) =>
+          feeds.some((listed) => listed.feedId === feed.feedId),
+        ),
+      );
     }
     // Persist and verify article shards before recording bindings or
     // checkpoints. After a crash between these writes, a retry can merge the
@@ -479,7 +516,7 @@ async function commitFreshRssSync(input: {
     await input.sidecarRepository.write(input.nextSidecar);
   } catch (error) {
     if (settingsWriteAttempted) {
-      input.settings.feeds = input.originalFeeds;
+      input.settings.feeds = originalFeeds;
       if (input.settings.freshRss && input.isConfigurationCurrent()) {
         input.settings.freshRss.lastSuccessfulPullAt =
           input.previousLastSuccessfulPullAt;
@@ -637,7 +674,7 @@ export class FreshRssSyncCoordinator {
     owner.throwIfInactive();
     if (!sidecar) return { outcome: "scope-mismatch" };
 
-    const originalFeeds = settings.feeds;
+    const startKeys = new Set(settings.feeds.map(feedKey));
     const syncState = createSyncAccumulator(settings, sidecar);
     const previousLastSuccessfulPullAt =
       settings.freshRss?.lastSuccessfulPullAt;
@@ -677,7 +714,7 @@ export class FreshRssSyncCoordinator {
     owner.throwIfInactive();
     await commitFreshRssSync({
       settings,
-      originalFeeds,
+      startKeys,
       sidecar: cloneSidecar(sidecar),
       nextSidecar: {
         ...cloneSidecar(sidecar),

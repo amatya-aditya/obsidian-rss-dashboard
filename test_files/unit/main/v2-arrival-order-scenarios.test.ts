@@ -1177,16 +1177,17 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
   });
 
   it("keeps the articles of a feed a stale data.json hid when it returns and another device had changed its shard", async () => {
-    const { desktop, mobile, sync } = await pairedDevices([
-      feed("feed-a", ["a1", "a2"]),
-    ]);
+    const { mobile } = await pairedDevices([feed("feed-a", ["a1", "a2"])]);
     const vault = mobile.app.vault;
     const withFeedA = readOrThrow(vault, DATA_PATH);
     const rewritten = feedAShardWithA3(vault);
-    await desktopRemovesFeedA(desktop);
+    // A file from before the feed was added: it does not list the feed, and it
+    // records no delete, which would keep the feed deleted (#2259).
+    const stale = { ...(JSON.parse(withFeedA) as object), feeds: [] };
 
-    await sync.deliver({ only: [DATA_PATH] });
+    vault.externalWrite(DATA_PATH, JSON.stringify(stale));
     await settle();
+    expect(mobile.plugin.settings.feeds).toEqual([]);
     vault.externalWrite(shardPath("feed-a"), rewritten);
     await settle();
     await mobile.plugin.saveSettings();

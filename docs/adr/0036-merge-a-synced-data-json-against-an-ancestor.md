@@ -12,6 +12,11 @@ Implemented for [#1452](https://github.com/amatya-aditya/obsidian-rss-dashboard/
 [PR #1463](https://github.com/amatya-aditya/obsidian-rss-dashboard/pull/1463),
 merged on 2026-10-21.
 
+Partly superseded for deleted feeds by
+[ADR 0060](0060-share-a-record-of-deleted-feeds.md): a delete now beats an edit
+of the same feed. The rules here still decide for folders, for feeds that a
+version before 3.0 deleted, and for feeds that an import leaves out.
+
 ## Date
 
 2026-10-21

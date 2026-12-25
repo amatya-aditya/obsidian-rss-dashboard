@@ -1,3 +1,10 @@
+import type { FeedRemovals } from "../types/types";
+import {
+  FEED_REMOVALS_KEY,
+  hasNewerFeedRemovals,
+  mergeFeedRemovals,
+  removedFeedIds,
+} from "./feed-removals";
 import { comparableSnapshotJson } from "./storage-json";
 
 /** The two settings groups that merge per entry rather than as one value. */
@@ -62,6 +69,9 @@ const FOLDER_BOOKKEEPING = ["modifiedAt"] as const;
 const FEED_IGNORED = [...FEED_OWNED, ...FEED_BOOKKEEPING];
 const FOLDER_IGNORED = [...FOLDER_OWNED, ...FOLDER_BOOKKEEPING];
 
+/** Sync bookkeeping, and the record of deleted feeds, which has its own merge. */
+const NOT_GROUPS = new Set(["_syncNonce", "_syncPad", FEED_REMOVALS_KEY]);
+
 type Entry = Record<string, unknown>;
 
 /**
@@ -83,6 +93,8 @@ export interface SettingsAncestor {
    * (#2244).
    */
   deletedFeeds?: string[];
+  /** This device's copy of the shared record of deleted feeds (#2259). */
+  feedRemovals?: FeedRemovals;
 }
 
 /**
@@ -125,6 +137,8 @@ const MAX_OVERRIDES = 5;
 export interface SettingsMergeOptions {
   /** Take the delivered value, so two devices settle on one in a round. */
   diskWinsConflicts?: boolean;
+  /** The delivered record of deleted feeds, where `disk` holds a joined one. */
+  deliveredRemovals?: unknown;
 }
 
 /** A 53-bit string hash (cyrb53). It compares content; it is not security. */
@@ -714,7 +728,7 @@ export function digestSettings(
 ): SettingsAncestor {
   const groups: Record<string, string> = {};
   for (const key of Object.keys(data)) {
-    if (key === "_syncNonce" || key === "_syncPad") continue;
+    if (NOT_GROUPS.has(key)) continue;
     groups[key] = groupHash(data[key]);
   }
   const ancestor: SettingsAncestor = { groups };
@@ -833,6 +847,24 @@ export function dropSettledOwnValues(
   };
 }
 
+/**
+ * Whether this device refused a deleted feed often enough in the file `delivered`
+ * holds, from a plugin version that does not read the record of deletes. Then
+ * the feed has to come back, or the two would write over each other without end.
+ */
+export function isFeedDeleteSpent(
+  ancestor: SettingsAncestor,
+  delivered: Record<string, unknown>,
+  feedId: string,
+): boolean {
+  const key = feedAncestorKey("i", feedId);
+  const override = ancestor.overrides?.feeds[key];
+  if (override === undefined || override.times < MAX_OVERRIDES) return false;
+  const hash = digestSettings(delivered).feeds?.[key];
+  if (hash === undefined) return false;
+  return isOverrideSpent(override, hash, entryHash(undefined, []));
+}
+
 /** Whether this device has to give way on a group, or on an entry in it. */
 function hasSpentOverride(
   ancestor: SettingsAncestor,
@@ -920,17 +952,74 @@ export function mergeSettingsGroups(
 }
 
 /**
+ * The ancestor without the feeds that only one side knows are back after a
+ * delete. The side that lists such a feed then reads as having added it, also
+ * when the feed is the same as before the delete (#2259).
+ */
+function forgetRestoredFeeds(
+  ancestor: SettingsAncestor,
+  onDisk: unknown,
+  inMemory: unknown,
+): SettingsAncestor {
+  const sides = [onDisk, inMemory];
+  const removed = removedFeedIds(mergeFeedRemovals(sides[0], sides[1]));
+  const restored = sides
+    .flatMap((side) => [...removedFeedIds(side)])
+    .filter((feedId) => !removed.has(feedId));
+  if (restored.length === 0 || ancestor.feeds === undefined) return ancestor;
+  const feeds = { ...ancestor.feeds };
+  for (const feedId of restored) delete feeds[feedAncestorKey("i", feedId)];
+  // Without its own hash, the list is merged per feed.
+  const groups = { ...ancestor.groups };
+  delete groups.feeds;
+  return { ...ancestor, groups, feeds };
+}
+
+/**
+ * Joins both sides' records of deleted feeds and takes those feeds out of the
+ * merged list, whatever either side changed in them (#2259).
+ */
+function applyFeedRemovals(
+  merged: Record<string, unknown>,
+  disk: Record<string, unknown>,
+  memory: Record<string, unknown>,
+): void {
+  const removals = mergeFeedRemovals(
+    disk[FEED_REMOVALS_KEY],
+    memory[FEED_REMOVALS_KEY],
+  );
+  if (removals === undefined) {
+    delete merged[FEED_REMOVALS_KEY];
+    return;
+  }
+  merged[FEED_REMOVALS_KEY] = removals;
+  if (!Array.isArray(merged.feeds)) return;
+  const removed = removedFeedIds(removals);
+  merged.feeds = (merged.feeds as unknown[]).filter(
+    (feed) =>
+      !isRecord(feed) ||
+      typeof feed.feedId !== "string" ||
+      !removed.has(feed.feedId),
+  );
+}
+
+/**
  * The same merge with the ancestor as hashes (ADR 0036). `disk` is a delivered
  * file and `memory` this device's settings; with `diskWinsConflicts`, a group
  * or entry both sides changed takes the delivered value and is still reported
  * in `conflicts`, so the caller knows a local value was dropped.
  */
 export function mergeSettingsAgainstAncestor(
-  ancestor: SettingsAncestor,
+  shared: SettingsAncestor,
   disk: Record<string, unknown>,
   memory: Record<string, unknown>,
   options: SettingsMergeOptions = {},
 ): SettingsGroupMerge {
+  const ancestor = forgetRestoredFeeds(
+    shared,
+    options.deliveredRemovals ?? disk[FEED_REMOVALS_KEY],
+    memory[FEED_REMOVALS_KEY],
+  );
   const merged = { ...memory };
   const adopted: string[] = [];
   const conflicts: string[] = [];
@@ -943,8 +1032,7 @@ export function mergeSettingsAgainstAncestor(
     ...Object.keys(disk),
     ...Object.keys(memory),
   ]);
-  keys.delete("_syncNonce");
-  keys.delete("_syncPad");
+  for (const key of NOT_GROUPS) keys.delete(key);
 
   const feedAdoptions: string[] = [];
   const missing = groupHash(undefined);
@@ -1003,6 +1091,8 @@ export function mergeSettingsAgainstAncestor(
     }
   }
 
+  applyFeedRemovals(merged, disk, memory);
+
   // A synced feed keeps its folder path even when that path names no folder:
   // it renders as a root feed, and rewriting the path on a guess would move
   // the user's feed. Report the mismatch instead.
@@ -1057,8 +1147,9 @@ export function groupsKeptFromMemory(
 ): string[] {
   const kept: string[] = [];
   const keys = new Set([...Object.keys(ancestor.groups), ...Object.keys(disk)]);
-  keys.delete("_syncNonce");
-  keys.delete("_syncPad");
+  for (const key of NOT_GROUPS) keys.delete(key);
+  if (hasNewerFeedRemovals(merged[FEED_REMOVALS_KEY], disk[FEED_REMOVALS_KEY]))
+    kept.push(FEED_REMOVALS_KEY);
   for (const key of keys) {
     if (groupSignature(key, merged[key]) !== groupSignature(key, disk[key])) {
       kept.push(key);
