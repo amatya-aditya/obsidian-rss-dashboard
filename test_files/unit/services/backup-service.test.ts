@@ -155,37 +155,44 @@ describe("BackupService", () => {
     });
 
     it("keeps the last backup when the new one lands incomplete", async () => {
+      nextDay();
       const write = adapter().write.bind(adapter());
       vi.spyOn(adapter(), "write").mockImplementation((path) =>
         write(path, ""),
       );
 
-      nextDay();
       await expect(service.backUpEverything()).rejects.toThrow();
 
       expect(await backedUpFeedTitles()).toEqual(["news"]);
     });
 
-    it("puts the last backup back when the new one cannot take its place", async () => {
-      const rename = adapter().rename.bind(adapter());
-      vi.spyOn(adapter(), "rename").mockImplementation((from, to) =>
-        from.endsWith(".tmp")
-          ? Promise.reject(new Error("locked"))
-          : rename(from, to),
-      );
-
+    it("finishes a replacement that was cut short while it wrote over the last backup", async () => {
       nextDay();
-      await expect(service.backUpEverything()).rejects.toThrow("locked");
-
-      expect(await backedUpFeedTitles()).toEqual(["news"]);
-    });
-
-    it("recovers the last backup after a crash between the two renames", async () => {
-      await adapter().rename(FULL_BACKUP, `${FULL_BACKUP}.previous`);
+      const write = adapter().write.bind(adapter());
+      const cutShort = vi
+        .spyOn(adapter(), "write")
+        .mockImplementation((path, content) =>
+          write(path, path === FULL_BACKUP ? content.slice(0, 20) : content),
+        );
+      await expect(service.backUpEverything()).rejects.toThrow();
+      cutShort.mockRestore();
 
       await service.backUpEverything();
 
-      expect(await backedUpFeedTitles()).toEqual(["news"]);
+      expect(await backedUpFeedTitles()).toEqual(["news", "sports"]);
+      expect(await files()).toEqual([FULL_BACKUP]);
+    });
+
+    it("never moves or removes the backup itself, which Sync would delete elsewhere", async () => {
+      nextDay();
+      const rename = vi.spyOn(adapter(), "rename");
+      const remove = vi.spyOn(adapter(), "remove");
+
+      await service.backUpEverything();
+
+      expect(await backedUpFeedTitles()).toEqual(["news", "sports"]);
+      expect(rename.mock.calls.flat()).not.toContain(FULL_BACKUP);
+      expect(remove.mock.calls.flat()).not.toContain(FULL_BACKUP);
       expect(await files()).toEqual([FULL_BACKUP]);
     });
   });

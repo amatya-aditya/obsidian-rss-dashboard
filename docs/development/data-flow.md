@@ -450,7 +450,7 @@ The `BackupService` writes to the backup folder (`resolveBackupFolder`), whateve
 
 - `AutoBackupCoordinator` writes the feed list once per session after a trusted load, and once more on unload if later changes made it stale. Obsidian does not wait for the unload write, so it is best effort
 - `FullBackupScheduler` writes the full backup 15 seconds after a load or a save. `BackupService` skips it when the file is from today, or while the data in memory is not whole: a load, a save or an import is running, or some feed files are not loaded
-- Each write goes to a temporary file first. The last backup is renamed aside and removed only once the new one is in place
+- Each new backup is first written whole to a hidden file beside the last one, which is then written over. The backup itself is never moved or removed, because Obsidian Sync would delete it on the other devices
 - Portable data bundles include `metadataStorageMode` and `metadataStorageFolder` fields
 
 ### Import/Export

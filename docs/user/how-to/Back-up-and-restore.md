@@ -63,7 +63,7 @@ _Changed in 3.0.0._ The plugin can keep two backup files in a folder of your vau
 
 The files are in `rss-dashboard-backups`, unless you enter another **Backup folder**. The folder is in your vault and not in the plugin's folder, so it stays when you uninstall the plugin. File explorer in Obsidian may not list the files, but a file manager does.
 
-The full backup can be large, because it holds every article. If you sync the folder, each new backup is uploaded again. Devices that share the folder share the one daily backup. Obsidian Sync carries these files only when it is set to sync other file types, and only up to the file size limit of your plan.
+The full backup can be large, because it holds every article. If you sync the folder, each new backup is uploaded again. Devices that share the folder share the one daily backup. Obsidian Sync carries these files only when it is set to sync other file types, and only up to the file size limit of your plan. A larger backup stays on the device that made it, and each device then makes its own.
 
 No backup is written:
 
@@ -71,7 +71,7 @@ No backup is written:
 - while the plugin has no feeds, so that an empty dashboard never replaces your backup
 - for the full backup, while the articles of a feed or the article marks could not be read
 
-A backup that fails or is interrupted does not replace the last one. If you find a file that ends in `.previous` in the folder, it is that last backup. The next backup puts it back.
+A backup that fails does not replace the last one. If the device stops while a backup is being replaced, the next backup finishes the work. Until then, a complete copy is in the same folder, in a hidden file whose name starts with a dot and ends in `.ready`.
 
 > [!WARNING]
 > There is only one copy of each file. If you lose feeds or articles, copy the backup files to another folder before you do anything else, because the next backup replaces them.

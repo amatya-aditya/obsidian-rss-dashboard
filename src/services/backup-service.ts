@@ -12,6 +12,16 @@ function isSameDay(first: Date, second: Date): boolean {
   return first.toDateString() === second.toDateString();
 }
 
+/**
+ * Where a new backup is written before it replaces the last one. The names
+ * start with a dot, so Obsidian Sync does not upload the extra copy.
+ */
+function stagedPaths(path: string): { partial: string; ready: string } {
+  const slash = path.lastIndexOf("/") + 1;
+  const hidden = `${path.slice(0, slash)}.${path.slice(slash)}`;
+  return { partial: `${hidden}.partial`, ready: `${hidden}.ready` };
+}
+
 /** The feed list without its creation time, which differs on every write. */
 function withoutCreationTime(opml: string): string {
   return opml.replace(/<dateCreated>[^<]*<\/dateCreated>/, "");
@@ -92,7 +102,7 @@ export class BackupService {
     );
   }
 
-  /** The backup's path, after undoing a replacement that was cut short. */
+  /** The backup's path, after finishing a replacement that was cut short. */
   private async preparePath(fileName: string): Promise<string> {
     const { adapter } = this.app.vault;
     const folder = await ensureVaultFolder(
@@ -100,39 +110,29 @@ export class BackupService {
       resolveBackupFolder(this.getSettings().autoBackup.folder),
     );
     const path = `${folder}/${fileName}`;
-    const previousPath = `${path}.previous`;
-    if (!(await adapter.exists(path)) && (await adapter.exists(previousPath))) {
-      await adapter.rename(previousPath, path);
+    const { ready } = stagedPaths(path);
+    if (await adapter.exists(ready)) {
+      await writeVerifiedTemp(adapter, path, await adapter.read(ready));
+      await adapter.remove(ready);
     }
     return path;
   }
 
   /**
-   * Replaces a backup so that a complete copy exists at every step: the last
-   * one is set aside, and removed only once the new one is in place.
+   * Replaces a backup so that a complete copy exists at every step. The new
+   * one is first written whole beside it, and stays there until the backup
+   * itself holds the same text.
+   *
+   * The backup is written over and never moved or removed. Obsidian Sync takes
+   * either for a deletion: with a new file over its size limit, it then deleted
+   * the last backup on every other device (Obsidian 1.16.2).
    */
   private async replaceBackup(path: string, content: string): Promise<void> {
     const { adapter } = this.app.vault;
-    const tempPath = `${path}.tmp`;
-    const previousPath = `${path}.previous`;
-    await writeVerifiedTemp(adapter, tempPath, content);
-
-    if (await adapter.exists(path)) {
-      if (await adapter.exists(previousPath)) {
-        await adapter.remove(previousPath);
-      }
-      await adapter.rename(path, previousPath);
-    }
-    try {
-      await adapter.rename(tempPath, path);
-    } catch (error) {
-      if (await adapter.exists(previousPath)) {
-        await adapter.rename(previousPath, path);
-      }
-      throw error;
-    }
-    if (await adapter.exists(previousPath)) {
-      await adapter.remove(previousPath);
-    }
+    const { partial, ready } = stagedPaths(path);
+    await writeVerifiedTemp(adapter, partial, content);
+    await adapter.rename(partial, ready);
+    await writeVerifiedTemp(adapter, path, content);
+    await adapter.remove(ready);
   }
 }
