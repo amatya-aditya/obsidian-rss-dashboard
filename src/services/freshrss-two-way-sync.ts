@@ -1,5 +1,10 @@
 import type { App, PluginManifest } from "obsidian";
-import type { Feed, RssDashboardSettings } from "../types/types";
+import type {
+  Feed,
+  FeedItem,
+  FreshRssTwoWaySettings,
+  RssDashboardSettings,
+} from "../types/types";
 import { resolvePluginDir } from "../utils/plugin-folder";
 import {
   getUserStateJournalFolder,
@@ -148,22 +153,34 @@ export class FreshRssTwoWaySync {
     this.linkedFeedIds = linkedFeedIds;
     const { deviceState } = this.deps;
     return {
-      load: async () => ({
-        unsent: await deviceState.listUnsent(scope),
-        seen: await deviceState.readSeen(scope, enabledAt),
-      }),
+      load: async () => {
+        await this.dropReplaced(scope);
+        return {
+          unsent: await deviceState.listUnsent(scope),
+          seen: await deviceState.readSeen(scope, enabledAt),
+        };
+      },
       apply: (feeds, exchange) => {
         // The pull worked on a copy of the feeds, so a click made during it can
         // be missing there. Clicks go on top of what the server sent.
         const clicked = deviceState.peekUnsent(scope);
-        const own = applyArticleStates(feeds, exchange.settled);
+        const isReplaced = this.findReplaced();
+        const own = applyArticleStates(
+          feeds,
+          exchange.settled.filter((change) => !isReplaced(change)),
+        );
         const received = applyArticleStates(
           feeds,
           exchange.received.filter(
             (change) => !clicked.has(freshRssStateChangeKey(change)),
           ),
         );
-        own.push(...applyArticleStates(feeds, clicked.values()));
+        own.push(
+          ...applyArticleStates(
+            feeds,
+            [...clicked.values()].filter((change) => !isReplaced(change)),
+          ),
+        );
         if (received.length > 0) this.deps.journalReceived(received);
         return own.length + received.length > 0;
       },
@@ -181,10 +198,44 @@ export class FreshRssTwoWaySync {
     };
   }
 
-  public listUnsent(
+  public async listUnsent(
     scope: FreshRssConnectionScope,
   ): Promise<FreshRssUnsentChange[]> {
-    return this.deps.deviceState.listUnsent(scope);
+    const unsent = await this.deps.deviceState.listUnsent(scope);
+    const isReplaced = this.findReplaced();
+    return unsent.filter((change) => !isReplaced(change));
+  }
+
+  /**
+   * Tells whether the vault now holds another value than an unsent change. A
+   * later change replaced it: one from another device through Obsidian Sync, or
+   * one made while two-way sync was off. An article that is gone here counts as
+   * unchanged.
+   */
+  private findReplaced(): (change: FreshRssStateChange) => boolean {
+    const articles = new Map<string, Map<string, FeedItem>>();
+    const feedsById = new Map(
+      this.deps.getSettings().feeds.map((feed) => [feed.feedId, feed]),
+    );
+    return ({ feedId, guid, field, value }) => {
+      let items = articles.get(feedId);
+      if (!items) {
+        items = new Map(
+          feedsById.get(feedId)?.items.map((item) => [item.guid, item]),
+        );
+        articles.set(feedId, items);
+      }
+      const item = items.get(guid);
+      return item !== undefined && Boolean(item[field]) !== value;
+    };
+  }
+
+  /** Forgets replaced changes, so an old click never undoes a newer one. */
+  private async dropReplaced(scope: FreshRssConnectionScope): Promise<void> {
+    const { deviceState } = this.deps;
+    const unsent = await deviceState.listUnsent(scope);
+    const replaced = unsent.filter(this.findReplaced());
+    if (replaced.length > 0) await deviceState.removeUnsent(scope, replaced);
   }
 
   /** Turns two-way sync on with a plan the user confirmed. */
@@ -209,16 +260,9 @@ export class FreshRssTwoWaySync {
 
   /** Turns it off and forgets what was not sent; local states stay as they are. */
   public async disable(): Promise<void> {
-    const settings = this.deps.getSettings();
-    const previous = settings.freshRssTwoWay;
+    const previous = this.deps.getSettings().freshRssTwoWay;
     if (!previous) return;
-    delete settings.freshRssTwoWay;
-    try {
-      await this.deps.saveSettings();
-    } catch (error) {
-      settings.freshRssTwoWay = previous;
-      throw error;
-    }
+    await this.saveAsOff(previous);
     await this.deps.deviceState.forget({
       endpoint: previous.endpoint,
       remoteUserId: previous.remoteUserId,
@@ -233,9 +277,20 @@ export class FreshRssTwoWaySync {
     scope: FreshRssConnectionScope,
   ): Promise<void> {
     const settings = this.deps.getSettings();
-    if (!settings.freshRssTwoWay || this.isOnFor(scope)) return;
+    const previous = settings.freshRssTwoWay;
+    if (!previous || this.isOnFor(scope)) return;
+    await this.saveAsOff(previous);
+  }
+
+  private async saveAsOff(previous: FreshRssTwoWaySettings): Promise<void> {
+    const settings = this.deps.getSettings();
     delete settings.freshRssTwoWay;
-    await this.deps.saveSettings();
+    try {
+      await this.deps.saveSettings();
+    } catch (error) {
+      settings.freshRssTwoWay = previous;
+      throw error;
+    }
   }
 }
 

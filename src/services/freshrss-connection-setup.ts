@@ -60,6 +60,7 @@ export type FreshRssTwoWayComparison =
       scope: FreshRssConnectionScope;
       plan: FreshRssFirstExchangePlan;
     }
+  | { outcome: "not-pulled" }
   | { outcome: "too-many" }
   | Exclude<FreshRssSyncOutcome, { outcome: "synced" }>;
 
@@ -221,6 +222,8 @@ export class FreshRssConnectionSetup {
     }
     owner.throwIfInactive();
     if (!sidecar) return { outcome: "scope-mismatch" };
+    // Before the first pull no article is linked, so there is nothing to compare.
+    if (sidecar.articleBindings.length === 0) return { outcome: "not-pulled" };
     const plan = await planFirstExchange({
       client: session.client,
       feeds: this.getSettings().feeds,

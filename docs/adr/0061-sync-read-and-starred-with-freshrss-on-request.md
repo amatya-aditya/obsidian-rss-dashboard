@@ -29,6 +29,7 @@ Two-way sync covers read and starred state only. It is a setting, off by default
 - **Each device keeps its own list of unsent changes** in the `device-local` folder beside the article-state journal ([ADR 0059](0059-journal-article-state-changes-on-the-device.md)). Only what the user did on that device goes in: not state that arrived through Obsidian Sync or from the server, and not articles an auto-read rule marked. The list is separate from the journal, because the journal drops old records and unsent changes have no time limit.
 - **Changes are sent with each refresh**, then confirmed by reading the server's state again. An unconfirmed change stays in the list. A change for an article the server no longer has is dropped and reported.
 - **An unsent change wins** over the server. Otherwise a device applies only what changed on the server since that device last looked. A value that merely differs is left alone, because another device can hold a change it has not sent. This is the ancestor idea of [ADR 0036](0036-merge-a-synced-data-json-against-an-ancestor.md).
+- **A later change in the vault wins** over an unsent one. When the vault no longer holds the value of an unsent change, another device changed the article later, or the user did while the setting was off. The unsent change is then dropped.
 - **An incomplete server list changes nothing** locally.
 
 ## Consequences

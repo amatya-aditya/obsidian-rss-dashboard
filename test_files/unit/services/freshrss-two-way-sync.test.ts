@@ -514,6 +514,36 @@ describe("a refresh with two-way sync on", () => {
   });
 });
 
+describe("an unsent change that a later change replaced", () => {
+  beforeEach(startTwoWay);
+
+  it("is dropped when the user changed the article while the setting was off", async () => {
+    await device.change("1", { starred: true });
+    const setting = device.settings.freshRssTwoWay;
+    // Another device turned it off and on again, so this one kept its list.
+    delete device.settings.freshRssTwoWay;
+    await device.change("1", { starred: false });
+    device.settings.freshRssTwoWay = setting;
+
+    expect(await device.twoWay.listUnsent(scope)).toEqual([]);
+    expect(await device.refresh()).toMatchObject({
+      sentCount: 0,
+      goneCount: 0,
+      unsentCount: 0,
+    });
+    expect(server.edits).toEqual([]);
+    expect(device.item("1")?.starred).toBe(false);
+  });
+
+  it("keeps the setting on when turning it off for another account cannot be saved", async () => {
+    device.saveSettings.mockRejectedValueOnce(new Error("disk full"));
+    await expect(
+      device.twoWay.turnOffForOtherAccount({ endpoint, remoteUserId: "x" }),
+    ).rejects.toThrow("disk full");
+    expect(device.settings.freshRssTwoWay).toBeDefined();
+  });
+});
+
 describe("two devices on Obsidian Sync", () => {
   let other: Device;
 
@@ -522,6 +552,30 @@ describe("two devices on Obsidian Sync", () => {
     other = new Device(server, sidecar, "b");
     other.receiveFrom(device);
     await other.refresh();
+  });
+
+  it("lets a later change from the other device win over an unsent one", async () => {
+    await device.change("1", { starred: true });
+    other.receiveFrom(device);
+    await other.change("1", { starred: false });
+    await other.refresh();
+    device.receiveFrom(other);
+
+    await device.refresh();
+
+    expect(device.item("1")?.starred).toBe(false);
+    expect(server.articles.get("1")?.starred).toBe(false);
+    expect(server.edits).toEqual([]);
+  });
+
+  it("does not bring an expired change back over a synced one", async () => {
+    await device.change("1", { read: true });
+    sidecar.articleBindings = sidecar.articleBindings.filter(
+      ({ guid }) => guid !== canonicalId("1"),
+    );
+    device.item("1")!.read = false;
+    await device.refresh();
+    expect(device.item("1")?.read).toBe(false);
   });
 
   it("keeps a star that the other device has not sent yet", async () => {

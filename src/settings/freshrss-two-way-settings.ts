@@ -29,6 +29,8 @@ const TWO_WAY_ROW = {
 
 const CONNECT_FIRST_MESSAGE =
   "Test the connection first. Then you can sync read and starred articles.";
+const PULL_FIRST_MESSAGE =
+  "Refresh the dashboard first, so the FreshRSS articles are here to compare. Then turn this on.";
 const REFRESH_RUNNING_MESSAGE =
   "Wait for the current refresh to finish, then try again.";
 const COMPARING_MESSAGE = "Comparing with FreshRSS…";
@@ -85,6 +87,7 @@ async function turnOn(
   } catch {
     return COMPARE_FAILED_MESSAGE;
   }
+  if (comparison.outcome === "not-pulled") return PULL_FIRST_MESSAGE;
   if (comparison.outcome === "too-many") return TOO_MANY_MESSAGE;
   if (comparison.outcome === "not-started") return REFRESH_RUNNING_MESSAGE;
   if (comparison.outcome !== "compared") return COMPARE_FAILED_MESSAGE;
@@ -102,6 +105,7 @@ async function turnOn(
 async function turnOff(
   owner: FreshRssTwoWaySettingsOwner,
 ): Promise<string | null> {
+  if (owner.isMultiFeedRefreshActive) return REFRESH_RUNNING_MESSAGE;
   try {
     await owner.disableFreshRssTwoWay();
     return null;

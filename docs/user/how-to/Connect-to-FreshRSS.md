@@ -126,6 +126,7 @@ From then on, changes are exchanged at each refresh, not at the moment you make 
 
 - If you changed an article in RSS Dashboard and it was also changed in FreshRSS before the next refresh, your change in RSS Dashboard wins.
 - If the server cannot be reached, your changes wait on this device until a later refresh sends them.
+- If you changed the same article on two devices, the later change wins once both devices have synced.
 - If FreshRSS no longer has an article that you changed, the change stays in RSS Dashboard only, and a notice says so.
 - Articles that a [keyword rule](Filter-articles-by-keyword.md#mark-hidden-articles-as-read) marks as read are not marked as read in FreshRSS.
 - New articles arrive with the read mark and star they have in FreshRSS.

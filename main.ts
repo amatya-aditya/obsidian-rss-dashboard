@@ -1768,7 +1768,7 @@ export default class RssDashboardPlugin extends Plugin {
         changes: normalizedUpdates,
       },
     ];
-    const undoForFreshRss = this.recordForFreshRss(descriptors);
+    const freshRssRecord = this.recordForFreshRss(descriptors);
     try {
       await this.syncDashboardArticleUpdate(
         item.guid,
@@ -1783,7 +1783,7 @@ export default class RssDashboardPlugin extends Plugin {
       );
       // On disk before the save, or a crash between them lets the next pull
       // undo the change.
-      await undoForFreshRss;
+      await freshRssRecord;
       if (isArticleStateOnlyUpdate(normalizedUpdates)) {
         // The Reader rolls its controls back when a write fails, so this path
         // keeps an awaited, article-state-scoped write instead of the
@@ -1800,7 +1800,7 @@ export default class RssDashboardPlugin extends Plugin {
     } catch (error) {
       console.error("Failed to save Reader article update", error);
       await (
-        await undoForFreshRss
+        await freshRssRecord
       )?.();
       await this.rollbackReaderArticleUpdate(
         originalItem,

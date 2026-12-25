@@ -133,6 +133,17 @@ describe("two-way FreshRSS setting", () => {
     expect(f.isShownOn()).toBe(false);
   });
 
+  it("asks for a first refresh when no article is linked yet", async () => {
+    const f = mount();
+    f.owner.compareFreshRssTwoWay.mockResolvedValue({ outcome: "not-pulled" });
+    f.flip();
+    await vi.waitFor(() =>
+      expect(f.host.textContent).toContain("Refresh the dashboard first"),
+    );
+    expect(f.isShownOn()).toBe(false);
+    expect(f.owner.enableFreshRssTwoWay).not.toHaveBeenCalled();
+  });
+
   it("does not turn on when a refresh started behind the dialog", async () => {
     const f = mount();
     f.flip();
@@ -152,5 +163,16 @@ describe("two-way FreshRSS setting", () => {
       expect(f.owner.disableFreshRssTwoWay).toHaveBeenCalledOnce(),
     );
     await vi.waitFor(() => expect(f.isShownOn()).toBe(false));
+  });
+
+  it("does not turn off while a refresh is sending changes", async () => {
+    const f = mount({ isOn: true });
+    f.owner.isMultiFeedRefreshActive = true;
+    f.flip();
+    await vi.waitFor(() =>
+      expect(f.host.textContent).toContain("Wait for the current refresh"),
+    );
+    expect(f.owner.disableFreshRssTwoWay).not.toHaveBeenCalled();
+    expect(f.isShownOn()).toBe(true);
   });
 });
