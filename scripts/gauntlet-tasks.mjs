@@ -427,10 +427,11 @@ export const TASKS = [
   {
     name: "Import starred.json and feeds.opml",
     async run({ app, origin, workDir }) {
-      const importFile = async (button, name, content, confirm) => {
+      const importFile = async (button, name, content, confirm, fileType) => {
         const file = join(workDir, name);
         writeFileSync(file, content);
         const settings = await app.openSettings("Import/Export");
+        if (fileType) await settings.choose("File type", fileType);
         await settings.click(button);
         const dialog = await app.dialogWindow();
         await dialog.chooseFile(
@@ -446,6 +447,7 @@ export const TASKS = [
         "feeds.opml",
         opml(origin),
         "Import 2 feeds",
+        "Feed list (OPML)",
       );
       await importFile(
         "Import starred articles",

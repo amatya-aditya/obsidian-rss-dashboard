@@ -6,6 +6,7 @@ import {
   renderImportExportSettingsSections,
 } from "../../../src/settings/tabs/import-export-settings-sections";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { findFileActionButton } from "./import-export-file-type";
 import type RssDashboardPlugin from "../../../main";
 import type { ImportResult } from "../../../src/services/import-confirmation-model";
 
@@ -127,15 +128,13 @@ function buttons(containerEl: HTMLElement): HTMLButtonElement[] {
 }
 
 function buttonByText(containerEl: HTMLElement, text: string) {
-  const match = buttons(containerEl).find((b) => b.textContent === text);
+  const match = findFileActionButton(containerEl, text);
   if (!match) throw new Error(`Button not found: ${text}`);
   return match;
 }
 
 function buttonByLabel(containerEl: HTMLElement, label: string) {
-  const match = containerEl.querySelector<HTMLButtonElement>(
-    `button[aria-label="${label}"]`,
-  );
+  const match = findFileActionButton(containerEl, label);
   if (!match) throw new Error(`Button not found: ${label}`);
   return match;
 }
@@ -182,6 +181,25 @@ afterEach(() => {
 });
 
 describe("renderImportExportSettingsSections() layout", () => {
+  function fileType(containerEl: HTMLElement): HTMLSelectElement {
+    const select = containerEl.querySelector("select");
+    if (!select) throw new Error("No file type dropdown");
+    return select;
+  }
+
+  function choose(containerEl: HTMLElement, name: string): void {
+    const select = fileType(containerEl);
+    const option = Array.from(select.options).find((o) => o.text === name);
+    if (!option) throw new Error(`No file type: ${name}`);
+    select.value = option.value;
+    select.dispatchEvent(new Event("change"));
+  }
+
+  const summary = (containerEl: HTMLElement) =>
+    buttons(containerEl).map(
+      (b) => b.textContent || b.getAttribute("aria-label"),
+    );
+
   it("renders the sections in order", () => {
     const { containerEl } = createFixture();
     const names = Array.from(
@@ -189,64 +207,101 @@ describe("renderImportExportSettingsSections() layout", () => {
     )
       .map((el) => el.textContent)
       .filter((name) => name);
-    expect(names).toEqual([
-      "Backup & restore (data.json)",
+    expect(names).toEqual(["File type", "Starred imports", "Factory reset"]);
+  });
+
+  it("offers every file type and opens on the portable data bundle", () => {
+    const { containerEl } = createFixture();
+    const select = fileType(containerEl);
+    expect(Array.from(select.options).map((option) => option.text)).toEqual([
       "Portable data bundle",
       "Feed bundle",
       "App preferences",
+      "Feed list (OPML)",
       "User preferences file",
-      "OPML",
-      "Starred imports",
+      "Legacy data.json",
+    ]);
+    expect(select.selectedOptions[0]?.text).toBe("Portable data bundle");
+    expect(select.getAttribute("aria-label")).toBe("File type");
+  });
+
+  it.each([
+    [
+      "Portable data bundle",
+      "Import portable data bundle",
+      "Export portable data bundle",
+      "Copy portable data bundle to clipboard",
+      "Everything: settings, feeds, folders, tags, articles",
+    ],
+    [
+      "Feed bundle",
+      "Import feed bundle",
+      "Export feed bundle",
+      "Copy feed bundle to clipboard",
+      "no app settings",
+    ],
+    [
+      "App preferences",
+      "Import settings bundle",
+      "Export settings bundle",
+      "Copy settings bundle to clipboard",
+      "no feeds, folders, tags, or articles",
+    ],
+    [
+      "Feed list (OPML)",
+      "Import OPML/XML",
+      "Export OPML",
+      "Copy feeds.opml to clipboard",
+      "update, which adds new feeds, and replace",
+    ],
+    [
+      "User preferences file",
+      "Import user preferences",
+      "Export user preferences",
+      "Copy user preferences to clipboard",
+      "rss-dashboard-user-preferences.json",
+    ],
+    [
+      "Legacy data.json",
+      "Import legacy data.json",
+      "Export legacy data.json",
+      "Copy legacy data.json to clipboard",
+      "one file in the older format",
+    ],
+  ])("shows only the actions of %s", (name, ...expected) => {
+    const { containerEl } = createFixture();
+    const description = expected.pop() ?? "";
+    choose(containerEl, "Legacy data.json");
+    choose(containerEl, name);
+    expect(summary(containerEl)).toEqual([
+      ...expected,
+      "Import starred articles",
       "Factory reset",
     ]);
-  });
-
-  it("renders every button in order with its icon", () => {
-    const { containerEl } = createFixture();
-    const summary = buttons(containerEl).map((b) => [
-      b.textContent,
-      b.getAttribute("aria-label"),
-    ]);
-    expect(summary).toEqual([
-      ["Import legacy data.json", null],
-      ["Export legacy data.json", null],
-      ["", "Copy legacy data.json to clipboard"],
-      ["Import portable data bundle", null],
-      ["Export portable data bundle", null],
-      ["", "Copy portable data bundle to clipboard"],
-      ["Import feed bundle", null],
-      ["Export feed bundle", null],
-      ["", "Copy feed bundle to clipboard"],
-      ["Import settings bundle", null],
-      ["Export settings bundle", null],
-      ["", "Copy settings bundle to clipboard"],
-      ["Import user preferences", null],
-      ["Export user preferences", null],
-      ["", "Copy user preferences to clipboard"],
-      ["Import OPML/XML", null],
-      ["Export OPML", null],
-      ["", "Copy feeds.opml to clipboard"],
-      ["Import starred articles", null],
-      ["Factory reset", null],
-    ]);
-  });
-
-  it("marks each action row with the shared actions class", () => {
-    const { containerEl } = createFixture();
-    expect(
-      containerEl.querySelectorAll(".rss-dashboard-import-export-actions")
-        .length,
-    ).toBe(8);
-  });
-
-  it("renders the section descriptions", () => {
-    const { containerEl } = createFixture();
-    expect(
-      settingByName(containerEl, "Backup & restore (data.json)").textContent,
-    ).toContain("always the full legacy-format file");
-    expect(settingByName(containerEl, "OPML").textContent).toContain(
-      "update, which adds new feeds, and replace",
+    const row = settingByName(containerEl, "File type");
+    expect(row.querySelector("[aria-live]")?.textContent).toContain(
+      description,
     );
+  });
+
+  it("keeps the buttons off for every file type while storage is read-only", () => {
+    const { containerEl, plugin } = createFixture();
+    Object.assign(plugin, {
+      isStorageWriteBlocked: true,
+      isStagedArrivalReadOnly: true,
+    });
+    for (const option of Array.from(fileType(containerEl).options)) {
+      choose(containerEl, option.text);
+      expect(
+        Array.from(
+          containerEl
+            .querySelectorAll<HTMLButtonElement>(
+              ".rss-dashboard-import-export-actions",
+            )[0]
+            ?.querySelectorAll("button") ?? [],
+        ).map((button) => button.disabled),
+      ).toEqual([true, true, true]);
+    }
   });
 });
 

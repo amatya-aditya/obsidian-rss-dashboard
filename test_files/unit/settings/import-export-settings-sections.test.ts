@@ -10,6 +10,7 @@ import {
   buildFactoryResetSettings,
 } from "../../../src/utils/settings-loader";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { findFileActionButton } from "./import-export-file-type";
 import type RssDashboardPlugin from "../../../main";
 import type { ImportResult } from "../../../src/services/import-confirmation-model";
 
@@ -156,240 +157,6 @@ describe("Import/Export sections", () => {
       expect(plugin.performFactoryReset).not.toHaveBeenCalled();
     });
 
-    it("renders portable data bundle actions", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const portableSetting = getSettingByName(
-        containerEl,
-        "Portable data bundle",
-      );
-      expect(portableSetting.textContent).toContain("cross-device migration");
-
-      const buttons = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).map((button) => button.textContent?.trim());
-      expect(buttons).toContain("Import portable data bundle");
-      expect(buttons).toContain("Export portable data bundle");
-    });
-
-    it("calls portable data bundle export when Export portable data bundle is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const exportButton = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).find(
-        (button) => button.textContent === "Export portable data bundle",
-      ) as HTMLButtonElement;
-
-      exportButton.click();
-      expect(plugin.exportPortableDataBundle).toHaveBeenCalledTimes(1);
-    });
-
-    it("calls portable data bundle clipboard copy when its copy button is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const copyButton = containerEl.querySelector<HTMLButtonElement>(
-        'button[aria-label="Copy portable data bundle to clipboard"]',
-      );
-      expect(copyButton).not.toBeNull();
-
-      copyButton?.click();
-      expect(plugin.copyPortableDataBundleToClipboard).toHaveBeenCalledTimes(1);
-    });
-
-    it("renders Feed bundle actions", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const feedBundleSetting = getSettingByName(containerEl, "Feed bundle");
-      expect(feedBundleSetting.textContent).toContain("no app settings");
-      expect(feedBundleSetting.textContent).toContain(
-        "rss-dashboard-feed-bundle.json",
-      );
-
-      const buttons = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).map((button) => button.textContent?.trim());
-      expect(buttons).toContain("Import feed bundle");
-      expect(buttons).toContain("Export feed bundle");
-    });
-
-    it("calls Feed bundle clipboard copy when its copy button is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const copyButton = containerEl.querySelector<HTMLButtonElement>(
-        'button[aria-label="Copy feed bundle to clipboard"]',
-      );
-      expect(copyButton).not.toBeNull();
-
-      copyButton?.click();
-      expect(plugin.copyFeedBundleToClipboard).toHaveBeenCalledTimes(1);
-    });
-
-    it("calls Feed bundle export when Export Feed bundle is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const exportButton = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).find(
-        (button) => button.textContent === "Export feed bundle",
-      ) as HTMLButtonElement;
-
-      exportButton.click();
-      expect(plugin.exportFeedBundle).toHaveBeenCalledTimes(1);
-    });
-
-    it("renders App preferences actions for the settings bundle", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const settingsBundleSetting = getSettingByName(
-        containerEl,
-        "App preferences",
-      );
-      // The heading must not repeat "settings" inside the settings tab (#1021).
-      const headingName =
-        settingsBundleSetting.querySelector(".setting-item-name")
-          ?.textContent ?? "";
-      expect(headingName.toLowerCase()).not.toContain("settings");
-      expect(settingsBundleSetting.textContent).toContain("app preferences");
-      expect(settingsBundleSetting.textContent).toContain(
-        "rss-dashboard-settings-bundle.json",
-      );
-
-      const buttons = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).map((button) => button.textContent?.trim());
-      expect(buttons).toContain("Import settings bundle");
-      expect(buttons).toContain("Export settings bundle");
-    });
-
-    it("calls Settings bundle clipboard copy when its copy button is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const copyButton = containerEl.querySelector<HTMLButtonElement>(
-        'button[aria-label="Copy settings bundle to clipboard"]',
-      );
-      expect(copyButton).not.toBeNull();
-
-      copyButton?.click();
-      expect(plugin.copySettingsBundleToClipboard).toHaveBeenCalledTimes(1);
-    });
-
-    it("calls Settings bundle export when Export Settings bundle is clicked", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const exportButton = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).find(
-        (button) => button.textContent === "Export settings bundle",
-      ) as HTMLButtonElement;
-
-      exportButton.click();
-      expect(plugin.exportSettingsBundle).toHaveBeenCalledTimes(1);
-    });
-
-    it("renders User preferences file actions naming rss-dashboard-user-preferences.json", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const userPreferencesSetting = getSettingByName(
-        containerEl,
-        "User preferences file",
-      );
-      expect(userPreferencesSetting.textContent).toContain(
-        "rss-dashboard-user-preferences.json",
-      );
-
-      const buttons = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).map((button) => button.textContent?.trim());
-      expect(buttons).toContain("Import user preferences");
-      expect(buttons).toContain("Export user preferences");
-    });
-
-    it("calls user preferences import/export/copy when their buttons are used", () => {
-      const containerEl = createContainerEl();
-      const plugin = createPlugin();
-
-      renderImportExportSettingsSections(
-        containerEl,
-        plugin as unknown as RssDashboardPlugin,
-      );
-
-      const exportButton = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).find(
-        (button) => button.textContent === "Export user preferences",
-      ) as HTMLButtonElement;
-      exportButton.click();
-      expect(plugin.exportUserSettingsJson).toHaveBeenCalledTimes(1);
-
-      const copyButton = containerEl.querySelector<HTMLButtonElement>(
-        'button[aria-label="Copy user preferences to clipboard"]',
-      );
-      expect(copyButton).not.toBeNull();
-      copyButton?.click();
-      expect(plugin.copyUserSettingsJsonToClipboard).toHaveBeenCalledTimes(1);
-    });
-
     describe("a canceled Replacing or Overwriting import (issue #377)", () => {
       const imports = [
         ["Import portable data bundle", "importPortableDataBundleFromFile"],
@@ -400,10 +167,7 @@ describe("Import/Export sections", () => {
 
       /** Clicks an import button and picks a file in the file picker it opens. */
       async function pickImportFile(containerEl: HTMLElement, label: string) {
-        const importButton = Array.from(
-          containerEl.querySelectorAll<HTMLButtonElement>("button"),
-        ).find((button) => button.textContent === label) as HTMLButtonElement;
-        importButton.click();
+        findFileActionButton(containerEl, label)?.click();
 
         const input = document.body.querySelector<HTMLInputElement>(
           'input[type="file"]',
@@ -451,7 +215,7 @@ describe("Import/Export sections", () => {
       );
     });
 
-    it("renders the Import starred articles entry point next to Import OPML", () => {
+    it("renders the Import starred articles entry point after the file actions", () => {
       const containerEl = createContainerEl();
       const plugin = createPlugin();
 
@@ -476,7 +240,7 @@ describe("Import/Export sections", () => {
         containerEl.querySelectorAll<HTMLElement>(".setting-item-name"),
       ).map((el) => el.textContent?.trim());
       expect(settingNames.indexOf("Starred imports")).toBeGreaterThan(
-        settingNames.indexOf("OPML"),
+        settingNames.indexOf("File type"),
       );
     });
 

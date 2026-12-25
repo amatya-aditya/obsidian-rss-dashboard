@@ -25,7 +25,7 @@ To bring starred articles too, you need a separate `starred.json` export from a 
 2. In RSS Dashboard, open the import window in one of these ways:
    - Select **Manage feeds** in the sidebar, then **Import OPML/XML**.
    - Run the command **Import OPML/XML**.
-   - Go to **Settings → RSS Dashboard → Import/Export** and select **Import OPML/XML**.
+   - Go to **Settings → RSS Dashboard → Import/Export**, choose **Feed list (OPML)** in **File type**, and select **Import OPML/XML**.
 3. Select **Import file...** and choose the file.
 4. Under **Preview**, clear the checkbox of any feed or folder you do not want. Use the pencil button to rename a folder, or to fix a feed name that is marked as invalid.
 5. If a name is marked as invalid, rename it or select **Auto-fix invalid names**. The import button stays off until every selected feed is valid.

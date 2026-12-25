@@ -329,9 +329,9 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Actions
 
-| Setting                   | What it does                                                                             | Default |
-| ------------------------- | ---------------------------------------------------------------------------------------- | ------- |
-| Import and export actions | Import or export your data. See [Back up and restore](../how-to/Back-up-and-restore.md). |         |
+| Setting                   | What it does                                                                             | Default              |
+| ------------------------- | ---------------------------------------------------------------------------------------- | -------------------- |
+| Import and export actions | Import or export your data. See [Back up and restore](../how-to/Back-up-and-restore.md). | Portable data bundle |
 
 ## Tags
 

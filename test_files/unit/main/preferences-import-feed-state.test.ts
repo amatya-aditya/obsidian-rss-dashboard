@@ -16,6 +16,7 @@ vi.mock("../../../src/modals/storage-migration-modal", () => ({
 import RssDashboardPlugin from "../../../main";
 import { renderImportExportSettingsSections } from "../../../src/settings/tabs/import-export-settings-sections";
 import { DEFAULT_SETTINGS, type Feed } from "../../../src/types/types";
+import { findFileActionButton } from "../settings/import-export-file-type";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 interface VaultAdapterStub {
@@ -268,10 +269,7 @@ describe("metadata and feed-state imports (issues #374 and #474)", () => {
     const inputClick = vi
       .spyOn(HTMLInputElement.prototype, "click")
       .mockImplementation(() => {});
-    const importButton = Array.from(
-      containerEl.querySelectorAll<HTMLButtonElement>("button"),
-    ).find((button) => button.textContent === "Import legacy data.json");
-    importButton?.click();
+    findFileActionButton(containerEl, "Import legacy data.json")?.click();
     const fileInput = inputClick.mock.contexts[0] as
       HTMLInputElement | undefined;
     expect(fileInput).toBeDefined();
