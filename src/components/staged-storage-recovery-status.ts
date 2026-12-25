@@ -1,14 +1,21 @@
 import { setIcon } from "obsidian";
 
-/** Persistent status for a v2 vault whose files are still arriving. */
+/** The plugin, as far as the recovery status needs it. */
+export interface StorageRecoveryHost {
+  stagedArrivalRecoveryIssues?: readonly string[];
+  retryStagedStorageRecovery?(): Promise<void>;
+  /** Set when `user-state.json` is missing or damaged (#2268). */
+  userStateRecovery?: { hasCopy: boolean } | null;
+  restoreUserState?(source: "copy"): Promise<void>;
+  startWithEmptyUserState?(): Promise<void>;
+}
+
+/** Persistent status for a v2 vault whose files are missing or damaged. */
 export function renderStagedStorageRecoveryStatus(
   parent: HTMLElement,
-  options: {
-    issues?: readonly string[];
-    onRetry: () => void;
-  },
+  host: StorageRecoveryHost,
 ): HTMLElement | null {
-  const issues = options.issues ?? [];
+  const issues = host.stagedArrivalRecoveryIssues ?? [];
   if (issues.length === 0) return null;
   const status = parent.createDiv({
     cls: "rss-staged-storage-recovery-status",
@@ -28,8 +35,27 @@ export function renderStagedStorageRecoveryStatus(
   });
   const list = status.createEl("ul");
   for (const issue of issues) list.createEl("li", { text: issue });
-  status
-    .createEl("button", { text: "Retry validation" })
-    .addEventListener("click", options.onRetry);
+  const marks = host.userStateRecovery;
+  if (marks) {
+    status.createEl("p", {
+      text: marks.hasCopy
+        ? "Read, starred and tag marks are stored in user-state.json. If that file is not still syncing, you can restore an older copy from this device."
+        : "Read, starred and tag marks are stored in user-state.json. If you cannot get that file back, you can start with empty marks.",
+    });
+  }
+  const actions = status.createDiv({
+    cls: "rss-staged-storage-recovery-status-actions",
+  });
+  const addAction = (text: string, onClick: () => unknown) =>
+    actions
+      .createEl("button", { text })
+      .addEventListener("click", () => void onClick());
+  addAction("Retry validation", () => host.retryStagedStorageRecovery?.());
+  if (marks?.hasCopy) {
+    addAction("Restore older copy", () => host.restoreUserState?.("copy"));
+  }
+  if (marks) {
+    addAction("Start with empty marks", () => host.startWithEmptyUserState?.());
+  }
   return status;
 }

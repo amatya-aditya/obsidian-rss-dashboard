@@ -78,6 +78,11 @@ import {
 } from "./src/services/import-export-service";
 import { importFailureNotice } from "./src/services/import-confirmation-model";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
+import { ConfirmActionModal } from "./src/settings/modals/settings-modals";
+import type {
+  UserStateRecovery,
+  UserStateRestoreSource,
+} from "./src/services/user-state-store";
 import {
   saveExportToVault,
   type ExportBlobResult,
@@ -3020,6 +3025,36 @@ export default class RssDashboardPlugin extends Plugin {
     await this.settingsStore.reloadAfterDelivery();
     await this.refreshDashboardViews();
     this.settingTab?.refresh();
+  }
+
+  /** The choices for a missing or damaged `user-state.json`, or null (#2268). */
+  public get userStateRecovery(): UserStateRecovery | null {
+    return this.isStagedArrivalReadOnly
+      ? this.feedStorageRepository.getUserStateRecovery()
+      : null;
+  }
+
+  public async restoreUserState(source: UserStateRestoreSource): Promise<void> {
+    try {
+      await this.settingsStore.restoreUserState(source);
+    } catch (error) {
+      storageError("Failed to restore user-state.json", error);
+      new Notice("RSS Dashboard: user-state.json could not be written.");
+    }
+    await this.refreshDashboardViews();
+    this.settingTab?.refresh();
+  }
+
+  public async startWithEmptyUserState(): Promise<void> {
+    const confirm = new ConfirmActionModal(this.app, {
+      title: "Start with empty marks?",
+      message:
+        "Read, starred, saved and tag marks are cleared, and syncing can clear them on your other devices too. Changes that this device recorded in about the last 30 days are kept. If user-state.json may still be syncing, cancel and wait for it.",
+      confirmLabel: "Start with empty marks",
+    });
+    const confirmed = confirm.waitForClose();
+    confirm.open();
+    if (await confirmed) await this.restoreUserState("empty");
   }
 
   onExternalSettingsChange(): Promise<void> {

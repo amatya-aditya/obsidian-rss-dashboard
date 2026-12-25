@@ -39,6 +39,10 @@ service cycle exists today.
   artifact. The device ID is random and kept in Obsidian's local storage, never
   in a vault file, so two devices cannot sync into one ID
   ([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
+- **A damaged `user-state.json` is restored, a missing one is not.** `user-state-copies`
+  keeps two older copies beside the journal. A missing file may still arrive
+  through sync, so replacing it is the user's choice
+  ([#2268](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2268)).
 - **Change detection is by content, never by timing** (`own-write-record`),
   and shard baselines are deferred until a save asks for them.
 - **Settings sync is a three-way merge** against a device-local ancestor of

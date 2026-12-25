@@ -9,8 +9,11 @@ describe("staged storage recovery status", () => {
     const parent = createDiv();
     const onRetry = vi.fn();
     const status = renderStagedStorageRecoveryStatus(parent, {
-      issues: ["user-state.json is missing", "feed-a: feed shard is corrupt"],
-      onRetry,
+      stagedArrivalRecoveryIssues: [
+        "user-state.json is missing",
+        "feed-a: feed shard is corrupt",
+      ],
+      retryStagedStorageRecovery: onRetry,
     });
 
     expect(status?.getAttribute("role")).toBe("alert");
@@ -34,8 +37,8 @@ describe("staged storage recovery status", () => {
   it("shows the hold while external v2 files are being validated", () => {
     const parent = createDiv();
     const status = renderStagedStorageRecoveryStatus(parent, {
-      issues: ["External v2 files are being validated"],
-      onRetry: vi.fn(),
+      stagedArrivalRecoveryIssues: ["External v2 files are being validated"],
+      retryStagedStorageRecovery: vi.fn(),
     });
 
     expect(status?.textContent).toContain(
@@ -47,11 +50,34 @@ describe("staged storage recovery status", () => {
   it("does not render after all required files validate", () => {
     const parent = createDiv();
     const status = renderStagedStorageRecoveryStatus(parent, {
-      issues: [],
-      onRetry: vi.fn(),
+      stagedArrivalRecoveryIssues: [],
+      retryStagedStorageRecovery: vi.fn(),
     });
 
     expect(status).toBeNull();
     expect(parent.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("offers the older copy and empty marks only while the marks file is unusable", () => {
+    const labels = (
+      host: Parameters<typeof renderStagedStorageRecoveryStatus>[1],
+    ) =>
+      Array.from(
+        renderStagedStorageRecoveryStatus(createDiv(), {
+          stagedArrivalRecoveryIssues: ["user-state.json is missing"],
+          ...host,
+        })?.querySelectorAll("button") ?? [],
+      ).map((button) => button.textContent);
+
+    expect(labels({ userStateRecovery: null })).toEqual(["Retry validation"]);
+    expect(labels({ userStateRecovery: { hasCopy: false } })).toEqual([
+      "Retry validation",
+      "Start with empty marks",
+    ]);
+    expect(labels({ userStateRecovery: { hasCopy: true } })).toEqual([
+      "Retry validation",
+      "Restore older copy",
+      "Start with empty marks",
+    ]);
   });
 });

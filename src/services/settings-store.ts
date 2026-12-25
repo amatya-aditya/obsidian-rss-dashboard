@@ -30,6 +30,7 @@ import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
+import type { UserStateRestoreSource } from "./user-state-store";
 import {
   ensureMetadataFolderExists,
   getMetadataPath,
@@ -1422,6 +1423,16 @@ export class SettingsStore {
       this.deliveryReload = null;
       finish();
     }
+  }
+
+  /**
+   * Puts a usable `user-state.json` in place, as the user chose, and loads it.
+   * The recovery hold blocks saves, and this write is what ends it (#2268).
+   */
+  async restoreUserState(source: UserStateRestoreSource): Promise<void> {
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return;
+    await this.feedStorageRepository.restoreUserState(this.settings, source);
+    await this.reloadAfterDelivery();
   }
 
   /**
