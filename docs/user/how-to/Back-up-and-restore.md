@@ -22,23 +22,25 @@ Keep a copy of your feeds, articles and settings, and put it back when something
 ## Export a backup
 
 1. Go to **Settings → RSS Dashboard → Import/Export**.
-2. Under **Portable data bundle**, select **Export portable data bundle**.
+2. Keep **File type** on **Portable data bundle**, and select **Export portable data bundle**.
 3. Keep the file outside your vault, so that losing the vault does not lose the backup.
 
-On an iPhone or iPad, the share menu opens so that you can choose where the file goes. If the device has no share menu for files, as on Android, the file is saved in your vault, in the folder that Obsidian uses for attachments, and a message shows its path. Move it out of the vault with a file manager app. The copy button beside each export button puts the same content on the clipboard.
+On an iPhone or iPad, the share menu opens so that you can choose where the file goes. If the device has no share menu for files, as on Android, the file is saved in your vault, in the folder that Obsidian uses for attachments, and a message shows its path. Move it out of the vault with a file manager app. The copy button beside the export button puts the same content on the clipboard.
 
 You can export from a [read-only vault](../concepts/Storage-modes.md#read-only-vaults) too. The bundle then holds what was last saved. While files are still arriving through sync, the export buttons on this page of the settings are off.
 
 ## Choose what to export
 
-| Section in **Import/Export**          | File                                  | What it holds                                                                             |
+_Changed in 3.0.0._ Choose the kind of file in **File type**. The import, export and copy buttons below it then act on that file.
+
+| **File type**                         | File                                  | What it holds                                                                             |
 | ------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
 | **Portable data bundle**              | `rss-dashboard-portable-bundle.json`  | Everything in the next two rows                                                           |
 | **Feed bundle**                       | `rss-dashboard-feed-bundle.json`      | Feeds, folders, tags, articles, and article marks such as read, starred and saved         |
 | **App preferences** (settings bundle) | `rss-dashboard-settings-bundle.json`  | Your preferences, including storage locations. No feeds, folders, tags or articles        |
 | **User preferences file**             | `rss-dashboard-user-preferences.json` | The same preferences, in an older format                                                  |
-| **OPML**                              | `feeds.opml`                          | Feed names, feed addresses and folders. No articles, tags, marks or feed options          |
-| **Backup & restore (data.json)**      | `data.json`                           | Everything in one file, in an older format. For a backup, use the portable bundle instead |
+| **Feed list (OPML)**                  | `feeds.opml`                          | Feed names, feed addresses and folders. No articles, tags, marks or feed options          |
+| **Legacy data.json**                  | `data.json`                           | Everything in one file, in an older format. For a backup, use the portable bundle instead |
 
 The three bundles are also under **Settings → RSS Dashboard → Storage → Storage actions**.
 
@@ -86,7 +88,7 @@ A backup that fails does not replace the last one. If the device stops while a b
 ## Restore from an export
 
 1. Go to **Settings → RSS Dashboard → Import/Export**. Import is off in a read-only vault.
-2. Select the import button in the section that matches your file, for example **Import portable data bundle**, and choose the file.
+2. In **File type**, choose the kind of file you have. Then select the import button, for example **Import portable data bundle**, and choose the file.
 3. For a bundle, a preferences file or a legacy `data.json`, a window compares your current data with the file. If you may need your current data, select **Export backup first**.
 4. Select **Replace** or **Overwrite**. **Cancel** changes nothing.
 5. After a portable bundle, a settings bundle or a preferences file, open **Settings → RSS Dashboard → Storage** and check both storage locations. These files can bring the locations of the vault they came from.
@@ -114,7 +116,7 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 First copy the backup files to another folder, as described above.
 
 - **Everything:** select **Import portable data bundle** and choose `rss-dashboard-portable-bundle.json`. It replaces your feeds, articles and preferences, as described in [Restore from an export](#restore-from-an-export).
-- **Only lost feeds:** select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
+- **Only lost feeds:** in **File type**, choose **Feed list (OPML)**. Select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
 
 ## Related pages
 

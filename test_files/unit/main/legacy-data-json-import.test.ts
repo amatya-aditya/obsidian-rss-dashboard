@@ -34,6 +34,7 @@ import {
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
+import { findFileActionButton } from "../settings/import-export-file-type";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 interface VaultAdapterStub {
@@ -115,13 +116,11 @@ describe("importing a legacy data.json (issue #2127)", () => {
       .map(([, message]) => String(message));
   }
 
-  /** Picks `content` as the file of the section's import button. */
+  /** Picks `content` as the file of an import button. */
   function pick(content: unknown, buttonText = "Import legacy data.json") {
     const containerEl = document.body.createDiv();
     renderImportExportSettingsSections(containerEl, plugin);
-    Array.from(containerEl.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent === buttonText)
-      ?.click();
+    findFileActionButton(containerEl, buttonText)?.click();
     const input = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
     ).pop();
@@ -429,9 +428,7 @@ describe("importing a legacy data.json (issue #2127)", () => {
       "Import legacy data.json",
       "Import user preferences",
     ]) {
-      const button = Array.from(
-        containerEl.querySelectorAll<HTMLButtonElement>("button"),
-      ).find((candidate) => candidate.textContent === label);
+      const button = findFileActionButton(containerEl, label);
       expect(button?.disabled).toBe(true);
     }
   });

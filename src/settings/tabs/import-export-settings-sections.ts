@@ -5,7 +5,10 @@ import { AccessibleModal } from "../../utils/accessible-modal";
 import { ImportOpmlModal } from "../../modals/import-opml-modal";
 import { ImportStarredModal } from "../../modals/import-starred-modal";
 import { ImportSuccessModal } from "../../modals/import-success-modal";
-import { importFailureNotice } from "../../services/import-confirmation-model";
+import {
+  importFailureNotice,
+  type ImportResult,
+} from "../../services/import-confirmation-model";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 import type {
   ImportExportSettingsPlugin,
@@ -81,401 +84,227 @@ async function revealDashboard(
   }
 }
 
-function renderLegacyDataSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── data.json ─────────────────────────────────────────────────────────────
-  const dataSection = createSettingsGroup(containerEl);
-  new Setting(dataSection)
-    .setName("Backup & restore (data.json)")
-    .setDesc(
-      'Import or export your full dashboard dataset as a single flat JSON file, including preferences, folders, feeds, and stored article retrievals. This is always the full legacy-format file, even when Shard storage is enabled — it will not match the small pointer file named data.json in your vault in that mode. Use "Portable data bundle" below for a bundle that matches shard storage.',
-    )
-    .setHeading();
-
-  const dataActionsSetting = new Setting(dataSection);
-  dataActionsSetting.settingEl.addClass("rss-dashboard-import-export-actions");
-  dataActionsSetting
-    .addButton((button) =>
-      button
-        .setIcon("upload")
-        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import legacy data.json")
-        .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          const input = activeDocument.body.createEl("input", {
-            attr: { type: "file", accept: ".json,.backup,application/json" },
-          });
-          input.onchange = () => {
-            void (async () => {
-              if (plugin.isStorageWriteBlocked) return;
-              const file = input.files?.[0];
-              if (!file) return;
-              try {
-                const result = await plugin.importLegacyDataJsonFromFile(file);
-                if (result !== "committed") return;
-                await revealDashboard(plugin);
-                new ImportSuccessModal(
-                  plugin.app,
-                  "Data imported successfully! Your dashboard has been updated.",
-                ).open();
-              } catch (e) {
-                new Notice(importFailureNotice(e));
-              }
-            })();
-          };
-          input.click();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("download")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export legacy data.json")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.exportDataJson();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("copy")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy legacy data.json to clipboard")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copyDataJsonToClipboard();
-        }),
-    );
+/** What the import, export and copy buttons do for one kind of file. */
+interface ImportExportFileType {
+  id: string;
+  name: string;
+  desc: string;
+  importLabel: string;
+  exportLabel: string;
+  copyLabel: string;
+  startImport: () => void;
+  exportFile: () => void;
+  copyFile: () => void;
 }
 
-function renderPortableBundleSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── Portable data bundle ────────────────────────────────────────────────────────────
-  const portableBundleSection = createSettingsGroup(containerEl);
-  new Setting(portableBundleSection)
-    .setName("Portable data bundle")
-    .setDesc(
-      "Import or export a portable data bundle (a feed bundle and a settings bundle together) for cross-device migration. Exports as rss-dashboard-portable-bundle.json",
-    )
-    .setHeading();
+type ActionsPlugin = ImportExportSettingsPlugin & ImportModalPlugin;
 
-  const portableBundleActions = new Setting(portableBundleSection);
-  portableBundleActions.settingEl.addClass(
-    "rss-dashboard-import-export-actions",
-  );
-  portableBundleActions
-    .addButton((button) =>
-      button
-        .setIcon("upload")
-        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import portable data bundle")
-        .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          const input = activeDocument.body.createEl("input", {
-            attr: { type: "file", accept: ".json,.backup,application/json" },
-          });
-          input.onchange = () => {
-            void (async () => {
-              const file = input.files?.[0];
-              if (!file || plugin.isStorageWriteBlocked) return;
-              try {
-                const result =
-                  await plugin.importPortableDataBundleFromFile(file);
-                if (result !== "committed") return;
-                new ImportSuccessModal(
-                  plugin.app,
-                  "Portable data bundle imported successfully!",
-                ).open();
-              } catch (e) {
-                new Notice(
-                  `Portable data bundle import failed: ${e instanceof Error ? e.message : "invalid file"}`,
-                );
-              }
-            })();
-          };
-          input.click();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("download")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export portable data bundle")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.exportPortableDataBundle();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("copy")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy portable data bundle to clipboard")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copyPortableDataBundleToClipboard();
-        }),
-    );
+/** Asks for a JSON file, imports it, and confirms once it is committed. */
+function pickJsonImport(
+  plugin: ActionsPlugin,
+  options: {
+    importFile: (file: File) => Promise<ImportResult>;
+    success: string;
+    failureNotice: (error: unknown) => string;
+    beforeSuccess?: () => Promise<void>;
+  },
+): void {
+  const input = activeDocument.body.createEl("input", {
+    attr: { type: "file", accept: ".json,.backup,application/json" },
+  });
+  input.onchange = () => {
+    void (async () => {
+      const file = input.files?.[0];
+      if (!file || plugin.isStorageWriteBlocked) return;
+      try {
+        const result = await options.importFile(file);
+        if (result !== "committed") return;
+        await options.beforeSuccess?.();
+        new ImportSuccessModal(plugin.app, options.success).open();
+      } catch (e) {
+        new Notice(options.failureNotice(e));
+      }
+    })();
+  };
+  input.click();
 }
 
-function renderFeedBundleSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── Feed bundle ───────────────────────────────────────────────────────────
-  const feedBundleSection = createSettingsGroup(containerEl);
-  new Setting(feedBundleSection)
-    .setName("Feed bundle")
-    .setDesc(
-      "Import or export feeds, folders, tags, articles, and article state — no app settings. Exports as rss-dashboard-feed-bundle.json",
-    )
-    .setHeading();
-
-  const feedBundleActions = new Setting(feedBundleSection);
-  feedBundleActions.settingEl.addClass("rss-dashboard-import-export-actions");
-  feedBundleActions
-    .addButton((button) =>
-      button
-        .setIcon("upload")
-        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import feed bundle")
-        .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          const input = activeDocument.body.createEl("input", {
-            attr: { type: "file", accept: ".json,.backup,application/json" },
-          });
-          input.onchange = () => {
-            void (async () => {
-              const file = input.files?.[0];
-              if (!file || plugin.isStorageWriteBlocked) return;
-              try {
-                const result = await plugin.importFeedBundleFromFile(file);
-                if (result !== "committed") return;
-                new ImportSuccessModal(
-                  plugin.app,
-                  "Feed bundle imported successfully!",
-                ).open();
-              } catch (e) {
-                new Notice(
-                  `Feed bundle import failed: ${e instanceof Error ? e.message : "invalid file"}`,
-                );
-              }
-            })();
-          };
-          input.click();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("download")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export feed bundle")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.exportFeedBundle();
-        }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("copy")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy feed bundle to clipboard")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copyFeedBundleToClipboard();
-        }),
-    );
+function bundleFailureNotice(bundle: string): (error: unknown) => string {
+  return (error) =>
+    `${bundle} import failed: ${error instanceof Error ? error.message : "invalid file"}`;
 }
 
-function renderSettingsBundleSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── Settings bundle ───────────────────────────────────────────────────────
-  const settingsBundleSection = createSettingsGroup(containerEl);
-  new Setting(settingsBundleSection)
-    .setName("App preferences")
-    .setDesc(
-      "Import or export app preferences, including storage settings — no feeds, folders, tags, or articles. Exports as rss-dashboard-settings-bundle.json",
-    )
-    .setHeading();
-
-  const settingsBundleActions = new Setting(settingsBundleSection);
-  settingsBundleActions.settingEl.addClass(
-    "rss-dashboard-import-export-actions",
-  );
-  settingsBundleActions
-    .addButton((button) =>
-      button
-        .setIcon("upload")
-        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import settings bundle")
-        .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          const input = activeDocument.body.createEl("input", {
-            attr: { type: "file", accept: ".json,.backup,application/json" },
-          });
-          input.onchange = () => {
-            void (async () => {
-              const file = input.files?.[0];
-              if (!file || plugin.isStorageWriteBlocked) return;
-              try {
-                const result = await plugin.importSettingsBundleFromFile(file);
-                if (result !== "committed") return;
-                new ImportSuccessModal(
-                  plugin.app,
-                  "Settings bundle imported successfully!",
-                ).open();
-              } catch (e) {
-                new Notice(
-                  `Settings bundle import failed: ${e instanceof Error ? e.message : "invalid file"}`,
-                );
-              }
-            })();
-          };
-          input.click();
+function bundleFileTypes(
+  plugin: ActionsPlugin,
+): [ImportExportFileType, ...ImportExportFileType[]] {
+  return [
+    {
+      id: "portable-bundle",
+      name: "Portable data bundle",
+      desc: "Everything: settings, feeds, folders, tags, articles and article state. Use it for a full backup or to move to another device. Exports as rss-dashboard-portable-bundle.json",
+      importLabel: "Import portable data bundle",
+      exportLabel: "Export portable data bundle",
+      copyLabel: "Copy portable data bundle to clipboard",
+      startImport: () =>
+        pickJsonImport(plugin, {
+          importFile: (file) => plugin.importPortableDataBundleFromFile(file),
+          success: "Portable data bundle imported successfully!",
+          failureNotice: bundleFailureNotice("Portable data bundle"),
         }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("download")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export settings bundle")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.exportSettingsBundle();
+      exportFile: () => void plugin.exportPortableDataBundle(),
+      copyFile: () => void plugin.copyPortableDataBundleToClipboard(),
+    },
+    {
+      id: "feed-bundle",
+      name: "Feed bundle",
+      desc: "Feeds, folders, tags, articles, and article state — no app settings. Exports as rss-dashboard-feed-bundle.json",
+      importLabel: "Import feed bundle",
+      exportLabel: "Export feed bundle",
+      copyLabel: "Copy feed bundle to clipboard",
+      startImport: () =>
+        pickJsonImport(plugin, {
+          importFile: (file) => plugin.importFeedBundleFromFile(file),
+          success: "Feed bundle imported successfully!",
+          failureNotice: bundleFailureNotice("Feed bundle"),
         }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("copy")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy settings bundle to clipboard")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copySettingsBundleToClipboard();
+      exportFile: () => void plugin.exportFeedBundle(),
+      copyFile: () => void plugin.copyFeedBundleToClipboard(),
+    },
+    {
+      id: "settings-bundle",
+      name: "App preferences",
+      desc: "All app preferences, including storage settings — no feeds, folders, tags, or articles. Exports as rss-dashboard-settings-bundle.json",
+      importLabel: "Import settings bundle",
+      exportLabel: "Export settings bundle",
+      copyLabel: "Copy settings bundle to clipboard",
+      startImport: () =>
+        pickJsonImport(plugin, {
+          importFile: (file) => plugin.importSettingsBundleFromFile(file),
+          success: "Settings bundle imported successfully!",
+          failureNotice: bundleFailureNotice("Settings bundle"),
         }),
-    );
+      exportFile: () => void plugin.exportSettingsBundle(),
+      copyFile: () => void plugin.copySettingsBundleToClipboard(),
+    },
+  ];
 }
 
-function renderUserPreferencesSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin,
-): void {
-  // ── rss-dashboard-user-preferences.json ──────────────────────────────────────────────────
-  const userSettingsSection = createSettingsGroup(containerEl);
-  new Setting(userSettingsSection)
-    .setName("User preferences file")
-    .setDesc(
-      "Import or export plugin preferences. Exports as rss-dashboard-user-preferences.json",
-    )
-    .setHeading();
-
-  const userSettingsActions = new Setting(userSettingsSection);
-  userSettingsActions.settingEl.addClass("rss-dashboard-import-export-actions");
-  userSettingsActions
-    .addButton((button) =>
-      button
-        .setIcon("upload")
-        .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import user preferences")
-        .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          const input = activeDocument.body.createEl("input", {
-            attr: { type: "file", accept: ".json,.backup,application/json" },
-          });
-          input.onchange = () => {
-            void (async () => {
-              const file = input.files?.[0];
-              if (!file || plugin.isStorageWriteBlocked) return;
-              try {
-                const result =
-                  await plugin.importUserSettingsJsonFromFile(file);
-                if (result !== "committed") return;
-                new ImportSuccessModal(
-                  plugin.app,
-                  "User preferences imported successfully!",
-                ).open();
-              } catch (e) {
-                new Notice(importFailureNotice(e));
-              }
-            })();
-          };
-          input.click();
+function otherFileTypes(plugin: ActionsPlugin): ImportExportFileType[] {
+  return [
+    {
+      id: "opml",
+      name: "Feed list (OPML)",
+      desc: "Your feed addresses and folders, in a format other feed readers can open. Import offers update, which adds new feeds, and replace, which replaces all feeds and folders with the file's.",
+      importLabel: "Import OPML/XML",
+      exportLabel: "Export OPML",
+      copyLabel: "Copy feeds.opml to clipboard",
+      startImport: () => new ImportOpmlModal(plugin.app, plugin).open(),
+      exportFile: () => plugin.exportOpml(),
+      copyFile: () => void plugin.copyOpmlToClipboard(),
+    },
+    {
+      id: "user-preferences",
+      name: "User preferences file",
+      desc: "Plugin preferences only. Exports as rss-dashboard-user-preferences.json",
+      importLabel: "Import user preferences",
+      exportLabel: "Export user preferences",
+      copyLabel: "Copy user preferences to clipboard",
+      startImport: () =>
+        pickJsonImport(plugin, {
+          importFile: (file) => plugin.importUserSettingsJsonFromFile(file),
+          success: "User preferences imported successfully!",
+          failureNotice: importFailureNotice,
         }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("download")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export user preferences")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.exportUserSettingsJson();
+      exportFile: () => void plugin.exportUserSettingsJson(),
+      copyFile: () => void plugin.copyUserSettingsJsonToClipboard(),
+    },
+    {
+      id: "legacy-data",
+      name: "Legacy data.json",
+      desc: "Your full data as one file in the older format: preferences, folders, feeds, and stored articles. With shard storage it does not match the small data.json in your vault. For a full backup, use the portable data bundle.",
+      importLabel: "Import legacy data.json",
+      exportLabel: "Export legacy data.json",
+      copyLabel: "Copy legacy data.json to clipboard",
+      startImport: () =>
+        pickJsonImport(plugin, {
+          importFile: (file) => plugin.importLegacyDataJsonFromFile(file),
+          success:
+            "Data imported successfully! Your dashboard has been updated.",
+          failureNotice: importFailureNotice,
+          beforeSuccess: () => revealDashboard(plugin),
         }),
-    )
-    .addButton((button) =>
-      button
-        .setIcon("copy")
-        .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy user preferences to clipboard")
-        .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copyUserSettingsJsonToClipboard();
-        }),
-    );
+      exportFile: () => void plugin.exportDataJson(),
+      copyFile: () => void plugin.copyDataJsonToClipboard(),
+    },
+  ];
 }
 
-function renderOpmlSection(
-  containerEl: HTMLElement,
-  plugin: ImportExportSettingsPlugin & ImportModalPlugin,
+function renderFileActions(
+  actions: Setting,
+  plugin: ActionsPlugin,
+  fileType: ImportExportFileType,
 ): void {
-  // ── OPML ──────────────────────────────────────────────────────────────────
-  const opmlSection = createSettingsGroup(containerEl);
-  new Setting(opmlSection)
-    .setName("OPML")
-    .setDesc(
-      "Import or export an OPML subscription list containing your configured feed addresses. Import offers update, which adds new feeds, and replace, which replaces all feeds and folders with the file's.",
-    )
-    .setHeading();
-
-  const opmlActionsSetting = new Setting(opmlSection);
-  opmlActionsSetting.settingEl.addClass("rss-dashboard-import-export-actions");
-  opmlActionsSetting
+  actions.controlEl.empty();
+  actions
     .addButton((button) =>
       button
         .setIcon("upload")
         .setDisabled(Boolean(plugin.isStorageWriteBlocked))
-        .setButtonText("Import OPML/XML")
+        .setButtonText(fileType.importLabel)
         .onClick(() => {
-          if (plugin.isStorageWriteBlocked) return;
-          new ImportOpmlModal(plugin.app, plugin).open();
+          if (!plugin.isStorageWriteBlocked) fileType.startImport();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("download")
         .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setButtonText("Export OPML")
+        .setButtonText(fileType.exportLabel)
         .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          plugin.exportOpml();
+          if (!plugin.isStagedArrivalReadOnly) fileType.exportFile();
         }),
     )
     .addButton((button) =>
       button
         .setIcon("copy")
         .setDisabled(Boolean(plugin.isStagedArrivalReadOnly))
-        .setTooltip("Copy feeds.opml to clipboard")
+        .setTooltip(fileType.copyLabel)
         .onClick(() => {
-          if (plugin.isStagedArrivalReadOnly) return;
-          void plugin.copyOpmlToClipboard();
+          if (!plugin.isStagedArrivalReadOnly) fileType.copyFile();
         }),
     );
+
+  const [, ...exportAndCopy] = Array.from(actions.controlEl.children);
+  actions.controlEl
+    .createDiv({ cls: "rss-dashboard-settings-export-pair" })
+    .append(...exportAndCopy);
+}
+
+function renderFileSection(
+  containerEl: HTMLElement,
+  plugin: ActionsPlugin,
+): void {
+  const [portableBundle, ...others] = bundleFileTypes(plugin);
+  const fileTypes = [portableBundle, ...others, ...otherFileTypes(plugin)];
+  const section = createSettingsGroup(containerEl);
+  const picker = new Setting(section).setName("File type");
+  picker.descEl.setAttribute("aria-live", "polite");
+  const actions = new Setting(section);
+  actions.settingEl.addClass("rss-dashboard-import-export-actions");
+
+  const show = (fileType: ImportExportFileType) => {
+    picker.setDesc(fileType.desc);
+    renderFileActions(actions, plugin, fileType);
+  };
+  picker.addDropdown((dropdown) => {
+    dropdown.selectEl.setAttribute("aria-label", "File type");
+    for (const { id, name } of fileTypes) dropdown.addOption(id, name);
+    dropdown.setValue(portableBundle.id).onChange((id) => {
+      const fileType = fileTypes.find((candidate) => candidate.id === id);
+      if (fileType) show(fileType);
+    });
+  });
+  show(portableBundle);
 }
 
 function renderStarredSection(
@@ -546,22 +375,7 @@ export function renderImportExportSettingsSections(
   containerEl: HTMLElement,
   plugin: ImportExportSettingsPlugin & ImportModalPlugin,
 ): void {
-  renderLegacyDataSection(containerEl, plugin);
-  renderPortableBundleSection(containerEl, plugin);
-  renderFeedBundleSection(containerEl, plugin);
-  renderSettingsBundleSection(containerEl, plugin);
-  renderUserPreferencesSection(containerEl, plugin);
-  renderOpmlSection(containerEl, plugin);
+  renderFileSection(containerEl, plugin);
   renderStarredSection(containerEl, plugin);
   renderFactoryResetSection(containerEl, plugin);
-  for (const controls of containerEl.querySelectorAll<HTMLElement>(
-    ".rss-dashboard-import-export-actions .setting-item-control",
-  )) {
-    const [, exportButton, copyButton] = Array.from(controls.children);
-    if (!exportButton || !copyButton) continue;
-    const pair = controls.createDiv({
-      cls: "rss-dashboard-settings-export-pair",
-    });
-    pair.append(exportButton, copyButton);
-  }
 }
