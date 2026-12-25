@@ -1,4 +1,7 @@
-import type { FreshRssSyncOutcome } from "./freshrss-sync-coordinator";
+import type {
+  FreshRssStateExchangeSummary,
+  FreshRssSyncOutcome,
+} from "./freshrss-sync-coordinator";
 
 function formatTimestamp(timestamp?: number): string {
   return typeof timestamp === "number" && Number.isFinite(timestamp)
@@ -14,6 +17,50 @@ function lastSuccessfulPull(timestamp?: number): string {
   return `Last successful pull: ${formatTimestamp(timestamp)}.`;
 }
 
+/** What the user should know about two-way sync. Empty when there is nothing. */
+function describeArticleStates(summary?: FreshRssStateExchangeSummary): string {
+  if (!summary) return "";
+  const parts: string[] = [];
+  if (summary.outcome === "too-many") {
+    parts.push(
+      "Read and starred articles were not synced, because FreshRSS lists more than 100,000 unread or starred articles.",
+    );
+  } else if (summary.outcome === "unavailable") {
+    parts.push(
+      "Read and starred articles were not synced. Refresh again to retry.",
+    );
+  }
+  if (summary.sentCount > 0) {
+    parts.push(`Sent ${pluralize(summary.sentCount, "change")} to FreshRSS.`);
+  }
+  if (summary.receivedCount > 0) {
+    parts.push(
+      `Received ${pluralize(summary.receivedCount, "change")} from FreshRSS.`,
+    );
+  }
+  if (summary.goneCount > 0) {
+    parts.push(
+      `${pluralize(summary.goneCount, "changed article")} could not be updated, because FreshRSS no longer has ${summary.goneCount === 1 ? "it" : "them"}.`,
+    );
+  }
+  if (summary.outcome === "exchanged" && summary.unsentCount > 0) {
+    parts.push(
+      `${pluralize(summary.unsentCount, "change")} will be sent with the next refresh.`,
+    );
+  }
+  return parts.map((part) => `${part} `).join("");
+}
+
+/** Whether a scheduled refresh should report its result, which it does not for a plain success. */
+export function needsFreshRssAttention(outcome: FreshRssSyncOutcome): boolean {
+  if (outcome.outcome !== "synced" || outcome.partial) return true;
+  const states = outcome.articleStates;
+  return (
+    states !== undefined &&
+    (states.outcome !== "exchanged" || states.goneCount > 0)
+  );
+}
+
 /** Builds one actionable user message for a normal FreshRSS pull. */
 export function getFreshRssRefreshFeedback(
   outcome: FreshRssSyncOutcome,
@@ -25,7 +72,7 @@ export function getFreshRssRefreshFeedback(
 
   if (outcome.outcome === "synced") {
     if (!outcome.partial) {
-      return `FreshRSS pull completed: ${pluralize(outcome.importedArticleCount, "new article")}. ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+      return `FreshRSS pull completed: ${pluralize(outcome.importedArticleCount, "new article")}. ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
     }
 
     const details: string[] = [];
@@ -71,7 +118,7 @@ export function getFreshRssRefreshFeedback(
       );
     }
     const retry = actions.join(" ");
-    return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported. ${retry} ${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+    return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported. ${retry} ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
   }
 
   const action = {

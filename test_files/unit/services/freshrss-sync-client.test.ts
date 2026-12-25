@@ -231,6 +231,7 @@ describe("FreshRSS read client", () => {
           content: "<p>Article body</p>",
           author: "Author",
           publishedMs: 1_800_000_000_000,
+          state: { read: false, starred: false },
         },
       ],
     });
@@ -243,5 +244,71 @@ describe("FreshRSS read client", () => {
         "Content-Type": "application/x-www-form-urlencoded",
       },
     });
+  });
+});
+
+describe("FreshRSS article states", () => {
+  const respond = (...texts: string[]) => {
+    const request = vi.fn<FreshRssHttpClient["request"]>();
+    for (const text of texts) {
+      request.mockResolvedValueOnce({ status: 200, text });
+    }
+    request.mockResolvedValue({ status: 500, text: "" });
+    return {
+      request,
+      client: new FreshRssSyncClient(
+        { request },
+        "https://reader.test",
+        "session",
+      ),
+    };
+  };
+  const page = (ids: string[], continuation?: string) =>
+    JSON.stringify({ itemRefs: ids.map((id) => ({ id })), continuation });
+
+  it("reads a state list to its end", async () => {
+    const { client, request } = respond(page(["a"], "next"), page(["b"]));
+
+    await expect(client.listState("unread")).resolves.toEqual({
+      outcome: "ok",
+      articleIds: new Set(["a", "b"]),
+    });
+    expect(request.mock.calls[1]?.[0].url).toContain("&c=next");
+  });
+
+  it("returns no list when a later page fails or repeats", async () => {
+    const failed = respond(page(["a"], "next"));
+    await expect(failed.client.listState("starred")).resolves.toEqual({
+      outcome: "unavailable",
+    });
+    const repeating = respond(page(["a"], "x"), page(["a"], "x"));
+    await expect(repeating.client.listState("starred")).resolves.toEqual({
+      outcome: "unavailable",
+    });
+  });
+
+  it("sends article IDs in decimal with the token and the state tag", async () => {
+    const { client, request } = respond("OK");
+
+    await expect(
+      client.setArticleState(
+        ["tag:google.com,2005:reader/item/000000000000001f"],
+        "starred",
+        false,
+        "tok/en",
+      ),
+    ).resolves.toEqual({ outcome: "ok", data: undefined });
+    expect(request.mock.calls[0]?.[0]).toMatchObject({
+      url: "https://reader.test/reader/api/0/edit-tag",
+      method: "POST",
+      body: "T=tok%2Fen&r=user%2F-%2Fstate%2Fcom.google%2Fstarred&i=31",
+    });
+  });
+
+  it("does not take another answer than OK for success", async () => {
+    const { client } = respond("<html>Sign in</html>");
+    await expect(
+      client.setArticleState(["1"], "read", true, "token"),
+    ).resolves.toEqual({ outcome: "unavailable" });
   });
 });

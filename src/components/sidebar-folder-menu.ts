@@ -1,5 +1,6 @@
 import { Menu, type MenuItem } from "obsidian";
 import type { Feed, Folder, RssDashboardSettings } from "../types/types";
+import type { ArticleStateChange } from "../utils/article-update";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { isDomNode } from "../utils/dom-node";
 
@@ -18,6 +19,9 @@ export interface SidebarFolderMenuHost {
   /** The owner's live plugin object; it is never reassigned. */
   plugin: {
     saveSettings: () => Promise<void>;
+    queueArticleStateSave: (
+      changes: readonly ArticleStateChange[],
+    ) => Promise<void>;
     refreshFeedsInFolder: (folderPath: string) => Promise<void>;
     cancelPendingStartupRefresh: () => void;
     refreshFeeds: () => Promise<void>;
@@ -226,13 +230,23 @@ function addMarkAllReadItem(
       .setIcon("check-circle")
       .onClick(() => {
         const allPaths = host.getAllDescendantFolderPaths(fullPath);
+        const changes: ArticleStateChange[] = [];
         host.settings.feeds.forEach((feed) => {
           if (feed.folder && allPaths.includes(feed.folder)) {
             feed.items.forEach((item) => {
+              if (item.read) return;
               item.read = true;
+              changes.push({
+                feedUrl: feed.url,
+                guid: item.guid,
+                changes: { read: true },
+              });
             });
           }
         });
+        if (changes.length > 0) {
+          void host.plugin.queueArticleStateSave(changes);
+        }
         void host.plugin.saveSettings().then(() => host.render());
       });
   });

@@ -82,5 +82,7 @@ export function mergeImportedSettingsGroups<
     migrateImportedGroup(group, migrated);
     result[group] = { ...current[group], ...migrated };
   }
+  // Two-way sync starts only after the user confirmed a comparison (#2264).
+  delete result.freshRssTwoWay;
   return result as T;
 }

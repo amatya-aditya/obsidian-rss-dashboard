@@ -801,6 +801,8 @@ export interface RssDashboardSettings {
   metadataStorageSchemaVersion: number;
   /** FreshRSS endpoint and user-managed SecretStorage reference only. */
   freshRss?: FreshRssSettings;
+  /** Present while read and starred articles sync in both directions (#2264). */
+  freshRssTwoWay?: FreshRssTwoWaySettings;
 }
 
 export type FreshRssConnectionStatus =
@@ -823,6 +825,18 @@ export interface FreshRssSettings {
   lastPullAttemptAt?: number;
   /** Time of the most recent pull without unresolved failures or identity ambiguity. */
   lastSuccessfulPullAt?: number;
+}
+
+/**
+ * Kept apart from `FreshRssSettings`: every device rewrites that group on each
+ * pull, and a synced settings file replaces a whole group.
+ */
+export interface FreshRssTwoWaySettings {
+  /** The account it was turned on for; another account stays one-way. */
+  endpoint: string;
+  remoteUserId: string;
+  /** Tells a device that its last seen server state is from an earlier time. */
+  enabledAt: number;
 }
 
 export type PersistedRssDashboardSettings = Omit<

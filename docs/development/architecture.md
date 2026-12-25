@@ -268,11 +268,13 @@ spans several modules; a module-local gap lives in that module's spec.
   Migration to v2 is one-way. A change to loading or to the read-only gate has to
   hold in all three modes.
 - **Integrations are deliberately partial.** YouTube Data API metadata
-  ([ADR 0040](../adr/0040-defer-youtube-data-api-pending-compliance.md)), Reddit
-  feed authentication, and the FreshRSS return path are not built. FreshRSS has
-  a one-way client that pulls subscriptions and articles
-  ([ADR 0054](../adr/0054-pull-freshrss-content-one-way-in-3-0.md)); starred
-  import stays separate.
+  ([ADR 0040](../adr/0040-defer-youtube-data-api-pending-compliance.md)) and Reddit
+  feed authentication are not built. FreshRSS has a client that pulls
+  subscriptions and articles
+  ([ADR 0054](../adr/0054-pull-freshrss-content-one-way-in-3-0.md)) and, only
+  when the user turns it on, exchanges read and starred state
+  ([ADR 0061](../adr/0061-sync-read-and-starred-with-freshrss-on-request.md));
+  starred import stays separate.
 
 ## Architectural Lessons
 
