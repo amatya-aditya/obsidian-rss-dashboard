@@ -1,19 +1,16 @@
 /** The storage recovery notice at the top of the settings root. */
 import type { SettingDefinitionGroup } from "obsidian";
-import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
+import {
+  renderStagedStorageRecoveryStatus,
+  type StorageRecoveryHost,
+} from "../components/staged-storage-recovery-status";
 import { asContainer } from "./setting-rows";
-
-export interface RecoveryNoticePlugin {
-  stagedArrivalRecoveryIssues?: readonly string[];
-  retryStagedStorageRecovery(): Promise<void>;
-}
 
 /** Empty unless synced storage files are missing or still arriving. */
 export function createRecoveryNotice(
-  plugin: RecoveryNoticePlugin,
+  plugin: StorageRecoveryHost,
 ): SettingDefinitionGroup[] {
-  const issues = plugin.stagedArrivalRecoveryIssues;
-  if (!issues?.length) return [];
+  if (!plugin.stagedArrivalRecoveryIssues?.length) return [];
   return [
     {
       type: "group",
@@ -28,10 +25,7 @@ export function createRecoveryNotice(
               "rss-dashboard-settings-surface",
               "rss-dashboard-settings-recovery-notice",
             );
-            renderStagedStorageRecoveryStatus(containerEl, {
-              issues,
-              onRetry: () => void plugin.retryStagedStorageRecovery(),
-            });
+            renderStagedStorageRecoveryStatus(containerEl, plugin);
           },
         },
       ],

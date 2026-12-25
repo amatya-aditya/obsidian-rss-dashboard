@@ -27,7 +27,11 @@ import {
   parsePortableDataBundle,
   parseSettingsBundle,
 } from "./storage-bundle-parsers";
-import { UserStateStore } from "./user-state-store";
+import {
+  UserStateStore,
+  type UserStateRecovery,
+  type UserStateRestoreSource,
+} from "./user-state-store";
 import type { UserStateJournalChange } from "./user-state-journal";
 import { resolveDevicePluginPath } from "../utils/plugin-folder";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
@@ -380,6 +384,24 @@ export class FeedStorageRepository {
 
   public isUserStateUnreadable(): boolean {
     return this.userState.isUnreadable();
+  }
+
+  /** The choices for a `user-state.json` the load could not use, or null. */
+  public getUserStateRecovery(): UserStateRecovery | null {
+    return this.userState.getRecovery();
+  }
+
+  public restoreUserState(
+    settings: RssDashboardSettings,
+    source: UserStateRestoreSource,
+  ): Promise<boolean> {
+    return this.userState.restore(settings, source);
+  }
+
+  public hasUserStateArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    return this.userState.hasFileArrivedAfterRestore(settings);
   }
 
   /** Files that must arrive before a v2 receiver can safely accept writes. */

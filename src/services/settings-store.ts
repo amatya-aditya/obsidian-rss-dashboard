@@ -30,6 +30,7 @@ import { StorageWriteBlockedError } from "./feed-storage-runner";
 import type { FeedRefreshScheduler } from "./feed-refresh-scheduler";
 import type { SavedArticleAssociationUpdate } from "./saved-article-association-service";
 import type { UserStateJournalChange } from "./user-state-journal";
+import type { UserStateRestoreSource } from "./user-state-store";
 import {
   ensureMetadataFolderExists,
   getMetadataPath,
@@ -1425,6 +1426,23 @@ export class SettingsStore {
   }
 
   /**
+   * Puts a usable `user-state.json` in place, as the user chose, and loads it.
+   * The recovery hold blocks saves, and this write is what ends it (#2268).
+   * It waits for a running load, which also holds the write gate closed. False
+   * means that nothing was restored.
+   */
+  async restoreUserState(source: UserStateRestoreSource): Promise<boolean> {
+    while (this.isStorageBusy()) await this.settleStorageWork();
+    if (this.settingsLoadFailed || this.isReadOnlyStorage) return false;
+    const didRestore = await this.feedStorageRepository.restoreUserState(
+      this.settings,
+      source,
+    );
+    await this.reloadAfterDelivery();
+    return didRestore;
+  }
+
+  /**
    * Once a delivery is merged, a feed that is gone was deleted on both devices.
    * Its article state must not return if the feed is added again (#2258).
    */
@@ -1474,10 +1492,16 @@ export class SettingsStore {
   }
 
   /** Whether `user-state.json` holds a change this device has not loaded. */
-  private hasUnseenUserStateChange(): Promise<boolean> {
+  private async hasUnseenUserStateChange(): Promise<boolean> {
     const path = this.userStatePath();
-    return this.ownWrites.hasUnseenChange(path, (file) =>
-      this.readWatchedFile(file),
+    // A damaged file leaves no record to compare the next one with (#2268).
+    return (
+      (await this.ownWrites.hasUnseenChange(path, (file) =>
+        this.readWatchedFile(file),
+      )) ||
+      (await this.feedStorageRepository.hasUserStateArrivedAfterRestore(
+        this.settings,
+      ))
     );
   }
 
