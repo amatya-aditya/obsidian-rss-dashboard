@@ -192,6 +192,12 @@ export class FeedStorageRepository {
     return this.userState.isUnreadable();
   }
 
+  public hasUserStateArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    return this.userState.hasFileArrivedAfterRestore(settings);
+  }
+
   /**
    * Points the article-state store at the device-local journal folder and the
    * settings store's one persistence gate. Called by the settings store, which

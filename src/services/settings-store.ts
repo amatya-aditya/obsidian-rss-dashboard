@@ -1124,10 +1124,16 @@ export class SettingsStore {
   }
 
   /** Whether `user-state.json` holds a change this device has not loaded. */
-  private hasUnseenUserStateChange(): Promise<boolean> {
+  private async hasUnseenUserStateChange(): Promise<boolean> {
     const path = this.userStatePath();
-    return this.ownWrites.hasUnseenChange(path, (file) =>
-      this.readWatchedFile(file),
+    // A damaged file leaves no record to compare the next one with (#2268).
+    return (
+      (await this.ownWrites.hasUnseenChange(path, (file) =>
+        this.readWatchedFile(file),
+      )) ||
+      (await this.feedStorageRepository.hasUserStateArrivedAfterRestore(
+        this.settings,
+      ))
     );
   }
 
