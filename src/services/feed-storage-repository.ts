@@ -13,6 +13,7 @@ import type {
   UserStateFile,
   FeedShardHealth,
 } from "../types/types";
+import type { KnownFeeds } from "./feed-removals";
 import { OwnWriteRecord } from "./own-write-record";
 import { ShardBaselines } from "./shard-baselines";
 import {
@@ -317,6 +318,7 @@ export class FeedStorageRepository {
    */
   private readonly state: FeedStorageRunnerState = {
     lastPersistedMetadataJson: null,
+    knownFeeds: { feedIds: [] },
     lastPersistedShardJsonByFeedId: new ShardBaselines(),
     ownWrites: new OwnWriteRecord(),
     removedFeedShardBaselines: new Map(),
@@ -652,6 +654,19 @@ export class FeedStorageRepository {
         feedId: settings.feeds[index]?.feedId,
       })),
     };
+  }
+
+  /** The feeds that a later save compares with to find deletes (#2259). */
+  public knownFeeds(): KnownFeeds {
+    return this.state.knownFeeds;
+  }
+
+  /**
+   * Takes a feed list that a load or merge settled on, so a feed it left out
+   * does not read as deleted by the user.
+   */
+  public noteKnownFeeds(known: KnownFeeds): void {
+    this.state.knownFeeds = known;
   }
 
   /** The same form of the settings as this device last saved or loaded them. */

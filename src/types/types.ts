@@ -670,9 +670,21 @@ export interface FeedRetentionProtections {
 export type SettingsLoadIssue =
   { reason: "absent" | "unreadable"; folder: string } | { reason: "error" };
 
+/**
+ * Times, by feed id, at which any device deleted a feed or put it back. Synced
+ * with the settings, so a delete holds on every device (#2259). The later of
+ * the two times stands.
+ */
+export interface FeedRemovals {
+  deleted: Record<string, number>;
+  restored: Record<string, number>;
+}
+
 export interface RssDashboardSettings {
   feeds: Feed[];
   folders: Folder[];
+  /** Absent until a feed is deleted. */
+  feedRemovals?: FeedRemovals;
   refreshInterval: number;
   lastRefreshTimestamp: number;
   /** Completion time for an explicit refresh of the complete eligible feed set. */

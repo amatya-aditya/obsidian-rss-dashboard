@@ -8,6 +8,7 @@ import type { FeedItem } from "../../../src/types/types";
 import {
   type Device,
   feed,
+  feedState,
   FOLDER,
   SETTLE_MS,
   SHARDS,
@@ -15,6 +16,24 @@ import {
   startDevice,
   syncUntilQuiet,
 } from "./two-device-sync";
+
+// Without the shared record of deleted feeds (#2259), as between devices on
+// versions from before it. A test turns it on to run with the record.
+const record = vi.hoisted(() => ({ isOn: false }));
+vi.mock(import("../../../src/services/feed-removals"), async (original) => {
+  const module = await original();
+  return {
+    ...module,
+    recordFeedRemovals: (...args) => {
+      if (record.isOn) module.recordFeedRemovals(...args);
+    },
+  };
+});
+
+const WITH_AND_WITHOUT = [
+  { isOn: false, name: "without the record" },
+  { isOn: true, name: "with the record" },
+];
 
 type FileKind = "data" | "shards" | "state";
 
@@ -64,6 +83,7 @@ describe("article state of a feed that another device deleted (#2258)", () => {
   let b: Device;
 
   beforeEach(async () => {
+    record.isOn = false;
     vi.spyOn(console, "debug").mockImplementation(() => undefined);
     a = await startDevice();
     b = await startDevice(sharedFiles(a.files));
@@ -152,6 +172,24 @@ describe("article state of a feed that another device deleted (#2258)", () => {
     },
   );
 
+  it.each(ORDERS.map((order) => ({ order, name: order.join(", ") })))(
+    "removes a recorded delete's feed on both devices when the files arrive as $name",
+    async ({ order }) => {
+      record.isOn = true;
+      await addStarredFeedOnA("new");
+      expect(await syncUntilQuiet(a, b)).toBe(true);
+      await change(a, "feed-y", { starred: true });
+
+      await deleteOnB(["new", "feed-y"]);
+      await exchange(order);
+
+      for (const device of [a, b]) {
+        expect(feedState(device)).toEqual(["feed-x:1"]);
+        expect(device.plugin.stagedArrivalRecoveryIssues).toEqual([]);
+      }
+    },
+  );
+
   it("keeps read marks and tags too", async () => {
     await addStarredFeedOnA("new");
     const tags = [{ name: "Later", color: "#112233" }];
@@ -191,19 +229,23 @@ describe("article state of a feed that another device deleted (#2258)", () => {
     }
   });
 
-  it("does not star a feed again that both devices deleted and one adds back", async () => {
-    await change(a, "feed-y", { starred: true });
-    expect(await syncUntilQuiet(a, b)).toBe(true);
-    await deleteOnB(["feed-y"]);
-    expect(await syncUntilQuiet(b, a)).toBe(true);
-    expect(article(a, "feed-y")).toBeUndefined();
+  it.each(WITH_AND_WITHOUT)(
+    "does not star a feed again that both devices deleted and one adds back, $name",
+    async ({ isOn }) => {
+      record.isOn = isOn;
+      await change(a, "feed-y", { starred: true });
+      expect(await syncUntilQuiet(a, b)).toBe(true);
+      await deleteOnB(["feed-y"]);
+      expect(await syncUntilQuiet(b, a)).toBe(true);
+      expect(article(a, "feed-y")).toBeUndefined();
 
-    b.plugin.settings.feeds.push(feed("feed-y"));
-    await b.plugin.saveSettings();
-    expect(await syncUntilQuiet(b, a)).toBe(true);
+      b.plugin.settings.feeds.push(feed("feed-y"));
+      await b.plugin.saveSettings();
+      expect(await syncUntilQuiet(b, a)).toBe(true);
 
-    for (const device of [a, b]) {
-      expect(article(device, "feed-y")?.starred).toBe(false);
-    }
-  });
+      for (const device of [a, b]) {
+        expect(article(device, "feed-y")?.starred).toBe(false);
+      }
+    },
+  );
 });

@@ -743,6 +743,63 @@ describe("FreshRSS inbound sync", () => {
     ]);
   });
 
+  it("keeps what the user added and deleted while the pull ran", async () => {
+    const settings = makeSettings();
+    settings.feeds = [
+      makeFeed({ feedId: "kept", url: "https://kept.test/rss" }),
+      makeFeed({ feedId: "deleted", url: "https://deleted.test/rss" }),
+    ];
+    const request = vi
+      .fn<FreshRssHttpClient["request"]>()
+      .mockResolvedValueOnce({ status: 200, text: "Auth=session-token" })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({ userId: scope.remoteUserId }),
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        text: JSON.stringify({
+          subscriptions: [
+            {
+              id: "feed/6",
+              title: "Remote title",
+              url: "https://feed.example.test/rss.xml",
+            },
+          ],
+        }),
+      })
+      .mockImplementationOnce(async () => {
+        settings.feeds.splice(1, 1);
+        settings.feeds.push(
+          makeFeed({ feedId: "added", url: "https://added.test/rss" }),
+        );
+        return { status: 200, text: JSON.stringify({ itemRefs: [] }) };
+      });
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: { request },
+      getSettings: () => settings,
+      saveSettings: vi.fn(async () => undefined),
+      verifyPersistedFeeds: async () => undefined,
+      sidecarRepository: {
+        read: vi.fn(async () => makeSidecar()),
+        write: vi.fn(async () => undefined),
+      },
+    });
+
+    await expect(
+      coordinator.run({ endpoint, credentials, scope, owner: makeOwner() }),
+    ).resolves.toMatchObject({ outcome: "synced", createdFeedCount: 1 });
+
+    expect(settings.feeds.map((entry) => entry.title)).toContain(
+      "Remote title",
+    );
+    expect(settings.feeds.map((entry) => entry.feedId)).toEqual([
+      "kept",
+      expect.any(String),
+      "added",
+    ]);
+  });
+
   it("clears a failed or interrupted direct import once FreshRSS owns the feed", async () => {
     const settings = makeSettings();
     settings.feeds = [

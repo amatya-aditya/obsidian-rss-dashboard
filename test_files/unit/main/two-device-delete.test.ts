@@ -15,6 +15,24 @@ import {
 } from "../../../src/types/types";
 import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
 
+// Without the shared record of deleted feeds (#2259), as between devices on
+// versions from before it. A test turns it on to run with the record.
+const record = vi.hoisted(() => ({ isOn: false }));
+vi.mock(import("../../../src/services/feed-removals"), async (original) => {
+  const module = await original();
+  return {
+    ...module,
+    recordFeedRemovals: (...args) => {
+      if (record.isOn) module.recordFeedRemovals(...args);
+    },
+  };
+});
+
+const WITH_AND_WITHOUT = [
+  { isOn: false, name: "without the record" },
+  { isOn: true, name: "with the record" },
+];
+
 const FOLDER = "Sync/rss";
 const SHARDS = `${FOLDER}/feeds`;
 const SETTLE_MS = 5000;
@@ -157,6 +175,7 @@ describe("two devices after one deletes what the other changed (#2239)", () => {
   let b: Device;
 
   beforeEach(async () => {
+    record.isOn = false;
     vi.spyOn(console, "debug").mockImplementation(() => undefined);
     a = await startDevice();
     b = await startDevice(sharedFiles(a.files));
@@ -197,30 +216,38 @@ describe("two devices after one deletes what the other changed (#2239)", () => {
     expect(feedState(b)).toEqual(["feed-x:1"]);
   });
 
-  it("agrees on a folder that the other device added", async () => {
-    b.plugin.settings.folders.push(folder("Added"));
-    await b.plugin.saveSettings();
-    await syncFiles(b, a);
-    a.plugin.settings.folders = a.plugin.settings.folders.filter(
-      (entry) => entry.name !== "Added",
-    );
-    await a.plugin.saveSettings();
+  it.each(WITH_AND_WITHOUT)(
+    "agrees on a folder that the other device added, $name",
+    async ({ isOn }) => {
+      record.isOn = isOn;
+      b.plugin.settings.folders.push(folder("Added"));
+      await b.plugin.saveSettings();
+      await syncFiles(b, a);
+      a.plugin.settings.folders = a.plugin.settings.folders.filter(
+        (entry) => entry.name !== "Added",
+      );
+      await a.plugin.saveSettings();
 
-    expect(await syncUntilQuiet(a, b)).toBe(true);
+      expect(await syncUntilQuiet(a, b)).toBe(true);
 
-    expect(folderNames(b)).toEqual(["News", "Added"]);
-    expect(folderNames(a)).toEqual(folderNames(b));
-  });
+      expect(folderNames(b)).toEqual(["News", "Added"]);
+      expect(folderNames(a)).toEqual(folderNames(b));
+    },
+  );
 
-  it("still deletes a feed that the other device did not change", async () => {
-    a.plugin.settings.refreshInterval += 5;
-    await a.plugin.saveSettings();
-    await syncUntilQuiet(a, b);
-    await deleteFeedOnA("feed-y");
+  it.each(WITH_AND_WITHOUT)(
+    "still deletes a feed that the other device did not change, $name",
+    async ({ isOn }) => {
+      record.isOn = isOn;
+      a.plugin.settings.refreshInterval += 5;
+      await a.plugin.saveSettings();
+      await syncUntilQuiet(a, b);
+      await deleteFeedOnA("feed-y");
 
-    expect(await syncUntilQuiet(a, b)).toBe(true);
+      expect(await syncUntilQuiet(a, b)).toBe(true);
 
-    expect(feedState(a)).toEqual(["feed-x:1"]);
-    expect(feedState(b)).toEqual(["feed-x:1"]);
-  });
+      expect(feedState(a)).toEqual(["feed-x:1"]);
+      expect(feedState(b)).toEqual(["feed-x:1"]);
+    },
+  );
 });
