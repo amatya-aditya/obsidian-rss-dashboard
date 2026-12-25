@@ -178,8 +178,8 @@ function auditExpression(name) {
   const issues = [];
   const truncations = [];
   if (${importExport}) {
-    if (pane.querySelectorAll('.checkbox-container').length !== 3)
-      issues.push('expected three backup toggles');
+    if (pane.querySelectorAll('.checkbox-container').length !== 2)
+      issues.push('expected two backup toggles');
     if (!marker.querySelector('.rss-dashboard-settings-export-pair'))
       issues.push('expected a multi-button action row');
   }

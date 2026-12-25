@@ -567,9 +567,12 @@ export interface FeedKeywordRulesSettings {
 }
 
 export interface AutoBackupSettings {
-  backupDataJson: boolean; // copies data.json → data.json.backup
-  backupOpml: boolean; // copies feeds.opml → feeds.opml.backup
-  backupUserdata: boolean; // copies userdata.json → userdata.json.backup
+  /** Keeps `feeds.opml.backup` in the backup folder. */
+  feedList: boolean;
+  /** Keeps `rss-dashboard-portable-bundle.json` there, written once a day. */
+  fullBackup: boolean;
+  /** Vault folder for both files; empty means the default (storage-defaults). */
+  folder: string;
 }
 
 export type FeedStorageMode =
@@ -1130,9 +1133,9 @@ guid: "{{guid}}"
   },
   sidebarTagFilterMode: "or",
   autoBackup: {
-    backupDataJson: false,
-    backupOpml: true,
-    backupUserdata: true,
+    feedList: false,
+    fullBackup: false,
+    folder: "",
   },
   storageMode: "vault-shards-v2",
   storageFolder: ".rss-dashboard-data/feeds",

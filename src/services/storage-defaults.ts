@@ -19,3 +19,21 @@ export function resolveMetadataFolder(value: string | undefined): string {
 export function resolveFeedStorageFolder(value: string | undefined): string {
   return value?.trim() || DEFAULT_FEED_STORAGE_FOLDER;
 }
+
+/** Visible, so that sync tools carry it, and outside the plugin's folder. */
+export const DEFAULT_BACKUP_FOLDER = "rss-dashboard-backups";
+
+/**
+ * The automatic backup folder, or the default when it is empty or, as an
+ * imported setting could be, points outside the vault.
+ */
+export function resolveBackupFolder(value: string | undefined): string {
+  const segments = (value ?? "")
+    .split(/[\\/]+/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment !== "" && segment !== ".");
+  if (segments.length === 0 || segments.includes("..")) {
+    return DEFAULT_BACKUP_FOLDER;
+  }
+  return segments.join("/");
+}

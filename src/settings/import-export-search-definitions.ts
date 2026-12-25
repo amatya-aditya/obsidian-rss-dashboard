@@ -1,9 +1,16 @@
 /** Native Import/Export page with searchable automatic backup preferences. */
 import type {
+  Setting,
   SettingDefinition,
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
+import { VaultFolderSuggest } from "../components/folder-suggest";
+import {
+  DEFAULT_BACKUP_FOLDER,
+  resolveBackupFolder,
+} from "../services/storage-defaults";
+import { addInputClearButton } from "../utils/input-clear-button";
 import {
   createRowBuilders,
   writeBoundValue,
@@ -20,31 +27,20 @@ import type {
 type Plugin = ImportExportSettingsPlugin &
   ImportModalPlugin &
   SettingsWriteState;
-const KEYS = [
-  "import-export.backupDataJson",
-  "import-export.backupOpml",
-  "import-export.backupUserdata",
-] as const;
+const KEYS = ["import-export.feedList", "import-export.fullBackup"] as const;
 
 const BINDINGS: Record<string, Binding<Plugin>> = {
   [KEYS[0]]: {
-    read: (plugin) => plugin.settings.autoBackup.backupDataJson,
+    read: (plugin) => plugin.settings.autoBackup.feedList,
     write: async (plugin, value) => {
-      plugin.settings.autoBackup.backupDataJson = !!value;
+      plugin.settings.autoBackup.feedList = !!value;
       await plugin.saveSettings();
     },
   },
   [KEYS[1]]: {
-    read: (plugin) => plugin.settings.autoBackup.backupOpml,
+    read: (plugin) => plugin.settings.autoBackup.fullBackup,
     write: async (plugin, value) => {
-      plugin.settings.autoBackup.backupOpml = !!value;
-      await plugin.saveSettings();
-    },
-  },
-  [KEYS[2]]: {
-    read: (plugin) => plugin.settings.autoBackup.backupUserdata,
-    write: async (plugin, value) => {
-      plugin.settings.autoBackup.backupUserdata = !!value;
+      plugin.settings.autoBackup.fullBackup = !!value;
       await plugin.saveSettings();
     },
   },
@@ -91,6 +87,36 @@ function actionsGroup(plugin: Plugin): SettingDefinitionGroup {
   };
 }
 
+/** Saves when the field is left, so no folder is made for a half-typed name. */
+function addBackupFolderInput(
+  plugin: Plugin,
+  setting: Setting,
+  disabled: boolean,
+): void {
+  setting.setClass("rss-dashboard-settings-full-width");
+  setting.addText((text) => {
+    const { inputEl } = text;
+    text
+      .setPlaceholder(DEFAULT_BACKUP_FOLDER)
+      .setValue(plugin.settings.autoBackup.folder)
+      .setDisabled(disabled);
+    inputEl.addEventListener("change", () => {
+      const { autoBackup } = plugin.settings;
+      if (!plugin.isStorageWriteBlocked) {
+        const folder = resolveBackupFolder(text.getValue());
+        const saved = folder === DEFAULT_BACKUP_FOLDER ? "" : folder;
+        if (saved !== autoBackup.folder) {
+          autoBackup.folder = saved;
+          void plugin.saveSettings();
+        }
+      }
+      text.setValue(autoBackup.folder);
+    });
+    new VaultFolderSuggest(plugin.app, inputEl);
+    addInputClearButton(inputEl, { label: "Clear folder" });
+  });
+}
+
 export function createImportExportSettingsPage(
   plugin: Plugin,
 ): SettingDefinitionPage {
@@ -100,24 +126,24 @@ export function createImportExportSettingsPage(
     heading: "Automatic backups",
     items: [
       {
-        name: "Backup timing",
-        desc: "Automatic backup copies of your data files. A backup is written on the first meaningful change in each session, again when the plugin unloads only if later changes made it stale, and before a storage migration to v2.",
+        name: "How backups work",
+        desc: "Backups go to a folder in your vault, which stays when you uninstall the plugin. There is one copy of each file, and a new backup replaces it.",
         searchable: false,
       },
       rows.toggle(
-        "Back up data.json",
-        "Saves a copy to data.json.backup beside data.json: in the plugin folder, or in the metadata folder when a metadata location is set.",
+        "Back up feed list",
+        "Saves your feeds and folders to feeds.opml.backup when the plugin starts, and again when it closes if they changed.",
         KEYS[0],
       ),
       rows.toggle(
-        "Back up feeds (feeds.opml)",
-        "Saves a copy to feeds.opml.backup in the plugin folder.",
+        "Back up everything",
+        "Saves settings, feeds, articles and article state to rss-dashboard-portable-bundle.json, once a day. The file can be large, and a synced folder uploads it each time.",
         KEYS[1],
       ),
-      rows.toggle(
-        "Back up user preferences",
-        "Saves a copy to rss-dashboard-user-preferences.json.backup in the plugin folder.",
-        KEYS[2],
+      rows.custom(
+        "Backup folder",
+        "Vault folder for both files. Files already in the old folder stay there.",
+        (setting, disabled) => addBackupFolderInput(plugin, setting, disabled),
       ),
     ],
   };

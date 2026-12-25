@@ -1381,6 +1381,11 @@ export class SettingsStore {
     }, 1500);
   }
 
+  /** True while the settings in memory are whole: loaded, and not changing. */
+  public get isDataSettled(): boolean {
+    return !this.settingsLoadFailed && !this.isStorageBusy();
+  }
+
   private isStorageBusy(): boolean {
     return (
       this.importRun !== null ||

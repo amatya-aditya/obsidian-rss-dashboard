@@ -70,7 +70,7 @@ function refuseRenameOntoExisting(app: App): void {
 
 /** Members that stay on the plugin, reached here as test seams. */
 interface PluginSeams {
-  backupService: { performAutoBackups(): Promise<void> };
+  backupService: { backUpFeedList(): Promise<void> };
   initializeSettingsBackedServices(): void;
   ensureAutoRefreshScheduler(): { reschedule(): void };
 }
@@ -422,14 +422,14 @@ describe("coalesced article-state persistence (#1384)", () => {
   it("runs auto-backup and refresh rescheduling after the queued write", async () => {
     const { plugin } = await startPlugin({
       autoBackup: {
-        backupDataJson: false,
-        backupOpml: false,
-        backupUserdata: false,
+        feedList: false,
+        fullBackup: false,
+        folder: "",
       },
     });
     seams(plugin).initializeSettingsBackedServices();
     // The first backup-enabled persistence of the session writes a snapshot.
-    plugin.settings.autoBackup.backupDataJson = true;
+    plugin.settings.autoBackup.feedList = true;
     const order: string[] = [];
     const writeToVault = adapter(app).write.bind(adapter(app));
     vi.spyOn(adapter(app), "write").mockImplementation(
@@ -438,7 +438,7 @@ describe("coalesced article-state persistence (#1384)", () => {
         await writeToVault(path, content);
       },
     );
-    seams(plugin).backupService.performAutoBackups = vi.fn(() => {
+    seams(plugin).backupService.backUpFeedList = vi.fn(() => {
       order.push("backup");
       return Promise.resolve();
     });
@@ -483,9 +483,7 @@ describe("coalesced article-state persistence (#1384)", () => {
   it("writes a pending change on unload and leaves no timer behind", async () => {
     const { plugin } = await startPlugin();
     seams(plugin).initializeSettingsBackedServices();
-    seams(plugin).backupService.performAutoBackups = vi.fn(() =>
-      Promise.resolve(),
-    );
+    seams(plugin).backupService.backUpFeedList = vi.fn(() => Promise.resolve());
     const write = vi.spyOn(adapter(app), "write");
     vi.useFakeTimers();
     plugin.settings.feeds[0].items[0].read = true;

@@ -446,10 +446,11 @@ On settings save:
 
 ### Backup Integration
 
-The `BackupService` follows metadata storage location:
+The `BackupService` writes to the backup folder (`resolveBackupFolder`), whatever the storage and metadata locations are:
 
-- Backups are asynchronous and use the vault adapter on every platform. They check `metadataStorageMode` and back up `data.json` from the active location
-- `AutoBackupCoordinator` takes one snapshot per session after a trusted load, one more on unload if later changes made it stale, and one before a storage migration. Obsidian does not wait for the unload snapshot, so it is best effort
+- `AutoBackupCoordinator` writes the feed list once per session after a trusted load, and once more on unload if later changes made it stale. Obsidian does not wait for the unload write, so it is best effort
+- `FullBackupScheduler` writes the full backup 15 seconds after a load or a save. `BackupService` skips it when the file is from today, or while the data in memory is not whole: a load, a save or an import is running, or some feed files are not loaded
+- Each new backup is first written whole to a hidden file beside the last one, which is then written over. The backup itself is never moved or removed, because Obsidian Sync would delete it on the other devices
 - Portable data bundles include `metadataStorageMode` and `metadataStorageFolder` fields
 
 ### Import/Export

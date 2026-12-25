@@ -46,9 +46,9 @@ function createPlugin(feeds: Feed[] = [createRefreshFeed()]) {
     metadataStorageMode: "plugin-default",
     // Exercise real settings persistence without initializing backup services.
     autoBackup: {
-      backupDataJson: false,
-      backupOpml: false,
-      backupUserdata: false,
+      feedList: false,
+      fullBackup: false,
+      folder: "",
     },
   };
   plugin.feedParser = new FeedParser(

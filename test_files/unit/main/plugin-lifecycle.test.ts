@@ -50,7 +50,7 @@ vi.mock("../../../src/services/article-saver", () => ({
 
 vi.mock("../../../src/services/backup-service", () => ({
   BackupService: class BackupService {
-    performAutoBackups = vi.fn().mockResolvedValue(undefined);
+    backUpFeedList = vi.fn().mockResolvedValue(undefined);
     constructor(_options?: any) {}
   },
 }));
@@ -126,7 +126,7 @@ function createMockManifest(): PluginManifest {
 /** Typed accessor for private RssDashboardPlugin members accessed from tests. */
 type PluginPrivateAPI = {
   backupService: {
-    performAutoBackups: () => Promise<void>;
+    backUpFeedList: () => Promise<void>;
   };
   folderService: object;
   backgroundImportService: { startBackgroundImport: (feeds: Feed[]) => void };
@@ -174,11 +174,9 @@ async function createPluginInstance(app: MockApp): Promise<RssDashboardPlugin> {
   const { BackupService } =
     await import("../../../src/services/backup-service");
   (plugin as unknown as PluginPrivateAPI).backupService = new BackupService({
-    settings: plugin.settings,
-    manifest: plugin.manifest,
-    vaultAbsolutePath: "",
-    vault: app.vault,
-    getUserSettingsJson: () => JSON.stringify({}),
+    app: app as unknown as App,
+    getSettings: () => plugin.settings,
+    getBundle: () => null,
   });
 
   // Initialize folderService
@@ -2236,14 +2234,15 @@ describe("onunload()", () => {
     plugin.settings = {
       ...DEFAULT_SETTINGS,
       autoBackup: {
-        backupDataJson: true,
-        backupOpml: true,
-        backupUserdata: true,
+        feedList: true,
+        fullBackup: false,
+        folder: "",
       },
     };
 
-    (plugin as unknown as PluginPrivateAPI).backupService.performAutoBackups =
-      vi.fn().mockResolvedValue(undefined);
+    (plugin as unknown as PluginPrivateAPI).backupService.backUpFeedList = vi
+      .fn()
+      .mockResolvedValue(undefined);
 
     vi.clearAllMocks();
   });
@@ -2258,16 +2257,16 @@ describe("onunload()", () => {
 
     // Then: no recovery snapshot is needed
     expect(
-      (plugin as unknown as PluginPrivateAPI).backupService.performAutoBackups,
+      (plugin as unknown as PluginPrivateAPI).backupService.backUpFeedList,
     ).not.toHaveBeenCalled();
   });
 
   it("does not throw when autoBackup is disabled", () => {
     // Given: Plugin with auto-backup disabled
     plugin.settings.autoBackup = {
-      backupDataJson: false,
-      backupOpml: false,
-      backupUserdata: false,
+      feedList: false,
+      fullBackup: false,
+      folder: "",
     };
 
     // When: onunload is called
@@ -2282,65 +2281,6 @@ describe("onunload()", () => {
     plugin.onunload();
 
     expect(flushPodcastDeletions).toHaveBeenCalledTimes(1);
-  });
-});
-
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Test Suite: performAutoBackups()
-// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-describe("performAutoBackups()", () => {
-  let plugin: RssDashboardPlugin;
-
-  beforeEach(async () => {
-    const app = createMockApp();
-    plugin = await createPluginInstance(app);
-
-    // Initialize settings with auto-backup enabled
-    plugin.settings = {
-      ...DEFAULT_SETTINGS,
-      autoBackup: {
-        backupDataJson: true,
-        backupOpml: true,
-        backupUserdata: true,
-      },
-    };
-
-    // Mock manifest.dir
-    plugin.manifest = {
-      ...plugin.manifest,
-      dir: ".",
-    } as RssDashboardPlugin["manifest"];
-
-    vi.clearAllMocks();
-    mockRefreshAllFeeds.mockClear();
-    mockParseFeed.mockClear();
-  });
-
-  it("skips backup when autoBackup is disabled", async () => {
-    // Given: Auto-backup disabled
-    plugin.settings.autoBackup = {
-      backupDataJson: false,
-      backupOpml: false,
-      backupUserdata: false,
-    };
-
-    // When: performAutoBackups is called
-    await plugin.performAutoBackups();
-
-    // Then: No writes should occur
-    expect(plugin.saveData).not.toHaveBeenCalled();
-  });
-
-  it("handles missing plugin dir gracefully", async () => {
-    // Given: No plugin dir
-    plugin.manifest.dir = undefined;
-
-    // When: performAutoBackups is called
-    await plugin.performAutoBackups();
-
-    // Then: Should not throw
-    expect(plugin.saveData).not.toHaveBeenCalled();
   });
 });
 

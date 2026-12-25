@@ -20,7 +20,7 @@ const snapshots = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("../../../src/services/backup-service", () => ({
   BackupService: class BackupService {
-    performAutoBackups(): Promise<void> {
+    backUpFeedList(): Promise<void> {
       snapshots.count += 1;
       return Promise.resolve();
     }
@@ -115,6 +115,7 @@ describe("startup recovery baseline", () => {
         lastShownVersion: "2.7.0",
         storageMode: "vault-shards-v2",
         startupRefreshDelaySeconds: 3600,
+        autoBackup: { feedList: true, fullBackup: false, folder: "" },
         feeds: [
           {
             title: "shards",
@@ -182,9 +183,9 @@ describe("startup recovery baseline", () => {
     createPlugin(
       await storedSettings({
         autoBackup: {
-          backupDataJson: false,
-          backupOpml: false,
-          backupUserdata: false,
+          feedList: false,
+          fullBackup: false,
+          folder: "",
         },
       }),
     );

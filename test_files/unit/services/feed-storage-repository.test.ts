@@ -15,14 +15,14 @@ import {
 } from "../../../src/services/feed-storage-shard";
 
 const BACKUP_ALL: AutoBackupSettings = {
-  backupDataJson: true,
-  backupOpml: true,
-  backupUserdata: true,
+  feedList: true,
+  fullBackup: false,
+  folder: "",
 };
 const BACKUP_NONE: AutoBackupSettings = {
-  backupDataJson: false,
-  backupOpml: false,
-  backupUserdata: false,
+  feedList: false,
+  fullBackup: false,
+  folder: "",
 };
 
 interface VaultAdapterStub {

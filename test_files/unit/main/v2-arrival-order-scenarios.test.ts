@@ -562,9 +562,9 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
       feed("feed-a", ["a1"]),
     ]);
     desktop.plugin.settings.autoBackup = {
-      backupDataJson: true,
-      backupOpml: true,
-      backupUserdata: true,
+      feedList: true,
+      fullBackup: false,
+      folder: "",
     };
     await desktop.plugin.saveSettings();
     await sync.deliver({ only: [DATA_PATH] });
@@ -579,10 +579,10 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     await mobile.plugin.flushPendingWrites();
     const backupService = (
       mobile.plugin as unknown as {
-        backupService: { performAutoBackups(): Promise<void> };
+        backupService: { backUpFeedList(): Promise<void> };
       }
     ).backupService;
-    const backup = vi.spyOn(backupService, "performAutoBackups");
+    const backup = vi.spyOn(backupService, "backUpFeedList");
     backup.mockClear();
     let holdWasActiveAtUnload = false;
     const flushPendingDeletions = vi.spyOn(
@@ -788,9 +788,9 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
   it("skips a stale automatic backup on unload while staged storage is read-only", async () => {
     const desktop = await savedDesktop([feed("feed-a", ["a1"])]);
     desktop.plugin.settings.autoBackup = {
-      backupDataJson: true,
-      backupOpml: true,
-      backupUserdata: true,
+      feedList: true,
+      fullBackup: false,
+      folder: "",
     };
     await desktop.plugin.saveSettings();
     const mobileApp = App.createMock();
@@ -800,10 +800,10 @@ describe("Shard storage v2 arrival orders through the real plugin (#1429)", () =
     devices.push(desktop, mobile);
     const backupService = (
       mobile.plugin as unknown as {
-        backupService: { performAutoBackups(): Promise<void> };
+        backupService: { backUpFeedList(): Promise<void> };
       }
     ).backupService;
-    const backup = vi.spyOn(backupService, "performAutoBackups");
+    const backup = vi.spyOn(backupService, "backUpFeedList");
 
     await mobile.plugin.updateArticle(
       "a1",

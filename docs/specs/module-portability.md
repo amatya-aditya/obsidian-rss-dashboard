@@ -17,7 +17,7 @@ settings, and the automatic and manual backups that precede all of it.
 Entry points: `ImportExportService`, `OpmlManager`,
 `OpmlImportPreviewModel`, `StarredImportPreviewModel` / `starred-import-mapper`
 / `starred-import-merge`, `import-confirmation-model`, `SettingsImportApplier`,
-`BackupService`, `AutoBackupCoordinator`.
+`BackupService`, `AutoBackupCoordinator`, `FullBackupScheduler`.
 
 ## Boundary
 
@@ -38,6 +38,9 @@ flow is testable without a dialog.
   exporters that were verified
   ([ADR 0003](../../docs/adr/0003-generalize-starred-import-to-google-reader-compatible-naming.md)).
   It tolerates FreshRSS's instance-local item origins.
+- **An automatic backup never replaces a good copy with a worse one**: not
+  with an incomplete write, an empty vault, or feeds whose articles are not
+  loaded. The two files stay in a vault folder outside the plugin's own.
 - **An import backs up first and restores on failure** — no partial state,
   including the metadata location the bundle declares.
 - One confirmation model decides apply versus skip for every bulk import, so
@@ -47,5 +50,4 @@ flow is testable without a dialog.
 
 Starred import does not use the one-way FreshRSS client, which belongs to
 [integrations](./module-integrations.md). It is a one-time file import, and
-nothing is sent back to a server. The automatic-backup consolidation
-planned for 3.0 is not built.
+nothing is sent back to a server.
