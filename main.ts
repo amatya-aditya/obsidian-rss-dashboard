@@ -135,8 +135,15 @@ import {
   type AddFeedUriRequest,
 } from "./src/services/uri-action-handler";
 import { canPullFreshRss } from "./src/services/freshrss-connection-manager";
-import { FreshRssConnectionSetup } from "./src/services/freshrss-connection-setup";
+import {
+  FreshRssConnectionSetup,
+  type FreshRssTwoWayComparison,
+} from "./src/services/freshrss-connection-setup";
 import { FreshRssNormalRefresh } from "./src/services/freshrss-normal-refresh";
+import {
+  createFreshRssTwoWaySync,
+  type FreshRssTwoWaySync,
+} from "./src/services/freshrss-two-way-sync";
 import type {
   FreshRssSyncOutcome,
   FreshRssSyncOwner,
@@ -315,6 +322,7 @@ export default class RssDashboardPlugin extends Plugin {
   private readonly feedStorageRepository: FeedStorageRepository;
   private readonly settingsStore: SettingsStore;
   private freshRssSetup: FreshRssConnectionSetup | null = null;
+  private freshRssTwoWay: FreshRssTwoWaySync | null = null;
   private readonly uriActionHandler: UriActionHandler;
   private readonly feedOperationTracker: FeedOperationTracker;
   private readonly previewImageCache: PreviewImageCache;
@@ -1712,9 +1720,11 @@ export default class RssDashboardPlugin extends Plugin {
     // Saved-note association is article state: journal it, queue the checkpoint,
     // and wait for this one flush so the new path is on disk before the save
     // flow reports success.
-    void this.queueArticleStateSave([
-      { feedUrl: feed.url, guid: originalItem.guid, changes: originalItem },
-    ]);
+    void this.settingsStore.queueArticleStateSave(
+      savedAssociationJournalChanges(this.settings.feeds, [
+        { feedUrl: feed.url, guid: originalItem.guid },
+      ]),
+    );
     await this.flushPendingWrites();
 
     // Resolve the association after persistence and each deferred leaf load.
@@ -1756,6 +1766,14 @@ export default class RssDashboardPlugin extends Plugin {
 
     // Reflect updates in open dashboard/reader views immediately, then persist.
     Object.assign(originalItem, normalizedUpdates);
+    const descriptors: ArticleStateChange[] = [
+      {
+        feedUrl: resolvedFeedUrl,
+        guid: originalItem.guid,
+        changes: normalizedUpdates,
+      },
+    ];
+    const freshRssRecord = this.recordForFreshRss(descriptors);
     try {
       await this.syncDashboardArticleUpdate(
         item.guid,
@@ -1768,13 +1786,9 @@ export default class RssDashboardPlugin extends Plugin {
         resolvedFeedUrl,
         normalizedUpdates,
       );
-      const descriptors: ArticleStateChange[] = [
-        {
-          feedUrl: resolvedFeedUrl,
-          guid: originalItem.guid,
-          changes: normalizedUpdates,
-        },
-      ];
+      // On disk before the save, or a crash between them lets the next pull
+      // undo the change.
+      await freshRssRecord;
       if (isArticleStateOnlyUpdate(normalizedUpdates)) {
         // The Reader rolls its controls back when a write fails, so this path
         // keeps an awaited, article-state-scoped write instead of the
@@ -1790,6 +1804,9 @@ export default class RssDashboardPlugin extends Plugin {
       }
     } catch (error) {
       console.error("Failed to save Reader article update", error);
+      await (
+        await freshRssRecord
+      )?.();
       await this.rollbackReaderArticleUpdate(
         originalItem,
         resolvedFeedUrl,
@@ -1983,6 +2000,7 @@ export default class RssDashboardPlugin extends Plugin {
     if (isArticleStateOnlyUpdate(updates)) {
       void this.queueArticleStateSave(descriptors);
     } else {
+      await this.recordForFreshRss(descriptors);
       await this.settingsStore.recordArticleStateChanges(
         articleStateJournalChanges(this.settings.feeds, descriptors),
       );
@@ -3222,8 +3240,30 @@ export default class RssDashboardPlugin extends Plugin {
           feedId,
           expectedFeedUrl,
         ),
+      this.getFreshRssTwoWay(),
     );
     return this.freshRssSetup;
+  }
+
+  private getFreshRssTwoWay(): FreshRssTwoWaySync {
+    this.freshRssTwoWay ??= createFreshRssTwoWaySync(this.app, this.manifest, {
+      getSettings: () => this.settings,
+      saveSettings: () => this.saveSettings(),
+      recordArticleStates: (changes) =>
+        this.settingsStore.recordArticleStateChanges(changes),
+    });
+    return this.freshRssTwoWay;
+  }
+
+  /**
+   * Keeps what the user just changed for the next FreshRSS refresh (#2264).
+   * Resolves to an undo for a change whose save fails.
+   */
+  private async recordForFreshRss(
+    changes: readonly ArticleStateChange[],
+  ): Promise<(() => Promise<void>) | undefined> {
+    if (!this.settings.freshRssTwoWay || this.isStorageWriteBlocked) return;
+    return this.getFreshRssTwoWay().recordUserChanges(changes);
   }
 
   private getFreshRssNormalRefresh(): FreshRssNormalRefresh {
@@ -3254,7 +3294,32 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   /** Core entry point for FreshRSS sync; the dashboard's normal refresh calls it. */
-  public async syncFreshRssNow(): Promise<FreshRssSyncOutcome> {
+  public syncFreshRssNow(): Promise<FreshRssSyncOutcome> {
+    return this.runFreshRssOperation((owner) =>
+      this.getFreshRssSetup().syncNow(owner),
+    );
+  }
+
+  /** Counts what two-way sync would change; sends and changes nothing. */
+  public compareFreshRssTwoWay(): Promise<FreshRssTwoWayComparison> {
+    return this.runFreshRssOperation((owner) =>
+      this.getFreshRssSetup().compareForTwoWay(owner),
+    );
+  }
+
+  public enableFreshRssTwoWay(
+    comparison: Extract<FreshRssTwoWayComparison, { outcome: "compared" }>,
+  ): Promise<void> {
+    return this.getFreshRssTwoWay().enable(comparison.scope, comparison.plan);
+  }
+
+  public disableFreshRssTwoWay(): Promise<void> {
+    return this.getFreshRssTwoWay().disable();
+  }
+
+  private async runFreshRssOperation<T>(
+    run: (owner: FreshRssSyncOwner) => Promise<T>,
+  ): Promise<T | { outcome: "not-started" } | { outcome: "cancelled" }> {
     const signal = this.feedOperationTracker.begin(1);
     if (!signal) return { outcome: "not-started" };
 
@@ -3266,7 +3331,7 @@ export default class RssDashboardPlugin extends Plugin {
       },
     };
     try {
-      return await this.getFreshRssSetup().syncNow(owner);
+      return await run(owner);
     } catch (error) {
       if (signal.aborted) return { outcome: "cancelled" };
       throw error;
@@ -3299,6 +3364,7 @@ export default class RssDashboardPlugin extends Plugin {
   public queueArticleStateSave(
     changes: readonly ArticleStateChange[] = [],
   ): Promise<void> {
+    if (changes.length > 0) void this.recordForFreshRss(changes);
     return this.settingsStore.queueArticleStateSave(
       articleStateJournalChanges(this.settings.feeds, changes),
     );

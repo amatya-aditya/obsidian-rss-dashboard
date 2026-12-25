@@ -2,7 +2,10 @@ import type { Feed, RssDashboardSettings } from "../types/types";
 import type { FeedRefreshIntent } from "./feed-refresh-runner";
 import type { FreshRssSyncOutcome } from "./freshrss-sync-coordinator";
 import { canPullFreshRss } from "./freshrss-connection-manager";
-import { getFreshRssRefreshFeedback } from "./freshrss-refresh-feedback";
+import {
+  getFreshRssRefreshFeedback,
+  needsFreshRssAttention,
+} from "./freshrss-refresh-feedback";
 
 export interface FreshRssNormalRefreshDeps {
   getSettings(): RssDashboardSettings;
@@ -159,13 +162,7 @@ export class FreshRssNormalRefresh {
       this.deps.getSettings().freshRss?.lastSuccessfulPullAt,
     );
     if (!message) return;
-    if (
-      intent === "scheduled" &&
-      outcome.outcome === "synced" &&
-      !outcome.partial
-    ) {
-      return;
-    }
+    if (intent === "scheduled" && !needsFreshRssAttention(outcome)) return;
 
     this.deps.showNotice(message);
     this.deps.announce(message);

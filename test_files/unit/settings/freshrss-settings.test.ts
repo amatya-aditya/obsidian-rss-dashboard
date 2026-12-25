@@ -82,6 +82,7 @@ describe("FreshRSS settings", () => {
       "SecretStorage reference",
       "Test connection",
       "FreshRSS pull status",
+      "Sync read and starred articles in both directions",
     ]);
     expect(f.host.textContent).toContain("Last successful pull: none recorded");
     expect(f.host.textContent).not.toContain("Pull now");
@@ -333,7 +334,8 @@ describe("FreshRSS settings", () => {
       const f = fixture(undefined, { isStorageWriteBlocked: true });
       expect(f.button.disabled).toBe(true);
       expect(f.inputs[0].disabled).toBe(true);
-      expect(f.inputs).toHaveLength(1);
+      expect(f.inputs).toHaveLength(2);
+      expect(f.inputs[1].closest(".is-disabled")).not.toBeNull();
     });
 
     it("does not save or test if writes become blocked before the click", async () => {

@@ -595,7 +595,7 @@ export function maxCheckpointSequence(
  * Known limit: cloning a computer's disk copies local storage, so both
  * computers then share one identifier.
  */
-function loadOrCreateDeviceId(app: App): string {
+export function loadOrCreateDeviceId(app: App): string {
   try {
     const stored = loadVaultLocalStorage(app, JOURNAL_DEVICE_ID_STORAGE_KEY);
     if (typeof stored === "string" && stored.length > 0) return stored;

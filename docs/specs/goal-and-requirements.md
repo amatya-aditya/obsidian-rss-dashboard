@@ -66,7 +66,7 @@ What the plugin does today.
 - **Move data freely.** OPML, Google-Reader-compatible `starred.json`
   (Inoreader, FreshRSS), split feed/settings bundles, and the combined
   portable bundle.
-- **Integrate.** A one-way FreshRSS client and starred import, Mastodon, Apple Podcasts links,
+- **Integrate.** A FreshRSS client with optional two-way read and starred sync, starred import, Mastodon, Apple Podcasts links,
   YouTube RSS resolution, a CORS-proxy fallback, and local image and favicon
   caches.
 - **Work everywhere.** WCAG 2.2 AA as the accessibility reference, keyboard

@@ -38,7 +38,7 @@ Master the everyday tasks that make RSS Dashboard powerful.
 - **[Settings](./user/reference/Settings.md)** — Every setting with its description and default value.
 - **[Commands](./user/reference/Commands.md)** — Every command in the command palette, and when it is available.
 - **[Syncing Guide](./user/how-to/Sync-across-devices.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
-- **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles (one-way).
+- **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles, with optional two-way sync of read and starred articles.
 - **[Listen to Podcasts](./user/how-to/Listen-to-podcasts.md)** — Add a podcast, play episodes, and download them.
 - **[Back Up and Restore](./user/how-to/Back-up-and-restore.md)** — Keep a copy of your feeds, articles, and settings, and bring them back.
 - **[Import Starred Articles](./user/how-to/Import-starred-articles.md)** — Migrate a Google Reader-compatible `starred.json` export (Inoreader, FreshRSS): what gets imported, the Options toggles, and how full-content fetching works.

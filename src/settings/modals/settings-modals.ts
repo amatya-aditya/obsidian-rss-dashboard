@@ -538,8 +538,10 @@ export interface ConfirmActionModalOptions {
   title: string;
   /** One-sentence explanation of what confirming will do. */
   message: string;
-  /** Label of the destructive confirming button, for example "Delete". */
+  /** Label of the confirming button, for example "Delete". */
   confirmLabel: string;
+  /** False for an action that removes nothing; the button is then a normal one. */
+  isDestructive?: boolean;
   /** Fills a block between the message and the buttons, such as a preview of the change. */
   renderPreview?: (previewEl: HTMLElement) => void;
 }
@@ -580,7 +582,8 @@ export class ConfirmActionModal extends AccessibleModal {
       )
       .addButton((btn) => {
         btn.setButtonText(this.options.confirmLabel);
-        settingsUiCompatibility.markDestructive(btn);
+        if (this.options.isDestructive === false) btn.setCta();
+        else settingsUiCompatibility.markDestructive(btn);
         btn.onClick(() => {
           this.confirmed = true;
           this.close();

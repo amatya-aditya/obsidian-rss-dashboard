@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mergeImportedSettingsGroups } from "../../../src/utils/settings-group-merge";
 import { loadAndNormalizeSettings } from "../../../src/utils/settings-normalization";
 
 describe("FreshRSS settings normalization", () => {
@@ -71,5 +72,32 @@ describe("FreshRSS settings normalization", () => {
       credentialReference: "my-secret",
       status: "test-required",
     });
+  });
+});
+
+describe("two-way FreshRSS setting", () => {
+  const freshRssTwoWay = {
+    endpoint: "https://reader.example.test/api/greader.php",
+    remoteUserId: "reader",
+    enabledAt: 1000,
+  };
+
+  it("is off unless it was turned on for an account", () => {
+    expect(loadAndNormalizeSettings({})).not.toHaveProperty("freshRssTwoWay");
+    expect(
+      loadAndNormalizeSettings({
+        freshRssTwoWay: { ...freshRssTwoWay, remoteUserId: "" },
+      }),
+    ).not.toHaveProperty("freshRssTwoWay");
+    expect(loadAndNormalizeSettings({ freshRssTwoWay }).freshRssTwoWay).toEqual(
+      freshRssTwoWay,
+    );
+  });
+
+  it("is not turned on by an imported settings file", () => {
+    const current = loadAndNormalizeSettings({});
+    expect(
+      mergeImportedSettingsGroups(current, { freshRssTwoWay }),
+    ).not.toHaveProperty("freshRssTwoWay");
   });
 });

@@ -179,7 +179,7 @@ The FreshRSS connection is off until you set it up in **Settings → RSS Dashboa
 
 - Your username and API password go to your server to sign in. After that, requests for your account details, subscriptions and articles carry the session token
 - This happens when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**
-- The connection is one-way. Read marks, stars, tags and saved articles are not sent back ([ADR 0054](adr/0054-pull-freshrss-content-one-way-in-3-0.md))
+- The connection is one-way unless you turn on **Sync read and starred articles in both directions**. Read marks and stars that you change are then sent at each refresh. Tags and saved articles are never sent ([ADR 0061](adr/0061-sync-read-and-starred-with-freshrss-on-request.md))
 - FreshRSS requests never go through the CORS proxies
 
 To stop it, delete the entry from Obsidian's SecretStorage. Without it, the plugin sends nothing to the server. See [Connect to FreshRSS](user/how-to/Connect-to-FreshRSS.md).

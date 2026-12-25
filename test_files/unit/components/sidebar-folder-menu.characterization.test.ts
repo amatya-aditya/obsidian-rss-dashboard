@@ -106,6 +106,7 @@ interface SidebarInternals {
 interface TestPlugin {
   settings: RssDashboardSettings;
   saveSettings: ReturnType<typeof vi.fn>;
+  queueArticleStateSave: ReturnType<typeof vi.fn>;
   refreshFeedsInFolder: ReturnType<typeof vi.fn>;
   cancelPendingStartupRefresh: ReturnType<typeof vi.fn>;
   refreshFeeds: ReturnType<typeof vi.fn>;
@@ -315,6 +316,7 @@ describe("Sidebar folder context menu (characterization)", () => {
     plugin = {
       settings,
       saveSettings: vi.fn().mockResolvedValue(undefined),
+      queueArticleStateSave: vi.fn().mockResolvedValue(undefined),
       refreshFeedsInFolder: vi.fn().mockResolvedValue(undefined),
       cancelPendingStartupRefresh: vi.fn(),
       refreshFeeds: vi.fn().mockResolvedValue(undefined),
@@ -1218,6 +1220,22 @@ describe("Sidebar folder context menu (characterization)", () => {
         Rooted: false,
         Clip: false,
       });
+    });
+
+    it("records only the articles that were unread", () => {
+      build();
+      const [first] = settings.feeds.filter((f) => f.title === "Alpha");
+      for (const entry of first.items) entry.read = true;
+
+      rightClick("News");
+      clickItem("Mark all as read");
+
+      const [changes] = plugin.queueArticleStateSave.mock.calls[0] as [
+        { feedUrl: string; changes: unknown }[],
+      ];
+      expect(changes.length).toBeGreaterThan(0);
+      expect(changes.some((c) => c.feedUrl === first.url)).toBe(false);
+      expect(changes.every((c) => "read" in (c.changes as object))).toBe(true);
     });
 
     it("marks only the subtree of a nested folder", () => {

@@ -153,7 +153,7 @@ The deadline for refreshing one feed, measured from the start of its refresh att
 _Avoid_: Auto-refresh interval, refresh frequency
 
 **FreshRSS-linked feed**:
-An RSS Dashboard feed that receives articles through its matching subscription in FreshRSS. Its placement, retention, and article state belong to RSS Dashboard.
+An RSS Dashboard feed that receives articles through its matching subscription in FreshRSS. Its placement, retention, and article state belong to RSS Dashboard, except that read and starred state is shared with FreshRSS while two-way sync is on.
 _Avoid_: Synced feed, FreshRSS account
 
 ## Sidebar feed management

@@ -44,16 +44,17 @@ pull writes feeds, shards, and its own `freshrss-state.json`.
   and FreshRSS stays in core rather than behind a connector boundary until a
   second real consumer exists
   ([ADR 0042](../../docs/adr/0042-keep-freshrss-in-core.md)).
-- **FreshRSS is one-way.** A pull reads subscriptions and articles and writes
-  nothing to the server. A linked feed is fetched only through FreshRSS; read
-  state, stars, tags, and saved notes stay local
-  ([ADR 0054](../../docs/adr/0054-pull-freshrss-content-one-way-in-3-0.md)).
+- **FreshRSS is one-way by default.** A pull reads subscriptions and articles
+  and writes nothing to the server
+  ([ADR 0054](../../docs/adr/0054-pull-freshrss-content-one-way-in-3-0.md)). A
+  linked feed is fetched only through FreshRSS. Two-way sync of read and starred
+  state is a setting; tags and saved notes always stay local
+  ([ADR 0061](../../docs/adr/0061-sync-read-and-starred-with-freshrss-on-request.md)).
 - Mastodon and YouTube resolution return a plain feed URL, so ingestion stays
   service-agnostic.
 
 ## Known gaps
 
 Integrations are deliberately partial: no YouTube Data API metadata, no Reddit
-feed authentication, and no FreshRSS return path — the client pulls and never
-sends article state back. Each is a recorded decision or a tracked issue, not an
+feed authentication, and no FreshRSS sync of tags or subscriptions. Each is a recorded decision or a tracked issue, not an
 oversight.

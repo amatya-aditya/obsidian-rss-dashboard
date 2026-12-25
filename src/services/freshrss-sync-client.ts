@@ -6,6 +6,19 @@ export type FreshRssRequestOutcome<T> =
   | { outcome: "auth-rejected" }
   | { outcome: "unavailable" };
 
+export interface FreshRssArticleState {
+  read: boolean;
+  starred: boolean;
+}
+
+export type FreshRssArticleStateField = keyof FreshRssArticleState;
+
+/** Every article in one server state, or a sign that the list was not read whole. */
+export type FreshRssStateListResult =
+  | { outcome: "ok"; articleIds: Set<string> }
+  | { outcome: "too-many" }
+  | { outcome: "unavailable" };
+
 export interface FreshRssSubscription {
   remoteSubscriptionId: string;
   title: string;
@@ -26,9 +39,25 @@ export interface FreshRssRemoteArticle {
   content: string | null;
   author: string | null;
   publishedMs: number | null;
+  /** The article's state on the server. */
+  state: FreshRssArticleState;
 }
 
 const GOOGLE_READER_ITEM_ID_PREFIX = "tag:google.com,2005:reader/item/";
+
+const STATE_LIST_PAGE_SIZE = 1000;
+/** Far above a normal account; it only stops an endless walk. */
+const STATE_LIST_PAGE_LIMIT = 100;
+
+const STATE_TAGS = {
+  read: "user/-/state/com.google/read",
+  starred: "user/-/state/com.google/starred",
+} as const satisfies Record<FreshRssArticleStateField, string>;
+
+const STATE_LIST_STREAMS = {
+  unread: "user/-/state/com.google/unread",
+  starred: STATE_TAGS.starred,
+} as const;
 
 function canonicalItemId(id: string): string {
   if (!/^\d{1,20}$/.test(id)) return id;
@@ -119,6 +148,13 @@ function parseItemIdsResponse(
   }
 }
 
+function hasStateTag(
+  categories: unknown,
+  field: FreshRssArticleStateField,
+): boolean {
+  return Array.isArray(categories) && categories.includes(STATE_TAGS[field]);
+}
+
 function firstHref(value: unknown): string | null {
   if (!Array.isArray(value)) return null;
   const first = value.find(
@@ -165,6 +201,10 @@ function parseItemContentsResponse(
         content,
         author: typeof entry.author === "string" ? entry.author : null,
         publishedMs,
+        state: {
+          read: hasStateTag(entry.categories, "read"),
+          starred: hasStateTag(entry.categories, "starred"),
+        },
       });
     }
 
@@ -174,7 +214,7 @@ function parseItemContentsResponse(
   }
 }
 
-/** Read-only Google Reader client; the caller controls request ordering. */
+/** Google Reader client; the caller controls request ordering. */
 export class FreshRssSyncClient {
   constructor(
     private readonly httpClient: FreshRssHttpClient,
@@ -265,6 +305,90 @@ export class FreshRssSyncClient {
       const articles = parseItemContentsResponse(response.text);
       return articles
         ? { outcome: "ok", data: articles }
+        : { outcome: "unavailable" };
+    } catch {
+      return { outcome: "unavailable" };
+    }
+  }
+
+  /**
+   * Every article ID in a server state. A missing ID means something only when
+   * the whole list was read, so a partial list is never returned.
+   */
+  public async listState(
+    state: keyof typeof STATE_LIST_STREAMS,
+  ): Promise<FreshRssStateListResult> {
+    const articleIds = new Set<string>();
+    const usedCursors = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < STATE_LIST_PAGE_LIMIT; page++) {
+      const result = await this.listItemIds(
+        STATE_LIST_STREAMS[state],
+        STATE_LIST_PAGE_SIZE,
+        cursor,
+      );
+      if (result.outcome !== "ok") return { outcome: "unavailable" };
+      for (const id of result.data.itemRefs) articleIds.add(id);
+      const next = result.data.continuation;
+      if (next === null) return { outcome: "ok", articleIds };
+      if (usedCursors.has(next)) return { outcome: "unavailable" };
+      usedCursors.add(next);
+      cursor = next;
+    }
+    return { outcome: "too-many" };
+  }
+
+  /** The token that requests changing server state must carry. */
+  public async getWriteToken(): Promise<FreshRssRequestOutcome<string>> {
+    try {
+      const response = await this.httpClient.request({
+        url: `${this.endpoint}/reader/api/0/token`,
+        method: "GET",
+        headers: this.authHeaders(),
+        ...(this.signal ? { signal: this.signal } : {}),
+      });
+      if (isRejectedStatus(response.status))
+        return { outcome: "auth-rejected" };
+      const token = response.text.trim();
+      return response.status === 200 && token
+        ? { outcome: "ok", data: token }
+        : { outcome: "unavailable" };
+    } catch {
+      return { outcome: "unavailable" };
+    }
+  }
+
+  /**
+   * Sets one state on articles. FreshRSS answers OK for an article it does not
+   * hold too, so "ok" says the request arrived, not that anything changed.
+   */
+  public async setArticleState(
+    remoteArticleIds: readonly string[],
+    field: FreshRssArticleStateField,
+    value: boolean,
+    writeToken: string,
+  ): Promise<FreshRssRequestOutcome<void>> {
+    try {
+      const response = await this.httpClient.request({
+        url: `${this.endpoint}/reader/api/0/edit-tag`,
+        method: "POST",
+        body: [
+          `T=${encodeURIComponent(writeToken)}`,
+          `${value ? "a" : "r"}=${encodeURIComponent(STATE_TAGS[field])}`,
+          ...remoteArticleIds.map(
+            (id) => `i=${encodeURIComponent(freshRssItemId(id))}`,
+          ),
+        ].join("&"),
+        headers: {
+          ...this.authHeaders(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        ...(this.signal ? { signal: this.signal } : {}),
+      });
+      if (isRejectedStatus(response.status))
+        return { outcome: "auth-rejected" };
+      return response.status === 200 && response.text.trim() === "OK"
+        ? { outcome: "ok", data: undefined }
         : { outcome: "unavailable" };
     } catch {
       return { outcome: "unavailable" };
