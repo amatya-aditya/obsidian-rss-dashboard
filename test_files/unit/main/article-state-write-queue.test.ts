@@ -260,6 +260,35 @@ describe("facade article-state persistence (#1385)", () => {
     expect(sync).not.toHaveBeenCalled();
   });
 
+  it("keeps a user's read and star changes for FreshRSS with two-way sync on", async () => {
+    const { plugin } = await startPlugin();
+    const unsent = () =>
+      [...adapterFiles(app)]
+        .filter(([path]) => path.includes("/device-local/freshrss-unsent-"))
+        .map(([, contents]) => contents);
+    plugin.settings.feeds[0].excludeFromRefresh = true;
+
+    await plugin.updateArticle(GUID, FEED_URL, { read: true }, false);
+    await plugin.flushPendingWrites();
+    expect(unsent()).toEqual([]);
+
+    plugin.settings.freshRssTwoWay = {
+      endpoint: "https://reader.example.test/greader.php",
+      remoteUserId: "reader",
+      enabledAt: 1,
+    };
+    await plugin.updateArticle(GUID, FEED_URL, { starred: true }, false);
+    void plugin.queueArticleStateSave([
+      { feedUrl: FEED_URL, guid: GUID, changes: { read: false } },
+    ]);
+
+    await vi.waitFor(() => {
+      const [contents] = unsent();
+      expect(contents).toContain('"field":"starred","value":true');
+      expect(contents).toContain('"field":"read","value":false');
+    });
+  });
+
   it("updateArticle still writes feed content for a cover image change", async () => {
     const { plugin } = await startPlugin();
     const write = vi.spyOn(adapter(app), "write");

@@ -6,14 +6,18 @@ import type {
   SettingDefinitionPage,
 } from "obsidian";
 import { canonicalizeFreshRssEndpoint } from "../services/freshrss-connection-service";
+import {
+  createTwoWayRow,
+  type FreshRssTwoWaySettingsOwner,
+} from "./freshrss-two-way-settings";
 import type {
   FreshRssConnectionStatus,
   FreshRssSettings,
 } from "../types/types";
 
-interface FreshRssSettingsOwner {
+interface FreshRssSettingsOwner extends FreshRssTwoWaySettingsOwner {
   app: App;
-  settings: { freshRss?: FreshRssSettings };
+  settings: FreshRssTwoWaySettingsOwner["settings"];
   isStorageWriteBlocked: boolean;
   isReadOnlyStorage: boolean;
   isMultiFeedRefreshActive: boolean;
@@ -342,6 +346,7 @@ export function createFreshRssSettingsPage(
         desc: "The most recent FreshRSS pull attempt and successful pull.",
         render: (setting) => renderPullStatus(setting, owner),
       },
+      createTwoWayRow(owner),
     ],
   };
 }

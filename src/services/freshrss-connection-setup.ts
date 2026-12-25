@@ -31,6 +31,37 @@ import {
   type FreshRssSyncOwner,
 } from "./freshrss-sync-coordinator";
 import { createFreshRssHttpClient } from "./freshrss-request-url-client";
+import {
+  planFirstExchange,
+  type FreshRssFirstExchangePlan,
+} from "./freshrss-article-state-exchange";
+import type {
+  FreshRssConnectionScope,
+  FreshRssCredentialBundle,
+} from "./freshrss-connection-service";
+import { openFreshRssSession } from "./freshrss-session";
+import type { FreshRssTwoWaySync } from "./freshrss-two-way-sync";
+
+type ScopeRepository = Pick<
+  FreshRssConnectionScopeRepository,
+  "activate" | "readActiveScope" | "read" | "write"
+>;
+
+interface PullContext {
+  endpoint: string;
+  credentials: FreshRssCredentialBundle;
+  scope: FreshRssConnectionScope;
+  sidecarRepository: ScopeRepository;
+}
+
+export type FreshRssTwoWayComparison =
+  | {
+      outcome: "compared";
+      scope: FreshRssConnectionScope;
+      plan: FreshRssFirstExchangePlan;
+    }
+  | { outcome: "too-many" }
+  | Exclude<FreshRssSyncOutcome, { outcome: "synced" }>;
 
 export class FreshRssConnectionSetup {
   private generation = 0;
@@ -44,6 +75,7 @@ export class FreshRssConnectionSetup {
       feedId: string,
       expectedFeedUrl: string,
     ) => Promise<Feed["items"] | null>,
+    private readonly twoWay?: FreshRssTwoWaySync,
   ) {}
 
   public async saveConfiguration(
@@ -121,7 +153,7 @@ export class FreshRssConnectionSetup {
     }
 
     const sidecarPath = normalizePath(`${metadataPath}/freshrss-state.json`);
-    return testFreshRssConnection({
+    const status = await testFreshRssConnection({
       settings,
       secretStorage: this.app.secretStorage,
       connectionService: new FreshRssConnectionService(
@@ -134,9 +166,96 @@ export class FreshRssConnectionSetup {
       saveSettings: this.saveSettings,
       isCurrent,
     });
+    if (status === "connected" && isCurrent()) {
+      const scope = await this.createQueuedScopeRepository(
+        sidecarPath,
+        metadataPath,
+        generation,
+      ).readActiveScope();
+      if (scope) await this.twoWay?.turnOffForOtherAccount(scope);
+    }
+    return status;
   }
 
   public async syncNow(owner: FreshRssSyncOwner): Promise<FreshRssSyncOutcome> {
+    const context = await this.preparePull(owner, true);
+    if ("outcome" in context) return context;
+    const { endpoint, credentials, scope, sidecarRepository } = context;
+    const statePort = await this.createStatePort(scope, sidecarRepository);
+    owner.throwIfInactive();
+
+    const coordinator = new FreshRssSyncCoordinator({
+      httpClient: createFreshRssHttpClient(),
+      getSettings: this.getSettings,
+      saveSettings: this.saveSettings,
+      verifyPersistedFeeds: (feeds) => this.verifyPersistedFeeds(feeds),
+      sidecarRepository,
+      readOrphanFeedItems: (feedId, expectedFeedUrl) =>
+        this.readOrphanFeedItems?.(feedId, expectedFeedUrl) ??
+        Promise.resolve(null),
+      ...(statePort ? { statePort } : {}),
+    });
+    return coordinator.run({ endpoint, credentials, scope, owner });
+  }
+
+  /**
+   * Compares article states before two-way sync is turned on. Sends nothing
+   * and changes nothing.
+   */
+  public async compareForTwoWay(
+    owner: FreshRssSyncOwner,
+  ): Promise<FreshRssTwoWayComparison> {
+    const context = await this.preparePull(owner, false);
+    if ("outcome" in context) return context;
+    const { scope, sidecarRepository } = context;
+    const session = await openFreshRssSession(createFreshRssHttpClient(), {
+      ...context,
+      owner,
+    });
+    if (session.outcome !== "open") return session;
+    let sidecar;
+    try {
+      sidecar = await sidecarRepository.read(scope);
+    } catch {
+      return { outcome: "storage-failed" };
+    }
+    owner.throwIfInactive();
+    if (!sidecar) return { outcome: "scope-mismatch" };
+    const plan = await planFirstExchange({
+      client: session.client,
+      feeds: this.getSettings().feeds,
+      articleBindings: sidecar.articleBindings,
+      unsent: (await this.twoWay?.listUnsent(scope)) ?? [],
+      throwIfInactive: () => owner.throwIfInactive(),
+    });
+    if ("outcome" in plan) {
+      return plan.outcome === "too-many"
+        ? { outcome: "too-many" }
+        : { outcome: "server-unavailable" };
+    }
+    return { outcome: "compared", scope, plan };
+  }
+
+  private async createStatePort(
+    scope: FreshRssConnectionScope,
+    repository: ScopeRepository,
+  ) {
+    if (!this.twoWay || !this.getSettings().freshRssTwoWay) return undefined;
+    // An unreadable link file stops the pull itself, with its own message.
+    const sidecar = await repository.read(scope).catch(() => null);
+    return this.twoWay.createPort(
+      scope,
+      new Set(sidecar?.feedBindings.map((binding) => binding.feedId)),
+    );
+  }
+
+  /** Checks storage, credentials and the stored account, or says what is missing. */
+  private async preparePull(
+    owner: FreshRssSyncOwner,
+    recordAttempt: boolean,
+  ): Promise<
+    PullContext | Exclude<FreshRssSyncOutcome, { outcome: "synced" }>
+  > {
     owner.throwIfInactive();
     const pluginSettings = this.getSettings();
     const settings = pluginSettings.freshRss;
@@ -159,16 +278,7 @@ export class FreshRssConnectionSetup {
       return { outcome: "credentials-unavailable" };
     }
 
-    const previousLastPullAttemptAt = settings.lastPullAttemptAt;
-    settings.lastPullAttemptAt = Date.now();
-    try {
-      await this.saveSettings();
-    } catch {
-      if (previousLastPullAttemptAt === undefined) {
-        delete settings.lastPullAttemptAt;
-      } else {
-        settings.lastPullAttemptAt = previousLastPullAttemptAt;
-      }
+    if (recordAttempt && !(await this.recordPullAttempt(settings))) {
       return { outcome: "storage-failed" };
     }
     owner.throwIfInactive();
@@ -203,22 +313,30 @@ export class FreshRssConnectionSetup {
       return { outcome: "scope-mismatch" };
     }
 
-    const coordinator = new FreshRssSyncCoordinator({
-      httpClient: createFreshRssHttpClient(),
-      getSettings: this.getSettings,
-      saveSettings: this.saveSettings,
-      verifyPersistedFeeds: (feeds) => this.verifyPersistedFeeds(feeds),
-      sidecarRepository,
-      readOrphanFeedItems: (feedId, expectedFeedUrl) =>
-        this.readOrphanFeedItems?.(feedId, expectedFeedUrl) ??
-        Promise.resolve(null),
-    });
-    return coordinator.run({
+    return {
       endpoint: settings.endpoint,
       credentials,
       scope,
-      owner,
-    });
+      sidecarRepository,
+    };
+  }
+
+  private async recordPullAttempt(
+    settings: FreshRssSettings,
+  ): Promise<boolean> {
+    const previousLastPullAttemptAt = settings.lastPullAttemptAt;
+    settings.lastPullAttemptAt = Date.now();
+    try {
+      await this.saveSettings();
+      return true;
+    } catch {
+      if (previousLastPullAttemptAt === undefined) {
+        delete settings.lastPullAttemptAt;
+      } else {
+        settings.lastPullAttemptAt = previousLastPullAttemptAt;
+      }
+      return false;
+    }
   }
 
   public async getLinkedFeedIds(): Promise<ReadonlySet<string> | null> {
@@ -284,10 +402,7 @@ export class FreshRssConnectionSetup {
     sidecarPath: string,
     metadataPath: string,
     generation: number,
-  ): Pick<
-    FreshRssConnectionScopeRepository,
-    "activate" | "readActiveScope" | "read" | "write"
-  > {
+  ): ScopeRepository {
     const repository = new FreshRssConnectionScopeRepository(
       this.app.vault.adapter,
       {

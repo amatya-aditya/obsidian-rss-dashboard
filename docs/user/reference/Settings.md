@@ -371,13 +371,14 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ## FreshRSS
 
-| Setting                 | What it does                                                                           | Default |
-| ----------------------- | -------------------------------------------------------------------------------------- | ------- |
-| FreshRSS setup guide    | How to prepare your server, create the secret and connect.                             |         |
-| FreshRSS endpoint       | Enter your API endpoint. Changes apply when you test the connection.                   | Empty   |
-| SecretStorage reference | Link an Obsidian secret containing a JSON object with username and apiPassword fields. | Empty   |
-| Test connection         | Save the endpoint and reference, then test the FreshRSS connection.                    |         |
-| FreshRSS pull status    | The most recent FreshRSS pull attempt and successful pull.                             |         |
+| Setting                                           | What it does                                                                                                       | Default |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------- |
+| FreshRSS setup guide                              | How to prepare your server, create the secret and connect.                                                         |         |
+| FreshRSS endpoint                                 | Enter your API endpoint. Changes apply when you test the connection.                                               | Empty   |
+| SecretStorage reference                           | Link an Obsidian secret containing a JSON object with username and apiPassword fields.                             | Empty   |
+| Test connection                                   | Save the endpoint and reference, then test the FreshRSS connection.                                                |         |
+| FreshRSS pull status                              | The most recent FreshRSS pull attempt and successful pull.                                                         |         |
+| Sync read and starred articles in both directions | Off: RSS Dashboard only downloads from FreshRSS. On: read and starred articles are also exchanged at each refresh. | Off     |
 
 ## About
 

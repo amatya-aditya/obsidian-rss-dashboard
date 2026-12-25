@@ -8,12 +8,15 @@ covers:
   - src/services/freshrss-history-pull.ts
   - src/services/freshrss-normal-refresh.ts
   - src/services/freshrss-sync-client.ts
+  - src/services/freshrss-article-state-exchange.ts
+  - src/services/freshrss-two-way-sync.ts
   - src/settings/freshrss-settings.ts
+  - src/settings/freshrss-two-way-settings.ts
 ---
 
 # Connect to FreshRSS
 
-Connect RSS Dashboard to your [FreshRSS](https://freshrss.org/) server to read its articles in Obsidian. The connection is one-way: RSS Dashboard downloads from FreshRSS and changes nothing there.
+Connect RSS Dashboard to your [FreshRSS](https://freshrss.org/) server to read its articles in Obsidian. At first the connection is one-way: RSS Dashboard downloads from FreshRSS and changes nothing there. You can also [sync read and starred articles in both directions](#sync-read-and-starred-articles).
 
 _Added in 3.0.0._
 
@@ -29,13 +32,13 @@ _Added in 3.0.0._
 
 ## What the connection does
 
+Unless you turn on two-way sync:
+
 - It downloads your subscriptions and their articles.
 - Every article arrives as unread and not starred, whatever its state in FreshRSS. Labels are not copied.
 - What you do in RSS Dashboard, such as reading, starring, tagging and saving, stays there. FreshRSS does not see it.
 - Later changes to stars, labels and read marks in FreshRSS do not reach RSS Dashboard.
 - Feeds that are only in RSS Dashboard keep refreshing from their own websites.
-
-Two-way sync is not available.
 
 To add feeds from RSS Dashboard to FreshRSS, export OPML from RSS Dashboard and import the file in FreshRSS. Folders may not carry over exactly.
 
@@ -110,6 +113,27 @@ If the server cannot be reached, you can still read the articles you have, and y
 
 **FreshRSS pull status**, on the same settings page, shows the last attempt and the last successful pull.
 
+## Sync read and starred articles
+
+With two-way sync, an article that you read or star in RSS Dashboard is also read or starred in FreshRSS, and the other way round. Marking an article unread or removing a star works too. Tags, labels, saved articles and your list of subscriptions are not included.
+
+1. Connect to FreshRSS and refresh the dashboard at least once.
+2. Go to **Settings → RSS Dashboard → FreshRSS** and turn on **Sync read and starred articles in both directions**.
+3. RSS Dashboard compares both sides and shows how many articles will change on each. An article that is read or starred on one side becomes so on both. Select **Turn on**, or **Cancel** to change nothing.
+4. Refresh the dashboard.
+
+From then on, changes are exchanged at each refresh, not at the moment you make them:
+
+- If you changed an article in RSS Dashboard and it was also changed in FreshRSS before the next refresh, your change in RSS Dashboard wins.
+- If the server cannot be reached, your changes wait on this device until a later refresh sends them.
+- If FreshRSS no longer has an article that you changed, the change stays in RSS Dashboard only, and a notice says so.
+- Articles that a [keyword rule](Filter-articles-by-keyword.md#mark-hidden-articles-as-read) marks as read are not marked as read in FreshRSS.
+- New articles arrive with the read mark and star they have in FreshRSS.
+
+If your vault syncs between devices, the setting syncs too. Each device sends only the changes you made on it, so refresh a device before you put it away for a long time.
+
+To stop, turn the setting off. Both sides keep their read marks and stars. Changes that this device has not sent yet are not sent later.
+
 ## Use more than one device
 
 Secrets belong to one device and may not sync with your vault. If a device reports that the secret is unavailable, select or create the secret there and test the connection again. Before you set up a new device, see [Sync across devices](Sync-across-devices.md).
@@ -136,7 +160,8 @@ These messages appear on the FreshRSS settings page.
 After a refresh, a notice can report one of these results:
 
 - **FreshRSS pull was partial**: the notice names what was skipped. If a subscription or article matched several local ones, remove the duplicates and refresh again.
-- **The FreshRSS account changed**: test the connection again before you refresh.
+- **The FreshRSS account changed**: test the connection again before you refresh. After you connect another account, two-way sync is off until you turn it on again.
+- **Read and starred articles were not synced**: the server did not answer all requests, or it lists more than 100,000 unread or starred articles. Nothing is lost. Refresh again to retry.
 
 ## Related pages
 

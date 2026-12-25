@@ -119,7 +119,7 @@ If you have installed the separate Webpage HTML Export plugin, **Use web viewer*
 | **Image hosts**, for saved covers            | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                              |
 | **Your FreshRSS server**                     | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted. |
 
-FreshRSS is contacted when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**. The plugin only reads from the server, and does not send your read marks or stars back. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
+FreshRSS is contacted when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**. The plugin only reads from the server, unless you turn on **Sync read and starred articles in both directions**. It then also sends your read marks and stars at each refresh. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
 
 ## Contact as few services as possible
 

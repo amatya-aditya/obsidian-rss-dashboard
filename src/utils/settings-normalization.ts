@@ -3,6 +3,7 @@ import type {
   FeedItem,
   FreshRssConnectionStatus,
   FreshRssSettings,
+  FreshRssTwoWaySettings,
   MediaSettings,
   RssDashboardSettings,
 } from "../types/types";
@@ -83,6 +84,22 @@ function normalizeFreshRssSettings(
     normalized.lastSuccessfulPullAt = raw.lastSuccessfulPullAt;
   }
   return normalized;
+}
+
+function normalizeFreshRssTwoWaySettings(
+  raw: DeepPartial<FreshRssTwoWaySettings> | null | undefined,
+): FreshRssTwoWaySettings | undefined {
+  return typeof raw?.endpoint === "string" &&
+    raw.endpoint &&
+    typeof raw.remoteUserId === "string" &&
+    raw.remoteUserId &&
+    isFiniteNumber(raw.enabledAt)
+    ? {
+        endpoint: raw.endpoint,
+        remoteUserId: raw.remoteUserId,
+        enabledAt: raw.enabledAt,
+      }
+    : undefined;
 }
 
 const DEFAULT_FEED_KEYWORD_RULES = {
@@ -440,6 +457,9 @@ export function loadAndNormalizeSettings(
   if (rawData?.freshRss !== undefined) {
     settings.freshRss = normalizeFreshRssSettings(rawData.freshRss);
   }
+  const twoWay = normalizeFreshRssTwoWaySettings(rawData?.freshRssTwoWay);
+  if (twoWay) settings.freshRssTwoWay = twoWay;
+  else delete settings.freshRssTwoWay;
 
   applyLegacyStorageMode(settings, rawData);
   normalizeScalarFields(settings);

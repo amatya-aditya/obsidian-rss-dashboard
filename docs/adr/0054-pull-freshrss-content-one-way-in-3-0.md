@@ -29,6 +29,13 @@ from there. So a busy feed catches up over several refreshes, and the consequenc
 below about articles left outside the window no longer applies. The transfer is
 still one way.
 
+### Amendment, 2026-12-24
+
+One way is now the default, not the only mode. A setting that is off by default
+syncs read and starred state in both directions, as decided in
+[ADR 0061](0061-sync-read-and-starred-with-freshrss-on-request.md). With the
+setting off, this decision holds unchanged.
+
 ## Consequences
 
 - Users can keep their existing FreshRSS instance and read or save articles in Obsidian. Existing local feed placement and retention apply, and removal of a subscription in FreshRSS leaves the local feed in place. The separate starred-export import remains available. [Local data behavior](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/221) · [Starred import guide](../user/how-to/Import-starred-articles.md)

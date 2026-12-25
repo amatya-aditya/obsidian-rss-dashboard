@@ -7,12 +7,10 @@ import type {
 } from "../types/types";
 import { normalizeUrlForComparison } from "../utils/url-utils";
 import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
-import {
-  authenticateFreshRss,
-  identifyFreshRssUser,
-  type FreshRssConnectionScope,
-  type FreshRssCredentialBundle,
-  type FreshRssHttpClient,
+import type {
+  FreshRssConnectionScope,
+  FreshRssCredentialBundle,
+  FreshRssHttpClient,
 } from "./freshrss-connection-service";
 import {
   FreshRssConnectionScopeRepository,
@@ -23,10 +21,10 @@ import {
   type FreshRssSyncContinuation,
   type FreshRssSyncCheckpoint,
 } from "./freshrss-connection-scope-repository";
-import {
+import type {
   FreshRssSyncClient,
-  type FreshRssRemoteArticle,
-  type FreshRssSubscription,
+  FreshRssRemoteArticle,
+  FreshRssSubscription,
 } from "./freshrss-sync-client";
 import {
   pullSubscriptionHistory,
@@ -34,6 +32,12 @@ import {
   writePullPosition,
   type FreshRssPullPosition,
 } from "./freshrss-history-pull";
+import {
+  exchangeArticleStates,
+  type FreshRssStateExchange,
+} from "./freshrss-article-state-exchange";
+import { openFreshRssSession } from "./freshrss-session";
+import type { FreshRssStatePort } from "./freshrss-two-way-sync";
 import { getMetadataPath } from "./metadata-location";
 import { articleStateFromItem } from "./user-state-journal";
 
@@ -41,6 +45,14 @@ export interface FreshRssSyncOwner {
   signal: AbortSignal;
   beginCommit(): void;
   throwIfInactive(): void;
+}
+
+export interface FreshRssStateExchangeSummary {
+  outcome: FreshRssStateExchange["outcome"];
+  sentCount: number;
+  receivedCount: number;
+  goneCount: number;
+  unsentCount: number;
 }
 
 export type FreshRssSyncOutcome =
@@ -54,6 +66,8 @@ export type FreshRssSyncOutcome =
       limitedFeedCount: number;
       importedArticleCount: number;
       partial: boolean;
+      /** Only present while two-way sync is on. */
+      articleStates?: FreshRssStateExchangeSummary;
     }
   | { outcome: "incomplete" }
   | { outcome: "credentials-rejected" }
@@ -85,6 +99,8 @@ export interface FreshRssSyncCoordinatorDeps {
     feedId: string,
     expectedFeedUrl: string,
   ) => Promise<FeedItem[] | null>;
+  /** Present while two-way sync of article states is on. */
+  statePort?: FreshRssStatePort;
 }
 
 interface FreshRssSyncAccumulator {
@@ -142,7 +158,11 @@ function createFeedId(): string {
   );
 }
 
-function toFeedItem(article: FreshRssRemoteArticle, feed: Feed): FeedItem {
+function toFeedItem(
+  article: FreshRssRemoteArticle,
+  feed: Feed,
+  usesServerState: boolean,
+): FeedItem {
   return {
     title: article.title,
     link: article.link ?? "",
@@ -157,7 +177,8 @@ function toFeedItem(article: FreshRssRemoteArticle, feed: Feed): FeedItem {
     coverImage: "",
     content: article.content ?? undefined,
     author: article.author ?? undefined,
-    read: false,
+    read: usesServerState && article.state.read,
+    ...(usesServerState && article.state.starred ? { starred: true } : {}),
   };
 }
 
@@ -396,6 +417,7 @@ function resolveArticleIdentity(
 function prepareImportedArticles(
   articles: readonly FreshRssRemoteArticle[],
   feed: Feed,
+  usesServerState: boolean,
 ): {
   articles: FreshRssRemoteArticle[];
   items: FeedItem[];
@@ -435,11 +457,18 @@ function prepareImportedArticles(
   }
 
   const items = importableArticles.map((article) => {
-    const item = toFeedItem(article, feed);
+    const item = toFeedItem(article, feed, usesServerState);
     const existing = feed.items.find(
       (candidate) => candidate.guid === item.guid,
     );
-    if (existing) Object.assign(item, articleStateFromItem(existing));
+    if (existing) {
+      const { read, starred } = item;
+      Object.assign(item, articleStateFromItem(existing));
+      // An article this vault had before its feed was linked keeps its marks
+      // and gains the server's.
+      if (read) item.read = true;
+      if (starred) item.starred = true;
+    }
     return item;
   });
   return { articles: importableArticles, items, ambiguous };
@@ -607,6 +636,15 @@ function createSyncAccumulator(
   };
 }
 
+function isPullComplete(state: FreshRssSyncAccumulator): boolean {
+  return (
+    state.failedFeedCount === 0 &&
+    state.ambiguousSubscriptionCount === 0 &&
+    state.ambiguousArticleCount === 0 &&
+    state.limitedFeedCount === 0
+  );
+}
+
 export class FreshRssSyncCoordinator {
   constructor(private readonly deps: FreshRssSyncCoordinatorDeps) {}
 
@@ -622,40 +660,9 @@ export class FreshRssSyncCoordinator {
       input.endpoint,
     );
 
-    const authResult = await authenticateFreshRss(
-      this.deps.httpClient,
-      input.endpoint,
-      input.credentials,
-      owner.signal,
-    );
-    owner.throwIfInactive();
-    if (authResult.outcome !== "authenticated") {
-      return { outcome: authResult.outcome };
-    }
-
-    const identityResult = await identifyFreshRssUser(
-      this.deps.httpClient,
-      input.endpoint,
-      authResult.authToken,
-      owner.signal,
-    );
-    owner.throwIfInactive();
-    if (identityResult.outcome !== "identified") {
-      return { outcome: identityResult.outcome };
-    }
-    if (
-      input.scope.endpoint !== input.endpoint ||
-      identityResult.remoteUserId !== input.scope.remoteUserId
-    ) {
-      return { outcome: "scope-mismatch" };
-    }
-
-    const client = new FreshRssSyncClient(
-      this.deps.httpClient,
-      input.endpoint,
-      authResult.authToken,
-      owner.signal,
-    );
+    const session = await openFreshRssSession(this.deps.httpClient, input);
+    if (session.outcome !== "open") return session;
+    const { client } = session;
     const subscriptionsResult = await client.listSubscriptions();
     owner.throwIfInactive();
     if (subscriptionsResult.outcome === "auth-rejected") {
@@ -693,11 +700,10 @@ export class FreshRssSyncCoordinator {
       recordSubscriptionResult(syncState, result);
     }
 
+    const exchange = await this.exchangeStates(client, syncState, owner);
+
     if (
-      syncState.failedFeedCount === 0 &&
-      syncState.ambiguousSubscriptionCount === 0 &&
-      syncState.ambiguousArticleCount === 0 &&
-      syncState.limitedFeedCount === 0 &&
+      isPullComplete(syncState) &&
       settings.freshRss &&
       isConfigurationCurrent()
     ) {
@@ -712,6 +718,10 @@ export class FreshRssSyncCoordinator {
     if (previousStatus) syncState.settingsChanged = true;
 
     owner.throwIfInactive();
+    // Nothing may wait between this and the commit, or a click could get lost.
+    if (exchange && this.deps.statePort?.apply(syncState.feeds, exchange)) {
+      syncState.settingsChanged = true;
+    }
     await commitFreshRssSync({
       settings,
       startKeys,
@@ -738,6 +748,7 @@ export class FreshRssSyncCoordinator {
       sidecarRepository: this.deps.sidecarRepository,
       owner,
     });
+    const articleStates = exchange && (await this.finishExchange(exchange));
 
     return {
       outcome: "synced",
@@ -749,6 +760,48 @@ export class FreshRssSyncCoordinator {
       limitedFeedCount: syncState.limitedFeedCount,
       importedArticleCount: syncState.importedArticleCount,
       partial: syncState.partial,
+      ...(articleStates ? { articleStates } : {}),
+    };
+  }
+
+  /** Null while two-way sync is off. Sends changes, but applies none here. */
+  private async exchangeStates(
+    client: FreshRssSyncClient,
+    syncState: FreshRssSyncAccumulator,
+    owner: FreshRssSyncOwner,
+  ): Promise<FreshRssStateExchange | null> {
+    const { statePort } = this.deps;
+    if (!statePort) return null;
+    const { unsent, seen } = await statePort.load();
+    owner.throwIfInactive();
+    return exchangeArticleStates({
+      client,
+      feeds: syncState.feeds,
+      articleBindings: syncState.articleBindings,
+      unsent,
+      seen,
+      throwIfInactive: () => owner.throwIfInactive(),
+    });
+  }
+
+  private async finishExchange(
+    exchange: FreshRssStateExchange,
+  ): Promise<FreshRssStateExchangeSummary> {
+    try {
+      await this.deps.statePort?.finish(exchange);
+    } catch (error) {
+      // Harmless: the next refresh sends and compares the same states again.
+      console.error(
+        "[RSS Dashboard] The FreshRSS exchange could not be recorded:",
+        error,
+      );
+    }
+    return {
+      outcome: exchange.outcome,
+      sentCount: exchange.sentCount,
+      receivedCount: exchange.received.length,
+      goneCount: exchange.goneCount,
+      unsentCount: this.deps.statePort?.countUnsent() ?? 0,
     };
   }
 
@@ -836,7 +889,11 @@ export class FreshRssSyncCoordinator {
     });
     if (pullResult.outcome !== "ok") return pullResult.outcome;
 
-    const prepared = prepareImportedArticles(pullResult.articles, feed);
+    const prepared = prepareImportedArticles(
+      pullResult.articles,
+      feed,
+      this.deps.statePort !== undefined,
+    );
     const newItems = prepared.items;
     const heldGuids = new Set(feed.items.map((item) => item.guid));
     const updatedFeed = applyFeedRetentionLimits(
