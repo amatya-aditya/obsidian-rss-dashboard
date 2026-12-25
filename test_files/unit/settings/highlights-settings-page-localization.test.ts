@@ -193,13 +193,16 @@ describe("Highlights page under Russian", () => {
 
     expect(names(containerEl)).toEqual(
       expect.arrayContaining([
+        "Подсветка",
         "Включить подсветку слов",
         "Где подсвечивать",
         "Подсвечивать в заголовках",
         "Подсвечивать в кратких содержаниях",
         "Подсвечивать в тексте",
         "Подсвечиваемые слова",
+        "Список слов для подсветки",
         "Добавить новое слово",
+        "Новое слово",
         "Слово или фраза",
         "Только целые слова",
         "С учётом регистра",
@@ -252,10 +255,19 @@ describe("Highlights page under Russian", () => {
 
   it("translates the add form", () => {
     const empty = render([]);
+    expect(descriptions(empty)).toContain(
+      "Добавьте слово или фразу в список подсветки.",
+    );
     expect(buttonTexts(empty)).toContain("Добавить слово");
     expect(
       empty.querySelector<HTMLInputElement>('input[type="text"]')?.placeholder,
     ).toBe("Введите слово для подсветки");
+  });
+
+  it("shows the empty-list text in Russian", () => {
+    expect(render([]).textContent).toContain(
+      "Слов пока нет. Добавьте слово ниже.",
+    );
   });
 
   it("shows the notices in Russian", async () => {
@@ -289,10 +301,9 @@ describe("Highlights page under Russian", () => {
     if (!remove) throw new Error("Delete button not found");
     remove.click();
     await flush();
-    // No Russian text yet, so the notice falls back to English.
     expect(notice).toHaveBeenCalledWith(
       "[Stub Notice]",
-      'Deleted highlight word "alpha"',
+      "Слово подсветки «alpha» удалено",
     );
   });
 });

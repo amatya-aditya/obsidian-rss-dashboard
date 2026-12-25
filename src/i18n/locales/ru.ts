@@ -115,4 +115,12 @@ export const ru: LocaleCatalog = {
     "Искать это слово или фразу только с точным регистром букв",
   "Highlight color": "Цвет подсветки",
   "Add word": "Добавить слово",
+  Saving: "Сохранение",
+  Highlighting: "Подсветка",
+  "Highlight word list": "Список слов для подсветки",
+  "New word": "Новое слово",
+  "Add a word or phrase to the highlight list.":
+    "Добавьте слово или фразу в список подсветки.",
+  "No words yet. Add one below.": "Слов пока нет. Добавьте слово ниже.",
+  'Deleted highlight word "{word}"': "Слово подсветки «{word}» удалено",
 };
