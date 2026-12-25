@@ -15,6 +15,7 @@ import RssDashboardPlugin from "../../../main";
 import {
   DEFAULT_SETTINGS,
   type Feed,
+  type FreshRssSettings,
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import { SETTINGS_ANCESTOR_STORAGE_KEY } from "../../../src/utils/settings-loader";
@@ -25,6 +26,12 @@ const SHARD_FOLDER = ".rss-dashboard-data/feeds";
 const VAULT_FOLDER = "Sync/rss";
 const VAULT_DATA_PATH = `${VAULT_FOLDER}/data.json`;
 const SETTLE_MS = 10_000;
+
+const FRESHRSS: FreshRssSettings = {
+  endpoint: "https://reader.example.test/api/greader.php",
+  credentialReference: "freshrss",
+  status: "connected",
+};
 
 type Mode = "plugin-default" | "vault-location";
 
@@ -449,6 +456,41 @@ describe.each(["plugin-default", "vault-location"] as const)(
       expect(plugin.settings.lastRefreshTimestamp).toBe(2_000);
       expect(plugin.settings.lastGlobalRefreshCompletedAt).toBe(2_000);
       expect(notices()).toBe(0);
+    });
+
+    it("tells the user nothing when both devices only pulled from FreshRSS (#2271)", async () => {
+      const { plugin, initial, deliver, notices } = await startPlugin(mode);
+      const pulledAt = (time: number) => ({
+        ...fileFrom(initial, {}),
+        freshRss: { ...FRESHRSS, lastPullAttemptAt: time },
+      });
+      await deliver(pulledAt(1_000));
+
+      plugin.settings.freshRss!.lastPullAttemptAt = 2_000;
+      await plugin.saveSettings();
+      await deliver(pulledAt(3_000));
+
+      expect(notices()).toBe(0);
+      expect(plugin.settings.freshRss?.lastPullAttemptAt).toBe(3_000);
+    });
+
+    it("keeps a FreshRSS address changed here when the other device only pulled (#2271)", async () => {
+      const { plugin, initial, deliver, diskSettings, notices } =
+        await startPlugin(mode);
+      const file = { ...fileFrom(initial, {}), freshRss: FRESHRSS };
+      await deliver(file);
+
+      const endpoint = "https://new.example.test/api/greader.php";
+      plugin.settings.freshRss = { ...FRESHRSS, endpoint };
+      await plugin.saveSettings();
+      await deliver({
+        ...file,
+        freshRss: { ...FRESHRSS, lastPullAttemptAt: 3_000 },
+      });
+
+      expect(notices()).toBe(0);
+      expect(plugin.settings.freshRss?.endpoint).toBe(endpoint);
+      expect(diskSettings().freshRss).toMatchObject({ endpoint });
     });
 
     it("keeps the articles and the shard of a feed edited here and deleted there", async () => {

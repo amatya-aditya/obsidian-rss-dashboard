@@ -101,6 +101,10 @@ whole.
 - **Bookkeeping.** Settings every device rewrites on its own refresh or launch
   (`lastRefreshTimestamp`, `lastGlobalRefreshCompletedAt`, `lastShownVersion`)
   take the delivered value without a report or a Notice, since no edit was lost.
+  The FreshRSS connection holds two such times, `lastPullAttemptAt` and
+  `lastSuccessfulPullAt`. The merge compares the connection without them,
+  so a pull on one device neither hides nor undoes a connection change made on
+  the other (#2271).
 - **Reporting.** The merge writes to `storageLog` by entry id and never logs
   values. A same-entry conflict that discards a local value also shows one short
   Notice with no values.

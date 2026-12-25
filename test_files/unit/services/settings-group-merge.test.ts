@@ -534,3 +534,79 @@ describe("merging a delivered file against an ancestor (ADR 0036)", () => {
     expect(groupsKeptFromMemory(ancestor, base, merged)).toEqual([]);
   });
 });
+
+describe("the FreshRSS connection of two devices (#2271)", () => {
+  const connection = {
+    endpoint: "https://reader.example.test/api/greader.php",
+    credentialReference: "freshrss",
+    status: "connected",
+  };
+  const pulled = (attempt: number, success: number, changes = {}) => ({
+    freshRss: {
+      ...connection,
+      lastPullAttemptAt: attempt,
+      lastSuccessfulPullAt: success,
+      ...changes,
+    },
+  });
+  const base = pulled(100, 110);
+  const merge = (
+    disk: Record<string, unknown>,
+    memory: Record<string, unknown>,
+  ) =>
+    mergeSettingsAgainstAncestor(digestSettings(base), disk, memory, {
+      diskWinsConflicts: true,
+    });
+
+  it("reports and rewrites nothing when both devices only pulled", () => {
+    const delivered = pulled(200, 210);
+    const result = merge(delivered, pulled(300, 310));
+
+    expect(result.conflicts).toEqual([]);
+    expect(
+      groupsKeptFromMemory(digestSettings(base), delivered, result.merged),
+    ).toEqual([]);
+  });
+
+  it("keeps a connection change made here when the other device only pulled", () => {
+    const moved = {
+      freshRss: {
+        endpoint: "https://new.example.test/api/greader.php",
+        credentialReference: "freshrss",
+        status: "test-required",
+      },
+    };
+    const result = merge(pulled(200, 210), moved);
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.merged).toEqual(moved);
+    expect(
+      groupsKeptFromMemory(
+        digestSettings(base),
+        pulled(200, 210),
+        result.merged,
+      ),
+    ).toEqual(["freshRss"]);
+  });
+
+  it("takes a delivered connection change when this device only pulled", () => {
+    const moved = {
+      freshRss: { ...connection, credentialReference: "other-secret" },
+    };
+    const result = merge(moved, pulled(300, 310));
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.merged).toEqual(moved);
+  });
+
+  it("still reports a connection that both devices changed", () => {
+    const delivered = pulled(200, 210, { credentialReference: "one" });
+    const result = merge(
+      delivered,
+      pulled(300, 310, { credentialReference: "two" }),
+    );
+
+    expect(result.conflicts).toEqual(["freshRss"]);
+    expect(result.merged).toEqual(delivered);
+  });
+});

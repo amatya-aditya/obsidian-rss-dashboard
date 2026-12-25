@@ -57,6 +57,15 @@ const SETTINGS_BOOKKEEPING = new Set([
   "lastShownVersion",
 ]);
 
+/**
+ * When each device last pulled from FreshRSS. The times sit beside the
+ * connection the user edits, so a pull must not look like an edit of it (#2271).
+ */
+const FRESHRSS_PULL_TIMES = [
+  "lastPullAttemptAt",
+  "lastSuccessfulPullAt",
+] as const;
+
 /** Fields the merge owns rather than compares. */
 const FEED_OWNED = ["items"] as const;
 const FOLDER_OWNED = ["subfolders"] as const;
@@ -193,6 +202,13 @@ function groupJson(value: unknown): string {
 
 function groupHash(value: unknown): string {
   return hashText(groupJson(value));
+}
+
+/** The hash of a whole settings group, without the times a pull writes. */
+function settingHash(key: string, value: unknown): string {
+  return key === "freshRss" && isRecord(value)
+    ? groupHash(withoutKeys(value, FRESHRSS_PULL_TIMES))
+    : groupHash(value);
 }
 
 /** Everything about an entry the merge compares, with owned and churn fields removed. */
@@ -729,7 +745,7 @@ export function digestSettings(
   const groups: Record<string, string> = {};
   for (const key of Object.keys(data)) {
     if (NOT_GROUPS.has(key)) continue;
-    groups[key] = groupHash(data[key]);
+    groups[key] = settingHash(key, data[key]);
   }
   const ancestor: SettingsAncestor = { groups };
 
@@ -1039,8 +1055,8 @@ export function mergeSettingsAgainstAncestor(
 
   for (const key of keys) {
     const base = ancestor.groups[key] ?? missing;
-    const onDisk = groupHash(disk[key]);
-    const inMemory = groupHash(memory[key]);
+    const onDisk = settingHash(key, disk[key]);
+    const inMemory = settingHash(key, memory[key]);
     const mustYield = hasSpentOverride(ancestor, key, onDisk, inMemory);
     if (onDisk === base && !mustYield) continue;
     if (inMemory === onDisk) continue;
@@ -1131,7 +1147,7 @@ function groupSignature(key: string, value: unknown): string {
       })
       .join(",");
   }
-  return groupHash(value);
+  return settingHash(key, value);
 }
 
 /**
