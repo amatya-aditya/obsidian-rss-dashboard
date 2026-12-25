@@ -80,10 +80,7 @@ function actionsGroup(plugin: Plugin): SettingDefinitionGroup {
         "rss-dashboard-import-export-native",
         "rss-dashboard-settings-reviewed",
       );
-      renderStagedStorageRecoveryStatus(setting.settingEl, {
-        issues: plugin.stagedArrivalRecoveryIssues,
-        onRetry: () => void plugin.retryStagedStorageRecovery(),
-      });
+      renderStagedStorageRecoveryStatus(setting.settingEl, plugin);
       renderImportExportSettingsSections(setting.settingEl, plugin);
     },
   };

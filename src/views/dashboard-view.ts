@@ -1473,10 +1473,7 @@ export class RssDashboardView extends ItemView {
         contentContainer.empty();
       }
       contentContainer.removeClass("rss-inline-reader-pane");
-      renderStagedStorageRecoveryStatus(contentContainer, {
-        issues: this.plugin.stagedArrivalRecoveryIssues,
-        onRetry: () => void this.plugin.retryStagedStorageRecovery(),
-      });
+      renderStagedStorageRecoveryStatus(contentContainer, this.plugin);
       renderPluginFolderDataMissingBanner(contentContainer, {
         isMissing: this.plugin.isPluginFolderDataMissing,
       });
@@ -2440,7 +2437,7 @@ export class RssDashboardView extends ItemView {
       });
       setIcon(alertEl.createSpan(), "alert-triangle");
       alertEl.createSpan({
-        text: "user-state.json could not be read. Read, starred, and tag changes are not being saved. Fix or remove the file, then reload the plugin.",
+        text: "user-state.json could not be read. Read, starred, and tag changes are not being saved. Do not delete the file; use the recovery options above.",
       });
     }
     if (shardFolderHiddenFromSync) {

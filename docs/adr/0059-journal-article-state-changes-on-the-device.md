@@ -103,6 +103,19 @@ wrote it ([#2129](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues
 A line that this version cannot read stays in the journal, because a newer version
 may have written it.
 
+**The device also keeps two older copies of the shared file.** A device crash can
+empty a file that was written shortly before, and the journal alone does not hold
+marks older than 30 days. A save therefore copies the shared file next to the
+journal, at most once an hour, over the older of the two copies. One crash can
+then damage only one of them. Until the second copy exists, one crash can damage
+the shared file and its only copy. A damaged shared file is replaced by the newest
+usable copy, and the journal adds the later changes. If sync delivers a usable
+file before the next save, that file is loaded first, so the older marks never
+overwrite newer ones. A missing file is replaced only when the user chooses to,
+because it may still be arriving through sync. The exception is a crash that left
+only a damaged temporary file of this device, which counts as a damaged file
+([#2268](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2268)).
+
 **The journal obeys the read-only rule.** A read-only vault, or one whose
 settings failed to load, writes no journal records
 ([ADR 0024](0024-enforce-the-read-only-cutoff-at-the-persistence-choke-point.md)).

@@ -4,7 +4,10 @@ import type {
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
-import { renderStagedStorageRecoveryStatus } from "../components/staged-storage-recovery-status";
+import {
+  renderStagedStorageRecoveryStatus,
+  type StorageRecoveryHost,
+} from "../components/staged-storage-recovery-status";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import {
   asContainer,
@@ -25,10 +28,8 @@ import {
   type StorageSettingsPlugin,
 } from "./tabs/storage-settings-sections";
 
-export type StorageSettingsPagePlugin = StorageSettingsPlugin & {
-  stagedArrivalRecoveryIssues?: readonly string[];
-  retryStagedStorageRecovery(): Promise<void>;
-};
+export type StorageSettingsPagePlugin = StorageSettingsPlugin &
+  StorageRecoveryHost;
 
 type Plugin = StorageSettingsPagePlugin;
 
@@ -59,10 +60,7 @@ function createStatusBanners(
     custom("Storage notices", "", (setting) => {
       const containerEl = asContainer(setting);
       containerEl.addClass("rss-dashboard-settings-surface");
-      renderStagedStorageRecoveryStatus(containerEl, {
-        issues: plugin.stagedArrivalRecoveryIssues,
-        onRetry: () => void plugin.retryStagedStorageRecovery(),
-      });
+      renderStagedStorageRecoveryStatus(containerEl, plugin);
       renderStorageReadOnlyBanner(containerEl, {
         isReadOnly: plugin.isReadOnlyStorage,
         storageMode: plugin.settings.storageMode,

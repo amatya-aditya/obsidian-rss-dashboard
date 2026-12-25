@@ -10,6 +10,7 @@ covers:
   - src/services/storage-cleanup.ts
   - src/services/storage-defaults.ts
   - src/services/storage-health-check.ts
+  - src/services/user-state-copies.ts
   - src/services/user-state-journal.ts
   - src/services/user-state-store.ts
   - src/settings/tabs/storage-settings-sections.ts
@@ -133,11 +134,16 @@ Migration changes nothing when it cannot read all of your old data. It names the
 
 _Added in 3.0.0._
 
-On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, including `user-state.json`, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of what is missing or damaged. The list names feeds, not file paths. It does this so that an incomplete copy never replaces a complete one.
+On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of what is missing or damaged. The list names feeds, not file paths. It does this so that an incomplete copy never replaces a complete one.
 
 1. Leave Obsidian open and let sync finish. The plugin checks again when files arrive, and starts saving again when they are all there.
 2. If the message stays after the files have arrived, select **Retry validation**.
 3. If a file never arrives, restore it from a device or backup that you trust. Feed files belong in your **Feed storage folder** and `user-state.json` in your **Metadata data.json location**. Feed file names are codes, not feed titles. If you cannot tell which file you need, copy all the feed files.
+4. If only `user-state.json` is the problem and you cannot get it back, use one of the buttons under **Storage recovery in progress**:
+   - **Restore older copy** brings back your read, starred, saved and tag marks from a copy that the plugin keeps on this device. The button appears only if there is one.
+   - **Start with empty marks** continues without the file. Only the changes that this device recorded in about the last 30 days are kept. Syncing can clear the marks on your other devices too.
+
+A damaged `user-state.json` does not make the plugin read-only if this device has an older copy. The plugin then restores it without asking and shows a message. A crash of your phone or computer can damage the file.
 
 > [!WARNING]
 > Do not delete the damaged files or create empty ones in place of missing ones. **Repair/rebuild storage** cannot bring back articles that this device never loaded.

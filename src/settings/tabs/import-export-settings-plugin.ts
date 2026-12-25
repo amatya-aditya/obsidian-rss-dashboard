@@ -3,6 +3,7 @@ import type { App, WorkspaceLeaf } from "obsidian";
 import type { ImportResult } from "../../services/import-export-service";
 import type { PersistSettingsOptions } from "../../services/feed-storage-runner";
 import type { ImportOpmlModal } from "../../modals/import-opml-modal";
+import type { StorageRecoveryHost } from "../../components/staged-storage-recovery-status";
 import type { RssDashboardSettings } from "../../types/types";
 
 /**
@@ -13,7 +14,7 @@ export type ImportModalPlugin = ConstructorParameters<
   typeof ImportOpmlModal
 >[1];
 
-export interface ImportExportSettingsPlugin {
+export interface ImportExportSettingsPlugin extends StorageRecoveryHost {
   isStorageWriteBlocked: boolean;
   isStagedArrivalReadOnly: boolean;
   stagedArrivalRecoveryIssues: string[];

@@ -24,7 +24,12 @@ import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
 import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { getManualTagUpdates } from "../utils/tag-utils";
 import { refreshTagMultiSelectMenuColors } from "../components/tag-multi-select-menu";
+import {
+  renderStagedStorageRecoveryStatus,
+  type StorageRecoveryHost,
+} from "../components/staged-storage-recovery-status";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
+import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 import { setIcon, Scope } from "obsidian";
 import {
   addMathTurndownRule,
@@ -177,6 +182,17 @@ const STARRED_IMPORT_OPEN_IN_BROWSER_TEXT = "Open in browser";
 const STARRED_IMPORT_FETCH_FAILED_NOTICE = "Could not fetch article content.";
 
 export const RSS_READER_VIEW_TYPE = "rss-reader-view";
+
+/** The plugin operations the Reader looks up at runtime. */
+interface ReaderHostPlugin extends StorageRecoveryHost {
+  saveSettings: () => Promise<void>;
+  refreshOpenTagColorViews?: () => Promise<void>;
+  toggleVideoFocusMode?: () => void;
+  openStorageMigrationModal?: () => void;
+  exportPortableDataBundle?: () => Promise<void>;
+  isReadOnlyStorage?: boolean;
+  isStorageWriteBlocked?: boolean;
+}
 const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 250;
 /** Per-Obsidian-session return target; navigation state is never persisted. */
 const lastClosedMainReaderArticles = new WeakMap<App, FeedItem>();
@@ -189,7 +205,7 @@ export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
   private openInBrowserButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
-  private storageBanner: HTMLElement | null = null;
+  private storageNotices: HTMLElement[] = [];
   private titleElement!: HTMLElement;
   private articleSaverProvider: () => ArticleSaver;
   private settingsProvider: () => RssDashboardSettings;
@@ -1315,21 +1331,38 @@ export class ReaderView extends ItemView {
     return Promise.resolve();
   }
 
-  /** Shows or removes the banner to match storage, which migration changes (#2231). */
+  /**
+   * Shows or removes the storage notices to match storage, which migration
+   * (#2231) and recovery change. Only a deprecated storage mode can migrate; a
+   * Shard storage v2 vault with missing files gets the recovery status (#2268).
+   */
   public syncStorageReadOnlyBanner(): void {
-    this.storageBanner?.remove();
-    this.storageBanner = renderStorageReadOnlyBanner(this.contentEl, {
-      isReadOnly: this.isReadOnlyStorage(),
+    for (const notice of this.storageNotices) notice.remove();
+    const plugin = this.getRssDashboardPlugin();
+    const recovery = renderStagedStorageRecoveryStatus(
+      this.contentEl,
+      plugin ?? {},
+    );
+    const banner = renderStorageReadOnlyBanner(this.contentEl, {
+      isReadOnly: plugin?.isReadOnlyStorage ?? this.isDeprecatedStorage(),
       storageMode: this.settings.storageMode,
       onMigrate: () =>
         this.getRssDashboardPlugin()?.openStorageMigrationModal?.(),
       onExport: () =>
         void this.getRssDashboardPlugin()?.exportPortableDataBundle?.(),
     });
-    // A later sync must not append it below the article.
-    if (this.storageBanner && this.readingContainer) {
-      this.contentEl.insertBefore(this.storageBanner, this.readingContainer);
+    this.storageNotices = [recovery, banner].filter(
+      (notice): notice is HTMLElement => notice !== null,
+    );
+    // A later sync must not append them below the article.
+    if (!this.readingContainer) return;
+    for (const notice of this.storageNotices) {
+      this.contentEl.insertBefore(notice, this.readingContainer);
     }
+  }
+
+  private isDeprecatedStorage(): boolean {
+    return isDeprecatedStorageMode(this.settings.storageMode);
   }
 
   private isReadOnlyStorage(): boolean {
@@ -1337,8 +1370,7 @@ export class ReaderView extends ItemView {
     return (
       plugin?.isStorageWriteBlocked ??
       plugin?.isReadOnlyStorage ??
-      (this.settings.storageMode === "legacy-json" ||
-        this.settings.storageMode === "vault-shards")
+      this.isDeprecatedStorage()
     );
   }
 
@@ -3165,15 +3197,7 @@ export class ReaderView extends ItemView {
    * plugin-level operations (settings save, tag-colour refresh, focus-mode
    * toggle) without importing `main.ts`.
    */
-  private getRssDashboardPlugin(): {
-    saveSettings: () => Promise<void>;
-    refreshOpenTagColorViews?: () => Promise<void>;
-    toggleVideoFocusMode?: () => void;
-    openStorageMigrationModal?: () => void;
-    exportPortableDataBundle?: () => Promise<void>;
-    isReadOnlyStorage?: boolean;
-    isStorageWriteBlocked?: boolean;
-  } | null {
+  private getRssDashboardPlugin(): ReaderHostPlugin | null {
     try {
       const appWithPlugins = this.app as unknown as {
         plugins?: {
@@ -3205,15 +3229,7 @@ export class ReaderView extends ItemView {
           }
         | undefined;
       if (plugin && typeof plugin.saveSettings === "function") {
-        return plugin as {
-          saveSettings: () => Promise<void>;
-          refreshOpenTagColorViews?: () => Promise<void>;
-          toggleVideoFocusMode?: () => void;
-          openStorageMigrationModal?: () => void;
-          exportPortableDataBundle?: () => Promise<void>;
-          isReadOnlyStorage?: boolean;
-          isStorageWriteBlocked?: boolean;
-        };
+        return plugin as ReaderHostPlugin;
       }
     } catch {
       return null;

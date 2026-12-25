@@ -53,4 +53,33 @@ describe("an open Reader's read-only storage banner", () => {
     await refresh();
     expect(banner()).toBeNull();
   });
+
+  // Shard storage v2 has nothing to migrate to (#2268).
+  it("shows the recovery status, not Migrate, for a v2 vault with a missing file", async () => {
+    const app = new App();
+    Object.assign(app, {
+      plugins: {
+        plugins: {
+          "rss-dashboard": {
+            isReadOnlyStorage: false,
+            isStorageWriteBlocked: true,
+            stagedArrivalRecoveryIssues: ["user-state.json is missing"],
+            saveSettings: vi.fn(),
+          },
+        },
+      },
+    });
+    const view = new ReaderView(
+      { app } as unknown as WorkspaceLeaf,
+      { ...DEFAULT_SETTINGS, useWebViewer: false },
+      { saveArticle: vi.fn() } as never,
+      vi.fn(),
+      vi.fn(),
+    );
+    (view as unknown as { contentEl: HTMLElement }).contentEl = createDiv();
+    await view.onOpen();
+
+    expect(view.contentEl.textContent).toContain("user-state.json is missing");
+    expect(view.contentEl.textContent).not.toContain("Migrate");
+  });
 });

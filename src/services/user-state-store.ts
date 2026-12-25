@@ -20,6 +20,7 @@ import {
   type SavedArticleStates,
   type UserStateJournalChange,
 } from "./user-state-journal";
+import { UserStateCopies, parseUserStateFile } from "./user-state-copies";
 
 /**
  * `user-state.json` schema version. Version 2 keys `states` by
@@ -109,6 +110,21 @@ export interface UserStateStoreOptions {
   hydratedShardGuidsByFeedId: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
+/** The contents of `user-state.json`; `restored` when a copy replaces them. */
+type UserStateReadResult =
+  | { status: "missing" }
+  | { status: "unreadable" }
+  | { status: "ok"; file: UserStateFile; restored?: true };
+
+/** What the user can do about an absent or damaged `user-state.json`. */
+export interface UserStateRecovery {
+  /** Whether this device holds an older copy to restore. */
+  hasCopy: boolean;
+}
+
+/** Restore this device's older copy, or go on without the file. */
+export type UserStateRestoreSource = "copy" | "empty";
+
 export interface UserStateSaveOptions {
   /** Trust loaded flags, including explicit resets and import rollback snapshots. */
   authoritativeLoadedState?: boolean;
@@ -162,6 +178,11 @@ export class UserStateStore {
   private onUserStateHealthChange?: () => void;
   private app: App;
   private journal: UserStateJournal | null = null;
+  private copies: UserStateCopies | null = null;
+  private hasNotifiedRestore = false;
+  /** Whether the loaded marks come from an older copy that no save wrote yet. */
+  private isLoadedFromCopy = false;
+  private recovery: UserStateRecovery | null = null;
   /**
    * The states and checkpoints the current load replayed over, waiting for the
    * load to finish so the write gate is open again. The load holds the gate
@@ -223,6 +244,9 @@ export class UserStateStore {
     this.journal = pluginDir
       ? new UserStateJournal(this.app, { pluginDir })
       : null;
+    this.copies = pluginDir
+      ? new UserStateCopies(this.app, { pluginDir })
+      : null;
   }
 
   /**
@@ -246,6 +270,11 @@ export class UserStateStore {
 
   public isUnreadable(): boolean {
     return this.userStateUnreadable;
+  }
+
+  /** The choices for the file the last load could not use, or null. */
+  public getRecovery(): UserStateRecovery | null {
+    return this.recovery;
   }
 
   /** Forgets a feed's article state on the next save (issue #374). */
@@ -279,6 +308,13 @@ export class UserStateStore {
     const userState =
       userStateResult.status === "ok" ? userStateResult.file : null;
     const userStateLoaded = Boolean(userState);
+    const isRestored =
+      userStateResult.status === "ok" && userStateResult.restored === true;
+    this.isLoadedFromCopy = isRestored;
+    if (isRestored) this.notifyRestored();
+    this.recovery = userStateLoaded
+      ? null
+      : { hasCopy: (await this.readCopy(settings)) !== null };
     const { states: resolvedStates } = this.resolvePersistedUserState(
       userState,
       settings,
@@ -288,7 +324,7 @@ export class UserStateStore {
     // An unreadable snapshot cannot be rewritten, so its file also refuses
     // every save. Replaying pending records over it would show state this
     // session can never persist, so replay is skipped and the default state is
-    // shown until the file is fixed or removed (#1387).
+    // shown until the user chooses how to go on (#1387, #2268).
     await this.replayJournal(
       settings,
       userState,
@@ -296,7 +332,7 @@ export class UserStateStore {
       userStateResult.status !== "unreadable",
     );
     // After the replay, which sets it for the journal's own changes.
-    if (didKeepStates) this.hasUnsharedChanges = true;
+    if (didKeepStates || isRestored) this.hasUnsharedChanges = true;
     if (userState) {
       this.lastKnownStates = {
         path: this.getUserStatePath(settings),
@@ -554,27 +590,112 @@ export class UserStateStore {
     return (await this.app.vault.adapter.exists(path)) ? path : null;
   }
 
+  /**
+   * Reads `user-state.json`. A damaged one, such as an empty file after a
+   * device crash, is replaced by this device's older copy, and the next save
+   * writes that over it. A missing one is not: it may still arrive through
+   * sync, so that is the user's choice (#2268).
+   */
   private async readUserState(
     settings: RssDashboardSettings,
-  ): Promise<
-    | { status: "missing" }
-    | { status: "unreadable" }
-    | { status: "ok"; file: UserStateFile }
-  > {
+  ): Promise<UserStateReadResult> {
     const path = this.getUserStatePath(settings);
     const raw = await this.readSnapshotRecoveringTemp(path);
-    if (raw === null) {
-      return { status: "missing" };
-    }
+    if (raw === null) return { status: "missing" };
+    const file = parseUserStateFile(raw);
+    if (file) return { status: "ok", file };
+    const copy = await this.readCopy(settings);
+    if (!copy) return { status: "unreadable" };
+    await this.copies?.keepDamaged(raw);
+    return { status: "ok", file: copy, restored: true };
+  }
+
+  /** This device's older copy, brought up to date with this session. */
+  private async readCopy(
+    settings: RssDashboardSettings,
+  ): Promise<UserStateFile | null> {
+    if (settings.storageMode !== "vault-shards-v2") return null;
+    const path = this.getUserStatePath(settings);
+    const copy = await this.copies?.newest(path);
+    if (!copy) return null;
+    const known = cloneJson(this.knownStatesFor(settings));
+    return { ...copy, states: { ...copy.states, ...known } };
+  }
+
+  /**
+   * Writes a usable `user-state.json` in place of an absent or damaged one, as
+   * the user chose. A file that has arrived meanwhile stays. False means that
+   * there was no copy left to restore (#2268).
+   */
+  public restore(
+    settings: RssDashboardSettings,
+    source: UserStateRestoreSource,
+  ): Promise<boolean> {
+    const run = this.saveChain.then(async () => {
+      const path = this.getUserStatePath(settings);
+      const raw = await this.readSnapshotRecoveringTemp(path);
+      if (raw !== null && parseUserStateFile(raw)) return true;
+      const copy = source === "copy" ? await this.readCopy(settings) : null;
+      if (source === "copy" && !copy) return false;
+      if (raw !== null) await this.copies?.keepDamaged(raw);
+      await this.writeUserState(
+        settings,
+        copy ?? { version: USER_STATE_KEY_VERSION, states: {} },
+      );
+      return true;
+    });
+    this.saveChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  /**
+   * Whether sync delivered a usable file after the damaged one was replaced in
+   * memory by an older copy. Reads without recording: nothing is loaded yet.
+   */
+  public async hasFileArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    if (!this.isLoadedFromCopy) return false;
     try {
-      const parsed = JSON.parse(raw) as UserStateFile;
-      if (parsed && typeof parsed.states === "object") {
-        return { status: "ok", file: parsed };
-      }
-    } catch (e) {
-      storageError("Failed to parse user-state.json", e);
+      const path = this.getUserStatePath(settings);
+      return (
+        parseUserStateFile(await this.app.vault.adapter.read(path)) !== null
+      );
+    } catch {
+      return false;
     }
-    return { status: "unreadable" };
+  }
+
+  /**
+   * Reads the file that a save builds on. If the loaded marks come from an
+   * older copy and a usable file has arrived since, that file is loaded first.
+   * The save would otherwise write the older marks over newer ones (#2268).
+   */
+  private async readBeforeSave(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+  ): Promise<UserStateReadResult> {
+    const isLoadedStateFinal =
+      options.authoritativeLoadedState || options.restoresArticlePresence;
+    if (
+      !isLoadedStateFinal &&
+      (await this.hasFileArrivedAfterRestore(settings))
+    ) {
+      await this.applyToFeeds(settings);
+    }
+    return this.readUserState(settings);
+  }
+
+  private notifyRestored(): void {
+    if (this.hasNotifiedRestore) return;
+    this.hasNotifiedRestore = true;
+    new Notice(
+      "RSS Dashboard: user-state.json was damaged. Your read, starred, saved and tag marks were restored from a copy on this device. The latest changes may be missing.",
+      10000,
+    );
   }
 
   /**
@@ -607,15 +728,15 @@ export class UserStateStore {
     return result.status === "ok" ? result.file : null;
   }
 
-  // An existing but unreadable file is the only copy of the user's article
-  // state, so it is never overwritten; warn once per session instead.
+  // Without a copy on this device, an unreadable file may be all that is left
+  // of the user's article state, so no save overwrites it; warn once instead.
   private warnUserStateUnreadable(): void {
     if (this.warnedUserStateUnreadable) {
       return;
     }
     this.warnedUserStateUnreadable = true;
     new Notice(
-      "RSS Dashboard: user-state.json could not be read. Read, starred, and tag changes will not be saved until it is fixed or removed.",
+      "RSS Dashboard: user-state.json could not be read. Read, starred, and tag changes will not be saved. Open the dashboard to see what you can do.",
     );
   }
 
@@ -708,7 +829,7 @@ export class UserStateStore {
     // hasn't synced yet, or whose item retention pruned) must not read as
     // intent to delete its state (issue #278). Start from what's already on
     // disk and only touch entries for items actually loaded right now.
-    const existing = await this.readUserState(settings);
+    const existing = await this.readBeforeSave(settings, options);
     this.recordUserStateHealth(existing.status);
     if (existing.status === "unreadable") {
       if (options.requireWrite) {
@@ -814,6 +935,8 @@ export class UserStateStore {
     if (!(await this.isSnapshotUnchanged(settings, existing, userStateFile))) {
       await this.writeUserState(settings, userStateFile);
     }
+    this.isLoadedFromCopy = false;
+    await this.saveCopyIfDue(settings, userStateFile);
     // Keep the records this checkpoint just folded in: a sync client can
     // replace the snapshot with an older copy right after the write, and the
     // journal is the only copy of that change until a later read shows the
@@ -834,20 +957,25 @@ export class UserStateStore {
     );
   }
 
+  private async saveCopyIfDue(
+    settings: RssDashboardSettings,
+    saved: UserStateFile,
+  ): Promise<void> {
+    if (settings.storageMode !== "vault-shards-v2") return;
+    await this.copies?.saveIfDue(this.getUserStatePath(settings), saved);
+  }
+
   /**
    * Whether `userStateFile` holds exactly what is already in place on disk.
-   * A snapshot recovered from the sibling `.tmp` is not yet in place, so it
-   * never counts as unchanged.
+   * A snapshot recovered from the sibling `.tmp` or from an older copy is not
+   * yet in place, so it never counts as unchanged.
    */
   private async isSnapshotUnchanged(
     settings: RssDashboardSettings,
-    existing:
-      | { status: "missing" }
-      | { status: "unreadable" }
-      | { status: "ok"; file: UserStateFile },
+    existing: UserStateReadResult,
     userStateFile: UserStateFile,
   ): Promise<boolean> {
-    if (existing.status !== "ok") return false;
+    if (existing.status !== "ok" || existing.restored) return false;
     if (
       comparableSnapshotJson(existing.file) !==
       comparableSnapshotJson(userStateFile)
