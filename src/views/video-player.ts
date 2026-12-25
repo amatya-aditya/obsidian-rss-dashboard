@@ -23,6 +23,7 @@ import { mountTwitchPlayer } from "../utils/twitch-player-element";
 import { resolveVideoSource, type VideoSource } from "../utils/video-source";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { moveFocusIfRemoved } from "../utils/focus-utils";
+import { formatChapterTime } from "../utils/podcast-chapters";
 import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
@@ -30,6 +31,8 @@ import type { YouTubeNotesActions } from "./youtube-notes";
 
 const FRESH_PLAYING_REPORT_MS = 10000;
 const SEEK_CONFIRMATION_TOLERANCE_SECONDS = 8;
+const SWITCHED_VIDEO_MESSAGE =
+  "The player switched videos. Reload this Reader item before capturing a timestamp.";
 
 interface VideoPlayerOptions {
   notes?: YouTubeNotesActions;
@@ -79,6 +82,8 @@ export class VideoPlayer {
   private notesFilePath: string | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
   private noteMarkerWrapper: HTMLElement | null = null;
+  /** What the marker layer shows, so an unchanged report leaves it alone. */
+  private noteMarkersKey = "";
   private timestampActionsEl: HTMLElement | null = null;
   private captureStatusEl: HTMLElement | null = null;
   private captureButtonEl: HTMLButtonElement | null = null;
@@ -89,13 +94,14 @@ export class VideoPlayer {
     reportSequence: number;
   } | null = null;
   private positionReportSequence = 0;
-  /** A cue with no autoplay: YouTube reports nothing until the first play. */
+  /** The requested start of a load, judged once the player has started. */
   private cuedSeconds: number | null = null;
   private stopWatchingNotes?: () => void;
   private noteVault?: App["vault"];
   private timestampHotkeyAttached = false;
   private startAtSeconds?: number;
   private autoplay = true;
+  private playerFailed = false;
 
   constructor(
     container: HTMLElement,
@@ -151,19 +157,13 @@ export class VideoPlayer {
       this.playerState = null;
       this.lastPositionReportAt = null;
       this.clearPendingSeek();
-      this.cuedSeconds = null;
+      this.cuedSeconds = options?.startSeconds ?? null;
+      this.playerFailed = false;
       this.startAtSeconds = options?.startSeconds;
       this.autoplay = options?.autoplay ?? true;
       this.notesFilePath = null;
       this.lastSavedPosition = item.playbackProgress?.position ?? null;
       this.render();
-      if (options?.startSeconds !== undefined) {
-        if (options.autoplay === false) {
-          this.cuedSeconds = options.startSeconds;
-        } else {
-          this.beginSeekConfirmation(options.startSeconds);
-        }
-      }
     } catch (error) {
       const msg = `Error loading video: ${error instanceof Error ? error.message : "Unknown error"}`;
       new Notice(msg);
@@ -448,6 +448,10 @@ export class VideoPlayer {
   }
 
   private handlePlayerUpdate(update: YouTubePlayerUpdate): void {
+    if (update.error !== undefined) {
+      this.handlePlayerError();
+      return;
+    }
     if (update.videoId !== undefined) this.playerVideoId = update.videoId;
     if (update.isLive !== undefined) this.isLiveVideo = update.isLive;
     // Another video picked inside the player (an end-screen suggestion) must
@@ -459,9 +463,7 @@ export class VideoPlayer {
     ) {
       this.stopTracking();
       this.playerState = null;
-      this.refreshTimestampControls(
-        "The player switched videos. Reload this Reader item before capturing a timestamp.",
-      );
+      this.refreshTimestampControls();
       return;
     }
     if (update.duration !== undefined && update.duration > 0) {
@@ -488,11 +490,25 @@ export class VideoPlayer {
     }
   }
 
+  private handlePlayerError(): void {
+    this.playerFailed = true;
+    this.clearPendingSeek();
+    this.cuedSeconds = null;
+    this.refreshTimestampControls();
+    if (this.startAtSeconds !== undefined) {
+      this.renderFallback(
+        "YouTube cannot play this video here.",
+        this.startAtSeconds,
+      );
+    }
+  }
+
   private handleStateChange(state: number): void {
     // Act on a change only: repeated reports of one state save nothing more.
     if (state === this.playerState) return;
     this.playerState = state;
     if (state === 1) {
+      this.playerFailed = false;
       // PLAYING
       this.startTracking();
       return;
@@ -545,11 +561,20 @@ export class VideoPlayer {
     }
   }
 
+  /** Whether this video takes timestamps, ready to capture one or not. */
+  acceptsTimestamps(): boolean {
+    const item = this.currentItem;
+    return Boolean(
+      !this.focusMode &&
+      this.isLiveVideo !== true &&
+      item?.videoId &&
+      this.notes?.canCapture(item),
+    );
+  }
+
   canCaptureTimestamp(): boolean {
     const item = this.currentItem;
-    if (this.focusMode || !item?.videoId || !this.notes?.canCapture(item)) {
-      return false;
-    }
+    if (!item || !this.acceptsTimestamps()) return false;
     if (this.playerVideoId !== item.videoId || !this.hasKnownTimeline())
       return false;
     if (this.reportedPosition === null || this.lastPositionReportAt === null) {
@@ -565,11 +590,15 @@ export class VideoPlayer {
   async captureTimestamp(): Promise<void> {
     const item = this.currentItem;
     if (!item || !this.notes || !this.canCaptureTimestamp()) {
-      this.refreshTimestampControls(
-        this.isLiveVideo === true
-          ? "Live streams do not have a stable timestamp timeline."
-          : "YouTube has not confirmed a current position for this video yet.",
-      );
+      this.refreshTimestampControls();
+      // The button is disabled here, so this came from the keyboard or a
+      // command, where the status line may be out of view.
+      if (item && !this.focusMode && this.notes?.canCapture(item)) {
+        new Notice(
+          this.captureUnavailableReason() ||
+            "YouTube has not confirmed a current position for this video yet.",
+        );
+      }
       return;
     }
     const seconds = Math.floor(this.reportedPosition ?? Number.NaN);
@@ -582,6 +611,15 @@ export class VideoPlayer {
     const item = this.currentItem;
     if (!this.matchesTimestamp(timestamp) || !item?.videoId || !this.iframeEl)
       return false;
+    if (this.isUnstarted()) {
+      // There is no position to seek from yet: load the player again at the
+      // new time.
+      this.loadVideo(item, {
+        startSeconds: timestamp.seconds,
+        autoplay: this.autoplay,
+      });
+      return true;
+    }
     return this.seekTo(timestamp.seconds);
   }
 
@@ -593,6 +631,18 @@ export class VideoPlayer {
       (!timestamp.feed || timestamp.feed === identity?.feed) &&
       (!timestamp.guid || timestamp.guid === item.guid)
     );
+  }
+
+  /** Whether the player holds this item but has not started playing it. */
+  private isUnstarted(): boolean {
+    if (this.playerFailed) return false;
+    if (
+      this.playerVideoId !== null &&
+      this.playerVideoId !== this.currentItem?.videoId
+    )
+      return false;
+    // The IFrame API reports -1 for unstarted and 5 for cued.
+    return [null, -1, 5].includes(this.playerState);
   }
 
   isPlaying(): boolean {
@@ -608,20 +658,36 @@ export class VideoPlayer {
   }
 
   private renderTimestampRangeError(seconds: number): void {
+    this.renderFallback(
+      `Timestamp ${formatChapterTime(seconds)} is outside the known video duration.`,
+      seconds,
+    );
+  }
+
+  /** Shows the message under the video controls and brings it into view. */
+  private renderFallback(message: string, seconds: number): HTMLElement | null {
     const item = this.currentItem;
-    if (!item?.videoId || !this.playerEl) return;
+    if (!this.playerEl || !item?.videoId) return null;
     this.playerEl.querySelector(".youtube-timestamp-fallback")?.remove();
-    const message = this.playerEl.createDiv({
+    const fallback = this.playerEl.createDiv({
       cls: "youtube-timestamp-fallback",
-      text: `Timestamp ${seconds} seconds is outside the known video duration.`,
       attr: { role: "status" },
     });
-    const open = message.createEl("a", {
+    (
+      this.timestampActionsEl ??
+      this.watchLinkEl ??
+      this.videoContainerEl
+    )?.insertAdjacentElement("afterend", fallback);
+    fallback.createSpan({ text: message });
+    const open = fallback.createEl("a", {
       text: "Open on YouTube at timestamp",
       href: `${youTubeWatchUrl(item.videoId)}&t=${seconds}s`,
     });
     open.target = "_blank";
     open.rel = "noopener noreferrer";
+    // A video as wide as the window pushes the controls below its lower edge.
+    fallback.scrollIntoView({ block: "nearest" });
+    return fallback;
   }
 
   private seekTo(seconds: number): boolean {
@@ -635,6 +701,15 @@ export class VideoPlayer {
       return false;
     }
     if (!seekYouTubePlayer(this.iframeEl, seconds)) return false;
+    if (
+      this.playerState === 2 &&
+      Math.abs((this.reportedPosition ?? Number.NaN) - seconds) < 1
+    ) {
+      // A paused player that is already there has nothing new to report.
+      this.clearPendingSeek();
+      this.playerEl?.querySelector(".youtube-timestamp-fallback")?.remove();
+      return true;
+    }
     this.beginSeekConfirmation(seconds);
     return true;
   }
@@ -642,10 +717,11 @@ export class VideoPlayer {
   private beginSeekConfirmation(seconds: number): void {
     this.clearPendingSeek();
     this.cuedSeconds = null;
-    const timer = window.setTimeout(() => {
-      this.pendingSeek = null;
-      this.renderSeekFallback(seconds);
-    }, 4000);
+    // The seek stays pending after the message, so a late landing clears it.
+    const timer = window.setTimeout(
+      () => this.renderSeekFallback(seconds),
+      4000,
+    );
     this.pendingSeek = {
       seconds,
       timer,
@@ -675,7 +751,7 @@ export class VideoPlayer {
     this.playerEl?.querySelector(".youtube-timestamp-fallback")?.remove();
   }
 
-  /** Judge a no-autoplay cue by the first report from a started player. */
+  /** Judge a requested start by the first report from a started player. */
   private confirmCue(): void {
     if (
       this.cuedSeconds === null ||
@@ -708,27 +784,22 @@ export class VideoPlayer {
       this.renderTimestampRangeError(seconds);
       return;
     }
-    this.playerEl.querySelector(".youtube-timestamp-fallback")?.remove();
-    const fallback = this.playerEl.createDiv({
-      cls: "youtube-timestamp-fallback",
-    });
-    fallback.createSpan({ text: "YouTube did not confirm that seek." });
+    const fallback = this.renderFallback(
+      "YouTube did not confirm that seek.",
+      seconds,
+    );
+    if (!fallback) return;
     const reopen = fallback.createEl("button", {
       text: "Reopen at timestamp",
       attr: { type: "button" },
     });
+    fallback.querySelector("a")?.before(reopen);
     reopen.addEventListener("click", () =>
       this.loadVideo(item, {
         startSeconds: seconds,
         autoplay: this.playerState === 1,
       }),
     );
-    const open = fallback.createEl("a", {
-      text: "Open on YouTube at timestamp",
-      href: `${youTubeWatchUrl(item.videoId)}&t=${seconds}s`,
-    });
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
   }
 
   private renderTimestampControls(videoContainer: HTMLElement): void {
@@ -755,8 +826,11 @@ export class VideoPlayer {
       this.refreshTimestampControls();
     }
     const toggle = actions.createEl("button", {
-      text: "Hide note markers",
-      attr: { type: "button", "aria-pressed": "true" },
+      text: this.noteMarkersVisible ? "Hide note markers" : "Show note markers",
+      attr: {
+        type: "button",
+        "aria-pressed": String(this.noteMarkersVisible),
+      },
     });
     toggle.addEventListener("click", () => {
       this.noteMarkersVisible = !this.noteMarkersVisible;
@@ -796,29 +870,34 @@ export class VideoPlayer {
     }
   }
 
-  private refreshTimestampControls(message?: string): void {
+  private refreshTimestampControls(): void {
     const button = this.captureButtonEl;
     const status = this.captureStatusEl;
     if (!button || !status) return;
-    const item = this.currentItem;
-    const matching = Boolean(
-      item?.videoId && this.playerVideoId === item.videoId,
-    );
-    const canCapture = this.canCaptureTimestamp();
-    button.disabled = !canCapture;
-    status.textContent =
-      message ??
-      (!matching
-        ? "Waiting for the current YouTube video to load."
-        : this.isLiveVideo === true
-          ? "Live streams do not have a stable timestamp timeline."
-          : !this.hasKnownTimeline()
-            ? "Waiting for YouTube to confirm this video's timeline."
-            : this.playerState === 3
-              ? "YouTube is buffering; the current position is not confirmed."
-              : canCapture
-                ? ""
-                : "Play or pause after the player reports a position to capture it.");
+    button.disabled = !this.canCaptureTimestamp();
+    const text = this.captureUnavailableReason();
+    // Rewriting a live region can repeat its announcement.
+    if (status.textContent !== text) status.textContent = text;
+  }
+
+  /** Why a timestamp cannot be captured now, or "" when it can. */
+  private captureUnavailableReason(): string {
+    const videoId = this.currentItem?.videoId;
+    if (this.playerFailed) return "YouTube cannot play this video here.";
+    if (this.isLiveVideo === true)
+      return "Live streams do not have a stable timestamp timeline.";
+    if (!videoId || this.playerVideoId !== videoId) {
+      return this.playerVideoId === null
+        ? "Start the video to add a timestamp."
+        : SWITCHED_VIDEO_MESSAGE;
+    }
+    if (!this.hasKnownTimeline())
+      return "Waiting for YouTube to confirm this video's timeline.";
+    if (this.playerState === 3)
+      return "YouTube is buffering; the current position is not confirmed.";
+    return this.canCaptureTimestamp()
+      ? ""
+      : "Play or pause after the player reports a position to capture it.";
   }
 
   private watchNoteChanges(): void {
@@ -848,36 +927,42 @@ export class VideoPlayer {
     const wrapper = this.noteMarkerWrapper;
     if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
       this.noteMarkerLayer?.destroy();
+      this.noteMarkerLayer = null;
       return;
     }
     const snapshot = await this.notes.read(item);
-    if (request !== this.noteMarkersRequest) return;
-    this.notesFilePath = snapshot?.path ?? null;
-    this.noteMarkerLayer?.destroy();
     if (
-      !snapshot ||
-      snapshot.markers.length === 0 ||
-      !this.hasKnownTimeline()
-    ) {
+      request !== this.noteMarkersRequest ||
+      wrapper !== this.noteMarkerWrapper
+    )
       return;
-    }
+    this.notesFilePath = snapshot?.path ?? null;
+    const markers = this.hasKnownTimeline() ? (snapshot?.markers ?? []) : [];
+    // The player repeats its duration, and a rebuild would drop the focus and
+    // preview of the marker in use.
+    const key = JSON.stringify([this.videoDuration, markers]);
+    if (this.noteMarkerLayer && key === this.noteMarkersKey) return;
+    this.noteMarkerLayer?.destroy();
+    this.noteMarkerLayer = null;
+    if (markers.length === 0) return;
     const layer = new SeekBarMarkerLayer(wrapper, {
       getDuration: () => this.videoDuration,
       onSeek: (seconds) => {
-        this.seekTo(seconds);
+        if (!this.seekTo(seconds)) this.showTimestampFallback(seconds);
       },
       groupLabel: "Note markers",
       markerClass: "seek-bar-note-marker",
     });
     layer.setMarkers(
-      snapshot.markers.map(({ start, description }) => ({
+      markers.map(({ start, description }) => ({
         start,
-        label: `Note marker, ${start} seconds${description ? `, ${description}` : ""}`,
-        preview: `${start} seconds${description ? ` — ${description}` : ""}`,
+        label: `Note marker, ${formatChapterTime(start)}${description ? `, ${description}` : ""}`,
+        preview: `${formatChapterTime(start)}${description ? ` — ${description}` : ""}`,
       })),
     );
     layer.setActiveTime(this.reportedPosition ?? 0);
     this.noteMarkerLayer = layer;
+    this.noteMarkersKey = key;
   }
 
   setRelatedVideos(videos: FeedItem[]): void {
@@ -968,6 +1053,7 @@ export class VideoPlayer {
     this.stopWatchingNotes = undefined;
     this.noteMarkerLayer?.destroy();
     this.noteMarkerLayer = null;
+    this.noteMarkerWrapper = null;
     this.clearPendingSeek();
     this.saveProgress(true);
     if (this.iframeEl) {

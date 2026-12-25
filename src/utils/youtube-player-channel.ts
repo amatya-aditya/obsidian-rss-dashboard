@@ -12,6 +12,8 @@
  * The player only talks when its URL carries `enablejsapi=1`.
  */
 
+import { usesYouTubeEmbedHost } from "./youtube-player-source";
+
 /** The origins a YouTube player posts from. */
 const PLAYER_ORIGINS = new Set([
   "https://www.youtube-nocookie.com",
@@ -40,6 +42,8 @@ export interface YouTubePlayerUpdate {
   duration?: number;
   /** The IFrame API state: 1 playing, 2 paused, 0 ended, 3 buffering. */
   playerState?: number;
+  /** The IFrame API error code: the player cannot play this video. */
+  error?: number;
 }
 
 interface PlayerMessage {
@@ -64,7 +68,10 @@ export function seekYouTubePlayer(
   seconds: number,
 ): boolean {
   if (!Number.isFinite(seconds) || seconds < 0) return false;
-  const player = playerWindows(iframe)[0];
+  // A direct embed is the player itself, even if it holds a frame of its own.
+  const player = usesYouTubeEmbedHost()
+    ? playerWindows(iframe)[0]
+    : iframe.contentWindow;
   if (!player) return false;
   try {
     player.postMessage(
@@ -107,6 +114,11 @@ export function parseYouTubePlayerMessage(
   if (message.event === "onStateChange") {
     const playerState = numberOrUndefined(message.info);
     return playerState === undefined ? null : { playerState };
+  }
+
+  if (message.event === "onError") {
+    const error = numberOrUndefined(message.info);
+    return error === undefined ? null : { error };
   }
 
   if (

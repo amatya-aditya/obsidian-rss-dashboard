@@ -36,7 +36,7 @@
 .rss-reader-video-container .youtube-note-marker-wrapper {
   position: relative;
   height: 8px;
-  margin: 12px 20px 4px;
+  margin: 12px 20px 8px;
   border-radius: 4px;
   background: var(--background-modifier-border);
 }

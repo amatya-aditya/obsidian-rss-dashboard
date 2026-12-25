@@ -1909,7 +1909,7 @@ export class ReaderView extends ItemView {
   }
 
   public canCaptureYouTubeTimestamp(): boolean {
-    return this.videoPlayer?.canCaptureTimestamp() ?? false;
+    return this.videoPlayer?.acceptsTimestamps() ?? false;
   }
 
   public isYouTubePlaying(): boolean {

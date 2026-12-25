@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Platform } from "obsidian";
 import {
   connectYouTubePlayerChannel,
   parseYouTubePlayerMessage,
@@ -222,6 +223,10 @@ describe("connectYouTubePlayerChannel", () => {
 });
 
 describe("seekYouTubePlayer", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("sends a seek command to the nested YouTube player without a play command", () => {
     const { iframe, host, player } = hostIframe();
 
@@ -238,6 +243,16 @@ describe("seekYouTubePlayer", () => {
       NOCOOKIE,
     );
     expect(host.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("seeks the iframe itself when Android loads the embed directly", () => {
+    const { iframe, host, player } = hostIframe();
+    vi.spyOn(Platform, "isAndroidApp", "get").mockReturnValue(true);
+
+    expect(seekYouTubePlayer(iframe, 42)).toBe(true);
+
+    expect(host.postMessage).toHaveBeenCalledOnce();
+    expect(player.postMessage).not.toHaveBeenCalled();
   });
 
   it("rejects invalid positions and a missing player frame", () => {
