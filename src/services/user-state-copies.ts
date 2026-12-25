@@ -36,7 +36,7 @@ export function parseUserStateFile(text: string): UserStateFile | null {
  * A device crash can empty a file that was written shortly before, even though
  * the plugin read it back. Each new copy therefore overwrites the older of the
  * two, at least an hour after the last one, so a crash can damage only one of
- * them. The device journal holds the changes made since.
+ * them. The device journal holds changes made since, up to its own limits.
  */
 export class UserStateCopies {
   private readonly app: App;
@@ -53,7 +53,11 @@ export class UserStateCopies {
     const copies = (await this.readAll()).filter(
       (copy): copy is UserStateCopy => copy?.source === source,
     );
-    copies.sort((left, right) => right.savedAt - left.savedAt);
+    copies.sort(
+      (left, right) =>
+        Number(this.isFromFuture(left)) - Number(this.isFromFuture(right)) ||
+        right.savedAt - left.savedAt,
+    );
     return copies[0]?.snapshot ?? null;
   }
 
@@ -68,7 +72,9 @@ export class UserStateCopies {
     try {
       const copies = await this.readAll();
       const savedAt = (copy: UserStateCopy | null) =>
-        copy?.source === source ? copy.savedAt : -Infinity;
+        copy?.source === source && !this.isFromFuture(copy)
+          ? copy.savedAt
+          : -Infinity;
       const first = savedAt(copies[0]);
       const second = savedAt(copies[1]);
       this.lastSaved = { source, at: Math.max(first, second) };
@@ -93,6 +99,14 @@ export class UserStateCopies {
     } catch (error) {
       storageError("Failed to keep the damaged user-state.json", error);
     }
+  }
+
+  /**
+   * Whether the clock was set back since the copy. Its age is then unknown, so
+   * it counts as the older one, or it would stay the newest for good.
+   */
+  private isFromFuture(copy: UserStateCopy): boolean {
+    return copy.savedAt > Date.now();
   }
 
   /** A time in the future, after a clock change, does not count as recent. */

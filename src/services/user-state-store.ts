@@ -180,6 +180,8 @@ export class UserStateStore {
   private journal: UserStateJournal | null = null;
   private copies: UserStateCopies | null = null;
   private hasNotifiedRestore = false;
+  /** Whether the loaded marks come from an older copy that no save wrote yet. */
+  private isLoadedFromCopy = false;
   private recovery: UserStateRecovery | null = null;
   /**
    * The states and checkpoints the current load replayed over, waiting for the
@@ -308,6 +310,7 @@ export class UserStateStore {
     const userStateLoaded = Boolean(userState);
     const isRestored =
       userStateResult.status === "ok" && userStateResult.restored === true;
+    this.isLoadedFromCopy = isRestored;
     if (isRestored) this.notifyRestored();
     this.recovery = userStateLoaded
       ? null
@@ -621,33 +624,76 @@ export class UserStateStore {
 
   /**
    * Writes a usable `user-state.json` in place of an absent or damaged one, as
-   * the user chose. A file that has arrived meanwhile stays (#2268).
+   * the user chose. A file that has arrived meanwhile stays. False means that
+   * there was no copy left to restore (#2268).
    */
   public restore(
     settings: RssDashboardSettings,
     source: UserStateRestoreSource,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const run = this.saveChain.then(async () => {
       const path = this.getUserStatePath(settings);
       const raw = await this.readSnapshotRecoveringTemp(path);
-      if (raw !== null && parseUserStateFile(raw)) return;
+      if (raw !== null && parseUserStateFile(raw)) return true;
       const copy = source === "copy" ? await this.readCopy(settings) : null;
-      if (source === "copy" && !copy) return;
+      if (source === "copy" && !copy) return false;
       if (raw !== null) await this.copies?.keepDamaged(raw);
       await this.writeUserState(
         settings,
         copy ?? { version: USER_STATE_KEY_VERSION, states: {} },
       );
+      return true;
     });
-    this.saveChain = run.catch(() => undefined);
+    this.saveChain = run.then(
+      () => undefined,
+      () => undefined,
+    );
     return run;
+  }
+
+  /**
+   * Whether sync delivered a usable file after the damaged one was replaced in
+   * memory by an older copy. Reads without recording: nothing is loaded yet.
+   */
+  public async hasFileArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    if (!this.isLoadedFromCopy) return false;
+    try {
+      const path = this.getUserStatePath(settings);
+      return (
+        parseUserStateFile(await this.app.vault.adapter.read(path)) !== null
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Reads the file that a save builds on. If the loaded marks come from an
+   * older copy and a usable file has arrived since, that file is loaded first.
+   * The save would otherwise write the older marks over newer ones (#2268).
+   */
+  private async readBeforeSave(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+  ): Promise<UserStateReadResult> {
+    const isLoadedStateFinal =
+      options.authoritativeLoadedState || options.restoresArticlePresence;
+    if (
+      !isLoadedStateFinal &&
+      (await this.hasFileArrivedAfterRestore(settings))
+    ) {
+      await this.applyToFeeds(settings);
+    }
+    return this.readUserState(settings);
   }
 
   private notifyRestored(): void {
     if (this.hasNotifiedRestore) return;
     this.hasNotifiedRestore = true;
     new Notice(
-      "RSS Dashboard: user-state.json was damaged. Your read, starred and tag marks were restored from a copy on this device. The latest changes may be missing.",
+      "RSS Dashboard: user-state.json was damaged. Your read, starred, saved and tag marks were restored from a copy on this device. The latest changes may be missing.",
       10000,
     );
   }
@@ -783,7 +829,7 @@ export class UserStateStore {
     // hasn't synced yet, or whose item retention pruned) must not read as
     // intent to delete its state (issue #278). Start from what's already on
     // disk and only touch entries for items actually loaded right now.
-    const existing = await this.readUserState(settings);
+    const existing = await this.readBeforeSave(settings, options);
     this.recordUserStateHealth(existing.status);
     if (existing.status === "unreadable") {
       if (options.requireWrite) {
@@ -889,6 +935,7 @@ export class UserStateStore {
     if (!(await this.isSnapshotUnchanged(settings, existing, userStateFile))) {
       await this.writeUserState(settings, userStateFile);
     }
+    this.isLoadedFromCopy = false;
     await this.saveCopyIfDue(settings, userStateFile);
     // Keep the records this checkpoint just folded in: a sync client can
     // replace the snapshot with an older copy right after the write, and the

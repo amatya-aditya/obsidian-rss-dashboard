@@ -41,7 +41,8 @@ service cycle exists today.
   ([#2126](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2126)).
 - **A damaged `user-state.json` is restored, a missing one is not.** `user-state-copies`
   keeps two older copies beside the journal. A missing file may still arrive
-  through sync, so replacing it is the user's choice
+  through sync, so replacing it is the user's choice. A save after a restore
+  first loads a usable file that has arrived since
   ([#2268](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2268)).
 - **Change detection is by content, never by timing** (`own-write-record`),
   and shard baselines are deferred until a save asks for them.

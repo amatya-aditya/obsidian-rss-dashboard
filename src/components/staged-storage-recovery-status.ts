@@ -39,17 +39,27 @@ export function renderStagedStorageRecoveryStatus(
   if (marks) {
     status.createEl("p", {
       text: marks.hasCopy
-        ? "Read, starred and tag marks are stored in user-state.json. If that file is not still syncing, you can restore an older copy from this device."
-        : "Read, starred and tag marks are stored in user-state.json. If you cannot get that file back, you can start with empty marks.",
+        ? "Read, starred, saved and tag marks are stored in user-state.json. If that file is not still syncing, you can restore an older copy from this device."
+        : "Read, starred, saved and tag marks are stored in user-state.json. If you cannot get that file back, you can start with empty marks.",
     });
   }
   const actions = status.createDiv({
     cls: "rss-staged-storage-recovery-status-actions",
   });
-  const addAction = (text: string, onClick: () => unknown) =>
+  let isRunning = false;
+  const run = async (action: () => Promise<void> | undefined) => {
+    if (isRunning) return;
+    isRunning = true;
+    try {
+      await action();
+    } finally {
+      isRunning = false;
+    }
+  };
+  const addAction = (text: string, action: () => Promise<void> | undefined) =>
     actions
       .createEl("button", { text })
-      .addEventListener("click", () => void onClick());
+      .addEventListener("click", () => void run(action));
   addAction("Retry validation", () => host.retryStagedStorageRecovery?.());
   if (marks?.hasCopy) {
     addAction("Restore older copy", () => host.restoreUserState?.("copy"));

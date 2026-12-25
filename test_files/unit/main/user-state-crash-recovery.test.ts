@@ -105,7 +105,10 @@ describe("user-state.json after a device crash (#2268)", () => {
   /** Obsidian keeps local storage outside the vault, so it outlives a crash. */
   let localStorage: Map<string, unknown>;
 
-  async function start(files: Map<string, string>): Promise<{
+  async function start(
+    files: Map<string, string>,
+    settleMs = 5000,
+  ): Promise<{
     app: MockApp;
     plugin: RssDashboardPlugin;
   }> {
@@ -133,7 +136,7 @@ describe("user-state.json after a device crash (#2268)", () => {
     plugin.refreshDashboardViews = vi.fn(async () => undefined);
     await plugin.onload();
     running.push(plugin);
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(settleMs);
     return { app, plugin };
   }
 
@@ -186,6 +189,9 @@ describe("user-state.json after a device crash (#2268)", () => {
       const { app, plugin } = await start(files);
 
       expect(starred(plugin)).toEqual(["a1", "a2"]);
+      expect(JSON.stringify(vi.mocked(console.debug).mock.calls)).toContain(
+        "marks were restored from a copy on this device",
+      );
       expect(plugin.isStorageWriteBlocked).toBe(false);
       const saved = JSON.parse(
         app.vault.filesOnDisk.get(USER_STATE_PATH) ?? "",
@@ -280,6 +286,71 @@ describe("user-state.json after a device crash (#2268)", () => {
     await star(plugin, "a4");
     const next = await start(new Map(app.vault.filesOnDisk));
     expect(starred(next.plugin)).toEqual(["a1", "a2", "a4"]);
+  });
+
+  it("loads a newer file that sync delivers after the restore, before it saves", async () => {
+    const files = await twoStarsOnDisk();
+    const arrived = JSON.parse(files.get(USER_STATE_PATH) ?? "") as {
+      states: Record<string, unknown>;
+      checkpointByDevice: Record<string, number>;
+    };
+    files.set(USER_STATE_PATH, "");
+    const { app, plugin } = await start(files, 0);
+    expect(app.vault.filesOnDisk.get(USER_STATE_PATH)).toBe("");
+    arrived.states["feed-a:a3"] = { starred: true };
+    arrived.checkpointByDevice["device-b"] = 7;
+    app.vault.filesOnDisk.set(USER_STATE_PATH, JSON.stringify(arrived));
+
+    await star(plugin, "a4");
+
+    expect(starred(plugin)).toEqual(["a1", "a2", "a3", "a4"]);
+    const next = await start(new Map(app.vault.filesOnDisk));
+    expect(starred(next.plugin)).toEqual(["a1", "a2", "a3", "a4"]);
+  });
+
+  it("prefers the copy with a known age after the clock was set back", async () => {
+    const files = await twoStarsOnDisk();
+    const older = COPY_PATHS.find(
+      (path) => !files.get(path)?.includes("feed-a:a2"),
+    );
+    if (!older) throw new Error("no copy without the second star");
+    const copy = JSON.parse(files.get(older) ?? "") as { savedAt: number };
+    copy.savedAt = Date.now() + 1000 * HOUR_MS;
+    files.set(older, JSON.stringify(copy));
+    files.set(USER_STATE_PATH, "");
+    files.delete(JOURNAL_PATH);
+
+    const { app, plugin } = await start(files);
+
+    expect(starred(plugin)).toEqual(["a1", "a2"]);
+    vi.setSystemTime(Date.now() + 2 * HOUR_MS);
+    await star(plugin, "a3");
+    expect(app.vault.filesOnDisk.get(older)).toContain("feed-a:a3");
+  });
+
+  it("restores when a crash left only a damaged temporary file", async () => {
+    const files = await twoStarsOnDisk();
+    files.delete(USER_STATE_PATH);
+    files.set(`${USER_STATE_PATH}.tmp`, "");
+
+    const { plugin } = await start(files);
+
+    expect(starred(plugin)).toEqual(["a1", "a2"]);
+    expect(plugin.isStorageWriteBlocked).toBe(false);
+  });
+
+  it("restores when the user chooses to while a reload is running", async () => {
+    const files = await twoStarsOnDisk();
+    files.delete(USER_STATE_PATH);
+    const { plugin } = await start(files);
+
+    const retry = plugin.retryStagedStorageRecovery();
+    const restore = plugin.restoreUserState("copy");
+    await vi.advanceTimersByTimeAsync(5000);
+    await Promise.all([retry, restore]);
+
+    expect(starred(plugin)).toEqual(["a1", "a2"]);
+    expect(plugin.isStorageWriteBlocked).toBe(false);
   });
 
   it("never replaces a file that arrived before the user chose", async () => {

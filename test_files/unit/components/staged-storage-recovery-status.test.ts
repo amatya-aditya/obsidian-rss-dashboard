@@ -80,4 +80,33 @@ describe("staged storage recovery status", () => {
       "Start with empty marks",
     ]);
   });
+
+  it("runs the chosen action once and ignores clicks until it finishes", async () => {
+    let finish: () => void = () => {};
+    const restoreUserState = vi.fn(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const startWithEmptyUserState = vi.fn(async () => undefined);
+    const status = renderStagedStorageRecoveryStatus(createDiv(), {
+      stagedArrivalRecoveryIssues: ["user-state.json is missing"],
+      userStateRecovery: { hasCopy: true },
+      restoreUserState,
+      startWithEmptyUserState,
+    });
+    const [, restore, startEmpty] = Array.from(
+      status?.querySelectorAll("button") ?? [],
+    );
+
+    restore.click();
+    restore.click();
+    startEmpty.click();
+    expect(restoreUserState).toHaveBeenCalledExactlyOnceWith("copy");
+    expect(startWithEmptyUserState).not.toHaveBeenCalled();
+
+    finish();
+    await vi.waitFor(() => {
+      startEmpty.click();
+      expect(startWithEmptyUserState).toHaveBeenCalledOnce();
+    });
+  });
 });

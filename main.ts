@@ -3035,11 +3035,14 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async restoreUserState(source: UserStateRestoreSource): Promise<void> {
+    let didRestore = false;
     try {
-      await this.settingsStore.restoreUserState(source);
+      didRestore = await this.settingsStore.restoreUserState(source);
     } catch (error) {
       storageError("Failed to restore user-state.json", error);
-      new Notice("RSS Dashboard: user-state.json could not be written.");
+    }
+    if (!didRestore) {
+      new Notice("RSS Dashboard: your marks could not be restored. Try again.");
     }
     await this.refreshDashboardViews();
     this.settingTab?.refresh();
@@ -3049,7 +3052,7 @@ export default class RssDashboardPlugin extends Plugin {
     const confirm = new ConfirmActionModal(this.app, {
       title: "Start with empty marks?",
       message:
-        "Read, starred, saved and tag marks are cleared, and syncing can clear them on your other devices too. Changes that this device recorded in about the last 30 days are kept. If user-state.json may still be syncing, cancel and wait for it.",
+        "Read, starred, saved and tag marks that this device cannot recover are cleared, and syncing can clear them on your other devices too. Changes that this device recorded in about the last 30 days are kept. If user-state.json may still be syncing, cancel and wait for it.",
       confirmLabel: "Start with empty marks",
     });
     const confirmed = confirm.waitForClose();

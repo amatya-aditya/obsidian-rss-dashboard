@@ -134,7 +134,7 @@ Migration changes nothing when it cannot read all of your old data. It names the
 
 _Added in 3.0.0._
 
-On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, including `user-state.json`, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of what is missing or damaged. The list names feeds, not file paths. It does this so that an incomplete copy never replaces a complete one.
+On a synced device, your settings can arrive before your articles do. If any v2 file is missing or damaged, the plugin becomes read-only on that device and shows **Storage recovery in progress** with a list of what is missing or damaged. The list names feeds, not file paths. It does this so that an incomplete copy never replaces a complete one.
 
 1. Leave Obsidian open and let sync finish. The plugin checks again when files arrive, and starts saving again when they are all there.
 2. If the message stays after the files have arrived, select **Retry validation**.
@@ -143,7 +143,7 @@ On a synced device, your settings can arrive before your articles do. If any v2 
    - **Restore older copy** brings back your read, starred, saved and tag marks from a copy that the plugin keeps on this device. The button appears only if there is one.
    - **Start with empty marks** continues without the file. Only the changes that this device recorded in about the last 30 days are kept. Syncing can clear the marks on your other devices too.
 
-If `user-state.json` is damaged and this device has an older copy, the plugin restores it without asking and shows a message. A crash of your phone or computer can damage the file.
+A damaged `user-state.json` does not make the plugin read-only if this device has an older copy. The plugin then restores it without asking and shows a message. A crash of your phone or computer can damage the file.
 
 > [!WARNING]
 > Do not delete the damaged files or create empty ones in place of missing ones. **Repair/rebuild storage** cannot bring back articles that this device never loaded.

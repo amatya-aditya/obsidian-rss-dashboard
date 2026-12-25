@@ -394,8 +394,14 @@ export class FeedStorageRepository {
   public restoreUserState(
     settings: RssDashboardSettings,
     source: UserStateRestoreSource,
-  ): Promise<void> {
+  ): Promise<boolean> {
     return this.userState.restore(settings, source);
+  }
+
+  public hasUserStateArrivedAfterRestore(
+    settings: RssDashboardSettings,
+  ): Promise<boolean> {
+    return this.userState.hasFileArrivedAfterRestore(settings);
   }
 
   /** Files that must arrive before a v2 receiver can safely accept writes. */
