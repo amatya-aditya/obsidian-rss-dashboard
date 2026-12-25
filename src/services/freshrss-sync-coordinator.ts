@@ -293,6 +293,13 @@ function resolveFeedForSubscription(
     lastUpdated: Date.now(),
     autoDeleteDuration: settings.defaultAutoDeleteDuration,
     maxItemsLimit: settings.maxItems,
+    // Loading adds this default. Without it here, a synced device that loaded
+    // the file seems to have edited the feed (#2271).
+    keywordRules: {
+      overrideGlobalRules: false,
+      includeLogic: "AND",
+      rules: [],
+    },
     excludeFromRefresh: true,
   };
   feeds.push(feed);

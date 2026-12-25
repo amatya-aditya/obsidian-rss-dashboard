@@ -8,6 +8,8 @@ import {
 import type { FreshRssHttpClient } from "../../../src/services/freshrss-connection-service";
 import type { FreshRssSidecarFile } from "../../../src/services/freshrss-connection-scope-repository";
 import { FreshRssSyncCoordinator } from "../../../src/services/freshrss-sync-coordinator";
+import { digestSettings } from "../../../src/services/settings-group-merge";
+import { loadAndNormalizeSettings } from "../../../src/utils/settings-normalization";
 import { FeedStorageRepository } from "../../../src/services/feed-storage-repository";
 import {
   createFeedShard,
@@ -157,6 +159,15 @@ describe("FreshRSS inbound sync", () => {
         },
       ],
     });
+    // The merge of a synced file sees no edit once another device loaded it (#2271).
+    const pulled = structuredClone(settings.feeds.slice(1));
+    const loaded = loadAndNormalizeSettings({
+      ...settings,
+      feeds: structuredClone(pulled),
+    });
+    expect(digestSettings({ feeds: loaded.feeds }).feeds).toEqual(
+      digestSettings({ feeds: pulled }).feeds,
+    );
     expect(sidecar.feedBindings).toEqual([
       { feedId: settings.feeds[1]?.feedId, remoteSubscriptionId: "feed/6" },
     ]);
