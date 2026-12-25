@@ -63,7 +63,7 @@ interface VaultAdapterStub {
 interface PluginSeams {
   initializeSettingsBackedServices(): void;
   ensureAutoRefreshScheduler(): { reschedule(): void };
-  backupService: { performAutoBackups(): Promise<void> };
+  backupService: { backUpFeedList(): Promise<void> };
   feedStorageRepository: {
     hydrateSettings(...args: unknown[]): Promise<unknown>;
     persistSettings(...args: unknown[]): Promise<unknown>;
@@ -1134,9 +1134,9 @@ describe("settings store (issue #563)", () => {
         createPlugin(null);
         plugin.settings = savedSettings({
           autoBackup: {
-            backupDataJson: true,
-            backupOpml: false,
-            backupUserdata: false,
+            feedList: true,
+            fullBackup: false,
+            folder: "",
           },
         } as Partial<RssDashboardSettings>);
         seams().initializeSettingsBackedServices();
@@ -1149,7 +1149,7 @@ describe("settings store (issue #563)", () => {
           order.push("backup");
           return Promise.resolve();
         });
-        seams().backupService.performAutoBackups = backups;
+        seams().backupService.backUpFeedList = backups;
         reschedule = vi
           .spyOn(seams().ensureAutoRefreshScheduler(), "reschedule")
           .mockImplementation(() => {
@@ -2437,9 +2437,9 @@ describe("settings store (issue #563)", () => {
         savedSettings({
           storageMode: "legacy-json",
           autoBackup: {
-            backupDataJson: true,
-            backupOpml: true,
-            backupUserdata: true,
+            feedList: true,
+            fullBackup: false,
+            folder: "",
           },
         }),
       );
@@ -2448,7 +2448,7 @@ describe("settings store (issue #563)", () => {
       // the read-only load still took no baseline.
       seams().initializeSettingsBackedServices();
       const backups = vi.fn(() => Promise.resolve());
-      seams().backupService.performAutoBackups = backups;
+      seams().backupService.backUpFeedList = backups;
 
       await (
         plugin as unknown as {

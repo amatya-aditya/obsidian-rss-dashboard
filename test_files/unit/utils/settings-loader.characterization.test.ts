@@ -295,8 +295,11 @@ describe("loadAndNormalizeSettings", () => {
     expect(result.readerFormat.fontScalePct).toBe(120);
     expect(result.readerFormat.textAlign).toBe("justify");
     expect(result.keywordRules.bypassAll).toBe(true);
-    expect(result.autoBackup.backupDataJson).toBe(true);
-    expect(result.autoBackup.backupOpml).toBe(true);
+    expect(result.autoBackup).toEqual({
+      feedList: true,
+      fullBackup: true,
+      folder: "",
+    });
     expect(result.display.imageCacheLimitMiB).toBe(100);
     expect(result.display.imageCacheUnlimited).toBe(false);
     expect(result.display.tagChipRadius).toBe("999px");

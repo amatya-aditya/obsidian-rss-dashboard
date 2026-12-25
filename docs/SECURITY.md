@@ -70,7 +70,7 @@ RSS Dashboard is an Obsidian plugin that requires access to certain sensitive Ob
 
 - ✅ Writes are limited to:
   - User-approved article save locations. Timestamps you add to a podcast or video also go into its saved note
-  - Plugin configuration directories (`.obsidian/plugins/rss-dashboard/`), including the image cache and automatic backups
+  - Plugin configuration directories (`.obsidian/plugins/rss-dashboard/`), including the image cache
   - The **Feed storage folder** and the **Metadata data.json location** in **Settings → RSS Dashboard → Storage**. New installs keep both in a `data` folder inside the plugin folder. Installs from before 2.7.0 keep the folders they had, by default `.rss-dashboard-data` in the vault
   - The new storage folder that **Migrate** creates when it copies a vault to Shard storage v2. The migration window shows it and lets you change it. The suggestion is `RSS Dashboard/Feed storage`, `RSS Dashboard v2/Feed storage` or `.rss-dashboard-data-v2`
   - Your attachment folder, only when you select an export on a device that cannot share or download files, such as Android
@@ -415,8 +415,8 @@ Only you and the maintainers can see the report. If you cannot use the form, ask
 - All plugin data (feeds, settings, shard storage files) is stored locally in your vault
 - Data is **only** synchronized if you use Obsidian Sync or another vault sync service
 - RSS Dashboard does not upload your data to a backup service
-- The plugin writes automatic backup copies on your device. The feed list (`feeds.opml.backup`) and user preferences (`rss-dashboard-user-preferences.json.backup`) are on by default and go to the plugin folder. A copy of `data.json` is off by default. Change these in **Settings → RSS Dashboard → Import/Export → Automatic backups**
-- Uninstalling the plugin deletes the plugin folder, with its backups and any data stored there
+- Automatic backups are off by default. When you turn them on in **Settings → RSS Dashboard → Import/Export → Automatic backups**, the plugin writes a feed list (`feeds.opml.backup`) and a full copy of your data (`rss-dashboard-portable-bundle.json`) to a folder in your vault, `rss-dashboard-backups` unless you choose another. A sync service that carries your vault can carry them too. The FreshRSS username and password are not in them
+- Uninstalling the plugin deletes the plugin folder, with any data stored there. The backup folder stays
 
 **Articles**:
 

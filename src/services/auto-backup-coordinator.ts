@@ -1,3 +1,9 @@
+/** What the coordinator needs of the full backup's scheduler. */
+interface FullBackupRequests {
+  request(): void;
+  backupNow(): Promise<void>;
+}
+
 /**
  * Coordinates low-write automatic backup snapshots for one plugin session.
  *
@@ -12,14 +18,23 @@ export class AutoBackupCoordinator {
   private inFlightSnapshot: Promise<void> | null = null;
   private readonly writeSnapshot: () => Promise<void>;
   private readonly shouldWriteSnapshot: () => boolean;
+  private readonly getTarget: () => string;
+  private readonly fullBackup: FullBackupRequests | undefined;
+  private snapshotTarget = "";
   private backupsWereEnabled = false;
 
   constructor(options: {
     writeSnapshot: () => Promise<void>;
     shouldWriteSnapshot?: () => boolean;
+    /** Where the snapshot goes; the session needs a new one when it changes. */
+    getTarget?: () => string;
+    /** The daily full backup, which keeps its own schedule. */
+    fullBackup?: FullBackupRequests;
   }) {
     this.writeSnapshot = options.writeSnapshot;
     this.shouldWriteSnapshot = options.shouldWriteSnapshot || (() => true);
+    this.getTarget = options.getTarget ?? (() => "");
+    this.fullBackup = options.fullBackup;
   }
 
   /**
@@ -29,6 +44,7 @@ export class AutoBackupCoordinator {
   public async recordPersistedChange(): Promise<void> {
     this.persistedGeneration += 1;
     this.snapshotIsStale = true;
+    this.fullBackup?.request();
     await this.ensureBaseline();
   }
 
@@ -39,6 +55,7 @@ export class AutoBackupCoordinator {
    * has changed since.
    */
   public async recordLoadedState(): Promise<void> {
+    this.fullBackup?.request();
     await this.ensureBaseline();
   }
 
@@ -53,7 +70,7 @@ export class AutoBackupCoordinator {
       this.backupsWereEnabled = true;
     }
 
-    if (this.hasSnapshot) {
+    if (this.hasSnapshot && this.snapshotTarget === this.getTarget()) {
       return;
     }
 
@@ -61,10 +78,18 @@ export class AutoBackupCoordinator {
   }
 
   /**
-   * Creates a new snapshot before a storage migration, even when the session
-   * already has a current recovery baseline.
+   * Creates new backups before a storage migration, even when the session
+   * already has a current recovery baseline and today has a full backup.
    */
   public async backupBeforeMigration(): Promise<void> {
+    try {
+      await this.snapshotBeforeMigration();
+    } finally {
+      await this.fullBackup?.backupNow();
+    }
+  }
+
+  private async snapshotBeforeMigration(): Promise<void> {
     if (!this.shouldWriteSnapshot()) {
       this.backupsWereEnabled = false;
       return;
@@ -115,12 +140,14 @@ export class AutoBackupCoordinator {
     }
 
     const generationAtStart = this.persistedGeneration;
+    const target = this.getTarget();
     const snapshot = this.writeSnapshot();
     this.inFlightSnapshot = snapshot;
 
     try {
       await snapshot;
       this.hasSnapshot = true;
+      this.snapshotTarget = target;
       this.snapshotIsStale = generationAtStart !== this.persistedGeneration;
     } finally {
       this.inFlightSnapshot = null;

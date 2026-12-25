@@ -64,9 +64,9 @@ describe("Reader save failure rollback", () => {
       availableTags: [],
       lastShownVersion: "2.7.0",
       autoBackup: {
-        backupDataJson: false,
-        backupOpml: false,
-        backupUserdata: false,
+        feedList: false,
+        fullBackup: false,
+        folder: "",
       },
       feeds: [
         {

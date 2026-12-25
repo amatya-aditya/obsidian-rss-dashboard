@@ -67,9 +67,9 @@ function savedSettings(
     ...(JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as RssDashboardSettings),
     lastShownVersion: "2.7.0",
     autoBackup: {
-      backupDataJson: false,
-      backupOpml: true,
-      backupUserdata: false,
+      feedList: true,
+      fullBackup: false,
+      folder: "",
     },
     feeds,
     folders: folderNames.map((name) => ({
@@ -133,10 +133,14 @@ describe("services after settings are reloaded from another device", () => {
       savedSettings([feed("after-sync", "Synced")], ["Synced"]),
     );
 
-    await plugin.performAutoBackups();
+    await (
+      plugin as unknown as {
+        backupService: { backUpFeedList(): Promise<void> };
+      }
+    ).backupService.backUpFeedList();
 
     const opml = await (app.vault.adapter as unknown as VaultAdapterStub).read(
-      "./feeds.opml.backup",
+      "rss-dashboard-backups/feeds.opml.backup",
     );
     expect(opml).toContain("after-sync");
     expect(opml).not.toContain("before-sync");

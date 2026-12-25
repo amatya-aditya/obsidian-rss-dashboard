@@ -567,21 +567,19 @@ _Avoid_: Restated intro, redundant description, duplicate lead
 ## Storage
 
 **Automatic backup**:
-A low-write recovery copy of the current legacy backup artifacts. Until the
-[[Portable data bundle]] backup supersedes them, it exists to preserve a
-recoverable snapshot without mirroring every persistence write. A writable
-plugin session writes one snapshot once its settings and storage have loaded
-completely, so the snapshot holds the state as loaded, and a second, final
-snapshot on unload only when a later meaningful change made the first snapshot
-stale. Every successful settings persistence after the load is a meaningful
-change for this transitional mechanism. A storage migration forces a
-pre-migration snapshot and makes that snapshot current for the session. A
-snapshot is current only after every enabled artifact writes successfully; a
-failure stays stale and retries on a later save or unload. Snapshot writes are
-serialized. Automatic snapshots silently skip read-only vaults, including
-during load and unload, and skip v2 receivers whose required files have not
-arrived and validated. Explicit export remains available, and migration
-preserves the source data.
+One of two files the plugin can keep in a vault folder outside its own, so that
+they survive uninstalling it: the feed list, as OPML, and the full backup, which
+is a [[Portable data bundle]]. Both are opt-in, and each is one copy that the
+next backup replaces. A writable session writes the feed list once its settings
+and storage have loaded completely, so the file holds the state as loaded, and
+again on unload when a later change made it stale. The full backup is written
+at most once a calendar day, judged by the file's own date so that devices that
+sync the folder share it, and only while every feed's articles and the article
+state are loaded. A vault without feeds writes neither, so a reinstall never
+replaces the files a user needs to restore. A storage migration forces both. A
+failure keeps the last file and retries on a later save. Read-only vaults, and
+v2 receivers whose required files have not arrived and validated, skip both
+silently. Restoring is always explicit, through import.
 _Avoid_: Continuous persistence, write-through backup
 
 **Feed storage**:

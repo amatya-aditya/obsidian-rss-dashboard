@@ -5,15 +5,17 @@ verified: 9bb49ab4
 covers:
   - src/services/auto-backup-coordinator.ts
   - src/services/backup-service.ts
+  - src/services/full-backup-scheduler.ts
   - src/services/import-export-service.ts
   - src/services/settings-import-applier.ts
   - src/services/storage-bundle-parsers.ts
+  - src/settings/import-export-search-definitions.ts
   - src/settings/tabs/import-export-settings-sections.ts
 ---
 
 # Back up and restore
 
-Keep a copy of your feeds, articles and settings, and put it back when something goes wrong. Export a portable data bundle now and then. The automatic backups are a small safety net, not a full copy.
+Keep a copy of your feeds, articles and settings, and put it back when something goes wrong. Export a portable data bundle now and then. The automatic backups help too, but they are in the same vault, so they do not protect you when the vault is lost.
 
 ## Export a backup
 
@@ -50,25 +52,34 @@ A copy of your whole vault, with its hidden folders, includes the notes, the aud
 
 ## Know what automatic backups do
 
-The plugin can keep a backup copy of three files on this device. Turn each one on or off under **Settings → RSS Dashboard → Import/Export → Automatic backups**.
+_Changed in 3.0.0._ The plugin can keep two backup files in a folder of your vault. Both are off until you turn them on under **Settings → RSS Dashboard → Import/Export → Automatic backups**.
 
-| Setting                        | Default | What is saved                                                                                                 | Where                                                                                             |
-| ------------------------------ | ------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| **Back up data.json**          | Off     | `data.json.backup`: feed list, folders, tags and settings. It holds no articles, and no read or starred marks | Beside `data.json`, in your [metadata location](../concepts/Storage-modes.md#where-the-files-are) |
-| **Back up feeds (feeds.opml)** | On      | `feeds.opml.backup`: the same content as an OPML export                                                       | The plugin's folder                                                                               |
-| **Back up user preferences**   | On      | `rss-dashboard-user-preferences.json.backup`: the same content as a user preferences file                     | The plugin's folder                                                                               |
+| Setting                | File                                 | What it holds                                         | When it is written                                                      |
+| ---------------------- | ------------------------------------ | ----------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Back up feed list**  | `feeds.opml.backup`                  | The same as an OPML export                            | When the plugin starts, and again when it closes, if your feeds changed |
+| **Back up everything** | `rss-dashboard-portable-bundle.json` | The same as a portable data bundle, with all articles | Once a day, shortly after the plugin starts or after your first change  |
 
-The plugin's folder is normally `.obsidian/plugins/rss-dashboard`. File managers often hide it, because its path starts with a dot.
+The files are in `rss-dashboard-backups`, unless you enter another **Backup folder**. The folder is in your vault and not in the plugin's folder, so it stays when you uninstall the plugin. File explorer in Obsidian may not list the files, but a file manager does.
 
-Backups are written:
+The full backup can be large, because it holds every article. If you sync the folder, each new backup is uploaded again. Devices that share the folder share the one daily backup. Obsidian Sync carries these files only when it is set to sync other file types, and only up to the file size limit of your plan.
 
-- once when the plugin starts, with your data as it was loaded
-- again when the plugin closes, if something changed since then. Obsidian does not wait for this one, so it may not finish.
+No backup is written:
 
-Automatic backups are paused while the vault is read-only, because it uses an older storage mode or because files are still arriving through sync.
+- while the vault is read-only, because it uses an older storage mode or because files are still arriving through sync
+- while the plugin has no feeds, so that an empty dashboard never replaces your backup
+- for the full backup, while the articles of a feed or the article marks could not be read
+
+A backup that fails or is interrupted does not replace the last one. If you find a file that ends in `.previous` in the folder, it is that last backup. The next backup puts it back.
 
 > [!WARNING]
-> There is only one copy of each file, and every start replaces it. If you lose feeds or settings, copy the `.backup` files to another folder **before** you restart Obsidian or turn the plugin off and on.
+> There is only one copy of each file. If you lose feeds or articles, copy the backup files to another folder before you do anything else, because the next backup replaces them.
+
+### If you used automatic backups before 3.0
+
+- **Back up feeds** is now **Back up feed list**, and stays on if it was on. Its file moves to the backup folder.
+- **Back up data.json** is now **Back up everything**, and is on only if you had turned it on.
+- **Back up user preferences** is gone. The full backup holds your preferences.
+- The old backup files stay where they are. Delete them when you no longer need them.
 
 ## Restore from an export
 
@@ -98,14 +109,10 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 
 ## Restore from an automatic backup
 
-First copy the `.backup` files to another folder, as described above. `data.json.backup` is in your metadata location, and the other two are in the plugin's folder.
+First copy the backup files to another folder, as described above.
 
-- **Lost feeds:** select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
-- **Lost preferences:** select **Import user preferences** and choose `rss-dashboard-user-preferences.json.backup`.
-- **A damaged `data.json`:** turn the plugin off in **Settings → Community plugins**. In your metadata location, replace `data.json` with the backup and remove `.backup` from its name. Then turn the plugin on again.
-
-> [!WARNING]
-> Do not choose `data.json.backup` with **Import legacy data.json**. The backup holds no articles, and the import replaces your feeds and removes your current articles. Do not put it in place of `data.json` to bring back feeds you deleted either: their article files are gone, and the vault can become read-only because they are missing. Use `feeds.opml.backup` for that.
+- **Everything:** select **Import portable data bundle** and choose `rss-dashboard-portable-bundle.json`. It replaces your feeds, articles and preferences, as described in [Restore from an export](#restore-from-an-export).
+- **Only lost feeds:** select **Import OPML/XML**, choose `feeds.opml.backup`, and keep **Update**. The missing feeds come back in their folders, without their old articles, tags and options.
 
 ## Related pages
 

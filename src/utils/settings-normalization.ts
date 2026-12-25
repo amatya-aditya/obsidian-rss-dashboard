@@ -1,3 +1,4 @@
+import { normalizeAutoBackupSettings } from "./auto-backup-settings";
 import type {
   Feed,
   FeedItem,
@@ -335,11 +336,7 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     DEFAULT_SETTINGS.keywordRules,
     settings.keywordRules ?? {},
   );
-  settings.autoBackup = Object.assign(
-    {},
-    DEFAULT_SETTINGS.autoBackup,
-    settings.autoBackup ?? {},
-  );
+  settings.autoBackup = normalizeAutoBackupSettings(settings.autoBackup);
 }
 
 /**
@@ -736,11 +733,7 @@ export function migrateSettings(settings: RssDashboardSettings): boolean {
     );
   });
 
-  settings.autoBackup = Object.assign(
-    {},
-    DEFAULT_SETTINGS.autoBackup,
-    settings.autoBackup ?? {},
-  );
+  settings.autoBackup = normalizeAutoBackupSettings(settings.autoBackup);
 
   return didChange;
 }

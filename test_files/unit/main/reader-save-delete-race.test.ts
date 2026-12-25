@@ -115,9 +115,9 @@ describe("Reader save/delete continuations", () => {
         availableTags: [],
         lastShownVersion: "2.7.0",
         autoBackup: {
-          backupDataJson: false,
-          backupOpml: false,
-          backupUserdata: false,
+          feedList: false,
+          fullBackup: false,
+          folder: "",
         },
         feeds: [
           {
@@ -345,9 +345,9 @@ describe("Reader save/delete continuations", () => {
         availableTags: [],
         lastShownVersion: "2.7.0",
         autoBackup: {
-          backupDataJson: false,
-          backupOpml: false,
-          backupUserdata: false,
+          feedList: false,
+          fullBackup: false,
+          folder: "",
         },
         feeds: [
           {

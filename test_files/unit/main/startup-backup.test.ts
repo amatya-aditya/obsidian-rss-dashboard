@@ -7,7 +7,7 @@ const backupSnapshots = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("../../../src/services/backup-service", () => ({
   BackupService: class BackupService {
-    performAutoBackups(): Promise<void> {
+    backUpFeedList(): Promise<void> {
       backupSnapshots.count += 1;
       return Promise.resolve();
     }
@@ -64,6 +64,7 @@ describe("startup settings load backup", () => {
     // in Shard storage v2 (the writable mode at the 3.0 cutoff).
     plugin.loadData = vi.fn().mockResolvedValue({
       storageMode: "vault-shards-v2",
+      autoBackup: { feedList: true, fullBackup: false, folder: "" },
       feeds: [
         {
           title: "first",

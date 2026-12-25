@@ -16,6 +16,53 @@ function createDeferred() {
 }
 
 describe("AutoBackupCoordinator", () => {
+  it("writes a new snapshot when the backup folder changes during a session", async () => {
+    const writeSnapshot = vi.fn().mockResolvedValue(undefined);
+    let folder = "old";
+    const coordinator = new AutoBackupCoordinator({
+      writeSnapshot,
+      getTarget: () => folder,
+    });
+    await coordinator.recordLoadedState();
+
+    folder = "new";
+    await coordinator.recordPersistedChange();
+    await coordinator.recordPersistedChange();
+
+    expect(writeSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks for the full backup after a load and a save, even with the feed list off", async () => {
+    const fullBackup = {
+      request: vi.fn(),
+      backupNow: vi.fn().mockResolvedValue(undefined),
+    };
+    const coordinator = new AutoBackupCoordinator({
+      writeSnapshot: vi.fn().mockResolvedValue(undefined),
+      shouldWriteSnapshot: () => false,
+      fullBackup,
+    });
+
+    await coordinator.recordLoadedState();
+    await coordinator.recordPersistedChange();
+
+    expect(fullBackup.request).toHaveBeenCalledTimes(2);
+  });
+
+  it("writes the full backup before a migration even when the feed list fails", async () => {
+    const backupNow = vi.fn().mockResolvedValue(undefined);
+    const coordinator = new AutoBackupCoordinator({
+      writeSnapshot: vi.fn().mockRejectedValue(new Error("disk full")),
+      fullBackup: { request: vi.fn(), backupNow },
+    });
+
+    await expect(coordinator.backupBeforeMigration()).rejects.toThrow(
+      "disk full",
+    );
+
+    expect(backupNow).toHaveBeenCalledOnce();
+  });
+
   it("writes once after the first persisted change and once more when unload finds later changes", async () => {
     const writeSnapshot = vi.fn().mockResolvedValue(undefined);
     const coordinator = new AutoBackupCoordinator({ writeSnapshot });

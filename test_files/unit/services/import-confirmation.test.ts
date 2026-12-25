@@ -343,7 +343,7 @@ describe("Import confirmation", () => {
 
     it("calls out retention and auto-backup changes", async () => {
       // Current: max 50 items, 30-day auto-delete, starred protected,
-      // data.json backups off (the defaults).
+      // automatic backups off (the defaults).
       await service().importSettingsBundleFromFile(
         jsonFile(
           settingsBundle({
@@ -354,7 +354,7 @@ describe("Import confirmation", () => {
               backupDataJson: true,
               backupOpml: true,
               backupUserdata: true,
-            },
+            } as unknown as RssDashboardSettings["autoBackup"],
           }),
           "settings.json",
         ),
@@ -372,7 +372,9 @@ describe("Import confirmation", () => {
                 after: "Off",
               },
               { label: "Protect starred articles", before: "On", after: "Off" },
-              { label: "Back up data.json", before: "Off", after: "On" },
+              // The file is from before #2029, so its choices are translated.
+              { label: "Back up feed list", before: "Off", after: "On" },
+              { label: "Back up everything", before: "Off", after: "On" },
             ],
           },
         }),

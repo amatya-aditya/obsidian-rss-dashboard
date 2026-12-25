@@ -53,6 +53,7 @@ import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
+import { FullBackupScheduler } from "./src/services/full-backup-scheduler";
 import { FolderService } from "./src/services/folder-service";
 import {
   FeedStorageRepository,
@@ -164,6 +165,7 @@ import {
 import {
   resolveFeedStorageFolder,
   resolveMetadataFolder,
+  resolveBackupFolder,
 } from "./src/services/storage-defaults";
 import {
   AutoReadRuleConfirmModal,
@@ -298,6 +300,7 @@ export default class RssDashboardPlugin extends Plugin {
   feedParser!: FeedParser;
   articleSaver!: ArticleSaver;
   private backupService!: BackupService;
+  private readonly fullBackupScheduler: FullBackupScheduler;
   private readonly autoBackupCoordinator: AutoBackupCoordinator;
   protected folderService!: FolderService;
   private importExportService!: ImportExportService;
@@ -314,7 +317,6 @@ export default class RssDashboardPlugin extends Plugin {
    */
   public readonly proxyCheckStore = new ProxyCheckStore();
   private tagChipRadiusSync: TagChipRadiusSync | null = null;
-  public vaultAbsolutePath = "";
   private readOnlySettingsBaseline: RssDashboardSettings | null = null;
   private whatsNewHandledThisSession = false;
   private startupRefreshTimeoutId: number | null = null;
@@ -356,18 +358,14 @@ export default class RssDashboardPlugin extends Plugin {
       downloads: this.podcastDownloadService,
       isReadOnlyStorage: () => this.isStorageWriteBlocked,
     });
+    this.fullBackupScheduler = this.createFullBackupScheduler();
     this.autoBackupCoordinator = new AutoBackupCoordinator({
-      writeSnapshot: () => this.backupService.performAutoBackups(),
-      shouldWriteSnapshot: () => {
-        const autoBackup = this.settings.autoBackup;
-        return Boolean(
-          !this.isStorageWriteBlocked &&
-          autoBackup &&
-          (autoBackup.backupDataJson ||
-            autoBackup.backupOpml ||
-            autoBackup.backupUserdata),
-        );
-      },
+      writeSnapshot: () => this.backupService.backUpFeedList(),
+      shouldWriteSnapshot: () =>
+        !this.isStorageWriteBlocked &&
+        Boolean(this.settings.autoBackup?.feedList),
+      getTarget: () => resolveBackupFolder(this.settings.autoBackup?.folder),
+      fullBackup: this.fullBackupScheduler,
     });
     this.feedStorageRepository = new FeedStorageRepository(app, {
       writeWrapper: (target, fn) =>
@@ -505,6 +503,21 @@ export default class RssDashboardPlugin extends Plugin {
     return this.settingsStore.wasNullSettingsLoad;
   }
 
+  private createFullBackupScheduler(): FullBackupScheduler {
+    return new FullBackupScheduler({
+      isEnabled: () =>
+        !this.isStorageWriteBlocked &&
+        Boolean(this.settings.autoBackup?.fullBackup),
+      write: (options) => this.backupService.backUpEverything(options),
+      onError: (error) => {
+        console.error("[RSS Dashboard] Full backup failed:", error);
+        new Notice(
+          "Could not write the full backup. The last one is kept, and the next change tries again.",
+        );
+      },
+    });
+  }
+
   private initializeSettingsBackedServices(): void {
     this.bindSettingsBackedServices();
     // Import, reset and reload replace settings wholesale, so republish the radius.
@@ -624,11 +637,12 @@ export default class RssDashboardPlugin extends Plugin {
         ),
     });
     this.backupService = new BackupService({
-      settings: this.settings,
-      manifest: this.manifest,
-      vaultAbsolutePath: this.vaultAbsolutePath,
-      vault: this.app.vault,
-      getUserSettingsJson: () => this.importExportService.getUserSettingsJson(),
+      app: this.app,
+      getSettings: () => this.settings,
+      getBundle: () =>
+        this.isUserStateUnreadable || this.getUnloadedShardFeedCount() > 0
+          ? null
+          : this.getPortableDataBundle(),
     });
     this.folderService = new FolderService(this.settings);
   }
@@ -1223,13 +1237,6 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   async onload() {
-    const adapter = this.app.vault.adapter as unknown as VaultAdapterPathAccess;
-    if (typeof adapter.getBasePath === "function") {
-      this.vaultAbsolutePath = adapter.getBasePath();
-    } else if (typeof adapter.getFullPath === "function") {
-      this.vaultAbsolutePath = adapter.getFullPath(".");
-    }
-
     this.mountImportAnnouncer();
     await this.loadSettings();
     this.tagChipRadiusSync = new TagChipRadiusSync({
@@ -3399,15 +3406,6 @@ export default class RssDashboardPlugin extends Plugin {
     return this.settingsStore.revertMetadataToPluginDefault();
   }
 
-  /**
-   * @returns {Promise<void>}
-   * @throws {Error} If any backup write fails; the caller decides whether to notify the user, retry, or proceed anyway
-   */
-  public async performAutoBackups(): Promise<void> {
-    // ✅ BackupService extracted — delegates to service
-    await this.backupService.performAutoBackups();
-  }
-
   onunload() {
     this.tagChipRadiusSync?.dispose();
     this.tagChipRadiusSync = null;
@@ -3424,6 +3422,7 @@ export default class RssDashboardPlugin extends Plugin {
     };
 
     this.settingsStore.dispose();
+    this.fullBackupScheduler.dispose();
 
     this.previewImageCache.dispose();
     this.feedOperationTracker.dispose();

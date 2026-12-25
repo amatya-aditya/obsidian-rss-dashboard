@@ -290,9 +290,9 @@ const automaticBackups: SettingDefinitionGroup = {
   heading: "Automatic backups",
   items: [
     rows.toggle(
-      "Back up data.json",
-      "Saves a copy to data.json.backup beside data.json.",
-      "import-export.backupDataJson",
+      "Back up feed list",
+      "Saves your feeds and folders to feeds.opml.backup.",
+      "import-export.feedList",
     ),
   ],
 };
@@ -317,10 +317,10 @@ that read and write the setting for each key. `getControlValue()` and
 
 ```ts
 const BINDINGS: Record<string, Binding<Plugin>> = {
-  "import-export.backupDataJson": {
-    read: (plugin) => plugin.settings.autoBackup.backupDataJson,
+  "import-export.feedList": {
+    read: (plugin) => plugin.settings.autoBackup.feedList,
     write: async (plugin, value) => {
-      plugin.settings.autoBackup.backupDataJson = !!value;
+      plugin.settings.autoBackup.feedList = !!value;
       await plugin.saveSettings();
     },
   },

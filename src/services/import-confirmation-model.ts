@@ -4,7 +4,9 @@
  * written so the user can cancel.
  */
 
+import { normalizeAutoBackupSettings } from "../utils/auto-backup-settings";
 import { FEED_REMOVALS_KEY } from "./feed-removals";
+import { resolveBackupFolder } from "./storage-defaults";
 
 /** Replacing imports discard the feed data; Overwriting imports set preferences. */
 export type ImportKind = "replacing" | "overwriting";
@@ -207,11 +209,10 @@ const RETENTION_PREFERENCES: ReadonlyArray<[string, string, Formatter]> = [
 ];
 
 /** Auto-backup toggles, labelled as on the Import/Export settings page. */
-const AUTO_BACKUP_PREFERENCES: ReadonlyArray<[string, string]> = [
-  ["backupDataJson", "Back up data.json"],
-  ["backupOpml", "Back up feeds"],
-  ["backupUserdata", "Back up user preferences"],
-];
+const AUTO_BACKUP_PREFERENCES = [
+  ["feedList", "Back up feed list"],
+  ["fullBackup", "Back up everything"],
+] as const;
 
 function highImpactChanges(
   current: Readonly<Record<string, unknown>>,
@@ -228,26 +229,25 @@ function highImpactChanges(
     });
   }
 
-  const currentBackup = asRecord(current.autoBackup);
-  const incomingBackup = asRecord(incoming.autoBackup);
   if ("autoBackup" in incoming) {
+    // Normalized, so a file from before #2029 shows what its choices become.
+    const currentBackup = normalizeAutoBackupSettings(current.autoBackup);
+    const incomingBackup = normalizeAutoBackupSettings(incoming.autoBackup);
     for (const [key, label] of AUTO_BACKUP_PREFERENCES) {
-      if (!(key in incomingBackup)) continue;
-      if (isSameValue(currentBackup[key], incomingBackup[key])) continue;
+      if (currentBackup[key] === incomingBackup[key]) continue;
       changes.push({
         label,
         before: formatToggle(currentBackup[key]),
         after: formatToggle(incomingBackup[key]),
       });
     }
+    const before = resolveBackupFolder(currentBackup.folder);
+    const after = resolveBackupFolder(incomingBackup.folder);
+    if (before !== after) {
+      changes.push({ label: "Backup folder", before, after });
+    }
   }
   return changes;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object"
-    ? (value as Record<string, unknown>)
-    : {};
 }
 
 /**

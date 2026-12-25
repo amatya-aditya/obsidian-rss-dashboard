@@ -341,9 +341,9 @@ describe("applying a confirmed settings import (issue #535)", () => {
       // Re-enable backups in the import so it writes a fresh snapshot even
       // if loading the fixture already saved one during normalization.
       plugin.settings.autoBackup = {
-        backupDataJson: false,
-        backupOpml: false,
-        backupUserdata: false,
+        feedList: false,
+        fullBackup: false,
+        folder: "",
       };
       await plugin.saveSettings();
 
@@ -353,12 +353,14 @@ describe("applying a confirmed settings import (issue #535)", () => {
           feeds: [persistedFeed("imported-backup")],
           folders: "not a list",
           availableTags: "not a list",
-          autoBackup: { ...DEFAULT_SETTINGS.autoBackup, backupOpml: true },
+          autoBackup: { ...DEFAULT_SETTINGS.autoBackup, feedList: true },
         }),
         "Replace",
       );
 
-      const backup = await adapter().read("./feeds.opml.backup");
+      const backup = await adapter().read(
+        "rss-dashboard-backups/feeds.opml.backup",
+      );
       expect(backup).toContain('text="RSS"');
       expect(backup).toContain(
         'xmlUrl="https://example.com/imported-backup.xml"',
