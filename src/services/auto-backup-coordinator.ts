@@ -1,11 +1,11 @@
 /** What the coordinator needs of the full backup's scheduler. */
 interface FullBackupRequests {
   request(): void;
-  backupNow(): Promise<void>;
 }
 
 /**
- * Coordinates low-write automatic backup snapshots for one plugin session.
+ * Coordinates the low-write feed list snapshots of one plugin session, and
+ * passes each load and save on to the daily full backup.
  *
  * The recovery baseline is taken once the session's settings have loaded, and
  * holds the state as loaded. Persisted changes after it only mark that
@@ -78,18 +78,10 @@ export class AutoBackupCoordinator {
   }
 
   /**
-   * Creates new backups before a storage migration, even when the session
-   * already has a current recovery baseline and today has a full backup.
+   * Creates a new snapshot before a storage migration, even when the session
+   * already has a current recovery baseline.
    */
   public async backupBeforeMigration(): Promise<void> {
-    try {
-      await this.snapshotBeforeMigration();
-    } finally {
-      await this.fullBackup?.backupNow();
-    }
-  }
-
-  private async snapshotBeforeMigration(): Promise<void> {
     if (!this.shouldWriteSnapshot()) {
       this.backupsWereEnabled = false;
       return;

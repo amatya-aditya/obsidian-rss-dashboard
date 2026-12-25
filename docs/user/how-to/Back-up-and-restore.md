@@ -9,8 +9,10 @@ covers:
   - src/services/import-export-service.ts
   - src/services/settings-import-applier.ts
   - src/services/storage-bundle-parsers.ts
+  - src/services/storage-defaults.ts
   - src/settings/import-export-search-definitions.ts
   - src/settings/tabs/import-export-settings-sections.ts
+  - src/utils/auto-backup-settings.ts
 ---
 
 # Back up and restore

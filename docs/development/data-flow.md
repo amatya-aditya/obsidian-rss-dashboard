@@ -448,8 +448,8 @@ On settings save:
 
 The `BackupService` writes to the backup folder (`resolveBackupFolder`), whatever the storage and metadata locations are:
 
-- `AutoBackupCoordinator` writes the feed list once per session after a trusted load, once more on unload if later changes made it stale, and once before a storage migration. Obsidian does not wait for the unload write, so it is best effort
-- `FullBackupScheduler` writes the full backup 15 seconds after a load or a save. `BackupService` skips it when the file is from today, or while some feed files are not loaded
+- `AutoBackupCoordinator` writes the feed list once per session after a trusted load, and once more on unload if later changes made it stale. Obsidian does not wait for the unload write, so it is best effort
+- `FullBackupScheduler` writes the full backup 15 seconds after a load or a save. `BackupService` skips it when the file is from today, or while the data in memory is not whole: a load, a save or an import is running, or some feed files are not loaded
 - Each write goes to a temporary file first. The last backup is renamed aside and removed only once the new one is in place
 - Portable data bundles include `metadataStorageMode` and `metadataStorageFolder` fields
 

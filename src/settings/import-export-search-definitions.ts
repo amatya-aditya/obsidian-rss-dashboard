@@ -126,7 +126,7 @@ export function createImportExportSettingsPage(
     heading: "Automatic backups",
     items: [
       {
-        name: "Backup timing",
+        name: "How backups work",
         desc: "Backups go to a folder in your vault, which stays when you uninstall the plugin. There is one copy of each file, and a new backup replaces it.",
         searchable: false,
       },

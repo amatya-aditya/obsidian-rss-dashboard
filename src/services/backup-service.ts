@@ -33,7 +33,7 @@ export class BackupService {
    * @param {Object} options Configuration options
    * @param {App} options.app The app whose vault holds the backup folder
    * @param {Function} options.getSettings Returns the live settings
-   * @param {Function} options.getBundle Returns the full backup's content, or null while some of the vault's data is not loaded
+   * @param {Function} options.getBundle Returns the full backup's content, or null while the data in memory is not complete and settled
    */
   constructor(options: {
     app: App;
@@ -71,19 +71,17 @@ export class BackupService {
    * Backs up settings, feeds, articles and article state, at most once a day.
    * The file's own date decides, so devices that sync the folder share the one
    * backup.
-   * @param {Object} options Write options
-   * @param {boolean} options.force Write even when today already has a backup
    * @throws {Error} If the backup could not be written; the last one is kept
    */
-  public async backUpEverything(options: { force: boolean }): Promise<void> {
+  public async backUpEverything(): Promise<void> {
     const { autoBackup, feeds } = this.getSettings();
     if (!autoBackup?.fullBackup || feeds.length === 0) return;
 
     const path = await this.preparePath(FULL_BACKUP_FILE);
-    if (!options.force && (await this.wasWrittenToday(path))) return;
+    if (await this.wasWrittenToday(path)) return;
 
     const bundle = this.getBundle();
-    if (!bundle) return;
+    if (!bundle || bundle.metadata.feeds.length === 0) return;
     await this.replaceBackup(path, JSON.stringify(bundle));
   }
 

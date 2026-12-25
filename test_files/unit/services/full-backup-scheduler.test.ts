@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FULL_BACKUP_DELAY_MS,
+  FULL_BACKUP_RETRY_DELAY_MS,
   FullBackupScheduler,
 } from "../../../src/services/full-backup-scheduler";
 
 describe("FullBackupScheduler", () => {
   let isEnabled: boolean;
-  const write = vi.fn<(options: { force: boolean }) => Promise<void>>();
+  const write = vi.fn<() => Promise<void>>();
   const onError = vi.fn<(error: unknown) => void>();
   let scheduler: FullBackupScheduler;
 
@@ -33,7 +34,7 @@ describe("FullBackupScheduler", () => {
     expect(write).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
-    expect(write).toHaveBeenCalledExactlyOnceWith({ force: false });
+    expect(write).toHaveBeenCalledOnce();
   });
 
   it("asks again on a later request, so a long session gets its daily backup", async () => {
@@ -57,7 +58,7 @@ describe("FullBackupScheduler", () => {
     expect(write).not.toHaveBeenCalled();
   });
 
-  it("reports a failure once and keeps trying on later requests", async () => {
+  it("reports a failure once and waits longer before the next try", async () => {
     const failure = new Error("disk full");
     write.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
     scheduler.request();
@@ -65,25 +66,27 @@ describe("FullBackupScheduler", () => {
     expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
 
     scheduler.request();
-    await vi.advanceTimersByTimeAsync(FULL_BACKUP_DELAY_MS);
+    await vi.advanceTimersByTimeAsync(FULL_BACKUP_RETRY_DELAY_MS - 1);
+    expect(write).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
     expect(write).toHaveBeenCalledTimes(2);
     expect(onError).toHaveBeenCalledOnce();
   });
 
-  it("forces a backup now, after the one being written", async () => {
+  it("keeps a request made during a backup, and runs it after that one", async () => {
     let finishFirst = (): void => {};
     write.mockImplementationOnce(
       () => new Promise<void>((resolve) => (finishFirst = resolve)),
     );
     scheduler.request();
     await vi.advanceTimersByTimeAsync(FULL_BACKUP_DELAY_MS);
-    const forced = scheduler.backupNow();
-    await vi.advanceTimersByTimeAsync(0);
+    scheduler.request();
+    await vi.advanceTimersByTimeAsync(FULL_BACKUP_DELAY_MS);
     expect(write).toHaveBeenCalledTimes(1);
 
     finishFirst();
-    await forced;
-    expect(write).toHaveBeenLastCalledWith({ force: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write).toHaveBeenCalledTimes(2);
   });
 
   it("drops a waiting backup on unload and takes no new request", () => {

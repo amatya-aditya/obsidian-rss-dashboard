@@ -301,6 +301,7 @@ export default class RssDashboardPlugin extends Plugin {
   articleSaver!: ArticleSaver;
   private backupService!: BackupService;
   private readonly fullBackupScheduler: FullBackupScheduler;
+  private isBundleImportRunning = false;
   private readonly autoBackupCoordinator: AutoBackupCoordinator;
   protected folderService!: FolderService;
   private importExportService!: ImportExportService;
@@ -503,16 +504,35 @@ export default class RssDashboardPlugin extends Plugin {
     return this.settingsStore.wasNullSettingsLoad;
   }
 
+  /**
+   * Keeps the full backup from copying a bundle that may still be rolled back.
+   * These imports do not save through the settings store, so the backups learn
+   * of the new feeds here.
+   */
+  private async runBundleImport(run: () => Promise<void>): Promise<void> {
+    this.isBundleImportRunning = true;
+    try {
+      await run();
+    } finally {
+      this.isBundleImportRunning = false;
+    }
+    try {
+      await this.autoBackupCoordinator.recordPersistedChange();
+    } catch (error) {
+      console.error("[RSS Dashboard] Backup after import failed:", error);
+    }
+  }
+
   private createFullBackupScheduler(): FullBackupScheduler {
     return new FullBackupScheduler({
       isEnabled: () =>
         !this.isStorageWriteBlocked &&
         Boolean(this.settings.autoBackup?.fullBackup),
-      write: (options) => this.backupService.backUpEverything(options),
+      write: () => this.backupService.backUpEverything(),
       onError: (error) => {
         console.error("[RSS Dashboard] Full backup failed:", error);
         new Notice(
-          "Could not write the full backup. The last one is kept, and the next change tries again.",
+          "Could not write the full backup. The last one is kept, and the plugin tries again later.",
         );
       },
     });
@@ -613,10 +633,14 @@ export default class RssDashboardPlugin extends Plugin {
         saveExportToVault(this.app, blob, filename),
       getPortableDataBundle: () => this.getPortableDataBundle(),
       importPortableDataBundle: (bundle) =>
-        this.settingsImportApplier.applyPortableDataBundleImport(bundle),
+        this.runBundleImport(() =>
+          this.settingsImportApplier.applyPortableDataBundleImport(bundle),
+        ),
       getFeedBundle: () => this.getFeedBundle(),
       importFeedBundle: (bundle) =>
-        this.settingsImportApplier.applyFeedBundleImport(bundle),
+        this.runBundleImport(() =>
+          this.settingsImportApplier.applyFeedBundleImport(bundle),
+        ),
       getSettingsBundle: () => this.getSettingsBundle(),
       importSettingsBundle: (bundle) =>
         this.settingsImportApplier.applySettingsBundleImport(bundle),
@@ -640,9 +664,12 @@ export default class RssDashboardPlugin extends Plugin {
       app: this.app,
       getSettings: () => this.settings,
       getBundle: () =>
-        this.isUserStateUnreadable || this.getUnloadedShardFeedCount() > 0
-          ? null
-          : this.getPortableDataBundle(),
+        this.settingsStore.isDataSettled &&
+        !this.isBundleImportRunning &&
+        !this.isUserStateUnreadable &&
+        this.getUnloadedShardFeedCount() === 0
+          ? this.getPortableDataBundle()
+          : null,
     });
     this.folderService = new FolderService(this.settings);
   }

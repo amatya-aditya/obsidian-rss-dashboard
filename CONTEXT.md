@@ -576,9 +576,8 @@ again on unload when a later change made it stale. The full backup is written
 at most once a calendar day, judged by the file's own date so that devices that
 sync the folder share it, and only while every feed's articles and the article
 state are loaded. A vault without feeds writes neither, so a reinstall never
-replaces the files a user needs to restore. A storage migration forces both. A
-failure keeps the last file and retries on a later save. Read-only vaults, and
-v2 receivers whose required files have not arrived and validated, skip both
+replaces the files a user needs to restore. A failure keeps the last file and
+retries on a later save. Read-only vaults, and v2 receivers whose required files have not arrived and validated, skip both
 silently. Restoring is always explicit, through import.
 _Avoid_: Continuous persistence, write-through backup
 

@@ -146,6 +146,72 @@ describe("services after settings are reloaded from another device", () => {
     expect(opml).not.toContain("before-sync");
   });
 
+  describe("the full backup", () => {
+    const FULL_BACKUP =
+      "rss-dashboard-backups/rss-dashboard-portable-bundle.json";
+
+    const backUpEverything = () =>
+      (
+        plugin as unknown as {
+          backupService: { backUpEverything(): Promise<void> };
+        }
+      ).backupService.backUpEverything();
+
+    it("waits for a running load, which has feeds before their articles", async () => {
+      plugin.settings.autoBackup.fullBackup = true;
+      let finishReading = (): void => {};
+      const repository = (
+        plugin as unknown as {
+          feedStorageRepository: {
+            hydrateSettings(...args: unknown[]): Promise<unknown>;
+          };
+        }
+      ).feedStorageRepository;
+      const hydrate = repository.hydrateSettings.bind(repository);
+      vi.spyOn(repository, "hydrateSettings").mockImplementationOnce(
+        async (...args) => {
+          await new Promise<void>((resolve) => (finishReading = resolve));
+          return hydrate(...args);
+        },
+      );
+      storedData.autoBackup.fullBackup = true;
+      const load = plugin.loadSettings();
+      await vi.advanceTimersByTimeAsync(0);
+
+      await backUpEverything();
+      expect(await app.vault.adapter.exists(FULL_BACKUP)).toBe(false);
+
+      finishReading();
+      await vi.advanceTimersByTimeAsync(0);
+      await load;
+      await backUpEverything();
+      expect(await app.vault.adapter.exists(FULL_BACKUP)).toBe(true);
+    });
+
+    it("waits for a bundle import, which can still be rolled back", async () => {
+      plugin.settings.autoBackup.fullBackup = true;
+      const bundle = structuredClone(plugin.getPortableDataBundle());
+      const applier = plugin as unknown as {
+        settingsImportApplier: {
+          applyPortableDataBundleImport(bundle: unknown): Promise<void>;
+        };
+        runBundleImport(run: () => Promise<void>): Promise<void>;
+      };
+      let existsDuringImport = true;
+      await applier.runBundleImport(async () => {
+        await backUpEverything();
+        existsDuringImport = await app.vault.adapter.exists(FULL_BACKUP);
+        await applier.settingsImportApplier.applyPortableDataBundleImport(
+          bundle,
+        );
+      });
+
+      expect(existsDuringImport).toBe(false);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await app.vault.adapter.exists(FULL_BACKUP)).toBe(true);
+    });
+  });
+
   it("saves from an open reader with the reloaded folder and template", async () => {
     const existingFeed = storedData.feeds[0];
     existingFeed.customTemplate = "old-template";

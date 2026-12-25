@@ -53,6 +53,10 @@ describe("BackupService", () => {
     vi.useRealTimers();
   });
 
+  function nextDay(): void {
+    vi.setSystemTime(new Date(2027, 0, 11, 9));
+  }
+
   async function files(): Promise<string[]> {
     return (await adapter().list(FOLDER)).files.sort();
   }
@@ -66,7 +70,7 @@ describe("BackupService", () => {
 
   it("creates only the feed list and the full backup, outside the plugin folder", async () => {
     await service.backUpFeedList();
-    await service.backUpEverything({ force: false });
+    await service.backUpEverything();
 
     expect(await files()).toEqual([FEED_LIST, FULL_BACKUP].sort());
     expect(await adapter().read(FEED_LIST)).toContain(
@@ -78,7 +82,8 @@ describe("BackupService", () => {
   it("writes only what is turned on", async () => {
     settings.autoBackup = { feedList: false, fullBackup: false, folder: "" };
     await service.backUpFeedList();
-    await service.backUpEverything({ force: true });
+    nextDay();
+    await service.backUpEverything();
 
     expect(await adapter().exists(FOLDER)).toBe(false);
   });
@@ -95,12 +100,13 @@ describe("BackupService", () => {
 
   it("keeps the existing backups while the vault has no feeds, as after a reinstall", async () => {
     await service.backUpFeedList();
-    await service.backUpEverything({ force: false });
+    await service.backUpEverything();
     const feedList = await adapter().read(FEED_LIST);
     settings.feeds = [];
 
     await service.backUpFeedList();
-    await service.backUpEverything({ force: true });
+    nextDay();
+    await service.backUpEverything();
 
     expect(await adapter().read(FEED_LIST)).toBe(feedList);
     expect(await backedUpFeedTitles()).toEqual(["news"]);
@@ -119,35 +125,32 @@ describe("BackupService", () => {
     expect(await adapter().read(FEED_LIST)).toContain("sports.xml");
   });
 
-  it("writes one full backup a day, unless forced", async () => {
-    await service.backUpEverything({ force: false });
+  it("writes one full backup a day", async () => {
+    await service.backUpEverything();
     settings.feeds.push(feed("sports"));
 
     vi.setSystemTime(new Date(2027, 0, 10, 23));
-    await service.backUpEverything({ force: false });
+    await service.backUpEverything();
     expect(await backedUpFeedTitles()).toEqual(["news"]);
 
-    await service.backUpEverything({ force: true });
-    expect(await backedUpFeedTitles()).toEqual(["news", "sports"]);
-
-    settings.feeds.push(feed("weather"));
     vi.setSystemTime(new Date(2027, 0, 11, 0, 5));
-    await service.backUpEverything({ force: false });
-    expect(await backedUpFeedTitles()).toEqual(["news", "sports", "weather"]);
+    await service.backUpEverything();
+    expect(await backedUpFeedTitles()).toEqual(["news", "sports"]);
   });
 
   it("keeps the last full backup while some data is not loaded", async () => {
-    await service.backUpEverything({ force: false });
+    await service.backUpEverything();
     getBundle = () => null;
 
-    await service.backUpEverything({ force: true });
+    nextDay();
+    await service.backUpEverything();
 
     expect(await backedUpFeedTitles()).toEqual(["news"]);
   });
 
   describe("when a replacement fails", () => {
     beforeEach(async () => {
-      await service.backUpEverything({ force: false });
+      await service.backUpEverything();
       settings.feeds.push(feed("sports"));
     });
 
@@ -157,7 +160,8 @@ describe("BackupService", () => {
         write(path, ""),
       );
 
-      await expect(service.backUpEverything({ force: true })).rejects.toThrow();
+      nextDay();
+      await expect(service.backUpEverything()).rejects.toThrow();
 
       expect(await backedUpFeedTitles()).toEqual(["news"]);
     });
@@ -170,9 +174,8 @@ describe("BackupService", () => {
           : rename(from, to),
       );
 
-      await expect(service.backUpEverything({ force: true })).rejects.toThrow(
-        "locked",
-      );
+      nextDay();
+      await expect(service.backUpEverything()).rejects.toThrow("locked");
 
       expect(await backedUpFeedTitles()).toEqual(["news"]);
     });
@@ -180,7 +183,7 @@ describe("BackupService", () => {
     it("recovers the last backup after a crash between the two renames", async () => {
       await adapter().rename(FULL_BACKUP, `${FULL_BACKUP}.previous`);
 
-      await service.backUpEverything({ force: false });
+      await service.backUpEverything();
 
       expect(await backedUpFeedTitles()).toEqual(["news"]);
       expect(await files()).toEqual([FULL_BACKUP]);

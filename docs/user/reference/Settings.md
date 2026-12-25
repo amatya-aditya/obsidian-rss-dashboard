@@ -322,7 +322,7 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 | Setting            | What it does                                                                                                                                                          | Default |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Backup timing      | Backups go to a folder in your vault, which stays when you uninstall the plugin. There is one copy of each file, and a new backup replaces it.                        |         |
+| How backups work   | Backups go to a folder in your vault, which stays when you uninstall the plugin. There is one copy of each file, and a new backup replaces it.                        |         |
 | Back up feed list  | Saves your feeds and folders to feeds.opml.backup when the plugin starts, and again when it closes if they changed.                                                   | Off     |
 | Back up everything | Saves settings, feeds, articles and article state to rss-dashboard-portable-bundle.json, once a day. The file can be large, and a synced folder uploads it each time. | Off     |
 | Backup folder      | Vault folder for both files. Files already in the old folder stay there.                                                                                              | Empty   |
