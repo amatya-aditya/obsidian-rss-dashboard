@@ -14,6 +14,7 @@ import {
   type WorkspaceLeaf,
 } from "obsidian";
 import type { ImportResult } from "../../services/import-export-service";
+import { ImportSaveError } from "../../services/import-confirmation-model";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { setCssProps } from "../../utils/platform-utils";
 import { trashVaultFile, vaultFileExists } from "../../utils/vault-files";
@@ -646,9 +647,11 @@ function reportBundleFailure(
     folder: plugin.settings.storageFolder,
   });
   new Notice(
-    `${action.failureName} failed${
-      error instanceof Error ? `: ${error.message}` : ""
-    }`,
+    error instanceof ImportSaveError
+      ? error.message
+      : `${action.failureName} failed${
+          error instanceof Error ? `: ${error.message}` : ""
+        }`,
   );
 }
 
