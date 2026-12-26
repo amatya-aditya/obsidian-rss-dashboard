@@ -10,6 +10,7 @@ import {
   applyFeedRetentionLimits,
   formatFeedParseNoticeMessage,
   type FeedParser,
+  retentionProtectionsOf,
 } from "./feed-parser";
 import type { FeedOperationTracker } from "./feed-operation-tracker";
 import { FEED_SOFT_TIMEOUT_MS } from "./feed-timeout";
@@ -110,12 +111,7 @@ export class FeedSubscriptionService {
       for (const feed of this.settings.feeds) {
         const originalCount = feed.items.length;
         const updated = applyFeedRetentionLimits(feed, {
-          protections: {
-            protectStarred: this.settings.protectStarred,
-            protectSaved: this.settings.protectSaved,
-            protectTagged: this.settings.protectTagged,
-            protectUnread: this.settings.protectUnread,
-          },
+          protections: retentionProtectionsOf(this.settings),
           useFirstSeenDateFallback: this.settings.useFirstSeenDateFallback,
         });
         feed.items = updated.items;

@@ -336,6 +336,8 @@ export type PodcastTheme =
   | "tokyonight";
 
 export interface MediaSettings {
+  /** Play the next queued item when one finishes (#2295). On when absent. */
+  startNextInQueue?: boolean;
   rememberPlaybackProgress: boolean;
   /** Show only the YouTube video: omit the description and related list; stored data is untouched. */
   youtubeFocusMode: boolean;
@@ -436,6 +438,8 @@ export interface DisplaySettings {
   showVersionInStatusBar: boolean;
   paginationPosition: "top" | "bottom";
   showAllFeedsUnreadBadges: boolean;
+  /** The Queue row below "All feeds" (#2295). On when absent. */
+  showQueueInSidebar?: boolean;
   showFolderUnreadBadges: boolean;
   showFeedUnreadBadges: boolean;
   allFeedsUnreadBadgeColor: string;
@@ -666,6 +670,8 @@ export interface FeedRetentionProtections {
   protectSaved?: boolean;
   protectTagged?: boolean;
   protectUnread?: boolean;
+  /** Articles in the playback queue, which no setting gives up (#2295). */
+  queuedGuids?: ReadonlySet<string>;
 }
 
 /**
@@ -687,11 +693,31 @@ export interface FeedRemovals {
   restored: Record<string, number>;
 }
 
+/** Names an article in the playback queue. */
+export interface PlaybackQueueEntry {
+  feedId: string;
+  guid: string;
+}
+
+/**
+ * The podcasts and videos to play, in order (#2295). The times, by hashed
+ * entry, let devices join their queues without losing a change.
+ */
+export interface PlaybackQueue {
+  entries: PlaybackQueueEntry[];
+  /** When the items were last moved or sorted; the later order stands. */
+  orderedAt: number;
+  added: Record<string, number>;
+  removed: Record<string, number>;
+}
+
 export interface RssDashboardSettings {
   feeds: Feed[];
   folders: Folder[];
   /** Absent until a feed or folder is deleted. Folders have hashed keys. */
   feedRemovals?: FeedRemovals;
+  /** Absent until something is queued. Replaced, never changed in place. */
+  playbackQueue?: PlaybackQueue;
   refreshInterval: number;
   lastRefreshTimestamp: number;
   /** Completion time for an explicit refresh of the complete eligible feed set. */
@@ -872,7 +898,7 @@ export interface PortableDataBundle {
 
 export type SettingsOnly = Omit<
   RssDashboardSettings,
-  "feeds" | "folders" | "availableTags"
+  "feeds" | "folders" | "availableTags" | "playbackQueue"
 >;
 
 /**

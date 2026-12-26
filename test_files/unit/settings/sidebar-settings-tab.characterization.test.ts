@@ -200,6 +200,7 @@ describe("Sidebar settings tab characterization: layout", () => {
       "Hide default RSS icon",
       "Hide empty feeds/no unread articles",
       "Show feed fetch error badges",
+      "Show Queue in the sidebar",
       "Unread badges",
       "All feeds badge",
       "Folders badge",

@@ -2081,6 +2081,7 @@ class MenuItemStub {
   checked: boolean | null = null;
   disabled = false;
   isWarning = false;
+  isLabel = false;
   callback: ((evt: MouseEvent) => unknown) | undefined;
 
   setTitle(title: string | DocumentFragment): this {
@@ -2097,6 +2098,10 @@ class MenuItemStub {
   }
   setDisabled(disabled: boolean): this {
     this.disabled = disabled;
+    return this;
+  }
+  setIsLabel(isLabel: boolean): this {
+    this.isLabel = isLabel;
     return this;
   }
   setWarning(isWarning: boolean): this {

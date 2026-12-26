@@ -483,6 +483,7 @@ describe("ReaderView article rendering (characterization)", () => {
       expect(players.podcasts[0]?.loadEpisode).toHaveBeenCalledWith(
         item,
         undefined,
+        { autoplay: false },
       );
       expect(q(".rss-reader-podcast-container")).not.toBeNull();
       expect(fetchMock()).not.toHaveBeenCalled();
@@ -499,9 +500,11 @@ describe("ReaderView article rendering (characterization)", () => {
 
       await view.displayItem(episode);
 
-      expect(players.podcasts[0]?.loadEpisode).toHaveBeenCalledWith(episode, [
+      expect(players.podcasts[0]?.loadEpisode).toHaveBeenCalledWith(
         episode,
-      ]);
+        [episode],
+        { autoplay: false },
+      );
     });
 
     it("finds the audio url in the description and stores it on the item", async () => {
@@ -518,6 +521,7 @@ describe("ReaderView article rendering (characterization)", () => {
       expect(players.podcasts[0]?.loadEpisode).toHaveBeenCalledWith(
         item,
         undefined,
+        { autoplay: false },
       );
     });
 

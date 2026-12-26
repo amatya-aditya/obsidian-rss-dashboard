@@ -1,0 +1,233 @@
+import { Notice, setIcon } from "obsidian";
+import type {
+  PlaybackQueueService,
+  QueueChange,
+  QueuedMedia,
+} from "../services/playback-queue-service";
+import { queuedMediaKind } from "../services/playback-queue-service";
+import type { FeedItem } from "../types/types";
+import { describeLength } from "../utils/media-length";
+
+const UNDO_NOTICE_MS = 6000;
+/** How many waiting items the player lists. The queue itself shows them all. */
+const UP_NEXT_COUNT = 4;
+
+let shownNotice: Notice | null = null;
+
+/**
+ * Says what happened to the queue and offers the way back. It replaces the one
+ * before it, whose Undo would also take back what was done since.
+ */
+export function showQueueUndo(
+  message: string,
+  change: QueueChange | null,
+): void {
+  if (!change) return;
+  shownNotice?.hide();
+  shownNotice = new Notice(
+    createFragment((fragment) => {
+      fragment.createSpan({ text: message });
+      fragment
+        .createEl("button", {
+          cls: "rss-dashboard-queue-undo",
+          text: "Undo",
+          attr: { type: "button" },
+        })
+        .addEventListener("click", () => change.undo());
+    }),
+    UNDO_NOTICE_MS,
+  );
+}
+
+export function queuedMediaIcon(kind: QueuedMedia["kind"]): string {
+  return kind === "podcast" ? "headphones" : "play-circle";
+}
+
+/** What a player asks of the playback queue. */
+export interface PlayerQueueHooks {
+  /** Draws the "Up next" list below the controls. */
+  render: (parent: HTMLElement, item: FeedItem) => void;
+  /** Returns true when the queue decided what follows `item`. */
+  handleEnded: (item: FeedItem, canStartNext?: boolean) => boolean;
+}
+
+export interface QueuePlaybackHost {
+  /** Shows an item in this host's player and starts it. */
+  play: (item: FeedItem) => void;
+  openQueue: () => void;
+  /** The setting "Start the next item automatically". */
+  startsNext: () => boolean;
+}
+
+/**
+ * The queue's side of one player place, the Reader or the dashboard's own
+ * reader pane: what happens when an item ends, and the "Up next" list (#2295).
+ */
+export class QueuePlayback implements PlayerQueueHooks {
+  private upNextEl: HTMLElement | null = null;
+  private current: FeedItem | null = null;
+  private readonly stopListening: () => void;
+
+  constructor(
+    private readonly queue: PlaybackQueueService,
+    private readonly host: QueuePlaybackHost,
+  ) {
+    this.stopListening = queue.subscribe(() => this.redraw());
+  }
+
+  /** Whether the player that opens `item` should start it at once. */
+  takeStartRequest(item: FeedItem): boolean {
+    return this.queue.takeStartRequest(item);
+  }
+
+  /**
+   * Called when an item played to its end. Returns false when the queue has no
+   * part in it, so that the player goes on as it does without a queue.
+   */
+  handleEnded(item: FeedItem, canStartNext = true): boolean {
+    if (!this.queue.isQueued(item) && this.queue.upNext(item).length === 0) {
+      return false;
+    }
+    this.finish(item, canStartNext);
+    return true;
+  }
+
+  private finish(item: FeedItem, canStartNext: boolean): void {
+    const next = this.queue.upNext(item)[0];
+    const change = this.queue.finish(item);
+    const starts = canStartNext && this.host.startsNext() && next !== undefined;
+    showQueueUndo(
+      next
+        ? starts
+          ? "Finished. Playing the next item."
+          : "Finished and removed from the queue"
+        : "Finished. The queue is empty.",
+      change,
+    );
+    if (starts) this.play(next.item);
+  }
+
+  private play(item: FeedItem): void {
+    this.queue.requestStart(item);
+    this.host.play(item);
+  }
+
+  /** Draws "Up next" for the item a player shows. The player calls it again for each. */
+  render(parent: HTMLElement, item: FeedItem): void {
+    this.upNextEl?.remove();
+    this.current = item;
+    this.queue.notePlayer(this, item);
+    this.upNextEl = parent.createDiv({
+      cls: "rss-dashboard-up-next",
+      attr: { role: "group", "aria-label": "Up next" },
+    });
+    this.redraw();
+  }
+
+  /** The player closed, or shows something that is not audio or video. */
+  clear(): void {
+    this.upNextEl?.remove();
+    this.upNextEl = null;
+    this.current = null;
+    this.queue.notePlayer(this, null);
+  }
+
+  destroy(): void {
+    this.clear();
+    this.stopListening();
+  }
+
+  private redraw(): void {
+    const { upNextEl, current } = this;
+    if (!upNextEl || !current) return;
+    const focused = upNextEl.contains(upNextEl.doc.activeElement);
+    upNextEl.empty();
+    const kind = queuedMediaKind(current);
+    const isQueued = this.queue.isQueued(current);
+    const waiting = this.queue.upNext(current);
+
+    const header = upNextEl.createDiv("rss-dashboard-up-next-header");
+    header.createEl("h4", { text: "Up next" });
+    this.addButton(header, "Open queue", () => this.host.openQueue());
+
+    if (waiting.length > 0) this.renderWaiting(upNextEl, waiting);
+    else {
+      upNextEl.createDiv({
+        cls: "rss-dashboard-up-next-note",
+        text: isQueued
+          ? "Playback stops after this item."
+          : "The queue is empty.",
+      });
+    }
+    if (waiting.length > 0 && !this.host.startsNext()) {
+      upNextEl.createDiv({
+        cls: "rss-dashboard-up-next-note",
+        text: "Automatic start is off.",
+      });
+    }
+    if (kind === "twitch" && (isQueued || waiting.length > 0)) {
+      upNextEl.createDiv({
+        cls: "rss-dashboard-up-next-note",
+        text: "Twitch does not report when a video ends. Mark it as finished when you are done.",
+      });
+    }
+    if (kind && this.queue.canEdit()) {
+      this.renderActions(upNextEl, current, kind, isQueued);
+    }
+    if (focused) upNextEl.querySelector("button")?.focus();
+  }
+
+  private renderWaiting(parent: HTMLElement, waiting: QueuedMedia[]): void {
+    const list = parent.createEl("ol", { cls: "rss-dashboard-up-next-list" });
+    for (const { item, kind } of waiting.slice(0, UP_NEXT_COUNT)) {
+      const button = list.createEl("li").createEl("button", {
+        cls: "rss-dashboard-up-next-item",
+        attr: { type: "button" },
+      });
+      setIcon(
+        button.createSpan("rss-dashboard-up-next-icon"),
+        queuedMediaIcon(kind),
+      );
+      button.createSpan({
+        cls: "rss-dashboard-up-next-title",
+        text: item.title,
+      });
+      button.createSpan({
+        cls: "rss-dashboard-up-next-length",
+        text: describeLength(item),
+      });
+      button.addEventListener("click", () => this.play(item));
+    }
+  }
+
+  private renderActions(
+    parent: HTMLElement,
+    current: FeedItem,
+    kind: QueuedMedia["kind"],
+    isQueued: boolean,
+  ): void {
+    const actions = parent.createDiv("rss-dashboard-up-next-actions");
+    if (isQueued) {
+      this.addButton(actions, "Mark as finished", () =>
+        this.finish(current, kind !== "twitch"),
+      );
+      return;
+    }
+    this.addButton(actions, "Play next", () =>
+      showQueueUndo("Plays next", this.queue.add(current, "next")),
+    );
+    this.addButton(actions, "Add to queue", () =>
+      showQueueUndo("Added to the queue", this.queue.add(current, "end")),
+    );
+  }
+
+  private addButton(
+    parent: HTMLElement,
+    text: string,
+    onClick: () => void,
+  ): void {
+    parent
+      .createEl("button", { text, attr: { type: "button" } })
+      .addEventListener("click", onClick);
+  }
+}

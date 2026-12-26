@@ -31,6 +31,7 @@ import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
 import type { YouTubeNotesActions } from "./youtube-notes";
+import type { PlayerQueueHooks } from "./queue-playback";
 
 const FRESH_PLAYING_REPORT_MS = 10000;
 const SEEK_CONFIRMATION_TOLERANCE_SECONDS = 8;
@@ -38,6 +39,8 @@ const SWITCHED_VIDEO_MESSAGE =
   "The player switched videos. Reload this Reader item before capturing a timestamp.";
 
 interface VideoPlayerOptions {
+  /** The playback queue; absent where the player stands alone (#2295). */
+  queue?: PlayerQueueHooks;
   notes?: YouTubeNotesActions;
   noteVault?: App["vault"];
   startSeconds?: number;
@@ -80,6 +83,8 @@ export class VideoPlayer {
   private detailsEl: HTMLElement | null = null;
   private descriptionEl: HTMLElement | null = null;
   private notes?: YouTubeNotesActions;
+  private queue?: PlayerQueueHooks;
+  private upNextEl: HTMLElement | null = null;
   private noteMarkersVisible = true;
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
@@ -127,6 +132,7 @@ export class VideoPlayer {
     this.useFirstSeenDateFallback = useFirstSeenDateFallback;
     this.focusMode = focusMode;
     this.notes = options?.notes;
+    this.queue = options?.queue;
     this.noteVault = options?.noteVault;
     this.startAtSeconds = options?.startSeconds;
     this.autoplay = options?.autoplay ?? true;
@@ -213,6 +219,12 @@ export class VideoPlayer {
     // Twitch's embed has no position channel, so only YouTube reports progress.
     // A live stream has no position to resume either way.
     if (this.iframeEl) this.connectPlayer(this.iframeEl);
+
+    if (this.queue) {
+      this.upNextEl = this.playerEl.createDiv("rss-video-up-next");
+      this.upNextEl.hidden = this.focusMode;
+      this.queue.render(this.upNextEl, this.currentItem);
+    }
 
     this.tags = this.currentItem.tags;
     this.renderDetails();
@@ -353,6 +365,7 @@ export class VideoPlayer {
   setFocusMode(enabled: boolean, focusFallback?: HTMLElement | null): void {
     if (this.focusMode === enabled) return;
     this.focusMode = enabled;
+    if (this.upNextEl) this.upNextEl.hidden = enabled;
     if (this.focusMode) {
       this.noteMarkerLayer?.destroy();
       this.noteMarkerLayer = null;
@@ -535,6 +548,17 @@ export class VideoPlayer {
       this.saveProgress(true);
       this.stopTracking();
     }
+    if (state === 0) this.reportEnd();
+  }
+
+  /** After the player's own message is handled, since the next video replaces it. */
+  private reportEnd(): void {
+    const item = this.currentItem;
+    window.setTimeout(() => {
+      if (item && this.playerEl && item === this.currentItem) {
+        this.queue?.handleEnded(item);
+      }
+    }, 0);
   }
 
   private startTracking(): void {

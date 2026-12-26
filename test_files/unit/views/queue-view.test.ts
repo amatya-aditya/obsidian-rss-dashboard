@@ -1,0 +1,343 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "obsidian";
+import * as ObsidianStubs from "../../stubs/obsidian";
+import { PlaybackQueueService } from "../../../src/services/playback-queue-service";
+import {
+  DEFAULT_SETTINGS,
+  type FeedItem,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
+import { QueuePlayback } from "../../../src/views/queue-playback";
+import { QueueView } from "../../../src/views/queue-view";
+import { queueFeed, queueItem } from "../services/playback-queue-fixtures";
+
+const FEED = "https://show.example/feed";
+
+function setup(options: { isMobile?: boolean; readOnly?: boolean } = {}) {
+  const items = ["a", "b", "c"].map((guid) =>
+    queueItem({ guid, feedUrl: FEED }),
+  );
+  const settings = {
+    ...DEFAULT_SETTINGS,
+    feeds: [queueFeed(FEED, items)],
+    playbackQueue: undefined,
+  } as RssDashboardSettings;
+  let readOnly = false;
+  const queue = new PlaybackQueueService({
+    getSettings: () => settings,
+    saveSettings: () => Promise.resolve(),
+    setRead: (item, read) => {
+      item.read = read;
+    },
+    setPosition: () => {},
+    isReadOnly: () => readOnly,
+  });
+  for (const item of items) queue.add(item, "end");
+  readOnly = options.readOnly ?? false;
+  const play = vi.fn();
+  const view = new QueueView({
+    app: new App(),
+    queue,
+    getSettings: () => settings,
+    play,
+    toggleSidebar: vi.fn(),
+    isDownloaded: () => false,
+    isMobile: options.isMobile ?? false,
+  });
+  const parent = document.body.createDiv();
+  view.render(parent);
+  const [a, b, c] = items as [FeedItem, FeedItem, FeedItem];
+  return { a, b, c, queue, play, view, parent, settings };
+}
+
+type Setup = ReturnType<typeof setup>;
+
+const titles = ({ parent }: Setup) =>
+  Array.from(parent.querySelectorAll(".rss-dashboard-queue-title")).map(
+    (el) => el.textContent,
+  );
+const order = ({ queue }: Setup) => queue.items().map(({ item }) => item.guid);
+const rows = ({ parent }: Setup) =>
+  Array.from(parent.querySelectorAll<HTMLElement>(".rss-dashboard-queue-row"));
+const button = (root: ParentNode, name: string) => {
+  const found = Array.from(root.querySelectorAll("button")).find(
+    (el) => (el.getAttribute("aria-label") ?? el.textContent) === name,
+  );
+  if (!found) throw new Error(`No button ${name}`);
+  return found;
+};
+const choose = (title: string) => {
+  const item = ObsidianStubs.Menu.lastItems.find((one) => one.title === title);
+  if (!item) throw new Error(`No menu item ${title}`);
+  (item as unknown as { callback: () => void }).callback();
+};
+let undoButton: HTMLElement | null = null;
+const undo = () => {
+  if (!undoButton) throw new Error("No Undo was offered");
+  undoButton.click();
+};
+const pointer = (el: Element, type: string, x: number, y: number) =>
+  el.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      isPrimary: true,
+      pointerType: "touch",
+      clientX: x,
+      clientY: y,
+    }),
+  );
+
+describe("QueueView", () => {
+  beforeEach(() => {
+    undoButton = null;
+    const setMessage = ObsidianStubs.Notice.prototype.setMessage;
+    vi.spyOn(ObsidianStubs.Notice.prototype, "setMessage").mockImplementation(
+      function (this: ObsidianStubs.Notice, message) {
+        if (message instanceof DocumentFragment) {
+          undoButton = message.querySelector("button");
+        }
+        return setMessage.call(this, message);
+      },
+    );
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    document.body.empty();
+  });
+
+  it("shows the queue in order with its length", () => {
+    const s = setup();
+    expect(titles(s)).toEqual(["Episode a", "Episode b", "Episode c"]);
+    expect(
+      s.parent.querySelector(".rss-dashboard-queue-summary")?.textContent,
+    ).toBe("3 items · 30 min left");
+  });
+
+  it("plays the chosen row", () => {
+    const s = setup();
+    rows(s)[1]
+      ?.querySelector<HTMLElement>(".rss-dashboard-queue-row-main")
+      ?.click();
+    expect(s.play).toHaveBeenCalledWith(s.b);
+  });
+
+  it("removes a row, keeps the focus in the list and offers Undo", () => {
+    const s = setup();
+    const remove = button(s.parent, "Remove Episode b");
+    remove.focus();
+    remove.click();
+    expect(order(s)).toEqual(["a", "c"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Remove Episode c",
+    );
+    undo();
+    expect(order(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("moves a row with the arrow keys and keeps its handle focused", () => {
+    const s = setup();
+    const name = "Move Episode a. Use the up and down arrow keys.";
+    const press = (key: string) => {
+      const handle = button(s.parent, name);
+      handle.focus();
+      handle.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true }),
+      );
+    };
+    press("ArrowDown");
+    expect(order(s)).toEqual(["b", "a", "c"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(name);
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(order(s)).toEqual(["b", "c", "a"]);
+  });
+
+  /** jsdom has no layout: each row is 50 pixels high, in document order. */
+  const layOut = (s: Setup) => {
+    for (const row of rows(s)) {
+      row.getBoundingClientRect = () => {
+        const top = rows(s).indexOf(row) * 50;
+        return { top, height: 50, bottom: top + 50 } as DOMRect;
+      };
+    }
+  };
+
+  it("moves a row by dragging its handle", () => {
+    const s = setup();
+    layOut(s);
+    const handle = button(
+      s.parent,
+      "Move Episode a. Use the up and down arrow keys.",
+    );
+    pointer(handle, "pointerdown", 5, 25);
+    pointer(handle, "pointermove", 5, 130);
+    expect(order(s)).toEqual(["a", "b", "c"]);
+    pointer(handle, "pointerup", 5, 130);
+    expect(order(s)).toEqual(["b", "c", "a"]);
+    undo();
+    expect(order(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("waits with a change from elsewhere until the drag ends", () => {
+    const s = setup();
+    layOut(s);
+    const handle = button(
+      s.parent,
+      "Move Episode a. Use the up and down arrow keys.",
+    );
+    pointer(handle, "pointerdown", 5, 25);
+    s.queue.remove([s.c]);
+    expect(rows(s)).toHaveLength(3);
+    pointer(handle, "pointercancel", 5, 25);
+    expect(titles(s)).toEqual(["Episode a", "Episode b"]);
+  });
+
+  it("searches without changing the queue and turns moving off", () => {
+    const s = setup();
+    const input = s.parent.querySelector("input");
+    if (!input) throw new Error("No search field");
+    input.value = "episode b";
+    input.dispatchEvent(new Event("input"));
+    expect(titles(s)).toEqual(["Episode b"]);
+    expect(s.parent.querySelector(".rss-dashboard-queue-handle")).toBeNull();
+    expect(
+      s.parent.querySelector(".rss-dashboard-queue-note")?.textContent,
+    ).toContain("Showing 1 of 3.");
+    expect(order(s)).toEqual(["a", "b", "c"]);
+    button(s.parent, "Clear").click();
+    expect(rows(s)).toHaveLength(3);
+    expect(input.value).toBe("");
+  });
+
+  it("filters from the menu, and the same choice takes it off", () => {
+    const s = setup();
+    button(s.parent, "Filter").click();
+    choose("Videos");
+    expect(rows(s)).toHaveLength(0);
+    button(s.parent, "Filter").click();
+    choose("Videos");
+    expect(rows(s)).toHaveLength(3);
+  });
+
+  it("sorts once and puts the old order back on Undo", () => {
+    const s = setup();
+    s.a.title = "Zebra";
+    button(s.parent, "Sort").click();
+    choose("Title");
+    expect(order(s)).toEqual(["b", "c", "a"]);
+    undo();
+    expect(order(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("clears the queue and offers Undo", () => {
+    const s = setup();
+    button(s.parent, "Queue options").click();
+    choose("Clear queue");
+    expect(order(s)).toEqual([]);
+    expect(s.parent.textContent).toContain("The queue is empty.");
+    undo();
+    expect(order(s)).toEqual(["a", "b", "c"]);
+  });
+
+  it("locks the order, also for the next time", () => {
+    const s = setup();
+    button(s.parent, "Lock the order").click();
+    expect(s.parent.querySelector(".rss-dashboard-queue-handle")).toBeNull();
+    expect(
+      button(s.parent, "Lock the order").getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("removes a row with a swipe left on a phone, and not to the right", () => {
+    const s = setup({ isMobile: true });
+    const swipe = (dx: number) => {
+      const row = rows(s)[0];
+      if (!row) throw new Error("No row");
+      pointer(row, "pointerdown", 200, 10);
+      pointer(row, "pointermove", 200 + dx / 2, 10);
+      pointer(row, "pointermove", 200 + dx, 10);
+      pointer(row, "pointerup", 200 + dx, 10);
+      vi.advanceTimersByTime(300);
+    };
+    swipe(120);
+    expect(order(s)).toEqual(["a", "b", "c"]);
+    swipe(-120);
+    expect(order(s)).toEqual(["b", "c"]);
+  });
+
+  it("only plays while storage is read-only", () => {
+    const s = setup({ readOnly: true });
+    expect(s.parent.querySelector(".rss-dashboard-queue-handle")).toBeNull();
+    button(s.parent, "More actions for Episode a").click();
+    expect(ObsidianStubs.Menu.lastItems.map((item) => item.title)).toEqual([
+      "Play now",
+    ]);
+  });
+});
+
+describe("QueuePlayback", () => {
+  afterEach(() => document.body.empty());
+
+  function playing(startsNext = true) {
+    const s = setup();
+    const play = vi.fn();
+    const playback = new QueuePlayback(s.queue, {
+      play,
+      openQueue: vi.fn(),
+      startsNext: () => startsNext,
+    });
+    const parent = document.body.createDiv();
+    playback.render(parent, s.a);
+    return { ...s, play, playback, parent };
+  }
+
+  it("goes on with the next item and marks the finished one as read", () => {
+    const s = playing();
+    expect(s.playback.handleEnded(s.a)).toBe(true);
+    expect(s.a.read).toBe(true);
+    expect(s.play).toHaveBeenCalledWith(s.b);
+    expect(s.queue.takeStartRequest(s.b)).toBe(true);
+  });
+
+  it("stops after the last item", () => {
+    const s = playing();
+    s.queue.remove([s.b, s.c]);
+    expect(s.playback.handleEnded(s.a)).toBe(true);
+    expect(s.play).not.toHaveBeenCalled();
+  });
+
+  it("does not start the next item when that is off or a timer stops playback", () => {
+    const off = playing(false);
+    off.playback.handleEnded(off.a);
+    expect(off.play).not.toHaveBeenCalled();
+    const timer = playing();
+    timer.playback.handleEnded(timer.a, false);
+    expect(timer.play).not.toHaveBeenCalled();
+    expect(timer.a.read).toBe(true);
+  });
+
+  it("leaves the end of playback to the player when the queue is empty", () => {
+    const s = playing();
+    s.queue.clear();
+    expect(s.playback.handleEnded(s.a)).toBe(false);
+    expect(s.a.read).toBe(false);
+  });
+
+  it("lists what comes next and follows changes to the queue", () => {
+    const s = playing();
+    const upNext = () =>
+      Array.from(s.parent.querySelectorAll(".rss-dashboard-up-next-title")).map(
+        (el) => el.textContent,
+      );
+    expect(upNext()).toEqual(["Episode b", "Episode c"]);
+    s.queue.reorder([s.a, s.c, s.b]);
+    expect(upNext()).toEqual(["Episode c", "Episode b"]);
+    s.playback.destroy();
+    s.queue.clear();
+    expect(s.parent.childElementCount).toBe(0);
+  });
+});

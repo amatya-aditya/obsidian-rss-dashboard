@@ -23,6 +23,8 @@ export interface ArticleContext {
       intent: SaveIntent,
     ) => Promise<void> | void;
     onArticleClick?: (article: FeedItem) => void;
+    /** Adds the queue's own actions, for an article it can hold (#2295). */
+    addQueueItems?: (menu: Menu, article: FeedItem) => void;
     /** Opens the tag list for the article (#2292). */
     onEditTags?: (article: FeedItem) => void;
     /**
@@ -105,6 +107,8 @@ export function showArticleContextMenu(
         }
       });
   });
+
+  ctx.callbacks.addQueueItems?.(menu, article);
 
   if (article.link) {
     menu.addItem((item: MenuItem) => {

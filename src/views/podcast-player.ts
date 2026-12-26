@@ -38,6 +38,7 @@ import {
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../utils/tag-colors";
+import type { PlayerQueueHooks } from "./queue-playback";
 
 /** The speeds the player's control offers, in menu order. */
 const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -80,6 +81,18 @@ function downloadStatusLabel(
   }
 }
 
+/** The browser refused to start sound without a tap; the episode is ready. */
+function isStartBlocked(error: unknown): boolean {
+  return error instanceof Error && error.name === "NotAllowedError";
+}
+
+export interface PodcastPlayerOptions {
+  downloadService?: PodcastDownloadService;
+  notes?: PodcastNotesActions;
+  /** The playback queue; absent where the player stands alone (#2295). */
+  queue?: PlayerQueueHooks;
+}
+
 export class PodcastPlayer {
   private container: HTMLElement;
   private app: App;
@@ -113,6 +126,7 @@ export class PodcastPlayer {
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private readonly notes?: PodcastNotesActions;
+  private readonly queue?: PlayerQueueHooks;
   private stopWatchingNotes?: () => void;
   private pendingTimestampSeek: number | null = null;
   private progressWrapperEl: HTMLElement | null = null;
@@ -212,10 +226,7 @@ export class PodcastPlayer {
     onPlaySpeedChange?: (speed: number) => void,
     chapterMarkersEnabled = true,
     sleepTimerBandEnabled = true,
-    options?: {
-      downloadService?: PodcastDownloadService;
-      notes?: PodcastNotesActions;
-    },
+    options?: PodcastPlayerOptions,
   ) {
     this.container = container;
     this.app = app;
@@ -233,6 +244,7 @@ export class PodcastPlayer {
     this.onPlaySpeedChange = onPlaySpeedChange;
     this.downloadService = options?.downloadService;
     this.notes = options?.notes;
+    this.queue = options?.queue;
     if (this.notes) {
       const modified = this.app.vault.on("modify", (file) => {
         if (file.path === this.notesFilePath) void this.syncNoteMarkers();
@@ -335,6 +347,15 @@ export class PodcastPlayer {
     void this.syncNoteMarkers();
   }
 
+  /** Goes on with an item of the playback queue. */
+  playQueued(item: FeedItem, episodes: FeedItem[] = []): void {
+    this.loadEpisode(item, episodes, {
+      notify: true,
+      source: "autoplay",
+      autoplay: true,
+    });
+  }
+
   private resolveEpisodeAudioUrl(item: FeedItem): string | undefined {
     const resolvedAudioUrl =
       item.audioUrl ||
@@ -425,7 +446,10 @@ export class PodcastPlayer {
         if (autoplay) {
           this.updatePlayButtonIcon(true);
           void this.audioElement.play().catch((error) => {
-            this.reportPlaybackStartFailure("Failed to play audio:", error);
+            if (isStartBlocked(error)) this.updatePlayButtonIcon(false);
+            else {
+              this.reportPlaybackStartFailure("Failed to play audio:", error);
+            }
           });
         }
       } else {
@@ -526,6 +550,8 @@ export class PodcastPlayer {
     this.renderPlaybackError();
 
     this.renderEpisodeDetailsUnderProgress();
+
+    if (this.currentItem) this.queue?.render(this.container, this.currentItem);
 
     this.playlistWindowStart = undefined;
     this.renderPlaylistSection();
@@ -1399,6 +1425,11 @@ export class PodcastPlayer {
     }
   }
 
+  private isEndHandledByQueue(): boolean {
+    if (!this.currentItem || !this.queue) return false;
+    return this.queue.handleEnded(this.currentItem, !this.stopAtEndOfEpisode);
+  }
+
   private handleEpisodeEnd(): void {
     this.updatePlayButtonIcon(false);
 
@@ -1410,7 +1441,7 @@ export class PodcastPlayer {
           this.reportPlaybackStartFailure("Failed to play audio:", error);
         });
       }
-    } else {
+    } else if (!this.isEndHandledByQueue()) {
       if (this.isAutoplayEnabled) {
         if (this.playlist.length === 0) return;
         this.currentPlaylistIndex =
