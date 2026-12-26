@@ -19,7 +19,10 @@ import {
   twitchPlayerSourceUrl,
   twitchVodWatchUrl,
 } from "../utils/twitch-embed";
-import { mountTwitchPlayer } from "../utils/twitch-player-element";
+import {
+  canEmbedTwitchPlayer,
+  mountTwitchPlayer,
+} from "../utils/twitch-player-element";
 import { resolveVideoSource, type VideoSource } from "../utils/video-source";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { moveFocusIfRemoved } from "../utils/focus-utils";
@@ -239,6 +242,14 @@ export class VideoPlayer {
     videoContainer: HTMLElement,
     source: Exclude<VideoSource, { kind: "youtube" }>,
   ): void {
+    if (!canEmbedTwitchPlayer()) {
+      this.renderPlayerMessage(
+        videoContainer,
+        source,
+        "Twitch videos can't play inside Obsidian on iPhone and iPad. ",
+      );
+      return;
+    }
     const src =
       source.kind === "twitch-live"
         ? twitchLivePlayerSourceUrl(source.id)
@@ -249,29 +260,34 @@ export class VideoPlayer {
       src,
       (failed) => {
         errorEl?.remove();
-        errorEl = failed ? this.renderLoadError(videoContainer, source) : null;
+        errorEl = failed
+          ? this.renderPlayerMessage(
+              videoContainer,
+              source,
+              "The Twitch player could not load. Check your connection. ",
+            )
+          : null;
       },
     );
   }
 
   /** Carries its own link, because focus mode drops the watch link. */
-  private renderLoadError(
+  private renderPlayerMessage(
     videoContainer: HTMLElement,
     source: VideoSource,
+    text: string,
   ): HTMLElement {
-    const errorEl = videoContainer.createDiv({
+    const messageEl = videoContainer.createDiv({
       cls: "rss-video-load-error",
       attr: { role: "status" },
     });
-    const message = errorEl.createDiv({
-      text: "The Twitch player could not load. Check your connection. ",
-    });
+    const message = messageEl.createDiv({ text });
     message.createEl("a", {
       text: "Watch on Twitch",
       href: this.watchUrl(source),
       attr: { target: "_blank", rel: "noopener noreferrer" },
     });
-    return errorEl;
+    return messageEl;
   }
 
   /**
