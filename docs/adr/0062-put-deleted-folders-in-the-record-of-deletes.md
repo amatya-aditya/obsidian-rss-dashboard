@@ -39,8 +39,9 @@ merge, lifetime, device-local copy and limit for older versions.
   folder was made, also when the clock of the device that made it is ahead.
 - **Subfolders** go with their folder, also one that another device added.
 - **Feeds that another device put in the folder** are kept, because nobody deleted
-  them. When one side has the feed in a folder that exists, as after a rename,
-  the feed goes there. Otherwise it moves to the top level.
+  them. A feed that was moved in goes back to the folder where the other side has
+  it, which is also the new name after a rename. Any other feed moves to the top
+  level.
 - **The folder repair** does not make a folder again that the record calls deleted.
 - **Imports.** A folder that an import or restore leaves out gets no entry.
 

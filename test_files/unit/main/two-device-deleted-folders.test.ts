@@ -255,6 +255,22 @@ describe("a folder deleted on one of two devices (#2290)", () => {
       await expectBoth([], ["feed-x@", "feed-y@"]);
     });
 
+    it.each(["deleting", "other"])(
+      "puts a moved feed back in its earlier folder, %s device's file last",
+      async (last) => {
+        await addFolder(a, folder("News"));
+        await moveFeed(a, "feed-y", "News");
+        await syncUntilQuiet(a, b);
+        await touchSettings(b);
+        await syncUntilQuiet(a, b);
+        await moveFeed(b, "feed-y", "Z");
+        await deleteFolder(a, "Z");
+        if (last === "deleting") await syncFiles(b, a);
+
+        await expectBoth(["News"], ["feed-x@", "feed-y@News"]);
+      },
+    );
+
     it("keeps the feed in a new subfolder, at the top level", async () => {
       b.plugin.settings.folders[0].subfolders.push(folder("New"));
       await moveFeed(b, "feed-y", "Z/New");
