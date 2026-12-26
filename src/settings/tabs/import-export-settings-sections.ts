@@ -130,8 +130,7 @@ function pickJsonImport(
 }
 
 function bundleFailureNotice(bundle: string): (error: unknown) => string {
-  return (error) =>
-    `${bundle} import failed: ${error instanceof Error ? error.message : "invalid file"}`;
+  return (error) => importFailureNotice(error, `${bundle} import failed`);
 }
 
 function bundleFileTypes(

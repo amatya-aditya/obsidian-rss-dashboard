@@ -195,14 +195,18 @@ export class SettingsImportApplier {
       throw ImportSaveError.nothingChanged();
     }
     // The redraw may save, so it must not run while the import holds storage.
-    // The outcome is settled, so a view that cannot redraw must not hide it.
+    await this.redrawViews();
+    if (failure) throw failure;
+  }
+
+  /** The outcome is settled, so a view that cannot redraw must not hide it. */
+  private async redrawViews(): Promise<void> {
     try {
       await this.options.refreshDashboardViews();
       await this.options.renderDiscoverView();
     } catch (error) {
       console.error("[RSS Dashboard] Redraw after import failed:", error);
     }
-    if (failure) throw failure;
   }
 
   /** Returns why the import failed, or null once it is saved. */
@@ -320,13 +324,23 @@ export class SettingsImportApplier {
   private async replaceFeedsFromBundle(
     importBundle: () => Promise<void>,
   ): Promise<void> {
-    await this.options.runExclusiveImport(async () => {
-      // Loading synced changes can fail and leave default settings in memory.
-      this.assertStorageWritable();
-      await importBundle();
-      this.options.migrateLegacySettings();
-      this.options.initializeSettingsBackedServices();
-    });
+    let started = false;
+    try {
+      await this.options.runExclusiveImport(async () => {
+        // Loading synced changes can fail and leave default settings in memory.
+        this.assertStorageWritable();
+        started = true;
+        await importBundle();
+        this.options.migrateLegacySettings();
+        this.options.initializeSettingsBackedServices();
+      });
+    } catch (error) {
+      // Synced changes may have loaded before the import failed.
+      await this.redrawViews();
+      throw !started || error instanceof StorageWriteBlockedError
+        ? ImportSaveError.nothingChanged()
+        : error;
+    }
   }
 
   public async applyPortableDataBundleImport(bundle: unknown): Promise<void> {

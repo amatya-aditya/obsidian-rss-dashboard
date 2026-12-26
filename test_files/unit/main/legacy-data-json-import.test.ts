@@ -90,7 +90,7 @@ function article(feedId: string, extra: Partial<FeedItem> = {}) {
   };
 }
 
-describe("importing a legacy data.json (issue #2127)", () => {
+describe("imports that replace the feeds (#2127, #2284)", () => {
   let app: App;
   let plugin: RssDashboardPlugin;
   let noticeSpy: MockInstance<typeof console.debug>;
@@ -781,6 +781,28 @@ describe("importing a legacy data.json (issue #2127)", () => {
         await refresh;
 
         await expectRestoredStars();
+      });
+
+      it("changes nothing when synced changes cannot be loaded", async () => {
+        const { feedStorageRepository } = plugin as unknown as {
+          feedStorageRepository: { refreshArticleState(): Promise<void> };
+        };
+        pick(await exportThenRemoveStars(), buttonText);
+        const replace = await dialogButton("Replace");
+        await adapter().write(
+          userStatePath,
+          JSON.stringify({ version: 3, states: {} }),
+        );
+        const before = await adapter().read(dataJsonPath);
+        vi.spyOn(
+          feedStorageRepository,
+          "refreshArticleState",
+        ).mockRejectedValue(new Error("EIO boom"));
+        replace.click();
+        await expectNotice(NOT_SAVED);
+
+        expect(stars()).toEqual([false, false]);
+        expect(await adapter().read(dataJsonPath)).toBe(before);
       });
     });
 

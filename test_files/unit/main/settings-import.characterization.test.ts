@@ -741,7 +741,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
       expect(saveData).not.toHaveBeenCalled();
     });
 
-    it("rethrows a failed import as an Error and redraws nothing", async () => {
+    it("rethrows a failed import as an Error", async () => {
       const service = plugin as unknown as {
         feedStorageRepository: Record<string, unknown>;
       };
@@ -762,7 +762,10 @@ describe("applying a confirmed settings import (issue #535)", () => {
       await expect(
         importFile(kind, jsonFile(`${kind}.json`, bundle()), confirmLabel),
       ).rejects.toBe(failure);
-      expect(calls).toEqual([]);
+      // An import that replaces the feeds may have loaded synced changes (#2284).
+      expect(calls).toEqual(
+        kind === "settings" ? [] : ["refreshDashboardViews", "discover.render"],
+      );
     });
 
     it("wraps a non-Error failure in an Error", async () => {
