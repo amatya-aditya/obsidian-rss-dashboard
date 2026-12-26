@@ -90,6 +90,14 @@ You can ignore the warning if your sync service allows larger files. Otherwise, 
 > [!WARNING]
 > **Save** removes the oldest articles above the new limit immediately. Protected articles, such as starred and saved ones, stay and do not count toward the limit, so a feed with many of them can stay too large. See [How retention works](../concepts/How-retention-works.md).
 
+## If your marks stop syncing
+
+_Added in 3.0.0._
+
+Your read, starred, saved and tag marks for all feeds are in one file, `user-state.json`. If this file grows over 5 MB, Obsidian Sync Standard skips it, and new marks may not reach your other devices. The plugin shows a message once each time you start Obsidian. Each device keeps the marks it already has.
+
+You can ignore the message if your sync service allows larger files. Otherwise, remove feeds that you no longer need.
+
 ## If your feeds do not appear
 
 > [!WARNING]

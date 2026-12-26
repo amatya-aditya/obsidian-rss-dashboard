@@ -35,6 +35,10 @@ export function largeFeedFileWarning(bytes: number): string {
   return `This feed's file is ${formatMegabytes(bytes)}. ${LIMIT_EXPLANATION}, so changes to this feed may not reach your other devices. To make the file smaller, ${REDUCE_HINT}.`;
 }
 
+export function largeUserStateNotice(bytes: number): string {
+  return `RSS Dashboard: The file with your article marks, user-state.json, is ${formatMegabytes(bytes)}. ${LIMIT_EXPLANATION}, so your read, starred, saved and tag marks may not reach your other devices. To make the file smaller, remove feeds that you no longer need.`;
+}
+
 export function largeFeedFilesNotice(files: readonly LargeFeedFile[]): string {
   const names = files
     .map(({ title, bytes }) => `"${title}" (${formatMegabytes(bytes)})`)
