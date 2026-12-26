@@ -1,4 +1,6 @@
 import type { FeedItem, RssDashboardSettings } from "../../../types/types";
+import type { ActionButtonsMode } from "../utils/article-actions";
+import type { RowSwipeAction } from "../utils/article-row-swipe";
 import type { HighlightService } from "../../../services/highlight-service";
 import type { TagAppearanceSettings } from "../../../utils/tag-colors";
 
@@ -15,9 +17,11 @@ export interface ViewDeps {
   createArticleActionButtons(
     actionToolbar: HTMLElement,
     article: FeedItem,
-    mode: "full" | "minimal-read",
+    mode: ActionButtonsMode,
   ): void;
   showArticleContextMenu(event: MouseEvent, article: FeedItem): void;
+  /** Present when list rows take swipes; runs the swiped action (#2292). */
+  onRowSwipe?(article: FeedItem, action: RowSwipeAction): void;
   /**
    * Fetches the article page's cover image and stores it (#1314). Resolves true
    * when a usable image was stored. Absent when the dashboard cannot fetch.

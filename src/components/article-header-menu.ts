@@ -1,5 +1,9 @@
 import { setIcon } from "obsidian";
-import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
+import {
+  ArticleGroupByOption,
+  DisplaySettings,
+  RssDashboardSettings,
+} from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
 import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
 import { addInputClearButton } from "../utils/input-clear-button";
@@ -505,6 +509,21 @@ export class ArticleHeaderMenu {
 
     if (this.settings.viewStyle === "card") {
       this.createDropdownCardLayoutControls(controls);
+    } else if (this.settings.viewStyle === "list") {
+      this.popup.createSelector(
+        controls,
+        "rows-3",
+        "Density:",
+        { Comfortable: "comfortable", Compact: "compact" },
+        () => this.settings.display.listDensity ?? "comfortable",
+        (val) =>
+          this.callbacks.onFilterChange({
+            type: "batch",
+            value: null,
+            batch: { listDensity: val as DisplaySettings["listDensity"] },
+          }),
+        "rss-dashboard-list-density",
+      );
     }
 
     const markAllRow = controls.createDiv({

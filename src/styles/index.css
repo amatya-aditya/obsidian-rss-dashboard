@@ -4,6 +4,7 @@
 @import "./article-empty-state.css";
 @import "./card-view.css";
 @import "./list-view.css";
+@import "./compact-list.css";
 @import "./reader.css";
 @import "./inline-reader-return.css";
 @import "./reader-lightbox.css";

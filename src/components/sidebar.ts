@@ -32,6 +32,7 @@ import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { showEditTagModal } from "../utils/tag-utils";
 import { deleteTagFromSettings } from "../utils/tag-settings";
 import { windowInstanceOf } from "../utils/platform-utils";
+import { attachLongPress } from "../utils/long-press";
 import type { ArticleStateChange } from "../utils/article-update";
 import { addInputClearButton } from "../utils/input-clear-button";
 import { addTagColorPaletteControl } from "./tag-color-palette-control";
@@ -243,7 +244,6 @@ export class Sidebar {
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
   private isAddTagExpanded = false;
-  private longPressTimer: number | null = null;
   private pendingImportFeedUrls = new Set<string>();
   private processingImportFeedUrls = new Set<string>();
   private iconBtnEls = new Map<string, HTMLElement>();
@@ -846,7 +846,7 @@ export class Sidebar {
         cls: "rss-dashboard-sidebar-tag-count",
       });
 
-      this.attachLongPressContextMenu(row, (event) => {
+      attachLongPress(row, (event) => {
         this.showTagContextMenu(event, tag);
       });
 
@@ -1445,7 +1445,7 @@ export class Sidebar {
   ): void {
     const folderName = folderObj.name;
 
-    this.attachLongPressContextMenu(folderHeader, (event) => {
+    attachLongPress(folderHeader, (event) => {
       this.showFolderContextMenu(event, folderObj, fullPath, folderName);
     });
 
@@ -1855,7 +1855,7 @@ export class Sidebar {
   }
 
   private attachFeedRowInteractions(feedEl: HTMLElement, feed: Feed): void {
-    this.attachLongPressContextMenu(feedEl, (event) => {
+    attachLongPress(feedEl, (event) => {
       this.showFeedContextMenu(event, feed);
     });
 
@@ -2043,69 +2043,6 @@ export class Sidebar {
     }
     const problem = health === "missing" ? "missing" : "missing or corrupted";
     return `Feed shard file is ${problem}. Please run Settings > Storage > Repair/rebuild storage and refetch the feed.`;
-  }
-
-  private attachLongPressContextMenu(
-    targetEl: HTMLElement,
-    onLongPress: (event: MouseEvent) => void,
-  ): void {
-    let longPressTriggered = false;
-    let touchPress = false;
-
-    const clearTimer = () => {
-      if (this.longPressTimer !== null) {
-        window.clearTimeout(this.longPressTimer);
-        this.longPressTimer = null;
-      }
-    };
-
-    targetEl.addEventListener("pointerdown", (event: PointerEvent) => {
-      longPressTriggered = false;
-      touchPress = event.pointerType !== "mouse";
-      if (!touchPress) return;
-
-      clearTimer();
-      this.longPressTimer = window.setTimeout(() => {
-        longPressTriggered = true;
-        const syntheticEvent = new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: event.clientX,
-          clientY: event.clientY,
-        });
-        onLongPress(syntheticEvent);
-      }, 500);
-    });
-
-    // Android sends its own contextmenu at about the same time as the timer.
-    // Whichever comes first opens the menu, and the other is dropped (#2208).
-    // Capture runs before the row's own contextmenu listener.
-    targetEl.addEventListener(
-      "contextmenu",
-      (event) => {
-        if (!touchPress) return;
-        if (longPressTriggered) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          return;
-        }
-        clearTimer();
-        longPressTriggered = true;
-      },
-      true,
-    );
-
-    targetEl.addEventListener("pointerup", clearTimer);
-    targetEl.addEventListener("pointercancel", clearTimer);
-    targetEl.addEventListener("pointermove", clearTimer);
-
-    targetEl.addEventListener("click", (event) => {
-      if (longPressTriggered) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        longPressTriggered = false;
-      }
-    });
   }
 
   private isMultiSelectionTarget(

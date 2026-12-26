@@ -165,6 +165,8 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
     '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>',
   "lucide-rotate-cw":
     '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path>',
+  "lucide-rows-3":
+    '<rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M21 9H3"></path><path d="M21 15H3"></path>',
   "lucide-rss":
     '<path d="M4 11a9 9 0 0 1 9 9"></path><path d="M4 4a16 16 0 0 1 16 16"></path><circle cx="5" cy="19" r="1"></circle>',
   "lucide-save":

@@ -1,0 +1,7 @@
+---
+type: feature
+issue: https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2292
+docs: Read-and-save-articles, Settings
+---
+
+- List view has a **Compact** density that shows about four times as many articles. On a phone or tablet, swipe an article in the compact list right to mark it read, or left to star it. The article menu also has a **Tags** entry and opens after a shorter press, 0.4 seconds. [GH Issue #2292](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2292)

@@ -71,10 +71,9 @@ const INVENTORY: [string, string, string[]][] = [
   ["Proxy", "Enable CORS proxy", ["corsProxyEnabled"]],
   ["Proxy", "Proxy URL", ["corsProxyUrl"]],
 ];
-const MOBILE_ONLY: [string, string, string[]] = [
-  "Mobile navigation",
-  "Swipe between panels",
-  ["display.swipeBetweenPanels"],
+const MOBILE_ONLY: [string, string, string[]][] = [
+  ["Mobile navigation", "Swipe between panels", ["display.swipeBetweenPanels"]],
+  ["Mobile navigation", "Swipe article rows", ["display.articleRowSwipes"]],
 ];
 /** Stored values the page does not edit. */
 const EXCLUDED = [
@@ -183,7 +182,9 @@ describe("General page definitions", () => {
         .filter((key) => /swipe/i.test(key))
         .map((key) => `display.${key}`),
     ];
-    const covered = [...INVENTORY, MOBILE_ONLY].flatMap(([, , keys]) => keys);
+    const covered = [...INVENTORY, ...MOBILE_ONLY].flatMap(
+      ([, , keys]) => keys,
+    );
 
     expect([...covered, ...EXCLUDED].sort()).toEqual(stored.sort());
   });

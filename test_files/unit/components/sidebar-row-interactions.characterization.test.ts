@@ -401,7 +401,7 @@ describe("Sidebar row interactions (characterization)", () => {
       expect(reachedContainer).toBe(false);
     });
 
-    it("opens the feed menu after a 500 ms touch press, passing a synthetic contextmenu at the touch point", () => {
+    it("opens the feed menu after a 400 ms touch press, passing a synthetic contextmenu at the touch point", () => {
       vi.useFakeTimers();
       build();
       const row = feedRow("https://a.test/feed");
@@ -414,7 +414,7 @@ describe("Sidebar row interactions (characterization)", () => {
           clientY: 34,
         }),
       );
-      vi.advanceTimersByTime(499);
+      vi.advanceTimersByTime(399);
       expect(spies.showFeedContextMenu).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
 
@@ -431,7 +431,7 @@ describe("Sidebar row interactions (characterization)", () => {
 
     it.each([
       ["after the timer", 600],
-      ["before the timer", 400],
+      ["before the timer", 300],
     ])(
       "opens one menu when Android's own contextmenu arrives %s (#2208)",
       (_name, at) => {
@@ -455,7 +455,7 @@ describe("Sidebar row interactions (characterization)", () => {
       },
     );
 
-    it("does not open the menu when the press ends, is cancelled or moves before 500 ms, or is a mouse press", () => {
+    it("does not open the menu when the press ends, is cancelled or moves before 400 ms, or is a mouse press", () => {
       vi.useFakeTimers();
       build();
       const row = feedRow("https://a.test/feed");
@@ -468,7 +468,9 @@ describe("Sidebar row interactions (characterization)", () => {
           }),
         );
         vi.advanceTimersByTime(200);
-        row.dispatchEvent(new PointerEvent(endType, { bubbles: true }));
+        row.dispatchEvent(
+          new PointerEvent(endType, { bubbles: true, clientX: 20 }),
+        );
         vi.advanceTimersByTime(1000);
       }
       row.dispatchEvent(
@@ -492,7 +494,7 @@ describe("Sidebar row interactions (characterization)", () => {
           pointerType: "touch",
         }),
       );
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(400);
 
       const { event, reachedContainer } = click(row);
 
@@ -1495,7 +1497,7 @@ describe("Sidebar row interactions (characterization)", () => {
       expect(reachedContainer).toBe(false);
     });
 
-    it("opens the folder menu after a 500 ms touch press", () => {
+    it("opens the folder menu after a 400 ms touch press", () => {
       vi.useFakeTimers();
       build();
 
@@ -1507,7 +1509,7 @@ describe("Sidebar row interactions (characterization)", () => {
           clientY: 6,
         }),
       );
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(400);
 
       expect(spies.showFolderContextMenu).toHaveBeenCalledTimes(1);
       const [event, folder, path, name] =
@@ -1555,7 +1557,7 @@ describe("Sidebar row interactions (characterization)", () => {
           pointerType: "touch",
         }),
       );
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(400);
 
       const { event, reachedContainer } = click(header);
 

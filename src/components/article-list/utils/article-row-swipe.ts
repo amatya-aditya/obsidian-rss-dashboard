@@ -1,0 +1,192 @@
+import { Platform, setIcon } from "obsidian";
+import type { DisplaySettings, FeedItem } from "../../../types/types";
+import { prefersReducedMotion } from "../../../utils/motion-preference";
+import { setCssProps } from "../../../utils/platform-utils";
+import { SWIPE_ROW_CLASS } from "../../../utils/swipe-gesture";
+
+/** Letting go at or past this distance runs the action. */
+export const ROW_SWIPE_ACTION_PX = 72;
+/** Travel before a touch counts as a swipe instead of a tap or a scroll. */
+const START_PX = 10;
+/** Past this distance the row follows the finger at a quarter of the speed. */
+const FREE_TRAVEL_PX = 120;
+/** A swipe must start within 30 degrees of horizontal. */
+const MAX_ANGLE_TANGENT = Math.tan((30 * Math.PI) / 180);
+const SLIDE_BACK_MS = 200;
+
+export type RowSwipeAction = "read" | "star";
+
+export interface RowSwipeOptions {
+  article: FeedItem;
+  /** Slides with the finger. The colored panel fills the space it leaves. */
+  slidingEl: HTMLElement;
+  /** True while something else owns the touch, such as an open row menu. */
+  isBlocked: () => boolean;
+  onAction: (action: RowSwipeAction) => void;
+}
+
+/** Row swipes exist on phones and tablets only, for the chosen lists (#2292). */
+export function areArticleRowSwipesEnabled(
+  display: Pick<DisplaySettings, "articleRowSwipes" | "listDensity">,
+): boolean {
+  if (!Platform.isMobile) return false;
+  if (display.articleRowSwipes === "all") return true;
+  return (
+    display.articleRowSwipes === "compact" && display.listDensity === "compact"
+  );
+}
+
+interface ActiveSwipe {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  dx: number;
+  panelEl: HTMLElement | null;
+}
+
+function describeAction(
+  action: RowSwipeAction,
+  article: FeedItem,
+): { icon: string; label: string; undoes: boolean } {
+  if (action === "read") {
+    return article.read
+      ? { icon: "circle", label: "Unread", undoes: true }
+      : { icon: "check-circle", label: "Read", undoes: false };
+  }
+  return article.starred
+    ? { icon: "star-off", label: "Unstar", undoes: true }
+    : { icon: "star", label: "Star", undoes: false };
+}
+
+function createSwipePanel(
+  rowEl: HTMLElement,
+  action: RowSwipeAction,
+  article: FeedItem,
+): HTMLElement {
+  const { icon, label, undoes } = describeAction(action, article);
+  // The menu and the shortcuts offer the same actions, so screen readers skip it.
+  const panelEl = rowEl.createDiv({
+    cls: `rss-dashboard-row-swipe-panel is-${action}`,
+    attr: { "aria-hidden": "true" },
+  });
+  panelEl.toggleClass("is-undo", undoes);
+  const labelEl = panelEl.createDiv("rss-dashboard-row-swipe-label");
+  setIcon(labelEl.createSpan("rss-dashboard-row-swipe-icon"), icon);
+  labelEl.createSpan({ text: label });
+  return panelEl;
+}
+
+/** Lets a touch drag `rowEl` right to toggle read and left to toggle the star. */
+export function attachArticleRowSwipe(
+  rowEl: HTMLElement,
+  options: RowSwipeOptions,
+): void {
+  const { article, slidingEl, isBlocked, onAction } = options;
+  let swipe: ActiveSwipe | null = null;
+  let settling = false;
+  let suppressClick = false;
+
+  rowEl.addClass(SWIPE_ROW_CLASS);
+  // Obsidian's own swipe handler skips touches that begin inside this marker.
+  rowEl.dataset.ignoreSwipe = "true";
+
+  const slideTo = (active: ActiveSwipe, dx: number): void => {
+    active.dx = dx;
+    const distance = Math.abs(dx);
+    const shown =
+      Math.min(distance, FREE_TRAVEL_PX) +
+      Math.max(0, distance - FREE_TRAVEL_PX) / 4;
+    const action: RowSwipeAction = dx > 0 ? "read" : "star";
+    if (!active.panelEl?.hasClass(`is-${action}`)) {
+      active.panelEl?.remove();
+      active.panelEl = createSwipePanel(rowEl, action, article);
+    }
+    active.panelEl.toggleClass("is-armed", distance >= ROW_SWIPE_ACTION_PX);
+    setCssProps(active.panelEl, { width: `${shown}px` });
+    setCssProps(slidingEl, {
+      transform: `translateX(${dx > 0 ? shown : -shown}px)`,
+    });
+  };
+
+  const settle = (active: ActiveSwipe, action: RowSwipeAction | null): void => {
+    const finish = (): void => {
+      settling = false;
+      active.panelEl?.remove();
+      slidingEl.style.removeProperty("transform");
+      rowEl.removeClass(
+        "rss-dashboard-row-swiping",
+        "rss-dashboard-row-swipe-settling",
+      );
+      // A refresh can replace the row while it slides back; the action stands.
+      if (action) onAction(action);
+    };
+    if (prefersReducedMotion(rowEl.win)) {
+      finish();
+      return;
+    }
+    settling = true;
+    rowEl.addClass("rss-dashboard-row-swipe-settling");
+    setCssProps(slidingEl, { transform: "translateX(0)" });
+    if (active.panelEl) setCssProps(active.panelEl, { width: "0" });
+    window.setTimeout(finish, SLIDE_BACK_MS);
+  };
+
+  rowEl.addEventListener("pointerdown", (event) => {
+    suppressClick = false;
+    if (event.isPrimary === false) return;
+    swipe = null;
+    if (event.pointerType === "mouse" || settling) return;
+    if (rowEl.closest(".rss-dashboard-selecting-articles")) return;
+    swipe = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      dx: 0,
+      panelEl: null,
+    };
+  });
+
+  rowEl.addEventListener("pointermove", (event) => {
+    if (!swipe || event.pointerId !== swipe.pointerId) return;
+    const dx = event.clientX - swipe.startX;
+    if (!swipe.panelEl) {
+      if (isBlocked()) {
+        swipe = null;
+        return;
+      }
+      const absX = Math.abs(dx);
+      const absY = Math.abs(event.clientY - swipe.startY);
+      if (absY >= START_PX && absY > absX) {
+        swipe = null;
+        return;
+      }
+      if (absX < START_PX || absY > absX * MAX_ANGLE_TANGENT) return;
+      suppressClick = true;
+      rowEl.addClass("rss-dashboard-row-swiping");
+    }
+    slideTo(swipe, dx);
+  });
+
+  const end = (event: PointerEvent): void => {
+    if (!swipe || event.pointerId !== swipe.pointerId) return;
+    const active = swipe;
+    swipe = null;
+    if (!active.panelEl) return;
+    const acts =
+      event.type === "pointerup" && Math.abs(active.dx) >= ROW_SWIPE_ACTION_PX;
+    settle(active, acts ? (active.dx > 0 ? "read" : "star") : null);
+  };
+  rowEl.addEventListener("pointerup", end);
+  rowEl.addEventListener("pointercancel", end);
+
+  rowEl.addEventListener(
+    "click",
+    (event) => {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+}

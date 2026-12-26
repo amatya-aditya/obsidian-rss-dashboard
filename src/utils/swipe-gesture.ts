@@ -44,6 +44,9 @@ export function recognizeSwipe(
   return dx > 0 ? "right" : "left";
 }
 
+/** An article row that takes horizontal swipes itself (#2292). */
+export const SWIPE_ROW_CLASS = "rss-dashboard-swipe-row";
+
 /** Controls that own horizontal touch movement themselves. */
 const IGNORED_START_SELECTOR = [
   "input",
@@ -53,6 +56,7 @@ const IGNORED_START_SELECTOR = [
   ".podcast-seekbar-row",
   ".rss-dashboard-header-icon-row",
   ".rss-reader-lightbox-backdrop",
+  `.${SWIPE_ROW_CLASS}`,
 ].join(", ");
 
 function isHorizontallyScrollable(el: HTMLElement): boolean {
