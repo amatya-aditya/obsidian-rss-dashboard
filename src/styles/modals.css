@@ -1546,6 +1546,11 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     margin: 0;
     padding: 0;
   }
+  /* Outranks the `.mod-dim` width for larger windows, which matches here too. */
+  .modal-container.mod-dim .modal.rss-dashboard-modal-container {
+    width: 100%;
+    max-width: 100%;
+  }
   body .modal-container .modal.rss-storage-transition-modal {
     --rss-storage-modal-bottom-gap: max(24px, env(safe-area-inset-bottom, 0px));
     width: auto;
