@@ -21,6 +21,9 @@ export async function writeVerifiedTemp(
   throw new Error(`Incomplete write to ${tempPath}; kept the existing file.`);
 }
 
+/** Another program, such as Obsidian Sync, wrote the file during its replacement. */
+export class FileArrivedDuringReplaceError extends Error {}
+
 /**
  * Moves a completed sibling temporary file onto its destination path.
  *
@@ -30,6 +33,9 @@ export async function writeVerifiedTemp(
  * remove the destination first and then rename the complete temporary file into
  * place. The temporary file stays whole until the rename, so a failure leaves
  * the new content recoverable next to the old path (#1380).
+ *
+ * Throws `FileArrivedDuringReplaceError` if a file landed on the path between
+ * the two steps, so that the caller can take it in first (#2286).
  */
 export async function replaceFileWithTemp(
   adapter: App["vault"]["adapter"],
@@ -39,5 +45,12 @@ export async function replaceFileWithTemp(
   if (await adapter.exists(path)) {
     await adapter.remove(path);
   }
-  await adapter.rename(tempPath, path);
+  try {
+    await adapter.rename(tempPath, path);
+  } catch (error) {
+    if (!(await adapter.exists(path))) throw error;
+    throw new FileArrivedDuringReplaceError(
+      error instanceof Error ? error.message : String(error),
+    );
+  }
 }

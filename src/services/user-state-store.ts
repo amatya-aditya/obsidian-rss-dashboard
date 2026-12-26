@@ -11,7 +11,11 @@ import {
   comparableSnapshotJson,
   withSyncNonce,
 } from "./storage-json";
-import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
+import {
+  FileArrivedDuringReplaceError,
+  replaceFileWithTemp,
+  writeVerifiedTemp,
+} from "../utils/file-replace";
 import {
   largeUserStateNotice,
   sizeOverSyncLimit,
@@ -85,6 +89,9 @@ function hasArticleStateSignal(item: FeedItem): boolean {
     item.playbackProgress,
   );
 }
+
+/** How often a save starts again after a file arrived in its place (#2286). */
+const SAVE_ATTEMPTS = 3;
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -665,15 +672,52 @@ export class UserStateStore {
     settings: RssDashboardSettings,
     options: UserStateSaveOptions,
   ): Promise<UserStateReadResult> {
-    const isLoadedStateFinal =
-      options.authoritativeLoadedState || options.restoresArticlePresence;
     if (
-      !isLoadedStateFinal &&
+      !this.isLoadedStateFinal(options) &&
       (await this.hasFileArrivedAfterRestore(settings))
     ) {
       await this.applyToFeeds(settings);
     }
     return this.readUserState(settings);
+  }
+
+  /** Whether the loaded marks were chosen as a whole, such as by an import. */
+  private isLoadedStateFinal(options: UserStateSaveOptions): boolean {
+    return Boolean(
+      options.authoritativeLoadedState || options.restoresArticlePresence,
+    );
+  }
+
+  /**
+   * Applies what a file that arrived during a save changed since `previous`,
+   * the file that save was built on. A save trusts the loaded marks, so the next
+   * attempt would otherwise write the older ones over it (#2286). This device's
+   * own pending changes stay on top.
+   */
+  private async takeInArrivedStates(
+    settings: RssDashboardSettings,
+    previous: UserStateReadResult,
+  ): Promise<void> {
+    const arrived = await this.readUserState(settings);
+    if (arrived.status !== "ok") return;
+    const before = this.resolvePersistedUserState(
+      previous.status === "ok" ? previous.file : null,
+      settings,
+    ).states;
+    const { states } = this.resolvePersistedUserState(arrived.file, settings);
+    await this.replayJournal(settings, arrived.file, states, true, false);
+    for (const feed of settings.feeds) {
+      for (const item of feed.items) {
+        const key = userStateKey(feed.feedId ?? "", item.guid);
+        const state = states[key];
+        // A missing entry is no change by another device (#2258).
+        if (!state || JSON.stringify(state) === JSON.stringify(before[key])) {
+          continue;
+        }
+        applyPersistedState(item, state);
+        this.syncedUserStateKeys.add(key);
+      }
+    }
   }
 
   private notifyRestored(): void {
@@ -789,7 +833,9 @@ export class UserStateStore {
     settings: RssDashboardSettings,
     options: UserStateSaveOptions = {},
   ): Promise<void> {
-    const run = this.saveChain.then(() => this.saveSnapshot(settings, options));
+    const run = this.saveChain.then(() =>
+      this.saveTakingInArrivals(settings, options),
+    );
     this.saveChain = run.catch(() => undefined);
     return run;
   }
@@ -805,6 +851,23 @@ export class UserStateStore {
   /** Resolves once every save requested so far has finished or failed. */
   public settleSaves(): Promise<void> {
     return this.saveChain;
+  }
+
+  /** Saves again if a file from another device got in the way (#2286). */
+  private async saveTakingInArrivals(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+  ): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await this.saveSnapshot(settings, options);
+      } catch (error) {
+        const isRetried =
+          error instanceof FileArrivedDuringReplaceError &&
+          attempt < SAVE_ATTEMPTS;
+        if (!isRetried) throw error;
+      }
+    }
   }
 
   private async saveSnapshot(
@@ -918,12 +981,7 @@ export class UserStateStore {
       unrecognizedFeedSinceByFeedId,
     });
 
-    // A save that changes nothing must leave the file untouched: the fresh
-    // sync nonce alone would make Obsidian Sync see a changed file after every
-    // plugin load (#1411). The journal bookkeeping below still runs.
-    if (!(await this.isSnapshotUnchanged(settings, existing, userStateFile))) {
-      await this.writeUserState(settings, userStateFile);
-    }
+    await this.writeIfChanged(settings, options, existing, userStateFile);
     this.isLoadedFromCopy = false;
     await this.saveCopyIfDue(settings, userStateFile);
     // Keep the records this checkpoint just folded in: a sync client can
@@ -944,6 +1002,33 @@ export class UserStateStore {
     storageLog(
       "Saved user-state.json with " + Object.keys(states).length + " entries.",
     );
+  }
+
+  /**
+   * A save that changes nothing must leave the file untouched: the fresh sync
+   * nonce alone would make Obsidian Sync see a changed file after every plugin
+   * load (#1411).
+   */
+  private async writeIfChanged(
+    settings: RssDashboardSettings,
+    options: UserStateSaveOptions,
+    existing: UserStateReadResult,
+    userStateFile: UserStateFile,
+  ): Promise<void> {
+    if (await this.isSnapshotUnchanged(settings, existing, userStateFile)) {
+      return;
+    }
+    try {
+      await this.writeUserState(settings, userStateFile);
+    } catch (error) {
+      if (
+        error instanceof FileArrivedDuringReplaceError &&
+        !this.isLoadedStateFinal(options)
+      ) {
+        await this.takeInArrivedStates(settings, existing);
+      }
+      throw error;
+    }
   }
 
   private async saveCopyIfDue(
