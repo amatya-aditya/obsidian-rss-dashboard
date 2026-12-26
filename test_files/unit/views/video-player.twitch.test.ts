@@ -296,6 +296,69 @@ describe("reader routing for a Twitch live channel", () => {
   });
 });
 
+describe("VideoPlayer with Twitch on iPhone and iPad", () => {
+  beforeEach(() => {
+    installObsidianDomPolyfills();
+    getObsidianBody().empty();
+    vi.restoreAllMocks();
+    // The stub defaults to desktop, so set the flags of the iOS app.
+    Platform.isDesktopApp = false;
+    Platform.isIosApp = true;
+  });
+
+  afterEach(() => {
+    Platform.isDesktopApp = true;
+    Platform.isIosApp = false;
+    getObsidianBody().empty();
+  });
+
+  it.each([
+    ["a VOD", vodItem(), VOD_LINK],
+    ["a live channel", liveItem(), LIVE_LINK],
+  ])(
+    "explains that %s cannot play instead of a black player",
+    (_, item, watchUrl) => {
+      const container = getObsidianBody().createDiv();
+      new VideoPlayer(container).loadVideo(item);
+
+      expect(container.querySelector("iframe, webview")).toBeNull();
+      const message = container.querySelector(".rss-video-container");
+      expect(message?.textContent).toContain(
+        "can't play inside Obsidian on iPhone and iPad",
+      );
+      expect(message?.querySelector("a")?.getAttribute("href")).toBe(watchUrl);
+      expect(
+        container.querySelector(".rss-video-watch")?.getAttribute("href"),
+      ).toBe(watchUrl);
+    },
+  );
+
+  it("keeps a way to watch in focus mode, which drops the watch link", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(
+      container,
+      undefined,
+      undefined,
+      true,
+      false,
+      true,
+    ).loadVideo(vodItem());
+
+    expect(container.querySelector(".rss-video-watch")).toBeNull();
+    const link = container.querySelector(".rss-video-container a");
+    expect(link?.textContent).toBe("Watch on Twitch");
+    expect(link?.getAttribute("href")).toBe(VOD_LINK);
+  });
+
+  it("still plays a YouTube video", () => {
+    const container = getObsidianBody().createDiv();
+    new VideoPlayer(container).loadVideo(vodItem({ videoId: "abcdefghijk" }));
+
+    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.textContent).not.toContain("can't play inside Obsidian");
+  });
+});
+
 describe("VideoPlayer with Twitch on Obsidian desktop 1.16", () => {
   beforeEach(() => {
     installObsidianDomPolyfills();

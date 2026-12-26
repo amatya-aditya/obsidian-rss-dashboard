@@ -5,7 +5,9 @@
  * matches none of them. Obsidian desktop used to strip that `frame-ancestors`
  * policy from every response and stopped in 1.16, so an iframe stays blank
  * there (#2151). A `<webview>` is a top-level page, which the policy does not
- * cover. Older desktop versions and mobile keep the iframe.
+ * cover. Older desktop versions and Android keep the iframe. Obsidian on iOS
+ * runs at `capacitor://localhost`, which the policy does not match either, and
+ * has no `<webview>`, so no player is mounted there (#2278).
  */
 import { Platform, requireApiVersion } from "obsidian";
 import { TWITCH_PLAYER_ALLOW } from "./twitch-embed";
@@ -26,6 +28,11 @@ interface WebviewLoadFailure extends Event {
 
 function usesWebview(): boolean {
   return Platform.isDesktopApp && requireApiVersion(FRAMING_ENFORCED_VERSION);
+}
+
+/** Whether Twitch's player can load inside this Obsidian app. */
+export function canEmbedTwitchPlayer(): boolean {
+  return !Platform.isIosApp;
 }
 
 /**
