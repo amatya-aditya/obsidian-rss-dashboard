@@ -1,4 +1,4 @@
-import { SecretComponent } from "obsidian";
+import { Notice, SecretComponent } from "obsidian";
 import type {
   App,
   ButtonComponent,
@@ -6,6 +6,7 @@ import type {
   SettingDefinitionPage,
 } from "obsidian";
 import { canonicalizeFreshRssEndpoint } from "../services/freshrss-connection-service";
+import { copyTextToClipboard } from "../utils/export-utils";
 import {
   createTwoWayRow,
   type FreshRssTwoWaySettingsOwner,
@@ -68,6 +69,20 @@ const GUIDE_ROW = {
   desc: GUIDE_DESCRIPTION,
   render: renderGuideLink,
 };
+
+const SECRET_ROW_DESCRIPTION =
+  "Link an Obsidian secret that holds your username and API password. Copy the template, paste it into the Secret field and fill in both values.";
+/** Always the empty form; stored credentials never reach the clipboard. */
+const CREDENTIALS_TEMPLATE = '{ "username": "", "apiPassword": "" }';
+
+async function copyCredentialsTemplate(): Promise<void> {
+  const result = await copyTextToClipboard(CREDENTIALS_TEMPLATE);
+  new Notice(
+    result === "copied"
+      ? "Template copied. Paste it into the Secret field and fill in both values."
+      : "The template could not be copied. The setup guide shows it.",
+  );
+}
 
 function renderGuideLink(setting: Setting): void {
   setting.setName("FreshRSS setup guide").setDesc(GUIDE_DESCRIPTION);
@@ -197,6 +212,25 @@ function renderEndpoint(
   });
 }
 
+/** The template button sits beside the secret, where its text is pasted. */
+function renderSecretReference(
+  setting: Setting,
+  owner: FreshRssSettingsOwner,
+  reference: string,
+  onChange: (value: string) => void,
+): void {
+  setting.setName("SecretStorage reference").setDesc(SECRET_ROW_DESCRIPTION);
+  if (owner.isStorageWriteBlocked) return;
+  setting.addButton((button) =>
+    button.setButtonText("Copy template").onClick(() => {
+      void copyCredentialsTemplate();
+    }),
+  );
+  new SecretComponent(owner.app, setting.controlEl)
+    .setValue(reference)
+    .onChange((value) => onChange(value ?? ""));
+}
+
 /** Native settings page: the secret component holds only the reference. */
 export function createFreshRssSettingsPage(
   owner: FreshRssSettingsOwner,
@@ -294,21 +328,13 @@ export function createFreshRssSettingsPage(
       },
       {
         name: "SecretStorage reference",
-        desc: "Link an Obsidian secret containing a JSON object with username and apiPassword fields.",
+        desc: SECRET_ROW_DESCRIPTION,
         render: (setting) => {
           loadFromSettings();
-          setting
-            .setName("SecretStorage reference")
-            .setDesc(
-              "Link an Obsidian secret containing a JSON object with username and apiPassword fields.",
-            );
-          if (owner.isStorageWriteBlocked) return;
-          new SecretComponent(owner.app, setting.controlEl)
-            .setValue(reference)
-            .onChange((value) => {
-              reference = value ?? "";
-              changed();
-            });
+          renderSecretReference(setting, owner, reference, (value) => {
+            reference = value;
+            changed();
+          });
         },
       },
       {

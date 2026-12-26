@@ -115,19 +115,23 @@ On each device, open your FreshRSS address with `/api/` at the end in a browser,
 
 Your username and API password go together in one Obsidian secret.
 
-1. Next to **SecretStorage reference**, select **Link...**. If Obsidian already has secrets, then select **Add secret...**.
-2. In **ID**, enter a name such as `freshrss`. Use only lowercase letters, numbers and dashes.
-3. In **Secret**, paste this line with your own username and API password:
+1. Next to **SecretStorage reference**, select **Copy template**. This copies an empty form for your username and API password.
+2. Select **Link...**. If Obsidian already has secrets, then select **Add secret...**.
+3. In **ID**, enter a name such as `freshrss`. Use only lowercase letters, numbers and dashes.
+4. Paste the template into **Secret**, and select the eye icon to see what you type.
+5. Type your username and API password between the empty quotes. The result looks like this:
 
    ```json
    { "username": "your-freshrss-username", "apiPassword": "your-api-password" }
    ```
 
-4. Select **Save**. If a list of secrets is open, select your new secret and then **Save**.
+6. Select **Save**. If a list of secrets is open, select your new secret and then **Save**.
+
+Fill in the template in the **Secret** field, not in a note. Otherwise your password stays in that note.
 
 If the test says that the secret must be a JSON object, or that FreshRSS rejected the credentials, check these points:
 
-- Keep the braces, the comma and the straight quotes `"`. Phones and word processors often change them to curly quotes, which do not work. Write the line in a plain text editor, or turn off smart punctuation first.
+- Keep the braces, the comma and the straight quotes `"`. If you type them on a phone, they may change to curly quotes, which do not work. **Copy template** gives you the right ones.
 - Change only the two values. The names `username` and `apiPassword` must stay exactly as they are, with a capital P.
 - Use the API password from your FreshRSS **Profile**, not the password you log in with.
 - If the API password contains `"` or `\`, put a `\` in front of that character. An API password with only letters and numbers is easier.
