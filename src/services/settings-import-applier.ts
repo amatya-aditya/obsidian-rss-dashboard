@@ -34,6 +34,8 @@ export interface SettingsImportApplierOptions {
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
   initializeSettingsBackedServices: () => void;
+  /** Runs an import with feed updates stopped. */
+  runExclusiveImport: <T>(run: () => Promise<T>) => Promise<T>;
   refreshSettingTab: () => void;
   refreshDashboardViews: () => Promise<void>;
   renderDiscoverView: () => Promise<void>;
@@ -183,6 +185,20 @@ export class SettingsImportApplier {
     new Notice("Imported rss-dashboard-user-preferences.json");
   }
 
+  /**
+   * Runs a bundle import that replaces the feeds, with feed updates stopped: one
+   * that is running would put the previous articles back when it ends (#2284).
+   */
+  private async replaceFeedsFromBundle(
+    importBundle: () => Promise<void>,
+  ): Promise<void> {
+    await this.options.runExclusiveImport(async () => {
+      await importBundle();
+      this.options.migrateLegacySettings();
+      this.options.initializeSettingsBackedServices();
+    });
+  }
+
   public async applyPortableDataBundleImport(bundle: unknown): Promise<void> {
     if (this.options.isSettingsLoadFailed()) return;
     storageLog("Plugin portable bundle import requested", {
@@ -191,13 +207,13 @@ export class SettingsImportApplier {
       feedCount: this.settings.feeds.length,
     });
     try {
-      await this.feedStorageRepository.importPortableDataBundle(
-        bundle,
-        this.settings,
-        this.options.getMetadataSaveCallback(),
+      await this.replaceFeedsFromBundle(() =>
+        this.feedStorageRepository.importPortableDataBundle(
+          bundle,
+          this.settings,
+          this.options.getMetadataSaveCallback(),
+        ),
       );
-      this.options.migrateLegacySettings();
-      this.options.initializeSettingsBackedServices();
       this.options.refreshSettingTab();
 
       await this.options.refreshDashboardViews();
@@ -224,13 +240,13 @@ export class SettingsImportApplier {
       feedCount: this.settings.feeds.length,
     });
     try {
-      await this.feedStorageRepository.importFeedBundle(
-        bundle,
-        this.settings,
-        this.options.getMetadataSaveCallback(),
+      await this.replaceFeedsFromBundle(() =>
+        this.feedStorageRepository.importFeedBundle(
+          bundle,
+          this.settings,
+          this.options.getMetadataSaveCallback(),
+        ),
       );
-      this.options.migrateLegacySettings();
-      this.options.initializeSettingsBackedServices();
       this.options.refreshSettingTab();
 
       await this.options.refreshDashboardViews();

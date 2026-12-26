@@ -402,6 +402,7 @@ export default class RssDashboardPlugin extends Plugin {
       migrateLegacySettings: () => this.migrateLegacySettings(),
       initializeSettingsBackedServices: () =>
         this.initializeSettingsBackedServices(),
+      runExclusiveImport: (run) => this.runExclusiveImport(run),
       refreshSettingTab: () => this.settingTab?.refresh(),
       refreshDashboardViews: async () => {
         await this.refreshDashboardViews();
@@ -857,6 +858,18 @@ export default class RssDashboardPlugin extends Plugin {
 
   public cancelGlobalRefresh(): void {
     this.feedOperationTracker.cancel();
+  }
+
+  /** Holds off feed updates while `run` imports. */
+  private async runExclusiveImport<T>(run: () => Promise<T>): Promise<T> {
+    const { idle, resume } = this.feedOperationTracker.pause();
+    try {
+      // First, because a stopped refresh still saves.
+      await idle;
+      return await run();
+    } finally {
+      resume();
+    }
   }
 
   public notifyFiltersUpdated(payload: FiltersUpdatedEventPayload): void {

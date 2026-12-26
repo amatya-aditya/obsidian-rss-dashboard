@@ -47,6 +47,8 @@ export class FeedOperationTracker {
   private globalRefreshCompleted = 0;
   private refreshStatusRenderTimeoutId: number | null = null;
   private disposed = false;
+  private pauseCount = 0;
+  private idleWaiters: (() => void)[] = [];
 
   constructor(
     private readonly app: App,
@@ -73,6 +75,11 @@ export class FeedOperationTracker {
     return this.disposed;
   }
 
+  /** Whether an import holds off every feed operation. */
+  public get isPaused(): boolean {
+    return this.pauseCount > 0;
+  }
+
   public get progress(): { completed: number; total: number } {
     return {
       completed: this.globalRefreshCompleted,
@@ -82,6 +89,10 @@ export class FeedOperationTracker {
 
   public begin(total: number): AbortSignal | null {
     if (this.disposed) return null;
+    if (this.isPaused) {
+      new Notice("Feeds can't update while an import is running.");
+      return null;
+    }
     if (this.isMultiFeedRefreshRunning) {
       new Notice("A feed operation is already in progress.");
       return null;
@@ -111,7 +122,42 @@ export class FeedOperationTracker {
     this.isGlobalRefreshCancelled = this.disposed;
     this.globalRefreshTotal = 0;
     this.globalRefreshCompleted = 0;
+    this.resolveIdleWaiters();
     if (!this.disposed) await this.options.renderStatus();
+  }
+
+  /**
+   * Stops the running feed operations and refuses new ones until `resume`
+   * runs. `idle` resolves once the stopped ones have finished, including their
+   * own save.
+   */
+  public pause(): { idle: Promise<void>; resume: () => void } {
+    this.pauseCount += 1;
+    if (this.isCancellable) this.cancel();
+    else if (this.isMultiFeedRefreshRunning) {
+      this.isGlobalRefreshCancelled = true;
+    }
+    for (const controller of this.activeOperationControllers) {
+      controller.abort();
+    }
+    const idle = new Promise<void>((resolve) => {
+      this.idleWaiters.push(resolve);
+    });
+    this.resolveIdleWaiters();
+    let resumed = false;
+    return {
+      idle,
+      resume: () => {
+        if (resumed) return;
+        resumed = true;
+        this.pauseCount -= 1;
+      },
+    };
+  }
+
+  private resolveIdleWaiters(): void {
+    if (this.activeOperationControllers.size > 0) return;
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 
   public cancel(): void {
@@ -138,7 +184,7 @@ export class FeedOperationTracker {
     total: number,
     isCancellableIntent: boolean,
   ): AbortSignal | undefined {
-    if (this.disposed) return undefined;
+    if (this.disposed || this.isPaused) return undefined;
     this.isMultiFeedRefreshRunning = true;
     this.options.activeRefreshState.clear();
     const controller = new AbortController();
@@ -156,7 +202,7 @@ export class FeedOperationTracker {
   /** Tracks independent work so unload can abort it without taking the global-operation lock. */
   public trackOperation(): TrackedOperation {
     const controller = new AbortController();
-    if (this.disposed) {
+    if (this.disposed || this.isPaused) {
       controller.abort();
     } else {
       this.activeOperationControllers.add(controller);
@@ -169,6 +215,7 @@ export class FeedOperationTracker {
         if (released) return;
         released = true;
         this.activeOperationControllers.delete(controller);
+        this.resolveIdleWaiters();
       },
     };
   }
