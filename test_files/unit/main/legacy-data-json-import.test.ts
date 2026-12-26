@@ -1,6 +1,7 @@
 /**
  * The "Import legacy data.json" button in a Shard storage v2 vault (#2127),
- * driven through the real button, confirmation dialog and storage.
+ * driven through the real button, confirmation dialog and storage. The bundle
+ * imports, which share its hold on feed updates (#2284), are here too.
  */
 import {
   afterEach,
@@ -729,6 +730,58 @@ describe("importing a legacy data.json (issue #2127)", () => {
         expect(feedIds()).toEqual(["feed-imported"]);
         expect(plugin.settings.feeds[0]?.items[0]?.title).toBe("Imported");
       }
+    });
+
+    describe.each([
+      [
+        "Import portable data bundle",
+        "Portable data bundle imported",
+        () => plugin.getPortableDataBundle(),
+      ],
+      [
+        "Import feed bundle",
+        "Feed bundle imported",
+        () => plugin.getFeedBundle(),
+      ],
+    ])("%s (#2284)", (buttonText, imported, exportBundle) => {
+      /** Exports the vault, then removes the star of each article. */
+      async function exportThenRemoveStars(): Promise<unknown> {
+        const bundle: unknown = JSON.parse(JSON.stringify(exportBundle()));
+        for (const feed of plugin.settings.feeds) {
+          for (const item of feed.items) item.starred = false;
+        }
+        await plugin.saveSettings();
+        expect(stars()).toEqual([false, false]);
+        return bundle;
+      }
+
+      function stars(): boolean[] {
+        return plugin.settings.feeds.flatMap((feed) =>
+          feed.items.map((item) => Boolean(item.starred)),
+        );
+      }
+
+      async function expectRestoredStars(): Promise<void> {
+        expect(stars()).toEqual([true, true]);
+        await loadPlugin();
+        expect(stars()).toEqual([true, true]);
+      }
+
+      it("keeps the restored articles when a refresh was running", async () => {
+        const bundle = await exportThenRemoveStars();
+        const release = holdFetches();
+        const refresh = plugin.refreshFeeds();
+        await vi.waitFor(() =>
+          expect(FeedParser.prototype.refreshFeed).toHaveBeenCalled(),
+        );
+        pick(bundle, buttonText);
+        (await dialogButton("Replace")).click();
+        await vi.waitFor(() => expect(notices()).toContain(imported));
+        release();
+        await refresh;
+
+        await expectRestoredStars();
+      });
     });
 
     /** Holds the fetch behind updating, adding or importing one feed. */

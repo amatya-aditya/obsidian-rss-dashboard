@@ -110,6 +110,8 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 
 No import turns on [two-way sync with FreshRSS](Connect-to-FreshRSS.md#sync-read-and-starred-articles). If it is already on in this vault, it stays on.
 
+_Changed in 3.0.0._ If a refresh is running when you confirm the import of a portable data bundle, a feed bundle, a preferences file or a legacy `data.json`, the refresh stops first. Refresh again after the import.
+
 > [!WARNING]
 > An import that replaces your feeds does not combine them with the ones you have, and you cannot undo it.
 
