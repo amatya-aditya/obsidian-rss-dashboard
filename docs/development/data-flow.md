@@ -110,7 +110,13 @@ Not stored: raw RSS/XML documents. There is no hidden local XML archive.
 - On startup: the stored state is loaded into memory, shards hydrated per
   feed.
 - On every save: the metadata file is overwritten with the current settings,
-  and shard-backed modes write the affected shards and the user-state file.
+  and shard-backed modes write the affected shards and the user-state file. The
+  user-state file is replaced through `user-state.json.tmp`. Over 5 MB it is
+  written over in place instead, because Obsidian Sync can take the replacement
+  for a deletion and then skips the new file
+  ([#2276](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2276)).
+  The temporary file stays until the write is checked, and a load uses it when
+  the user-state file is damaged.
 - Single-feed refresh: saves immediately after that feed's merge + retention
   step.
 - Multi-feed batch refresh: one save at the end of the entire batch, not
