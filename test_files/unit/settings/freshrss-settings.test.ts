@@ -21,8 +21,15 @@ afterEach(() => {
   for (const cleanup of pendingCleanup) cleanup();
   pendingCleanup = [];
   document.body.empty();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+function findButton(host: HTMLElement, text: string) {
+  return Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
+    (button) => button.textContent === text,
+  );
+}
 
 function mount(page: ReturnType<typeof createFreshRssSettingsPage>) {
   const host = document.body.createDiv();
@@ -35,7 +42,7 @@ function mount(page: ReturnType<typeof createFreshRssSettingsPage>) {
   };
   pendingCleanup.push(cleanup);
   const inputs = host.querySelectorAll<HTMLInputElement>("input");
-  const button = host.querySelector<HTMLButtonElement>("button");
+  const button = findButton(host, "Test connection");
   if (!button) throw new Error("Missing Test connection button");
   return { host, inputs, button, cleanups, cleanup };
 }
@@ -71,6 +78,31 @@ function type(input: HTMLInputElement, value: string) {
 }
 
 describe("FreshRSS settings", () => {
+  it("copies an empty credentials template, even when a secret is linked", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const f = fixture({
+      endpoint: "https://reader.example.test/greader.php",
+      credentialReference: "my-secret",
+      status: "connected",
+    });
+
+    findButton(f.host, "Copy template")?.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual({
+      username: "",
+      apiPassword: "",
+    });
+    expect(f.plugin.saveFreshRssConfiguration).not.toHaveBeenCalled();
+  });
+
+  it("offers no template while the vault cannot be written", () => {
+    const f = fixture(undefined, { isStorageWriteBlocked: true });
+
+    expect(findButton(f.host, "Copy template")).toBeUndefined();
+  });
+
   it("provides searchable setup, connection and pull status without a pull button", () => {
     const f = fixture();
     expect(f.page.name).toBe("FreshRSS");
