@@ -137,7 +137,7 @@ If your vault syncs between devices, the setting syncs too. Each device sends on
 
 To stop, turn the setting off. Both sides keep their read marks and stars. Changes that this device has not sent yet are not sent later.
 
-Importing a backup or a settings file never turns the setting on. After you restore a backup in a new vault, turn it on again yourself.
+Importing a backup or a settings file never turns the setting on. After you import a backup in a new vault, turn it on again yourself.
 
 ## Use more than one device
 

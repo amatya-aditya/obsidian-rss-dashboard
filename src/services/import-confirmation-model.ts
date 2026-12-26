@@ -167,6 +167,9 @@ const SYNC_BOOKKEEPING_KEYS = new Set([
   FEED_REMOVALS_KEY,
 ]);
 
+/** Settings that no import applies. */
+const NEVER_IMPORTED_KEYS = new Set(["freshRssTwoWay"]);
+
 /**
  * Compares each preference the file carries with the current value. Keys
  * the file omits are kept on import, so they never count as a change.
@@ -177,7 +180,13 @@ export function comparePreferences(
 ): PreferenceChanges {
   let changedCount = 0;
   for (const [key, value] of Object.entries(incoming)) {
-    if (FEED_DATA_KEYS.has(key) || SYNC_BOOKKEEPING_KEYS.has(key)) continue;
+    if (
+      FEED_DATA_KEYS.has(key) ||
+      SYNC_BOOKKEEPING_KEYS.has(key) ||
+      NEVER_IMPORTED_KEYS.has(key)
+    ) {
+      continue;
+    }
     if (!isSameValue(current[key], value)) changedCount += 1;
   }
   return {
