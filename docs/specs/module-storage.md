@@ -54,6 +54,9 @@ service cycle exists today.
 - **A deleted feed stays deleted on every device**: a record of deletes and
   restores in `data.json` decides, over any edit of the feed
   ([ADR 0060](../../docs/adr/0060-share-a-record-of-deleted-feeds.md)).
+- **A deleted folder stays deleted on every device**: the same record holds it,
+  and a feed that another device put in it moves to the top level
+  ([ADR 0062](../../docs/adr/0062-put-deleted-folders-in-the-record-of-deletes.md)).
 - **Article-state writes are batched on a fixed window**: a 2 s flush that is
   not restarted by later changes, a 25-change threshold, and 500 ms coalescing
   for playback progress. A write path that bypasses the queue breaks the

@@ -394,8 +394,8 @@ export default class RssDashboardPlugin extends Plugin {
       loadSettings: () => this.loadSettings(),
       saveSettings: (...args) => this.saveSettings(...args),
       migrateLegacySettings: () => this.migrateLegacySettings(),
-      repairMissingFolderPathsForFeeds: () =>
-        this.repairMissingFolderPathsForFeeds(),
+      repairMissingFolderPathsForFeeds: (isDeletedFolder) =>
+        this.repairMissingFolderPathsForFeeds(isDeletedFolder),
       hasFolderService: () => Boolean(this.folderService),
       hasBackupService: () => Boolean(this.backupService),
       bindSettingsBackedServices: () => this.bindSettingsBackedServices(),
@@ -2940,11 +2940,14 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
-  private async repairMissingFolderPathsForFeeds(): Promise<void> {
+  private async repairMissingFolderPathsForFeeds(
+    isDeletedFolder?: (path: string) => boolean,
+  ): Promise<void> {
     if (!this.folderService) return; // guard: service not yet initialized during first loadSettings()
     // ✅ FolderService extracted — delegates to service
     await this.folderService.repairMissingFolderPathsForFeeds({
       onSaveSettings: () => this.saveSettings(),
+      isDeletedFolder,
     });
   }
 

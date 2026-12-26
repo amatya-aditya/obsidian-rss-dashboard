@@ -79,7 +79,13 @@ export class SettingsImportApplier {
     if (kind === "replacing") {
       const parsedWithCollections = parsed as ReplacingImport;
       const replacesFeedList = Array.isArray(parsedWithCollections.feeds);
-      await this.saveOrRestore({ replacesFeedList }, () =>
+      const replacesFoldersOnly =
+        !replacesFeedList && Array.isArray(parsedWithCollections.folders);
+      const persistOptions: PersistSettingsOptions = {
+        replacesFeedList,
+        ...(replacesFoldersOnly && { replacesFolderList: true }),
+      };
+      await this.saveOrRestore(persistOptions, () =>
         this.replaceSettings(
           parsedWithCollections,
           this.feedStorageRepository.resolveImportStorageTarget(

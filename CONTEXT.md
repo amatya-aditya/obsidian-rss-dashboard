@@ -674,7 +674,7 @@ A user's deliberate deletion or unsubscription of a feed on this device, singly,
 _Avoid_: Deleted feed (as a state), unsubscribed feed
 
 **Feed removal record**:
-The times, by feed id, at which any device made a [[Feed removal]] or put a removed feed back. It travels in `data.json` as `feedRemovals`, and the later time wins, so a removal holds on every device whatever that device knew or changed. It holds no title or address, and an entry goes after a year. See [ADR 0060](docs/adr/0060-share-a-record-of-deleted-feeds.md).
+The times, by feed id, at which any device made a [[Feed removal]] or put a removed feed back. It travels in `data.json` as `feedRemovals`, and the later time wins, so a removal holds on every device whatever that device knew or changed. It holds no title or address, and an entry goes after a year. Deleted folders are in it too, by a hash of their path. See [ADR 0060](docs/adr/0060-share-a-record-of-deleted-feeds.md) and [ADR 0062](docs/adr/0062-put-deleted-folders-in-the-record-of-deletes.md).
 _Avoid_: Tombstone, delete log
 
 **Unrecognized feed state**:

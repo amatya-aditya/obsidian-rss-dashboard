@@ -217,6 +217,7 @@ describe("two devices after one deletes what the other changed (#2239)", () => {
   });
 
   it.each(WITH_AND_WITHOUT)(
+    // With the record of deletes the folder stays deleted (#2290).
     "agrees on a folder that the other device added, $name",
     async ({ isOn }) => {
       record.isOn = isOn;
@@ -230,7 +231,7 @@ describe("two devices after one deletes what the other changed (#2239)", () => {
 
       expect(await syncUntilQuiet(a, b)).toBe(true);
 
-      expect(folderNames(b)).toEqual(["News", "Added"]);
+      expect(folderNames(b)).toEqual(isOn ? ["News"] : ["News", "Added"]);
       expect(folderNames(a)).toEqual(folderNames(b));
     },
   );
