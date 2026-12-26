@@ -112,6 +112,7 @@ import {
 } from "../utils/refresh-status";
 import { getEffectiveRefreshIntervalMinutes } from "../utils/refresh-intervals";
 import { largeFeedFileWarning } from "../utils/sync-file-size";
+import { getGlobalRefreshInterval } from "../utils/mobile-settings";
 import { smoothScrollBehavior } from "../utils/motion-preference";
 
 export interface SidebarOptions {
@@ -276,7 +277,7 @@ export class Sidebar {
   ): string[] {
     const status = getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       globalCompletionAt: this.settings.lastGlobalRefreshCompletedAt,
       activeFeedUrls: new Set(this.plugin.activeRefreshState?.keys() ?? []),
       scope,
@@ -291,7 +292,7 @@ export class Sidebar {
       if (!feed) return lines;
       const interval = getEffectiveRefreshIntervalMinutes(
         feed,
-        this.settings.refreshInterval,
+        getGlobalRefreshInterval(this.settings),
       );
       lines.push(
         interval === null
@@ -311,7 +312,7 @@ export class Sidebar {
 
     const coverage = getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       scope: "aggregate",
     });
     lines.push(

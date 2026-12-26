@@ -27,6 +27,7 @@ import { saveEditedFeed } from "./edit-feed-save";
 import type { EditFeedSaveHost } from "./edit-feed-save";
 import { readEditFeedFields, rebaseEditFeedFields } from "./edit-feed-fields";
 import type { EditFeedFields } from "./edit-feed-fields";
+import { getDefaultItemLimit } from "../../utils/mobile-settings";
 import { findLiveFeed } from "../../utils/live-feed";
 
 /**
@@ -111,7 +112,10 @@ export class EditFeedModal extends AccessibleModal {
   }
 
   private readFeedFields(): EditFeedFields {
-    return readEditFeedFields(this.feed, this.plugin.settings.maxItems);
+    return readEditFeedFields(
+      this.feed,
+      getDefaultItemLimit(this.plugin.settings),
+    );
   }
 
   private windowFields(): EditFeedFields {

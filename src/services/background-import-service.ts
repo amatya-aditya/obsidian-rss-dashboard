@@ -28,6 +28,7 @@ import {
 import { mergeFirstFetchItems } from "./starred-import-merge";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { setCssProps } from "../utils/platform-utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -861,7 +862,7 @@ export class BackgroundImportService {
       items: mergeFirstFetchItems(
         parsedFeed.items.slice(
           0,
-          existingFeed.maxItemsLimit || settings.maxItems,
+          existingFeed.maxItemsLimit || getDefaultItemLimit(settings),
         ),
         existingFeed.items,
       ),
@@ -942,7 +943,7 @@ export class BackgroundImportService {
       maxItemsLimit:
         typeof candidate.maxItemsLimit === "number"
           ? candidate.maxItemsLimit
-          : this.getSettings().maxItems,
+          : getDefaultItemLimit(this.getSettings()),
       scanInterval:
         typeof candidate.scanInterval === "number" ? candidate.scanInterval : 0,
       excludeFromRefresh: candidate.excludeFromRefresh === true,

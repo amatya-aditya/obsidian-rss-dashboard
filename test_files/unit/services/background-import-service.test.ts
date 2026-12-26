@@ -8,6 +8,7 @@
  * Each test covers a targeted scenario without any service code existing yet.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Platform } from "obsidian";
 import {
   DEFAULT_SETTINGS,
   type Feed,
@@ -113,6 +114,23 @@ describe("BackgroundImportService", () => {
   // ── createPlaceholderFeed ────────────────────────────────────────────────────
 
   describe("createPlaceholderFeed", () => {
+    it("gives a feed without its own item limit the phone's limit (#2287)", () => {
+      const service = new BackgroundImportService(makeDeps({ maxItems: 500 }));
+      const wasMobile = Platform.isMobile;
+      Platform.isMobile = true;
+      try {
+        const placeholder = (
+          service as unknown as TestableBackgroundImportService
+        ).createPlaceholderFeed({
+          title: "Feed",
+          url: "https://example.com/feed.xml",
+        });
+        expect(placeholder.maxItemsLimit).toBe(50);
+      } finally {
+        Platform.isMobile = wasMobile;
+      }
+    });
+
     it("sets folder to defaultYouTubeFolder when mediaType is 'video' and no folder is provided", async () => {
       const deps = makeDeps();
       const service = new BackgroundImportService(deps);

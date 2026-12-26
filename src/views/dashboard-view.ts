@@ -150,6 +150,11 @@ import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import { SearchExplanationModal } from "../modals/search-explanation-modal";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
 import { withBindingHint } from "../hotkeys/keymap";
+import {
+  getGlobalRefreshInterval,
+  isSidebarCollapsed,
+  toggleSidebarCollapsed,
+} from "../utils/mobile-settings";
 import { scheduleProcessMathElements } from "../utils/math-rendering";
 import {
   handleReaderMathCopy,
@@ -1417,7 +1422,7 @@ export class RssDashboardView extends ItemView {
       }
       this.clearCardLayoutRefreshTimeout();
 
-      if (this.settings.sidebarCollapsed) {
+      if (isSidebarCollapsed(this.settings)) {
         this.containerEl.addClass("sidebar-collapsed");
       } else {
         this.containerEl.removeClass("sidebar-collapsed");
@@ -2846,7 +2851,7 @@ export class RssDashboardView extends ItemView {
 
     return getRefreshStatus({
       feeds,
-      globalIntervalMinutes: this.settings.refreshInterval,
+      globalIntervalMinutes: getGlobalRefreshInterval(this.settings),
       globalCompletionAt: this.settings.lastGlobalRefreshCompletedAt,
       activeFeedUrls: new Set(this.plugin.activeRefreshState?.keys() ?? []),
       scope,
@@ -4069,8 +4074,7 @@ export class RssDashboardView extends ItemView {
       this.openMobileSidebar();
       return;
     }
-    this.settings.sidebarCollapsed = !this.settings.sidebarCollapsed;
-    void this.plugin.saveSettings();
+    if (toggleSidebarCollapsed(this.settings)) void this.plugin.saveSettings();
     this.applySidebarCollapsedState();
   }
 
@@ -4081,7 +4085,7 @@ export class RssDashboardView extends ItemView {
   private applySidebarCollapsedState(): void {
     this.containerEl.toggleClass(
       "sidebar-collapsed",
-      this.settings.sidebarCollapsed,
+      isSidebarCollapsed(this.settings),
     );
     this.applySidebarWidth();
   }
@@ -5230,7 +5234,7 @@ export class RssDashboardView extends ItemView {
     this.sidebar["settings"] = this.settings;
     this.sidebar.render();
 
-    if (this.sidebarContainer && !this.settings.sidebarCollapsed) {
+    if (this.sidebarContainer && !isSidebarCollapsed(this.settings)) {
       this.applySidebarWidth();
       this.setupSidebarResize();
     }
@@ -5462,7 +5466,7 @@ export class RssDashboardView extends ItemView {
   private applySidebarWidth(): void {
     if (!this.sidebarContainer) return;
 
-    if (!this.settings.sidebarCollapsed) {
+    if (!isSidebarCollapsed(this.settings)) {
       const width = this.settings.sidebarWidth || 310;
       // Drive width/min-width via CSS custom property — avoids direct style.width/minWidth
       setCssProps(this.sidebarContainer, {
