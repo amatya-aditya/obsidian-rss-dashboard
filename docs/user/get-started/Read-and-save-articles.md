@@ -43,7 +43,7 @@ The Reader shows the RSS content first and fetches the page in the background. W
 
 ## Watch a video
 
-YouTube and Twitch videos play in the Reader. YouTube videos use the privacy-enhanced player at `youtube-nocookie.com`. **Watch on YouTube** opens the video on YouTube itself.
+YouTube and Twitch videos play in the Reader. On iPhone and iPad, Twitch videos do not play there, so use **Watch on Twitch** to open them in Twitch. YouTube videos use the privacy-enhanced player at `youtube-nocookie.com`. **Watch on YouTube** opens the video on YouTube itself.
 
 To hide the description, the related videos and the link, turn on **Settings → RSS Dashboard → Media → Video focus mode**.
 

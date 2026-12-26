@@ -4,8 +4,8 @@
  *
  * Twitch refuses to play unless the embedding page's host is named in a
  * `parent` query parameter. Obsidian's origin is `app://obsidian.md` on desktop
- * and a Capacitor `localhost` origin on mobile, and Twitch accepts both
- * `localhost` and `obsidian.md` as parents from there. The player URL is built
+ * and `http://localhost` on Android, and Twitch accepts both `localhost` and
+ * `obsidian.md` as parents from there. The player URL is built
  * only from a validated numeric VOD ID or channel login, so no feed text
  * reaches the player.
  */
