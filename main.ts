@@ -197,6 +197,10 @@ import {
   savedAssociationJournalChanges,
 } from "./src/services/article-state-journal";
 import { applyAutomaticArticleTags } from "./src/utils/tag-utils";
+import {
+  getGlobalRefreshInterval,
+  toggleSidebarCollapsed,
+} from "./src/utils/mobile-settings";
 import { ProxyCheckStore } from "./src/utils/proxy-check";
 import { registerPaletteCommands } from "./src/commands/palette-commands";
 import {
@@ -786,7 +790,7 @@ export default class RssDashboardPlugin extends Plugin {
     if (!this.autoRefreshScheduler) {
       this.autoRefreshScheduler = new FeedRefreshScheduler({
         getFeeds: () => this.settings.feeds,
-        getGlobalIntervalMinutes: () => this.settings.refreshInterval,
+        getGlobalIntervalMinutes: () => getGlobalRefreshInterval(this.settings),
         getLastGlobalRefreshCompletedAt: () =>
           this.settings.lastGlobalRefreshCompletedAt,
         getLastFreshRssPullAttemptAt: () =>
@@ -1306,10 +1310,6 @@ export default class RssDashboardPlugin extends Plugin {
 
       const autoRefreshScheduler = this.ensureAutoRefreshScheduler();
 
-      if (Platform.isMobile) {
-        this.applyMobileOptimizations();
-      }
-
       this.scheduleStartupMediaProgressMigration();
       this.registerWhatsNewTriggers();
       this.registerProtocolHandler();
@@ -1534,9 +1534,9 @@ export default class RssDashboardPlugin extends Plugin {
             void (async () => {
               const view = await this.getActiveDashboardView();
               if (view) {
-                this.settings.sidebarCollapsed =
-                  !this.settings.sidebarCollapsed;
-                await this.saveSettings();
+                if (toggleSidebarCollapsed(this.settings)) {
+                  await this.saveSettings();
+                }
                 view.render();
               }
             })();
@@ -1628,23 +1628,6 @@ export default class RssDashboardPlugin extends Plugin {
       request.url,
       request.title,
     ).open();
-  }
-
-  private applyMobileOptimizations(): void {
-    if (
-      this.settings.refreshInterval > 0 &&
-      this.settings.refreshInterval < 60
-    ) {
-      this.settings.refreshInterval = 60;
-    }
-
-    if (this.settings.maxItems > 50) {
-      this.settings.maxItems = 50;
-    }
-
-    if (!this.settings.sidebarCollapsed) {
-      this.settings.sidebarCollapsed = true;
-    }
   }
 
   async activateView() {

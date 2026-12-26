@@ -562,7 +562,6 @@ function observeOnload(harness: Harness, app: MockApp): Captured {
 
   step("loadSettings");
   step("getActiveDashboardView");
-  step("applyMobileOptimizations");
   step("initializeSettingsBackedServices", () => {
     const service = internals.backgroundImportService;
     const resume = service.resumePendingImports.bind(service);
@@ -722,7 +721,7 @@ describe("onload steps (characterization)", () => {
       ]);
     });
 
-    it("applies mobile adjustments after the scheduler without scheduling saved-note validation", async () => {
+    it("leaves the shared settings alone on mobile and schedules no saved-note validation (#2287)", async () => {
       Platform.isMobile = true;
 
       const { harness } = await startedPlugin({
@@ -732,15 +731,12 @@ describe("onload steps (characterization)", () => {
       });
 
       const steps = stepsOf(harness.log);
-      const scheduler = steps.indexOf("step:ensureAutoRefreshScheduler");
-      const mobile = steps.indexOf("step:applyMobileOptimizations");
-      expect(scheduler).toBeGreaterThan(-1);
-      expect(mobile).toBe(scheduler + 1);
+      expect(steps).toContain("step:ensureAutoRefreshScheduler");
       expect(steps).not.toContain("step:scheduleStartupSavedArticleValidation");
       expect(harness.plugin.settings).toMatchObject({
-        refreshInterval: 60,
-        maxItems: 50,
-        sidebarCollapsed: true,
+        refreshInterval: 30,
+        maxItems: 200,
+        sidebarCollapsed: false,
       });
     });
 
@@ -751,9 +747,6 @@ describe("onload steps (characterization)", () => {
         sidebarCollapsed: false,
       });
 
-      expect(stepsOf(harness.log)).not.toContain(
-        "step:applyMobileOptimizations",
-      );
       expect(harness.plugin.settings).toMatchObject({
         refreshInterval: 30,
         maxItems: 200,

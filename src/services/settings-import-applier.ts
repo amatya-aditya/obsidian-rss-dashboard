@@ -15,6 +15,7 @@ import {
 import { StorageWriteBlockedError } from "./feed-storage-runner";
 import { ImportSaveError, type ImportKind } from "./import-confirmation-model";
 import { cloneJson } from "./storage-json";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
 
@@ -312,7 +313,7 @@ export class SettingsImportApplier {
         feed.autoDeleteDuration = this.settings.defaultAutoDeleteDuration;
       }
       if (typeof feed.maxItemsLimit !== "number") {
-        feed.maxItemsLimit = this.settings.maxItems;
+        feed.maxItemsLimit = getDefaultItemLimit(this.settings);
       }
     }
   }

@@ -30,6 +30,7 @@ import { mergeFirstFetchItems } from "./starred-import-merge";
 import { globalFetchSemaphore } from "./feed-parser/fetch-semaphore";
 import type { ImportBatchSummary } from "./import-announcements";
 import type { TrackedOperation } from "./feed-operation-tracker";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { setCssProps } from "../utils/platform-utils";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -923,7 +924,7 @@ export class BackgroundImportService {
       items: mergeFirstFetchItems(
         parsedFeed.items.slice(
           0,
-          existingFeed.maxItemsLimit || settings.maxItems,
+          existingFeed.maxItemsLimit || getDefaultItemLimit(settings),
         ),
         existingFeed.items,
       ).map((item) => ({ ...item, feedTitle: title })),

@@ -12,6 +12,7 @@ import {
   applyTagsToItems,
   removeTagsFromItemsByName,
 } from "../../services/tag-applier";
+import { getDefaultItemLimit } from "../../utils/mobile-settings";
 import { resolveTagObjects } from "../../utils/tag-resolver";
 import { applyFeedRetentionLimits } from "../../services/feed-parser/feed-retention.js";
 
@@ -162,7 +163,7 @@ function applyOptionFields(host: EditFeedSaveHost, oldTitle: string): number {
 
   const newMaxItemsLimit = Number.isFinite(host.maxItemsLimit)
     ? host.maxItemsLimit
-    : host.plugin.settings.maxItems;
+    : getDefaultItemLimit(host.plugin.settings);
 
   host.feed.maxItemsLimit = newMaxItemsLimit;
   host.feed.scanInterval = host.scanInterval;
