@@ -305,3 +305,160 @@
     min-height: 44px;
   }
 }
+
+/* ============================================
+ * Statistics page (#2296)
+ * ============================================ */
+.rss-dashboard-playing-time-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+}
+
+.rss-dashboard-playing-time-ranges button[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-dashboard-playing-time {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 24px;
+}
+
+.rss-dashboard-playing-time .is-listened {
+  --rss-playing-color: var(--color-purple);
+}
+
+.rss-dashboard-playing-time .is-watched {
+  --rss-playing-color: var(--color-orange);
+}
+
+.rss-dashboard-playing-time-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.rss-dashboard-playing-time-totals > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.rss-dashboard-playing-time-totals dt {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-totals dd {
+  margin: 0;
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-playing-time-legend {
+  display: flex;
+  gap: 16px;
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 6px;
+  border-radius: 2px;
+  background-color: var(--rss-playing-color);
+}
+
+.rss-dashboard-playing-time-detail,
+.rss-dashboard-playing-time-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 180px;
+  margin: 8px 0 16px;
+}
+
+.rss-dashboard-playing-time-chart button.rss-dashboard-playing-time-bar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 4px 0;
+  background: none;
+  box-shadow: none;
+}
+
+.rss-dashboard-playing-time-chart button.rss-dashboard-playing-time-bar:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-playing-time-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 100%;
+  max-width: 36px;
+  min-height: 0;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-playing-time-stack > span {
+  flex-shrink: 1;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--rss-playing-color);
+}
+
+.rss-dashboard-playing-time-label {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time ol.rss-dashboard-playing-time-feeds {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.rss-dashboard-playing-time-feeds li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.rss-dashboard-playing-time-feed {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-playing-time-track > span {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--rss-playing-color);
+}

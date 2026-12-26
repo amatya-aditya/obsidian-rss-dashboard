@@ -3493,6 +3493,7 @@ export class RssDashboardView extends ItemView {
       this.selectedFolders.length > 0 ||
       this.selectedFeeds.length > 0;
     this.clearArticleSelection();
+    this.queueView?.resetToList();
     this.inlineArticle = null;
     this.selectedFolders = [];
     this.selectedFeeds = [];

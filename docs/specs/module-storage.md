@@ -61,6 +61,9 @@ service cycle exists today.
   `data.json` is joined with a device-local copy on load, never taken from one
   side whole
   ([ADR 0063](../../docs/adr/0063-keep-the-playback-queue-in-the-settings-file.md)).
+- **Playing time has one file per device**, `playing-time/<device ID>.json` in the
+  metadata folder. A device writes only its own, and a reader adds them together
+  ([ADR 0064](../../docs/adr/0064-keep-playing-time-in-one-file-per-device.md)).
 - **Article-state writes are batched on a fixed window**: a 2 s flush that is
   not restarted by later changes, a 25-change threshold, and 500 ms coalescing
   for playback progress. A write path that bypasses the queue breaks the

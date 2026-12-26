@@ -40,6 +40,7 @@ export interface YouTubePlayerUpdate {
   isLive?: boolean;
   currentTime?: number;
   duration?: number;
+  playbackRate?: number;
   /** The IFrame API state: 1 playing, 2 paused, 0 ended, 3 buffering. */
   playerState?: number;
   /** The IFrame API error code: the player cannot play this video. */
@@ -142,6 +143,7 @@ export function parseYouTubePlayerMessage(
       isLive,
       currentTime: numberOrUndefined(info.currentTime),
       duration: numberOrUndefined(info.duration),
+      playbackRate: numberOrUndefined(info.playbackRate),
       playerState: numberOrUndefined(info.playerState),
     };
     return Object.values(update).every((value) => value === undefined)

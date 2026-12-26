@@ -7,6 +7,8 @@ import type {
   SettingDefinitionGroup,
   SettingDefinitionPage,
 } from "obsidian";
+import { VaultFolderSuggest } from "../components/folder-suggest";
+import { DEFAULT_HISTORY_FOLDER } from "../services/finished-media-notes";
 import { DEFAULT_SETTINGS } from "../types/types";
 import type { MediaSettings, PodcastTheme } from "../types/types";
 import { ConfirmActionModal } from "./modals/settings-modals";
@@ -65,18 +67,33 @@ function mediaBinding(
   };
 }
 
+/** A switch whose key is stored only once the user has changed it. */
+function optionalToggle(
+  key:
+    | "startNextInQueue"
+    | "countPlayingTime"
+    | "writeHistoryNote"
+    | "saveNoteWhenFinished",
+  whenAbsent: boolean,
+): Binding<MediaSettingsPagePlugin> {
+  return {
+    read: (plugin) => plugin.settings.media[key] ?? whenAbsent,
+    write: async (plugin, value) => {
+      plugin.settings.media[key] = value as boolean;
+      await plugin.saveSettings();
+    },
+  };
+}
+
 const BINDINGS: Record<string, Binding<MediaSettingsPagePlugin>> = {
   "media.rememberPlaybackProgress": mediaBinding("rememberPlaybackProgress"),
   "media.youtubeFocusMode": mediaBinding("youtubeFocusMode", (plugin, hide) =>
     plugin.applyVideoFocusMode(hide),
   ),
-  "media.startNextInQueue": {
-    read: (plugin) => plugin.settings.media.startNextInQueue ?? true,
-    write: async (plugin, value) => {
-      plugin.settings.media.startNextInQueue = value as boolean;
-      await plugin.saveSettings();
-    },
-  },
+  "media.startNextInQueue": optionalToggle("startNextInQueue", true),
+  "media.countPlayingTime": optionalToggle("countPlayingTime", true),
+  "media.writeHistoryNote": optionalToggle("writeHistoryNote", false),
+  "media.saveNoteWhenFinished": optionalToggle("saveNoteWhenFinished", false),
   "media.defaultPlaySpeed": {
     // Dropdown values are strings; the speed is stored as a number.
     read: (plugin) => String(plugin.settings.media.defaultPlaySpeed ?? 1),
@@ -157,7 +174,28 @@ async function confirmAndClearProgress(
   );
 }
 
-function createQueueGroup({ toggle }: RowBuilders): SettingDefinitionGroup {
+function addHistoryFolderField(
+  setting: Setting,
+  plugin: MediaSettingsPagePlugin,
+  disabled: boolean,
+): void {
+  setting.addText((text) => {
+    text
+      .setPlaceholder(DEFAULT_HISTORY_FOLDER)
+      .setValue(plugin.settings.media.historyNoteFolder ?? "")
+      .setDisabled(disabled)
+      .onChange(async (value) => {
+        plugin.settings.media.historyNoteFolder = value;
+        await plugin.saveSettings();
+      });
+    new VaultFolderSuggest(plugin.app, text.inputEl);
+  });
+}
+
+function createQueueGroup(
+  plugin: MediaSettingsPagePlugin,
+  { toggle, custom }: RowBuilders,
+): SettingDefinitionGroup {
   return {
     type: "group",
     heading: "Queue",
@@ -166,6 +204,26 @@ function createQueueGroup({ toggle }: RowBuilders): SettingDefinitionGroup {
         "Start the next item automatically",
         "When a podcast or video finishes, play the next item in the queue",
         "media.startNextInQueue",
+      ),
+      toggle(
+        "Count playing time",
+        "Hours listened and watched, for the Statistics page in the queue menu. The numbers stay in your vault",
+        "media.countPlayingTime",
+      ),
+      toggle(
+        "Write a history note",
+        "Add one line for each finished podcast or video. Each device writes its own note, and a new one each month",
+        "media.writeHistoryNote",
+      ),
+      custom(
+        "History note folder",
+        "Where the history notes go",
+        (setting, disabled) => addHistoryFolderField(setting, plugin, disabled),
+      ),
+      toggle(
+        "Save a note when something finishes",
+        "Save each finished podcast or video with its template, and add the finish date and length as properties",
+        "media.saveNoteWhenFinished",
       ),
     ],
   };
@@ -376,7 +434,7 @@ export function createMediaSettingsPage(
     name: "Media",
     items: [
       createPlaybackGroup(plugin, rows),
-      createQueueGroup(rows),
+      createQueueGroup(plugin, rows),
       createVideoGroup(rows),
       createPodcastGroup(rows),
       createDownloadsGroup(plugin, rows, list),

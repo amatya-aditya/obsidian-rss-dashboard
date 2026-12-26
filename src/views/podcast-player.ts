@@ -596,8 +596,12 @@ export class PodcastPlayer {
       this.updatePlayButtonIcon(false);
       this.stopProgressTracking();
       this.saveProgress(true);
+      this.queue?.notePaused();
     };
-    this.audioElement.ontimeupdate = () => this.updateProgressDisplay();
+    this.audioElement.ontimeupdate = () => {
+      this.updateProgressDisplay();
+      this.notePlaying();
+    };
     this.audioElement.onseeked = () => {
       this.updateProgressDisplay();
       this.updateSleepBand(true);
@@ -1423,6 +1427,16 @@ export class PodcastPlayer {
     if (prevEpisode) {
       this.loadEpisode(prevEpisode, undefined, { notify: true, source: "nav" });
     }
+  }
+
+  private notePlaying(): void {
+    const { audioElement, currentItem } = this;
+    if (!currentItem || !audioElement || audioElement.paused) return;
+    this.queue?.notePlaying(
+      currentItem,
+      audioElement.currentTime,
+      audioElement.playbackRate,
+    );
   }
 
   private isEndHandledByQueue(): boolean {

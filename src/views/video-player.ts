@@ -63,6 +63,7 @@ export class VideoPlayer {
   private playerVideoId: string | null = null;
   private isLiveVideo: boolean | null = null;
   private playerState: number | null = null;
+  private playbackRate = 1;
   private progressTrackingEnabled: boolean;
   private onVideoSelect?: (item: FeedItem) => void;
   private onPlaybackProgress?: (
@@ -164,6 +165,7 @@ export class VideoPlayer {
       this.playerVideoId = null;
       this.isLiveVideo = null;
       this.playerState = null;
+      this.playbackRate = 1;
       this.lastPositionReportAt = null;
       this.clearPendingSeek();
       this.cuedSeconds = options?.startSeconds ?? null;
@@ -491,6 +493,7 @@ export class VideoPlayer {
       this.playerVideoId !== this.currentItem?.videoId
     ) {
       this.stopTracking();
+      this.queue?.notePaused();
       this.playerState = null;
       this.refreshTimestampControls();
       return;
@@ -499,15 +502,12 @@ export class VideoPlayer {
       this.videoDuration = update.duration;
     }
     if (update.currentTime !== undefined) {
-      this.reportedPosition = update.currentTime;
-      this.lastPositionReportAt = Date.now();
-      this.positionReportSequence += 1;
-      this.noteMarkerLayer?.setActiveTime(update.currentTime);
-      this.confirmPendingSeek(update.currentTime);
+      this.notePosition(update.currentTime);
     }
     if (update.playerState !== undefined) {
       this.handleStateChange(update.playerState);
     }
+    this.notePlaying(update);
     this.confirmCue();
     this.refreshTimestampControls();
     if (
@@ -517,6 +517,24 @@ export class VideoPlayer {
     ) {
       void this.syncNoteMarkers();
     }
+  }
+
+  private notePosition(seconds: number): void {
+    this.reportedPosition = seconds;
+    this.lastPositionReportAt = Date.now();
+    this.positionReportSequence += 1;
+    this.noteMarkerLayer?.setActiveTime(seconds);
+    this.confirmPendingSeek(seconds);
+  }
+
+  private notePlaying({
+    currentTime,
+    playbackRate,
+  }: YouTubePlayerUpdate): void {
+    this.playbackRate = playbackRate ?? this.playbackRate;
+    if (!this.currentItem || this.playerState !== 1) return;
+    if (currentTime === undefined) return;
+    this.queue?.notePlaying(this.currentItem, currentTime, this.playbackRate);
   }
 
   private handlePlayerError(): void {
@@ -547,6 +565,7 @@ export class VideoPlayer {
       // PAUSED or ENDED
       this.saveProgress(true);
       this.stopTracking();
+      this.queue?.notePaused();
     }
     if (state === 0) this.reportEnd();
   }

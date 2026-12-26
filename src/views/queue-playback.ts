@@ -7,6 +7,7 @@ import type {
 import { queuedMediaKind } from "../services/playback-queue-service";
 import type { FeedItem } from "../types/types";
 import { describeLength } from "../utils/media-length";
+import { PlayClock } from "../utils/play-clock";
 
 const UNDO_NOTICE_MS = 6000;
 /** How many waiting items the player lists. The queue itself shows them all. */
@@ -49,6 +50,10 @@ export interface PlayerQueueHooks {
   render: (parent: HTMLElement, item: FeedItem) => void;
   /** Returns true when the queue decided what follows `item`. */
   handleEnded: (item: FeedItem, canStartNext?: boolean) => boolean;
+  /** Reports the position while `item` plays, for the playing time (#2296). */
+  notePlaying: (item: FeedItem, position: number, rate: number) => void;
+  /** Playing stopped, for now or for good. */
+  notePaused: () => void;
 }
 
 export interface QueuePlaybackHost {
@@ -67,6 +72,12 @@ export class QueuePlayback implements PlayerQueueHooks {
   private upNextEl: HTMLElement | null = null;
   private current: FeedItem | null = null;
   private readonly stopListening: () => void;
+  private playing: FeedItem | null = null;
+  private readonly clock = new PlayClock((seconds, content) => {
+    const { playing, queue } = this;
+    if (!playing) return;
+    queue.records?.played(playing, queuedMediaKind(playing), seconds, content);
+  });
 
   constructor(
     private readonly queue: PlaybackQueueService,
@@ -80,12 +91,27 @@ export class QueuePlayback implements PlayerQueueHooks {
     return this.queue.takeStartRequest(item);
   }
 
+  notePlaying(item: FeedItem, position: number, rate: number): void {
+    if (this.playing?.guid !== item.guid) this.notePaused();
+    this.playing = item;
+    this.clock.sample(position, rate);
+  }
+
+  notePaused(): void {
+    if (!this.playing) return;
+    this.clock.stop();
+    this.playing = null;
+    this.queue.records?.paused();
+  }
+
   /**
    * Called when an item played to its end. Returns false when the queue has no
    * part in it, so that the player goes on as it does without a queue.
    */
   handleEnded(item: FeedItem, canStartNext = true): boolean {
+    this.notePaused();
     if (!this.queue.isQueued(item) && this.queue.upNext(item).length === 0) {
+      this.queue.finish(item);
       return false;
     }
     this.finish(item, canStartNext);
@@ -126,6 +152,7 @@ export class QueuePlayback implements PlayerQueueHooks {
 
   /** The player closed, or shows something that is not audio or video. */
   clear(): void {
+    this.notePaused();
     this.upNextEl?.remove();
     this.upNextEl = null;
     this.current = null;
