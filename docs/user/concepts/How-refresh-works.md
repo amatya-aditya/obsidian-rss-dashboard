@@ -100,9 +100,8 @@ When a feed cannot be fetched directly, RSS Dashboard sends its address to publi
 
 ## On phones and tablets
 
-- When the plugin loads, a global interval of less than 60 minutes is raised to 60. **Off** stays off.
+- A global interval of less than 60 minutes counts as 60. The setting itself does not change, so your desktop keeps its own interval. **Off** stays off.
 - A feed's own interval is not raised.
-- The raised value is saved with your other settings, so it can reach your desktop through sync. If you want a shorter interval on the desktop, give those feeds their own interval.
 
 ## When storage is read-only
 

@@ -5,6 +5,7 @@ import type {
   FreshRssConnectionStatus,
   RssDashboardSettings,
 } from "../types/types";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { normalizeUrlForComparison } from "../utils/url-utils";
 import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
 import type {
@@ -292,7 +293,7 @@ function resolveFeedForSubscription(
     items: [],
     lastUpdated: Date.now(),
     autoDeleteDuration: settings.defaultAutoDeleteDuration,
-    maxItemsLimit: settings.maxItems,
+    maxItemsLimit: getDefaultItemLimit(settings),
     // Loading adds this default. Without it here, a synced device that loaded
     // the file seems to have edited the feed (#2271).
     keywordRules: {

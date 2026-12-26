@@ -15,6 +15,7 @@ import type { FeedOperationTracker } from "./feed-operation-tracker";
 import { FEED_SOFT_TIMEOUT_MS } from "./feed-timeout";
 import { MediaService } from "./media-service";
 import type { PreviewImageCache } from "./preview-image-cache";
+import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { findLiveFeed } from "../utils/live-feed";
 
 /** The outcome of a global-operation add parse bounded by the soft timeout. */
@@ -389,7 +390,7 @@ export class FeedSubscriptionService {
       maxItemsLimit:
         typeof maxItemsLimit === "number"
           ? maxItemsLimit
-          : this.settings.maxItems,
+          : getDefaultItemLimit(this.settings),
       scanInterval: typeof scanInterval === "number" ? scanInterval : 0,
       excludeFromRefresh: excludeFromRefresh === true,
       mediaType: mediaType,

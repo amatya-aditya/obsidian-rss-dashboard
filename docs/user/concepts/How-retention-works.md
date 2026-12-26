@@ -109,7 +109,7 @@ In a vault with read-only storage, retention does not run. See [Storage modes](S
 
 ## On phones and tablets
 
-When the plugin loads on a phone or tablet, a **Max item limit** above 50 is lowered to 50. **Unlimited** stays unlimited. The limits of existing feeds do not change, so this affects only feeds you add later. The lower value is saved with your other settings and can reach your desktop through sync.
+A phone or tablet uses at most 50 as the limit of the feeds you add there, even if **Max item limit** is higher. **Unlimited** stays unlimited. The setting itself does not change, so your other devices keep using their full limit. The limits of existing feeds do not change either.
 
 ## Podcast downloads
 
