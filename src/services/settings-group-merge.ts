@@ -3,9 +3,15 @@ import {
   FEED_REMOVALS_KEY,
   hasNewerFeedRemovals,
   mergeFeedRemovals,
+  removalTimes,
   removedFeedIds,
 } from "./feed-removals";
-import { comparableSnapshotJson } from "./storage-json";
+import {
+  type DeletedTimes,
+  folderHashOf,
+  withoutDeletedFolders,
+} from "./folder-removals";
+import { comparableSnapshotJson, hashText } from "./storage-json";
 
 /** The two settings groups that merge per entry rather than as one value. */
 export type SettingsEntryGroup = "feeds" | "folders";
@@ -78,7 +84,7 @@ const FOLDER_BOOKKEEPING = ["modifiedAt"] as const;
 const FEED_IGNORED = [...FEED_OWNED, ...FEED_BOOKKEEPING];
 const FOLDER_IGNORED = [...FOLDER_OWNED, ...FOLDER_BOOKKEEPING];
 
-/** Sync bookkeeping, and the record of deleted feeds, which has its own merge. */
+/** Sync bookkeeping, and the record of deletes, which has its own merge. */
 const NOT_GROUPS = new Set(["_syncNonce", "_syncPad", FEED_REMOVALS_KEY]);
 
 type Entry = Record<string, unknown>;
@@ -148,24 +154,6 @@ export interface SettingsMergeOptions {
   diskWinsConflicts?: boolean;
   /** The delivered record of deleted feeds, where `disk` holds a joined one. */
   deliveredRemovals?: unknown;
-}
-
-/** A 53-bit string hash (cyrb53). It compares content; it is not security. */
-function hashText(text: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let index = 0; index < text.length; index += 1) {
-    const code = text.charCodeAt(index);
-    h1 = Math.imul(h1 ^ code, 2654435761);
-    h2 = Math.imul(h2 ^ code, 1597334677);
-  }
-  h1 =
-    Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
-    Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 =
-    Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
-    Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
 }
 
 function isRecord(value: unknown): value is Entry {
@@ -864,19 +852,22 @@ export function dropSettledOwnValues(
 }
 
 /**
- * Whether this device refused a deleted feed often enough in the file `delivered`
- * holds, from a plugin version that does not read the record of deletes. Then
- * the feed has to come back, or the two would write over each other without end.
+ * Whether this device refused a deleted feed or folder often enough in the file
+ * `delivered` holds, from a plugin version that does not read the record of
+ * deletes. Then it has to come back, or the two would write over each other
+ * without end. `feedId` is the key in the record.
  */
-export function isFeedDeleteSpent(
+export function isDeleteSpent(
   ancestor: SettingsAncestor,
   delivered: Record<string, unknown>,
   feedId: string,
 ): boolean {
-  const key = feedAncestorKey("i", feedId);
-  const override = ancestor.overrides?.feeds[key];
+  const folderHash = folderHashOf(feedId);
+  const group = folderHash === null ? "feeds" : "folders";
+  const key = folderHash ?? feedAncestorKey("i", feedId);
+  const override = ancestor.overrides?.[group][key];
   if (override === undefined || override.times < MAX_OVERRIDES) return false;
-  const hash = digestSettings(delivered).feeds?.[key];
+  const hash = digestSettings(delivered)[group]?.[key];
   if (hash === undefined) return false;
   return isOverrideSpent(override, hash, entryHash(undefined, []));
 }
@@ -968,11 +959,11 @@ export function mergeSettingsGroups(
 }
 
 /**
- * The ancestor without the feeds that only one side knows are back after a
- * delete. The side that lists such a feed then reads as having added it, also
- * when the feed is the same as before the delete (#2259).
+ * The ancestor without the feeds and folders that only one side knows are back
+ * after a delete. The side that lists such an entry then reads as having added
+ * it, also when it is the same as before the delete (#2259, #2290).
  */
-function forgetRestoredFeeds(
+function forgetRestored(
   ancestor: SettingsAncestor,
   onDisk: unknown,
   inMemory: unknown,
@@ -982,20 +973,27 @@ function forgetRestoredFeeds(
   const restored = sides
     .flatMap((side) => [...removedFeedIds(side)])
     .filter((feedId) => !removed.has(feedId));
-  if (restored.length === 0 || ancestor.feeds === undefined) return ancestor;
-  const feeds = { ...ancestor.feeds };
-  for (const feedId of restored) delete feeds[feedAncestorKey("i", feedId)];
-  // Without its own hash, the list is merged per feed.
+  if (restored.length === 0) return ancestor;
   const groups = { ...ancestor.groups };
-  delete groups.feeds;
-  return { ...ancestor, groups, feeds };
+  const forgotten = { ...ancestor, groups };
+  for (const key of restored) {
+    const folderHash = folderHashOf(key);
+    const group = folderHash === null ? "feeds" : "folders";
+    const entries = forgotten[group];
+    if (entries === undefined) continue;
+    forgotten[group] = { ...entries };
+    delete forgotten[group][folderHash ?? feedAncestorKey("i", key)];
+    // Without its own hash, the list is merged per entry.
+    delete groups[group];
+  }
+  return forgotten;
 }
 
 /**
- * Joins both sides' records of deleted feeds and takes those feeds out of the
- * merged list, whatever either side changed in them (#2259).
+ * Joins both sides' records of deletes and takes those feeds and folders out of
+ * the merged lists, whatever either side changed in them (#2259, #2290).
  */
-function applyFeedRemovals(
+function applyRemovals(
   merged: Record<string, unknown>,
   disk: Record<string, unknown>,
   memory: Record<string, unknown>,
@@ -1009,6 +1007,8 @@ function applyFeedRemovals(
     return;
   }
   merged[FEED_REMOVALS_KEY] = removals;
+  const deleted: DeletedTimes = removalTimes(removals);
+  Object.assign(merged, withoutDeletedFolders(merged, deleted, [disk, memory]));
   if (!Array.isArray(merged.feeds)) return;
   const removed = removedFeedIds(removals);
   merged.feeds = (merged.feeds as unknown[]).filter(
@@ -1031,7 +1031,7 @@ export function mergeSettingsAgainstAncestor(
   memory: Record<string, unknown>,
   options: SettingsMergeOptions = {},
 ): SettingsGroupMerge {
-  const ancestor = forgetRestoredFeeds(
+  const ancestor = forgetRestored(
     shared,
     options.deliveredRemovals ?? disk[FEED_REMOVALS_KEY],
     memory[FEED_REMOVALS_KEY],
@@ -1107,7 +1107,7 @@ export function mergeSettingsAgainstAncestor(
     }
   }
 
-  applyFeedRemovals(merged, disk, memory);
+  applyRemovals(merged, disk, memory);
 
   // A synced feed keeps its folder path even when that path names no folder:
   // it renders as a root feed, and rewriting the path on a guess would move

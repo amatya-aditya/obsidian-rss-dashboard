@@ -1,4 +1,5 @@
-import type { Feed, FeedRemovals } from "../types/types";
+import type { Feed, FeedRemovals, Folder } from "../types/types";
+import { type DeletedTimes, folderCreationTimes } from "./folder-removals";
 
 /**
  * How long a record is kept. A device that was away longer can bring a deleted
@@ -63,14 +64,20 @@ export function mergeFeedRemovals(
   };
 }
 
-/** The ids of the feeds that are deleted, and not restored since. */
-export function removedFeedIds(removals: unknown): Set<string> {
+/** When each feed and folder was deleted that was not restored since. */
+export function removalTimes(removals: unknown): DeletedTimes {
   const { deleted, restored } = read(removals);
-  return new Set(
-    [...deleted]
-      .filter(([feedId, time]) => time > (restored.get(feedId) ?? 0))
-      .map(([feedId]) => feedId),
+  return new Map(
+    [...deleted].filter(([key, time]) => time > (restored.get(key) ?? 0)),
   );
+}
+
+/**
+ * The ids of the feeds that are deleted, and not restored since. Folders are in
+ * the same record under keys that match no feed id (#2290).
+ */
+export function removedFeedIds(removals: unknown): Set<string> {
+  return new Set(removalTimes(removals).keys());
 }
 
 /** The ids of the feeds the record says anything about, a delete or a restore. */
@@ -116,13 +123,16 @@ export function restoreFeeds(
  * Brings the record up to date before a save: a feed that `previous` listed and
  * `current` does not was deleted here, and a listed feed that the record calls
  * deleted was put back here, for example from a backup. Loads take deleted
- * feeds out of the list, so only the user can have added it.
+ * feeds out of the list, so only the user can have added it. Folders follow the
+ * same rules by their keys. `madeAt` has the time each was made, so that a
+ * delete is always later, also when another device's clock is ahead.
  */
 export function stampFeedRemovals(
   previous: readonly string[],
   current: readonly string[],
   removals: unknown,
   now = Date.now(),
+  madeAt: ReadonlyMap<string, number> = new Map(),
 ): FeedRemovals | undefined {
   const listed = new Set(current);
   const removed = removedFeedIds(removals);
@@ -130,7 +140,11 @@ export function stampFeedRemovals(
   const deleted: Record<string, number> = {};
   for (const feedId of previous) {
     if (listed.has(feedId) || removed.has(feedId)) continue;
-    deleted[feedId] = Math.max(now, (restored.get(feedId) ?? 0) + 1);
+    deleted[feedId] = Math.max(
+      now,
+      (restored.get(feedId) ?? 0) + 1,
+      (madeAt.get(feedId) ?? 0) + 1,
+    );
   }
   return restoreFeeds(
     mergeFeedRemovals(removals, { deleted }, now),
@@ -139,14 +153,17 @@ export function stampFeedRemovals(
   );
 }
 
-/** The feed list and record that this device last loaded, saved or merged. */
+/** The lists and record that this device last loaded, saved or merged. */
 export interface KnownFeeds {
   feedIds: string[];
+  /** When each folder was made, by its key in the record. */
+  folders: ReadonlyMap<string, number>;
   removals?: FeedRemovals;
 }
 
 interface FeedListSettings {
   feeds: readonly Partial<Feed>[];
+  folders: readonly Folder[];
   feedRemovals?: FeedRemovals;
 }
 
@@ -157,12 +174,14 @@ function feedIdsOf(feeds: readonly Partial<Feed>[]): string[] {
 export function knownFeedsOf(settings: FeedListSettings): KnownFeeds {
   return {
     feedIds: feedIdsOf(settings.feeds),
+    folders: folderCreationTimes(settings.folders),
     removals: settings.feedRemovals,
   };
 }
 
 /**
- * Notes in the settings which feeds the user deleted or put back since `known`.
+ * Notes in the settings which feeds and folders the user deleted or put back
+ * since `known`. A renamed or moved folder counts as deleted at its old path.
  * Every way to do so ends in a save or a reload, so none has to do this itself.
  */
 export function recordFeedRemovals(
@@ -170,10 +189,15 @@ export function recordFeedRemovals(
   known: KnownFeeds,
 ): void {
   const removals = stampFeedRemovals(
-    known.feedIds,
-    feedIdsOf(settings.feeds),
+    [...known.feedIds, ...known.folders.keys()],
+    [
+      ...feedIdsOf(settings.feeds),
+      ...folderCreationTimes(settings.folders).keys(),
+    ],
     // An import can replace the settings with ones from before a delete.
     mergeFeedRemovals(known.removals, settings.feedRemovals),
+    Date.now(),
+    known.folders,
   );
   if (removals) settings.feedRemovals = removals;
   else delete settings.feedRemovals;

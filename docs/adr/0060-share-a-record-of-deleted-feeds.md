@@ -9,6 +9,8 @@
 accepted
 
 Decided for [#2259](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2259).
+[ADR 0062](0062-put-deleted-folders-in-the-record-of-deletes.md) extends the
+record to folders.
 
 ## Date
 

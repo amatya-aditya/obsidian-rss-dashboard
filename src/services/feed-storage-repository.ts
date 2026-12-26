@@ -322,7 +322,7 @@ export class FeedStorageRepository {
    */
   private readonly state: FeedStorageRunnerState = {
     lastPersistedMetadataJson: null,
-    knownFeeds: { feedIds: [] },
+    knownFeeds: { feedIds: [], folders: new Map() },
     lastPersistedShardJsonByFeedId: new ShardBaselines(),
     ownWrites: new OwnWriteRecord(),
     removedFeedShardBaselines: new Map(),

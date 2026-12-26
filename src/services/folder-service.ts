@@ -17,8 +17,10 @@ export interface EnsureFolderExistsOptions {
 /**
  * Options for repairing missing folder paths
  * @property {Function} [onSaveSettings] Async callback to save settings after repair
+ * @property {Function} [isDeletedFolder] Whether the user deleted the folder at a path, so it must stay away
  */
 export interface RepairMissingFoldersOptions {
+  isDeletedFolder?: (path: string) => boolean;
   onSaveSettings?: () => Promise<void>;
 }
 
@@ -146,7 +148,10 @@ export class FolderService {
       if (!feed.folder || feed.folder === "Uncategorized") {
         continue;
       }
-      if (!this.folderPathExists(feed.folder)) {
+      if (
+        !this.folderPathExists(feed.folder) &&
+        !options?.isDeletedFolder?.(feed.folder)
+      ) {
         missingPaths.add(feed.folder);
       }
     }

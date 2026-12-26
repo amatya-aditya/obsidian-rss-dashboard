@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   type Feed,
   type FeedItem,
+  type Folder,
   type RssDashboardSettings,
   type SettingsLoadIssue,
 } from "../types/types";
@@ -49,7 +50,7 @@ import {
 import {
   groupsKeptFromMemory,
   isFeedDeletedHere,
-  isFeedDeleteSpent,
+  isDeleteSpent,
   mergeSettingsAgainstAncestor,
   mergeSettingsGroups,
   type SettingsAncestor,
@@ -60,9 +61,15 @@ import {
   mergeFeedRemovals,
   recordedFeedIds,
   recordFeedRemovals,
+  removalTimes,
   removedFeedIds,
   restoreFeeds,
 } from "./feed-removals";
+import {
+  folderCreationTimes,
+  isDeletedFolderPath,
+  withoutDeletedFolders,
+} from "./folder-removals";
 import { SettingsAncestorStore } from "./settings-ancestor";
 import {
   findEditsDuringLoad,
@@ -158,7 +165,9 @@ export interface SettingsStoreOptions {
   /** Load, move and revert save through the plugin facade. */
   saveSettings: (options?: PersistSettingsOptions) => Promise<void>;
   migrateLegacySettings: () => boolean;
-  repairMissingFolderPathsForFeeds: () => Promise<void>;
+  repairMissingFolderPathsForFeeds: (
+    isDeletedFolder: (path: string) => boolean,
+  ) => Promise<void>;
   /** A reload rebinds the services only when they already exist. */
   hasFolderService: () => boolean;
   /** A first-load save builds the services first when they do not exist. */
@@ -258,6 +267,8 @@ export class SettingsStore {
 
   /** What the last load read, before any edit, in the form a save writes. */
   private loadedSnapshot: Record<string, unknown> | null = null;
+  /** The same without the deleted folders the load took out (#2290). */
+  private loadedWithoutDeletedFolders: Record<string, unknown> | null = null;
 
   /** Pending while an import holds storage; other loads and saves wait. */
   private importRun: Promise<void> | null = null;
@@ -713,6 +724,56 @@ export class SettingsStore {
     return this.droppedFeedIds.size > 0;
   }
 
+  /** Drops deleted feeds, then folders, which read the record the first joins. */
+  private dropDeletedEntries(): boolean {
+    const didDropFeeds = this.dropDeletedFeeds();
+    return this.dropDeletedFolders() || didDropFeeds;
+  }
+
+  /**
+   * Drops the deleted folders that a loaded file still lists, and moves the
+   * feeds another device put in one to the top level (#2290). Runs after the
+   * record is joined.
+   */
+  private dropDeletedFolders(): boolean {
+    this.loadedWithoutDeletedFolders = this.loadedSnapshot;
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    const deleted = removalTimes(this.settings.feedRemovals);
+    const changes = withoutDeletedFolders(this.settings, deleted);
+    if (!changes.folders && !changes.feeds) return false;
+    Object.assign(this.settings, changes);
+    if (this.loadedSnapshot) {
+      this.loadedWithoutDeletedFolders = {
+        ...this.loadedSnapshot,
+        ...withoutDeletedFolders(this.loadedSnapshot, deleted),
+      };
+    }
+    // The services hold the lists this replaced.
+    if (this.options.hasFolderService()) {
+      this.options.bindSettingsBackedServices();
+    }
+    return true;
+  }
+
+  /**
+   * Makes the folders that feeds name and the file lacks, except deleted ones.
+   * The record is only read here: the load joins it after the shard reads.
+   */
+  private async repairMissingFolders(): Promise<void> {
+    const deleted =
+      this.settings.storageMode === "vault-shards-v2"
+        ? removalTimes(
+            mergeFeedRemovals(
+              this.settings.feedRemovals,
+              this.loadAncestor()?.feedRemovals,
+            ),
+          )
+        : new Map<string, number>();
+    await this.options.repairMissingFolderPathsForFeeds((path) =>
+      isDeletedFolderPath(path, this.settings.folders, deleted),
+    );
+  }
+
   /**
    * Takes the loaded feed list, without what the load dropped, as the one the
    * next deletes are found against. From before the shard reads, so a feed
@@ -720,20 +781,22 @@ export class SettingsStore {
    */
   private noteLoadedFeeds(): void {
     if (this.settings.storageMode !== "vault-shards-v2") return;
-    const loaded = (this.loadedSnapshot?.feeds ?? []) as Feed[];
+    const snapshot = this.loadedWithoutDeletedFolders;
+    const loaded = (snapshot?.feeds ?? []) as Feed[];
     this.feedStorageRepository.noteKnownFeeds(
       knownFeedsOf({
         feeds: loaded.filter(
           (feed) => !this.droppedFeedIds.has(feed.feedId ?? ""),
         ),
+        folders: (snapshot?.folders ?? []) as Folder[],
         feedRemovals: this.settings.feedRemovals,
       }),
     );
   }
 
   /**
-   * Notes the feeds the user deleted around a load, before a merge also takes
-   * out feeds for other reasons (#2259).
+   * Notes the feeds and folders the user deleted around a load, before a merge
+   * also takes some out for other reasons (#2259).
    */
   private recordUnsavedRemovals(replaced: SettingsBeforeReload | null): void {
     if (replaced) recordFeedRemovals(replaced.memory, replaced.knownFeeds);
@@ -741,9 +804,9 @@ export class SettingsStore {
   }
 
   /**
-   * Joins the loaded record of deleted feeds with this device's copy. A file
-   * that lists a feed its own record calls deleted comes from a version that
-   * does not read the record, so after a few rounds the feed is restored.
+   * Joins the loaded record of deletes with this device's copy. A file that
+   * lists a feed or folder its own record calls deleted comes from a version
+   * that does not read the record, so after a few rounds it is restored.
    */
   private joinFeedRemovals(
     ancestor: SettingsAncestor | null,
@@ -755,10 +818,13 @@ export class SettingsStore {
     );
     if (file && ancestor) {
       const refused = removedFeedIds(file.feedRemovals);
-      const kept = this.settings.feeds
-        .map((feed) => feed.feedId ?? "")
-        .filter((feedId) => refused.has(feedId))
-        .filter((feedId) => isFeedDeleteSpent(ancestor, file, feedId));
+      const listed = [
+        ...this.settings.feeds.map((feed) => feed.feedId ?? ""),
+        ...folderCreationTimes(this.settings.folders).keys(),
+      ];
+      const kept = listed
+        .filter((key) => refused.has(key))
+        .filter((key) => isDeleteSpent(ancestor, file, key));
       if (kept.length > 0) removals = restoreFeeds(removals, kept);
     }
     if (removals) this.settings.feedRemovals = removals;
@@ -799,13 +865,19 @@ export class SettingsStore {
   }
 
   /**
-   * The delivered file as its load left it: without the feeds it dropped, and
-   * with the joined record of deleted feeds (#2244, #2259).
+   * The delivered file as its load left it: without the feeds and folders it
+   * dropped, and with the joined record of deletes (#2244, #2259, #2290). A feed
+   * keeps the folder the other device gave it, for the merge to compare.
    */
   private withoutDroppedFeeds(
     delivered: Record<string, unknown>,
   ): Record<string, unknown> {
-    const file = { ...delivered, feedRemovals: this.settings.feedRemovals };
+    const { feedRemovals } = this.settings;
+    const { folders } = withoutDeletedFolders(
+      delivered,
+      removalTimes(feedRemovals),
+    );
+    const file = { ...delivered, ...(folders && { folders }), feedRemovals };
     if (this.droppedFeedIds.size === 0 || !Array.isArray(delivered.feeds)) {
       return file;
     }
@@ -981,7 +1053,7 @@ export class SettingsStore {
       // (#1764).
       const didCollapseDuplicateFeeds = this.collapseDuplicateFeeds();
       const didMigrateKeywordRules = this.options.migrateLegacySettings();
-      await this.options.repairMissingFolderPathsForFeeds();
+      await this.repairMissingFolders();
       // Taken before the slow shard reads, so an edit made meanwhile shows.
       this.loadedSnapshot = this.feedStorageRepository.snapshotSettings(
         this.settings,
@@ -991,7 +1063,7 @@ export class SettingsStore {
         this.settings,
         loadedItemsByFeedId,
       );
-      const didDropDeletedFeeds = this.dropDeletedFeeds();
+      const didDropDeletedFeeds = this.dropDeletedEntries();
       this.noteLoadedFeeds();
       this.setStagedArrivalIssues(wasNullLoad, hydrated);
       // The replaced settings hold these edits and any later ones, so they are
@@ -1184,13 +1256,12 @@ export class SettingsStore {
     const live = this.feedStorageRepository.snapshotSettings(this.settings);
     // With edits still waiting for a save, all that differs from the same file
     // is an edit; what was last saved may already hold some of them.
-    const saved = this.hasDeferredStagedArrivalSave
-      ? this.loadedSnapshot
-      : lastSaved;
+    const loaded = this.loadedWithoutDeletedFolders ?? this.loadedSnapshot;
+    const saved = this.hasDeferredStagedArrivalSave ? loaded : lastSaved;
     const canCarry =
       replaced !== null && saved !== null && this.isSameFile(replaced);
     const { merged, groups } = findEditsDuringLoad(
-      this.loadedSnapshot,
+      loaded,
       live,
       canCarry
         ? {
@@ -1831,7 +1902,7 @@ export class SettingsStore {
     const live = this.feedStorageRepository.snapshotSettings(this.settings);
     const applied = this.adoptMergedSettings(
       mergeOverLiveSettings(
-        this.loadedSnapshot ?? live,
+        this.loadedWithoutDeletedFolders ?? live,
         live,
         this.normalizeKeptGroups(file, keptGroups),
       ),
@@ -1882,6 +1953,10 @@ export class SettingsStore {
     const removed = removedFeedIds(removals);
     this.settings.feeds = this.settings.feeds.filter(
       (feed) => !removed.has(feed.feedId ?? ""),
+    );
+    Object.assign(
+      this.settings,
+      withoutDeletedFolders(this.settings, removalTimes(removals)),
     );
     this.feedStorageRepository.noteKnownFeeds(knownFeedsOf(this.settings));
     for (const feed of this.settings.feeds) {

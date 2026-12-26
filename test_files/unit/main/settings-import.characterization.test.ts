@@ -522,6 +522,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
         [
           {
             replacesFeedList: false,
+            replacesFolderList: true,
             requireWrite: true,
             withinImport: true,
           },

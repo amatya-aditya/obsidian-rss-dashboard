@@ -686,7 +686,7 @@ export interface FeedRemovals {
 export interface RssDashboardSettings {
   feeds: Feed[];
   folders: Folder[];
-  /** Absent until a feed is deleted. */
+  /** Absent until a feed or folder is deleted. Folders have hashed keys. */
   feedRemovals?: FeedRemovals;
   refreshInterval: number;
   lastRefreshTimestamp: number;

@@ -62,6 +62,8 @@ export interface PersistSettingsOptions {
    * article state is kept on the unrecognized-feed horizon (issue #374).
    */
   replacesFeedList?: boolean;
+  /** The same for an import that replaces the folders only (#2290). */
+  replacesFolderList?: boolean;
   /** Imported article state replaces existing values, including explicit resets. */
   authoritativeArticleState?: boolean;
   /** A confirmed bundle restore invalidates prior absence evidence; rollback does not. */
@@ -601,11 +603,14 @@ export async function persistFeedStorage(
   );
 
   const { knownFeeds } = host.state;
-  // A feed that a replaced list leaves out was not deleted by the user (#2259).
-  recordFeedRemovals(
-    settings,
-    options.replacesFeedList ? { ...knownFeeds, feedIds: [] } : knownFeeds,
-  );
+  // What a replaced list leaves out was not deleted by the user (#2259).
+  recordFeedRemovals(settings, {
+    ...knownFeeds,
+    ...(options.replacesFeedList && { feedIds: [] }),
+    ...((options.replacesFeedList || options.replacesFolderList) && {
+      folders: new Map(),
+    }),
+  });
   // Before the write, which can take in feeds from a file it has not loaded.
   host.state.knownFeeds = knownFeedsOf(settings);
   const persistedSettings = host.createPersistedSettings(settings);
