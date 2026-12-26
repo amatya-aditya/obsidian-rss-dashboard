@@ -104,6 +104,27 @@ describe("Mobile modal positioning scope (#753)", () => {
     expect(dead).toEqual([]);
   });
 
+  it("fills the width of a phone with the shared bottom sheet (#2279)", () => {
+    const sheet =
+      ".modal-container.mod-dim .modal.rss-dashboard-modal-container";
+    const widths: string[] = [];
+    // The build puts modals.css before feed-manager-modal.css.
+    for (const root of [modalsStylesheet, stylesheet]) {
+      root.walkRules((rule) => {
+        if (!rule.selectors.includes(sheet)) return;
+        const parent = rule.parent;
+        const media =
+          parent?.type === "atrule" ? (parent as postcss.AtRule).params : "";
+        if (/min-width/.test(media)) return;
+        rule.walkDecls(/^(max-)?width$/, (decl) => {
+          widths.push(`${decl.prop}: ${decl.value}`);
+        });
+      });
+    }
+
+    expect(widths.slice(-2)).toEqual(["width: 100%", "max-width: 100%"]);
+  });
+
   it("does not let any phone-width rule outrank the folder-name modal's placement", () => {
     const phoneSelectors = phoneMediaRules(stylesheet).flatMap(
       (rule) => rule.selectors,
