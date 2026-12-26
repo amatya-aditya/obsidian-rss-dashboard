@@ -14,6 +14,11 @@ import {
 } from "./storage-json";
 import { replaceFileWithTemp, writeVerifiedTemp } from "../utils/file-replace";
 import {
+  largeUserStateNotice,
+  sizeOverSyncLimit,
+} from "../utils/sync-file-size";
+import { isHiddenFromSync } from "./feed-storage-shard";
+import {
   UserStateJournal,
   foldUserStateJournalRecords,
   maxCheckpointSequence,
@@ -110,11 +115,20 @@ export interface UserStateStoreOptions {
   hydratedShardGuidsByFeedId: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** The contents of `user-state.json`; `restored` when a copy replaces them. */
+/**
+ * The contents of `user-state.json`; `restored` when an older copy replaces
+ * them, `recovered` when they come from the temporary file of a save that was
+ * cut short.
+ */
 type UserStateReadResult =
   | { status: "missing" }
   | { status: "unreadable" }
-  | { status: "ok"; file: UserStateFile; restored?: true };
+  | {
+      status: "ok";
+      file: UserStateFile;
+      restored?: true;
+      recovered?: true;
+    };
 
 /** What the user can do about an absent or damaged `user-state.json`. */
 export interface UserStateRecovery {
@@ -180,6 +194,7 @@ export class UserStateStore {
   private journal: UserStateJournal | null = null;
   private copies: UserStateCopies | null = null;
   private hasNotifiedRestore = false;
+  private hasNotifiedLargeFile = false;
   /** Whether the loaded marks come from an older copy that no save wrote yet. */
   private isLoadedFromCopy = false;
   private recovery: UserStateRecovery | null = null;
@@ -332,7 +347,11 @@ export class UserStateStore {
       userStateResult.status !== "unreadable",
     );
     // After the replay, which sets it for the journal's own changes.
-    if (didKeepStates || isRestored) this.hasUnsharedChanges = true;
+    const isRecovered =
+      userStateResult.status === "ok" && userStateResult.recovered === true;
+    if (didKeepStates || isRestored || isRecovered) {
+      this.hasUnsharedChanges = true;
+    }
     if (userState) {
       this.lastKnownStates = {
         path: this.getUserStatePath(settings),
@@ -604,10 +623,26 @@ export class UserStateStore {
     if (raw === null) return { status: "missing" };
     const file = parseUserStateFile(raw);
     if (file) return { status: "ok", file };
+    const interrupted = await this.readInterruptedSave(path);
+    if (interrupted) {
+      return { status: "ok", file: interrupted, recovered: true };
+    }
     const copy = await this.readCopy(settings);
     if (!copy) return { status: "unreadable" };
     await this.copies?.keepDamaged(raw);
     return { status: "ok", file: copy, restored: true };
+  }
+
+  /**
+   * The marks of a save in place that was cut short, which leaves
+   * `user-state.json` damaged and its temporary file whole (#2276).
+   */
+  private async readInterruptedSave(
+    path: string,
+  ): Promise<UserStateFile | null> {
+    const tempPath = `${path}.tmp`;
+    if (!(await this.app.vault.adapter.exists(tempPath))) return null;
+    return parseUserStateFile(await this.app.vault.adapter.read(tempPath));
   }
 
   /** This device's older copy, brought up to date with this session. */
@@ -975,7 +1010,9 @@ export class UserStateStore {
     existing: UserStateReadResult,
     userStateFile: UserStateFile,
   ): Promise<boolean> {
-    if (existing.status !== "ok" || existing.restored) return false;
+    if (existing.status !== "ok" || existing.restored || existing.recovered) {
+      return false;
+    }
     if (
       comparableSnapshotJson(existing.file) !==
       comparableSnapshotJson(userStateFile)
@@ -1320,13 +1357,27 @@ export class UserStateStore {
       }
     }
 
-    const content = JSON.stringify(userStateFile, null, 2);
-    const writeUserState = () => this.writeUserStateAtomically(path, content);
+    const indented = JSON.stringify(userStateFile, null, 2);
+    const isLarge = sizeOverSyncLimit(indented) !== null;
+    const content = isLarge ? JSON.stringify(userStateFile) : indented;
+    const writeUserState = () =>
+      this.writeUserStateSafely(path, content, isLarge);
     if (this.writeWrapper) {
       await this.writeWrapper({ path, content }, writeUserState);
     } else {
       await writeUserState();
     }
+    if (isLarge && !isHiddenFromSync(normalizedFolder)) {
+      this.notifyLargeFile(content);
+    }
+  }
+
+  /** Says once a session that Obsidian Sync Standard skips the file. */
+  private notifyLargeFile(content: string): void {
+    const bytes = sizeOverSyncLimit(content);
+    if (bytes === null || this.hasNotifiedLargeFile) return;
+    this.hasNotifiedLargeFile = true;
+    new Notice(largeUserStateNotice(bytes), 10000);
   }
 
   /**
@@ -1334,15 +1385,24 @@ export class UserStateStore {
    * so a sync tool or crash never observes a partially written
    * `user-state.json` (#1387). The old snapshot is only removed once the
    * temporary file reads back whole (#2091).
+   *
+   * With `inPlace`, the snapshot is written over instead. Obsidian Sync can
+   * take the replacement for a deletion, and does not undo it when the new file
+   * is over its size limit, so the other devices lost the file (#2276). The
+   * temporary file stays until the snapshot reads back whole, so one complete
+   * copy exists at every step.
    */
-  private async writeUserStateAtomically(
+  private async writeUserStateSafely(
     path: string,
     content: string,
+    inPlace: boolean,
   ): Promise<void> {
     const tempPath = `${path}.tmp`;
     try {
       await writeVerifiedTemp(this.app.vault.adapter, tempPath, content);
-      await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
+      if (!inPlace) {
+        await replaceFileWithTemp(this.app.vault.adapter, tempPath, path);
+      }
     } catch (error) {
       try {
         // Once the old snapshot is gone the temporary file is the only copy,
@@ -1355,6 +1415,13 @@ export class UserStateStore {
         // harmless and never read as the snapshot.
       }
       throw error;
+    }
+    if (!inPlace) return;
+    await writeVerifiedTemp(this.app.vault.adapter, path, content);
+    try {
+      await this.app.vault.adapter.remove(tempPath);
+    } catch {
+      // It is read only when the snapshot is missing or damaged.
     }
   }
 }

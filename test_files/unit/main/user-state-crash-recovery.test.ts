@@ -367,4 +367,141 @@ describe("user-state.json after a device crash (#2268)", () => {
     ) as { states: Record<string, unknown> };
     expect(Object.keys(saved.states)).toEqual(["feed-a:a1", "feed-a:a2"]);
   });
+
+  describe("a file over the Obsidian Sync Standard limit (#2276)", () => {
+    const TEMP_PATH = `${USER_STATE_PATH}.tmp`;
+    const OVER_LIMIT = 5 * 1024 * 1024 + 1;
+
+    /** Two stars on disk, and `entries` marks of a feed that is gone. */
+    async function largeFiles(
+      entries: Record<string, unknown>,
+    ): Promise<Map<string, string>> {
+      const files = await twoStarsOnDisk();
+      const saved = JSON.parse(files.get(USER_STATE_PATH) ?? "") as {
+        states: Record<string, unknown>;
+      };
+      Object.assign(saved.states, entries);
+      files.set(USER_STATE_PATH, JSON.stringify(saved));
+      return files;
+    }
+
+    const oneHugeMark = () => ({
+      "gone:g1": { read: true, tags: [{ name: "x".repeat(OVER_LIMIT) }] },
+    });
+
+    function notices(): string {
+      return vi
+        .mocked(console.debug)
+        .mock.calls.map((call) => String(call[1]))
+        .join("\n");
+    }
+
+    it("writes over the file and never moves or removes it", async () => {
+      const { app, plugin } = await start(await largeFiles(oneHugeMark()));
+      const { adapter } = app.vault;
+      const remove = vi.spyOn(adapter, "remove");
+      const rename = vi.spyOn(adapter, "rename");
+
+      await star(plugin, "a3");
+
+      expect(app.vault.filesOnDisk.get(USER_STATE_PATH)).toContain("feed-a:a3");
+      expect(app.vault.filesOnDisk.has(TEMP_PATH)).toBe(false);
+      expect(remove).not.toHaveBeenCalledWith(USER_STATE_PATH);
+      expect(rename.mock.calls.flat()).not.toContain(USER_STATE_PATH);
+    });
+
+    it("still replaces a small file through a rename", async () => {
+      const { app, plugin } = await start(await twoStarsOnDisk());
+      const rename = vi.spyOn(app.vault.adapter, "rename");
+
+      await star(plugin, "a3");
+
+      expect(rename).toHaveBeenCalledWith(TEMP_PATH, USER_STATE_PATH);
+    });
+
+    it("has every mark after the app stops at any step of a save", async () => {
+      const { app, plugin } = await start(await largeFiles(oneHugeMark()));
+      const { adapter } = app.vault;
+      const crashes: Map<string, string>[] = [];
+      const capture = () => crashes.push(new Map(app.vault.filesOnDisk));
+      const write = adapter.write.bind(adapter);
+      vi.spyOn(adapter, "write").mockImplementation(async (path, text) => {
+        if (path === USER_STATE_PATH || path === TEMP_PATH) {
+          capture();
+          for (const damaged of ["", text.slice(0, text.length / 2)]) {
+            crashes.push(new Map(app.vault.filesOnDisk).set(path, damaged));
+          }
+        }
+        await write(path, text);
+        capture();
+      });
+
+      await star(plugin, "a3");
+      expect(crashes.length).toBeGreaterThanOrEqual(8);
+
+      for (const files of crashes) {
+        // Without the older copies, only the file or its temporary file is left.
+        for (const path of COPY_PATHS) files.delete(path);
+        const next = await start(files);
+        expect(starred(next.plugin)).toEqual(["a1", "a2", "a3"]);
+        expect(next.plugin.isStorageWriteBlocked).toBe(false);
+        const saved = next.app.vault.filesOnDisk.get(USER_STATE_PATH) ?? "";
+        expect(saved).toContain("gone:g1");
+        expect(() => void JSON.parse(saved)).not.toThrow();
+      }
+    });
+
+    it("keeps the temporary file when the write over the file fails", async () => {
+      const { app, plugin } = await start(await largeFiles(oneHugeMark()));
+      const { adapter } = app.vault;
+      const write = adapter.write.bind(adapter);
+      vi.spyOn(adapter, "write").mockImplementation((path, text) =>
+        write(path, path === USER_STATE_PATH ? "" : text),
+      );
+
+      await star(plugin, "a3");
+
+      expect(app.vault.filesOnDisk.get(USER_STATE_PATH)).toBe("");
+      const files = new Map(app.vault.filesOnDisk);
+      for (const path of COPY_PATHS) files.delete(path);
+      const next = await start(files);
+      expect(starred(next.plugin)).toEqual(["a1", "a2", "a3"]);
+      expect(next.app.vault.filesOnDisk.get(USER_STATE_PATH)).toContain(
+        "gone:g1",
+      );
+    });
+
+    it("says once that the file is too large to sync", async () => {
+      const { plugin } = await start(await largeFiles(oneHugeMark()));
+
+      await star(plugin, "a3");
+      await star(plugin, "a4");
+
+      expect(
+        notices().match(
+          /user-state\.json, is 5\.0 MB\. Obsidian Sync Standard/g,
+        ),
+      ).toHaveLength(1);
+    });
+
+    it("drops the indentation, and says nothing while that keeps the file under the limit", async () => {
+      const marks = Object.fromEntries(
+        Array.from({ length: 2000 }, (_, index) => [
+          `gone:https://example.com/${"x".repeat(2540)}/${index}`,
+          { read: true, starred: false, saved: false },
+        ]),
+      );
+      const { app, plugin } = await start(await largeFiles(marks));
+
+      await star(plugin, "a3");
+
+      const saved = app.vault.filesOnDisk.get(USER_STATE_PATH) ?? "";
+      expect(saved).toContain("feed-a:a3");
+      expect(saved).not.toContain("\n");
+      expect(JSON.stringify(JSON.parse(saved), null, 2).length).toBeGreaterThan(
+        OVER_LIMIT,
+      );
+      expect(notices()).not.toContain("Obsidian Sync Standard");
+    });
+  });
 });
