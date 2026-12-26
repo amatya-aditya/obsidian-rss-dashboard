@@ -1343,6 +1343,8 @@ export class FeedStorageRepository {
         bundle.shards.map((shard) => [shard.feedId, cloneJson(shard.items)]),
       );
       const importedMetadata = cloneJson(bundle.metadata);
+      // Two-way sync starts only after the user confirmed a comparison (#2264).
+      delete importedMetadata.freshRssTwoWay;
       const importedFeeds = importedMetadata.feeds.map((feed) => {
         const feedItems = feed.feedId
           ? shardItemsByFeedId.get(feed.feedId)

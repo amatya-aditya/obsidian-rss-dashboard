@@ -1204,6 +1204,78 @@ describe("FeedStorageRepository", () => {
     ).rejects.toThrow();
   });
 
+  describe("two-way FreshRSS sync in a portable bundle (#2282)", () => {
+    const inFile = {
+      endpoint: "https://file.example/api/greader.php",
+      remoteUserId: "file-user",
+      enabledAt: 1,
+    };
+    const inVault = {
+      endpoint: "https://vault.example/api/greader.php",
+      remoteUserId: "vault-user",
+      enabledAt: 2,
+    };
+
+    function makeVault(): RssDashboardSettings {
+      const settings = cloneSettings();
+      settings.storageMode = "vault-shards-v2";
+      settings.feeds = [makeFeed({ feedId: "feed-1" })];
+      return settings;
+    }
+
+    function makeBundleWithSyncOn() {
+      const source = makeVault();
+      source.freshRssTwoWay = inFile;
+      source.maxItems = 123;
+      const bundle = repository.buildPortableDataBundle(source);
+      expect(bundle.metadata.freshRssTwoWay).toEqual(inFile);
+      return bundle;
+    }
+
+    it("stays off, while the other preferences are restored", async () => {
+      const settings = makeVault();
+
+      await repository.importPortableDataBundle(
+        makeBundleWithSyncOn(),
+        settings,
+        saveData,
+      );
+
+      expect(settings.freshRssTwoWay).toBeUndefined();
+      expect(settings.maxItems).toBe(123);
+    });
+
+    it("stays on for this vault's own account", async () => {
+      const settings = makeVault();
+      settings.freshRssTwoWay = inVault;
+
+      await repository.importPortableDataBundle(
+        makeBundleWithSyncOn(),
+        settings,
+        saveData,
+      );
+
+      expect(settings.freshRssTwoWay).toEqual(inVault);
+    });
+
+    it("stays off when the import fails and is undone", async () => {
+      const settings = makeVault();
+      const failingSave = vi
+        .fn(async (_data: unknown) => {})
+        .mockRejectedValueOnce(new Error("save failed"));
+
+      await expect(
+        repository.importPortableDataBundle(
+          makeBundleWithSyncOn(),
+          settings,
+          failingSave,
+        ),
+      ).rejects.toThrow("save failed");
+
+      expect(settings.freshRssTwoWay).toBeUndefined();
+    });
+  });
+
   it("rejects portable bundle imports with unsupported schema versions", async () => {
     const settings = cloneSettings();
     settings.storageMode = "vault-shards-v2";

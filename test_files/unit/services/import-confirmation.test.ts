@@ -477,6 +477,27 @@ describe("Import confirmation", () => {
       });
     }
 
+    it("does not count two-way FreshRSS sync, which an import never applies (#2282)", async () => {
+      await service().importPortableDataBundleFromFile(
+        jsonFile(
+          portableBundle({
+            freshRssTwoWay: {
+              endpoint: "https://example.com/api/greader.php",
+              remoteUserId: "user",
+              enabledAt: 1,
+            },
+          }),
+          "bundle.json",
+        ),
+      );
+
+      expect(confirmImport).toHaveBeenCalledWith(
+        expect.objectContaining({
+          preferences: { changedCount: 0, highImpactChanges: [] },
+        }),
+      );
+    });
+
     it("writes nothing and reports a canceled import when the user cancels", async () => {
       const importPortableDataBundle = vi.fn();
       const result = await service(

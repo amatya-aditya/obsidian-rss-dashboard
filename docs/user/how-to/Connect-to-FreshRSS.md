@@ -109,6 +109,8 @@ On each pull:
 
 If you unsubscribe in FreshRSS, the feed and its articles stay in RSS Dashboard, but no new articles arrive.
 
+If you delete a FreshRSS feed only in RSS Dashboard, it comes back at the next refresh. To remove it for good, unsubscribe from it in FreshRSS too.
+
 If the server cannot be reached, you can still read the articles you have, and your other feeds keep refreshing.
 
 **FreshRSS pull status**, on the same settings page, shows the last attempt and the last successful pull.
@@ -134,6 +136,8 @@ From then on, changes are exchanged at each refresh, not at the moment you make 
 If your vault syncs between devices, the setting syncs too. Each device sends only the changes you made on it, so refresh a device before you put it away for a long time.
 
 To stop, turn the setting off. Both sides keep their read marks and stars. Changes that this device has not sent yet are not sent later.
+
+Importing a backup or a settings file never turns the setting on. After you import a backup in a new vault, turn it on again yourself.
 
 ## Use more than one device
 

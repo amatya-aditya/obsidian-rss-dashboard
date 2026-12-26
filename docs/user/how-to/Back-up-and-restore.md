@@ -108,6 +108,8 @@ If you sync your vault, read [Sync across devices](Sync-across-devices.md) befor
 | [**Import starred articles**](Import-starred-articles.md) | Articles, feeds and tags are added. Nothing is removed                                  | Kept                                                                |
 | **Import legacy data.json**                               | Replaced                                                                                | Replaced by those in the file. Your storage mode and locations stay |
 
+No import turns on [two-way sync with FreshRSS](Connect-to-FreshRSS.md#sync-read-and-starred-articles). If it is already on in this vault, it stays on.
+
 > [!WARNING]
 > An import that replaces your feeds does not combine them with the ones you have, and you cannot undo it.
 
