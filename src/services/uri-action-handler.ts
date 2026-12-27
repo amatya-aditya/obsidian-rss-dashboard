@@ -25,6 +25,8 @@ export interface AddFeedUriRequest {
 export interface UriActionHandlerOptions {
   /** `manifest.id`; never changes. */
   pluginId: string;
+  /** Runs for a link that names no action and no feed URL. */
+  openDashboard: () => Promise<void>;
   /** Activates the dashboard view, then opens the Add feed modal prefilled. */
   openAddFeed: (request: AddFeedUriRequest) => Promise<void>;
   /** Read on every call, so a settings reload is seen. */
@@ -38,6 +40,12 @@ export class UriActionHandler {
 
   async dispatch(params: ObsidianProtocolData): Promise<void> {
     const action = this.resolveRequestedUriAction(params);
+
+    // A `url` parameter without a usable value is a broken add-feed link.
+    if (!action && params.action && params.url === undefined) {
+      await this.options.openDashboard();
+      return;
+    }
 
     if (!action) {
       new Notice(

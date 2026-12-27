@@ -59,7 +59,7 @@ _Added in 3.0.0._
 
 Each line has a link that returns to that moment in the Reader, and a normal YouTube link that works anywhere. In Reading view, select the Reader link. In Live Preview, hold `Ctrl` or `Cmd` and select it on desktop, or tap it on mobile.
 
-Your timestamps also appear as markers below the video. **Hide markers** and **Show markers** switch them off and on, and appear only when there are markers. Live streams have no timestamps.
+Your timestamps also appear as markers below the video. Below them, a list shows each time with your text. Select a line to jump to that moment. **Hide notes** and **Show notes** switch both off and on, and appear only when the note has timestamps. Live streams have no timestamps.
 
 To capture while you type in the note, give **RSS Dashboard: Add YouTube timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
 

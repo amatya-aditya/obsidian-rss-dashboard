@@ -230,6 +230,11 @@ export class ArticleList {
   private totalArticles: number;
   private currentFeedUrl: string | null = null;
   private header: ArticleHeader | null = null;
+
+  /** Pinned while the articles scroll: the title bar and the Simple status bar. */
+  private readonly pinnedTopEl = createDiv({
+    cls: "rss-dashboard-articles-top",
+  });
   private highlightService: HighlightService | null = null;
   // The header's fetch-all-covers run (#1702). The closures read this list
   // lazily, so they are safe to declare before the constructor assigns it.
@@ -316,7 +321,7 @@ export class ArticleList {
     // to reduce this file's length and complexity. Legacy methods like renderHeader(),
     // createControls(), and showFiltersMenu() now live in those respective classes.
     this.header = new ArticleHeader(
-      this.container,
+      this.pinnedTopEl,
       this.settings,
       this.title,
       this.titleTooltip,
@@ -734,6 +739,7 @@ export class ArticleList {
     this.headerTitleEl = null;
 
     if (this.header) {
+      this.container.append(this.pinnedTopEl);
       this.header.render();
     }
     this.renderArticles();
@@ -911,7 +917,7 @@ export class ArticleList {
 
   private getCardTopAnchorViewportInset(listEl: HTMLElement): number {
     const stickyHeaderEl = listEl.querySelector<HTMLElement>(
-      ".rss-dashboard-articles-header",
+      ".rss-dashboard-articles-top",
     );
     if (!stickyHeaderEl) {
       return 0;

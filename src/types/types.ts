@@ -338,6 +338,14 @@ export type PodcastTheme =
 export interface MediaSettings {
   /** Play the next queued item when one finishes (#2295). On when absent. */
   startNextInQueue?: boolean;
+  /** Count hours listened and watched (#2296). On when absent. */
+  countPlayingTime?: boolean;
+  /** Add a line to a monthly note for each finished item. Off when absent. */
+  writeHistoryNote?: boolean;
+  /** Where the history notes go; the default folder when absent. */
+  historyNoteFolder?: string;
+  /** Save a note for each finished item. Off when absent. */
+  saveNoteWhenFinished?: boolean;
   rememberPlaybackProgress: boolean;
   /** Show only the YouTube video: omit the description and related list; stored data is untouched. */
   youtubeFocusMode: boolean;

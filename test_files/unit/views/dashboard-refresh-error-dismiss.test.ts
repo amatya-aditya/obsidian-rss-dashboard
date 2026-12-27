@@ -4,6 +4,7 @@ import type RssDashboardPlugin from "../../../main";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 import { DEFAULT_SETTINGS, type Feed } from "../../../src/types/types";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import { readStatusBar } from "./status-bar-reader";
 
 /**
  * The refresh row's error icon is dismissible without persisting anything: a
@@ -110,22 +111,18 @@ describe("Dashboard refresh error icon dismissal", () => {
     return event;
   }
 
-  it("dismisses on right-click while keeping the visible status text", () => {
+  it("dismisses on right-click and keeps the failing count in Detailed", () => {
     const container = renderStrip();
-    const button = errorButtonOrThrow(container);
-    const statusText = container.querySelector(
-      ".rss-dashboard-refresh-status-text",
-    );
-
-    const event = contextMenuOn(button);
+    const event = contextMenuOn(errorButtonOrThrow(container));
 
     expect(event.defaultPrevented).toBe(true);
     expect(errorButton(container)).toBeNull();
-    expect(container.querySelector(".rss-dashboard-refresh-status-text")).toBe(
-      statusText,
-    );
-    expect(statusText?.hasAttribute("aria-live")).toBe(false);
+    expect(container.querySelector(".is-failing")).toBeNull();
     expect(noticeMessages()).toHaveLength(1);
+
+    // Redrawing in the other mode does not bring the button back.
+    expect(readStatusBar(container).lines.failing).toBe("1 feed failing");
+    expect(errorButton(container)).toBeNull();
   });
 
   it("keeps the icon hidden across settings and scope re-renders", () => {
@@ -246,7 +243,9 @@ describe("Dashboard refresh error icon dismissal", () => {
       otherLeaf,
       plugin as unknown as RssDashboardPlugin,
     );
-    otherView.containerEl.createDiv({ cls: "rss-dashboard-content" });
+    otherView.containerEl
+      .createDiv({ cls: "rss-dashboard-content" })
+      .createDiv({ cls: "rss-dashboard-articles" });
     otherView.refreshFilterStatusBarOnly();
 
     expect(errorButton(otherView.containerEl)).not.toBeNull();

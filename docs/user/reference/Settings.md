@@ -11,6 +11,8 @@ This page lists every setting of RSS Dashboard, page by page, with its descripti
 
 Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). You can also type the name of a setting in the search field of Obsidian's **Settings** window. _Added in 3.0.0._ In the tables below, an empty **Default** means that the row is a button, a list or information, not a setting.
 
+On a phone, **General** also has rows that help you [open the dashboard](../get-started/Add-your-first-feed.md#open-the-dashboard-on-a-phone). They hold no setting, so the tables leave them out.
+
 <!-- generated: settings -->
 
 ## General
@@ -120,7 +122,7 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views).                                                                                                                                                                                               | 100                          |
 | List density                                   | Choose the row height in list view. Compact shows each article on one line, or as a short title and details on a phone. Options: Comfortable, Compact.                                                                                                                         | Comfortable                  |
 | Card press animation                           | Cards shrink slightly while pressed on touch devices.                                                                                                                                                                                                                          | On                           |
-| Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts.                                                                                                                                                                                                      | On                           |
+| Show filter status bar                         | Show the status bar under the dashboard title, with article counts, the last refresh, and failing feeds.                                                                                                                                                                       | On                           |
 | Show version in status bar                     | Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.                                                                                                                                                                                    | Off                          |
 | Pagination position                            | Choose whether dashboard pagination appears above or below the articles. Options: Bottom, Top.                                                                                                                                                                                 | Bottom                       |
 | Automatically mark article "read" upon opening | When an article is opened, it will be automatically marked as read.                                                                                                                                                                                                            | Off                          |
@@ -219,9 +221,13 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Queue
 
-| Setting                           | What it does                                                       | Default |
-| --------------------------------- | ------------------------------------------------------------------ | ------- |
-| Start the next item automatically | When a podcast or video finishes, play the next item in the queue. | On      |
+| Setting                             | What it does                                                                                                                                                                                                                     | Default |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
+| Count playing time                  | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
+| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu.                                                                         | Off     |
+| History note folder                 | Where the history notes go.                                                                                                                                                                                                      | Empty   |
+| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
 
 ### Video player
 

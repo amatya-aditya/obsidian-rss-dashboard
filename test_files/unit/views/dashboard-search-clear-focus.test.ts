@@ -217,7 +217,7 @@ describe("clearing an applied Dashboard search", () => {
     for (const selector of [
       ".rss-dashboard-articles-list",
       ".rss-dashboard-pagination-wrapper",
-      ".rss-dashboard-filter-subheader",
+      ".rss-dashboard-status-bar",
     ]) {
       expect(
         view.containerEl.querySelectorAll(selector),

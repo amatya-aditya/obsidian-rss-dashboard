@@ -6,6 +6,7 @@ import {
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
+import { readStatusBar } from "./status-bar-reader";
 
 type ViewState = {
   currentFolder: string | null;
@@ -137,9 +138,7 @@ async function fixture(options: FixtureOptions = {}) {
   const sidebarUnread = () =>
     view.containerEl.querySelector(".rss-dashboard-all-feeds-unread")
       ?.textContent ?? null;
-  const status = () =>
-    view.containerEl.querySelector(".rss-dashboard-filter-subheader")
-      ?.textContent ?? "";
+  const status = () => readStatusBar(view.containerEl).counts;
   const clickRead = (guid: string) => {
     const control = row(guid)?.querySelector<HTMLElement>(
       ".rss-dashboard-read-toggle",

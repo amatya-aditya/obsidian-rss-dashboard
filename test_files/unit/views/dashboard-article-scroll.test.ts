@@ -202,6 +202,24 @@ describe("Dashboard article list scroll", () => {
     expect(listContainer(view).scrollTop).toBe(250);
   });
 
+  it("keeps everything above the articles inside the pinned block", async () => {
+    // Anything above the list with a fractional height brings back the line of
+    // scrolled articles over the title on iPhone (#1736, #2293).
+    const view = createView();
+    view.render();
+
+    chooseSelectArticles(view);
+    await settle();
+
+    const list = listContainer(view);
+    expect(list.previousElementSibling).toBeNull();
+    const pinned = find(view, ".rss-dashboard-articles-top");
+    expect(list.firstElementChild).toBe(pinned);
+    expect(pinned.contains(find(view, ".rss-dashboard-selection-bar"))).toBe(
+      true,
+    );
+  });
+
   it("moves focus to the selection bar instead of the first row", async () => {
     const view = createView();
     view.render();

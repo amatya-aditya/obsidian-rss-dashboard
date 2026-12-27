@@ -10,6 +10,7 @@ import {
 } from "../../../src/types/types";
 import type { FilterContext } from "../../../src/utils/filter-detection";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
+import { hiddenByRules, readStatusBar } from "./status-bar-reader";
 
 // Keep filtering and scope selection real; record only the article-list boundary.
 let articleListArgs: unknown[] = [];
@@ -176,18 +177,13 @@ function harness(feeds: Feed[]) {
 }
 
 function result(view: RssDashboardView) {
+  const bar = readStatusBar(view.containerEl);
   return {
     guids: (articleListArgs[4] as FeedItem[]).map((article) => article.guid),
     total: articleListArgs[10] as number,
-    keywordText: view.containerEl.querySelector(
-      ".rss-dashboard-filter-stats-text:not(.rss-dashboard-refresh-status-text)",
-    )?.textContent,
-    viewingText: view.containerEl.querySelector(
-      ".rss-dashboard-viewing-filter-stats-text",
-    )?.textContent,
-    tooltip: view.containerEl
-      .querySelector(".rss-dashboard-filter-subheader-content")
-      ?.getAttribute("aria-label"),
+    keywordText: bar.rules,
+    viewingText: bar.counts,
+    tooltip: bar.rulesTooltip,
     emptyState: emptyStateContext,
   };
 }
@@ -296,8 +292,8 @@ describe("Dashboard keyword feed lookup", () => {
         total: testCase.guids.length,
         keywordText: testCase.bypass
           ? "Keyword rules bypassed - showing all 7 articles"
-          : `Articles retrieved: 7 | Excluded by global keyword rules: ${testCase.globalExcluded} | Excluded by per-feed keyword rules: ${testCase.feedExcluded}`,
-        viewingText: `No filters applied - Showing ${testCase.guids.length} | Filtered out 0 | Total ${testCase.guids.length}`,
+          : hiddenByRules(testCase.globalExcluded, testCase.feedExcluded),
+        viewingText: `Showing ${testCase.guids.length} | Filtered out 0 | Total ${testCase.guids.length}`,
         tooltip: testCase.tooltip,
         emptyState: { unfilteredCount: testCase.guids.length },
       });
@@ -326,8 +322,7 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: ["star"],
       total: 1,
-      keywordText:
-        "Articles retrieved: 2 | Excluded by global keyword rules: 0 | Excluded by per-feed keyword rules: 1",
+      keywordText: hiddenByRules(0, 1),
       emptyState: { unfilteredCount: 1 },
       tooltip: `${globalTooltip}\n\nFeed rules:\n- Visible (include logic: AND)\n  - EXCLUDE "local" (partial) [title]`,
     });
@@ -375,8 +370,7 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: [],
       total: 0,
-      keywordText:
-        "Articles retrieved: 1 | Excluded by global keyword rules: 1 | Excluded by per-feed keyword rules: 0",
+      keywordText: hiddenByRules(1, 0),
       tooltip: globalTooltip,
     });
   });
@@ -406,7 +400,9 @@ describe("Dashboard keyword feed lookup", () => {
     ).toEqual(["hidden", "visible"]);
     h.view.render();
     expect(result(h.view).guids).toEqual(["hidden", "visible"]);
-    expect(result(h.view).tooltip).toContain('EXCLUDE "unmatched"');
+    // The rules hide nothing now, so the status bar has no line for them.
+    expect(result(h.view).tooltip).toBeNull();
+    expect(h.internals.keywordFilterTooltip).toContain('EXCLUDE "unmatched"');
   });
 
   it("ignores inactive rules and a later duplicate's active rules", () => {
@@ -450,14 +446,13 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: ["unread"],
       total: 1,
-      keywordText:
-        "Articles retrieved: 3 | Excluded by global keyword rules: 0 | Excluded by per-feed keyword rules: 1",
-      viewingText: "Viewing filters: Showing 1 | Filtered out 1 | Total 2",
+      keywordText: hiddenByRules(0, 1),
+      viewingText: "Showing 1 | Filtered out 1 | Total 2",
     });
     expect(h.internals.keywordFilterStats.finalVisible).toBe(2);
   });
 
-  it("keeps global rules and resets feed tooltips for an empty filtered pool", () => {
+  it("shows no keyword rules line for an empty filtered pool", () => {
     const h = harness([feed("News", [item("unstarred")])]);
     h.view.currentFolder = "starred";
 
@@ -466,9 +461,8 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: [],
       total: 0,
-      keywordText:
-        "Articles retrieved: 0 | Excluded by global keyword rules: 0 | Excluded by per-feed keyword rules: 0",
-      tooltip: globalTooltip,
+      keywordText: "",
+      tooltip: null,
     });
   });
 

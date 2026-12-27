@@ -23,6 +23,21 @@ You need RSS Dashboard installed and turned on. If it is not, start with [Instal
 1. Select **RSS Dashboard**, the compass icon in the ribbon. You can also run **RSS Dashboard: Open dashboard** from the command palette.
 2. Find the sidebar on the left of the dashboard. On a phone or tablet, select **Toggle sidebar** at the top to open it as a drawer.
 
+### Open the dashboard on a phone
+
+From Obsidian 1.16, phones show a bottom bar in place of the ribbon while **Native interface** is on. From Obsidian 1.16.2, you can add a dashboard button to that bar:
+
+1. In Obsidian, open **Settings → Interface → Controls → Navigation**.
+2. Select **Add a command...** and choose **RSS Dashboard: Open dashboard**.
+
+**RSS Dashboard: Open RSS Discover**, **RSS Dashboard: Refresh feeds** and **RSS Dashboard: Toggle sidebar** have their own icons too, so you can add them in the same way.
+
+You can also open the dashboard from an icon on your home screen. On the phone, go to **Settings → RSS Dashboard → General** and select **Copy link** next to **Open from the home screen**. Then use the link in an app that makes home screen shortcuts, such as Shortcuts on iPhone. The link has this form:
+
+```text
+obsidian://rss-dashboard?vault=<encoded-vault-name>
+```
+
 ## Add a feed by its address
 
 1. In the sidebar toolbar, select **Add feed** (the plus icon). The **Add feed** window opens.

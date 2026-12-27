@@ -9,6 +9,7 @@ import {
 } from "../../../src/types/types";
 import type { FilterContext } from "../../../src/utils/filter-detection";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
+import { readStatusBar } from "./status-bar-reader";
 
 // Characterization tests for the dashboard's article filter matching (#476),
 // pinned before it moves out of dashboard-view.ts. They drive the public
@@ -213,9 +214,7 @@ function renderDashboard(setup: DashboardSetup = {}): RenderResult {
     guids: [...orderedGuids].sort(),
     orderedGuids,
     totalArticles: articleListArgs[10] as number,
-    statusText:
-      view.containerEl.querySelector(".rss-dashboard-viewing-filter-stats-text")
-        ?.textContent ?? null,
+    statusText: readStatusBar(view.containerEl).counts || null,
     emptyState: emptyStateContext,
   };
 }
@@ -238,9 +237,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       expect(result.orderedGuids[result.orderedGuids.length - 1]).toBe(
         "undated-first-seen",
       );
-      expect(result.statusText).toBe(
-        "No filters applied - Showing 10 | Filtered out 0 | Total 10",
-      );
+      expect(result.statusText).toBe("Showing 10 | Filtered out 0 | Total 10");
       expect(result.emptyState).toEqual({
         type: "NoArticlesAtAll",
         unfilteredCount: 10,
@@ -302,9 +299,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       expect(result.guids).toEqual(
         sorted(["starred-important", "important-research"]),
       );
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 2 | Filtered out 1 | Total 3",
-      );
+      expect(result.statusText).toBe("Showing 2 | Filtered out 1 | Total 3");
     });
   });
 
@@ -330,7 +325,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       const result = renderDashboard({ currentFolder: folder });
       expect(result.guids).toEqual(sorted(expected));
       expect(result.statusText).toBe(
-        `No filters applied - Showing ${expected.length} | Filtered out 0 | Total ${expected.length}`,
+        `Showing ${expected.length} | Filtered out 0 | Total ${expected.length}`,
       );
     });
 
@@ -341,9 +336,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
         logic: "AND",
       });
       expect(result.guids).toEqual([]);
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 0 | Filtered out 1 | Total 1",
-      );
+      expect(result.statusText).toBe("Showing 0 | Filtered out 1 | Total 1");
       expect(result.emptyState).toEqual({
         type: "AllArticlesFiltered",
         unfilteredCount: 10,
@@ -398,7 +391,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       const result = renderDashboard({ statusFilters: [status], logic: "AND" });
       expect(result.guids).toEqual(sorted(expected));
       expect(result.statusText).toBe(
-        `Viewing filters: Showing ${expected.length} | Filtered out ${10 - expected.length} | Total 10`,
+        `Showing ${expected.length} | Filtered out ${10 - expected.length} | Total 10`,
       );
     });
 
@@ -418,9 +411,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
         logic: "AND",
       });
       expect(result.guids).toEqual([]);
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 0 | Filtered out 10 | Total 10",
-      );
+      expect(result.statusText).toBe("Showing 0 | Filtered out 10 | Total 10");
     });
 
     it("specific tags match any of the checked tags, not all of them", () => {
@@ -459,9 +450,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
         logic: "AND",
       });
       expect(result.guids).toEqual(ALL_GUIDS);
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 10 | Filtered out 0 | Total 10",
-      );
+      expect(result.statusText).toBe("Showing 10 | Filtered out 0 | Total 10");
     });
   });
 
@@ -485,9 +474,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       expect(result.guids).toEqual(
         sorted(["starred-important", "video", "podcast"]),
       );
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 3 | Filtered out 7 | Total 10",
-      );
+      expect(result.statusText).toBe("Showing 3 | Filtered out 7 | Total 10");
     });
 
     it("unions statuses with specific tags", () => {
@@ -535,9 +522,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
         logic: "OR",
       });
       expect(result.guids).toEqual([]);
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 0 | Filtered out 10 | Total 10",
-      );
+      expect(result.statusText).toBe("Showing 0 | Filtered out 10 | Total 10");
     });
 
     it("an unrecognised logic value behaves as Or", () => {
@@ -559,9 +544,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
       expect(result.guids).toEqual(
         sorted(["starred-important", "video", "important-research"]),
       );
-      expect(result.statusText).toBe(
-        "Viewing filters: Showing 3 | Filtered out 3 | Total 6",
-      );
+      expect(result.statusText).toBe("Showing 3 | Filtered out 3 | Total 6");
     });
   });
 
@@ -580,9 +563,7 @@ describe("Dashboard article filters (characterization, #476)", () => {
           "research",
         ]),
       );
-      expect(result.statusText).toBe(
-        "No filters applied - Showing 8 | Filtered out 0 | Total 8",
-      );
+      expect(result.statusText).toBe("Showing 8 | Filtered out 0 | Total 8");
     });
 
     it("keeps an undated article by its first-seen date when the fallback is on", () => {

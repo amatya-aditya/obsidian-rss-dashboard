@@ -766,7 +766,7 @@ describe("VideoPlayer", () => {
       player.setFocusMode(false);
       await settle();
 
-      expect(toggle()?.textContent).toBe("Show markers");
+      expect(toggle()?.textContent).toBe("Show notes");
       expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
       expect(container.querySelector(".seek-bar-note-marker")).toBeNull();
 

@@ -1,4 +1,4 @@
-import { Menu, setIcon } from "obsidian";
+import { Menu, Notice, setIcon } from "obsidian";
 import type { App } from "obsidian";
 import { renderFeedIcon } from "../components/article-list/utils/feed-icon";
 import { attachRowSwipe } from "../components/article-list/utils/article-row-swipe";
@@ -25,6 +25,7 @@ import {
   type QueueFilters,
 } from "../utils/queue-list";
 import { setCssProps } from "../utils/platform-utils";
+import { playableEpisodes } from "../services/queue-export";
 import { areSwipePanelsEnabled, isInPanelEdge } from "../utils/swipe-gesture";
 import {
   loadVaultLocalStorage,
@@ -32,6 +33,8 @@ import {
 } from "../utils/vault-local-storage";
 import { showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
+import { exportQueueNote, exportQueuePlaylist } from "./queue-export";
+import { PlayingTimeView } from "./playing-time-view";
 
 const LOCK_STORAGE_KEY = "rss-dashboard-queue-locked";
 
@@ -41,6 +44,9 @@ export interface QueueViewHost {
   getSettings: () => RssDashboardSettings;
   play: (item: FeedItem) => void;
   toggleSidebar: () => void;
+  /** Opens the settings page with the Queue group. */
+  openSettings: () => void;
+  turnOnStatistics: () => Promise<void>;
   isDownloaded: (item: FeedItem) => boolean;
   /** Rows take a swipe on phones and tablets only. */
   isMobile: boolean;
@@ -54,6 +60,8 @@ export class QueueView {
   private summaryEl!: HTMLElement;
   private noteEl!: HTMLElement;
   private listEl!: HTMLElement;
+  private readonly statistics: PlayingTimeView | null;
+  private isShowingStatistics = false;
   private filterButton!: HTMLButtonElement;
   private isDragging = false;
   private needsRedraw = false;
@@ -62,6 +70,16 @@ export class QueueView {
   constructor(private readonly host: QueueViewHost) {
     this.isLocked = loadVaultLocalStorage(host.app, LOCK_STORAGE_KEY) === true;
     this.stopListening = host.queue.subscribe(() => this.redraw());
+    const time = host.queue.records?.time;
+    this.statistics = time
+      ? new PlayingTimeView({
+          app: host.app,
+          time,
+          getFeeds: () => host.getSettings().feeds,
+          goBack: () => this.showStatistics(false),
+          turnOn: () => host.turnOnStatistics(),
+        })
+      : null;
   }
 
   destroy(): void {
@@ -70,9 +88,13 @@ export class QueueView {
   }
 
   render(parent: HTMLElement): void {
-    const scrollTop = this.rootEl ? this.listEl.scrollTop : 0;
+    const scrollTop = (this.listEl as HTMLElement | undefined)?.scrollTop ?? 0;
     this.isDragging = false;
     this.rootEl = parent.createDiv("rss-dashboard-queue");
+    if (this.isShowingStatistics && this.statistics) {
+      this.statistics.render(this.rootEl);
+      return;
+    }
     this.renderHeader(this.rootEl);
     this.summaryEl = this.rootEl.createDiv("rss-dashboard-queue-summary");
     this.renderSearch(this.rootEl);
@@ -83,6 +105,32 @@ export class QueueView {
     });
     this.redraw();
     this.listEl.scrollTop = scrollTop;
+  }
+
+  /** The next render shows the list, also after the Statistics page. */
+  resetToList(): void {
+    this.isShowingStatistics = false;
+  }
+
+  /** Returns from the Statistics page to the list; false when it is not open. */
+  closeStatistics(): boolean {
+    if (!this.isShowingStatistics) return false;
+    this.showStatistics(false);
+    return true;
+  }
+
+  /** Changes between the list and the Statistics page. */
+  private showStatistics(isShown: boolean): void {
+    const parent = this.rootEl?.parentElement;
+    if (!parent) return;
+    this.isShowingStatistics = isShown;
+    this.rootEl?.remove();
+    this.render(parent);
+    this.rootEl
+      ?.querySelector<HTMLElement>(
+        isShown ? "button" : '[aria-label="Queue options"]',
+      )
+      ?.focus();
   }
 
   focusSearch(): void {
@@ -158,7 +206,7 @@ export class QueueView {
 
   /** Draws the list again and keeps the scroll position and the focus. */
   private redraw(): void {
-    if (!this.rootEl) return;
+    if (!this.rootEl || this.isShowingStatistics) return;
     if (this.isDragging) {
       this.needsRedraw = true;
       return;
@@ -505,8 +553,55 @@ export class QueueView {
     showMenu(menu, event);
   }
 
+  private openHistoryNote(): void {
+    const note = this.host.queue.records?.historyNote();
+    if (note) void this.host.app.workspace.getLeaf("tab").openFile(note);
+    else {
+      new Notice("No history this month yet. Finish a podcast or video first.");
+    }
+  }
+
   private openQueueMenu(event: MouseEvent): void {
     const menu = new Menu();
+    const { app, queue } = this.host;
+    if (this.statistics) {
+      menu.addItem((entry) =>
+        entry
+          .setTitle("Statistics")
+          .setIcon("bar-chart-2")
+          .onClick(() => this.showStatistics(true)),
+      );
+    }
+    if (this.host.getSettings().media.writeHistoryNote) {
+      menu.addItem((entry) =>
+        entry
+          .setTitle("History note")
+          .setIcon("history")
+          .onClick(() => this.openHistoryNote()),
+      );
+    }
+    const entries = queue.items();
+    menu.addItem((entry) =>
+      entry
+        .setTitle("Export as a note")
+        .setIcon("file-text")
+        .setDisabled(entries.length === 0)
+        .onClick(() => void exportQueueNote(app, entries)),
+    );
+    menu.addItem((entry) =>
+      entry
+        .setTitle("Export podcasts as M3U")
+        .setIcon("file-audio")
+        .setDisabled(playableEpisodes(entries).length === 0)
+        .onClick(() => void exportQueuePlaylist(app, entries)),
+    );
+    menu.addSeparator();
+    menu.addItem((entry) =>
+      entry
+        .setTitle("Queue settings")
+        .setIcon("settings")
+        .onClick(() => this.host.openSettings()),
+    );
     menu.addItem((entry) =>
       entry
         .setTitle("Clear queue")
@@ -566,6 +661,12 @@ export function addQueueMenuItems(
     add("Add to queue", "list-end", () =>
       showQueueUndo("Added to the queue", queue.add(item, "end"), openQueue),
     );
+    if (queue.hasFinished(item)) {
+      add("Mark as not finished", "rotate-ccw", () => {
+        void queue.markNotFinished(item);
+        new Notice("Marked as not finished");
+      });
+    }
     return;
   }
   add("Move to the end", "list-end", () =>
