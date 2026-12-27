@@ -347,6 +347,21 @@ describe("Discover page in the dashboard (#2322)", () => {
     });
   });
 
+  it("brings the selected topic into view when the row scrolls sideways", () => {
+    const view = setup();
+    const rect = (left: number, right: number) =>
+      ({ left, right }) as unknown as DOMRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        return this.matches("[aria-pressed]") ? rect(700, 800) : rect(0, 400);
+      },
+    );
+    topic(view, "Science").click();
+    expect(
+      view.parent.querySelector(".rss-dashboard-discover-topics")?.scrollLeft,
+    ).toBe(550);
+  });
+
   describe("queue question", () => {
     const addRadiolab = async (view: Setup) => {
       button(view.parent, "Add Radiolab").click();
@@ -409,7 +424,10 @@ describe("Discover page in the dashboard (#2322)", () => {
     const view = setup();
     button(view.parent, "Add Radiolab").click();
     await settle();
-    expect(document.activeElement?.textContent).toBe("No");
+    button(modal()!, "Never show again").focus(); // as Obsidian does
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("No"),
+    );
   });
 
   describe("page of a feed", () => {

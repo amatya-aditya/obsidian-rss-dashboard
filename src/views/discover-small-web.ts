@@ -76,7 +76,7 @@ export class DiscoverSmallWeb {
     }
     const list = parent.createDiv({
       cls: "rss-dashboard-discover-rows",
-      attr: { role: "list", "aria-label": "Posts" },
+      attr: { role: "list" },
     });
     for (const entry of shown) this.renderEntry(list, entry);
   }

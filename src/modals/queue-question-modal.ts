@@ -58,8 +58,9 @@ export class QueueQuestionModal extends AccessibleModal {
       )
       .addButton((button) => {
         button.setButtonText("No").onClick(choose("no"));
-        // Not the first button, where Enter would end the question for good.
-        button.buttonEl.focus();
+        // Obsidian focuses the first button when the window has opened, and
+        // Enter there would end the question for good.
+        window.requestAnimationFrame(() => button.buttonEl.focus());
       })
       .addButton((button) =>
         button.setButtonText("Yes").setCta().onClick(choose("yes")),

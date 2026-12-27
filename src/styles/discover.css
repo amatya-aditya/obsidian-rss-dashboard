@@ -103,6 +103,13 @@
   flex-wrap: wrap;
 }
 
+/* A mouse cannot scroll the row sideways, so every topic must be in view. */
+@media (hover: hover) and (pointer: fine) {
+  .rss-dashboard-discover-topics {
+    flex-wrap: wrap;
+  }
+}
+
 .rss-dashboard-discover button.rss-dashboard-discover-topic {
   display: flex;
   flex: none;

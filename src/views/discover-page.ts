@@ -54,6 +54,8 @@ export interface DiscoverPageHost extends DiscoverAdderHost {
   removeFeed(feed: Feed): void;
 }
 
+let pageCount = 0;
+
 /** The dashboard's page for finding and adding feeds (#2322). */
 export class DiscoverPage {
   private readonly feeds = feedsData as FeedMetadata[];
@@ -70,6 +72,8 @@ export class DiscoverPage {
   private listEl: HTMLElement | null = null;
   private listScrollTop = 0;
   private focusedKey: string | null = null;
+
+  private readonly topicsLabelId = `rss-discover-topics-${++pageCount}`;
 
   constructor(private readonly host: DiscoverPageHost) {
     const look = (loadVaultLocalStorage(host.app, LOOK_STORAGE_KEY) ??
@@ -386,7 +390,12 @@ export class DiscoverPage {
   private renderTopics(parent: HTMLElement): void {
     const row = parent.createDiv({
       cls: "rss-dashboard-discover-topics",
-      attr: { role: "group", "aria-label": "Topics" },
+      attr: { role: "group", "aria-labelledby": this.topicsLabelId },
+    });
+    // Obsidian would show an aria-label as a tooltip on every topic.
+    row.createSpan({
+      text: "Topics",
+      attr: { id: this.topicsLabelId, hidden: "" },
     });
     row.toggleClass("is-expanded", this.hasAllTopics);
     const lead = this.topics.length - catalogTopics(this.feeds).length;
@@ -429,6 +438,17 @@ export class DiscoverPage {
         this.hasAllTopics = !this.hasAllTopics;
         this.draw();
       });
+    this.showSelectedTopic(row);
+  }
+
+  /** Scrolls the row sideways when the selected topic is outside it. */
+  private showSelectedTopic(row: HTMLElement): void {
+    const selected = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!selected) return;
+    const box = row.getBoundingClientRect();
+    const { left, right } = selected.getBoundingClientRect();
+    if (left >= box.left && right <= box.right) return;
+    row.scrollLeft += (left + right) / 2 - (box.left + box.right) / 2;
   }
 
   // --- Feeds ---
@@ -468,7 +488,7 @@ export class DiscoverPage {
       cls: isCards
         ? "rss-dashboard-discover-cards"
         : "rss-dashboard-discover-rows",
-      attr: { role: "list", "aria-label": "Feeds" },
+      attr: { role: "list" },
     });
     for (const feed of shown) this.renderFeed(list, feed, isCards);
   }
