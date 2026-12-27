@@ -1,126 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { App } from "obsidian";
+import type { Feed } from "../../../src/types/types";
 import * as ObsidianStubs from "../../stubs/obsidian";
-import feedsData from "../../../src/discover/discover-feeds.json";
 import * as loader from "../../../src/modals/feed-manager/feed-preview-loader";
-import type { FeedMetadata } from "../../../src/types/discover-types";
-import {
-  DEFAULT_SETTINGS,
-  type Feed,
-  type RssDashboardSettings,
-} from "../../../src/types/types";
-import { DiscoverPage } from "../../../src/views/discover-page";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
+import {
+  ARS,
+  button,
+  CATALOG,
+  choose,
+  modal,
+  RADIOLAB,
+  RSS,
+  search,
+  settle,
+  setup,
+  type Setup,
+  titles,
+  topic,
+} from "./discover-page-harness";
 
 const { fetchFeedXml } = vi.hoisted(() => ({ fetchFeedXml: vi.fn() }));
 vi.mock("../../../src/services/feed-parser", () => ({ fetchFeedXml }));
-
-const CATALOG = feedsData as FeedMetadata[];
-const byTitle = (title: string): FeedMetadata => {
-  const feed = CATALOG.find((one) => one.title === title);
-  if (!feed) throw new Error(`No feed ${title}`);
-  return feed;
-};
-const ARS = byTitle("Ars Technica");
-const RADIOLAB = byTitle("Radiolab");
-
-const RSS = `<rss><channel>
-  <item><title>First post</title><link>https://example.com/1</link></item>
-</channel></rss>`;
-
-function setup(app = new App()) {
-  const settings = {
-    ...structuredClone(DEFAULT_SETTINGS),
-    feeds: [],
-    folders: [{ name: "News", subfolders: [] }],
-  } as unknown as RssDashboardSettings;
-  settings.display.useDomainIconsRss = false;
-  const store = (title: string, url: string, folder: string): Feed => {
-    const isMedia = CATALOG.find((feed) => feed.url === url)?.type;
-    const feed = {
-      title,
-      url,
-      folder,
-      items: [],
-      mediaType: isMedia === "Podcast" ? "podcast" : "article",
-    } as unknown as Feed;
-    settings.feeds.push(feed);
-    return feed;
-  };
-  const host = {
-    app,
-    settings,
-    isMultiFeedRefreshActive: false,
-    saveSettings: vi.fn(() => Promise.resolve()),
-    addFeed: vi.fn((title: string, url: string, folder: string) => {
-      store(title, url, folder);
-      return Promise.resolve(true);
-    }),
-    addFeeds: vi.fn((feeds: { title: string; url: string; folder: string }[]) =>
-      Promise.resolve({
-        addedCount: feeds.length,
-        skippedCount: 0,
-        queuedFeeds: feeds.map((feed) =>
-          store(feed.title, feed.url, feed.folder),
-        ),
-      }),
-    ),
-    moveFeed: vi.fn((feed: Feed, folder: string) => {
-      feed.folder = folder;
-      return Promise.resolve();
-    }),
-    pickFolder: vi.fn(
-      (_anchor: HTMLElement, _now: string, select: (path: string) => void) =>
-        select("News"),
-    ),
-    toggleSidebar: vi.fn(),
-    openFeed: vi.fn(),
-    removeFeed: vi.fn(),
-  };
-  const page = new DiscoverPage(host);
-  const parent = document.body.createDiv();
-  page.render(parent);
-  return { page, parent, host, settings, app };
-}
-
-type Setup = ReturnType<typeof setup>;
-
-const name = (el: Element) => el.getAttribute("aria-label") ?? el.textContent;
-const button = (root: ParentNode, wanted: string) => {
-  const found = Array.from(root.querySelectorAll("button")).find(
-    (el) => name(el) === wanted,
-  );
-  if (!found) throw new Error(`No button ${wanted}`);
-  return found;
-};
-const topic = ({ parent }: Setup, id: string) => {
-  const found = parent.querySelector<HTMLElement>(
-    `[data-discover-key="topic:${id}"]`,
-  );
-  if (!found) throw new Error(`No topic ${id}`);
-  return found;
-};
-const titles = ({ parent }: Setup) =>
-  Array.from(
-    parent.querySelectorAll('[role="listitem"] .rss-dashboard-discover-title'),
-  ).map((el) => el.textContent);
-const choose = (title: string) => {
-  const item = ObsidianStubs.Menu.lastItems.find((one) => one.title === title);
-  if (!item) throw new Error(`No menu item ${title}`);
-  (item as unknown as { callback: () => void }).callback();
-};
-const search = (view: Setup, text: string) => {
-  view.page.focusSearch();
-  const input = view.parent.querySelector("input");
-  if (!input) throw new Error("No search field");
-  input.value = text;
-  input.dispatchEvent(new Event("input"));
-  return input;
-};
-const settle = async () => {
-  for (let i = 0; i < 20; i += 1) await Promise.resolve();
-};
-const modal = () => document.querySelector<HTMLElement>(".modal");
 
 describe("Discover page in the dashboard (#2322)", () => {
   beforeEach(() => {
@@ -443,7 +343,7 @@ describe("Discover page in the dashboard (#2322)", () => {
       expect(view.host.saveSettings).not.toHaveBeenCalled();
     });
 
-    it("goes back to the same row, and only once", async () => {
+    it("goes back to the same row, and then to the front page", async () => {
       const view = setup();
       view.parent
         .querySelector<HTMLElement>(`[data-discover-key="feed:${ARS.id}"]`)
@@ -453,7 +353,8 @@ describe("Discover page in the dashboard (#2322)", () => {
       expect(document.activeElement?.getAttribute("data-discover-key")).toBe(
         `feed:${ARS.id}`,
       );
-      expect(view.page.closeFeed()).toBe(false);
+      expect(view.page.goBack()).toBe(true);
+      expect(view.page.goBack()).toBe(false);
     });
 
     it("says why the articles are missing and tries again", async () => {

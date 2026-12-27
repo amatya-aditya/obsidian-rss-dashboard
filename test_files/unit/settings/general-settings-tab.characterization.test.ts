@@ -179,6 +179,7 @@ describe("renderGeneralSettingsTab() characterization: layout", () => {
       { name: "Startup refresh delay", heading: false },
       { name: "Feed refresh timeout", heading: false },
       { name: "Max item limit", heading: false },
+      { name: "Live lists in Discover", heading: false },
       { name: "Data retention", heading: true },
       { name: "Default auto delete duration (new feeds)", heading: false },
       { name: "Use first-seen date for undated items", heading: false },

@@ -46,6 +46,7 @@ const SWIPE_BETWEEN_PANELS = "general.swipeBetweenPanels";
 const ARTICLE_ROW_SWIPES = "general.articleRowSwipes";
 const FIRST_SEEN_FALLBACK = "general.useFirstSeenDateFallback";
 const CORS_PROXY_ENABLED = "general.corsProxyEnabled";
+const DISCOVER_LIVE_LISTS = "general.discoverLiveLists";
 
 const PROTECTION_ROWS: {
   key: RetentionProtectionKey;
@@ -144,6 +145,14 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
     write: async (plugin, value) => {
       plugin.settings.useFirstSeenDateFallback = value as boolean;
       await plugin.saveSettings();
+    },
+  },
+  [DISCOVER_LIVE_LISTS]: {
+    read: (plugin) => plugin.settings.discoverLiveLists !== false,
+    write: async (plugin, value) => {
+      plugin.settings.discoverLiveLists = value as boolean;
+      await plugin.saveSettings();
+      await renderActiveDashboard(plugin);
     },
   },
   [CORS_PROXY_ENABLED]: {
@@ -304,7 +313,7 @@ function createMobileGroup(
 
 function createGlobalFeedsGroup(
   plugin: Plugin,
-  { custom }: RowBuilders,
+  { toggle, custom }: RowBuilders,
   refresh: () => void,
 ): SettingDefinitionGroup {
   return {
@@ -337,6 +346,11 @@ function createGlobalFeedsGroup(
         "Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. A phone or tablet uses at most 50 for the feeds you add there.",
         (setting, disabled) =>
           mountMaxItems(setting, plugin, disabled, refresh),
+      ),
+      toggle(
+        "Live lists in Discover",
+        "While Discover is open, load the top podcasts from Apple, and small channels and blogs from Kagi and Bear Blog. Each list is kept for a day. When this is off, Discover shows only the feeds that come with the plugin.",
+        DISCOVER_LIVE_LISTS,
       ),
     ],
   };

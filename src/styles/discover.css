@@ -390,8 +390,120 @@
   margin-top: 12px;
 }
 
+.rss-dashboard-discover-failure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ============================================
- * 4. Narrow pane or phone
+ * 4. Front page
+ * ============================================ */
+.rss-dashboard-discover-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 22px 0 8px;
+}
+
+.rss-dashboard-discover-heading:first-child {
+  margin-top: 4px;
+}
+
+.rss-dashboard-discover-heading h3 {
+  margin: 0;
+  font-size: var(--font-ui-medium);
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-see-all {
+  height: auto;
+  padding: 4px 6px;
+  background: none;
+  box-shadow: none;
+  color: var(--text-accent);
+}
+
+.rss-dashboard-discover-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 10px;
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-tile {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  height: auto;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: start;
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-tile:hover {
+  border-color: var(--rss-topic);
+}
+
+.rss-dashboard-discover-tile .rss-dashboard-discover-icon {
+  --icon-size: 24px;
+}
+
+.rss-dashboard-discover-tile .rss-dashboard-discover-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.rss-dashboard-discover-tile .rss-dashboard-discover-title {
+  max-width: none;
+}
+
+.rss-dashboard-discover-tile .rss-dashboard-discover-summary {
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-more {
+  margin-top: 12px;
+}
+
+.rss-dashboard-discover-shelf {
+  display: flex;
+  gap: 12px;
+  padding-bottom: 8px;
+  overflow-x: auto;
+}
+
+.rss-dashboard-discover-shelf .rss-dashboard-discover-card {
+  flex: none;
+  justify-content: space-between;
+  width: 250px;
+}
+
+.rss-dashboard-discover-card h4 {
+  margin: 0;
+}
+
+.rss-dashboard-discover-card ul.rss-dashboard-discover-pack {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+  list-style: none;
+}
+
+.rss-dashboard-discover-card > button.rss-dashboard-discover-button {
+  align-self: flex-start;
+}
+
+/* ============================================
+ * 5. Narrow pane or phone
  * ============================================ */
 @container (max-width: 640px) {
   .rss-dashboard-discover-row .rss-dashboard-discover-text {
@@ -420,6 +532,10 @@
   .rss-dashboard-discover button.rss-dashboard-discover-topic {
     min-height: 40px;
     border-radius: 20px;
+  }
+
+  .rss-dashboard-discover-tiles {
+    grid-template-columns: 1fr 1fr;
   }
 }
 

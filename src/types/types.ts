@@ -799,6 +799,8 @@ export interface RssDashboardSettings {
   readerViewLocation: ReaderViewLocation;
   savedArticleOpenLocation: ViewLocation;
   useWebViewer: boolean;
+  /** Load the lists of other services in Discover (#2322). On when absent. */
+  discoverLiveLists?: boolean;
 
   corsProxyEnabled: boolean;
   corsProxyUrl: string;

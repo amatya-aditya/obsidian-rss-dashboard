@@ -1,75 +1,81 @@
-import { requestUrl, setIcon } from "obsidian";
+import { type App, setIcon } from "obsidian";
+import { LiveList } from "../discover/live-list";
 import {
-  parseSmallwebAtomFeed,
-  type SmallwebEntry,
-} from "../discover/smallweb-atom-feed-parser";
+  BEAR_BLOG,
+  BEAR_POSTS,
+  KAGI_POSTS,
+  KAGI_SMALL_WEB,
+} from "../discover/live-sources";
+import type { SmallwebEntry } from "../discover/smallweb-atom-feed-parser";
 import type { RssDashboardSettings } from "../types/types";
 import { extractDomain, getFaviconUrl } from "../utils/favicon-utils";
 import { formatRelativeTime } from "../utils/relative-time";
 import { renderDiscoverAvatar } from "./discover-avatar";
 
-const SMALL_WEB_URL = "https://kagi.com/api/v1/smallweb/feed?limit=50";
-const SMALL_WEB_PAGE = "https://kagi.com/smallweb";
-const SOURCE_NAME = "Kagi Small Web";
-const CACHE_MS = 5 * 60 * 1000;
-
 export interface SmallWebHost {
+  readonly app: App;
   getSettings: () => RssDashboardSettings;
-  /** Runs when the posts have arrived, or could not be loaded. */
+  /** Runs when posts have arrived, or could not be loaded. */
   onLoaded: () => void;
   openLink: (url: string) => void;
   renderAddButton: (parent: HTMLElement, entry: SmallwebEntry) => void;
 }
 
-/** Recent posts of independent blogs, from Kagi Small Web. */
+export function renderSourceLink(
+  parent: HTMLElement,
+  { name, page }: { name: string; page: string },
+): void {
+  parent.createEl("a", {
+    text: name,
+    href: page,
+    attr: { target: "_blank", rel: "noopener" },
+  });
+}
+
+/** Posts of independent blogs, from Kagi Small Web and Bear Blog. */
 export class DiscoverSmallWeb {
-  private entries: SmallwebEntry[] = [];
-  private loadedAt = 0;
-  private isLoading = false;
-  private hasFailed = false;
+  private readonly kagi: LiveList<SmallwebEntry>;
+  private readonly bear: LiveList<SmallwebEntry>;
 
-  constructor(private readonly host: SmallWebHost) {}
+  constructor(private readonly host: SmallWebHost) {
+    this.kagi = new LiveList(host.app, KAGI_POSTS, host.onLoaded);
+    this.bear = new LiveList(host.app, BEAR_POSTS, host.onLoaded);
+  }
 
-  /** Loads the posts, unless recent ones are already here. */
-  async load(): Promise<void> {
-    if (this.isLoading || Date.now() - this.loadedAt < CACHE_MS) return;
-    this.isLoading = true;
-    this.hasFailed = false;
-    try {
-      const { text } = await requestUrl({ url: SMALL_WEB_URL });
-      this.entries = parseSmallwebAtomFeed(text, () => {});
-      this.loadedAt = Date.now();
-    } catch (error) {
-      console.error("[RSS Dashboard] Could not load Kagi Small Web:", error);
-      this.hasFailed = true;
-    }
-    this.isLoading = false;
-    this.host.onLoaded();
+  load(isRetry = false): void {
+    void this.kagi.load(isRetry);
+    void this.bear.load(isRetry);
   }
 
   describe(text: string): string {
-    if (this.isLoading) return "Loading";
     const count = this.find(text).length;
-    return `${count} recent post${count === 1 ? "" : "s"}`;
+    if (count === 0 && this.isLoading()) return "Loading";
+    return `${count} post${count === 1 ? "" : "s"}`;
   }
 
-  render(parent: HTMLElement, text: string): void {
+  /** Draws the posts that match the text, at most `limit` of them. */
+  render(parent: HTMLElement, text: string, limit?: number): void {
     const source = parent.createDiv("rss-dashboard-discover-note");
-    source.appendText("New posts from independent blogs, chosen by ");
-    source.createEl("a", {
-      text: SOURCE_NAME,
-      href: SMALL_WEB_PAGE,
-      attr: { target: "_blank", rel: "noopener" },
-    });
-    if (this.hasFailed && this.entries.length === 0) {
-      this.renderFailure(parent);
-      return;
+    source.appendText("New posts from ");
+    renderSourceLink(source, KAGI_SMALL_WEB);
+    source.appendText(" and trending posts from ");
+    renderSourceLink(source, BEAR_BLOG);
+    const failed = [
+      ...(this.kagi.hasFailed ? [KAGI_SMALL_WEB.name] : []),
+      ...(this.bear.hasFailed ? [BEAR_BLOG.name] : []),
+    ];
+    if (failed.length > 0) {
+      renderFailure(parent, failed.join(" and "), () => {
+        this.load(true);
+        this.host.onLoaded();
+      });
     }
-    const shown = this.find(text);
+    const shown = this.find(text).slice(0, limit);
     if (shown.length === 0) {
+      if (failed.length > 0 && !text.trim()) return;
       parent.createDiv({
         cls: "rss-dashboard-discover-empty",
-        text: this.isLoading ? "Loading posts…" : "No posts match.",
+        text: this.isLoading() ? "Loading posts…" : "No posts match.",
         attr: { role: "status" },
       });
       return;
@@ -81,27 +87,18 @@ export class DiscoverSmallWeb {
     for (const entry of shown) this.renderEntry(list, entry);
   }
 
+  private isLoading(): boolean {
+    return this.kagi.isLoading || this.bear.isLoading;
+  }
+
+  /** The two sources take turns, so that neither fills the top. */
   private find(text: string): SmallwebEntry[] {
     const wanted = text.trim().toLowerCase();
-    return this.entries.filter((entry) =>
+    return interleave(this.kagi.items, this.bear.items).filter((entry) =>
       [entry.blogName, entry.domain, entry.postTitle, entry.excerpt].some(
         (value) => value.toLowerCase().includes(wanted),
       ),
     );
-  }
-
-  private renderFailure(parent: HTMLElement): void {
-    const failure = parent.createDiv({
-      cls: "rss-dashboard-discover-empty",
-      attr: { role: "alert" },
-    });
-    failure.createDiv({ text: `${SOURCE_NAME} could not be reached.` });
-    failure
-      .createEl("button", { text: "Try again", attr: { type: "button" } })
-      .addEventListener("click", () => {
-        void this.load();
-        this.host.onLoaded();
-      });
   }
 
   private renderEntry(list: HTMLElement, entry: SmallwebEntry): void {
@@ -140,4 +137,32 @@ export class DiscoverSmallWeb {
     main.addEventListener("click", () => this.host.openLink(entry.postUrl));
     this.host.renderAddButton(row, entry);
   }
+}
+
+/** Takes one item from each list in turn. */
+export function interleave<T>(a: readonly T[], b: readonly T[]): T[] {
+  const length = Math.max(a.length, b.length);
+  return Array.from({ length }, (_, i) => [
+    ...a.slice(i, i + 1),
+    ...b.slice(i, i + 1),
+  ]).flat();
+}
+
+/** Says that a source is missing, in a line that leaves the rest usable. */
+export function renderFailure(
+  parent: HTMLElement,
+  name: string,
+  retry: () => void,
+): void {
+  const failure = parent.createDiv({
+    cls: "rss-dashboard-discover-note rss-dashboard-discover-failure",
+    attr: { role: "status" },
+  });
+  failure.createSpan({ text: `${name} could not be reached.` });
+  failure
+    .createEl("button", {
+      text: "Try again",
+      attr: { type: "button", "data-discover-key": `retry:${name}` },
+    })
+    .addEventListener("click", retry);
 }
