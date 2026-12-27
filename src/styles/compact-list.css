@@ -108,6 +108,13 @@
   box-shadow: none;
 }
 
+/* A tap leaves its row hovered on a phone. The accent border of a comfortable
+   row would then stay as a line below the article. */
+.rss-dashboard-compact-list .rss-dashboard-compact-row:hover {
+  border-color: var(--background-modifier-border);
+  box-shadow: none;
+}
+
 .rss-dashboard-compact-list .rss-dashboard-compact-row.active {
   border-color: var(--background-modifier-border);
   background: var(--background-secondary);
@@ -204,16 +211,34 @@
   white-space: nowrap;
 }
 
-.rss-dashboard-compact-row .rss-dashboard-compact-starred-mark {
+.rss-dashboard-compact-marks,
+.rss-dashboard-compact-marks .rss-dashboard-compact-mark {
   display: none;
-  flex: none;
+}
+
+.rss-dashboard-compact-mark svg {
+  width: 12px;
+  height: 12px;
+}
+
+.rss-dashboard-compact-mark.is-starred {
   color: var(--color-yellow);
 }
 
-.rss-dashboard-compact-starred-mark svg {
-  width: 12px;
-  height: 12px;
+.rss-dashboard-compact-mark.is-starred svg {
   fill: currentcolor;
+}
+
+.rss-dashboard-compact-mark.is-read {
+  color: var(--color-green);
+}
+
+.rss-dashboard-compact-mark.is-saved {
+  color: var(--color-purple);
+}
+
+.rss-dashboard-compact-mark.is-tagged {
+  color: var(--text-muted);
 }
 
 /* A column of crossed-out stars is noisy, so an unstarred row shows an outline. */
@@ -323,14 +348,16 @@
  * 4. Narrow pane and phone: title above details
  * ============================================ */
 @container rss-dashboard-compact-list (max-width: 600px) {
+  /* The feed name takes only the room that the time and the icons leave. */
   .rss-dashboard-compact-row .rss-dashboard-article-content {
-    flex-wrap: wrap;
-    gap: 3px 5px;
+    display: grid;
+    grid-template-columns: minmax(0, max-content) max-content max-content 1fr;
+    gap: 3px 0;
     padding: 8px 14px 9px;
   }
 
   .rss-dashboard-compact-row .rss-dashboard-compact-main {
-    flex: 0 0 100%;
+    grid-column: 1 / -1;
   }
 
   .rss-dashboard-compact-main .rss-dashboard-compact-title {
@@ -346,24 +373,32 @@
     display: none;
   }
 
-  .rss-dashboard-compact-row.starred .rss-dashboard-compact-starred-mark {
-    display: flex;
-    order: 1;
-  }
-
   .rss-dashboard-compact-row .rss-dashboard-compact-source {
-    flex: 0 1 auto;
-    order: 2;
-    max-width: calc(100% - 130px);
+    grid-area: 2 / 1;
+    margin-inline-end: 5px;
     font-size: var(--font-ui-smaller);
   }
 
   .rss-dashboard-compact-row .rss-dashboard-compact-time {
-    order: 3;
+    grid-area: 2 / 2;
   }
 
   .rss-dashboard-compact-source ~ .rss-dashboard-compact-time::before {
     content: "· ";
+  }
+
+  .rss-dashboard-compact-row .rss-dashboard-compact-marks {
+    display: flex;
+    grid-area: 2 / 3;
+    gap: 5px;
+    margin-inline-start: 7px;
+  }
+
+  .rss-dashboard-compact-row.starred .rss-dashboard-compact-mark.is-starred,
+  .rss-dashboard-compact-row.read .rss-dashboard-compact-mark.is-read,
+  .rss-dashboard-compact-row.saved .rss-dashboard-compact-mark.is-saved,
+  .rss-dashboard-compact-row.tagged .rss-dashboard-compact-mark.is-tagged {
+    display: flex;
   }
 }
 
@@ -380,12 +415,15 @@
   overflow: hidden;
 }
 
+.rss-dashboard-row-swiping .rss-dashboard-article-content,
+.rss-dashboard-row-swipe-panel,
+.rss-dashboard-row-swipe-track {
+  will-change: transform;
+}
+
 .rss-dashboard-row-swipe-panel {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
+  inset: 0;
   overflow: hidden;
   background: var(--background-modifier-border);
   color: var(--text-muted);
@@ -393,13 +431,13 @@
   font-weight: 600;
 }
 
-.rss-dashboard-row-swipe-panel.is-read {
-  left: 0;
-  justify-content: flex-start;
+.rss-dashboard-row-swipe-track {
+  display: flex;
+  align-items: center;
+  height: 100%;
 }
 
-.rss-dashboard-row-swipe-panel.is-star {
-  right: 0;
+.rss-dashboard-row-swipe-panel.is-star .rss-dashboard-row-swipe-track {
   justify-content: flex-end;
 }
 
@@ -431,12 +469,10 @@
   display: flex;
 }
 
-.rss-dashboard-row-swipe-settling .rss-dashboard-article-content {
+.rss-dashboard-row-swipe-settling .rss-dashboard-article-content,
+.rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel,
+.rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-track {
   transition: transform 0.2s ease-out;
-}
-
-.rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel {
-  transition: width 0.2s ease-out;
 }
 
 .rss-dashboard-row-swipe-undo {

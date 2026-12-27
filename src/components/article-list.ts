@@ -95,6 +95,7 @@ import { showRowSwipeUndo } from "./article-list/utils/row-swipe-undo";
 import {
   COMPACT_ROW_CLASS,
   createCompactTagContainer,
+  TAGGED_CLASS,
 } from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
@@ -1436,6 +1437,7 @@ export class ArticleList {
     articleEl.classList.toggle("read", !!article.read);
     articleEl.classList.toggle("unread", !article.read);
     articleEl.classList.toggle("saved", !!article.saved);
+    articleEl.classList.toggle(TAGGED_CLASS, !!article.tags?.length);
     articleEl.classList.toggle("starred", !!article.starred);
     articleEl.classList.toggle("unstarred", !article.starred);
 
