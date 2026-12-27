@@ -10,7 +10,8 @@ import {
 } from "../components/podcast-audio-state";
 
 /**
- * Adds the episode's audio action to the Reader's Save menu. The menu is a
+ * Adds the episode's audio action to a menu: the Reader's Save menu, or the
+ * menu of a row in the player's episode list. The menu is a
  * snapshot of the state at open time, so the entry re-checks that state on
  * activation and refuses a stale click instead of running the wrong action.
  */
@@ -20,7 +21,7 @@ export function addPodcastAudioMenuItem(
   episode: FeedItem,
 ): void {
   const state = resolvePodcastAudioViewState(service, episode);
-  if (!state) return;
+  if (!state || episode.mediaType !== "podcast") return;
 
   const action = describePodcastAudioAction(state);
   const buttonAction = podcastAudioButtonAction(state);
@@ -33,7 +34,7 @@ export function addPodcastAudioMenuItem(
     }
     entry.onClick(() => {
       if (resolvePodcastAudioViewState(service, episode) !== state) {
-        new Notice("Podcast audio state changed. Reopen the save menu.");
+        new Notice("Podcast audio state changed. Reopen the menu.");
         return;
       }
       runPodcastAudioButtonAction(service, episode, buttonAction);

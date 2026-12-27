@@ -28,7 +28,7 @@ Play podcast episodes in the Reader, jump between chapters, keep timestamps in a
 
 **Sleep timer** stops playback after 5 to 120 minutes, or at **End of episode**. Closing the Reader or opening something else in it cancels the timer.
 
-To continue with the next episode by itself, turn on **Autoplay next episode** above the list. It follows the order you chose there, **Sort: Newest** or **Sort: Oldest**. To mix shows, or podcasts and videos, [use the queue](Queue-podcasts-and-videos.md).
+To continue with the next episode by itself, open the ☰ menu beside **More episodes** and turn on **Autoplay next episode**. It follows the order you chose there, **Newest first** or **Oldest first**. **Hide played** in the same menu leaves out the episodes you finished. To mix shows, or podcasts and videos, [use the queue](Queue-podcasts-and-videos.md).
 
 The plugin remembers where you stopped. To turn this off, use **Settings → RSS Dashboard → Media → Remember playback progress**. To change the look of the player, use **Player theme** on the same page.
 
@@ -62,7 +62,7 @@ To capture while you type in the note, give **RSS Dashboard: Add podcast timesta
 
 _Added in 2.9.0._
 
-1. Open the episode, then select **Save content → Download podcast audio** in the Reader toolbar. You can also select **Download** on its row in the episode list.
+1. Open the episode, then select **Save content → Download podcast audio** in the Reader toolbar. You can also right-click the episode under **More episodes**, or press and hold it on a phone or tablet, and select **Download podcast audio**.
 2. Wait until the player shows **Downloaded on this device**. To stop, select **Cancel** on the row, or **Save content → Cancel download**. Only one episode downloads at a time.
 
 From then on, the player uses the downloaded file. If the file disappears, the player can go back to the publisher's stream when you are online.
