@@ -259,8 +259,8 @@
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-container
   > .rss-dashboard-article-search-match-case[aria-pressed="true"] {
-  color: var(--text-accent);
-  background-color: var(--background-modifier-hover);
+  color: var(--icon-color-active);
+  background-color: transparent;
 }
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-feedback:empty {
@@ -592,12 +592,51 @@
   outline-offset: 2px;
 }
 
+.rss-dashboard-dropdown-controls .rss-dashboard-age-row,
 .rss-dashboard-dropdown-controls .rss-dashboard-view-style-row {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  margin: 6px 0 4px;
+}
+
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-view-style-row
+  .rss-dashboard-select-with-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The same icon size and text start as the Style selector below it. */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-view-style-row
+  .rss-dashboard-view-style-selector {
+  gap: 11px;
+}
+
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-view-style-selector
+  .rss-dashboard-selector-icon {
+  --icon-size: 15px;
+}
+
+/* One width for both labels, so the two selectors line up. */
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-view-style-row
+  .rss-dashboard-select-label {
+  display: block;
+  flex: 0 0 40px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rss-dashboard-dropdown-controls
+  :is(.rss-dashboard-age-row, .rss-dashboard-view-style-row)
+  :is(.rss-dashboard-select-with-icon, .rss-dashboard-select-inner) {
+  flex: 1;
+  min-width: 0;
 }
 
 .rss-dashboard-dropdown-controls .rss-dashboard-view-style-selector {

@@ -12,6 +12,8 @@ export interface FreshRssNormalRefreshDeps {
   isReadOnlyStorage(): boolean;
   getLinkedFeedIds(): Promise<ReadonlySet<string> | null>;
   syncNow(): Promise<FreshRssSyncOutcome>;
+  /** Redraws the open dashboards with what the pull stored. */
+  refreshViews(): Promise<void>;
   showNotice(message: string): void;
   announce(message: string): void;
 }
@@ -156,6 +158,9 @@ export class FreshRssNormalRefresh {
     } catch {
       outcome = { outcome: "storage-failed" };
     }
+
+    // With only linked feeds, no direct refresh follows to redraw the list.
+    if (outcome.outcome !== "not-started") await this.deps.refreshViews();
 
     const message = getFreshRssRefreshFeedback(
       outcome,

@@ -480,8 +480,9 @@ export class ArticleHeaderMenu {
 
     this.createArticleSearchControls(controls, instanceId);
 
+    const ageRow = controls.createDiv({ cls: "rss-dashboard-age-row" });
     this.popup.createSelector(
-      controls,
+      ageRow,
       "history",
       "Age:",
       this.getAgeOptions(),
@@ -493,6 +494,7 @@ export class ArticleHeaderMenu {
         }),
       "rss-dashboard-filter",
     );
+    this.createRefreshButton(ageRow, "rss-dashboard-view-refresh-button");
 
     this.popup.createSelector(
       controls,
@@ -524,20 +526,23 @@ export class ArticleHeaderMenu {
     const viewStyleRow = controls.createDiv({
       cls: "rss-dashboard-view-style-row",
     });
+    viewStyleRow.createSpan({
+      cls: "rss-dashboard-select-label",
+      text: "View:",
+    });
     this.popup.createViewStyleSelector(
       viewStyleRow,
       () => this.settings.viewStyle,
       (style) => this.callbacks.onToggleViewStyle(style),
     );
-    this.createRefreshButton(viewStyleRow, "rss-dashboard-view-refresh-button");
 
     if (this.settings.viewStyle === "card") {
       this.createDropdownCardLayoutControls(controls);
     } else if (this.settings.viewStyle === "list") {
       this.popup.createSelector(
-        controls,
+        controls.createDiv({ cls: "rss-dashboard-view-style-row" }),
         "rows-3",
-        "Density:",
+        "Style:",
         { Comfortable: "comfortable", Compact: "compact" },
         () => this.settings.display.listDensity ?? "comfortable",
         (val) =>
@@ -688,7 +693,8 @@ export class ArticleHeaderMenu {
       parent: searchContainer,
       cls: "rss-dashboard-article-search-match-case clickable-icon",
       label: "Match case",
-      icon: "type",
+      // The icon of Match case in Obsidian's own search.
+      icon: "uppercase-lowercase-a",
       pressed: this.searchMatchCase,
       onClick: () => {
         this.setDraftMatchCase(!this.searchMatchCase);
