@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FeedItem } from "../../../src/types/types";
 import { PodcastEpisodeList } from "../../../src/components/podcast-episode-list";
+import { Menu } from "../../stubs/obsidian";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 function episode(index: number): FeedItem {
@@ -18,6 +19,20 @@ function episode(index: number): FeedItem {
     coverImage: "",
     mediaType: "podcast",
   };
+}
+
+/** Opens the list's own menu and returns its items by title. */
+function openListMenu(container: HTMLElement) {
+  container
+    .querySelector<HTMLButtonElement>('button[aria-label="Episode list menu"]')!
+    .click();
+  return new Map(Menu.lastItems.map((item) => [item.title, item]));
+}
+
+function rowOf(container: HTMLElement, guid: string): HTMLElement {
+  return container.querySelector<HTMLElement>(
+    `.episode-list-row-container[data-episode-guid="${guid}"]`,
+  )!;
 }
 
 describe("PodcastEpisodeList", () => {
@@ -42,7 +57,7 @@ describe("PodcastEpisodeList", () => {
     }).render();
 
     expect(container.querySelector(".episode-list-title")?.textContent).toBe(
-      "More episodes from AI Data",
+      "More episodes 45",
     );
     expect(container.querySelectorAll(".episode-list-row")).toHaveLength(20);
     const initialStatus = container.querySelector<HTMLElement>(
@@ -50,13 +65,6 @@ describe("PodcastEpisodeList", () => {
     );
     expect(initialStatus?.getAttribute("role")).toBe("status");
     expect(initialStatus?.textContent).toBe("");
-    const statusRow = container.querySelector(".episode-list-status-row");
-    const sort = container.querySelector(".episode-list-sort");
-    expect(
-      statusRow?.contains(container.querySelector(".episode-list-range")),
-    ).toBe(true);
-    expect(statusRow?.contains(sort)).toBe(true);
-    expect(sort?.tagName).toBe("SELECT");
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
     expect(initialStatus?.textContent).toBe("Showing 20 of 45");
 
@@ -101,6 +109,27 @@ describe("PodcastEpisodeList", () => {
     expect(tag?.style.getPropertyValue("--tag-text-color")).toBe("#765432");
   });
 
+  it("leaves out a tag that every episode has", () => {
+    const tag = (name: string) => ({ name, color: "#234567" });
+    const container = document.body.createDiv();
+    new PodcastEpisodeList(container, {
+      episodes: [
+        { ...episode(1), tags: [tag("Podcast"), tag("Topic")] },
+        { ...episode(2), tags: [tag("Podcast")] },
+      ],
+      theme: "obsidian",
+      sortOrder: "recent",
+      onEpisodeSelected: vi.fn(),
+      onSortRequested: vi.fn(),
+    }).render();
+
+    expect(
+      Array.from(container.querySelectorAll(".episode-list-row-tag")).map(
+        (el) => el.textContent,
+      ),
+    ).toEqual(["Topic"]);
+  });
+
   it("omits the date row rather than showing 'Invalid Date' for an undated episode, and shows first-seen when the fallback is on", () => {
     const undated: FeedItem = { ...episode(1), pubDate: "" };
     const other = episode(2);
@@ -130,7 +159,14 @@ describe("PodcastEpisodeList", () => {
     const dateEl = rowOn?.querySelector(".episode-list-row-date");
     expect(dateEl?.textContent).not.toMatch(/Invalid date/i);
     expect(dateEl?.textContent).toBe(
-      new Date(firstSeenMs).toLocaleDateString(),
+      new Date(firstSeenMs).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year:
+          new Date(firstSeenMs).getFullYear() === new Date().getFullYear()
+            ? undefined
+            : "numeric",
+      }),
     );
   });
 
@@ -171,10 +207,9 @@ describe("PodcastEpisodeList", () => {
       onSortRequested: vi.fn(),
     }).render();
 
-    expect(container.querySelector(".episode-list-current")).not.toBeNull();
-    (
-      container.querySelector(".episode-list-current") as HTMLButtonElement
-    ).click();
+    const scrollIntoView = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    openListMenu(container).get("Go to current episode")?.trigger();
 
     expect(container.querySelectorAll(".episode-list-row")).toHaveLength(40);
     expect(
@@ -182,46 +217,99 @@ describe("PodcastEpisodeList", () => {
         .querySelector(".episode-list-row.active")
         ?.getAttribute("data-episode-guid"),
     ).toBe("episode-36");
+    expect(scrollIntoView.mock.contexts).toEqual([
+      rowOf(container, "episode-36"),
+    ]);
     expect(onEpisodeSelected).not.toHaveBeenCalled();
   });
 
-  it("keeps Autoplay next episode interactive in its own episode-list row", () => {
+  it("offers the order, Hide played and Autoplay in one menu", () => {
     const container = document.body.createDiv();
     const onAutoplayChanged = vi.fn();
+    const onSortRequested = vi.fn();
     new PodcastEpisodeList(container, {
-      episodes: Array.from({ length: 2 }, (_, index) => episode(index + 1)),
+      episodes: [episode(1), episode(2)],
       activeEpisodeGuid: "episode-1",
       theme: "obsidian",
       sortOrder: "recent",
-      isAutoplayEnabled: false,
       onEpisodeSelected: vi.fn(),
-      onSortRequested: vi.fn(),
+      onSortRequested,
       onAutoplayChanged,
     }).render();
 
-    const statusRow = container.querySelector(".episode-list-status-row");
-    const autoplayRow = container.querySelector(".episode-list-autoplay-row");
-    const autoplay = container.querySelector<HTMLInputElement>(
-      ".podcast-autoplay-checkbox",
-    );
-    const controls = container.querySelector(".episode-list-controls");
-    expect(autoplayRow?.contains(autoplay)).toBe(true);
-    expect(statusRow?.contains(controls)).toBe(true);
+    const menu = openListMenu(container);
+    expect([...menu].map(([title, { checked }]) => [title, checked])).toEqual([
+      ["Newest first", true],
+      ["Oldest first", false],
+      ["Hide played", false],
+      ["Autoplay next episode", false],
+      ["Go to current episode", null],
+    ]);
+    menu.get("Oldest first")?.trigger();
+    expect(onSortRequested).toHaveBeenCalledWith("oldest");
 
-    autoplay?.click();
-
-    expect(onAutoplayChanged).toHaveBeenCalledWith(true);
+    menu.get("Autoplay next episode")?.trigger();
+    expect(onAutoplayChanged).toHaveBeenLastCalledWith(true);
+    const reopened = openListMenu(container).get("Autoplay next episode");
+    expect(reopened?.checked).toBe(true);
+    reopened?.trigger();
+    expect(onAutoplayChanged).toHaveBeenLastCalledWith(false);
   });
 
-  it("keeps download actions inside rows without a downloaded status line", async () => {
+  it("marks what is playing, started or played, and hides the played ones", () => {
+    const container = document.body.createDiv();
+    const onHidesPlayedChanged = vi.fn();
+    const played = { position: 600, duration: 600 };
+    new PodcastEpisodeList(container, {
+      episodes: [1, 2, 3, 4].map((index) => ({
+        ...episode(index),
+        duration: "10:00",
+      })),
+      activeEpisodeGuid: "episode-1",
+      theme: "obsidian",
+      sortOrder: "recent",
+      progressData: new Map([
+        ["episode-1", played],
+        ["episode-2", played],
+        ["episode-3", { position: 150, duration: 600 }],
+      ]),
+      onEpisodeSelected: vi.fn(),
+      onSortRequested: vi.fn(),
+      onHidesPlayedChanged,
+    }).render();
+
+    const text = (index: number) =>
+      rowOf(container, `episode-${index}`).textContent;
+    expect(text(1)).toContain("Playing");
+    expect(text(2)).toContain("Played");
+    expect(text(3)).toContain("8 min left");
+    expect(text(4)).toContain("10 min");
+    expect(
+      Array.from(
+        container.querySelectorAll<HTMLElement>(".episode-list-row-progress"),
+      ).map((bar) => bar.style.getPropertyValue("--progress-width")),
+    ).toEqual(["25%"]);
+
+    openListMenu(container).get("Hide played")?.trigger();
+    expect(onHidesPlayedChanged).toHaveBeenCalledWith(true);
+    // The current episode stays, also when it is played to the end.
+    expect(
+      Array.from(container.querySelectorAll(".episode-list-row")).map((row) =>
+        row.getAttribute("data-episode-guid"),
+      ),
+    ).toEqual(["episode-1", "episode-3", "episode-4"]);
+    expect(container.querySelector(".episode-list-count")?.textContent).toBe(
+      "3",
+    );
+  });
+
+  it("shows a downloaded episode, and keeps only Undo as a button in the row", async () => {
     const container = document.body.createDiv();
     const episodes = [
       { ...episode(1), audioUrl: "https://example.com/1.mp3" },
       { ...episode(2), audioUrl: "https://example.com/2.mp3" },
     ];
     const onEpisodeSelected = vi.fn();
-    const onDownloadRequested = vi.fn();
-    const onDeleteRequested = vi.fn();
     const onUndoDeleteRequested = vi.fn();
     new PodcastEpisodeList(container, {
       episodes,
@@ -230,33 +318,12 @@ describe("PodcastEpisodeList", () => {
       onEpisodeSelected,
       onSortRequested: vi.fn(),
       getAudioDownloadState: () => "not-downloaded",
-      onDownloadRequested,
-      onDeleteRequested,
       onUndoDeleteRequested,
     }).render();
 
-    const firstRow = container.querySelector(
-      '.episode-list-row[data-episode-guid="episode-1"]',
-    )?.parentElement;
-    const firstSelection =
-      firstRow?.querySelector<HTMLButtonElement>(".episode-list-row");
-    const firstAction = firstRow?.querySelector<HTMLButtonElement>(
-      ".episode-list-audio-action",
-    );
-    expect(firstRow?.contains(firstSelection ?? null)).toBe(true);
-    expect(firstRow?.contains(firstAction ?? null)).toBe(true);
-    expect(firstAction?.parentElement).toBe(firstRow);
-    expect(firstSelection?.getAttribute("aria-current")).toBeNull();
-    expect(firstSelection?.getAttribute("aria-description")).toBeNull();
-    expect(firstRow?.querySelector(".episode-list-audio-status")).toBeNull();
-    expect(firstAction?.querySelector("svg")).not.toBeNull();
-    expect(firstAction?.textContent).toBe("Download");
-    firstRow
-      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
-      ?.click();
-
-    expect(onDownloadRequested).toHaveBeenCalledWith(episodes[0]);
-    expect(onEpisodeSelected).not.toHaveBeenCalled();
+    const firstRow = rowOf(container, "episode-1");
+    expect(firstRow.querySelector(".episode-list-audio-action")).toBeNull();
+    expect(firstRow.querySelector('[aria-label="Downloaded"]')).toBeNull();
 
     const downloadedContainer = document.body.createDiv();
     new PodcastEpisodeList(downloadedContainer, {
@@ -268,8 +335,6 @@ describe("PodcastEpisodeList", () => {
       onSortRequested: vi.fn(),
       getAudioDownloadState: (item) =>
         item.guid === "episode-1" ? "deletion-pending" : "available",
-      onDownloadRequested,
-      onDeleteRequested,
       onUndoDeleteRequested,
     }).render();
 
@@ -288,12 +353,12 @@ describe("PodcastEpisodeList", () => {
       downloadedRow?.querySelector<HTMLButtonElement>(".episode-list-row");
     expect(downloadedSelection?.getAttribute("aria-current")).toBe("true");
     expect(downloadedRow?.classList.contains("active")).toBe(true);
-    const deleteAction = downloadedRow?.querySelector<HTMLButtonElement>(
-      ".episode-list-audio-action",
-    );
-    expect(deleteAction?.textContent).toBe("Delete");
-    expect(deleteAction?.classList.contains("is-delete")).toBe(true);
-    expect(deleteAction?.querySelector("svg")).not.toBeNull();
+    expect(
+      downloadedRow?.querySelector('[role="img"][aria-label="Downloaded"]'),
+    ).not.toBeNull();
+    expect(
+      downloadedRow?.querySelector(".episode-list-audio-action"),
+    ).toBeNull();
 
     downloadedSelection?.focus();
     let caveat = document.body.querySelector<HTMLElement>(
@@ -310,11 +375,6 @@ describe("PodcastEpisodeList", () => {
     );
     expect(caveat?.isConnected).toBe(false);
     downloadedSelection?.blur();
-    downloadedRow
-      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
-      ?.click();
-    expect(onDeleteRequested).toHaveBeenCalledWith(episodes[1]);
-
     const queuedRow = downloadedContainer.querySelector(
       '.episode-list-row[data-episode-guid="episode-1"]',
     )?.parentElement;
@@ -335,7 +395,7 @@ describe("PodcastEpisodeList", () => {
     expect(caveat?.isConnected).toBe(false);
   });
 
-  it("shows truthful percentage or indeterminate progress in place of Download", () => {
+  it("shows truthful percentage or indeterminate progress while it downloads", () => {
     const container = document.body.createDiv();
     const episodes = [
       { ...episode(1), audioUrl: "https://example.com/1.mp3" },
@@ -356,7 +416,6 @@ describe("PodcastEpisodeList", () => {
       sortOrder: "recent",
       getAudioDownloadState: () => "not-downloaded",
       getAudioDownloadProgress: () => progress,
-      onDownloadRequested: vi.fn(),
       onCancelDownloadRequested: cancel,
       onEpisodeSelected: vi.fn(),
       onSortRequested: vi.fn(),
@@ -397,35 +456,8 @@ describe("PodcastEpisodeList", () => {
     progress = null;
     list.refreshAudioDownloadState(episodes[0]);
     expect(row?.querySelector('[role="status"]')).toBeNull();
-    expect(document.activeElement?.textContent).toBe("Download");
-  });
-
-  it("places Autoplay next episode above the count and sort row", () => {
-    const container = document.body.createDiv();
-    new PodcastEpisodeList(container, {
-      episodes: Array.from({ length: 2 }, (_, index) => episode(index + 1)),
-      activeEpisodeGuid: "episode-1",
-      theme: "obsidian",
-      sortOrder: "recent",
-      onEpisodeSelected: vi.fn(),
-      onSortRequested: vi.fn(),
-    }).render();
-
-    const section = container.querySelector(".podcast-episode-list-section");
-    const children = Array.from(section?.children ?? []);
-    const autoplayIndex = children.findIndex((child) =>
-      child.classList.contains("episode-list-autoplay-row"),
+    expect(document.activeElement).toBe(
+      row?.querySelector(".episode-list-row"),
     );
-    const statusIndex = children.findIndex((child) =>
-      child.classList.contains("episode-list-status-row"),
-    );
-
-    expect(autoplayIndex).toBe(1);
-    expect(statusIndex).toBe(autoplayIndex + 1);
-    expect(
-      section?.querySelector(
-        ".episode-list-autoplay-row .podcast-autoplay-container",
-      ),
-    ).not.toBeNull();
   });
 });

@@ -79,6 +79,7 @@ import {
   type SidebarFolderMenuHost,
 } from "./sidebar-folder-menu";
 import { QUEUE_SCOPE } from "../services/playback-queue-service";
+import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 import {
   attachSidebarRootAreaEvents,
   type SidebarRootAreaHost,
@@ -2477,6 +2478,16 @@ export class Sidebar {
         this.showFolderAutoTagModal(folderPath),
       showConfirmModal: (message, onConfirm) =>
         this.showConfirmModal(message, onConfirm),
+      queueAll: this.queueAllHost(),
+    };
+  }
+
+  private queueAllHost(): QueueAllHost {
+    return {
+      queue: this.plugin.playbackQueue,
+      confirm: (message, onConfirm) =>
+        this.showConfirmModal(message, onConfirm),
+      openQueue: () => this.callbacks.onFolderClick(QUEUE_SCOPE),
     };
   }
 
@@ -3743,6 +3754,8 @@ export class Sidebar {
           this.render();
         });
     });
+
+    addQueueAllItem(menu, [feed], this.queueAllHost());
 
     menu.addItem((item: MenuItem) => {
       item

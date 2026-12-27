@@ -7,6 +7,7 @@ import type {
   QueuedMedia,
 } from "../services/playback-queue-service";
 import { queuedMediaKind } from "../services/playback-queue-service";
+import type { PodcastDownloadService } from "../services/podcast-download-service";
 import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
 import { attachLongPress } from "../utils/long-press";
@@ -31,6 +32,7 @@ import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
+import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import { showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
 import { exportQueueNote, exportQueuePlaylist } from "./queue-export";
@@ -630,6 +632,7 @@ export function showQueueItemMenu(
   item: FeedItem,
   open: () => void,
   openQueue: () => void,
+  downloads?: PodcastDownloadService,
 ): void {
   const menu = new Menu();
   menu.addItem((entry) =>
@@ -638,6 +641,7 @@ export function showQueueItemMenu(
   if (queue.canEdit() && queuedMediaKind(item)) {
     addQueueMenuItems(menu, queue, item, openQueue);
   }
+  if (downloads) addPodcastAudioMenuItem(menu, downloads, item);
   menu.showAtMouseEvent(event);
 }
 

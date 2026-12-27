@@ -158,7 +158,7 @@ describe("PodcastPlayer", () => {
     });
   });
 
-  it("plays an existing local episode and lets its row queue or undo deletion", async () => {
+  it("plays an existing local episode and lets its row undo a deletion", async () => {
     const container = document.body.createDiv();
     const app = App.createMock();
     const service = new PodcastDownloadService(app, () => "Audio");
@@ -218,9 +218,7 @@ describe("PodcastPlayer", () => {
         .querySelector(".podcast-download-status")
         ?.classList.contains("is-downloaded"),
     ).toBe(true);
-    row
-      ?.querySelector<HTMLButtonElement>(".episode-list-audio-action")
-      ?.click();
+    void service.queueDeleteEpisode(episode);
     expect(service.isDeletionPending(episode)).toBe(true);
 
     const queuedRow = container.querySelector(
@@ -345,7 +343,7 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
-    it("follows a queued deletion from the row and undoes it from the status line", async () => {
+    it("follows a queued deletion and undoes it from the status line", async () => {
       const container = document.body.createDiv();
       const app = App.createMock();
       const service = new PodcastDownloadService(app, () => "Audio");
@@ -363,9 +361,7 @@ describe("PodcastPlayer", () => {
       ]);
       expect(statusText(container)).toBe("Downloaded on this device");
 
-      container
-        .querySelector<HTMLButtonElement>(".episode-list-audio-action")!
-        .click();
+      void service.queueDeleteEpisode(episode);
       expect(service.isDeletionPending(episode)).toBe(true);
       expect(statusText(container)).toBe("Deletion pending");
       expect(statusLine(container).classList.contains("is-pending")).toBe(true);
@@ -1670,7 +1666,10 @@ describe("PodcastPlayer", () => {
         tags: [{ name: "Topic", color: "#stale", textColor: "#stale" }],
       };
 
-      player.loadEpisode(episode, [episode, { ...episode, guid: "other" }]);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, guid: "other", tags: [] },
+      ]);
 
       const chips = container.querySelectorAll<HTMLElement>(
         ".podcast-tag, .episode-list-row-tag",
@@ -1697,7 +1696,10 @@ describe("PodcastPlayer", () => {
       const player = new PodcastPlayer(container, new App(), "obsidian");
       player.setTagAppearanceSettings(settings);
       const episode = { ...baseEpisode(), tags: [{ name: "Topic" }] };
-      player.loadEpisode(episode, [episode, { ...episode, guid: "other" }]);
+      player.loadEpisode(episode, [
+        episode,
+        { ...episode, guid: "other", tags: [] },
+      ]);
 
       const expectResolvedColors = (background: string, text: string) => {
         const chips = container.querySelectorAll<HTMLElement>(
@@ -2149,12 +2151,14 @@ describe("PodcastPlayer", () => {
 
       player.loadEpisode(ep1, [ep1, ep2]);
 
-      // Enable autoplay via the toggle checkbox
-      const autoplayCheckbox = container.querySelector(
-        ".podcast-autoplay-checkbox",
-      ) as HTMLInputElement;
-      expect(autoplayCheckbox).not.toBeNull();
-      autoplayCheckbox.click();
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Episode list menu"]',
+        )!
+        .click();
+      Menu.lastItems
+        .find(({ title }) => title === "Autoplay next episode")
+        ?.trigger();
 
       const loadSpy = vi.spyOn(player, "loadEpisode");
 
@@ -2194,9 +2198,8 @@ describe("PodcastPlayer", () => {
       player.loadEpisode(ep, [ep, otherEpisode]);
 
       const row = container.querySelector<HTMLElement>(
-        `.episode-list-row[data-episode-guid="${ep.guid}"]`,
+        `.episode-list-row[data-episode-guid="${ep.guid}"] .episode-list-row-progress`,
       );
-      expect(row?.classList.contains("has-progress")).toBe(true);
       expect(row?.style.getPropertyValue("--progress-width")).toBe("25%");
       player.destroy();
     });

@@ -1728,6 +1728,7 @@ export default class RssDashboardPlugin extends Plugin {
       item,
       open,
       () => void this.openQueue(),
+      this.podcastDownloadService,
     );
   }
 

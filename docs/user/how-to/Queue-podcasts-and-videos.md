@@ -35,6 +35,17 @@ Line up podcast episodes and videos from any of your feeds, and play them one af
 
 The same two buttons are in the player, under **Up next**. The lists below a player, **More episodes** and **From the same channel**, have a queue button for each item, and the same menu. Articles without audio or video cannot be queued, and neither can live Twitch channels.
 
+## Add everything from a feed or folder
+
+1. Right-click a feed or folder in the sidebar. On a phone or tablet, press and hold it.
+2. Select **Add all to queue**. If there are more than 100 items, confirm the number.
+
+The podcasts and videos go to the end of the queue, the oldest first. Items that your [keyword rules](Filter-articles-by-keyword.md) hide stay out.
+
+In the podcast player, select **Add all** beside **More episodes** to add every episode of that feed, in the order the list shows.
+
+Both skip items that you finished or that are already in the queue. The message says how many were added, and **Undo** takes them out again.
+
 ## Add new episodes automatically
 
 1. Right-click a podcast or video feed in the sidebar and select **Edit feed**.

@@ -115,19 +115,11 @@ describe("Podcast episode list hover stylesheet", () => {
   });
 
   it("still repaints the hovered row so its hover state stays visible", () => {
-    const isThemed = (selector: string) =>
-      selector.includes("[data-podcast-theme");
-
-    // The base rule keeps the episode container's surface change, and every
-    // theme adds its own hover background on top of it.
-    const baseHoverBackground = hoverDecls().find(
-      (decl) => !isThemed(decl.selector) && decl.prop === "background",
-    );
-    expect(baseHoverBackground).toBeDefined();
-
-    const themeHoverBackgrounds = hoverDecls().filter(
-      (decl) => isThemed(decl.selector) && decl.prop === "background",
-    );
-    expect(themeHoverBackgrounds.length).toBeGreaterThan(0);
+    // One rule serves every theme, which only sets the color (queue.css).
+    expect(
+      hoverDecls()
+        .filter(({ prop }) => prop === "background")
+        .map(({ value }) => value),
+    ).toEqual(["var(--rss-up-next-hover)"]);
   });
 });
