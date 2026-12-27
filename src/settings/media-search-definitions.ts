@@ -70,6 +70,13 @@ const BINDINGS: Record<string, Binding<MediaSettingsPagePlugin>> = {
   "media.youtubeFocusMode": mediaBinding("youtubeFocusMode", (plugin, hide) =>
     plugin.applyVideoFocusMode(hide),
   ),
+  "media.startNextInQueue": {
+    read: (plugin) => plugin.settings.media.startNextInQueue ?? true,
+    write: async (plugin, value) => {
+      plugin.settings.media.startNextInQueue = value as boolean;
+      await plugin.saveSettings();
+    },
+  },
   "media.defaultPlaySpeed": {
     // Dropdown values are strings; the speed is stored as a number.
     read: (plugin) => String(plugin.settings.media.defaultPlaySpeed ?? 1),
@@ -148,6 +155,20 @@ async function confirmAndClearProgress(
       ? `Cleared saved playback progress for ${clearedCount} item${clearedCount === 1 ? "" : "s"}.`
       : "No saved playback progress was found.",
   );
+}
+
+function createQueueGroup({ toggle }: RowBuilders): SettingDefinitionGroup {
+  return {
+    type: "group",
+    heading: "Queue",
+    items: [
+      toggle(
+        "Start the next item automatically",
+        "When a podcast or video finishes, play the next item in the queue",
+        "media.startNextInQueue",
+      ),
+    ],
+  };
 }
 
 function createPlaybackGroup(
@@ -355,6 +376,7 @@ export function createMediaSettingsPage(
     name: "Media",
     items: [
       createPlaybackGroup(plugin, rows),
+      createQueueGroup(rows),
       createVideoGroup(rows),
       createPodcastGroup(rows),
       createDownloadsGroup(plugin, rows, list),

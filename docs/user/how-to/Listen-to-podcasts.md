@@ -28,7 +28,7 @@ Play podcast episodes in the Reader, jump between chapters, keep timestamps in a
 
 **Sleep timer** stops playback after 5 to 120 minutes, or at **End of episode**. Closing the Reader or opening something else in it cancels the timer.
 
-To continue with the next episode by itself, turn on **Autoplay next episode** above the list. It follows the order you chose there, **Sort: Newest** or **Sort: Oldest**.
+To continue with the next episode by itself, turn on **Autoplay next episode** above the list. It follows the order you chose there, **Sort: Newest** or **Sort: Oldest**. To mix shows, or podcasts and videos, [use the queue](Queue-podcasts-and-videos.md).
 
 The plugin remembers where you stopped. To turn this off, use **Settings → RSS Dashboard → Media → Remember playback progress**. To change the look of the player, use **Player theme** on the same page.
 
@@ -54,7 +54,7 @@ _Added in 3.0.0._
 2. The episode's note opens with a new link under **Timestamps**, and the cursor is ready for your comment. If the episode has no saved note yet, the plugin saves one first.
 3. Switch back to the Reader to return to the player.
 
-Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Show note markers** turns these markers on and off.
+Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Hide markers** and **Show markers** switch them off and on, and appear only when there are markers.
 
 To capture while you type in the note, give **RSS Dashboard: Add podcast timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
 

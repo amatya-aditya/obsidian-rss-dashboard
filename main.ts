@@ -48,9 +48,12 @@ import {
   RSS_SMALLWEB_VIEW_TYPE,
 } from "./src/views/kagi-smallweb-view";
 import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
-import { FeedParser } from "./src/services/feed-parser";
+import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
+import { PlaybackQueueService } from "./src/services/playback-queue-service";
+import type { ShowPlayerItemMenu } from "./src/views/queue-playback";
+import { showQueueItemMenu } from "./src/views/queue-view";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
 import { FullBackupScheduler } from "./src/services/full-backup-scheduler";
@@ -343,6 +346,21 @@ export default class RssDashboardPlugin extends Plugin {
   public readonly podcastDeletionQueue: PodcastDeletionQueue;
   public readonly podcastDownloadService: PodcastDownloadService;
   public readonly podcastDownloadRetention: PodcastDownloadRetention;
+  public readonly playbackQueue = new PlaybackQueueService({
+    getSettings: () => this.settings,
+    saveSettings: () => this.saveSettings(),
+    setRead: (item, read) => void this.updateArticleFromReader(item, { read }),
+    setPosition: (item, position, duration) =>
+      this.updatePlaybackProgress(
+        item.feedUrl,
+        item.guid,
+        position,
+        duration,
+        true,
+        item,
+      ),
+    isReadOnly: () => this.isStorageWriteBlocked,
+  });
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
@@ -614,12 +632,7 @@ export default class RssDashboardPlugin extends Plugin {
       this.settings.media,
       () => this.settings.folders,
       () => feedProxyFromSettings(this.settings),
-      () => ({
-        protectStarred: this.settings.protectStarred,
-        protectSaved: this.settings.protectSaved,
-        protectTagged: this.settings.protectTagged,
-        protectUnread: this.settings.protectUnread,
-      }),
+      () => retentionProtectionsOf(this.settings),
       () => this.settings.useFirstSeenDateFallback,
     );
     this.articleSaver = new ArticleSaver(
@@ -880,6 +893,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async refreshDashboardViews(): Promise<void> {
+    this.playbackQueue.notify();
     const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
@@ -1429,6 +1443,10 @@ export default class RssDashboardPlugin extends Plugin {
             },
             podcastDownloadService: this.podcastDownloadService,
             openReaderSettings: () => this.openReaderSettingsModal(),
+            playbackQueue: this.playbackQueue,
+            openQueue: () => void this.openQueue(),
+            showPlayerItemMenu: (...args) =>
+              void this.showPlayerItemMenu(...args),
           },
         ),
     );
@@ -1454,6 +1472,14 @@ export default class RssDashboardPlugin extends Plugin {
       name: "Open dashboard",
       callback: () => {
         void this.activateView();
+      },
+    });
+
+    this.addCommand({
+      id: "open-queue",
+      name: "Open queue",
+      callback: () => {
+        void this.openQueue();
       },
     });
 
@@ -1663,6 +1689,30 @@ export default class RssDashboardPlugin extends Plugin {
     } catch {
       new Notice("Error opening RSS Dashboard view");
     }
+  }
+
+  public async openQueue(): Promise<void> {
+    await this.activateView();
+    (await this.getActiveDashboardView())?.openQueue();
+  }
+
+  /** The dashboard owns the article menu, so a player asks it for one. */
+  private async showPlayerItemMenu(
+    ...args: Parameters<ShowPlayerItemMenu>
+  ): Promise<void> {
+    const dashboard = await this.getActiveDashboardView();
+    if (dashboard) {
+      dashboard.showPlayerItemMenu(...args);
+      return;
+    }
+    const [event, item, , open] = args;
+    showQueueItemMenu(
+      event,
+      this.playbackQueue,
+      item,
+      open,
+      () => void this.openQueue(),
+    );
   }
 
   async activateDiscoverView() {

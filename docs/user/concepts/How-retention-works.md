@@ -56,6 +56,8 @@ The settings are in **Settings → RSS Dashboard → General**, under **Protecte
 
 One protection is enough to keep an article. Tags that are added automatically count too. If a feed or folder has auto-tags, **Protect tagged articles** can keep all of its articles.
 
+_Added in 3.0.0:_ an episode or video in the [queue](../how-to/Queue-podcasts-and-videos.md) is always protected, until it leaves the queue.
+
 ## Which date counts
 
 Auto-delete and max items use the publish date that the feed gives, not the date you received the article. If you add a feed that was last updated two months ago, its articles are already too old for a 30-day limit.

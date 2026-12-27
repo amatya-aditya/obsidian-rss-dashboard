@@ -14,7 +14,10 @@ import {
 } from "../../services/tag-applier";
 import { getDefaultItemLimit } from "../../utils/mobile-settings";
 import { resolveTagObjects } from "../../utils/tag-resolver";
-import { applyFeedRetentionLimits } from "../../services/feed-parser/feed-retention.js";
+import {
+  applyFeedRetentionLimits,
+  retentionProtectionsOf,
+} from "../../services/feed-parser/feed-retention.js";
 
 /**
  * The modal state the Save action reads. The modal builds it per call with
@@ -194,12 +197,7 @@ function trimItemsToLimit(
         maxItemsLimit: newMaxItemsLimit,
       },
       {
-        protections: {
-          protectStarred: host.plugin.settings.protectStarred,
-          protectSaved: host.plugin.settings.protectSaved,
-          protectTagged: host.plugin.settings.protectTagged,
-          protectUnread: host.plugin.settings.protectUnread,
-        },
+        protections: retentionProtectionsOf(host.plugin.settings),
         useFirstSeenDateFallback: host.plugin.settings.useFirstSeenDateFallback,
       },
     );
