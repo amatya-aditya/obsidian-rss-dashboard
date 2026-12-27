@@ -8,6 +8,18 @@ export interface QueueListItem {
   kind: "podcast" | "video" | "twitch";
 }
 
+/** What is left to play of these, and how many have no known length. */
+export function queueLength(items: readonly Pick<QueueListItem, "item">[]): {
+  seconds: number;
+  unknown: number;
+} {
+  const lengths = items.map(({ item }) => remainingSeconds(item));
+  return {
+    seconds: lengths.reduce<number>((sum, one) => sum + (one ?? 0), 0),
+    unknown: lengths.filter((length) => length === null).length,
+  };
+}
+
 export interface QueueFilters {
   text: string;
   kind: "all" | "podcast" | "video";

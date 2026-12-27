@@ -1,5 +1,5 @@
 import { closeOnAndroidBack } from "../utils/android-back-guard";
-import { ItemView, WorkspaceLeaf, Notice, setIcon } from "obsidian";
+import { type Menu, ItemView, WorkspaceLeaf, Notice, setIcon } from "obsidian";
 import {
   FeedMetadata,
   CategoryPath,
@@ -8,6 +8,7 @@ import {
   FollowStatus,
 } from "../types/discover-types";
 import { RssDashboardSettings, Feed } from "../types/types";
+import { addSettingsItem } from "./queue-tab";
 import { FeedPreviewModal } from "../modals/feed-preview-modal";
 import { feedProxyFromSettings } from "../utils/proxy-utils";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
@@ -92,6 +93,16 @@ export class DiscoverView extends ItemView {
 
   getDisplayText(): string {
     return "RSS Discover";
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    if (source !== "more-options") return;
+    addSettingsItem(
+      menu,
+      "RSS Dashboard settings",
+      () => void this.plugin.openSettingsToTab("General"),
+    );
   }
 
   getIcon(): string {

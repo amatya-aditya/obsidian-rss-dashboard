@@ -1,4 +1,5 @@
 import {
+  type Menu,
   ItemView,
   WorkspaceLeaf,
   Notice,
@@ -7,6 +8,7 @@ import {
   debounce,
 } from "obsidian";
 import { Feed } from "../types/types";
+import { addSettingsItem } from "./queue-tab";
 import type RssDashboardPlugin from "../../main";
 import { setCssProps } from "../utils/platform-utils";
 import { addInputClearButton } from "../utils/input-clear-button";
@@ -55,6 +57,16 @@ export class KagiSmallwebView extends ItemView {
 
   getDisplayText(): string {
     return "Kagi Smallweb";
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    if (source !== "more-options") return;
+    addSettingsItem(
+      menu,
+      "RSS Dashboard settings",
+      () => void this.plugin.openSettingsToTab("General"),
+    );
   }
 
   getIcon(): string {

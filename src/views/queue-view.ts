@@ -14,7 +14,6 @@ import {
   describeLength,
   formatLength,
   mediaLengthSeconds,
-  remainingSeconds,
 } from "../utils/media-length";
 import {
   filterQueue,
@@ -22,6 +21,7 @@ import {
   isQueueFiltered,
   NO_QUEUE_FILTERS,
   QUEUE_SORTS,
+  queueLength,
   type QueueFilters,
 } from "../utils/queue-list";
 import { setCssProps } from "../utils/platform-utils";
@@ -31,6 +31,7 @@ import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
+import { addQueuePlaceItems, type QueuePlace } from "./queue-tab";
 import { showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
 import { exportQueueNote, exportQueuePlaylist } from "./queue-export";
@@ -43,7 +44,10 @@ export interface QueueViewHost {
   queue: PlaybackQueueService;
   getSettings: () => RssDashboardSettings;
   play: (item: FeedItem) => void;
-  toggleSidebar: () => void;
+  /** Absent where the queue has no sidebar beside it. */
+  toggleSidebar?: () => void;
+  /** Absent in the queue's own tab. */
+  openIn?: (place: QueuePlace) => void;
   /** Opens the settings page with the Queue group. */
   openSettings: () => void;
   turnOnStatistics: () => Promise<void>;
@@ -139,13 +143,16 @@ export class QueueView {
 
   private renderHeader(parent: HTMLElement): void {
     const header = parent.createDiv("rss-dashboard-queue-header");
-    createIconButton({
-      parent: header,
-      cls: "clickable-icon",
-      label: "Toggle sidebar",
-      icon: "panel-left",
-      onClick: () => this.host.toggleSidebar(),
-    });
+    const { toggleSidebar } = this.host;
+    if (toggleSidebar) {
+      createIconButton({
+        parent: header,
+        cls: "clickable-icon",
+        label: "Toggle sidebar",
+        icon: "panel-left",
+        onClick: () => toggleSidebar(),
+      });
+    }
     header.createEl("h2", { text: "Queue" });
     if (this.host.queue.canEdit()) {
       createIconButton({
@@ -253,10 +260,8 @@ export class QueueView {
 
   private describeQueue(all: readonly QueuedMedia[]): string {
     const parts = [`${all.length} item${all.length === 1 ? "" : "s"}`];
-    const lengths = all.map(({ item }) => remainingSeconds(item));
-    const total = lengths.reduce<number>((sum, one) => sum + (one ?? 0), 0);
-    if (total > 0) parts.push(`${formatLength(total)} left`);
-    const unknown = lengths.filter((length) => length === null).length;
+    const { seconds, unknown } = queueLength(all);
+    if (seconds > 0) parts.push(`${formatLength(seconds)} left`);
     if (unknown > 0) parts.push(`${unknown} of unknown length`);
     const missing = this.host.queue.missingCount();
     if (missing > 0) parts.push(`${missing} not on this device yet`);
@@ -595,6 +600,11 @@ export class QueueView {
         .setDisabled(playableEpisodes(entries).length === 0)
         .onClick(() => void exportQueuePlaylist(app, entries)),
     );
+    const { openIn } = this.host;
+    if (openIn) {
+      menu.addSeparator();
+      addQueuePlaceItems(menu, openIn);
+    }
     menu.addSeparator();
     menu.addItem((entry) =>
       entry
