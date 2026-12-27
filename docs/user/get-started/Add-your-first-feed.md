@@ -3,6 +3,8 @@ type: tutorial
 since: 1.0.0
 verified: 9bb49ab4
 covers:
+  - src/discover/live-sources.ts
+  - src/discover/starter-packs.ts
   - src/modals/feed-manager/add-feed-modal.ts
   - src/modals/feed-manager/add-feed-options-section.ts
   - src/modals/queue-question-modal.ts
@@ -10,6 +12,7 @@ covers:
   - src/services/uri-action-handler.ts
   - src/views/discover-adder.ts
   - src/views/discover-feed-page.ts
+  - src/views/discover-front-page.ts
   - src/views/discover-page.ts
   - src/views/discover-small-web.ts
 ---
@@ -66,11 +69,11 @@ obsidian://rss-dashboard?vault=<encoded-vault-name>
 
 ## Pick a feed from Discover
 
-Discover is a list of 200 selected feeds that comes with the plugin. It opens in the dashboard, next to your own feeds.
+Discover helps you find feeds. It comes with a list of 200 selected feeds, and opens in the dashboard, next to your own feeds.
 
 1. In the sidebar toolbar, select **Discover** (the compass icon). You can also run **RSS Dashboard: Open RSS Discover** from the command palette.
-2. Select a topic that interests you, such as **Technology**. **More topics** shows the rest. **Search feeds** (the magnifying glass) finds a feed by name, description, topic or tag, and also takes the address of a feed or website.
-3. Select a feed to see its latest articles. Nothing is added yet. **Back to Discover** returns to the list.
+2. Under **Topics**, select a topic that interests you, such as **Technology**. **See all 200** shows the whole list. **Search feeds** (the magnifying glass) finds a feed by name, description, topic or tag, and also takes the address of a feed or website.
+3. Select a feed to see its latest articles. Nothing is added yet. The back button returns to the list.
 4. Select **Add**. The feed goes to the **Uncategorized** folder, and the button changes to **Added**. To choose another folder, select **Move** in the message, or select **Added** and then **Move to folder**.
 5. Select **All feeds** in the sidebar to return to your articles.
 
@@ -80,6 +83,15 @@ Discover is a list of 200 selected feeds that comes with the plugin. It opens in
 
 **Add all**, in the first row, adds every feed in the list that you do not have yet. It first shows how many feeds that is and lets you choose the folder. The button next to it sorts the list. **View and type** (the menu icon) switches between a list and cards, and shows only one type of feed, such as **Podcast**.
 
+The first page of Discover also has these:
+
+- **Starter packs** are small groups of feeds. The button on a pack adds its feeds to a folder with the name of the pack.
+- **Top podcasts** shows the most popular shows on Apple Podcasts in your region.
+- **Videos** shows YouTube channels: some that come with the plugin, and small channels from a list that Kagi keeps.
+- **New on the Small Web** shows recent posts from independent blogs.
+
+The podcasts, small channels and blog posts are live lists. The plugin loads them from Apple, Kagi and Bear Blog while Discover is open. To stop this, go to **Settings → RSS Dashboard → General → Global feeds** and turn off **Live lists in Discover**. See [Network use](../reference/Network-use.md#live-lists-in-discover).
+
 After you add a podcast or video feed, the plugin asks whether its new items should go to your [queue](../how-to/Queue-podcasts-and-videos.md). Select **Never show again** to stop the question. To turn it back on, go to **Settings → RSS Dashboard → Media → Queue** and turn on **Ask about the queue after adding a feed**.
 
 You now have two feeds. Go on to [Read and save articles](Read-and-save-articles.md), or read on for two more places to find feeds.
@@ -88,7 +100,7 @@ You now have two feeds. Go on to [Read and save articles](Read-and-save-articles
 
 _Added in 2.2.0._
 
-1. In Discover, select the **Small Web** topic. A list of recent posts from independent blogs opens. Kagi, the company behind the search engine, chooses the blogs.
+1. In Discover, select the **Small Web** topic. A list of recent posts from independent blogs opens. The posts come from Kagi Small Web, whose blogs are chosen by the company behind the Kagi search engine, and from Bear Blog, a blogging service. The topic needs **Live lists in Discover** to be on.
 2. Select a post to read it on its website.
 3. Select **Add** to follow the blog.
 
