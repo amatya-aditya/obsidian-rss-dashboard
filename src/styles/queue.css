@@ -138,6 +138,12 @@
   font-weight: var(--font-semibold);
 }
 
+.rss-dashboard-queue-selection-bar button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+}
+
 /* A click with Shift selects rows, not their text. */
 .rss-dashboard-queue-list.is-selecting .rss-dashboard-queue-row-content {
   cursor: pointer;
@@ -685,11 +691,17 @@
 @media (hover: none) and (pointer: coarse) {
   .rss-player-list-item button.rss-player-list-queue-button,
   .rss-dashboard-queue .clickable-icon,
-  .rss-dashboard-queue-selection-bar button,
   .rss-dashboard-up-next button,
   .rss-dashboard-up-next button.rss-dashboard-up-next-item {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* The buttons look 32px high and take a tap on 44px. */
+  .rss-dashboard-queue-selection-bar button::after {
+    position: absolute;
+    inset: -6px 0;
+    content: "";
   }
 
   /* Six buttons and the title fit side by side from 320px on. */
