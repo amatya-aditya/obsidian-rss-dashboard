@@ -1327,12 +1327,17 @@ export class RssDashboardView extends ItemView {
       isMobile: Platform.isMobile,
     });
     this.register(() => this.queueView?.destroy());
-    this.register(queue.subscribe(() => this.sidebar?.refreshQueueRow()));
+    this.register(
+      queue.subscribe(() => {
+        this.sidebar?.refreshQueueRow();
+        this.mobileSidebarModal?.refreshQueueRow();
+      }),
+    );
     this.registerInterval(
-      window.setInterval(
-        () => this.sidebar?.updateQueueRowText(),
-        QUEUE_ROW_UPDATE_MS,
-      ),
+      window.setInterval(() => {
+        this.sidebar?.updateQueueRowTime();
+        this.mobileSidebarModal?.updateQueueRowTime();
+      }, QUEUE_ROW_UPDATE_MS),
     );
   }
 

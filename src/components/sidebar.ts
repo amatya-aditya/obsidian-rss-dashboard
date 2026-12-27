@@ -1186,7 +1186,7 @@ export class Sidebar {
   }
 
   /** Keeps the time in the Queue row current while something plays. */
-  public updateQueueRowText(): void {
+  public updateQueueRowTime(): void {
     const queue = this.plugin.playbackQueue;
     const textEl = this.container.querySelector(".rss-dashboard-queue-time");
     if (!queue || !textEl) return;
