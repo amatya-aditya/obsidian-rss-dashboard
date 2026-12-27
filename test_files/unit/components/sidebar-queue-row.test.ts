@@ -28,18 +28,27 @@ describe("Queue row in the sidebar", () => {
 
   it("shows the number of items and the time that is left", () => {
     const items = [entry("a", "20:00"), entry("b", "10:15")];
-    expect(describeQueueRow(items, display())).toBe("2 | 30m15s");
+    expect(describeQueueRow(items, display())).toEqual({
+      name: "Queue (2)",
+      time: "30m15s",
+    });
     expect(
       describeQueueRow(items, { ...display(), showQueueTime: false }),
-    ).toBe("2");
+    ).toEqual({ name: "Queue (2)", time: "" });
     expect(
       describeQueueRow(items, { ...display(), showQueueCount: false }),
-    ).toBe("30m15s");
+    ).toEqual({ name: "Queue", time: "30m15s" });
   });
 
   it("leaves out a time that no item gives, and an empty queue", () => {
-    expect(describeQueueRow([entry("a")], display())).toBe("1");
-    expect(describeQueueRow([], display())).toBe("");
+    expect(describeQueueRow([entry("a")], display())).toEqual({
+      name: "Queue (1)",
+      time: "",
+    });
+    expect(describeQueueRow([], display())).toEqual({
+      name: "Queue",
+      time: "",
+    });
   });
 
   it("drops the seconds from an hour on", () => {

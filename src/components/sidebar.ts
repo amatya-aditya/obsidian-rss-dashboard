@@ -1155,14 +1155,17 @@ export class Sidebar {
     row.setAttr("tabindex", "-1");
     this.registerSidebarRow({ type: "queue" }, row);
     setIcon(row.createSpan("rss-dashboard-queue-button-icon"), "list-music");
+    const { name, time } = describeQueueRow(
+      queue.items(),
+      this.settings.display,
+    );
     row
       .createDiv("rss-dashboard-all-feeds-label-container")
-      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: "Queue" });
-    const text = describeQueueRow(queue.items(), this.settings.display);
-    if (text) {
+      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: name });
+    if (time) {
       row
         .createDiv("rss-dashboard-all-feeds-right")
-        .createDiv({ cls: "rss-dashboard-queue-count", text });
+        .createDiv({ cls: "rss-dashboard-queue-time", text: time });
     }
     applySidebarRowSemantics(row, { current: isActive });
     row.addEventListener("click", () => {
@@ -1185,10 +1188,10 @@ export class Sidebar {
   /** Keeps the time in the Queue row current while something plays. */
   public updateQueueRowText(): void {
     const queue = this.plugin.playbackQueue;
-    const textEl = this.container.querySelector(".rss-dashboard-queue-count");
+    const textEl = this.container.querySelector(".rss-dashboard-queue-time");
     if (!queue || !textEl) return;
-    const text = describeQueueRow(queue.items(), this.settings.display);
-    if (textEl.textContent !== text) textEl.setText(text);
+    const { time } = describeQueueRow(queue.items(), this.settings.display);
+    if (textEl.textContent !== time) textEl.setText(time);
   }
 
   /** Shows the queue's new item count without redrawing the sidebar. */

@@ -222,7 +222,7 @@
   color: var(--text-muted);
 }
 
-.rss-dashboard-queue-count {
+.rss-dashboard-queue-time {
   padding-inline-end: 6px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);

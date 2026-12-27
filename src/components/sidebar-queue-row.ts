@@ -13,21 +13,20 @@ export interface QueueRowHost {
   save: () => void;
 }
 
-/** What the Queue row shows at its end, such as "2 | 30m15s" (#2318). */
+/** The Queue row's name, such as "Queue (2)", and its time, such as "30m15s". */
 export function describeQueueRow(
   items: readonly QueueListItem[],
   display: DisplaySettings,
-): string {
-  if (items.length === 0) return "";
+): { name: string; time: string } {
   const { seconds } = queueLength(items);
-  return [
-    display.showQueueCount === false ? "" : String(items.length),
-    display.showQueueTime === false || seconds === 0
-      ? ""
-      : formatShortLength(seconds),
-  ]
-    .filter(Boolean)
-    .join(" | ");
+  const showsCount = items.length > 0 && display.showQueueCount !== false;
+  return {
+    name: showsCount ? `Queue (${items.length})` : "Queue",
+    time:
+      display.showQueueTime === false || seconds === 0
+        ? ""
+        : formatShortLength(seconds),
+  };
 }
 
 export function showQueueRowMenu(

@@ -62,7 +62,7 @@ Use any of these:
 - Select **Show queue** in the message that appears when you add something.
 - Run **RSS Dashboard: Open queue** from the command palette.
 
-The row in the sidebar shows how many items wait and how long they take, such as `2 | 30m15s`. The time leaves out what you already played, and items of unknown length. To change the row, right-click it, or press and hold it on a phone or tablet:
+The row in the sidebar shows how many items wait and how long they take, such as **Queue (2)** and `30m15s`. The time leaves out what you already played, and items of unknown length. To change the row, right-click it, or press and hold it on a phone or tablet:
 
 - **Items in queue** and **Total queue time** turn the two numbers on or off.
 - **Hide from sidebar** hides the row. To show it again, turn on **Settings → RSS Dashboard → Sidebar → Show Queue in the sidebar**.
