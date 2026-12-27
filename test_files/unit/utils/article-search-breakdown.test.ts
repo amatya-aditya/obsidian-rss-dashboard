@@ -13,6 +13,13 @@ describe("describeArticleSearchDraft", () => {
     ).toEqual(["JavaScript regex examples: /^OpenAI/i and /podcast|video/."]);
   });
 
+  it("says that Match case is on before a search is typed", () => {
+    expect(describeArticleSearchDraft({ query: "", matchCase: true })).toEqual([
+      "JavaScript regex examples: /^OpenAI/i and /podcast|video/.",
+      "Match case is enabled: plain text must match upper and lower case.",
+    ]);
+  });
+
   it("describes plain text that ignores case", () => {
     expect(
       describeArticleSearchDraft({

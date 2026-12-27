@@ -17,7 +17,8 @@
   z-index: 1;
 }
 .workspace-leaf.rss-reader-returning {
-  animation: rss-reader-swipe-return 0.18s ease-out both;
+  animation: rss-reader-swipe-return 0.28s cubic-bezier(0.32, 0.72, 0, 1) both;
+  will-change: transform;
   pointer-events: none;
 }
 @keyframes rss-reader-swipe-return {

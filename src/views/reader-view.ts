@@ -196,7 +196,7 @@ interface ReaderHostPlugin extends StorageRecoveryHost {
   isReadOnlyStorage?: boolean;
   isStorageWriteBlocked?: boolean;
 }
-const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 250;
+const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 400;
 /** Per-Obsidian-session return target; navigation state is never persisted. */
 const lastClosedMainReaderArticles = new WeakMap<App, FeedItem>();
 
