@@ -140,26 +140,46 @@ describe("compact list rows and row gestures (#2292)", () => {
     ]);
   });
 
-  it("shows an icon for each state of the article, and follows a tag change", () => {
-    const { h, row, article } = setup(
-      {},
-      { article: { read: true, saved: true } },
-    );
+  it("shows an icon for each state of the article", () => {
+    const { row } = setup({}, { article: { read: true, saved: true } });
     const labels = Array.from(
       row.querySelectorAll(".rss-dashboard-compact-marks [role=img]"),
     ).map((el) => el.getAttribute("aria-label"));
 
-    expect(labels).toEqual(["Starred", "Read", "Saved", "Has tags"]);
+    expect(labels.slice(0, 3)).toEqual(["Starred", "Read", "Saved"]);
     expect(row.classList.contains("read")).toBe(true);
     expect(row.classList.contains("saved")).toBe(true);
-    expect(row.classList.contains("tagged")).toBe(false);
+  });
+
+  it("shows one icon per tag in its color, and follows a tag change", () => {
+    const tag = (name: string, color: string) => ({ name, color });
+    const tags = [
+      tag("Red", "#ff0000"),
+      tag("Blue", "#0000ff"),
+      tag("Green", "#00ff00"),
+    ];
+    const { h, row, article } = setup({}, { article: { tags } });
+    const group = row.querySelector(".rss-dashboard-compact-tag-marks");
+    const colors = () =>
+      Array.from(
+        group?.querySelectorAll<HTMLElement>(
+          ".rss-dashboard-compact-tag-mark",
+        ) ?? [],
+      ).map((el) => el.style.getPropertyValue("--tag-color"));
+
+    expect(colors()).toEqual(["#ff0000", "#0000ff", "#00ff00"]);
+    expect(group?.getAttribute("aria-label")).toBe("Tags: Red, Blue, Green");
+    expect(group?.textContent).toBe("");
+
     h.list.updateArticleInPlace({
       ...article,
-      tags: [{ name: "Later", color: "#ff0000" }],
+      tags: [...tags, ...["4", "5", "6"].map((name) => tag(name, "#ffffff"))],
     });
-    expect(row.classList.contains("tagged")).toBe(true);
+    expect(colors()).toHaveLength(4);
+    expect(group?.textContent).toBe("+2");
+
     h.list.updateArticleInPlace({ ...article, tags: [] });
-    expect(row.classList.contains("tagged")).toBe(false);
+    expect(group?.childNodes).toHaveLength(0);
   });
 
   it.each([

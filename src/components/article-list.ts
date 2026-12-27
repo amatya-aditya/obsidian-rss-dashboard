@@ -95,7 +95,7 @@ import { showRowSwipeUndo } from "./article-list/utils/row-swipe-undo";
 import {
   COMPACT_ROW_CLASS,
   createCompactTagContainer,
-  TAGGED_CLASS,
+  renderCompactTagMarks,
 } from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
@@ -1437,7 +1437,6 @@ export class ArticleList {
     articleEl.classList.toggle("read", !!article.read);
     articleEl.classList.toggle("unread", !article.read);
     articleEl.classList.toggle("saved", !!article.saved);
-    articleEl.classList.toggle(TAGGED_CLASS, !!article.tags?.length);
     articleEl.classList.toggle("starred", !!article.starred);
     articleEl.classList.toggle("unstarred", !article.starred);
 
@@ -1506,6 +1505,7 @@ export class ArticleList {
 
   private syncArticleTags(articleEl: HTMLElement, article: FeedItem): void {
     const tags = article.tags || [];
+    renderCompactTagMarks(articleEl, tags, this.settings);
     const existingContainers = Array.from(
       articleEl.querySelectorAll<HTMLElement>(".rss-dashboard-tag-container"),
     );
