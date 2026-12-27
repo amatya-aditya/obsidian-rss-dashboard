@@ -352,7 +352,7 @@ describe("QueuePlayback", () => {
   it("steps from an item outside the queue to the one that plays next", () => {
     const s = playing();
     s.queue.remove([s.a]);
-    expect(button(s.parent, "Previous in the queue").disabled).toBe(true);
+    expect(s.parent.querySelector('[aria-label^="Previous"]')).toBeNull();
     button(s.parent, "Next in the queue: Episode b").click();
     expect(s.play).toHaveBeenCalledWith(s.b);
   });

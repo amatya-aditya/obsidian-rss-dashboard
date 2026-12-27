@@ -359,9 +359,8 @@
 }
 
 .rss-dashboard-up-next .rss-dashboard-up-next-actions button {
-  flex: 1;
+  flex: 1 0 auto;
   gap: 6px;
-  min-width: 0;
   padding-inline: 8px;
 }
 
@@ -377,7 +376,8 @@
 
 @media (hover: none) and (pointer: coarse) {
   .rss-dashboard-queue .clickable-icon,
-  .rss-dashboard-up-next button {
+  .rss-dashboard-up-next button,
+  .rss-dashboard-up-next button.rss-dashboard-up-next-item {
     min-width: 44px;
     min-height: 44px;
   }
