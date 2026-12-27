@@ -9,6 +9,7 @@ import {
   type RssDashboardSettings,
   type Tag,
 } from "../../../src/types/types";
+import { readStatusBar, hiddenByRules } from "./status-bar-reader";
 
 type ReaderState = {
   currentItem: FeedItem;
@@ -121,8 +122,11 @@ function fixture(configure?: (settings: RssDashboardSettings) => void) {
       view.containerEl.querySelectorAll(".rss-dashboard-article-item"),
     ).map((el) => el.id);
   const status = () =>
-    view.containerEl.querySelector(".rss-dashboard-filter-subheader")
-      ?.textContent ?? "";
+    Object.values(
+      (({ counts, rules }) => ({ counts, rules }))(
+        readStatusBar(view.containerEl),
+      ),
+    ).join(" / ");
   const update = (kind: "star" | "read" | "tag") => {
     if (kind === "star") reader.actionToggleStarStatus();
     else if (kind === "read") reader.actionToggleReadStatus();
@@ -193,7 +197,7 @@ describe.each(ruleSources)(
         expect(f.rows()).toEqual(["article-allowed"]);
         expect(f.status()).toContain("Showing 1");
         expect(f.status()).toContain(
-          `Articles retrieved: 2 | Excluded by global keyword rules: ${globalExcluded} | Excluded by per-feed keyword rules: ${feedExcluded}`,
+          hiddenByRules(globalExcluded, feedExcluded),
         );
         f.view.render();
         expect(f.rows()).toEqual(["article-allowed"]);
@@ -242,9 +246,7 @@ describe.each(ruleSources)(
       f.update("star");
       await vi.waitFor(() => expect(f.rows()).toEqual(["article-allowed"]));
       expect(f.status()).toContain("Showing 1");
-      expect(f.status()).toContain(
-        `Articles retrieved: 2 | Excluded by global keyword rules: ${globalExcluded} | Excluded by per-feed keyword rules: ${feedExcluded}`,
-      );
+      expect(f.status()).toContain(hiddenByRules(globalExcluded, feedExcluded));
     });
   },
 );
@@ -262,9 +264,7 @@ it("lets a feed override a global exclusion and insert an eligible article", asy
   await Promise.resolve();
   expect(f.rows()).toHaveLength(2);
   expect(f.status()).toContain("Showing 2");
-  expect(f.status()).toContain(
-    "Articles retrieved: 2 | Excluded by global keyword rules: 0 | Excluded by per-feed keyword rules: 0",
-  );
+  expect(f.status()).toContain(hiddenByRules(0, 0));
 });
 
 it.each(["disabled", "empty", "missing"] as const)(

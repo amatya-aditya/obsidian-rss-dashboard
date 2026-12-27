@@ -56,7 +56,8 @@ function cloneSettings(): RssDashboardSettings {
 }
 
 interface ViewWithSubheader {
-  renderFilterSubheader(container: HTMLElement): void;
+  renderDataAlerts(container: HTMLElement): void;
+  renderDashboardStatusBar(articles: HTMLElement, matches?: number): void;
 }
 
 async function renderSubheader(options: {
@@ -88,7 +89,10 @@ async function renderSubheader(options: {
   ) as unknown as ViewWithSubheader;
 
   const container = document.body.createDiv();
-  view.renderFilterSubheader(container);
+  view.renderDataAlerts(container);
+  view.renderDashboardStatusBar(
+    container.createDiv({ cls: "rss-dashboard-articles" }),
+  );
   return container;
 }
 
@@ -110,14 +114,11 @@ describe("Dashboard unreadable user-state alert", () => {
     expect(alert?.textContent).toContain("not being saved");
   });
 
-  it("keeps the alert outside the collapsible content so collapsing the strip cannot hide it", async () => {
+  it("keeps the alert above the title, so neither status bar mode nor scrolling hides it", async () => {
     const container = await renderSubheader({ userStateUnreadable: true });
 
     const alert = container.querySelector(".rss-dashboard-user-state-alert");
-    expect(
-      alert?.closest(".rss-dashboard-filter-subheader-content"),
-    ).toBeNull();
-    expect(alert?.closest(".rss-dashboard-filter-subheader")).not.toBeNull();
+    expect(alert?.closest(".rss-dashboard-articles")).toBeNull();
   });
 
   it("still shows the alert when the user has turned the filter status bar off", async () => {
@@ -129,9 +130,7 @@ describe("Dashboard unreadable user-state alert", () => {
     expect(
       container.querySelector(".rss-dashboard-user-state-alert"),
     ).not.toBeNull();
-    expect(
-      container.querySelector(".rss-dashboard-refresh-status-row"),
-    ).toBeNull();
+    expect(container.querySelector(".rss-dashboard-status-bar")).toBeNull();
   });
 
   it("shows no alert when user-state.json is healthy", async () => {
@@ -140,9 +139,7 @@ describe("Dashboard unreadable user-state alert", () => {
     expect(
       container.querySelector(".rss-dashboard-user-state-alert"),
     ).toBeNull();
-    expect(
-      container.querySelector(".rss-dashboard-refresh-status-row"),
-    ).not.toBeNull();
+    expect(container.querySelector(".rss-dashboard-status-bar")).not.toBeNull();
   });
 
   it("renders nothing when healthy and the filter status bar is turned off", async () => {
@@ -152,7 +149,9 @@ describe("Dashboard unreadable user-state alert", () => {
     });
 
     expect(
-      container.querySelector(".rss-dashboard-filter-subheader"),
+      container.querySelector(
+        ".rss-dashboard-data-alerts, .rss-dashboard-status-bar",
+      ),
     ).toBeNull();
   });
 });
@@ -178,9 +177,7 @@ describe("Dashboard hidden storage folder alert", () => {
     expect(alert?.textContent).toContain(
       "renamed or moved the folder yourself",
     );
-    expect(
-      alert?.closest(".rss-dashboard-filter-subheader-content"),
-    ).toBeNull();
+    expect(alert?.closest(".rss-dashboard-articles")).toBeNull();
   });
 
   it("names the plugin folder and the move to a visible folder, and does not offer Repair", async () => {

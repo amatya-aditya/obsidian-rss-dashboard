@@ -4,7 +4,6 @@ import {
   formatRefreshStatusTime,
   getFailingFeeds,
   getRefreshStatus,
-  getRefreshStatusSegments,
 } from "../../../src/utils/refresh-status";
 
 function createFeed(overrides: Partial<Feed> = {}): Feed {
@@ -175,67 +174,6 @@ describe("getFailingFeeds", () => {
     expect(
       getFailingFeeds({ feeds, scope: "feed" }).map((feed) => feed.url),
     ).toEqual(["refresh", "import", "excluded"]);
-  });
-});
-
-describe("getRefreshStatusSegments", () => {
-  it("shows the inline message for a single failing feed, capped for display", () => {
-    const status = getRefreshStatus({
-      feeds: [createFeed({ url: "refresh", lastFetchError: "A".repeat(200) })],
-      globalIntervalMinutes: 30,
-      scope: "feed",
-    });
-
-    const [segment] = getRefreshStatusSegments(status);
-
-    expect(segment.startsWith("Refresh failed: ")).toBe(true);
-    expect(segment).toHaveLength("Refresh failed: ".length + 80);
-    expect(segment.endsWith("...")).toBe(true);
-  });
-
-  it("shows the import failure for a single feed whose import failed", () => {
-    const status = getRefreshStatus({
-      feeds: [
-        createFeed({
-          url: "import",
-          importStatus: "failed",
-          importError: "boom",
-        }),
-      ],
-      globalIntervalMinutes: 30,
-      scope: "feed",
-    });
-
-    expect(getRefreshStatusSegments(status)).toEqual(["Import failed: boom"]);
-  });
-
-  it("keeps the honest aggregate count for multi-feed scopes", () => {
-    const status = getRefreshStatus({
-      feeds: [
-        createFeed({ url: "refresh", lastFetchError: "HTTP 500" }),
-        createFeed({
-          url: "import",
-          importStatus: "failed",
-          importError: "boom",
-        }),
-      ],
-      globalIntervalMinutes: 30,
-      scope: "all",
-    });
-
-    expect(getRefreshStatusSegments(status)).toEqual([
-      "Feeds currently failing: 2",
-    ]);
-  });
-
-  it("has no failing segment when nothing is failing", () => {
-    const status = getRefreshStatus({
-      feeds: [createFeed()],
-      globalIntervalMinutes: 30,
-      scope: "aggregate",
-    });
-
-    expect(getRefreshStatusSegments(status)).toEqual([]);
   });
 });
 

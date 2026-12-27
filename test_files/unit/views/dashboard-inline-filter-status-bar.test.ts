@@ -152,13 +152,13 @@ describe("Dashboard filter status bar with an inline article", () => {
   it("does not add the filter status bar under the open article", () => {
     const view = openInline();
     expect(
-      view.containerEl.querySelector(".rss-dashboard-filter-subheader"),
+      view.containerEl.querySelector(".rss-dashboard-status-bar"),
     ).toBeNull();
 
     view.refreshFilterStatusBarOnly();
 
     expect(
-      view.containerEl.querySelector(".rss-dashboard-filter-subheader"),
+      view.containerEl.querySelector(".rss-dashboard-status-bar"),
     ).toBeNull();
   });
 });

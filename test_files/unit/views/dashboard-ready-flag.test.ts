@@ -123,11 +123,11 @@ describe("dashboard refresh live region", () => {
     expect(found[0]?.getAttribute("role")).toBe("status");
     expect(found[0]?.textContent).toBe("");
     const visibleStatusText = view.containerEl.querySelector(
-      ".rss-dashboard-refresh-status-text",
+      ".rss-dashboard-status-bar",
     );
     expect(visibleStatusText).not.toBeNull();
     expect(visibleStatusText?.hasAttribute("aria-live")).toBe(false);
-    expect(visibleStatusText?.getAttribute("role")).toBeNull();
+    expect(visibleStatusText?.getAttribute("role")).toBe("group");
     await view.onClose();
   });
 

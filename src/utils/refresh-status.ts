@@ -169,22 +169,3 @@ export function formatRefreshStatusTime(
         },
   ).format(timestamp);
 }
-
-export function getRefreshStatusSegments(status: RefreshStatus): string[] {
-  const segments: string[] = [];
-  if (status.refreshingCount > 0) {
-    segments.push(
-      status.refreshingCount === 1
-        ? "In progress"
-        : `Refreshing ${status.refreshingCount} feeds...`,
-    );
-  }
-  if (status.failingCount > 0) {
-    segments.push(
-      status.scope === "feed"
-        ? (status.failingMessage ?? "Refresh failed")
-        : `Feeds currently failing: ${status.failingCount}`,
-    );
-  }
-  return segments;
-}
