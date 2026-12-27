@@ -56,7 +56,11 @@ export class QueueQuestionModal extends AccessibleModal {
       .addButton((button) =>
         button.setButtonText("Never show again").onClick(choose("never")),
       )
-      .addButton((button) => button.setButtonText("No").onClick(choose("no")))
+      .addButton((button) => {
+        button.setButtonText("No").onClick(choose("no"));
+        // Not the first button, where Enter would end the question for good.
+        button.buttonEl.focus();
+      })
       .addButton((button) =>
         button.setButtonText("Yes").setCta().onClick(choose("yes")),
       );

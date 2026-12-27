@@ -66,7 +66,7 @@ The config canonicalises the repository root before it builds the `main` aliases
 ### Views
 
 - **Dashboard View (`test_files/unit/views/dashboard-lifecycle.test.ts`):** Validates main view orchestration, pagination, and multi-filter persistence.
-- **Discover View (`test_files/unit/views/discover-view.test.ts`):** Validates feed categorization and filter state persistence.
+- **Discover page (`test_files/unit/views/discover-page.test.ts`):** Validates topics, search, sorting, adding feeds, and the page of a feed.
 
 ### Components
 

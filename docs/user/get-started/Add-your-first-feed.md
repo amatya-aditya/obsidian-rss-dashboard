@@ -5,11 +5,13 @@ verified: 9bb49ab4
 covers:
   - src/modals/feed-manager/add-feed-modal.ts
   - src/modals/feed-manager/add-feed-options-section.ts
-  - src/modals/feed-preview-modal.ts
+  - src/modals/queue-question-modal.ts
   - src/services/feed-subscription-service.ts
   - src/services/uri-action-handler.ts
-  - src/views/discover-view.ts
-  - src/views/kagi-smallweb-view.ts
+  - src/views/discover-adder.ts
+  - src/views/discover-feed-page.ts
+  - src/views/discover-page.ts
+  - src/views/discover-small-web.ts
 ---
 
 # Add your first feed
@@ -64,19 +66,21 @@ obsidian://rss-dashboard?vault=<encoded-vault-name>
 
 ## Pick a feed from Discover
 
-RSS Discover is a list of selected feeds that comes with the plugin.
+Discover is a list of 200 selected feeds that comes with the plugin. It opens in the dashboard, next to your own feeds.
 
 1. In the sidebar toolbar, select **Discover** (the compass icon). You can also run **RSS Dashboard: Open RSS Discover** from the command palette.
-2. In the Discover sidebar, select **Categories**, then turn on a category that interests you. **Types** and **Tags** work the same way, and **Search feeds...** finds a feed by name. On a phone, select **Toggle filters** to reach these.
-3. On a card, select **Preview** to see the feed's recent articles.
-4. Select **Add to...** and choose a folder. The feed is added, and the button changes to **Following**.
-5. Select **Home** at the top of the Discover sidebar to return to the dashboard.
+2. Select a topic that interests you, such as **Technology**. **More topics** shows the rest. **Search feeds** (the magnifying glass) finds a feed by name, description, topic or tag, and also takes the address of a feed or website.
+3. Select a feed to see its latest articles. Nothing is added yet. **Back to Discover** returns to the list.
+4. Select **Add**. The feed goes to the **Uncategorized** folder, and the button changes to **Added**. To choose another folder, select **Move** in the message, or select **Added** and then **Move to folder**.
+5. Select **All feeds** in the sidebar to return to your articles.
 
-<!-- screenshot: discover-add-to | RSS Discover with a category selected and the Add to... folder list open on a feed card | desktop, dark theme -->
+<!-- screenshot: discover-topic | Discover in the dashboard with a topic selected and one feed added | desktop, dark theme -->
 
-> **Screenshot placeholder:** RSS Discover with a category selected and the Add to... folder list open on a feed card.
+> **Screenshot placeholder:** Discover in the dashboard with a topic selected and one feed added.
 
-**Add all...** adds every feed that matches the current filters to one folder. Check the result count before you select it.
+**Add all**, in the first row, adds every feed in the list that you do not have yet. It first shows how many feeds that is and lets you choose the folder. The button next to it sorts the list. **View and type** (the menu icon) switches between a list and cards, and shows only one type of feed, such as **Podcast**.
+
+After you add a podcast or video feed, the plugin asks whether its new items should go to your [queue](../how-to/Queue-podcasts-and-videos.md). Select **Never show again** to stop the question. To turn it back on, go to **Settings → RSS Dashboard → Media → Queue** and turn on **Ask about the queue after adding a feed**.
 
 You now have two feeds. Go on to [Read and save articles](Read-and-save-articles.md), or read on for two more places to find feeds.
 
@@ -84,9 +88,9 @@ You now have two feeds. Go on to [Read and save articles](Read-and-save-articles
 
 _Added in 2.2.0._
 
-1. In the Discover sidebar, select **Kagi**. A list of recent posts from independent blogs opens. Kagi, the company behind the search engine, chooses the blogs.
-2. Select **View blog** on a card to read the post on its website.
-3. Select **Add to...** and choose a folder to follow the blog.
+1. In Discover, select the **Small Web** topic. A list of recent posts from independent blogs opens. Kagi, the company behind the search engine, chooses the blogs.
+2. Select a post to read it on its website.
+3. Select **Add** to follow the blog.
 
 Some of these blogs have no feed that the plugin can find. It then shows a notice and adds nothing.
 

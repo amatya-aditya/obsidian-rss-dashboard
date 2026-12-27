@@ -48,6 +48,8 @@ export class DiscoverAdder {
   /** What is being added now, by feed address or by the page it is found on. */
   private readonly pending = new Set<string>();
   private addedUrls: string[] = [];
+  /** The feed that was found on a page, by the address of that page. */
+  private readonly feedsByPage = new Map<string, string>();
   private lastAdd: Promise<void> = Promise.resolve();
   private isBulkRunning = false;
 
@@ -56,7 +58,9 @@ export class DiscoverAdder {
     private readonly onChange: () => void,
   ) {}
 
-  findFeed(url: string): Feed | undefined {
+  /** The added feed with this address, or the one found on this page. */
+  findFeed(key: string): Feed | undefined {
+    const url = this.feedsByPage.get(key) ?? key;
     return this.plugin.settings.feeds.find((feed) => feed.url === url);
   }
 
@@ -93,6 +97,7 @@ export class DiscoverAdder {
         new Notice(page.notFound);
         return;
       }
+      this.feedsByPage.set(page.address, found.url);
       await this.addNow(found, page.folder ?? DEFAULT_FOLDER);
     });
   }
@@ -182,7 +187,8 @@ export class DiscoverAdder {
     // A failed or stopped add has already said why.
     if (!isAdded) return;
     this.addedUrls.push(feed.url);
-    this.showAdded(feed, folder);
+    // The plugin may have chosen a folder for podcasts, videos or Small Web.
+    this.showAdded(feed, this.findFeed(feed.url)?.folder || folder);
   }
 
   private showAdded(feed: FoundFeed, folder: string): void {

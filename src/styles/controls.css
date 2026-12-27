@@ -78,32 +78,6 @@
   max-width: 400px;
 }
 
-.rss-discover-mobile-header {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  background: var(--background-primary);
-  border-bottom: 1px solid var(--background-modifier-border);
-  width: 100%;
-}
-
-.rss-discover-header-left {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.rss-discover-header-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-normal);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Merged search inputs */
 .rss-dashboard-search-input,
 .rss-dashboard-article-search-input {
@@ -767,9 +741,6 @@
   }
   .rss-dashboard-hamburger-menu {
     display: block;
-  }
-  .rss-discover-mobile-header {
-    display: flex;
   }
   .rss-dashboard-articles-header {
     padding: 8px 12px;

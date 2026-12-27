@@ -19,8 +19,9 @@ covers:
   - src/utils/proxy-health.ts
   - src/utils/proxy-utils.ts
   - src/utils/request-headers.ts
-  - src/views/discover-view.ts
-  - src/views/kagi-smallweb-view.ts
+  - src/views/discover-avatar.ts
+  - src/views/discover-feed-page.ts
+  - src/views/discover-small-web.ts
   - src/views/video-player.ts
 ---
 
@@ -81,43 +82,41 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 
 ### Icons and pictures
 
-| Contacts                                                    | When                                                                              | What is sent                       | How to stop it                                                                                          |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Google**, `www.google.com`, for site icons                | You have a Mastodon feed with no profile picture to show                          | The Mastodon server's name         | No setting. Turning on **Use profile images for Mastodon feeds** avoids it when the feed has a picture. |
-| **Google**, and a few other image hosts such as `i.scdn.co` | You open **Discover**                                                             | The names of the sites shown       | Do not open Discover                                                                                    |
-| **YouTube**, `img.youtube.com`                              | A YouTube item is shown with its thumbnail                                        | The video's ID                     | Turn off **Show cover images** for the article list                                                     |
-| **GitHub**, `raw.githubusercontent.com`                     | The What's New window opens after an update, or from **About**. _Added in 2.7.0._ | A request for the window's picture | No setting                                                                                              |
-
-The pictures in Discover come from a fixed list that is part of the plugin. Opening Discover sends nothing about your own feeds.
+| Contacts                                     | When                                                                              | What is sent                       | How to stop it                                                                                          |
+| -------------------------------------------- | --------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Google**, `www.google.com`, for site icons | You have a Mastodon feed with no profile picture to show                          | The Mastodon server's name         | No setting. Turning on **Use profile images for Mastodon feeds** avoids it when the feed has a picture. |
+| **YouTube**, `img.youtube.com`               | A YouTube item is shown with its thumbnail                                        | The video's ID                     | Turn off **Show cover images** for the article list                                                     |
+| **GitHub**, `raw.githubusercontent.com`      | The What's New window opens after an update, or from **About**. _Added in 2.7.0._ | A request for the window's picture | No setting                                                                                              |
 
 ## Used only when you use the feature
 
-| Contacts                                                 | When                                                                                                        | What is sent                                               | How to stop it                                                             |
-| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **YouTube**, `www.youtube.com`                           | You add a channel by its name or handle, or refresh a YouTube feed                                          | The channel's name or ID                                   | Do not add YouTube feeds                                                   |
-| **YouTube player**, `www.youtube-nocookie.com`           | You open a video item. A video inside an article loads only when you play it.                               | The video's ID, and your saved position if there is one    | Do not open the video                                                      |
-| **Obsidian's video page**, `releases.obsidian.md`        | The same as the YouTube player. On most devices, the player loads through this page, which Obsidian runs.   | The same as the YouTube player                             | Do not open the video                                                      |
-| **Twitch**, `player.twitch.tv`                           | You open a Twitch video or live channel. _Added in 2.8.0._                                                  | The video's ID or the channel's name                       | Do not open the video                                                      |
-| **iTunes**, `itunes.apple.com`                           | You add a podcast with an Apple Podcasts or Pocket Casts link, or select Apple Podcasts in the podcast menu | The podcast's name or ID                                   | Use the podcast's feed address. **Apple podcast links** is off by default. |
-| **Pocket Casts**, through the backup routes above        | You add a podcast with a Pocket Casts link that iTunes cannot match                                         | The link                                                   | Turn off **Enable CORS proxy**                                             |
-| **Mastodon servers**                                     | You add a Mastodon profile                                                                                  | A request for the profile page                             | Do not add Mastodon profiles                                               |
-| **Kagi Smallweb**, `kagi.com`                            | You open the Kagi Smallweb view or refresh it. _Added in 2.2.0._                                            | A request for the public list                              | Do not open the view                                                       |
-| **Google**, `www.google.com`, for icons in Kagi Smallweb | You open the Kagi Smallweb view                                                                             | The name of each site shown, even when site icons are off  | Do not open the view                                                       |
-| **Blogs in Kagi Smallweb**                               | You follow a blog                                                                                           | Requests for the blog's page and for common feed addresses | Do not follow blogs from this view                                         |
-| **Podcast hosts**, for downloads                         | You download an episode. _Added in 2.9.0._                                                                  | A request for the audio file                               | Do not download episodes                                                   |
-| **Your browser**                                         | You select a link, such as **Watch on YouTube**, or a link on the About page                                | Whatever your browser sends                                | Do not select the link                                                     |
+| Contacts                                          | When                                                                                                        | What is sent                                               | How to stop it                                                             |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------------------------------------- |
+| **YouTube**, `www.youtube.com`                    | You add a channel by its name or handle, or refresh a YouTube feed                                          | The channel's name or ID                                   | Do not add YouTube feeds                                                   |
+| **YouTube player**, `www.youtube-nocookie.com`    | You open a video item. A video inside an article loads only when you play it.                               | The video's ID, and your saved position if there is one    | Do not open the video                                                      |
+| **Obsidian's video page**, `releases.obsidian.md` | The same as the YouTube player. On most devices, the player loads through this page, which Obsidian runs.   | The same as the YouTube player                             | Do not open the video                                                      |
+| **Twitch**, `player.twitch.tv`                    | You open a Twitch video or live channel. _Added in 2.8.0._                                                  | The video's ID or the channel's name                       | Do not open the video                                                      |
+| **iTunes**, `itunes.apple.com`                    | You add a podcast with an Apple Podcasts or Pocket Casts link, or select Apple Podcasts in the podcast menu | The podcast's name or ID                                   | Use the podcast's feed address. **Apple podcast links** is off by default. |
+| **Pocket Casts**, through the backup routes above | You add a podcast with a Pocket Casts link that iTunes cannot match                                         | The link                                                   | Turn off **Enable CORS proxy**                                             |
+| **Mastodon servers**                              | You add a Mastodon profile                                                                                  | A request for the profile page                             | Do not add Mastodon profiles                                               |
+| **Kagi Small Web**, `kagi.com`                    | You open the **Small Web** topic in Discover. _Added in 2.2.0._                                             | A request for the public list                              | Do not open the topic                                                      |
+| **Blogs in Kagi Small Web**                       | You add a blog                                                                                              | Requests for the blog's page and for common feed addresses | Do not add blogs from this topic                                           |
+| **Feed websites in Discover**                     | You select a feed to see its latest articles, or add it                                                     | A request for the feed address                             | Do not select the feed                                                     |
+| **Podcast hosts**, for downloads                  | You download an episode. _Added in 2.9.0._                                                                  | A request for the audio file                               | Do not download episodes                                                   |
+| **Your browser**                                  | You select a link, such as **Watch on YouTube**, or a link on the About page                                | Whatever your browser sends                                | Do not select the link                                                     |
 
 If you have installed the separate Webpage HTML Export plugin, **Use web viewer** (on by default) can hand an article's address to it. What happens then is up to that plugin.
 
 ## Off until you turn it on
 
-| Contacts                                     | Setting                                                      | What is sent                                                                                                               |
-| -------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| **Google**, `www.google.com`, for site icons | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The website name of each RSS feed that has no logo of its own. Other logos are requested from the feed's publisher.        |
-| **Podcast hosts**, for artwork               | **Use album/show artwork for Podcast feeds**, in **Sidebar** | A request for the picture                                                                                                  |
-| **Mastodon servers**, for profile pictures   | **Use profile images for Mastodon feeds**, in **Sidebar**    | A request for the picture                                                                                                  |
-| **Image hosts**, for saved covers            | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                              |
-| **Your FreshRSS server**                     | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted. |
+| Contacts                                                                          | Setting                                                      | What is sent                                                                                                                                 |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Google**, `www.google.com`, for site icons                                      | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The website name of each RSS feed that has no logo of its own. Other logos are requested from the feed's publisher.                          |
+| **Google** and a few other image hosts such as `i.scdn.co`, for icons in Discover | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The names of the sites shown. For the built-in feeds, they come from a fixed list in the plugin, so this sends nothing about your own feeds. |
+| **Podcast hosts**, for artwork                                                    | **Use album/show artwork for Podcast feeds**, in **Sidebar** | A request for the picture                                                                                                                    |
+| **Mastodon servers**, for profile pictures                                        | **Use profile images for Mastodon feeds**, in **Sidebar**    | A request for the picture                                                                                                                    |
+| **Image hosts**, for saved covers                                                 | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                                                |
+| **Your FreshRSS server**                                                          | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted.                   |
 
 FreshRSS is contacted when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**. The plugin only reads from the server, unless you turn on **Sync read and starred articles in both directions**. It then also sends your read marks and stars at each refresh. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
 
@@ -127,7 +126,7 @@ FreshRSS is contacted when you select **Test connection**, when you refresh the 
 2. In **Sidebar**, leave the three feed icon settings above turned off.
 3. In **Display**, turn off **Show cover images**.
 4. Leave **Auto-refresh interval** off, and refresh when you choose.
-5. Do not open Discover or the Kagi Smallweb view.
+5. Do not open the **Small Web** topic in Discover.
 
 ## Related pages
 

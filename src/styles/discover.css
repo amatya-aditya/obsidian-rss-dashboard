@@ -1,495 +1,421 @@
-/* =============================================================================
- * Discover View Base Layout (discover.css)
- *
- * Core layout, grid, and basic card elements for the Discover view.
- * =============================================================================
- */
-
 /* ============================================
- * 1. Base Variables & Custom Properties
+ * Discover Styles (discover.css)
+ * The dashboard's page for finding and adding feeds
  * ============================================ */
 
-.rss-discover-container {
-  height: 100%;
+/* ============================================
+ * 1. Page and topic colors
+ * ============================================ */
+.rss-dashboard-discover {
+  --rss-topic-on: #ffffff;
+  --rss-topic-blue: #0a62d0;
+  --rss-topic-green: #0a7d35;
+  --rss-topic-yellow: #8a6d00;
+  --rss-topic-red: #c4262c;
+  --rss-topic-orange: #a85a06;
+  --rss-topic-pink: #b83280;
+  --rss-topic-cyan: #0b7a78;
+  --rss-topic-purple: #6636d0;
+
+  container-type: inline-size;
   display: flex;
-  flex-direction: column;
-}
-
-.rss-discover-layout {
-  display: flex;
-  height: 100%;
-  gap: 8px;
-  /*
-   * These two properties mirror .rss-dashboard-layout and are required for
-   * the sidebar resize handle to work correctly:
-   *   - position: relative  makes this the CSS containing block for the
-   *     absolutely-positioned resize handle child.
-   *   - overflow: hidden    prevents tall sidebar/content from stretching
-   *     the layout beyond its height: 100% parent, which would push the
-   *     handle's bottom: 0 anchor far below the visible viewport.
-   */
-  position: relative;
-  overflow: hidden;
-}
-
-.rss-discover-layout.resizing {
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.rss-discover-layout.resizing iframe {
-  pointer-events: none;
-}
-
-.rss-discover-content {
   flex: 1;
-  overflow-y: auto;
-  padding-right: 6px 16px;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
 }
 
-@media (max-width: 1200px) {
-  .rss-discover-content {
-    padding-right: 0;
+.theme-dark .rss-dashboard-discover {
+  --rss-topic-on: #161616;
+  --rss-topic-blue: #5aa2ff;
+  --rss-topic-green: #44cf6e;
+  --rss-topic-yellow: #e0de71;
+  --rss-topic-red: #ff6b70;
+  --rss-topic-orange: #e9973f;
+  --rss-topic-pink: #fa99cd;
+  --rss-topic-cyan: #53dfdd;
+  --rss-topic-purple: #b79bff;
+}
+
+.rss-dashboard-discover .is-topic-accent {
+  --rss-topic: var(--text-accent);
+}
+
+.rss-dashboard-discover .is-topic-blue {
+  --rss-topic: var(--rss-topic-blue);
+}
+
+.rss-dashboard-discover .is-topic-green {
+  --rss-topic: var(--rss-topic-green);
+}
+
+.rss-dashboard-discover .is-topic-yellow {
+  --rss-topic: var(--rss-topic-yellow);
+}
+
+.rss-dashboard-discover .is-topic-red {
+  --rss-topic: var(--rss-topic-red);
+}
+
+.rss-dashboard-discover .is-topic-orange {
+  --rss-topic: var(--rss-topic-orange);
+}
+
+.rss-dashboard-discover .is-topic-pink {
+  --rss-topic: var(--rss-topic-pink);
+}
+
+.rss-dashboard-discover .is-topic-cyan {
+  --rss-topic: var(--rss-topic-cyan);
+}
+
+.rss-dashboard-discover .is-topic-purple {
+  --rss-topic: var(--rss-topic-purple);
+}
+
+/* ============================================
+ * 2. Title bar, search and topics
+ * ============================================ */
+.rss-dashboard-discover h2.rss-dashboard-articles-title {
+  margin-block: 0;
+}
+
+.rss-dashboard-discover .rss-dashboard-header-right {
+  flex: none;
+}
+
+.rss-dashboard-discover input.rss-dashboard-discover-search {
+  flex: none;
+  width: auto;
+  margin: 0 12px 8px;
+}
+
+.rss-dashboard-discover-topics {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 2px 12px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rss-dashboard-discover-topics.is-expanded {
+  flex-wrap: wrap;
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-topic {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  background: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+}
+
+.rss-dashboard-discover-icon {
+  --icon-size: 16px;
+  display: flex;
+  flex: none;
+  color: var(--rss-topic, var(--text-muted));
+}
+
+.rss-dashboard-discover-count {
+  color: var(--text-muted);
+}
+
+.rss-dashboard-discover
+  button.rss-dashboard-discover-topic[aria-pressed="true"] {
+  border-color: var(--rss-topic);
+  background: var(--rss-topic);
+  color: var(--rss-topic-on);
+}
+
+.rss-dashboard-discover
+  button.rss-dashboard-discover-topic.is-topic-accent[aria-pressed="true"] {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-dashboard-discover-topic[aria-pressed="true"]
+  :is(.rss-dashboard-discover-icon, .rss-dashboard-discover-count) {
+  color: inherit;
+}
+
+/* ============================================
+ * 3. Rows and cards
+ * ============================================ */
+.rss-dashboard-discover-content {
+  flex: 1;
+  min-height: 0;
+  padding: 0 12px 24px;
+  overflow-y: auto;
+}
+
+.rss-dashboard-discover-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-discover-row.rss-dashboard-discover-all {
+  gap: 8px;
+  padding: 4px 0 10px;
+  border-bottom-width: 2px;
+}
+
+.rss-dashboard-discover-all .rss-dashboard-discover-icon {
+  --icon-size: 20px;
+  justify-content: center;
+  width: 28px;
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  height: auto;
+  padding: 8px 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: start;
+  white-space: normal;
+}
+
+@media (hover: hover) {
+  .rss-dashboard-discover-rows .rss-dashboard-discover-row:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .rss-dashboard-discover button.rss-dashboard-discover-topic:hover {
+    border-color: var(--rss-topic, var(--interactive-accent));
   }
 }
 
-.rss-discover-section {
-  margin-bottom: 24px;
-}
-
-.rss-discover-section-header {
-  display: flex;
-  align-items: center;
-  font-weight: 600;
-  margin-bottom: 12px;
-  color: var(--text-normal);
-}
-
-.rss-discover-section-header svg {
-  margin-right: 8px;
-}
-
-.rss-discover-results-count {
-  font-weight: 600;
-  color: var(--text-normal);
-}
-
-.rss-discover-grid {
+.rss-dashboard-discover-avatar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
-  gap: 20px;
-  justify-content: start;
-  align-content: start;
-}
-
-.rss-discover-card {
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-  padding: 12px 16px 2px;
-  background: var(--background-secondary);
-  transition: all 0.2s ease;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
   overflow: hidden;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.rss-discover-card:hover {
-  border-color: var(--interactive-accent);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+.rss-dashboard-discover-avatar.is-color-0 {
+  background: #7a4ae8;
 }
 
-.rss-discover-card-header {
+.rss-dashboard-discover-avatar.is-color-1 {
+  background: #b0407c;
+}
+
+.rss-dashboard-discover-avatar.is-color-2 {
+  background: #1f7a8c;
+}
+
+.rss-dashboard-discover-avatar.is-color-3 {
+  background: #a4541e;
+}
+
+.rss-dashboard-discover-avatar.is-color-4 {
+  background: #2f7d4f;
+}
+
+.rss-dashboard-discover-avatar.is-color-5 {
+  background: #4660c2;
+}
+
+.rss-dashboard-discover-avatar.is-color-6 {
+  background: #9a3b3b;
+}
+
+.rss-dashboard-discover-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.rss-dashboard-discover-text {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
-}
-
-.rss-discover-card-title {
-  font-weight: 600;
-  font-size: 16px;
-  color: var(--text-normal);
   flex: 1;
-  margin-right: 12px;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rss-dashboard-discover-title {
+  flex: none;
+  max-width: 46%;
   overflow: hidden;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0; /* Required for text-overflow in flex context */
 }
 
-.rss-discover-card-type {
-  background: var(--background-modifier-active-hover);
+.rss-dashboard-discover-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
-  padding: 2px 8px;
-  border-radius: 4px;
+.rss-dashboard-discover-type,
+.rss-dashboard-discover-external {
+  --icon-size: 14px;
+  flex: none;
+  color: var(--text-muted);
   font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-discover button.rss-dashboard-discover-button {
+  --icon-size: 16px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+  box-shadow: none;
+  color: var(--text-normal);
   font-weight: 600;
 }
 
-.rss-discover-card-content {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0px 4px;
-}
-
-.rss-discover-card-meta-top {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 0.5rem;
-}
-
-.rss-discover-card-meta-top > * {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-}
-
-.rss-discover-card-summary {
-  font-size: var(--font-ui-small);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  line-clamp: 3;
-  word-break: break-word;
-  overflow-wrap: break-word;
-  max-width: 100%;
-}
-
-.rss-discover-card-pipe {
-  color: var(--text-muted);
-  opacity: 0.2;
-}
-
-.rss-discover-card-add-btn,
-.rss-discover-card-preview-btn {
-  background: var(--rss-color-follow-default-bg);
-  color: var(--rss-color-follow-default-text);
-  border: 1px solid var(--rss-color-follow-default-border);
-  border-radius: 4px;
-  padding: 0.3rem 0.8rem;
-  font-size: 0.9rem;
-  line-height: 1;
-  min-height: 30px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  appearance: none;
-}
-
-.rss-discover-card-add-btn:hover,
-.rss-discover-card-preview-btn:hover {
-  background: var(--interactive-hover);
-  color: var(--text-normal);
+.rss-dashboard-discover button.rss-dashboard-discover-button:hover {
   border-color: var(--interactive-accent);
 }
 
-.rss-discover-card-add-btn svg,
-.rss-discover-card-preview-btn svg {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
+.rss-dashboard-discover button.rss-dashboard-discover-button.is-added {
+  border-color: transparent;
+  background: none;
+  color: var(--text-success);
 }
 
-.rss-discover-card-add-btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.rss-discover-card-add-btn.is-processing {
-  opacity: 1;
-  border-color: var(--interactive-accent);
-}
-
-/* Remove/Following button - default state (Following style) */
-body .rss-discover-card-remove-btn {
-  background: var(--rss-color-following-bg);
-  color: var(--rss-color-following-text);
-  border: 1px solid var(--rss-color-following-border);
-  cursor: pointer;
-  opacity: 0.9;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  transition: all 0.2s ease;
-  border-radius: 4px;
-  padding: 0.3rem 0.8rem;
-  font-size: 0.9rem;
-  line-height: 1;
-  min-height: 30px;
-  appearance: none;
-}
-
-.rss-discover-card-remove-btn svg {
-  width: 14px;
-  height: 14px;
-  color: var(--rss-color-following-text);
-}
-
-/* Remove button hover state (x Remove) */
-body .rss-discover-card-remove-btn:hover {
-  background: var(--rss-color-unfollow-hover-bg);
-  color: var(--rss-color-unfollow-hover-text);
-  border-color: var(--rss-color-unfollow-hover-border);
-}
-
-.rss-discover-card-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.rss-discover-card-actions button {
-  flex: 1;
-  padding: 8px 12px;
-  font-size: 14px;
-}
-
-.rss-discover-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  color: var(--text-muted);
-  font-size: 16px;
-}
-
-.rss-discover-empty svg {
-  margin-right: 8px;
-}
-
-.rss-discover-loading,
-.rss-discover-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 20px;
-  font-size: 16px;
-}
-
-.rss-discover-loading svg,
-.rss-discover-error svg {
-  margin-right: 8px;
+.rss-dashboard-discover-button.is-adding svg {
   animation: spin 1s linear infinite;
 }
 
-.rss-discover-error {
-  color: var(--text-error);
+.rss-dashboard-discover-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+  padding-top: 14px;
 }
 
-.rss-discover-error button {
-  margin-left: 12px;
-}
-
-.rss-discover-dropdown-icon {
+.rss-dashboard-discover-card {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-muted);
-}
-
-.rss-discover-dropdown-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
-@media (max-width: 1200px) {
-  .rss-discover-layout {
-    flex-direction: column;
-  }
-
-  .rss-discover-top-filters {
-    flex-direction: column;
-  }
-
-  .rss-discover-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.rss-discover-results-count {
-  font-weight: 600;
-  color: var(--text-normal);
-}
-
-.rss-discover-card-tag {
-  background-color: var(--interactive-accent);
-  color: var(--text-on-accent);
-  padding: 2px 8px;
-  font-size: 0.8em;
-  margin-right: 5px;
-  margin-bottom: 5px;
-  display: inline-block;
-}
-
-.rss-discover-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 15px;
-}
-
-.rss-discover-card-title-group {
-  display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
-  flex-grow: 1;
-  min-width: 0; /* Required for text-overflow to work in flex children */
-}
-
-.rss-discover-card-logo-container {
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 5px;
-  background-color: var(--background-secondary-alt);
-  overflow: hidden;
-}
-
-.rss-discover-card-logo {
-  width: 100%;
-
-  object-fit: cover;
-}
-
-.rss-discover-card-initials {
-  font-size: 16px;
-  font-weight: bold;
-  color: var(--text-normal);
-}
-
-.rss-discover-card-actions button {
-  margin-left: 10px;
-}
-
-.rss-discover-card-actions .mod-cta {
-  border: none;
-  padding: 8px 12px;
-  border-radius: 5px;
-  cursor: pointer;
-}
-
-.rss-discover-card-actions .mod-cta:hover {
-  background-color: var(--interactive-success);
-}
-
-.rss-discover-card-summary {
-  font-size: var(--font-ui-small);
-  margin-bottom: 8px;
-  color: var(--text-muted);
-}
-
-.rss-discover-card-url {
-  margin-bottom: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 0.9em;
-  color: var(--text-muted);
-}
-
-.rss-discover-card-details {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  padding-top: 12px;
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-.rss-discover-card-categories {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.rss-discover-card-category {
-  font-size: var(--font-ui-smaller);
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-weight: 500;
-}
-
-.rss-discover-card-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding-top: 4px;
-  opacity: 0.7;
-}
-
-.rss-discover-card-tag {
-  font-size: var(--font-ui-smaller);
-  padding: 2px 8px;
-  border-radius: var(--rss-dashboard-tag-chip-radius, 999px);
-  font-weight: 500;
-}
-
-.rss-discover-card-footer button {
-  min-width: 80px;
-  flex-shrink: 0;
-}
-
-.rss-load-more-trigger {
-  height: 1px;
-  visibility: hidden;
-}
-
-.rss-discover-card-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  margin-top: auto;
-  border-top: 1px solid var(--background-modifier-border);
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
   background: var(--background-secondary);
 }
 
-.rss-discover-card-footer-left {
-  display: flex;
-  align-items: center;
+.rss-dashboard-discover-card button.rss-dashboard-discover-open {
+  align-items: flex-start;
+  padding: 0;
 }
 
-.rss-discover-card-footer-right {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.rss-dashboard-discover-card .rss-dashboard-discover-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
 }
 
-@media (max-width: 768px) {
-  .rss-discover-card-footer {
+.rss-dashboard-discover-card .rss-dashboard-discover-title {
+  max-width: none;
+  white-space: normal;
+}
+
+.rss-dashboard-discover-card .rss-dashboard-discover-summary {
+  display: -webkit-box;
+  flex: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+}
+
+.rss-dashboard-discover-card-end {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rss-dashboard-discover-note {
+  padding: 4px 0 10px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.rss-dashboard-discover-empty {
+  padding: 32px 16px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.rss-dashboard-discover-empty button {
+  margin-top: 12px;
+}
+
+/* ============================================
+ * 4. Narrow pane or phone
+ * ============================================ */
+@container (max-width: 640px) {
+  .rss-dashboard-discover-row .rss-dashboard-discover-text {
     flex-direction: column;
-    gap: 0.5rem;
     align-items: stretch;
+    gap: 1px;
   }
 
-  .rss-discover-card-footer-left,
-  .rss-discover-card-footer-right {
+  .rss-dashboard-discover-row .rss-dashboard-discover-title {
+    max-width: none;
+  }
+
+  .rss-dashboard-discover-row .rss-dashboard-discover-type,
+  .rss-dashboard-discover-row .rss-dashboard-discover-button-text {
+    display: none;
+  }
+
+  .rss-dashboard-discover
+    .rss-dashboard-discover-row
+    button.rss-dashboard-discover-button {
     justify-content: center;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .rss-dashboard-discover button.rss-dashboard-discover-topic {
+    min-height: 40px;
+    border-radius: 20px;
   }
 }
 
-@media (max-width: 1200px) {
+.rss-dashboard-queue-question-buttons .setting-item-control {
+  flex-wrap: wrap;
 }
