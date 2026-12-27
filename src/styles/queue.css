@@ -120,6 +120,39 @@
   display: none;
 }
 
+.rss-dashboard-queue-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+}
+
+.rss-dashboard-queue-selection-bar[hidden] {
+  display: none;
+}
+
+.rss-dashboard-queue-selection-bar > span {
+  margin-inline-end: auto;
+  padding-inline-start: 4px;
+  font-weight: var(--font-semibold);
+}
+
+/* A click with Shift selects rows, not their text. */
+.rss-dashboard-queue-list.is-selecting .rss-dashboard-queue-row-content {
+  cursor: pointer;
+  user-select: none;
+}
+
+.rss-dashboard-queue-row-content > input[type="checkbox"] {
+  flex: none;
+  margin: 0 8px;
+}
+
+.rss-dashboard-queue-row.is-selected .rss-dashboard-queue-row-content {
+  background-color: var(--background-modifier-hover);
+}
+
 .rss-dashboard-queue-list {
   flex: 1;
   min-height: 0;
@@ -174,7 +207,7 @@
   cursor: grabbing;
 }
 
-.rss-dashboard-queue-row button.rss-dashboard-queue-row-main {
+.rss-dashboard-queue-row .rss-dashboard-queue-row-main {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -652,10 +685,21 @@
 @media (hover: none) and (pointer: coarse) {
   .rss-player-list-item button.rss-player-list-queue-button,
   .rss-dashboard-queue .clickable-icon,
+  .rss-dashboard-queue-selection-bar button,
   .rss-dashboard-up-next button,
   .rss-dashboard-up-next button.rss-dashboard-up-next-item {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* Six buttons and the title fit side by side from 320px on. */
+  .rss-dashboard-queue-header {
+    gap: 0;
+    padding-inline: 4px;
+  }
+
+  .rss-dashboard-queue .rss-dashboard-queue-header .clickable-icon {
+    min-width: 40px;
   }
 }
 
