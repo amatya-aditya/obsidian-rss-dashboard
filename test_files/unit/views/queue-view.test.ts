@@ -314,7 +314,7 @@ describe("QueuePlayback", () => {
     const box = () => s.parent.querySelector(".rss-dashboard-up-next")!;
     expect(box().hasAttribute("data-podcast-theme")).toBe(false);
 
-    s.playback.render(s.parent, s.a, "nord");
+    s.playback.render(s.parent, s.a, undefined, "nord");
     expect(box().getAttribute("data-podcast-theme")).toBe("nord");
     const icons = box().querySelectorAll("li .rss-dashboard-up-next-icon");
     expect([...icons].map((icon) => icon.className.split(" ")[1])).toEqual([
@@ -341,8 +341,48 @@ describe("QueuePlayback", () => {
     s.playback.notePlaying(s.a, 1200, 1);
     expect(length()).toBe("40 min left");
 
-    s.queue.remove([s.b, s.c]);
+    // Another change to the queue draws the row again, at the same place.
+    s.queue.remove([s.c]);
+    expect(length()).toBe("40 min left");
+
+    s.queue.remove([s.b]);
     expect(row()).toBeNull();
+  });
+
+  it("shows on the queue page what a player holds, and plays or pauses it", () => {
+    const s = playing();
+    s.a.duration = "60:00";
+    const page = document.body.createDiv();
+    s.view.render(page);
+    const section = () =>
+      page.querySelector<HTMLElement>(".rss-dashboard-queue-now-playing")!;
+    const toggle = vi.fn();
+    s.playback.render(s.parent, s.a, toggle);
+    expect(section().hidden).toBe(false);
+    expect(section().textContent).toContain(s.a.title);
+
+    const control = button(section(), "Play");
+    control.click();
+    expect(toggle).toHaveBeenCalledOnce();
+    s.playback.notePlaying(s.a, 1200, 1);
+    expect(section().textContent).toContain("40 min left");
+    // The same button, so that it keeps the focus.
+    expect(button(section(), "Pause")).toBe(control);
+    s.playback.notePaused();
+    expect(button(section(), "Play")).toBe(control);
+    expect(section().textContent).toContain("40 min left");
+
+    s.playback.clear();
+    expect(section().hidden).toBe(true);
+  });
+
+  it("has no play button on the queue page for a player without controls", () => {
+    const s = playing();
+    const section = s.view["rootEl"]!.querySelector(
+      ".rss-dashboard-queue-now-playing",
+    )!;
+    expect(section.textContent).toContain(s.a.title);
+    expect(section.querySelector("button")).toBeNull();
   });
 
   it("stops after the last item", () => {

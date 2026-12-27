@@ -10,8 +10,8 @@ import type { FeedItem } from "../types/types";
 import { createIconButton } from "../utils/icon-button";
 import {
   describeLength,
+  describeTimeLeft,
   formatLength,
-  mediaLengthSeconds,
   remainingSeconds,
 } from "../utils/media-length";
 import { PlayClock } from "../utils/play-clock";
@@ -70,8 +70,13 @@ function describeWaiting(waiting: readonly QueuedMedia[]): string {
 
 /** What a player asks of the playback queue. */
 export interface PlayerQueueHooks {
-  /** Draws the "Up next" list below the controls. */
-  render: (parent: HTMLElement, item: FeedItem, podcastTheme?: string) => void;
+  /** Draws the "Up next" list below the controls. `toggle` plays or pauses. */
+  render: (
+    parent: HTMLElement,
+    item: FeedItem,
+    toggle?: () => void,
+    podcastTheme?: string,
+  ) => void;
   /** Returns true when the queue decided what follows `item`. */
   handleEnded: (item: FeedItem, canStartNext?: boolean) => boolean;
   /** Reports the position while `item` plays, for the playing time (#2296). */
@@ -142,22 +147,24 @@ export class QueuePlayback implements PlayerQueueHooks {
     if (this.playing?.guid !== item.guid) this.notePaused();
     this.playing = item;
     this.clock.sample(position, rate);
-    this.showTimeLeft(item, position);
+    if (item.guid !== this.current?.guid) return;
+    this.queue.nowPlaying.played(this, position);
+    this.showTimeLeft(item);
   }
 
   /** The saved position is written now and then only, so this one is live. */
-  private showTimeLeft(item: FeedItem, position: number): void {
+  private showTimeLeft(item: FeedItem): void {
     const el = this.nowPlayingLengthEl;
-    const length = mediaLengthSeconds(item);
-    if (!el || length === null || item.guid !== this.current?.guid) return;
-    const text = `${formatLength(Math.max(0, length - position))} left`;
-    if (el.textContent !== text) el.setText(text);
+    const position = this.queue.nowPlaying.positionOf(this);
+    const text = describeTimeLeft(item, position);
+    if (el && el.textContent !== text) el.setText(text);
   }
 
   notePaused(): void {
     if (!this.playing) return;
     this.clock.stop();
     this.playing = null;
+    this.queue.nowPlaying.paused(this);
     this.queue.records?.paused();
   }
 
@@ -199,9 +206,15 @@ export class QueuePlayback implements PlayerQueueHooks {
    * Draws "Up next" for the item a player shows. The player calls it again for
    * each. Without a podcast theme it takes the colors of the Obsidian theme.
    */
-  render(parent: HTMLElement, item: FeedItem, podcastTheme?: string): void {
+  render(
+    parent: HTMLElement,
+    item: FeedItem,
+    toggle?: () => void,
+    podcastTheme?: string,
+  ): void {
     this.upNextEl?.remove();
     this.current = item;
+    this.queue.nowPlaying.open(this, item, toggle);
     this.queue.notePlayer(this, item);
     this.upNextEl = parent.createDiv({
       cls: "rss-dashboard-up-next",
@@ -290,6 +303,7 @@ export class QueuePlayback implements PlayerQueueHooks {
     this.nowPlayingLengthEl = null;
     this.listButtons.clear();
     this.current = null;
+    this.queue.nowPlaying.close(this);
     this.queue.notePlayer(this, null);
   }
 
@@ -310,6 +324,7 @@ export class QueuePlayback implements PlayerQueueHooks {
     // Alone, it would only repeat the title of the player above it.
     this.nowPlayingLengthEl =
       waiting.length > 0 ? this.renderNowPlaying(upNextEl, current) : null;
+    this.showTimeLeft(current);
 
     const header = upNextEl.createDiv("rss-dashboard-up-next-header");
     setIcon(header.createSpan("rss-dashboard-up-next-icon"), "list-music");
