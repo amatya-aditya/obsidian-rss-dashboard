@@ -447,7 +447,10 @@ export class PodcastPlayer {
 
         if (autoplay) {
           this.updatePlayButtonIcon(true);
-          void this.audioElement.play().catch((error) => {
+          const audio = this.audioElement;
+          void audio.play().catch((error) => {
+            // Another episode took over while this one was still starting.
+            if (audio !== this.audioElement) return;
             if (isStartBlocked(error)) this.updatePlayButtonIcon(false);
             else {
               this.reportPlaybackStartFailure("Failed to play audio:", error);
@@ -517,6 +520,8 @@ export class PodcastPlayer {
     this.progressFilledEl = null;
     this.sleepBandEl = null;
     this.sleepTimerMenu?.hide();
+    this.stopProgressTracking();
+    this.releaseAudioElement();
     this.container.empty();
 
     const podcastContainer = this.container.createDiv({
@@ -579,9 +584,7 @@ export class PodcastPlayer {
       this.audioElement.src = item.audioUrl;
     }
     this.isAudioPlaying = false;
-    this.audioElement.addEventListener("error", () =>
-      this.sourceSwitch.onError(),
-    );
+    this.audioElement.onerror = () => this.sourceSwitch.onError();
     this.audioElement.onplay = () => {
       this.isAudioPlaying = true;
       // A switch applies the play state the listener has now, not the one it
@@ -1662,7 +1665,9 @@ export class PodcastPlayer {
       return;
     }
 
-    void this.audioElement.play().catch((error) => {
+    const audio = this.audioElement;
+    void audio.play().catch((error) => {
+      if (audio !== this.audioElement) return;
       this.reportPlaybackStartFailure("Failed to play audio:", error);
     });
   }
@@ -1969,19 +1974,28 @@ export class PodcastPlayer {
     this.markerLayer = null;
     this.sleepBandEl = null;
 
-    if (this.audioElement) {
-      this.saveProgress(true);
-      this.audioElement.onplay = null;
-      this.audioElement.onpause = null;
-      this.audioElement.onended = null;
-      this.audioElement.onseeked = null;
-      this.audioElement.onratechange = null;
-      this.audioElement.onloadedmetadata = null;
-      this.audioElement.ontimeupdate = null;
-      this.audioElement.pause();
-      this.audioElement.src = "";
-      this.audioElement.remove();
-      this.audioElement = null;
-    }
+    this.saveProgress(true);
+    this.releaseAudioElement();
+  }
+
+  /**
+   * Lets go of the audio element. The browser reports its pause only later,
+   * which must not reach the episode that plays by then (#2295).
+   */
+  private releaseAudioElement(): void {
+    const audio = this.audioElement;
+    if (!audio) return;
+    this.audioElement = null;
+    audio.onerror = null;
+    audio.onplay = null;
+    audio.onpause = null;
+    audio.onended = null;
+    audio.onseeked = null;
+    audio.onratechange = null;
+    audio.onloadedmetadata = null;
+    audio.ontimeupdate = null;
+    audio.pause();
+    audio.src = "";
+    audio.remove();
   }
 }
