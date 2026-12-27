@@ -53,6 +53,12 @@
   border-top: 1px solid var(--background-modifier-border);
 }
 
+/* The toggle is out of flow, so without this height it hangs over the
+   hamburger button in the title bar below. */
+.rss-dashboard-filter-subheader.is-collapsed {
+  min-height: 36px;
+}
+
 .rss-dashboard-filter-subheader.is-collapsed
   .rss-dashboard-filter-subheader-content {
   max-height: 0;

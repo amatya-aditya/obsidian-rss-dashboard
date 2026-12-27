@@ -22,6 +22,10 @@
   border-radius: 0;
 }
 
+.rss-dashboard-content-compact .rss-dashboard-filter-subheader.is-collapsed {
+  min-height: 27px;
+}
+
 .rss-dashboard-content-compact .rss-dashboard-filter-subheader-content {
   display: flex;
   flex-wrap: wrap;
