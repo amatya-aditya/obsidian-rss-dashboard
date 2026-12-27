@@ -172,8 +172,11 @@
   background-color: var(--interactive-accent);
 }
 
-.rss-dashboard-row-swipe-panel.is-remove {
-  right: 0;
+.rss-dashboard-row-swiping .rss-dashboard-queue-row-content {
+  will-change: transform;
+}
+
+.rss-dashboard-row-swipe-panel.is-remove .rss-dashboard-row-swipe-track {
   justify-content: flex-end;
 }
 

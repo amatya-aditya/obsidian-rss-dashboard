@@ -151,7 +151,7 @@ export function showArticleContextMenu(
 
   menu.addItem((item: MenuItem) => {
     item
-      .setTitle(article.starred ? "Unstar articles" : "Star articles")
+      .setTitle(article.starred ? "Unstar article" : "Star article")
       .setIcon("star")
       .onClick(() => {
         ctx.callbacks.onArticleUpdate?.(

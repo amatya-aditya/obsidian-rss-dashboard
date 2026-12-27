@@ -171,14 +171,16 @@
   justify-content: space-between;
   background: var(--background-primary);
   position: sticky;
-  top: 0;
   z-index: 10;
   padding: 10px;
   /* The open status bar above has a fractional height, so the scroll
      container's top edge lands on a sub-pixel and the sticky header snaps a
      pixel lower, exposing a 1px sliver of the scrolled card above it. The
-     upward shadow paints the header background over that sliver. */
-  box-shadow: 0 -1px 0 var(--background-primary);
+     header starts one pixel above that edge, so a snap never uncovers it. An
+     upward shadow was not enough on a real iPhone (#2292). */
+  top: -1px;
+  margin-top: -1px;
+  border-top: 1px solid var(--background-primary);
 }
 
 .rss-dashboard-header-left {

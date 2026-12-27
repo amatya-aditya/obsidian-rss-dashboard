@@ -140,6 +140,49 @@ describe("compact list rows and row gestures (#2292)", () => {
     ]);
   });
 
+  it("shows an icon for each state of the article, and follows a tag change", () => {
+    const { h, row, article } = setup(
+      {},
+      { article: { read: true, saved: true } },
+    );
+    const labels = Array.from(
+      row.querySelectorAll(".rss-dashboard-compact-marks [role=img]"),
+    ).map((el) => el.getAttribute("aria-label"));
+
+    expect(labels).toEqual(["Starred", "Read", "Saved", "Has tags"]);
+    expect(row.classList.contains("read")).toBe(true);
+    expect(row.classList.contains("saved")).toBe(true);
+    expect(row.classList.contains("tagged")).toBe(false);
+    h.list.updateArticleInPlace({
+      ...article,
+      tags: [{ name: "Later", color: "#ff0000" }],
+    });
+    expect(row.classList.contains("tagged")).toBe(true);
+    h.list.updateArticleInPlace({ ...article, tags: [] });
+    expect(row.classList.contains("tagged")).toBe(false);
+  });
+
+  it.each([
+    [true, 0],
+    [false, 1],
+  ])(
+    "leaves a swipe from the row's edge to the panels only while they swipe (%s)",
+    (swipeBetweenPanels, updates) => {
+      vi.stubGlobal("innerWidth", 390);
+      const { row, onArticleUpdate } = setup({ swipeBetweenPanels });
+      row.getBoundingClientRect = () => new DOMRect(0, 0, 230, 58);
+
+      // The helper starts at x = 200, inside the right edge of a 230px panel.
+      swipe(row, -90);
+      expect(onArticleUpdate).toHaveBeenCalledTimes(updates);
+
+      row.getBoundingClientRect = () => new DOMRect(0, 0, 390, 58);
+      swipe(row, -90);
+      expect(onArticleUpdate).toHaveBeenCalledTimes(updates + 1);
+      vi.unstubAllGlobals();
+    },
+  );
+
   it("toggles read on a swipe right and the star on a swipe left, without opening the article", () => {
     const { row, article, onArticleUpdate, onArticleClick } = setup();
 

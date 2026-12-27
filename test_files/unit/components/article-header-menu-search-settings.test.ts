@@ -132,7 +132,7 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       expect(toggle.getAttribute("aria-pressed")).toBe("false");
     });
 
-    it("is reached by Tab before Clear search, in the order they are drawn", () => {
+    it("is reached by Tab after Clear search, in the order they are drawn", () => {
       render("Samsung");
 
       const field = searchInput().closest(
@@ -141,7 +141,7 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       const order = Array.from(
         field?.querySelectorAll<HTMLButtonElement>("button") ?? [],
       ).map((control) => control.getAttribute("aria-label"));
-      expect(order).toEqual(["Match case", "Clear search"]);
+      expect(order).toEqual(["Clear search", "Match case"]);
     });
 
     it("changes the draft's Match case without submitting it", () => {

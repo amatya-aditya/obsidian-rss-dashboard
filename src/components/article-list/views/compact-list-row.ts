@@ -12,6 +12,17 @@ export const COMPACT_ROW_CLASS = "rss-dashboard-compact-row";
 const COMPACT_MAIN_CLASS = "rss-dashboard-compact-main";
 const COMPACT_PREVIEW_CLASS = "rss-dashboard-compact-preview";
 
+/** Set on a row while its article has tags. */
+export const TAGGED_CLASS = "tagged";
+
+/** The state icons of the narrow layout. The row's state class shows each one. */
+const STATE_MARKS = [
+  { state: "starred", icon: "star", label: "Starred" },
+  { state: "read", icon: "check-circle", label: "Read" },
+  { state: "saved", icon: "save", label: "Saved" },
+  { state: "tagged", icon: "tag", label: "Has tags" },
+] as const;
+
 /** The tag chips' place on a compact row: between the title and the preview. */
 export function createCompactTagContainer(
   articleEl: HTMLElement,
@@ -47,12 +58,16 @@ export function renderCompactRow(
   );
   deps.createArticleActionButtons(starEl, article, "star");
 
-  // The narrow layout has no buttons, so it shows the state as a plain icon.
-  const starredMark = contentEl.createSpan({
-    cls: "rss-dashboard-compact-starred-mark",
-    attr: { role: "img", "aria-label": "Starred" },
-  });
-  setIcon(starredMark, "star");
+  // The narrow layout has no buttons, so it shows the states as plain icons.
+  const marksEl = contentEl.createSpan("rss-dashboard-compact-marks");
+  for (const { state, icon, label } of STATE_MARKS) {
+    const markEl = marksEl.createSpan({
+      cls: `rss-dashboard-compact-mark is-${state}`,
+      attr: { role: "img", "aria-label": label },
+    });
+    setIcon(markEl, icon);
+  }
+  articleEl.toggleClass(TAGGED_CLASS, !!article.tags?.length);
 
   if (ctx.showFeedSource) {
     const metaEl = contentEl.createDiv(
