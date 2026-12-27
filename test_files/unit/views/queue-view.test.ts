@@ -323,6 +323,28 @@ describe("QueuePlayback", () => {
     ]);
   });
 
+  it("shows what plays above what follows, with the time that is left", () => {
+    const s = playing();
+    s.a.duration = "60:00";
+    s.playback.render(s.parent, s.a);
+    const row = () => s.parent.querySelector(".rss-dashboard-now-playing");
+    const length = () =>
+      row()?.querySelector(".rss-dashboard-up-next-length")?.textContent;
+    const headings = Array.from(s.parent.querySelectorAll("h4"));
+    expect(headings.map((el) => el.textContent)).toEqual([
+      "Now playing",
+      "Up next",
+    ]);
+    expect(row()?.textContent).toContain(s.a.title);
+    expect(length()).toBe("1 h");
+
+    s.playback.notePlaying(s.a, 1200, 1);
+    expect(length()).toBe("40 min left");
+
+    s.queue.remove([s.b, s.c]);
+    expect(row()).toBeNull();
+  });
+
   it("stops after the last item", () => {
     const s = playing();
     s.queue.remove([s.b, s.c]);
@@ -395,7 +417,7 @@ describe("QueuePlayback", () => {
   it("names the feed under every waiting item", () => {
     const s = playing();
     const feeds = Array.from(
-      s.parent.querySelectorAll(".rss-dashboard-up-next-feed"),
+      s.parent.querySelectorAll("li .rss-dashboard-up-next-feed"),
     ).map((el) => el.textContent);
     const title = s.settings.feeds[0]?.title;
     expect(title).toBeTruthy();
@@ -448,9 +470,9 @@ describe("QueuePlayback", () => {
   it("lists what comes next and follows changes to the queue", () => {
     const s = playing();
     const upNext = () =>
-      Array.from(s.parent.querySelectorAll(".rss-dashboard-up-next-title")).map(
-        (el) => el.textContent,
-      );
+      Array.from(
+        s.parent.querySelectorAll("li .rss-dashboard-up-next-title"),
+      ).map((el) => el.textContent);
     expect(upNext()).toEqual(["Episode b", "Episode c"]);
     s.queue.reorder([s.a, s.c, s.b]);
     expect(upNext()).toEqual(["Episode c", "Episode b"]);

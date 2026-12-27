@@ -11,6 +11,7 @@ import { createIconButton } from "../utils/icon-button";
 import {
   describeLength,
   formatLength,
+  mediaLengthSeconds,
   remainingSeconds,
 } from "../utils/media-length";
 import { PlayClock } from "../utils/play-clock";
@@ -110,6 +111,8 @@ export interface QueuePlaybackHost {
 export class QueuePlayback implements PlayerQueueHooks {
   private upNextEl: HTMLElement | null = null;
   private current: FeedItem | null = null;
+  /** What is left of the current item, in "Now playing". */
+  private nowPlayingLengthEl: HTMLElement | null = null;
   private readonly stopListening: () => void;
   private playing: FeedItem | null = null;
   private readonly clock = new PlayClock((seconds, content) => {
@@ -139,6 +142,16 @@ export class QueuePlayback implements PlayerQueueHooks {
     if (this.playing?.guid !== item.guid) this.notePaused();
     this.playing = item;
     this.clock.sample(position, rate);
+    this.showTimeLeft(item, position);
+  }
+
+  /** The saved position is written now and then only, so this one is live. */
+  private showTimeLeft(item: FeedItem, position: number): void {
+    const el = this.nowPlayingLengthEl;
+    const length = mediaLengthSeconds(item);
+    if (!el || length === null || item.guid !== this.current?.guid) return;
+    const text = `${formatLength(Math.max(0, length - position))} left`;
+    if (el.textContent !== text) el.setText(text);
   }
 
   notePaused(): void {
@@ -274,6 +287,7 @@ export class QueuePlayback implements PlayerQueueHooks {
     this.notePaused();
     this.upNextEl?.remove();
     this.upNextEl = null;
+    this.nowPlayingLengthEl = null;
     this.listButtons.clear();
     this.current = null;
     this.queue.notePlayer(this, null);
@@ -292,6 +306,10 @@ export class QueuePlayback implements PlayerQueueHooks {
     const kind = queuedMediaKind(current);
     const isQueued = this.queue.isQueued(current);
     const waiting = this.queue.upNext(current);
+
+    // Alone, it would only repeat the title of the player above it.
+    this.nowPlayingLengthEl =
+      waiting.length > 0 ? this.renderNowPlaying(upNextEl, current) : null;
 
     const header = upNextEl.createDiv("rss-dashboard-up-next-header");
     setIcon(header.createSpan("rss-dashboard-up-next-icon"), "list-music");
@@ -370,6 +388,31 @@ export class QueuePlayback implements PlayerQueueHooks {
     addStep("Next in the queue", "skip-forward", next);
   }
 
+  /** The item in the player, above those that follow it (#2318). */
+  private renderNowPlaying(parent: HTMLElement, item: FeedItem): HTMLElement {
+    parent
+      .createDiv("rss-dashboard-up-next-header")
+      .createEl("h4", { text: "Now playing" });
+    const row = parent.createDiv("rss-dashboard-now-playing");
+    setIcon(row.createSpan("rss-dashboard-up-next-icon"), "volume-2");
+    return this.renderItemText(row, item, item.feedTitle);
+  }
+
+  /** Title, feed and length of a row. Returns the element with the length. */
+  private renderItemText(
+    row: HTMLElement,
+    item: FeedItem,
+    feedTitle: string,
+  ): HTMLElement {
+    const text = row.createSpan("rss-dashboard-up-next-text");
+    text.createSpan({ cls: "rss-dashboard-up-next-title", text: item.title });
+    text.createSpan({ cls: "rss-dashboard-up-next-feed", text: feedTitle });
+    return row.createSpan({
+      cls: "rss-dashboard-up-next-length",
+      text: describeLength(item),
+    });
+  }
+
   private renderWaiting(parent: HTMLElement, waiting: QueuedMedia[]): void {
     const list = parent.createEl("ol", { cls: "rss-dashboard-up-next-list" });
     for (const { item, kind, feed } of waiting.slice(0, UP_NEXT_COUNT)) {
@@ -383,19 +426,7 @@ export class QueuePlayback implements PlayerQueueHooks {
         ),
         queuedMediaIcon(kind),
       );
-      const text = button.createSpan("rss-dashboard-up-next-text");
-      text.createSpan({
-        cls: "rss-dashboard-up-next-title",
-        text: item.title,
-      });
-      text.createSpan({
-        cls: "rss-dashboard-up-next-feed",
-        text: feed.title,
-      });
-      button.createSpan({
-        cls: "rss-dashboard-up-next-length",
-        text: describeLength(item),
-      });
+      this.renderItemText(button, item, feed.title);
       button.addEventListener("click", () => this.play(item));
     }
   }

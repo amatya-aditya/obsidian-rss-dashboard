@@ -388,6 +388,23 @@
   box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
 }
 
+/* The item in the player. It lines up with the rows of "Up next" below it. */
+.rss-dashboard-now-playing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 12px;
+  padding: 4px 6px;
+}
+
+.rss-dashboard-now-playing .rss-dashboard-up-next-icon {
+  color: var(--rss-up-next-link);
+}
+
+.rss-dashboard-now-playing .rss-dashboard-up-next-title {
+  font-weight: var(--font-semibold);
+}
+
 .rss-dashboard-up-next ol.rss-dashboard-up-next-list {
   margin: 6px 0;
   padding: 0;
