@@ -3,7 +3,8 @@
  * from real Obsidian **1.14.4 desktop (Windows)** with
  * `test_files/stubs/probes/set-icon.repl` (see the setIcon step in
  * `obsidian-console-probes.md`).
- * The twelve settings page icons were read from 1.16.2 desktop.
+ * The twelve settings page icons and Obsidian's own Match case icon were read
+ * from 1.16.2 desktop.
  *
  * Real Obsidian ships roughly 2000 icons. This stub carries the icons RSS
  * Dashboard's code and tests name (the literals passed to `setIcon`, the
@@ -237,6 +238,8 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
     '<path d="M16 5H3"></path><path d="M16 12H3"></path><path d="M9 19H3"></path><path d="m16 16-3 3 3 3"></path><path d="M21 5v12a2 2 0 0 1-2 2h-6"></path>',
   "lucide-lock-open":
     '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path>',
+  "uppercase-lowercase-a":
+    '<path d="M10.5 14L4.5 14"></path><path d="M12.5 18L7.5 6"></path><path d="M3 18L7.5 6"></path><path d="M15.9526 10.8322C15.9526 10.8322 16.6259 10 18.3832 10C20.1406 9.99999 20.9986 11.0587 20.9986 11.9682V16.7018C20.9986 17.1624 21.2815 17.7461 21.7151 18"></path><path d="M20.7151 13.5C18.7151 13.5 15.7151 14.2837 15.7151 16C15.7151 17.7163 17.5908 18.2909 18.7151 18C19.5635 17.7804 20.5265 17.3116 20.889 16.6199"></path>',
 };
 
 /**
@@ -249,6 +252,7 @@ const ICON_ALIASES: Readonly<Record<string, string>> = {
   link: "link",
   pencil: "lucide-edit-3",
   trash: "lucide-trash-2",
+  "uppercase-lowercase-a": "uppercase-lowercase-a",
 };
 
 /**

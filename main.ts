@@ -3319,6 +3319,7 @@ export default class RssDashboardPlugin extends Plugin {
       isReadOnlyStorage: () => this.isStorageWriteBlocked,
       getLinkedFeedIds: () => this.getFreshRssSetup().getLinkedFeedIds(),
       syncNow: () => this.syncFreshRssNow(),
+      refreshViews: () => this.refreshDashboardViews(),
       showNotice: (message) => new Notice(message),
       announce: (message) =>
         this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message),

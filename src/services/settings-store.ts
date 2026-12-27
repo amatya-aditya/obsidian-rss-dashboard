@@ -38,6 +38,7 @@ import {
   loadMetadata,
 } from "./metadata-location";
 import {
+  isInsidePluginFolder,
   resolveDevicePluginPath,
   resolvePluginDir,
 } from "../utils/plugin-folder";
@@ -2431,6 +2432,27 @@ export class SettingsStore {
     }
   }
 
+  /**
+   * Whether this save must also create `user-state.json`: without it the next
+   * start takes the vault for one whose files are still arriving, and locks it
+   * (#2301). Before the first feed that holds only in the plugin folder, which
+   * never syncs. In a vault folder the real file may still be on its way.
+   */
+  private isFirstSaveOfNewInstall(): boolean {
+    if (!this.wasNullSettingsLoad) return false;
+    if (this.settings.storageMode !== "vault-shards-v2") return false;
+    if (this.settings.feeds.length > 0) return true;
+    const folder = getMetadataPath(this.settings);
+    return (
+      folder !== undefined &&
+      isInsidePluginFolder(
+        folder,
+        this.options.manifest,
+        this.app.vault.configDir,
+      )
+    );
+  }
+
   private async runSave(options: PersistSettingsOptions): Promise<void> {
     if (!options.withinImport) await this.loadUnseenChangesBeforeSave();
     if (this.isPersistenceSuppressed()) {
@@ -2448,12 +2470,9 @@ export class SettingsStore {
     });
 
     try {
-      const persistOptions =
-        this.wasNullSettingsLoad &&
-        this.settings.storageMode === "vault-shards-v2" &&
-        this.settings.feeds.length > 0
-          ? { ...options, initializeEmptyUserState: true }
-          : options;
+      const persistOptions = this.isFirstSaveOfNewInstall()
+        ? { ...options, initializeEmptyUserState: true }
+        : options;
       const result = await this.feedStorageRepository.persistSettings(
         this.settings,
         this.getMetadataSaveCallback(options.requireWrite),
