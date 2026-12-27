@@ -9,12 +9,7 @@ import type {
 import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
 import { attachLongPress } from "../utils/long-press";
-import {
-  describeLength,
-  formatLength,
-  mediaLengthSeconds,
-  remainingSeconds,
-} from "../utils/media-length";
+import { describeLength, mediaLengthSeconds } from "../utils/media-length";
 import {
   filterQueue,
   hasMenuFilters,
@@ -29,7 +24,7 @@ import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
-import { showQueueUndo } from "./queue-playback";
+import { describeQueue, showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
 
 const LOCK_STORAGE_KEY = "rss-dashboard-queue-locked";
@@ -203,12 +198,7 @@ export class QueueView {
   }
 
   private describeQueue(all: readonly QueuedMedia[]): string {
-    const parts = [`${all.length} item${all.length === 1 ? "" : "s"}`];
-    const lengths = all.map(({ item }) => remainingSeconds(item));
-    const total = lengths.reduce<number>((sum, one) => sum + (one ?? 0), 0);
-    if (total > 0) parts.push(`${formatLength(total)} left`);
-    const unknown = lengths.filter((length) => length === null).length;
-    if (unknown > 0) parts.push(`${unknown} of unknown length`);
+    const parts = [describeQueue(all)];
     const missing = this.host.queue.missingCount();
     if (missing > 0) parts.push(`${missing} not on this device yet`);
     return parts.join(" · ");

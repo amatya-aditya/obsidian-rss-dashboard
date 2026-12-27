@@ -43,7 +43,7 @@ Select an item to play it. When it ends, the plugin marks it as read, takes it o
 
 - To choose each item yourself, turn off **Settings → RSS Dashboard → Media → Start the next item automatically**.
 - To finish an item early, select **Mark as finished** in the player.
-- To go to the item before or after this one in the queue, use the two arrow buttons beside **Up next**. Nothing leaves the queue, and an item you skipped plays later.
+- To go to the item before or after this one in the queue, use the two arrow buttons at the bottom of **Up next**. Nothing leaves the queue, and an item you skipped plays later.
 - While the queue has something to play, it decides what comes next, not **Autoplay next episode**.
 - On a phone, the system can block a video from starting by itself. Tap **Play** to continue.
 - Twitch does not report when a recording ends. Select **Mark as finished** when you are done, then start the next item yourself.

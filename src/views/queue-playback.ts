@@ -7,7 +7,11 @@ import type {
 import { queuedMediaKind } from "../services/playback-queue-service";
 import type { FeedItem } from "../types/types";
 import { createIconButton } from "../utils/icon-button";
-import { describeLength } from "../utils/media-length";
+import {
+  describeLength,
+  formatLength,
+  remainingSeconds,
+} from "../utils/media-length";
 
 const UNDO_NOTICE_MS = 6000;
 /** How many waiting items the player lists. The queue itself shows them all. */
@@ -47,6 +51,17 @@ export function showQueueUndo(
 
 export function queuedMediaIcon(kind: QueuedMedia["kind"]): string {
   return kind === "podcast" ? "headphones" : "play-circle";
+}
+
+/** Such as "3 items · 1 h 5 min left". */
+export function describeQueue(entries: readonly QueuedMedia[]): string {
+  const parts = [`${entries.length} item${entries.length === 1 ? "" : "s"}`];
+  const lengths = entries.map(({ item }) => remainingSeconds(item));
+  const total = lengths.reduce<number>((sum, one) => sum + (one ?? 0), 0);
+  if (total > 0) parts.push(`${formatLength(total)} left`);
+  const unknown = lengths.filter((length) => length === null).length;
+  if (unknown > 0) parts.push(`${unknown} of unknown length`);
+  return parts.join(" · ");
 }
 
 /** What a player asks of the playback queue. */
@@ -155,8 +170,15 @@ export class QueuePlayback implements PlayerQueueHooks {
     const header = upNextEl.createDiv("rss-dashboard-up-next-header");
     setIcon(header.createSpan("rss-dashboard-up-next-icon"), "list-music");
     header.createEl("h4", { text: "Up next" });
-    this.renderSteps(header, current);
-    this.addButton(header, "Open queue", () => this.host.openQueue());
+    header.createSpan({
+      cls: "rss-dashboard-up-next-summary",
+      text: waiting.length > 0 ? describeQueue(waiting) : "",
+    });
+    const open = this.addButton(header, "Open queue", () =>
+      this.host.openQueue(),
+    );
+    open.addClass("rss-dashboard-up-next-open");
+    setIcon(open.createSpan("rss-dashboard-up-next-icon"), "chevron-right");
 
     if (waiting.length > 0) this.renderWaiting(upNextEl, waiting);
     else {
@@ -179,9 +201,7 @@ export class QueuePlayback implements PlayerQueueHooks {
         text: "Twitch does not report when a video ends. Mark it as finished when you are done.",
       });
     }
-    if (kind && this.queue.canEdit()) {
-      this.renderActions(upNextEl, current, kind, isQueued);
-    }
+    this.renderControls(upNextEl, current, kind, isQueued);
     if (focused) {
       upNextEl
         .querySelector<HTMLButtonElement>("button:not(:disabled)")
@@ -189,25 +209,43 @@ export class QueuePlayback implements PlayerQueueHooks {
     }
   }
 
-  /** Steps through the queue in its own order. Nothing leaves the queue. */
-  private renderSteps(header: HTMLElement, current: FeedItem): void {
+  /**
+   * The bottom row: the buttons for this item, between the two that step
+   * through the queue in its own order. Stepping takes nothing out of it.
+   */
+  private renderControls(
+    parent: HTMLElement,
+    current: FeedItem,
+    kind: QueuedMedia["kind"] | null,
+    isQueued: boolean,
+  ): void {
     const { previous, next } = this.queue.neighbors(current);
-    const add = (name: string, icon: string, to: QueuedMedia | null): void => {
+    const canEdit = kind !== null && this.queue.canEdit();
+    const canStep = previous !== null || next !== null;
+    if (!canEdit && !canStep) return;
+    const row = parent.createDiv("rss-dashboard-up-next-actions");
+    const addStep = (
+      name: string,
+      icon: string,
+      to: QueuedMedia | null,
+    ): void => {
+      if (!canStep) return;
       createIconButton({
-        parent: header,
-        cls: "clickable-icon",
+        parent: row,
+        cls: "rss-dashboard-up-next-step",
         label: to ? `${name}: ${to.item.title}` : name,
         icon,
         onClick: () => to && this.play(to.item),
       }).disabled = to === null;
     };
-    add("Previous in the queue", "skip-back", previous);
-    add("Next in the queue", "skip-forward", next);
+    addStep("Previous in the queue", "skip-back", previous);
+    if (canEdit) this.renderActions(row, current, kind, isQueued);
+    addStep("Next in the queue", "skip-forward", next);
   }
 
   private renderWaiting(parent: HTMLElement, waiting: QueuedMedia[]): void {
     const list = parent.createEl("ol", { cls: "rss-dashboard-up-next-list" });
-    for (const { item, kind } of waiting.slice(0, UP_NEXT_COUNT)) {
+    for (const { item, kind, feed } of waiting.slice(0, UP_NEXT_COUNT)) {
       const button = list.createEl("li").createEl("button", {
         cls: "rss-dashboard-up-next-item",
         attr: { type: "button" },
@@ -216,9 +254,14 @@ export class QueuePlayback implements PlayerQueueHooks {
         button.createSpan("rss-dashboard-up-next-icon"),
         queuedMediaIcon(kind),
       );
-      button.createSpan({
+      const text = button.createSpan("rss-dashboard-up-next-text");
+      text.createSpan({
         cls: "rss-dashboard-up-next-title",
         text: item.title,
+      });
+      text.createSpan({
+        cls: "rss-dashboard-up-next-feed",
+        text: feed.title,
       });
       button.createSpan({
         cls: "rss-dashboard-up-next-length",
@@ -229,16 +272,18 @@ export class QueuePlayback implements PlayerQueueHooks {
   }
 
   private renderActions(
-    parent: HTMLElement,
+    actions: HTMLElement,
     current: FeedItem,
     kind: QueuedMedia["kind"],
     isQueued: boolean,
   ): void {
-    const actions = parent.createDiv("rss-dashboard-up-next-actions");
     if (isQueued) {
-      this.addButton(actions, "Mark as finished", () =>
+      const button = this.addButton(actions, "Mark as finished", () =>
         this.finish(current, kind !== "twitch"),
       );
+      const icon = createSpan("rss-dashboard-up-next-icon");
+      setIcon(icon, "check");
+      button.prepend(icon);
       return;
     }
     this.addButton(actions, "Play next", () =>
@@ -257,9 +302,12 @@ export class QueuePlayback implements PlayerQueueHooks {
     parent: HTMLElement,
     text: string,
     onClick: () => void,
-  ): void {
-    parent
-      .createEl("button", { text, attr: { type: "button" } })
-      .addEventListener("click", onClick);
+  ): HTMLButtonElement {
+    const button = parent.createEl("button", {
+      text,
+      attr: { type: "button" },
+    });
+    button.addEventListener("click", onClick);
+    return button;
   }
 }
