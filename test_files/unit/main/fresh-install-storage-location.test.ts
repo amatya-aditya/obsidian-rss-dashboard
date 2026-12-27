@@ -65,7 +65,8 @@ async function launch(app: App, data: unknown): Promise<Launch> {
 }
 
 async function addFeedAndSave(plugin: RssDashboardPlugin): Promise<void> {
-  plugin.settings.feeds.push(sampleFeed());
+  // A null load shares the default list, so a push would reach later tests.
+  plugin.settings.feeds = [...plugin.settings.feeds, sampleFeed()];
   await plugin.saveSettings();
 }
 
@@ -146,7 +147,7 @@ describe("Storage location for a fresh install", () => {
       starred: false,
       tags: [],
     }));
-    first.plugin.settings.feeds.push(feed);
+    first.plugin.settings.feeds = [feed];
 
     await first.plugin.saveSettings();
 
@@ -155,6 +156,35 @@ describe("Storage location for a fresh install", () => {
     ).toBe(true);
     const restarted = await launch(app, first.persisted());
     expect(restarted.plugin.isStorageWriteBlocked).toBe(false);
+  });
+
+  it("stays writable when only a setting was changed before the first feed (#2301)", async () => {
+    const app = App.createMock();
+    const first = await launch(app, null);
+    first.plugin.settings.viewStyle = "list";
+    await first.plugin.saveSettings();
+
+    const second = await launch(app, first.persisted());
+    expect(second.plugin.settings.viewStyle).toBe("list");
+    expect(second.plugin.isStorageWriteBlocked).toBe(false);
+    await addFeedAndSave(second.plugin);
+
+    const third = await launch(app, second.persisted());
+    expect(third.plugin.isStorageWriteBlocked).toBe(false);
+    expect(third.plugin.settings.feeds[0]?.items[0]).toMatchObject({
+      read: true,
+      starred: true,
+    });
+  });
+
+  it("leaves a missing file to the user when the first folder is one that syncs (#2301)", async () => {
+    const app = App.createMock();
+    const { plugin } = await launch(app, null);
+    plugin.settings.metadataStorageFolder = "RSS";
+    await plugin.saveSettings();
+
+    expect(await app.vault.adapter.exists("RSS/data.json")).toBe(true);
+    expect(await app.vault.adapter.exists("RSS/user-state.json")).toBe(false);
   });
 
   it("does not create missing state for a non-null synced install", async () => {
