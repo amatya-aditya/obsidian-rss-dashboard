@@ -1291,6 +1291,11 @@ export class RssDashboardView extends ItemView {
       callbacks: {
         ...callbacks,
         onArticleClick: open,
+        addQueueItems: (menu, article) => {
+          callbacks.addQueueItems?.(menu, article);
+          const downloads = this.plugin.podcastDownloadService;
+          if (downloads) addPodcastAudioMenuItem(menu, downloads, article);
+        },
         onEditTags: callbacks.isReadOnlyStorage?.()
           ? undefined
           : (target) => {

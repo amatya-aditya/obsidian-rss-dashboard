@@ -544,6 +544,24 @@ describe("QueuePlayback", () => {
     expect(button(row, "Remove Episode c from the queue")).toBeTruthy();
   });
 
+  it("adds the whole list with one button, which then says so", () => {
+    const s = playing();
+    s.queue.remove([s.b, s.c]);
+    const header = s.parent.createDiv();
+    s.playback.attachAddAll(header, [s.c, s.a, s.b]);
+    const addAll = header.querySelector("button")!;
+    expect(addAll.textContent).toBe("Add all");
+
+    addAll.click();
+    expect(order({ ...s, view: undefined as never })).toEqual(["a", "c", "b"]);
+    expect(addAll.textContent).toBe("All added");
+    expect(addAll.disabled).toBe(true);
+
+    s.queue.remove([s.b]);
+    expect(addAll.textContent).toBe("Add all");
+    expect(addAll.disabled).toBe(false);
+  });
+
   it("opens the menu on a long press without also opening the item", () => {
     vi.useFakeTimers();
     const s = setup();

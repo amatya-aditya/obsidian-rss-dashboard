@@ -143,6 +143,7 @@ export class PodcastPlayer {
   private progressAreaEl: HTMLElement | null = null;
   private chapterLabelEl: HTMLElement | null = null;
   private isAutoplayEnabled = false;
+  private hidesPlayedEpisodes = false;
   private playlistWindowStart: number | undefined;
   private episodeVisibleCount = 20;
   private onEpisodeSelected?: (
@@ -1217,6 +1218,7 @@ export class PodcastPlayer {
       theme: this.theme,
       useFirstSeenDateFallback: this.useFirstSeenDateFallback,
       isAutoplayEnabled: this.isAutoplayEnabled,
+      hidesPlayed: this.hidesPlayedEpisodes,
       sortOrder: this.sortOrder,
       visibleCount: this.episodeVisibleCount,
       progressData: this.progressData,
@@ -1225,19 +1227,15 @@ export class PodcastPlayer {
         this.downloadService?.getAudioFileState(episode) ?? "not-downloaded",
       getAudioDownloadProgress: (episode) =>
         this.downloadService?.getDownloadProgress(episode) ?? null,
-      onDownloadRequested: (episode) => {
-        void this.downloadService?.downloadEpisode(episode);
-      },
       onCancelDownloadRequested: (episode) => {
         this.downloadService?.cancelDownload(episode);
-      },
-      onDeleteRequested: (episode) => {
-        void this.downloadService?.queueDeleteEpisode(episode);
       },
       onUndoDeleteRequested: (episode) => {
         this.downloadService?.undoDeleteEpisode(episode);
       },
       onEpisodeSelected: (episode) => this.openFromPlaylist(episode),
+      onHeaderRendered: (headerEl, episodes) =>
+        this.queue?.attachAddAll(headerEl, episodes),
       onRowRendered: (rowEl, episode) =>
         this.queue?.attachListItem(rowEl, rowEl, episode, () =>
           this.openFromPlaylist(episode),
@@ -1245,6 +1243,9 @@ export class PodcastPlayer {
       onAutoplayChanged: (enabled) => {
         this.isAutoplayEnabled = enabled;
         new Notice(enabled ? "Autoplay enabled" : "Autoplay disabled");
+      },
+      onHidesPlayedChanged: (hidesPlayed) => {
+        this.hidesPlayedEpisodes = hidesPlayed;
       },
       onSortRequested: (order) => this.sortPlaylist(order),
       onVisibleCountChanged: (count) => {

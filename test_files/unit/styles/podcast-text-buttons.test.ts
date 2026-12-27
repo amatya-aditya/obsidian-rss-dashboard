@@ -8,16 +8,15 @@ import { describe, expect, it } from "vitest";
 // stylesheet contract: parse every file in src/styles in the order index.css
 // imports it and inspect the declarations that decide their box.
 //
-// Why (#1400): both chips once shared the old .playlist-nav-btn rule, an icon
-// button fixed at 32x32. Their labels ("Load 20 more episodes", "Current
-// episode") are wider than that, and Obsidian's base `button` rule keeps them
-// on one line, so the text painted outside the border box.
+// Why (#1400): the chip once shared the old .playlist-nav-btn rule, an icon
+// button fixed at 32x32. Its label ("Load 20 more episodes") is wider than
+// that, and Obsidian's base `button` rule keeps it on one line, so the text
+// painted outside the border box.
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const stylesDir = path.resolve(testDir, "../../../src/styles");
 
 const TEXT_CHIPS = [
   { selector: ".episode-list-load-more", label: "Load 20 more episodes" },
-  { selector: ".episode-list-current", label: "Current episode" },
 ];
 
 /** Absolute and viewport-relative lengths; a percentage clips a long label too. */
