@@ -47,13 +47,19 @@ import {
   KagiSmallwebView,
   RSS_SMALLWEB_VIEW_TYPE,
 } from "./src/views/kagi-smallweb-view";
-import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
+import {
+  playInOpenReader,
+  ReaderView,
+  RSS_READER_VIEW_TYPE,
+} from "./src/views/reader-view";
 import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { createPlaybackRecords } from "./src/services/create-playback-records";
 import { PlaybackQueueService } from "./src/services/playback-queue-service";
 import type { ShowPlayerItemMenu } from "./src/views/queue-playback";
+import { RSS_QUEUE_VIEW_TYPE } from "./src/views/queue-tab";
+import { QueueTabView } from "./src/views/queue-tab-view";
 import { showQueueItemMenu } from "./src/views/queue-view";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
@@ -1466,6 +1472,33 @@ export default class RssDashboardPlugin extends Plugin {
       RSS_SMALLWEB_VIEW_TYPE,
       (leaf) => new KagiSmallwebView(leaf, this),
     );
+
+    this.registerView(
+      RSS_QUEUE_VIEW_TYPE,
+      (leaf) =>
+        new QueueTabView(leaf, {
+          app: this.app,
+          queue: this.playbackQueue,
+          getSettings: () => this.settings,
+          play: (item) => void this.playFromQueueTab(item),
+          openSettings: () => void this.openSettingsToTab("Media"),
+          turnOnStatistics: async () => {
+            this.settings.media.countPlayingTime = true;
+            await this.saveSettings();
+          },
+          isDownloaded: (item) =>
+            this.podcastDownloadService.findDownloadedEpisode(item) !== null,
+          isMobile: Platform.isMobile,
+        }),
+    );
+  }
+
+  /** Without a player on screen, the item opens where the dashboard puts it. */
+  private async playFromQueueTab(item: FeedItem): Promise<void> {
+    if (await playInOpenReader(this.app, this.playbackQueue, item)) return;
+    await this.activateView();
+    const dashboard = await this.getActiveDashboardView();
+    await dashboard?.playFromQueue(this.playbackQueue, item);
   }
 
   private registerRibbonIconAndSettingTab(): void {

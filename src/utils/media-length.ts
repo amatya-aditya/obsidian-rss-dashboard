@@ -54,6 +54,16 @@ export function formatLength(seconds: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
+/** "30m15s", or "1h05m" from an hour on, for places with little room. */
+export function formatShortLength(seconds: number): string {
+  const whole = Math.round(seconds);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  const minutes = Math.floor(whole / 60);
+  return minutes < 60
+    ? `${minutes}m${pad(whole % 60)}s`
+    : `${Math.floor(minutes / 60)}h${pad(minutes % 60)}m`;
+}
+
 /** "42 min left" for a started item, its length otherwise, "" when unknown. */
 export function describeLength(item: FeedItem): string {
   const seconds = remainingSeconds(item);

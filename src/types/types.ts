@@ -457,6 +457,9 @@ export interface DisplaySettings {
   showAllFeedsUnreadBadges: boolean;
   /** The Queue row below "All feeds" (#2295). On when absent. */
   showQueueInSidebar?: boolean;
+  /** What the Queue row shows at its end (#2318). Both are on when absent. */
+  showQueueCount?: boolean;
+  showQueueTime?: boolean;
   showFolderUnreadBadges: boolean;
   showFeedUnreadBadges: boolean;
   allFeedsUnreadBadgeColor: string;

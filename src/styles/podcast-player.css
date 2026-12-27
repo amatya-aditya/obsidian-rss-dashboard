@@ -704,6 +704,11 @@
   margin-top: var(--size-4-3);
 }
 
+/* Obsidian gives buttons the arrow cursor. */
+.rss-reader-podcast-container button:not(:disabled, [aria-disabled="true"]) {
+  cursor: pointer;
+}
+
 /* Narrow enough that both buttons share one row on a phone. */
 .rss-reader-podcast-container .podcast-timestamp-actions button {
   display: inline-flex;

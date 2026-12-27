@@ -14,6 +14,13 @@
   height: 100%;
 }
 
+.workspace-leaf-content .rss-dashboard-queue-tab {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
 .rss-dashboard-queue-header {
   display: flex;
   align-items: center;
@@ -25,6 +32,11 @@
   flex: 1;
   margin: 0;
   font-size: var(--font-ui-large);
+}
+
+/* No sidebar button stands before the title in the queue's own tab. */
+.rss-dashboard-queue-tab .rss-dashboard-queue-header h2 {
+  padding-inline-start: 4px;
 }
 
 .rss-dashboard-queue-header .clickable-icon.is-active,
@@ -210,7 +222,7 @@
   color: var(--text-muted);
 }
 
-.rss-dashboard-queue-count {
+.rss-dashboard-queue-time {
   padding-inline-end: 6px;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -536,6 +548,11 @@
 
 .rss-dashboard-up-next .rss-dashboard-up-next-actions button:disabled {
   opacity: 0.4;
+}
+
+/* Obsidian gives buttons the arrow cursor. */
+.rss-dashboard-up-next button:not(:disabled) {
+  cursor: pointer;
 }
 
 /* ============================================
