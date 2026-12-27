@@ -24,7 +24,7 @@ Line up podcast episodes and videos from any of your feeds, and play them one af
 1. Right-click an episode or a video in the article list. On a phone or tablet, press and hold it.
 2. Select **Play next** to put it at the top, or **Add to queue** to put it at the end.
 
-The same two buttons are in the player, under **Up next**. Articles without audio or video cannot be queued, and neither can live Twitch channels.
+The same two buttons are in the player, under **Up next**. The lists below a player, **More episodes** and **From the same channel**, have a queue button for each item, and the same menu. Articles without audio or video cannot be queued, and neither can live Twitch channels.
 
 ## Open the queue
 

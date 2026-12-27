@@ -1204,12 +1204,11 @@ export class PodcastPlayer {
       onUndoDeleteRequested: (episode) => {
         this.downloadService?.undoDeleteEpisode(episode);
       },
-      onEpisodeSelected: (episode) => {
-        this.loadEpisode(episode, undefined, {
-          notify: true,
-          source: "playlist",
-        });
-      },
+      onEpisodeSelected: (episode) => this.openFromPlaylist(episode),
+      onRowRendered: (rowEl, episode) =>
+        this.queue?.attachListItem(rowEl, rowEl, episode, () =>
+          this.openFromPlaylist(episode),
+        ),
       onAutoplayChanged: (enabled) => {
         this.isAutoplayEnabled = enabled;
         new Notice(enabled ? "Autoplay enabled" : "Autoplay disabled");
@@ -1221,6 +1220,10 @@ export class PodcastPlayer {
     });
     this.playlistComponent = list;
     list.render();
+  }
+
+  private openFromPlaylist(episode: FeedItem): void {
+    this.loadEpisode(episode, undefined, { notify: true, source: "playlist" });
   }
 
   private replacePlaylistSection(): void {

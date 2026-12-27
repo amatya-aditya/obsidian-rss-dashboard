@@ -5,6 +5,7 @@ import type {
   QueuedMedia,
 } from "../services/playback-queue-service";
 import { queuedMediaKind } from "../services/playback-queue-service";
+import { attachArticleMenu } from "../components/article-list/utils/article-row-gestures";
 import type { FeedItem } from "../types/types";
 import { createIconButton } from "../utils/icon-button";
 import {
@@ -71,7 +72,22 @@ export interface PlayerQueueHooks {
   render: (parent: HTMLElement, item: FeedItem) => void;
   /** Returns true when the queue decided what follows `item`. */
   handleEnded: (item: FeedItem, canStartNext?: boolean) => boolean;
+  /** Gives an item in the player's own list a queue button and its menu. */
+  attachListItem: (
+    itemEl: HTMLElement,
+    buttonParent: HTMLElement,
+    item: FeedItem,
+    open: () => void,
+  ) => void;
 }
+
+/** Opens the article menu for an item that a player lists. */
+export type ShowPlayerItemMenu = (
+  event: MouseEvent,
+  item: FeedItem,
+  itemEl: HTMLElement,
+  open: () => void,
+) => void;
 
 export interface QueuePlaybackHost {
   /** Shows an item in this host's player and starts it. */
@@ -79,6 +95,7 @@ export interface QueuePlaybackHost {
   openQueue: () => void;
   /** The setting "Start the next item automatically". */
   startsNext: () => boolean;
+  showItemMenu?: ShowPlayerItemMenu;
 }
 
 /**
@@ -89,12 +106,17 @@ export class QueuePlayback implements PlayerQueueHooks {
   private upNextEl: HTMLElement | null = null;
   private current: FeedItem | null = null;
   private readonly stopListening: () => void;
+  /** Redraws the queue button of each item in the player's list. */
+  private readonly listButtons = new Map<HTMLElement, () => void>();
 
   constructor(
     private readonly queue: PlaybackQueueService,
     private readonly host: QueuePlaybackHost,
   ) {
-    this.stopListening = queue.subscribe(() => this.redraw());
+    this.stopListening = queue.subscribe(() => {
+      this.redraw();
+      this.redrawListButtons();
+    });
   }
 
   /** Whether the player that opens `item` should start it at once. */
@@ -146,10 +168,80 @@ export class QueuePlayback implements PlayerQueueHooks {
     this.redraw();
   }
 
+  attachListItem(
+    itemEl: HTMLElement,
+    buttonParent: HTMLElement,
+    item: FeedItem,
+    open: () => void,
+  ): void {
+    const { showItemMenu } = this.host;
+    if (showItemMenu) {
+      itemEl.addClass("rss-player-list-item");
+      const wasOpenedByPress = attachArticleMenu(itemEl, item, {
+        showArticleContextMenu: (event) =>
+          showItemMenu(event, item, itemEl, open),
+      });
+      // Lifting the finger after a long press must not also play the item.
+      // A click from the keyboard has no detail.
+      itemEl.addEventListener(
+        "click",
+        (event) => {
+          if (event.detail === 0 || !wasOpenedByPress()) return;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        true,
+      );
+    }
+    if (queuedMediaKind(item) && this.queue.canEdit()) {
+      this.addListButton(buttonParent, item);
+    }
+  }
+
+  private addListButton(parent: HTMLElement, item: FeedItem): void {
+    const button = createIconButton({
+      parent,
+      cls: "rss-player-list-queue-button clickable-icon",
+      label: `Add ${item.title} to the queue`,
+      icon: "list-plus",
+      onClick: (event) => {
+        event.stopPropagation();
+        if (this.queue.isQueued(item)) {
+          showQueueUndo("Removed from the queue", this.queue.remove([item]));
+          return;
+        }
+        showQueueUndo("Added to the queue", this.queue.add(item, "end"), () =>
+          this.host.openQueue(),
+        );
+      },
+    });
+    const redraw = (): void => {
+      const isQueued = this.queue.isQueued(item);
+      setIcon(button, isQueued ? "list-check" : "list-plus");
+      button.setAttribute(
+        "aria-label",
+        isQueued
+          ? `Remove ${item.title} from the queue`
+          : `Add ${item.title} to the queue`,
+      );
+      button.toggleClass("is-queued", isQueued);
+    };
+    redraw();
+    this.listButtons.set(button, redraw);
+  }
+
+  private redrawListButtons(): void {
+    for (const [button, redraw] of this.listButtons) {
+      if (button.isConnected) redraw();
+      else this.listButtons.delete(button);
+    }
+  }
+
   /** The player closed, or shows something that is not audio or video. */
   clear(): void {
     this.upNextEl?.remove();
     this.upNextEl = null;
+    this.listButtons.clear();
     this.current = null;
     this.queue.notePlayer(this, null);
   }

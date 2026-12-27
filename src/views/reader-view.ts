@@ -152,7 +152,7 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
-import { QueuePlayback } from "./queue-playback";
+import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
 import type { PlaybackQueueService } from "../services/playback-queue-service";
 import { podcastEpisodesOf } from "../utils/media-length";
 import { createPodcastNotesActions } from "./podcast-notes";
@@ -459,6 +459,7 @@ export class ReaderView extends ItemView {
       openReaderSettings?: () => void;
       playbackQueue?: PlaybackQueueService;
       openQueue?: () => void;
+      showPlayerItemMenu?: ShowPlayerItemMenu;
     },
   ) {
     super(leaf);
@@ -478,6 +479,7 @@ export class ReaderView extends ItemView {
         play: (item) => void this.playQueued(item),
         openQueue: () => options.openQueue?.(),
         startsNext: () => this.settings.media.startNextInQueue ?? true,
+        showItemMenu: options.showPlayerItemMenu,
       });
     }
     addMathTurndownRule(this.turndownService);

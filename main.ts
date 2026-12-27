@@ -52,6 +52,8 @@ import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { PlaybackQueueService } from "./src/services/playback-queue-service";
+import type { ShowPlayerItemMenu } from "./src/views/queue-playback";
+import { showQueueItemMenu } from "./src/views/queue-view";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
 import { FullBackupScheduler } from "./src/services/full-backup-scheduler";
@@ -1443,6 +1445,8 @@ export default class RssDashboardPlugin extends Plugin {
             openReaderSettings: () => this.openReaderSettingsModal(),
             playbackQueue: this.playbackQueue,
             openQueue: () => void this.openQueue(),
+            showPlayerItemMenu: (...args) =>
+              void this.showPlayerItemMenu(...args),
           },
         ),
     );
@@ -1690,6 +1694,25 @@ export default class RssDashboardPlugin extends Plugin {
   public async openQueue(): Promise<void> {
     await this.activateView();
     (await this.getActiveDashboardView())?.openQueue();
+  }
+
+  /** The dashboard owns the article menu, so a player asks it for one. */
+  private async showPlayerItemMenu(
+    ...args: Parameters<ShowPlayerItemMenu>
+  ): Promise<void> {
+    const dashboard = await this.getActiveDashboardView();
+    if (dashboard) {
+      dashboard.showPlayerItemMenu(...args);
+      return;
+    }
+    const [event, item, , open] = args;
+    showQueueItemMenu(
+      event,
+      this.playbackQueue,
+      item,
+      open,
+      () => void this.openQueue(),
+    );
   }
 
   async activateDiscoverView() {
