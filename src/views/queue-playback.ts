@@ -53,15 +53,16 @@ export function queuedMediaIcon(kind: QueuedMedia["kind"]): string {
   return kind === "podcast" ? "headphones" : "play-circle";
 }
 
-/** Such as "3 items · 1 h 5 min left". */
-export function describeQueue(entries: readonly QueuedMedia[]): string {
-  const parts = [`${entries.length} item${entries.length === 1 ? "" : "s"}`];
-  const lengths = entries.map(({ item }) => remainingSeconds(item));
-  const total = lengths.reduce<number>((sum, one) => sum + (one ?? 0), 0);
-  if (total > 0) parts.push(`${formatLength(total)} left`);
-  const unknown = lengths.filter((length) => length === null).length;
-  if (unknown > 0) parts.push(`${unknown} of unknown length`);
-  return parts.join(" · ");
+/** Such as "3 items · 1 h 5 min". The time is left out unless all are known. */
+function describeWaiting(waiting: readonly QueuedMedia[]): string {
+  const count = `${waiting.length} item${waiting.length === 1 ? "" : "s"}`;
+  let total = 0;
+  for (const { item } of waiting) {
+    const seconds = remainingSeconds(item);
+    if (seconds === null) return count;
+    total += seconds;
+  }
+  return total > 0 ? `${count} · ${formatLength(total)}` : count;
 }
 
 /** What a player asks of the playback queue. */
@@ -172,7 +173,7 @@ export class QueuePlayback implements PlayerQueueHooks {
     header.createEl("h4", { text: "Up next" });
     header.createSpan({
       cls: "rss-dashboard-up-next-summary",
-      text: waiting.length > 0 ? describeQueue(waiting) : "",
+      text: waiting.length > 0 ? describeWaiting(waiting) : "",
     });
     const open = this.addButton(header, "Open queue", () =>
       this.host.openQueue(),
@@ -238,7 +239,8 @@ export class QueuePlayback implements PlayerQueueHooks {
         onClick: () => to && this.play(to.item),
       }).disabled = to === null;
     };
-    addStep("Previous in the queue", "skip-back", previous);
+    // An item outside the queue has nothing before it, and needs the room.
+    if (isQueued) addStep("Previous in the queue", "skip-back", previous);
     if (canEdit) this.renderActions(row, current, kind, isQueued);
     addStep("Next in the queue", "skip-forward", next);
   }
