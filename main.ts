@@ -472,6 +472,7 @@ export default class RssDashboardPlugin extends Plugin {
       saveSettings: () => this.saveSettings(),
       clearFeedShardHealth: (feed) => this.clearFeedShardHealth(feed),
       getActiveDashboardView: () => this.getActiveDashboardView(),
+      autoQueue: (arrived) => this.playbackQueue.autoAdd(arrived),
       announce: (message) =>
         this.app.workspace.trigger(REFRESH_ANNOUNCEMENT_EVENT, message),
       refreshFeeds: (selectedFeeds, intent) =>
@@ -3326,6 +3327,7 @@ export default class RssDashboardPlugin extends Plugin {
           expectedFeedUrl,
         ),
       this.getFreshRssTwoWay(),
+      (arrived) => this.playbackQueue.autoAdd(arrived),
     );
     return this.freshRssSetup;
   }

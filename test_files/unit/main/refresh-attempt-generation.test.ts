@@ -39,6 +39,7 @@ function createRunner(): FeedRefreshRunner {
     saveSettings: async () => {},
     clearFeedShardHealth: () => {},
     getActiveDashboardView: async () => null,
+    autoQueue: () => 0,
     announce: () => {},
     refreshFeeds: async () => {},
   });

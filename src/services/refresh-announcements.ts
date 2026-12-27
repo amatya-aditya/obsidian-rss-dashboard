@@ -1,4 +1,5 @@
 import { TIMED_OUT_MESSAGE } from "./feed-timeout.js";
+import type { ArrivedArticle } from "./playback-queue-service";
 
 /**
  * What a feed refresh says to a screen reader (#842, WCAG 2.2 4.1.3).
@@ -19,6 +20,8 @@ export interface RefreshRunSummary {
   newArticles: number;
   failed: number;
   timedOut: number;
+  /** New episodes that went into the playback queue by themselves (#2309). */
+  queued?: number;
 }
 
 /** What one feed's refresh contributed to its run. */
@@ -26,6 +29,7 @@ export interface FeedRefreshOutcome {
   newArticles: number;
   failed: boolean;
   timedOut?: boolean;
+  arrived?: readonly ArrivedArticle[];
 }
 
 /** Totals a run as its feeds settle, for the one message at the end. */
@@ -33,10 +37,13 @@ export class RefreshRunTally implements RefreshRunSummary {
   newArticles = 0;
   failed = 0;
   timedOut = 0;
+  queued = 0;
+  readonly arrived: ArrivedArticle[] = [];
 
   /** A feed whose fetch came back, with or without a recorded fetch error. */
   recordFeed(outcome: FeedRefreshOutcome): void {
     this.newArticles += outcome.newArticles;
+    this.arrived.push(...(outcome.arrived ?? []));
     if (outcome.timedOut) this.timedOut += 1;
     else if (outcome.failed) this.failed += 1;
   }
@@ -69,6 +76,11 @@ function articlesPhrase(count: number): string {
   return `${count} new ${count === 1 ? "article" : "articles"}`;
 }
 
+/** Empty when nothing was added, so that a message can leave it out. */
+export function queuedPhrase(count: number | undefined): string {
+  return count ? `${count} added to the queue` : "";
+}
+
 function feedsPhrase(count: number, verb: string): string {
   return `${count} ${count === 1 ? "feed" : "feeds"} ${verb}`;
 }
@@ -76,6 +88,7 @@ function feedsPhrase(count: number, verb: string): string {
 /** The finish message: the new-article count, then any failures. */
 export function refreshFinishedMessage(summary: RefreshRunSummary): string {
   const parts = [articlesPhrase(summary.newArticles)];
+  if (summary.queued) parts.push(queuedPhrase(summary.queued));
   if (summary.timedOut > 0)
     parts.push(feedsPhrase(summary.timedOut, "timed out"));
   if (summary.failed > 0) parts.push(feedsPhrase(summary.failed, "failed"));

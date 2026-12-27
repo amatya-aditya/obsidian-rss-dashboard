@@ -3,6 +3,7 @@ import { Notice } from "obsidian";
 import type {
   Feed,
   ArticleContentFirst,
+  AutoQueueSettings,
   FeedEncoding,
   FeedKeywordRulesSettings,
 } from "../../types/types";
@@ -40,6 +41,7 @@ export interface EditFeedSaveHost {
   readonly excludeFromRefresh: boolean;
   readonly feedEncoding: FeedEncoding;
   readonly articleContentFirst: ArticleContentFirst | undefined;
+  readonly autoQueuePosition: AutoQueueSettings["position"] | undefined;
   readonly customTemplate: string;
   readonly feedKeywordRules: FeedKeywordRulesSettings;
   /** Takes over what synced files changed on the feed (#2240). */
@@ -175,6 +177,11 @@ function applyOptionFields(host: EditFeedSaveHost, oldTitle: string): number {
   host.feed.feedEncoding =
     host.feedEncoding === "windows-1251" ? host.feedEncoding : undefined;
   host.feed.articleContentFirst = host.articleContentFirst;
+  // Another position keeps the time it was turned on, so nothing is missed.
+  host.feed.autoQueue = host.autoQueuePosition && {
+    position: host.autoQueuePosition,
+    since: host.feed.autoQueue?.since ?? Date.now(),
+  };
   host.feed.customTemplate = host.customTemplate || undefined;
   host.feed.keywordRules = {
     overrideGlobalRules: host.feedKeywordRules.overrideGlobalRules,

@@ -59,7 +59,8 @@ service cycle exists today.
   ([ADR 0062](../../docs/adr/0062-put-deleted-folders-in-the-record-of-deletes.md)).
 - **The playback queue merges by the time of each change**: `playbackQueue` in
   `data.json` is joined with a device-local copy on load, never taken from one
-  side whole
+  side whole. An episode that was added automatically counts as added when it
+  was published, so a removal on another device is always the later change
   ([ADR 0063](../../docs/adr/0063-keep-the-playback-queue-in-the-settings-file.md)).
 - **Playing time has one file per device**, `playing-time/<device ID>.json` in the
   metadata folder. A device writes only its own, and a reader adds them together

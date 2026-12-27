@@ -119,6 +119,11 @@ describe("FreshRSS inbound sync", () => {
       }),
     };
     const owner = makeOwner();
+    const queueEvents: string[][] = [];
+    const autoQueue = vi.fn((arrived: readonly { feedUrl: string }[]) => {
+      queueEvents.push([...commitEvents]);
+      return arrived.length;
+    });
     const coordinator = new FreshRssSyncCoordinator({
       httpClient: { request },
       getSettings: () => settings,
@@ -127,11 +132,13 @@ describe("FreshRSS inbound sync", () => {
         commitEvents.push("verified");
       },
       sidecarRepository,
+      autoQueue,
     });
 
     await expect(
       coordinator.run({ endpoint, credentials, scope, owner }),
     ).resolves.toMatchObject({
+      queuedCount: 1,
       outcome: "synced",
       createdFeedCount: 1,
       linkedFeedCount: 0,
@@ -179,8 +186,17 @@ describe("FreshRSS inbound sync", () => {
       },
     ]);
     expect(sidecar.checkpoints).toHaveLength(1);
-    expect(saveSettings).toHaveBeenCalledOnce();
-    expect(commitEvents).toEqual(["settings", "verified", "sidecar"]);
+    // The queue takes the new article after the commit, in a save of its own.
+    expect(autoQueue).toHaveBeenCalledExactlyOnceWith([
+      { feedUrl: "https://feed.example.test/rss.xml", guid: "article/42" },
+    ]);
+    expect(queueEvents).toEqual([["settings", "verified", "sidecar"]]);
+    expect(commitEvents).toEqual([
+      "settings",
+      "verified",
+      "sidecar",
+      "settings",
+    ]);
     expect(owner.beginCommit).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({

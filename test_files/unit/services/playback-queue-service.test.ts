@@ -1,9 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  canAutoQueue,
   PlaybackQueueService,
   queuedMediaKind,
 } from "../../../src/services/playback-queue-service";
-import type { FeedItem, RssDashboardSettings } from "../../../src/types/types";
+import {
+  DEFAULT_SETTINGS,
+  type FeedItem,
+  type KeywordFilterRule,
+  type RssDashboardSettings,
+} from "../../../src/types/types";
 import { queueFeed, queueItem } from "./playback-queue-fixtures";
 
 const FEED = "https://show.example/feed";
@@ -60,6 +66,105 @@ describe("PlaybackQueueService", () => {
     });
     expect(queuedMediaKind(article)).toBeNull();
     expect(queue.add(article, "end")).toBeNull();
+  });
+
+  describe("automatic adding", () => {
+    const SINCE = Date.parse("2026-03-01T00:00:00Z");
+    const episode = (guid: string, overrides: Partial<FeedItem> = {}) =>
+      queueItem({
+        guid,
+        feedUrl: FEED,
+        pubDate: "2026-03-02T00:00:00Z",
+        read: false,
+        ...overrides,
+      });
+
+    function arrive(...items: FeedItem[]): number {
+      const feed = settings.feeds[0];
+      feed.items = [...feed.items, ...items];
+      return queue.autoAdd(items);
+    }
+
+    beforeEach(() => {
+      settings.keywordRules = structuredClone(DEFAULT_SETTINGS.keywordRules);
+      settings.feeds[0].autoQueue = { position: "end", since: SINCE };
+    });
+
+    it("adds what the refresh found, and redraws once", () => {
+      const listener = vi.fn();
+      queue.subscribe(listener);
+      expect(arrive(episode("new"))).toBe(1);
+      expect(order()).toEqual(["new"]);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    it("adds nothing for a feed that is not set to", () => {
+      delete settings.feeds[0].autoQueue;
+      expect(arrive(episode("new"))).toBe(0);
+      expect(settings.playbackQueue).toBeUndefined();
+    });
+
+    it("leaves out episodes from before it was turned on", () => {
+      const old = episode("old", { pubDate: "2026-02-28T00:00:00Z" });
+      const undatedOld = episode("undated-old", {
+        pubDate: "",
+        firstSeenMs: SINCE - 1,
+      });
+      const undatedNew = episode("undated-new", {
+        pubDate: "",
+        firstSeenMs: SINCE + 1,
+      });
+      expect(arrive(old, undatedOld, undatedNew)).toBe(1);
+      expect(order()).toEqual(["undated-new"]);
+    });
+
+    it("leaves out read and played episodes, and plain articles", () => {
+      const read = episode("read", { read: true });
+      const played = episode("played", {
+        playbackProgress: { position: 600, duration: 600, lastUpdated: 1 },
+      } as Partial<FeedItem>);
+      const article = episode("article", {
+        mediaType: "article",
+        audioUrl: undefined,
+        enclosure: undefined,
+      });
+      expect(arrive(read, played, article)).toBe(0);
+    });
+
+    it("leaves out episodes that a keyword rule hides", () => {
+      settings.keywordRules.rules = [
+        {
+          id: "r",
+          type: "exclude",
+          keyword: "Trailer",
+          matchMode: "partial",
+          applyToTitle: true,
+          enabled: true,
+        } as unknown as KeywordFilterRule,
+      ];
+      expect(arrive(episode("t", { title: "Trailer" }), episode("full"))).toBe(
+        1,
+      );
+      expect(order()).toEqual(["full"]);
+    });
+
+    it("changes nothing while the storage is read-only", () => {
+      readOnly = true;
+      expect(arrive(episode("new"))).toBe(0);
+    });
+
+    it("is offered for feeds with something to play", () => {
+      const article = queueItem({
+        mediaType: "article",
+        audioUrl: undefined,
+        enclosure: undefined,
+      });
+      expect(canAutoQueue(queueFeed(FEED, [a]))).toBe(true);
+      expect(canAutoQueue(queueFeed(FEED, [article]))).toBe(false);
+      expect(
+        canAutoQueue({ ...queueFeed(FEED, []), mediaType: "podcast" }),
+      ).toBe(true);
+    });
   });
 
   it("puts the exact order back on Undo", () => {

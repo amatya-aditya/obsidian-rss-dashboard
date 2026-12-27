@@ -1,6 +1,11 @@
 import { Notice, Setting } from "obsidian";
 import type { App } from "obsidian";
-import type { Feed, SavedTemplate, Tag } from "../../types/types";
+import type {
+  AutoQueueSettings,
+  Feed,
+  SavedTemplate,
+  Tag,
+} from "../../types/types";
 import type { EditFeedPlugin } from "./edit-feed-plugin";
 import {
   renderAutoDeleteSetting,
@@ -13,6 +18,7 @@ import {
 } from "./add-feed-options-section";
 import type { AddFeedOptionsState } from "./add-feed-options-section";
 import { MediaService } from "../../services/media-service";
+import { canAutoQueue } from "../../services/playback-queue-service";
 import { copyTextToClipboard } from "../../utils/export-utils";
 import { createIconButton } from "../../utils/icon-button";
 import { ConfirmTemplateReplacementModal } from "../../settings/modals/settings-modals";
@@ -29,6 +35,8 @@ export interface EditFeedOptionsHost extends AddFeedOptionsState {
   app: App;
   plugin: EditFeedPlugin;
   feed: Feed;
+  getAutoQueuePosition(): AutoQueueSettings["position"] | undefined;
+  setAutoQueuePosition(value: AutoQueueSettings["position"] | undefined): void;
   getRefreshTimeoutSeconds(): number | undefined;
   setRefreshTimeoutSeconds(value: number | undefined): void;
   readonly options?: {
@@ -79,6 +87,8 @@ export function renderEditFeedOptionsSection(
   renderFeedRefreshTimeoutSetting(perFeedControlsBody, host);
   renderExcludeFromRefreshSetting(perFeedControlsBody, host);
   renderArticleContentFirstSetting(perFeedControlsBody, host);
+  if (canAutoQueue(host.feed))
+    renderAutoQueueSetting(perFeedControlsBody, host);
   renderEditArticleTemplateSetting(perFeedControlsBody, host);
   renderAutoTagsSetting(
     perFeedControlsBody,
@@ -86,6 +96,29 @@ export function renderEditFeedOptionsSection(
     availableTags,
     host.plugin?.settings,
   );
+}
+
+function renderAutoQueueSetting(
+  containerEl: HTMLElement,
+  host: EditFeedOptionsHost,
+): void {
+  new Setting(containerEl)
+    .setName("Auto-add to queue")
+    .setDesc(
+      "Add episodes and videos published from now on to the queue after a refresh.",
+    )
+    .addDropdown((dropdown) => {
+      dropdown
+        .addOption("", "Off")
+        .addOption("end", "Add to the end")
+        .addOption("next", "Play next")
+        .setValue(host.getAutoQueuePosition() ?? "")
+        .onChange((value) => {
+          host.setAutoQueuePosition(
+            value === "end" || value === "next" ? value : undefined,
+          );
+        });
+    });
 }
 
 function renderFeedRefreshTimeoutSetting(
