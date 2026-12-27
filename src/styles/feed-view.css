@@ -152,7 +152,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: 12px 16px;
   border-top: 1px solid var(--background-modifier-border);
   background: var(--background-secondary-alt);
 }
@@ -163,6 +163,12 @@
   gap: 8px;
   flex: 0 0 auto;
   width: auto;
+}
+
+/* Narrow screens pad every action toolbar, which the footer already does. */
+.rss-dashboard-feed-footer
+  .rss-dashboard-action-toolbar.rss-dashboard-feed-toolbar {
+  padding: 0;
 }
 
 .rss-dashboard-feed-footer .rss-dashboard-article-date {

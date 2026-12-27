@@ -26,8 +26,9 @@ const ITEMS: StatusBarItem[] = [
 ];
 
 function draw(mode: StatusBarMode, items = ITEMS) {
-  const articlesEl = document.body.createDiv();
-  articlesEl.createDiv({ cls: "rss-dashboard-articles-top" });
+  const contentEl = document.body.createDiv();
+  contentEl.createDiv({ cls: "rss-dashboard-articles-top" });
+  const articlesEl = contentEl.createDiv({ cls: "rss-dashboard-articles" });
   articlesEl.createDiv({ cls: "rss-dashboard-articles-list" });
   const options = {
     mode,
@@ -38,8 +39,8 @@ function draw(mode: StatusBarMode, items = ITEMS) {
   const redraw = () => renderStatusBar(articlesEl, items, options);
   redraw();
   const button = (key: string) =>
-    articlesEl.querySelector<HTMLButtonElement>(`[data-status-key="${key}"]`);
-  return { articlesEl, options, button, redraw };
+    contentEl.querySelector<HTMLButtonElement>(`[data-status-key="${key}"]`);
+  return { contentEl, articlesEl, options, button, redraw };
 }
 
 describe("dashboard status bar", () => {
@@ -51,7 +52,7 @@ describe("dashboard status bar", () => {
   });
 
   it("pins Simple with the title and lets Detailed scroll with the articles", () => {
-    const simple = draw("simple").articlesEl;
+    const simple = draw("simple").contentEl;
     expect(
       simple.querySelector(
         ".rss-dashboard-articles-top > .rss-dashboard-status-bar",
@@ -59,7 +60,7 @@ describe("dashboard status bar", () => {
     ).not.toBeNull();
 
     const detailed = draw("detailed").articlesEl;
-    expect(detailed.children[1]?.className).toContain("is-detailed");
+    expect(detailed.children[0]?.className).toContain("is-detailed");
   });
 
   it("opens an icon's own thing on desktop, or Detailed when it has none", () => {
@@ -78,14 +79,14 @@ describe("dashboard status bar", () => {
 
   it("is one button on a phone that opens Detailed and names every fact", () => {
     Platform.isMobile = true;
-    const { articlesEl, options } = draw("simple");
+    const { contentEl, options } = draw("simple");
 
-    const buttons = articlesEl.querySelectorAll("button");
+    const buttons = contentEl.querySelectorAll("button");
     expect(buttons).toHaveLength(1);
     expect(buttons[0].getAttribute("aria-label")).toBe(
       "Show status details. 3 articles, 2 filtered out, 1 feed failing",
     );
-    articlesEl
+    contentEl
       .querySelector<HTMLElement>(".rss-dashboard-status-item.is-failing")
       ?.click();
     expect(options.onModeChange).toHaveBeenCalledWith("detailed");
@@ -106,13 +107,13 @@ describe("dashboard status bar", () => {
   });
 
   it("replaces the old bar on a redraw and keeps keyboard focus", () => {
-    const { articlesEl, button, redraw } = draw("simple");
+    const { contentEl, button, redraw } = draw("simple");
     button("filtered")?.focus();
 
     redraw();
 
     expect(
-      articlesEl.querySelectorAll(".rss-dashboard-status-bar"),
+      contentEl.querySelectorAll(".rss-dashboard-status-bar"),
     ).toHaveLength(1);
     expect(document.activeElement).toBe(button("filtered"));
   });

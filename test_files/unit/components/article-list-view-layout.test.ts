@@ -39,15 +39,15 @@ describe("ArticleList view layout", () => {
 
       articleList.render();
 
-      const viewSelector = container.querySelector(
+      const viewSelector = container.parentElement?.querySelector(
         ".rss-dashboard-view-style-selector",
       );
-      const refreshBtn = container.querySelector(
+      const refreshBtn = container.parentElement?.querySelector(
         ".rss-dashboard-view-refresh-button",
       );
 
-      expect(viewSelector).not.toBeNull();
-      expect(refreshBtn).not.toBeNull();
+      expect(viewSelector).toBeTruthy();
+      expect(refreshBtn).toBeTruthy();
     });
 
     it("should render correctly with the initial view style", () => {
@@ -63,7 +63,7 @@ describe("ArticleList view layout", () => {
 
       articleList.render();
 
-      const selectorText = container.querySelector(
+      const selectorText = container.parentElement?.querySelector(
         ".rss-dashboard-selector-text",
       );
       expect(selectorText?.textContent).toBe("Feed");

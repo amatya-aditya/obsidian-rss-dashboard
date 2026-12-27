@@ -242,7 +242,7 @@ describe("Phase 7 - ArticleList in-place updates", () => {
     });
     h.list.render();
 
-    const btn = h.container.querySelector<HTMLButtonElement>(
+    const btn = h.root.querySelector<HTMLButtonElement>(
       "button.rss-dashboard-mark-read",
     );
     expect(btn).not.toBeNull();
@@ -274,7 +274,7 @@ describe("Phase 7 - ArticleList in-place updates", () => {
     h.list.render();
 
     const buttons = Array.from(
-      h.container.querySelectorAll<HTMLButtonElement>(
+      h.root.querySelectorAll<HTMLButtonElement>(
         ".rss-dashboard-mark-all-buttons-row button.rss-dashboard-mark-all-button",
       ),
     );

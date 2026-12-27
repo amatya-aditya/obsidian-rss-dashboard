@@ -289,7 +289,7 @@ describe("Dashboard backquote selects the first article of the scope (#1465)", (
     internals.selectedTags = ["tag1"];
     internals.activeStatusFilters = new Set(["unread"]);
     internals.activeTagFilters = new Set(["tag1"]);
-    const searchInput = listContainer.querySelector<HTMLInputElement>(
+    const searchInput = document.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
     expect(searchInput, "the article search box").not.toBeNull();

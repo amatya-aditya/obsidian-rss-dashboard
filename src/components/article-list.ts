@@ -231,7 +231,10 @@ export class ArticleList {
   private currentFeedUrl: string | null = null;
   private header: ArticleHeader | null = null;
 
-  /** Pinned while the articles scroll: the title bar and the Simple status bar. */
+  /**
+   * The title bar and the Simple status bar. It sits before the scrolling
+   * container, so the scrollbar starts below it (#2310).
+   */
   private readonly pinnedTopEl = createDiv({
     cls: "rss-dashboard-articles-top",
   });
@@ -739,7 +742,7 @@ export class ArticleList {
     this.headerTitleEl = null;
 
     if (this.header) {
-      this.container.append(this.pinnedTopEl);
+      this.container.before(this.pinnedTopEl);
       this.header.render();
     }
     this.renderArticles();
@@ -915,22 +918,6 @@ export class ArticleList {
     );
   }
 
-  private getCardTopAnchorViewportInset(listEl: HTMLElement): number {
-    const stickyHeaderEl = listEl.querySelector<HTMLElement>(
-      ".rss-dashboard-articles-top",
-    );
-    if (!stickyHeaderEl) {
-      return 0;
-    }
-
-    const listRect = listEl.getBoundingClientRect();
-    const headerRect = stickyHeaderEl.getBoundingClientRect();
-    const overlapTop = Math.max(listRect.top, headerRect.top);
-    const overlapBottom = Math.min(listRect.bottom, headerRect.bottom);
-
-    return Math.max(0, overlapBottom - overlapTop);
-  }
-
   private scrollSelectedArticleIntoViewIfNeeded(
     article: FeedItem,
     options?: { forceCardTopAnchor?: boolean },
@@ -947,9 +934,7 @@ export class ArticleList {
     if (options?.forceCardTopAnchor) {
       const listRect = listEl.getBoundingClientRect();
       const articleRect = articleEl.getBoundingClientRect();
-      const topAnchorInset = this.getCardTopAnchorViewportInset(listEl);
-      const nextScrollTop =
-        listEl.scrollTop + (articleRect.top - listRect.top - topAnchorInset);
+      const nextScrollTop = listEl.scrollTop + (articleRect.top - listRect.top);
       listEl.scrollTop = Math.max(0, nextScrollTop);
       this.pendingCardTopAnchor = false;
       return;
@@ -1403,10 +1388,9 @@ export class ArticleList {
     }
     const listRect = listEl.getBoundingClientRect();
     const articleRect = articleEl.getBoundingClientRect();
-    const topAnchorInset = this.getCardTopAnchorViewportInset(listEl);
     listEl.scrollTop = Math.max(
       0,
-      listEl.scrollTop + (articleRect.top - listRect.top - topAnchorInset),
+      listEl.scrollTop + (articleRect.top - listRect.top),
     );
     this.pendingCardTopAnchor = false;
   }
