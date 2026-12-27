@@ -52,6 +52,20 @@ export function showQueueUndo(
   );
 }
 
+/** Queues all of these that are not finished or queued, and says how many. */
+export function addAllToQueue(
+  queue: PlaybackQueueService,
+  items: readonly FeedItem[],
+  openQueue?: () => void,
+): void {
+  const count = queue.addable(items).length;
+  showQueueUndo(
+    `Added ${count} item${count === 1 ? "" : "s"} to the queue`,
+    queue.addAll(items),
+    openQueue,
+  );
+}
+
 export function queuedMediaIcon(kind: QueuedMedia["kind"]): string {
   return kind === "podcast" ? "headphones" : "play-circle";
 }
@@ -90,6 +104,8 @@ export interface PlayerQueueHooks {
     item: FeedItem,
     open: () => void,
   ) => void;
+  /** Gives the player's own list a button that queues all of it (#2316). */
+  attachAddAll: (parent: HTMLElement, items: readonly FeedItem[]) => void;
 }
 
 /** Opens the article menu for an item that a player lists. */
@@ -283,6 +299,27 @@ export class QueuePlayback implements PlayerQueueHooks {
           : `Add ${item.title} to the queue`,
       );
       button.toggleClass("is-queued", isQueued);
+    };
+    redraw();
+    this.listButtons.set(button, redraw);
+  }
+
+  attachAddAll(parent: HTMLElement, items: readonly FeedItem[]): void {
+    if (!this.queue.canEdit()) return;
+    const button = parent.createEl("button", {
+      cls: "rss-player-list-add-all",
+      attr: { type: "button" },
+    });
+    const icon = button.createSpan({ attr: { "aria-hidden": "true" } });
+    const label = button.createSpan();
+    button.addEventListener("click", () =>
+      addAllToQueue(this.queue, items, () => this.host.openQueue()),
+    );
+    const redraw = (): void => {
+      const isAllAdded = this.queue.addable(items).length === 0;
+      setIcon(icon, isAllAdded ? "list-check" : "list-plus");
+      label.setText(isAllAdded ? "All added" : "Add all");
+      button.disabled = isAllAdded;
     };
     redraw();
     this.listButtons.set(button, redraw);

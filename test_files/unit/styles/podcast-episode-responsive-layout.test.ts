@@ -13,262 +13,55 @@ const podcastThemeStyles = path.resolve(
   testDir,
   "../../../src/styles/podcast-themes.css",
 );
-const listSelector = ".rss-reader-podcast-container .episode-list";
-// The narrow-container rules name the section as well, which lets them beat
-// the row's base rules without `!important`.
-const narrowRowScope =
-  ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-container";
 
-/** Declarations of every rule inside the narrow-container query, by selector. */
-function narrowContainerDeclarations(
-  root: postcss.Root,
-): Map<string, Map<string, string>> {
-  const bySelector = new Map<string, Map<string, string>>();
-  root.walkAtRules("container", (container) => {
-    if (!/max-width:\s*480px/.test(container.params)) return;
-    container.walkRules((rule) => {
-      const selector = rule.selector.replace(/\s+/g, " ").trim();
-      const declarations =
-        bySelector.get(selector) ?? new Map<string, string>();
-      rule.walkDecls((decl) => {
-        declarations.set(decl.prop, decl.value);
-      });
-      bySelector.set(selector, declarations);
+/** The declarations of every rule with exactly this selector. */
+function declarationsOf(file: string, wanted: string): Map<string, string> {
+  const declarations = new Map<string, string>();
+  postcss.parse(readFileSync(file, "utf-8")).walkRules((rule) => {
+    if (rule.selector.replace(/\s+/g, " ").trim() !== wanted) return;
+    if (rule.parent?.type !== "root") return;
+    rule.each((node) => {
+      if (node.type === "decl") declarations.set(node.prop, node.value);
     });
   });
-  return bySelector;
-}
-
-/** Class-level specificity, the part that decides between these selectors. */
-function classLevelSpecificity(selector: string): number {
-  return (selector.match(/\.[A-Za-z0-9_-]+|\[[^\]]+\]/g) ?? []).length;
+  return declarations;
 }
 
 describe("podcast episode row responsive layout", () => {
-  it("keeps artwork beside episode details and moves audio actions below on narrow panes", () => {
-    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const narrow = narrowContainerDeclarations(root);
-
-    const section = new Map<string, string>();
-    root.walkRules((rule) => {
-      if (
-        rule.selector.replace(/\s+/g, " ").trim() !==
-        ".rss-reader-podcast-container .podcast-episode-list-section"
-      )
-        return;
-      rule.walkDecls((decl) => {
-        section.set(decl.prop, decl.value);
-      });
-    });
-    expect(section.get("container-type")).toBe("inline-size");
-
-    const container = narrow.get(narrowRowScope);
-    expect(container?.get("flex-direction")).toBe("column");
-    expect(container?.get("flex-wrap")).toBe("nowrap");
-    expect(container?.get("flex")).toBe("none");
-    expect(container?.get("min-width")).toBe("0");
-    expect(container?.get("padding")).toBe("8px");
-
-    const row = narrow.get(`${narrowRowScope} > .episode-list-row`);
-    expect(row?.get("grid-template-columns")).toBe("48px minmax(0, 1fr)");
-    expect(row?.get("flex")).toBe("0 0 auto");
-    expect(row?.get("width")).toBe("100%");
-
-    const cover = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section :is(.episode-list-cover, .episode-list-cover-placeholder)",
+  it("gives the title the width that the queue button leaves", () => {
+    const row = declarationsOf(
+      playerStyles,
+      ".rss-reader-podcast-container .episode-list-row-container .episode-list-row",
     );
-    expect(cover?.get("width")).toBe("48px");
-    expect(cover?.get("height")).toBe("48px");
-
-    const title = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-row-title",
-    );
-    expect(title?.get("-webkit-line-clamp")).toBe("3");
-
-    const action = narrow.get(`${narrowRowScope} > .episode-list-audio-action`);
-    expect(action?.get("align-self")).toBe("flex-end");
-    expect(action?.get("inline-size")).toBe("96px");
-    expect(action?.get("min-height")).toBe("44px");
-    expect(action?.has("border-top")).toBe(false);
-
-    const touchTarget = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action",
-    );
-    expect(touchTarget?.get("height")).toBe("44px");
-    expect(touchTarget?.get("min-height")).toBe("44px");
-
-    const actionSurface = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-action::before",
-    );
-    expect(actionSurface?.get("inset")).toBe("6px 0");
-    expect(actionSurface?.get("border-radius")).toBe("6px");
-
-    const transfer = narrow.get(
-      `${narrowRowScope} > .episode-list-audio-transfer`,
-    );
-    expect(transfer?.get("inline-size")).toBe("100%");
-    expect(transfer?.get("flex-direction")).toBe("column");
-    expect(transfer?.get("align-items")).toBe("stretch");
-    const progress = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-progress",
-    );
-    expect(progress?.get("inline-size")).toBe("100%");
-    expect(progress?.get("overflow-wrap")).toBe("break-word");
-    const cancelAction = narrow.get(
-      ".rss-reader-podcast-container .podcast-episode-list-section .episode-list-audio-transfer .episode-list-audio-action",
-    );
-    expect(cancelAction?.get("align-self")).toBe("flex-end");
-    expect(cancelAction?.get("inline-size")).toBe("96px");
-    expect(cancelAction?.get("min-height")).toBe("44px");
-
-    let listHasForcedWidth = false;
-    root.walkRules((rule) => {
-      if (rule.selector.replace(/\s+/g, " ").trim() !== listSelector) return;
-      listHasForcedWidth =
-        rule.nodes?.some(
-          (decl) => decl.type === "decl" && decl.prop === "min-width",
-        ) ?? false;
-    });
-    expect(listHasForcedWidth).toBe(false);
+    expect(row.get("flex")).toBe("1 1 0");
+    expect(row.get("min-width")).toBe("0");
+    expect(row.get("white-space")).toBe("normal");
   });
 
-  it("scopes the narrow row so it outranks the row's own flex basis", () => {
-    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const baseSelector =
-      ".rss-reader-podcast-container .episode-list-row-container .episode-list-row";
-    const base = new Map<string, string>();
-    root.walkRules((rule) => {
-      if (rule.selector.replace(/\s+/g, " ").trim() !== baseSelector) return;
-      rule.walkDecls((decl) => {
-        base.set(decl.prop, decl.value);
-      });
-    });
-    expect(base.get("flex")).toBe("1 1 0");
-
-    const narrowSelector = `${narrowRowScope} > .episode-list-row`;
-    const narrow = narrowContainerDeclarations(root);
-    expect(narrow.get(narrowSelector)?.get("flex")).toBe("0 0 auto");
-    expect(classLevelSpecificity(narrowSelector)).toBeGreaterThan(
-      classLevelSpecificity(baseSelector),
+  it("puts a running download on its own line below the episode", () => {
+    const container = declarationsOf(
+      playerStyles,
+      ".rss-reader-podcast-container .episode-list-row-container",
     );
+    expect(container.get("flex-wrap")).toBe("wrap");
+    const transfer = declarationsOf(
+      playerStyles,
+      ".rss-reader-podcast-container .episode-list-audio-transfer",
+    );
+    expect(transfer.get("flex")).toBe("0 0 100%");
   });
 
-  it("gives the selected row a full accent outline and secondary surface", () => {
-    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const declarations = new Map<string, string>();
-    root.walkRules((rule) => {
-      if (
-        rule.selector.replace(/\s+/g, " ").trim() !==
-        ".rss-reader-podcast-container .podcast-episode-list-section[data-podcast-theme] .episode-list-row-container.active"
-      ) {
-        return;
-      }
-      rule.walkDecls((decl) => {
-        declarations.set(decl.prop, decl.value);
+  it("draws no box around an episode in any podcast theme", () => {
+    const boxed: string[] = [];
+    for (const file of [playerStyles, podcastThemeStyles]) {
+      postcss.parse(readFileSync(file, "utf-8")).walkRules((rule) => {
+        if (!/\.episode-list-row-container[^\s]*$/.test(rule.selector)) return;
+        rule.walkDecls(/^(border|border-color|box-shadow)$/, () => {
+          boxed.push(rule.selector);
+        });
       });
-    });
-
-    expect(declarations.get("border")).toBe(
-      "1px solid var(--interactive-accent)",
-    );
-    expect(declarations.get("background")).toBe("var(--background-secondary)");
-    expect(declarations.get("box-shadow")).toContain(
-      "var(--interactive-accent)",
-    );
-  });
-
-  it("keeps the original tinted selected surface and thin border in the Obsidian podcast theme", () => {
-    const root = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
-    const selected =
-      '.rss-reader-podcast-container .podcast-episode-list-section[data-podcast-theme="obsidian"] .episode-list-row-container.active';
-    const declarations = new Map<string, string>();
-    root.walkRules((rule) => {
-      if (rule.selector.replace(/\s+/g, " ").trim() !== selected) return;
-      rule.walkDecls((decl) => {
-        declarations.set(decl.prop, decl.value);
-      });
-    });
-
-    expect(declarations.get("background")).toBe(
-      "rgba(var(--interactive-accent-rgb, 72, 120, 240), 0.1)",
-    );
-    expect(declarations.get("border-color")).toBe("var(--interactive-accent)");
-    expect(declarations.get("box-shadow")).toBe("none");
-  });
-
-  it("keeps Minimal playlist rows as rounded gray cards with a full selected outline", () => {
-    const root = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
-    const rowSelector =
-      '.rss-reader-podcast-container .podcast-episode-list-section[data-podcast-theme="minimal"] .episode-list-row-container';
-    const activeRowSelector = `${rowSelector}.active`;
-    const declarationsBySelector = new Map<string, Map<string, string>>();
-
-    root.walkRules((rule) => {
-      const selector = rule.selector.replace(/\s+/g, " ").trim();
-      if (selector !== rowSelector && selector !== activeRowSelector) return;
-
-      const declarations = declarationsBySelector.get(selector) ?? new Map();
-      rule.walkDecls((decl) => {
-        declarations.set(decl.prop, decl.value);
-      });
-      declarationsBySelector.set(selector, declarations);
-    });
-
-    const rowDeclarations = declarationsBySelector.get(rowSelector);
-    expect(rowDeclarations?.get("background")).toBe(
-      "var(--background-primary)",
-    );
-    expect(rowDeclarations?.get("border")).toBe(
-      "1px solid var(--background-modifier-border)",
-    );
-    expect(rowDeclarations?.get("border-radius")).toBe("14px");
-
-    const activeRowDeclarations = declarationsBySelector.get(activeRowSelector);
-    expect(activeRowDeclarations?.get("background")).toBe(
-      "var(--background-secondary)",
-    );
-    expect(activeRowDeclarations?.get("border")).toBe(
-      "1px solid var(--interactive-accent)",
-    );
-    expect(activeRowDeclarations?.get("box-shadow")).toContain(
-      "var(--interactive-accent)",
-    );
-  });
-
-  it("keeps Download and Delete on the same rounded gray action surface", () => {
-    const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
-    const actionSelector =
-      ".rss-reader-podcast-container .episode-list-audio-action";
-    const deleteSelector = `${actionSelector}.is-delete`;
-    const declarationsBySelector = new Map<string, Map<string, string>>();
-
-    root.walkRules((rule) => {
-      const selector = rule.selector.replace(/\s+/g, " ").trim();
-      if (selector !== actionSelector && selector !== deleteSelector) return;
-      if (rule.parent?.type !== "root") return;
-
-      const declarations = declarationsBySelector.get(selector) ?? new Map();
-      rule.walkDecls((decl) => {
-        declarations.set(decl.prop, decl.value);
-      });
-      declarationsBySelector.set(selector, declarations);
-    });
-
-    const actionDeclarations = declarationsBySelector.get(actionSelector);
-    expect(actionDeclarations?.get("background")).toBe(
-      "var(--interactive-normal)",
-    );
-    expect(actionDeclarations?.get("border-radius")).toBe("10px");
-    expect(actionDeclarations?.get("inline-size")).toBe(
-      "max(84px, 5em + 32px)",
-    );
-    expect(actionDeclarations?.get("padding")).toBe("6px");
-    expect(actionDeclarations?.get("min-height")).toBe("33px");
-
-    const deleteDeclarations = declarationsBySelector.get(deleteSelector);
-    expect(deleteDeclarations?.has("background")).toBe(false);
-    expect(deleteDeclarations?.has("border-radius")).toBe(false);
-    expect(deleteDeclarations?.get("color")).toBe("var(--text-error)");
+    }
+    expect(boxed).toEqual([]);
   });
 
   it("gives each podcast theme its own tab colors", () => {
@@ -293,16 +86,14 @@ describe("podcast episode row responsive layout", () => {
     for (const defined of colors.values()) expect(defined).toEqual(names);
   });
 
-  it("styles Delete as a red action and the player download confirmation purple", () => {
+  it("styles the player download confirmation purple", () => {
     const root = postcss.parse(readFileSync(playerStyles, "utf-8"));
     const declarations = new Map<string, string>();
     root.walkRules((rule) => {
       const selector = rule.selector.replace(/\s+/g, " ").trim();
       if (
         selector !==
-          ".rss-reader-podcast-container .episode-list-audio-action.is-delete" &&
-        selector !==
-          ".rss-reader-podcast-container .podcast-download-status.is-downloaded"
+        ".rss-reader-podcast-container .podcast-download-status.is-downloaded"
       ) {
         return;
       }
@@ -311,11 +102,6 @@ describe("podcast episode row responsive layout", () => {
       });
     });
 
-    expect(
-      declarations.get(
-        ".rss-reader-podcast-container .episode-list-audio-action.is-delete|color",
-      ),
-    ).toBe("var(--text-error)");
     expect(
       declarations.get(
         ".rss-reader-podcast-container .podcast-download-status.is-downloaded|color",

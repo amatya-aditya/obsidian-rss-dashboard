@@ -450,7 +450,6 @@
   .podcast-sleep-band,
   .seek-bar-marker,
   .seek-bar-marker::before,
-  .episode-list-sort,
   .rss-reader-podcast-container .episode-list-row,
   .rss-reader-podcast-container .episode-list-row-container {
     transition-duration: 0.01ms;

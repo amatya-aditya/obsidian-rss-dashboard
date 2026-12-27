@@ -1,7 +1,13 @@
-import { setIcon, setTooltip } from "obsidian";
+import { Menu, setIcon, setTooltip } from "obsidian";
 import type { FeedItem } from "../types/types";
 import type { PodcastDownloadProgress } from "../services/podcast-download-transfer";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
+import { createIconButton } from "../utils/icon-button";
+import {
+  describeLength,
+  isPlayedToEnd,
+  isStarted,
+} from "../utils/media-length";
 import {
   applyTagAppearance,
   DEFAULT_TAG_APPEARANCE_SETTINGS,
@@ -22,6 +28,7 @@ export interface PodcastEpisodeListOptions {
   sortOrder: "recent" | "oldest";
   useFirstSeenDateFallback?: boolean;
   isAutoplayEnabled?: boolean;
+  hidesPlayed?: boolean;
   visibleCount?: number;
   progressData?: ReadonlyMap<string, { position: number; duration: number }>;
   tagAppearanceSettings?: TagAppearanceSettings;
@@ -31,21 +38,39 @@ export interface PodcastEpisodeListOptions {
   getAudioDownloadProgress?: (
     episode: FeedItem,
   ) => PodcastDownloadProgress | null;
-  onDownloadRequested?: (episode: FeedItem) => void;
   onCancelDownloadRequested?: (episode: FeedItem) => void;
-  onDeleteRequested?: (episode: FeedItem) => void;
   onUndoDeleteRequested?: (episode: FeedItem) => void;
   onEpisodeSelected: (episode: FeedItem) => void;
+  /** Adds "Add all" beside the title (#2316). It takes every episode. */
+  onHeaderRendered?: (
+    headerEl: HTMLElement,
+    episodes: readonly FeedItem[],
+  ) => void;
   /** Adds the queue button and the article menu to a row (#2295). */
   onRowRendered?: (rowEl: HTMLElement, episode: FeedItem) => void;
   onSortRequested: (order: "recent" | "oldest") => void;
   onAutoplayChanged?: (enabled: boolean) => void;
+  onHidesPlayedChanged?: (hidesPlayed: boolean) => void;
   onVisibleCountChanged?: (count: number) => void;
+}
+
+/** Such as "Dec 17", with the year when it is not this one. */
+function formatDate(date: Date): string {
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year:
+      date.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
 }
 
 /** Renders a bounded, read-only episode list for one podcast feed. */
 export class PodcastEpisodeList {
   private visibleCount: number;
+  private hidesPlayed: boolean;
+  private isAutoplayEnabled: boolean;
+  /** Tags on every episode, such as "Podcast". On each row they say nothing. */
+  private readonly sharedTags: ReadonlySet<string>;
   private section: HTMLElement | null = null;
   private readonly rowContainers = new Map<string, HTMLElement>();
 
@@ -57,11 +82,22 @@ export class PodcastEpisodeList {
       options.visibleCount ?? EPISODE_BATCH_SIZE,
       options.episodes.length,
     );
+    this.hidesPlayed = options.hidesPlayed ?? false;
+    this.isAutoplayEnabled = options.isAutoplayEnabled ?? false;
+    const [first, ...others] = options.episodes;
+    this.sharedTags = new Set(
+      (first?.tags ?? [])
+        .map(({ name }) => name)
+        .filter((name) =>
+          others.every(({ tags }) => tags?.some((tag) => tag.name === name)),
+        ),
+    );
   }
 
   render(): void {
     this.rowContainers.clear();
-    if (this.options.episodes.length <= 1) {
+    const { episodes } = this.options;
+    if (episodes.length <= 1) {
       this.container.createDiv({
         cls: "episode-list-empty",
         text: "No other episodes available in this feed",
@@ -74,81 +110,133 @@ export class PodcastEpisodeList {
     });
     this.section = section;
     section.setAttribute("data-podcast-theme", this.options.theme);
-    const header = section.createDiv({ cls: "episode-list-header" });
-    header.createDiv({
-      cls: "episode-list-title",
-      text: `More episodes from ${this.options.episodes[0]?.feedTitle || "this feed"}`,
-    });
-    const autoplayRow = section.createDiv({ cls: "episode-list-autoplay-row" });
-    const autoplayLabel = autoplayRow.createEl("label", {
-      cls: "podcast-autoplay-container",
-      attr: {
-        "aria-label":
-          "Continues in the current feed and selected episode order",
-      },
-    });
-    const autoplayCheckbox = autoplayLabel.createEl("input", {
-      type: "checkbox",
-      cls: "podcast-autoplay-checkbox",
-    });
-    autoplayCheckbox.checked = this.options.isAutoplayEnabled ?? false;
-    autoplayCheckbox.onchange = () =>
-      this.options.onAutoplayChanged?.(autoplayCheckbox.checked);
-    autoplayLabel.createSpan({ text: "Autoplay next episode" });
-
-    const statusRow = section.createDiv({ cls: "episode-list-status-row" });
-    const rangeStatus = statusRow.createDiv({
-      cls: "episode-list-range",
-      attr: { role: "status" },
-    });
-    const updateRangeStatus = () => {
-      if (!rangeStatus.isConnected) return;
-      rangeStatus.setText(
-        `Showing ${this.visibleCount} of ${this.options.episodes.length}`,
-      );
-    };
-    const ownerWindow = rangeStatus.ownerDocument.defaultView;
-    if (ownerWindow) ownerWindow.setTimeout(updateRangeStatus, 0);
-    else updateRangeStatus();
-    this.renderControls(statusRow);
+    const shown = this.shownEpisodes();
+    this.renderHeader(section, shown);
 
     const list = section.createDiv({ cls: "episode-list" });
-    this.options.episodes
+    shown
       .slice(0, this.visibleCount)
       .forEach((episode) => this.renderRow(list, episode));
 
-    if (this.visibleCount < this.options.episodes.length) {
+    if (this.visibleCount < shown.length) {
       const button = section.createEl("button", {
         cls: "episode-list-load-more",
-        text: `Load ${Math.min(EPISODE_BATCH_SIZE, this.options.episodes.length - this.visibleCount)} more episodes`,
+        text: `Load ${Math.min(EPISODE_BATCH_SIZE, shown.length - this.visibleCount)} more episodes`,
       });
       button.onclick = () =>
         this.setVisibleCount(this.visibleCount + EPISODE_BATCH_SIZE);
     }
   }
 
-  private renderControls(header: HTMLElement): void {
-    const controls = header.createDiv({ cls: "episode-list-controls" });
-    const sort = controls.createEl("select", {
-      cls: "episode-list-sort",
-      attr: { "aria-label": "Episode order" },
-    });
-    sort.createEl("option", { value: "recent", text: "Sort: Newest" });
-    sort.createEl("option", { value: "oldest", text: "Sort: Oldest" });
-    sort.value = this.options.sortOrder;
-    sort.onchange = () =>
-      this.options.onSortRequested(sort.value as "recent" | "oldest");
-
-    const activeIndex = this.options.episodes.findIndex(
-      (episode) => episode.guid === this.options.activeEpisodeGuid,
+  /** Every episode, or without the played ones. The current one always stays. */
+  private shownEpisodes(): FeedItem[] {
+    const { episodes, activeEpisodeGuid } = this.options;
+    if (!this.hidesPlayed) return episodes;
+    return episodes.filter(
+      (episode) =>
+        episode.guid === activeEpisodeGuid ||
+        !isPlayedToEnd(this.withProgress(episode)),
     );
-    if (activeIndex >= this.visibleCount) {
-      const currentEpisode = controls.createEl("button", {
-        cls: "episode-list-current",
-        text: "Current episode",
+  }
+
+  /** The episode with the position that the player holds for it. */
+  private withProgress(episode: FeedItem): FeedItem {
+    const progress = this.options.progressData?.get(episode.guid);
+    return {
+      ...episode,
+      playbackProgress: progress && { ...progress, lastUpdated: 0 },
+    };
+  }
+
+  private renderHeader(section: HTMLElement, shown: FeedItem[]): void {
+    const { episodes } = this.options;
+    const header = section.createDiv({ cls: "episode-list-header" });
+    const title = header.createDiv({
+      cls: "episode-list-title",
+      text: "More episodes ",
+    });
+    title.createSpan({
+      cls: "episode-list-count",
+      text: String(shown.length),
+    });
+    const rangeStatus = header.createDiv({
+      cls: "episode-list-range rss-dashboard-visually-hidden",
+      attr: { role: "status" },
+    });
+    // A live region reads out only what changes after it is on the page.
+    const updateRangeStatus = () => {
+      if (!rangeStatus.isConnected) return;
+      const visible = Math.min(this.visibleCount, shown.length);
+      rangeStatus.setText(`Showing ${visible} of ${shown.length}`);
+    };
+    const ownerWindow = rangeStatus.ownerDocument.defaultView;
+    if (ownerWindow) ownerWindow.setTimeout(updateRangeStatus, 0);
+    else updateRangeStatus();
+
+    this.options.onHeaderRendered?.(header, episodes);
+    createIconButton({
+      parent: header,
+      cls: "episode-list-menu clickable-icon",
+      label: "Episode list menu",
+      icon: "menu",
+      hasPopup: "menu",
+      onClick: (event) => this.showListMenu(event),
+    });
+  }
+
+  private showListMenu(event: MouseEvent): void {
+    const { sortOrder, activeEpisodeGuid } = this.options;
+    const menu = new Menu();
+    const add = (
+      title: string,
+      icon: string,
+      checked: boolean | null,
+      run: () => void,
+    ): void => {
+      menu.addItem((entry) => {
+        entry.setTitle(title).setIcon(icon).onClick(run);
+        if (checked !== null) entry.setChecked(checked);
       });
-      currentEpisode.onclick = () => this.setVisibleCount(activeIndex + 1);
+    };
+    add("Newest first", "arrow-down-wide-narrow", sortOrder === "recent", () =>
+      this.options.onSortRequested("recent"),
+    );
+    add("Oldest first", "arrow-up-narrow-wide", sortOrder === "oldest", () =>
+      this.options.onSortRequested("oldest"),
+    );
+    menu.addSeparator();
+    add("Hide played", "eye-off", this.hidesPlayed, () => {
+      this.hidesPlayed = !this.hidesPlayed;
+      this.options.onHidesPlayedChanged?.(this.hidesPlayed);
+      this.setVisibleCount(EPISODE_BATCH_SIZE);
+    });
+    add("Autoplay next episode", "list-video", this.isAutoplayEnabled, () => {
+      this.isAutoplayEnabled = !this.isAutoplayEnabled;
+      this.options.onAutoplayChanged?.(this.isAutoplayEnabled);
+    });
+    if (this.options.episodes.some(({ guid }) => guid === activeEpisodeGuid)) {
+      menu.addSeparator();
+      add("Go to current episode", "locate", null, () =>
+        this.showCurrentEpisode(),
+      );
     }
+    const button = event.currentTarget as HTMLElement;
+    const { left, bottom } = button.getBoundingClientRect();
+    menu.showAtPosition({ x: left, y: bottom }, button.ownerDocument);
+  }
+
+  private showCurrentEpisode(): void {
+    const { activeEpisodeGuid } = this.options;
+    if (!activeEpisodeGuid) return;
+    const index = this.shownEpisodes().findIndex(
+      ({ guid }) => guid === activeEpisodeGuid,
+    );
+    if (index >= this.visibleCount) this.setVisibleCount(index + 1);
+    const container = this.rowContainers.get(activeEpisodeGuid);
+    container?.scrollIntoView({ block: "center" });
+    container
+      ?.querySelector<HTMLElement>(".episode-list-row")
+      ?.focus({ preventScroll: true });
   }
 
   private renderRow(list: HTMLElement, episode: FeedItem): void {
@@ -165,15 +253,9 @@ export class PodcastEpisodeList {
     if (isActive) row.setAttribute("aria-current", "true");
     row.onclick = () => this.options.onEpisodeSelected(episode);
 
-    const progress = this.options.progressData?.get(episode.guid);
-    if (progress && progress.position > 0 && progress.duration > 0) {
-      rowContainer.addClass("has-progress");
-      row.addClass("has-progress");
-      row.style.setProperty(
-        "--progress-width",
-        `${Math.min(100, (progress.position / progress.duration) * 100)}%`,
-      );
-    }
+    const measured = this.withProgress(episode);
+    const isPlayed = isPlayedToEnd(measured);
+    rowContainer.classList.toggle("is-played", isPlayed);
 
     const placeholder = row.createDiv({
       cls: "episode-list-cover-placeholder",
@@ -198,6 +280,12 @@ export class PodcastEpisodeList {
     });
     if (episode.title) setTooltip(title, episode.title);
     const meta = info.createDiv({ cls: "episode-list-row-meta" });
+    if (isActive) {
+      meta.createSpan({ cls: "episode-list-row-current", text: "Playing" });
+    }
+    if (isPlayed) {
+      meta.createSpan({ cls: "episode-list-row-played", text: "Played" });
+    }
     const displayDate = resolveDisplayDate(
       episode,
       this.options.useFirstSeenDateFallback,
@@ -205,17 +293,32 @@ export class PodcastEpisodeList {
     if (displayDate) {
       meta.createSpan({
         cls: "episode-list-row-date",
-        text: displayDate.toLocaleDateString(),
+        text: formatDate(displayDate),
       });
     }
-    const duration = episode.duration || episode.itunes?.duration;
-    if (duration) {
-      meta.createSpan({ cls: "episode-list-row-duration", text: duration });
+    const length =
+      describeLength(measured) || episode.duration || episode.itunes?.duration;
+    if (length) {
+      meta.createSpan({ cls: "episode-list-row-duration", text: length });
     }
-    this.renderTags(meta, episode.tags);
+    this.renderTags(
+      meta,
+      episode.tags?.filter(({ name }) => !this.sharedTags.has(name)),
+    );
+    if (isStarted(measured)) this.renderProgress(info, measured);
     this.options.onRowRendered?.(rowContainer, episode);
     this.renderAudioDownloadState(row, rowContainer, episode);
-    this.keepRowTallEnoughForItsContent(rowContainer, row);
+  }
+
+  private renderProgress(info: HTMLElement, episode: FeedItem): void {
+    const { position = 0, duration = 0 } = episode.playbackProgress ?? {};
+    if (duration <= 0) return;
+    info
+      .createDiv({ cls: "episode-list-row-progress" })
+      .style.setProperty(
+        "--progress-width",
+        `${Math.min(100, (position / duration) * 100)}%`,
+      );
   }
 
   refreshAudioDownloadState(episode: FeedItem): void {
@@ -223,42 +326,6 @@ export class PodcastEpisodeList {
     const row = rowContainer?.querySelector<HTMLElement>(".episode-list-row");
     if (!rowContainer || !row) return;
     this.renderAudioDownloadState(row, rowContainer, episode);
-  }
-
-  private keepRowTallEnoughForItsContent(
-    rowContainer: HTMLElement,
-    row: HTMLElement,
-  ): void {
-    const ownerWindow = row.ownerDocument.defaultView;
-    if (!ownerWindow?.ResizeObserver) return;
-
-    const updateHeight = () => {
-      if (!rowContainer.isConnected) return;
-      const containerStyle = ownerWindow.getComputedStyle(rowContainer);
-      const verticalSpacing = [
-        containerStyle.paddingTop,
-        containerStyle.paddingBottom,
-        containerStyle.borderTopWidth,
-        containerStyle.borderBottomWidth,
-      ].reduce((total, value) => total + Number.parseFloat(value || "0"), 0);
-      const contentHeight = Math.max(
-        row.getBoundingClientRect().height,
-        row.scrollHeight,
-      );
-      rowContainer.style.minHeight = `${Math.max(86, contentHeight + verticalSpacing)}px`;
-    };
-    const resizeObserver = new ownerWindow.ResizeObserver(updateHeight);
-    const lifecycleObserver = new ownerWindow.MutationObserver(() => {
-      if (rowContainer.isConnected) return;
-      resizeObserver.disconnect();
-      lifecycleObserver.disconnect();
-    });
-    resizeObserver.observe(row);
-    lifecycleObserver.observe(row.ownerDocument.body, {
-      childList: true,
-      subtree: true,
-    });
-    updateHeight();
   }
 
   private renderAudioDownloadState(
@@ -295,13 +362,40 @@ export class PodcastEpisodeList {
     if (state !== "not-downloaded") {
       attachLocalDownloadCaveat(row);
     }
+    this.renderDownloadedMark(row, state === "available");
 
-    const hasAudio = Boolean(episode.audioUrl || episode.enclosure?.url);
-    if (!hasAudio && state === "not-downloaded") return;
-    const action = this.getAudioAction(state);
-    if (!action.callback) return;
-    const button = this.renderAudioAction(rowContainer, episode, action);
+    // Download and Delete are in the row's menu. A pending deletion keeps its
+    // way back in sight, because it ends when Obsidian closes.
+    const undo = this.options.onUndoDeleteRequested;
+    if (state !== "deletion-pending" || !undo) {
+      if (restoreFocus) row.focus();
+      return;
+    }
+    const { label, icon } = describePodcastAudioAction(state);
+    const button = this.renderAudioAction(rowContainer, episode, {
+      label,
+      icon,
+      callback: undo,
+    });
     if (restoreFocus) button.focus();
+  }
+
+  private renderDownloadedMark(row: HTMLElement, isDownloaded: boolean): void {
+    const meta = row.querySelector<HTMLElement>(".episode-list-row-meta");
+    const mark = meta?.querySelector<HTMLElement>(
+      ".episode-list-row-downloaded",
+    );
+    if (!isDownloaded) {
+      mark?.remove();
+      return;
+    }
+    if (!meta || mark) return;
+    const icon = meta.createSpan({
+      cls: "episode-list-row-downloaded",
+      attr: { role: "img", "aria-label": "Downloaded" },
+    });
+    setIcon(icon, "download");
+    meta.prepend(icon);
   }
 
   private createDownloadProgress(
@@ -319,7 +413,6 @@ export class PodcastEpisodeList {
       this.renderAudioAction(group, episode, {
         label: "Cancel",
         icon: "x",
-        isDelete: false,
         callback: this.options.onCancelDownloadRequested,
       });
     }
@@ -344,36 +437,17 @@ export class PodcastEpisodeList {
       ?.setAttribute("aria-disabled", String(disabled));
   }
 
-  private getAudioAction(
-    state: "not-downloaded" | "available" | "deletion-pending",
-  ): {
-    label: string;
-    icon: string;
-    isDelete: boolean;
-    callback?: (episode: FeedItem) => void;
-  } {
-    const { label, icon, destructive } = describePodcastAudioAction(state);
-    const callback =
-      state === "available"
-        ? this.options.onDeleteRequested
-        : state === "deletion-pending"
-          ? this.options.onUndoDeleteRequested
-          : this.options.onDownloadRequested;
-    return { label, icon, isDelete: destructive, callback };
-  }
-
   private renderAudioAction(
     rowContainer: HTMLElement,
     episode: FeedItem,
     action: {
       label: string;
       icon: string;
-      isDelete: boolean;
-      callback?: (episode: FeedItem) => void;
+      callback: (episode: FeedItem) => void;
     },
   ): HTMLButtonElement {
     const button = rowContainer.createEl("button", {
-      cls: `episode-list-audio-action${action.isDelete ? " is-delete" : ""}`,
+      cls: "episode-list-audio-action",
       attr: {
         type: "button",
         "aria-label": `${action.label} audio for ${episode.title}`,
@@ -384,7 +458,7 @@ export class PodcastEpisodeList {
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       if (button.getAttribute("aria-disabled") !== "true") {
-        action.callback?.(episode);
+        action.callback(episode);
       }
     });
     return button;

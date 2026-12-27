@@ -68,6 +68,53 @@ describe("PlaybackQueueService", () => {
     expect(queue.add(article, "end")).toBeNull();
   });
 
+  describe("adding all", () => {
+    beforeEach(() => {
+      settings.keywordRules = structuredClone(DEFAULT_SETTINGS.keywordRules);
+    });
+
+    it("adds what is not finished or queued, in the given order, and undoes it", () => {
+      b.playbackProgress = { position: 100, duration: 100, lastUpdated: 1 };
+      queue.add(c, "end");
+      expect(queue.addable([a, b, c])).toEqual([a]);
+      const change = queue.addAll([a, b, c]);
+      expect(order()).toEqual(["c", "a"]);
+      expect(queue.addAll([a, b, c])).toBeNull();
+      change?.undo();
+      expect(order()).toEqual(["c"]);
+    });
+
+    it("adds nothing in a read-only vault", () => {
+      readOnly = true;
+      expect(queue.addAll([a, b, c])).toBeNull();
+      expect(order()).toEqual([]);
+    });
+
+    it("lists the podcasts and videos of several feeds, the oldest first", () => {
+      const other = "https://other.example/feed";
+      const at = (guid: string, day: string, overrides = {}) =>
+        queueItem({
+          guid,
+          feedUrl: FEED,
+          pubDate: `2026-03-${day}T00:00:00Z`,
+          ...overrides,
+        });
+      const article = { mediaType: "article", audioUrl: undefined } as const;
+      const feeds = [
+        queueFeed(FEED, [at("new", "09"), at("old", "01")]),
+        queueFeed(other, [
+          at("middle", "05", { feedUrl: other }),
+          at("text", "04", { ...article, enclosure: undefined }),
+        ]),
+      ];
+      expect(queue.mediaIn(feeds).map(({ guid }) => guid)).toEqual([
+        "old",
+        "middle",
+        "new",
+      ]);
+    });
+  });
+
   describe("automatic adding", () => {
     const SINCE = Date.parse("2026-03-01T00:00:00Z");
     const episode = (guid: string, overrides: Partial<FeedItem> = {}) =>
@@ -177,6 +224,16 @@ describe("PlaybackQueueService", () => {
     expect(order()).toEqual([]);
     change?.undo();
     expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("takes an added item out again on Undo, and keeps what came later", () => {
+    queue.add(a, "end");
+    const change = queue.add(b, "next");
+    queue.add(c, "end");
+    change?.undo();
+    expect(order()).toEqual(["a", "c"]);
+    queue.add(a, "end")?.undo();
+    expect(order()).toEqual(["a", "c"]);
   });
 
   it("marks a finished item as read, and Undo takes both back", () => {
