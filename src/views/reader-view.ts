@@ -236,6 +236,7 @@ export class ReaderView extends ItemView {
   private videoPlayer: VideoPlayer | null = null;
   private pendingYouTubeTimestamp: YouTubeTimestamp | null = null;
   private relatedItems: FeedItem[] = [];
+  private opensAtTop = false;
   private currentFullContent?: string;
   private displayIdentity = {};
   private contentVersions?: ReaderContentVersions;
@@ -540,6 +541,22 @@ export class ReaderView extends ItemView {
     format.fontScalePct = 100;
     this.applyReaderFormat();
     void this.flushReaderFormatSave();
+  }
+
+  /**
+   * A hidden tab ignores the change and comes back at its old place, so it is
+   * made again once the tab shows (#2295).
+   */
+  private scrollToTop(): void {
+    this.readingContainer.scrollTop = 0;
+    this.opensAtTop = this.readingContainer.clientHeight === 0;
+  }
+
+  /** Obsidian also calls this when a hidden tab shows. */
+  onResize(): void {
+    super.onResize();
+    if (!this.opensAtTop || !this.readingContainer) return;
+    if (this.readingContainer.clientHeight > 0) this.scrollToTop();
   }
 
   private getReaderScrollContainer(): HTMLElement | null {
@@ -1702,7 +1719,7 @@ export class ReaderView extends ItemView {
     if (this.readingContainer) {
       this.readingContainer.empty();
       // Only another item starts at its top: a redraw keeps the place.
-      if (item !== this.currentItem) this.readingContainer.scrollTop = 0;
+      if (item !== this.currentItem) this.scrollToTop();
     }
     this.currentItem = item;
     this.relatedItems = relatedItems;
@@ -2014,11 +2031,11 @@ export class ReaderView extends ItemView {
 
   /** Plays an item of the queue in this Reader. */
   public async playQueued(item: FeedItem): Promise<void> {
+    this.scrollToTop();
     const feed = this.settings.feeds.find(({ url }) => url === item.feedUrl);
     if (this.podcastPlayer && resolveReaderMediaRoute(item) === "podcast") {
       // Kept open, so that a running sleep timer goes on.
       this.podcastPlayer.playQueued(item, podcastEpisodesOf(feed));
-      this.readingContainer.scrollTop = 0;
       return;
     }
     await this.displayItem(
