@@ -377,6 +377,16 @@ describe("QueuePlayback", () => {
     setMessage.mockRestore();
   });
 
+  it("names the feed under every waiting item", () => {
+    const s = playing();
+    const feeds = Array.from(
+      s.parent.querySelectorAll(".rss-dashboard-up-next-feed"),
+    ).map((el) => el.textContent);
+    const title = s.settings.feeds[0]?.title;
+    expect(title).toBeTruthy();
+    expect(feeds).toEqual([title, title]);
+  });
+
   it("lists what comes next and follows changes to the queue", () => {
     const s = playing();
     const upNext = () =>
