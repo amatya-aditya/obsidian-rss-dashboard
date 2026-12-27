@@ -106,6 +106,7 @@ import {
   SwipeNavigator,
   type SwipeDirection,
 } from "../utils/swipe-gesture";
+import { afterFirstPaint } from "../utils/after-first-paint";
 import { LONG_PRESS_MS } from "../utils/long-press";
 import {
   formatArticlesTitle,
@@ -3800,11 +3801,15 @@ export class RssDashboardView extends ItemView {
 
     dashboardContent.addClass("rss-inline-reader-return-container");
     dashboardContent.appendChild(overlay);
+    overlay.addClass("rss-inline-reader-return-waiting");
+    afterFirstPaint(overlay, () =>
+      overlay.removeClass("rss-inline-reader-return-waiting"),
+    );
     this.inlineReturnOverlay = overlay;
     overlay.addEventListener("animationend", this.finishInlineReturnAnimation);
     this.inlineReturnAnimationTimeout = window.setTimeout(
       this.finishInlineReturnAnimation,
-      240,
+      500,
     );
   }
 

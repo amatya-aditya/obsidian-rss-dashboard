@@ -183,6 +183,26 @@
   border-top: 1px solid var(--background-primary);
 }
 
+/* iOS WebKit also paints the scrolled articles one device pixel above the
+   list's edge, where nothing inside the list can cover them. While the status
+   bar sits above the list, this strip fills the space between the two and
+   overlaps that edge by 1px. */
+.rss-dashboard-content > .rss-dashboard-filter-subheader::after {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: -11px;
+  left: -11px;
+  height: 9px;
+  background: var(--background-primary);
+  content: "";
+  pointer-events: none;
+}
+
+/* The compact status bar touches the list, so only the overlap is left. */
+.rss-dashboard-content-compact > .rss-dashboard-filter-subheader::after {
+  height: 1px;
+}
+
 .rss-dashboard-header-left {
   display: flex;
   align-items: center;

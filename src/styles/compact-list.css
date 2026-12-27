@@ -142,6 +142,14 @@
   height: 14px;
 }
 
+/* The feed icon already shows that the row is a video or a podcast. */
+.rss-dashboard-article-item.rss-dashboard-compact-row
+  .rss-dashboard-compact-source
+  ~ .rss-dashboard-compact-main
+  .rss-dashboard-compact-title::before {
+  display: none;
+}
+
 .rss-dashboard-compact-main .rss-dashboard-compact-preview {
   flex: 1 100 0;
   min-width: 0;
