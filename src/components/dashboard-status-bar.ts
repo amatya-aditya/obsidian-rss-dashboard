@@ -31,22 +31,35 @@ export interface StatusBarOptions {
   onFailingButton: (button: HTMLButtonElement) => void;
 }
 
+/** The block with the title bar, which sits directly before the scrolling list. */
+export function getPinnedTop(articlesEl: HTMLElement): HTMLElement | null {
+  const previous = articlesEl.previousElementSibling as HTMLElement | null;
+  return previous?.matches(".rss-dashboard-articles-top") ? previous : null;
+}
+
+function findStatusBar(articlesEl: HTMLElement): HTMLElement | null {
+  return (
+    getPinnedTop(articlesEl)?.querySelector<HTMLElement>(BAR_SELECTOR) ??
+    articlesEl.querySelector<HTMLElement>(BAR_SELECTOR)
+  );
+}
+
 export function removeStatusBar(articlesEl: HTMLElement): void {
-  articlesEl.querySelector(BAR_SELECTOR)?.remove();
+  findStatusBar(articlesEl)?.remove();
 }
 
 /**
  * Draws the bar under the dashboard title, replacing the one already there. The
  * title bar itself stays mounted, so an open menu or a focused search field
- * survives. Simple sits in the pinned region with the title; Detailed follows
- * it and scrolls away with the articles.
+ * survives. Simple sits in the pinned block with the title; Detailed is the
+ * first thing in the list and scrolls away with the articles.
  */
 export function renderStatusBar(
   articlesEl: HTMLElement,
   items: StatusBarItem[],
   options: StatusBarOptions,
 ): void {
-  const previous = articlesEl.querySelector<HTMLElement>(BAR_SELECTOR);
+  const previous = findStatusBar(articlesEl);
   const focusedKey = getFocusedKey(previous);
   previous?.remove();
 
@@ -57,15 +70,11 @@ export function renderStatusBar(
         ? createTouchBar(items, options)
         : createSimpleBar(items, options);
 
-  const pinned = articlesEl.querySelector<HTMLElement>(
-    ":scope > .rss-dashboard-articles-top",
-  );
-  if (!pinned) {
-    articlesEl.prepend(bar);
-  } else if (options.mode === "simple") {
+  const pinned = getPinnedTop(articlesEl);
+  if (pinned && options.mode === "simple") {
     pinned.append(bar);
   } else {
-    pinned.after(bar);
+    articlesEl.prepend(bar);
   }
 
   if (focusedKey) {
@@ -75,7 +84,7 @@ export function renderStatusBar(
 
 /** Moves focus to the mode control, which a mode change has just replaced. */
 export function focusStatusBarToggle(articlesEl: HTMLElement): void {
-  const bar = articlesEl.querySelector<HTMLElement>(BAR_SELECTOR);
+  const bar = findStatusBar(articlesEl);
   if (bar) findByKey(bar, "toggle")?.focus({ preventScroll: true });
 }
 

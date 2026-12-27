@@ -34,18 +34,17 @@
  * 2. Placement
  * ============================================ */
 
-/* One opaque block holds the notices, the title bar and the Simple status bar
-   while the articles scroll. It is the first thing in the list, and the list is
-   the first thing in the content area, so no edge is left where the scrolled
-   articles can show above it (#1736, #2293). It starts one pixel above the
-   list's edge, so rounding cannot uncover that edge either. */
+/* One opaque block holds the notices, the title bar and the Simple status bar.
+   It sits before the scrolling list, so the scrollbar starts below it (#2310),
+   and above it in the stacking order, so iOS cannot paint the scrolled articles
+   over its lower edge. Nothing in the list sticks to the top: an edge between
+   two pinned elements is where iPhones showed a line of the scrolled articles
+   (#1736, #2293). */
 .rss-dashboard-articles-top {
-  position: sticky;
-  top: -1px;
+  position: relative;
   z-index: 10;
-  margin: -1px -10px 0;
+  flex-shrink: 0;
   padding: 0 10px;
-  border-top: 1px solid var(--background-primary);
   background: var(--background-primary);
 }
 
@@ -54,7 +53,6 @@
 }
 
 .rss-dashboard-content-compact .rss-dashboard-articles-top {
-  margin-inline: 0;
   padding-inline: 0;
 }
 
@@ -155,7 +153,7 @@
 .rss-dashboard-status-bar button.rss-dashboard-status-item,
 .rss-dashboard-status-bar button.rss-dashboard-status-toggle,
 .rss-dashboard-status-bar button.rss-dashboard-status-action,
-.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch {
+.rss-dashboard-articles-top button.rss-dashboard-status-bar.is-touch {
   border: 0;
   border-radius: var(--radius-s);
   background: transparent;
@@ -183,12 +181,13 @@
 }
 
 .rss-dashboard-status-bar button:focus-visible,
-.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch:focus-visible {
+.rss-dashboard-articles-top
+  button.rss-dashboard-status-bar.is-touch:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: -1px;
 }
 
-.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch {
+.rss-dashboard-articles-top button.rss-dashboard-status-bar.is-touch {
   justify-content: flex-start;
   width: 100%;
   height: auto;

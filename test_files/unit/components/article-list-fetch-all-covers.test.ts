@@ -91,7 +91,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
     expect(fetchQuiet.mock.calls.map(([a]) => a.guid).sort()).toEqual([
@@ -121,12 +121,12 @@ describe("fetch-all-covers on the article list (#1702)", () => {
       articles: makeArticles(2),
     });
     h.list.render();
-    expect(headerButton(h.container).getAttribute("aria-disabled")).toBeNull();
+    expect(headerButton(h.root).getAttribute("aria-disabled")).toBeNull();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
-    const button = headerButton(h.container);
+    const button = headerButton(h.root);
     expect(button.getAttribute("aria-disabled")).toBe("true");
     expect(button.classList.contains("is-running")).toBe(false);
     h.cleanup();
@@ -143,9 +143,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    expect(headerButton(h.container).getAttribute("aria-disabled")).toBe(
-      "true",
-    );
+    expect(headerButton(h.root).getAttribute("aria-disabled")).toBe("true");
     h.cleanup();
   });
 
@@ -156,7 +154,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
       articles: makeArticles(1),
     });
     list.list.render();
-    expect(list.container.querySelector(BUTTON)).toBeNull();
+    expect(list.root.querySelector(BUTTON)).toBeNull();
     list.cleanup();
 
     const hidden = createArticleListHarness({
@@ -170,7 +168,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
       articles: makeArticles(1),
     });
     hidden.list.render();
-    expect(hidden.container.querySelector(BUTTON)).toBeNull();
+    expect(hidden.root.querySelector(BUTTON)).toBeNull();
     hidden.cleanup();
 
     const noFetcher = createArticleListHarness({
@@ -178,7 +176,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
       articles: makeArticles(1),
     });
     noFetcher.list.render();
-    expect(noFetcher.container.querySelector(BUTTON)).toBeNull();
+    expect(noFetcher.root.querySelector(BUTTON)).toBeNull();
     noFetcher.cleanup();
   });
 
@@ -209,7 +207,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     expect(fetchQuiet).toHaveBeenCalledTimes(3);
     for (const guid of ["g0", "g1", "g2"]) {
       const card = h.getArticleEl(guid);
@@ -253,8 +251,8 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
-    const running = headerButton(h.container);
+    headerButton(h.root).click();
+    const running = headerButton(h.root);
     expect(running.classList.contains("is-running")).toBe(true);
     expect(running.getAttribute("aria-label")).toBe(
       "Cancel fetching cover images",
@@ -262,7 +260,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
 
     running.click();
     // The press registered, though the three started fetches are still running.
-    expect(headerButton(h.container).getAttribute("aria-label")).toBe(
+    expect(headerButton(h.root).getAttribute("aria-label")).toBe(
       "Stopping after the fetches already started",
     );
     finish.splice(0).forEach((resolve) => resolve());
@@ -283,7 +281,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     expect(h.getArticleEl("g0")?.classList.contains(FETCHING_CLASS)).toBe(
       false,
     );
-    const idle = headerButton(h.container);
+    const idle = headerButton(h.root);
     expect(idle.classList.contains("is-running")).toBe(false);
     expect(idle.getAttribute("aria-disabled")).toBeNull();
     h.cleanup();
@@ -306,7 +304,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
     expect(notices()).toEqual([
@@ -328,8 +326,8 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     h.list.render();
 
     h.list.setSearchQuery("Article 1");
-    expect(headerButton(h.container).getAttribute("aria-disabled")).toBeNull();
-    headerButton(h.container).click();
+    expect(headerButton(h.root).getAttribute("aria-disabled")).toBeNull();
+    headerButton(h.root).click();
     await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
     expect(fetchQuiet.mock.calls.map(([a]) => a.guid)).toEqual(["g1"]);
@@ -355,7 +353,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     h.list.destroy();
     finish.splice(0).forEach((resolve) => resolve());
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -377,7 +375,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     });
     h.list.render();
 
-    headerButton(h.container).click();
+    headerButton(h.root).click();
     await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
     expect(fetchQuiet).toHaveBeenCalledTimes(4);
@@ -417,47 +415,47 @@ describe("fetch-all-covers on the article list (#1702)", () => {
 
     it("becomes available again when a filter change brings in cards that need a cover", () => {
       const { h } = harnessFor([fetched("a"), fetched("b")]);
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
 
       h.list.refilter(new Set(), new Set(), "OR", makeArticles(2), 1, 1, 10, 2);
 
-      expect(isDisabled(h.container)).toBe(false);
+      expect(isDisabled(h.root)).toBe(false);
       h.cleanup();
     });
 
     it("becomes unavailable when a filter change leaves nothing to fetch", () => {
       const { h } = harnessFor(makeArticles(2));
-      expect(isDisabled(h.container)).toBe(false);
+      expect(isDisabled(h.root)).toBe(false);
 
       h.list.refilter(new Set(), new Set(), "OR", [fetched("a")], 1, 1, 10, 1);
 
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
       h.cleanup();
     });
 
     it("becomes available when a card's cover is restored from its own control", () => {
       const restored = fetched("a");
       const { h } = harnessFor([restored]);
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
 
       restored.coverImage = "";
       restored.coverImageFromPage = undefined;
       h.list.replaceArticleInPlace(restored);
 
-      expect(isDisabled(h.container)).toBe(false);
+      expect(isDisabled(h.root)).toBe(false);
       h.cleanup();
     });
 
     it("follows a card that is inserted into the page", () => {
       const { h } = harnessFor([fetched("a")]);
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
 
       h.list.insertArticleInPlace(
         buildArticle({ guid: "new", link: "https://example.com/new" }),
         "newest",
       );
 
-      expect(isDisabled(h.container)).toBe(false);
+      expect(isDisabled(h.root)).toBe(false);
       h.cleanup();
     });
 
@@ -467,23 +465,23 @@ describe("fetch-all-covers on the article list (#1702)", () => {
         link: "https://example.com/n",
       });
       const { h } = harnessFor([fetched("a"), needy]);
-      expect(isDisabled(h.container)).toBe(false);
+      expect(isDisabled(h.root)).toBe(false);
 
       h.list.removeArticleInPlace("needy");
 
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
       h.cleanup();
     });
 
     it("runs a press that arrives while the button still looks unavailable", async () => {
       const stale = fetched("a");
       const { h, fetchQuiet } = harnessFor([stale]);
-      expect(isDisabled(h.container)).toBe(true);
+      expect(isDisabled(h.root)).toBe(true);
 
       // The card changed behind the list's back, so the look is out of date.
       stale.coverImage = "";
       stale.coverImageFromPage = undefined;
-      headerButton(h.container).click();
+      headerButton(h.root).click();
       await vi.waitFor(() => expect(notices()).toHaveLength(1));
 
       expect(fetchQuiet).toHaveBeenCalledTimes(1);
@@ -494,7 +492,7 @@ describe("fetch-all-covers on the article list (#1702)", () => {
     it("says so, and requests nothing, when a press finds no card that needs a cover", () => {
       const { h, fetchQuiet } = harnessFor([fetched("a")]);
 
-      headerButton(h.container).click();
+      headerButton(h.root).click();
 
       expect(fetchQuiet).not.toHaveBeenCalled();
       expect(notices()).toEqual(["No cards on this page need a cover image."]);

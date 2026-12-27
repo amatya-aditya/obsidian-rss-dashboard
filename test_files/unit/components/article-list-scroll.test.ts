@@ -412,7 +412,7 @@ describe("ArticleList scroll behavior", () => {
       rectSpy.mockRestore();
     });
 
-    it("anchors selected card below sticky articles header overlap", () => {
+    it("puts the selected card at the top edge of the list, which starts below the title", () => {
       settings.viewStyle = "card";
       const articleList = makeArticleList();
       articleList.render();
@@ -426,13 +426,7 @@ describe("ArticleList scroll behavior", () => {
       const rectSpy = vi
         .spyOn(Element.prototype, "getBoundingClientRect")
         .mockImplementation(function (this: Element) {
-          if (this === container) return makeBoundingRect(0, 400) as DOMRect;
-          if (
-            this instanceof HTMLElement &&
-            this.classList.contains("rss-dashboard-articles-top")
-          ) {
-            return makeBoundingRect(0, 56) as DOMRect;
-          }
+          if (this === container) return makeBoundingRect(56, 400) as DOMRect;
           if (this instanceof HTMLElement && this.id === "article-2") {
             return makeBoundingRect(200, 260) as DOMRect;
           }

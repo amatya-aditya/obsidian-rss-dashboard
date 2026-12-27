@@ -167,6 +167,7 @@ import {
 } from "../utils/status-bar-items";
 import {
   focusStatusBarToggle,
+  getPinnedTop,
   loadStatusBarMode,
   removeStatusBar,
   renderStatusBar,
@@ -1742,18 +1743,15 @@ export class RssDashboardView extends ItemView {
   }
 
   /**
-   * Moves everything above the list into its pinned block. The list then always
-   * starts at the top edge of the content area. When an element of a fractional
-   * height sat above it, iOS showed the scrolled articles in a line one pixel
-   * high over the title (#1736, #2293).
+   * Moves everything above the list into the pinned block with the title. No
+   * edge is then left between two pinned elements where iOS can show a line of
+   * the scrolled articles (#1736, #2293).
    */
   private pinNotices(
     contentContainer: HTMLElement,
     articlesContainer: HTMLElement,
   ): void {
-    const pinned = articlesContainer.querySelector<HTMLElement>(
-      ":scope > .rss-dashboard-articles-top",
-    );
+    const pinned = getPinnedTop(articlesContainer);
     if (!pinned) return;
     let notices = pinned.querySelector<HTMLElement>(
       ":scope > .rss-dashboard-articles-notices",
@@ -1763,7 +1761,11 @@ export class RssDashboardView extends ItemView {
       pinned.prepend(notices);
     }
     const children = Array.from(contentContainer.children);
-    notices.append(...children.slice(0, children.indexOf(articlesContainer)));
+    notices.append(
+      ...children
+        .slice(0, children.indexOf(articlesContainer))
+        .filter((element) => element !== pinned),
+    );
   }
 
   /** Renders the data warnings and the selection or undo bar above the list. */
@@ -1970,7 +1972,7 @@ export class RssDashboardView extends ItemView {
       .forEach((element) => element.remove());
     const summary = contentContainer.createDiv();
     this.renderResultsSummary(summary, undefined);
-    articlesContainer.before(...Array.from(summary.children));
+    contentContainer.prepend(...Array.from(summary.children));
     summary.remove();
     this.pinNotices(contentContainer, articlesContainer);
 
@@ -2774,7 +2776,9 @@ export class RssDashboardView extends ItemView {
     }
     this.dismissedRefreshErrorGeneration = this.plugin.refreshAttemptGeneration;
     const hadFocus = button.ownerDocument.activeElement === button;
-    const articlesEl = button.closest<HTMLElement>(".rss-dashboard-articles");
+    const articlesEl = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-articles",
+    );
     button.remove();
     this.statusBarItems = this.statusBarItems.map((item) =>
       item.id === "failing" ? { ...item, action: undefined } : item,
@@ -5243,7 +5247,7 @@ export class RssDashboardView extends ItemView {
     this.renderDataAlerts(contentContainer);
     const alerts = contentContainer.querySelector(".rss-dashboard-data-alerts");
     if (!alerts) return;
-    articlesContainer.before(alerts);
+    contentContainer.prepend(alerts);
     this.pinNotices(contentContainer, articlesContainer);
     contentContainer
       .querySelector(".rss-dashboard-selection-bar, .rss-dashboard-undo-bar")
