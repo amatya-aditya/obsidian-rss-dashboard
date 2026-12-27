@@ -20,6 +20,20 @@
   margin: 0 10px 8px;
 }
 
+/* iOS WebKit paints the scrolled articles one device pixel above the list's
+   edge, where nothing inside the list can cover them. This strip fills the
+   space between the warnings and the list and overlaps that edge by 1px. */
+.rss-dashboard-data-alerts::after {
+  position: absolute;
+  top: 100%;
+  right: -10px;
+  left: -10px;
+  height: 9px;
+  background: var(--background-primary);
+  content: "";
+  pointer-events: none;
+}
+
 .rss-dashboard-data-alerts .rss-dashboard-user-state-alert {
   display: flex;
   align-items: center;
@@ -251,6 +265,7 @@
   }
 
   .rss-dashboard-status-bar.is-detailed button.rss-dashboard-status-toggle {
+    justify-content: flex-end;
     width: 44px;
     height: 32px;
   }
@@ -263,15 +278,35 @@
   margin: 0 8px 4px;
 }
 
+.rss-dashboard-content-compact .rss-dashboard-data-alerts::after {
+  right: -8px;
+  left: -8px;
+  height: 5px;
+}
+
 .rss-dashboard-content-compact .rss-dashboard-status-bar.is-simple {
   padding-inline: 5px 8px;
   padding-bottom: 2px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
+/* The touch bar is a button, so its reset has to be undone here. */
+.rss-dashboard-content-compact
+  button.rss-dashboard-status-bar.is-simple.is-touch {
+  padding: 0 8px 0 5px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  border-radius: 0;
+}
+
 .rss-dashboard-content-compact .rss-dashboard-status-bar.is-detailed {
   margin: 0;
   padding: 2px 8px 2px 12px;
+}
+
+.rss-dashboard-content-compact
+  .rss-dashboard-status-bar.is-detailed
+  button.rss-dashboard-status-toggle {
+  right: 8px;
 }
 
 @media (hover: hover) and (pointer: fine) {
