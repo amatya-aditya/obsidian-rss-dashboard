@@ -6,6 +6,7 @@ describe("YouTube timestamp URI action", () => {
     const openYouTubeTimestamp = vi.fn(async () => {});
     const handler = new UriActionHandler({
       pluginId: "rss-dashboard",
+      openDashboard: vi.fn(async () => {}),
       openAddFeed: vi.fn(async () => {}),
       getDefaultRssFolder: () => "RSS",
       openYouTubeTimestamp,
@@ -32,6 +33,7 @@ describe("YouTube timestamp URI action", () => {
     const openYouTubeTimestamp = vi.fn(async () => {});
     const handler = new UriActionHandler({
       pluginId: "rss-dashboard",
+      openDashboard: vi.fn(async () => {}),
       openAddFeed: vi.fn(async () => {}),
       getDefaultRssFolder: () => "RSS",
       openYouTubeTimestamp,

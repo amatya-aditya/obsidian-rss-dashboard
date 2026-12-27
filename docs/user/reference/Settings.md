@@ -11,6 +11,8 @@ This page lists every setting of RSS Dashboard, page by page, with its descripti
 
 Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). You can also type the name of a setting in the search field of Obsidian's **Settings** window. _Added in 3.0.0._ In the tables below, an empty **Default** means that the row is a button, a list or information, not a setting.
 
+On a phone, **General** also has rows that help you [open the dashboard](../get-started/Add-your-first-feed.md#open-the-dashboard-on-a-phone). They hold no setting, so the tables leave them out.
+
 <!-- generated: settings -->
 
 ## General

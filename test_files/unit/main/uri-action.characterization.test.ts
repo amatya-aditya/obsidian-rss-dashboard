@@ -179,12 +179,20 @@ describe("URI action: which action a link asks for", () => {
     expect(harness.modals).toHaveLength(0);
   });
 
-  it("reports a route-only link that carries no URL", async () => {
+  it("opens the dashboard for a link with no action and no URL", async () => {
     const harness = await createHarness();
 
     await open(harness, { action: "rss-dashboard" });
 
-    expect(notices(harness)).toEqual([NO_ACTION_NOTICE]);
+    expect(harness.events).toEqual(["activateView"]);
+  });
+
+  it("opens the dashboard when the only parameter names the vault", async () => {
+    const harness = await createHarness();
+
+    await open(harness, { action: "rss-dashboard", vault: "My vault" });
+
+    expect(harness.events).toEqual(["activateView"]);
   });
 
   it("treats a blank URL on a route-only link as no URL", async () => {
