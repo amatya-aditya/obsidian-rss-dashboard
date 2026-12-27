@@ -177,10 +177,9 @@ function pitem(overrides: Partial<ParsedItem> = {}): ParsedItem {
 }
 
 /**
- * Runs `parseFeed` with the XML parser's output supplied directly. The jsdom
- * DOM cannot read namespaced elements such as `<itunes:duration>`, so the
- * itunes and enclosure paths are fed through the parser seam instead; the
- * fetch and everything after the parser still run for real.
+ * Runs `parseFeed` with the XML parser's output supplied directly, for the
+ * itunes and enclosure paths. The fetch and everything after the parser still
+ * run for real.
  */
 async function parseParsed(
   items: ParsedItem[],

@@ -39,7 +39,7 @@ export class CustomXMLParser {
   }
 
   private getDescendant(element: Element, tagName: string): Element | null {
-    if (tagName.includes("\\:")) return element.querySelector(tagName);
+    if (tagName.includes("\\:")) return this.getPrefixed(element, tagName);
     if (tagName.includes(":")) {
       return this.getNamespacedDescendant(element, tagName);
     }
@@ -51,6 +51,15 @@ export class CustomXMLParser {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Finds an escaped name such as `itunes\\:duration` by its whole name. A
+   * selector cannot do that in Chromium, where it matches the local name of an
+   * XML element, and other tags can share that local name.
+   */
+  private getPrefixed(element: Element, tagName: string): Element | null {
+    return element.getElementsByTagName(tagName.replace("\\:", ":"))[0] ?? null;
   }
 
   private getNamespacedDescendant(
@@ -101,11 +110,7 @@ export class CustomXMLParser {
     if (directChildOnly) {
       el = this.getDirectChild(element, tagName);
     } else if (tagName.includes("\\:")) {
-      try {
-        el = element.querySelector(tagName);
-      } catch {
-        /* ignore */
-      }
+      el = this.getPrefixed(element, tagName);
     } else if (tagName.includes(":")) {
       const [namespace, localName] = tagName.split(":");
       if (!namespace || !localName) {
