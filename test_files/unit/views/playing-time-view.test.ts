@@ -18,10 +18,16 @@ describe("PlayingTimeView (#2296)", () => {
     record = newPlayingRecord(2);
   });
   const goBack = vi.fn();
+  let isOn: boolean;
+  const turnOn = vi.fn(async () => {
+    isOn = true;
+  });
+  let view: PlayingTimeView;
 
   beforeEach(async () => {
     vi.restoreAllMocks();
     document.body.empty();
+    isOn = true;
     record = newPlayingRecord(1);
     addPlayed(record, dayKey(new Date()), "id-a", {
       listened: 3600,
@@ -30,16 +36,18 @@ describe("PlayingTimeView (#2296)", () => {
     });
     addPlayed(record, "2020-01", "gone", { watched: 7200, videos: 1 });
     parent = document.body.createDiv();
-    new PlayingTimeView({
+    view = new PlayingTimeView({
       app: new App(),
       time: {
         records: () => Promise.resolve([record]),
         reset,
-        isCounting: () => true,
+        isEnabled: () => isOn,
       } as unknown as PlayingTimeService,
       getFeeds: () => [queueFeed("a", [], "Show")],
       goBack,
-    }).render(parent);
+      turnOn,
+    });
+    view.render(parent);
     await vi.waitFor(() => expect(totals()).toContain("1 h"));
   });
 
@@ -91,6 +99,20 @@ describe("PlayingTimeView (#2296)", () => {
     answer.mockResolvedValueOnce(true);
     press("Reset statistics");
     await vi.waitFor(() => expect(totals()[0]).toBe("0 min"));
+  });
+
+  it("offers to turn statistics on, and keeps showing the old numbers", async () => {
+    isOn = false;
+    turnOn.mockImplementationOnce(async () => {
+      isOn = true;
+    });
+    press("All time");
+    expect(parent.textContent).toContain("Statistics are off");
+    expect(totals()[1]).toBe("2 h");
+    press("Turn on statistics");
+    await vi.waitFor(() =>
+      expect(parent.textContent).not.toContain("Statistics are off"),
+    );
   });
 
   it("goes back to the queue", () => {

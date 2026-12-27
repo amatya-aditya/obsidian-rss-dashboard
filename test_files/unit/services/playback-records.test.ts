@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App, TFile } from "obsidian";
+import { FinishedItems } from "../../../src/services/finished-items";
 import { FinishedMediaNotes } from "../../../src/services/finished-media-notes";
 import { PlaybackQueueService } from "../../../src/services/playback-queue-service";
 import { PlaybackRecords } from "../../../src/services/playback-records";
+import { dayKey } from "../../../src/services/playing-time";
 import type { PlayingTimeService } from "../../../src/services/playing-time-service";
 import {
   DEFAULT_SETTINGS,
@@ -35,6 +37,7 @@ describe("what a finished item leaves behind (#2296)", () => {
     };
     time = {
       add: vi.fn(),
+      countFinished: vi.fn(),
       writeSoon: vi.fn(),
       isCounting: vi.fn(() => true),
     };
@@ -65,6 +68,7 @@ describe("what a finished item leaves behind (#2296)", () => {
       records: new PlaybackRecords(
         time as unknown as PlayingTimeService,
         notes,
+        new FinishedItems(app),
         () => settings,
       ),
     });
@@ -77,23 +81,50 @@ describe("what a finished item leaves behind (#2296)", () => {
 
   it("counts an item that was never queued, and leaves playback to the player", () => {
     expect(playback.handleEnded(a)).toBe(false);
-    expect(time.add).toHaveBeenCalledExactlyOnceWith(`id-${FEED}`, {
-      podcasts: 1,
-    });
+    expect(time.countFinished).toHaveBeenCalledExactlyOnceWith(
+      `id-${FEED}`,
+      "podcasts",
+      1,
+      dayKey(new Date()),
+    );
   });
 
   it("counts a queued item once, and Undo takes it back", () => {
     queue.add(a, "end");
     const change = queue.finish(a);
-    expect(time.add).toHaveBeenCalledTimes(1);
+    expect(time.countFinished).toHaveBeenCalledTimes(1);
+    expect(queue.hasFinished(a)).toBe(true);
     change?.undo();
-    expect(time.add).toHaveBeenLastCalledWith(`id-${FEED}`, { podcasts: -1 });
+    expect(time.countFinished).toHaveBeenLastCalledWith(
+      `id-${FEED}`,
+      "podcasts",
+      -1,
+      dayKey(new Date()),
+    );
+    expect(queue.hasFinished(a)).toBe(false);
+  });
+
+  it("marks an item as not finished once the notice is gone", async () => {
+    settings.media.saveNoteWhenFinished = true;
+    queue.add(a, "end");
+    queue.finish(a);
+    await queue.markNotFinished(a);
+    await notes.settled();
+    expect(a.read).toBe(false);
+    expect(queue.isQueued(a)).toBe(false);
+    expect(queue.hasFinished(a)).toBe(false);
+    expect(time.countFinished).toHaveBeenLastCalledWith(
+      `id-${FEED}`,
+      "podcasts",
+      -1,
+      dayKey(new Date()),
+    );
   });
 
   it("does not count a removed item", () => {
     queue.add(a, "end");
     queue.remove([a]);
-    expect(time.add).not.toHaveBeenCalled();
+    expect(time.countFinished).not.toHaveBeenCalled();
   });
 
   it("reports playing time for the item that played, when the player moves on", () => {

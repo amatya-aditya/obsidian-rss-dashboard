@@ -2,6 +2,7 @@ import { Platform, type App } from "obsidian";
 import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { resolveSavedTemplateForArticle } from "../utils/saved-template-utils";
 import type { ArticleSaver } from "./article-saver";
+import { FinishedItems } from "./finished-items";
 import { FinishedMediaNotes } from "./finished-media-notes";
 import { PlaybackRecords } from "./playback-records";
 import { PlayingTimeService } from "./playing-time-service";
@@ -44,7 +45,7 @@ export function createPlaybackRecords({
     getMetadataFolder: () =>
       resolveMetadataFolder(getSettings().metadataStorageFolder),
     getDeviceId: () => loadOrCreateDeviceId(app),
-    isEnabled: () => getSettings().media.countPlayingTime !== false,
+    isEnabled: () => getSettings().media.countPlayingTime === true,
     isReadOnly,
   });
   const notes = new FinishedMediaNotes(app, {
@@ -73,5 +74,5 @@ export function createPlaybackRecords({
       return file;
     },
   });
-  return new PlaybackRecords(time, notes, getSettings);
+  return new PlaybackRecords(time, notes, new FinishedItems(app), getSettings);
 }

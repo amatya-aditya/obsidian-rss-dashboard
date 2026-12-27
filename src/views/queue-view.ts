@@ -1,4 +1,4 @@
-import { Menu, setIcon } from "obsidian";
+import { Menu, Notice, setIcon } from "obsidian";
 import type { App } from "obsidian";
 import { renderFeedIcon } from "../components/article-list/utils/feed-icon";
 import { attachRowSwipe } from "../components/article-list/utils/article-row-swipe";
@@ -42,6 +42,9 @@ export interface QueueViewHost {
   getSettings: () => RssDashboardSettings;
   play: (item: FeedItem) => void;
   toggleSidebar: () => void;
+  /** Opens the settings page with the Queue group. */
+  openSettings: () => void;
+  turnOnStatistics: () => Promise<void>;
   isDownloaded: (item: FeedItem) => boolean;
   /** Rows take a swipe on phones and tablets only. */
   isMobile: boolean;
@@ -72,6 +75,7 @@ export class QueueView {
           time,
           getFeeds: () => host.getSettings().feeds,
           goBack: () => this.showStatistics(false),
+          turnOn: () => host.turnOnStatistics(),
         })
       : null;
   }
@@ -104,6 +108,13 @@ export class QueueView {
   /** The next render shows the list, also after the Statistics page. */
   resetToList(): void {
     this.isShowingStatistics = false;
+  }
+
+  /** Returns from the Statistics page to the list; false when it is not open. */
+  closeStatistics(): boolean {
+    if (!this.isShowingStatistics) return false;
+    this.showStatistics(false);
+    return true;
   }
 
   /** Changes between the list and the Statistics page. */
@@ -537,6 +548,14 @@ export class QueueView {
     showMenu(menu, event);
   }
 
+  private openHistoryNote(): void {
+    const note = this.host.queue.records?.historyNote();
+    if (note) void this.host.app.workspace.getLeaf("tab").openFile(note);
+    else {
+      new Notice("No history this month yet. Finish a podcast or video first.");
+    }
+  }
+
   private openQueueMenu(event: MouseEvent): void {
     const menu = new Menu();
     const { app, queue } = this.host;
@@ -546,6 +565,14 @@ export class QueueView {
           .setTitle("Statistics")
           .setIcon("bar-chart-2")
           .onClick(() => this.showStatistics(true)),
+      );
+    }
+    if (this.host.getSettings().media.writeHistoryNote) {
+      menu.addItem((entry) =>
+        entry
+          .setTitle("History note")
+          .setIcon("history")
+          .onClick(() => this.openHistoryNote()),
       );
     }
     const entries = queue.items();
@@ -564,6 +591,12 @@ export class QueueView {
         .onClick(() => void exportQueuePlaylist(app, entries)),
     );
     menu.addSeparator();
+    menu.addItem((entry) =>
+      entry
+        .setTitle("Queue settings")
+        .setIcon("settings")
+        .onClick(() => this.host.openSettings()),
+    );
     menu.addItem((entry) =>
       entry
         .setTitle("Clear queue")
@@ -605,6 +638,12 @@ export function addQueueMenuItems(
     add("Add to queue", "list-end", () =>
       showQueueUndo("Added to the queue", queue.add(item, "end"), openQueue),
     );
+    if (queue.hasFinished(item)) {
+      add("Mark as not finished", "rotate-ccw", () => {
+        void queue.markNotFinished(item);
+        new Notice("Marked as not finished");
+      });
+    }
     return;
   }
   add("Move to the end", "list-end", () =>

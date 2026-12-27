@@ -219,13 +219,13 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Queue
 
-| Setting                             | What it does                                                                                                | Default |
-| ----------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------- |
-| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                          | On      |
-| Count playing time                  | Hours listened and watched, for the Statistics page in the queue menu. The numbers stay in your vault.      | On      |
-| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. | Off     |
-| History note folder                 | Where the history notes go.                                                                                 | Empty   |
-| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.    | Off     |
+| Setting                             | What it does                                                                                                                                                                                                                     | Default |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
+| Count playing time                  | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
+| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with **History note** in the queue menu.                                                                     | Off     |
+| History note folder                 | Where the history notes go.                                                                                                                                                                                                      | Empty   |
+| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
 
 ### Video player
 

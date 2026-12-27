@@ -9,6 +9,15 @@ export const DEFAULT_HISTORY_FOLDER = "RSS Dashboard/Playback history";
 
 const KIND_NAMES = { podcast: "Podcast", video: "Video", twitch: "Video" };
 
+/** What marks a line whose item was marked as not finished later. */
+const NOT_FINISHED = " · Not finished";
+
+/** What finishing an item wrote, once it is written. */
+export interface FinishedEntries {
+  line?: { path: string; line: string };
+  hasNote?: boolean;
+}
+
 export interface FinishedMediaNotesOptions {
   getSettings: () => RssDashboardSettings;
   isReadOnly: () => boolean;
@@ -38,7 +47,11 @@ export class FinishedMediaNotes {
   ) {}
 
   /** Returns what takes the entries back. */
-  finished(item: FeedItem, kind: keyof typeof KIND_NAMES): () => void {
+  finished(
+    item: FeedItem,
+    kind: keyof typeof KIND_NAMES,
+    onWritten?: (entries: FinishedEntries) => void,
+  ): () => void {
     const { media } = this.options.getSettings();
     const writesHistory = media.writeHistoryNote === true;
     const savesNote = media.saveNoteWhenFinished === true;
@@ -51,13 +64,49 @@ export class FinishedMediaNotes {
     this.enqueue(async () => {
       if (savesNote) note = await this.saveFinishedNote(item, at);
       if (writesHistory) written = await this.addLine(item, kind, at);
+      onWritten?.({
+        ...(written && { line: written }),
+        ...(note && { hasNote: true }),
+      });
     });
     return () => {
       this.enqueue(async () => {
-        if (written) await this.removeLine(written.path, written.line);
+        if (written) await this.replaceLine(written.path, written.line, []);
         if (note) await this.setFinished(note, null);
       });
     };
+  }
+
+  /**
+   * Notes that an item was not finished after all. Its line stays and says so,
+   * and its own note loses the finish date.
+   */
+  notFinished(item: FeedItem, { line, hasNote }: FinishedEntries): void {
+    if (this.options.isReadOnly()) return;
+    this.enqueue(async () => {
+      if (line) {
+        await this.replaceLine(line.path, line.line, [
+          line.line + NOT_FINISHED,
+        ]);
+      }
+      const note = hasNote ? await this.options.findNote(item) : null;
+      if (note) await this.setFinished(note, null);
+    });
+  }
+
+  /** This device's history note of the month, when there is one. */
+  currentHistoryNote(): TFile | null {
+    const { media } = this.options.getSettings();
+    const file = this.app.vault.getAbstractFileByPath(
+      normalizePath(
+        `${historyFolder(media.historyNoteFolder)}/${this.noteName(new Date())}`,
+      ),
+    );
+    return file instanceof TFile ? file : null;
+  }
+
+  private noteName(at: Date): string {
+    return `${dayKey(at).slice(0, 7)} ${this.options.getDeviceName()}.md`;
   }
 
   /** Resolves when all notes so far are written. */
@@ -109,9 +158,8 @@ export class FinishedMediaNotes {
     const feed = feeds.find(({ url }) => url === item.feedUrl)?.title;
     const length = mediaLengthSeconds(item);
     const folder = historyFolder(media.historyNoteFolder);
-    const name = `${dayKey(at).slice(0, 7)} ${this.options.getDeviceName()}.md`;
     const path = normalizePath(
-      `${await ensureVaultFolder(this.app, folder)}/${name}`,
+      `${await ensureVaultFolder(this.app, folder)}/${this.noteName(at)}`,
     );
     const note = await this.options.findNote(item);
     const title = item.title.trim() || "Untitled";
@@ -154,13 +202,17 @@ export class FinishedMediaNotes {
     return isNew ? { path, line } : null;
   }
 
-  private async removeLine(path: string, line: string): Promise<void> {
+  private async replaceLine(
+    path: string,
+    line: string,
+    by: string[],
+  ): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof TFile)) return;
     await this.app.vault.process(file, (text) => {
       const lines = text.split("\n");
       const index = lines.map((entry) => entry.trimEnd()).lastIndexOf(line);
-      if (index >= 0) lines.splice(index, 1);
+      if (index >= 0) lines.splice(index, 1, ...by);
       return lines.join("\n");
     });
   }

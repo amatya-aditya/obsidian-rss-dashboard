@@ -2649,21 +2649,31 @@ describe("PodcastPlayer", () => {
       );
 
       const toggle = Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "Hide markers",
+        (button) => button.textContent === "Hide notes",
       );
       expect(toggle).toBeDefined();
       expect(toggle?.hidden).toBe(false);
+      const row = container.querySelector<HTMLButtonElement>(
+        ".rss-note-marker-list button",
+      );
+      expect(row?.textContent).toBe("0:20Key point");
+      expect(row?.hasAttribute("aria-current")).toBe(false);
+      row?.click();
+      expect(container.querySelector("audio")?.currentTime).toBe(20);
+      container.querySelector("audio")?.dispatchEvent(new Event("timeupdate"));
+      expect(row?.getAttribute("aria-current")).toBe("true");
       expect(
         container.querySelector(".podcast-timestamp-actions button")
           ?.textContent,
-      ).toBe("Hide markers");
+      ).toBe("Hide notes");
 
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).toBeNull(),
       );
-      expect(toggle?.textContent).toBe("Show markers");
+      expect(toggle?.textContent).toBe("Show notes");
       expect(toggle?.hidden).toBe(false);
+      expect(container.querySelector(".rss-note-marker-list")).toBeNull();
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),

@@ -91,7 +91,7 @@ const BINDINGS: Record<string, Binding<MediaSettingsPagePlugin>> = {
     plugin.applyVideoFocusMode(hide),
   ),
   "media.startNextInQueue": optionalToggle("startNextInQueue", true),
-  "media.countPlayingTime": optionalToggle("countPlayingTime", true),
+  "media.countPlayingTime": optionalToggle("countPlayingTime", false),
   "media.writeHistoryNote": optionalToggle("writeHistoryNote", false),
   "media.saveNoteWhenFinished": optionalToggle("saveNoteWhenFinished", false),
   "media.defaultPlaySpeed": {
@@ -207,12 +207,12 @@ function createQueueGroup(
       ),
       toggle(
         "Count playing time",
-        "Hours listened and watched, for the Statistics page in the queue menu. The numbers stay in your vault",
+        "Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices",
         "media.countPlayingTime",
       ),
       toggle(
         "Write a history note",
-        "Add one line for each finished podcast or video. Each device writes its own note, and a new one each month",
+        "Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu",
         "media.writeHistoryNote",
       ),
       custom(

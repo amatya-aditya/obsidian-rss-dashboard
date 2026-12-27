@@ -44,6 +44,8 @@ function setup(options: { isMobile?: boolean; readOnly?: boolean } = {}) {
     getSettings: () => settings,
     play,
     toggleSidebar: vi.fn(),
+    openSettings: vi.fn(),
+    turnOnStatistics: () => Promise.resolve(),
     isDownloaded: () => false,
     isMobile: options.isMobile ?? false,
   });

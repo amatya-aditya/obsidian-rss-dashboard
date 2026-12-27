@@ -22,11 +22,16 @@ const RANGES: readonly [PlayingRange, string][] = [
 
 const TOP_FEED_COUNT = 5;
 
+const PRIVACY =
+  "The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices.";
+
 export interface PlayingTimeViewHost {
   app: App;
   time: PlayingTimeService;
   getFeeds: () => readonly Feed[];
   goBack: () => void;
+  /** Turns the setting "Count playing time" on. */
+  turnOn: () => Promise<void>;
 }
 
 function describeTime(seconds: number): string {
@@ -114,6 +119,8 @@ export class PlayingTimeView {
     const { bodyEl } = this;
     if (!bodyEl) return;
     bodyEl.empty();
+    const isOn = this.host.time.isEnabled();
+    if (!isOn) this.renderOff(bodyEl);
     const summary = summarizePlaying(
       this.records,
       this.range,
@@ -126,10 +133,34 @@ export class PlayingTimeView {
     this.renderTable(bodyEl, summary.bars);
     bodyEl.createEl("p", {
       cls: "rss-dashboard-playing-time-hint",
-      text: this.host.time.isCounting()
-        ? "Real playing time on all your devices. Pauses and skipped parts are left out, and so is Twitch."
-        : "Counting is off. Turn on Count playing time in the Media settings.",
+      text: "Real playing time on all your devices. Pauses and skipped parts are left out, and so is Twitch.",
     });
+    if (isOn) this.renderPrivacy(bodyEl);
+  }
+
+  private renderPrivacy(parent: HTMLElement): void {
+    parent.createEl("p", {
+      cls: "rss-dashboard-playing-time-hint",
+      text: PRIVACY,
+    });
+  }
+
+  /** What was counted before stays visible below this. */
+  private renderOff(parent: HTMLElement): void {
+    const box = parent.createDiv("rss-dashboard-playing-time-off");
+    box.createEl("p", {
+      text: "Statistics are off, so nothing is counted now.",
+    });
+    this.renderPrivacy(box);
+    box
+      .createEl("button", {
+        cls: "mod-cta",
+        text: "Turn on statistics",
+        attr: { type: "button" },
+      })
+      .addEventListener("click", () => {
+        void this.host.turnOn().then(() => this.redraw());
+      });
   }
 
   private renderTotals(parent: HTMLElement, { total }: PlayingSummary): void {

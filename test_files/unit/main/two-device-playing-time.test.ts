@@ -51,6 +51,9 @@ describe("playing time on two devices (#2296)", () => {
     vi.spyOn(console, "debug").mockImplementation(() => undefined);
     a = await startDevice();
     b = await startDevice(sharedFiles(a.files));
+    for (const { plugin } of [a, b]) {
+      plugin.settings.media.countPlayingTime = true;
+    }
     vi.useFakeTimers();
   });
 
@@ -80,6 +83,7 @@ describe("playing time on two devices (#2296)", () => {
     await listen(a, 600);
     a.app.saveLocalStorage("rss-dashboard-playing-time", null);
     const restarted = await startDevice(undefined, a);
+    restarted.plugin.settings.media.countPlayingTime = true;
     await records(restarted).time.start();
     await listen(restarted, 60);
     expect(await totals(restarted)).toMatchObject({ listened: 660 });
@@ -109,10 +113,21 @@ describe("playing time on two devices (#2296)", () => {
     expect(timeFiles(a, "Sync/moved")).toHaveLength(2);
   });
 
-  it("counts nothing while the setting is off", async () => {
-    a.plugin.settings.media.countPlayingTime = false;
+  it("takes a finish back on the day it was counted, and keeps the hours", async () => {
     await listen(a, 600);
-    records(a).finished(itemOf(a), "podcast");
+    records(a).finished(itemOf(a), "podcast", "key");
+    expect(await totals(a)).toMatchObject({ listened: 600, podcasts: 1 });
+    vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
+    const change = records(a).notFinished(itemOf(a), "podcast", "key");
+    await vi.runAllTimersAsync();
+    await change;
+    expect(await totals(a)).toMatchObject({ listened: 600, podcasts: 0 });
+  });
+
+  it("counts nothing until the setting is turned on", async () => {
+    a.plugin.settings.media.countPlayingTime = undefined;
+    await listen(a, 600);
+    records(a).finished(itemOf(a), "podcast", "key");
     expect(await totals(a)).toMatchObject({ listened: 0, podcasts: 0 });
     expect(timeFiles(a)).toEqual([]);
   });
@@ -141,7 +156,7 @@ describe("the history note (#2296)", () => {
   it("creates no note while both settings are off", async () => {
     device.plugin.settings.media.writeHistoryNote = undefined;
     const before = device.files.size;
-    records(device).finished(itemOf(device), "podcast");
+    records(device).finished(itemOf(device), "podcast", "key");
     await settle();
     expect(notes(device)).toEqual([]);
     expect(
@@ -152,7 +167,7 @@ describe("the history note (#2296)", () => {
 
   it("adds one line for an item, also after a restart, and Undo removes it", async () => {
     const item = itemOf(device);
-    const undo = records(device).finished(item, "podcast");
+    const undo = records(device).finished(item, "podcast", "key");
     await settle();
     expect(notes(device)[0]?.[0]).toMatch(/\/\d{4}-\d{2} \w+ \w{4}\.md$/);
     expect(lines(device)).toEqual([
@@ -163,7 +178,7 @@ describe("the history note (#2296)", () => {
 
     const restarted = await startDevice(undefined, device);
     restarted.plugin.settings.media.writeHistoryNote = true;
-    records(restarted).finished(itemOf(restarted), "podcast");
+    records(restarted).finished(itemOf(restarted), "podcast", "key");
     await settle();
     expect(lines(restarted)).toHaveLength(1);
 
@@ -172,9 +187,23 @@ describe("the history note (#2296)", () => {
     expect(lines(device)).toEqual([]);
   });
 
+  it("keeps the line of an item that was not finished after all, and says so", async () => {
+    const item = itemOf(device);
+    records(device).finished(item, "podcast", "key");
+    await settle();
+    // Twice on one day is one line, and that line is the one to mark.
+    records(device).finished(item, "podcast", "key");
+    await records(device).notFinished(item, "podcast", "key");
+    await settle();
+    expect(lines(device)).toEqual([
+      expect.stringMatching(/ · Podcast · Not finished$/),
+    ]);
+    expect(records(device).historyNote()?.path).toBe(notes(device)[0]?.[0]);
+  });
+
   it("stays inside the vault", async () => {
     device.plugin.settings.media.historyNoteFolder = "../elsewhere";
-    records(device).finished(itemOf(device), "video");
+    records(device).finished(itemOf(device), "video", "key");
     await settle();
     expect(lines(device)).toHaveLength(1);
   });

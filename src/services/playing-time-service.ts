@@ -30,7 +30,7 @@ export interface PlayingTimeServiceOptions {
   /** The folder that holds the read and starred marks. */
   getMetadataFolder: () => string;
   getDeviceId: () => string;
-  /** The setting "Count playing time". */
+  /** The setting "Count playing time", which is off by default. */
   isEnabled: () => boolean;
   isReadOnly: () => boolean;
 }
@@ -86,8 +86,33 @@ export class PlayingTimeService {
     return this.records().then(() => this.writeSoon());
   }
 
+  isEnabled(): boolean {
+    return this.options.isEnabled();
+  }
+
   isCounting(): boolean {
     return this.options.isEnabled() && !this.options.isReadOnly();
+  }
+
+  /**
+   * Counts a finished item, or takes it back, also when counting is off by
+   * then. `day` is the day it finished, which can be part of its month by now.
+   */
+  countFinished(
+    feedId: string,
+    what: "podcasts" | "videos",
+    by: 1 | -1,
+    day: string,
+  ): void {
+    if (this.options.isReadOnly()) return;
+    const { buckets } = this.record;
+    const bucket = by > 0 || buckets[day] ? day : day.slice(0, 7);
+    // A reset cleared it already.
+    if (by < 0 && !buckets[bucket]?.[feedId]) return;
+    addPlayed(this.record, bucket, feedId, { [what]: by });
+    this.isDirty = true;
+    this.saveCopy();
+    this.writeSoon();
   }
 
   /** Counts for today. The feed's id is all that is kept about what played. */

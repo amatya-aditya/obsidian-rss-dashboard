@@ -193,7 +193,9 @@ export class PlaybackQueueService {
   finish(item: FeedItem): QueueChange | null {
     if (!this.canEdit()) return null;
     const kind = queuedMediaKind(item);
-    const removeRecord = kind && this.records?.finished(item, kind);
+    const key = this.keyOf(item);
+    const removeRecord =
+      kind && key ? this.records?.finished(item, kind, key) : undefined;
     if (!this.isQueued(item)) return null;
     const wasRead = item.read;
     const change = this.apply(removeFromQueue(this.queue, this.refsOf([item])));
@@ -205,6 +207,21 @@ export class PlaybackQueueService {
         if (!wasRead) this.options.setRead(item, false);
       },
     };
+  }
+
+  /** Whether "Mark as not finished" has something to take back. */
+  hasFinished(item: FeedItem): boolean {
+    const key = this.keyOf(item);
+    return key !== null && this.records?.hasFinished(key) === true;
+  }
+
+  /** The item counts as unread and unfinished again. It is not queued again. */
+  async markNotFinished(item: FeedItem): Promise<void> {
+    const kind = queuedMediaKind(item);
+    const key = this.keyOf(item);
+    if (!this.canEdit() || !kind || !key) return;
+    this.options.setRead(item, false);
+    await this.records?.notFinished(item, kind, key);
   }
 
   /**

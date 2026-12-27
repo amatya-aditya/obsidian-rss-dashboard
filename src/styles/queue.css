@@ -386,6 +386,22 @@
 }
 
 .rss-dashboard-playing-time-detail,
+.rss-dashboard-playing-time-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.rss-dashboard-playing-time-off p {
+  margin: 0;
+}
+
 .rss-dashboard-playing-time-hint {
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
@@ -467,4 +483,12 @@
   height: 8px;
   border-radius: 4px;
   background-color: var(--rss-playing-color);
+}
+
+/* The narrow-window gate of the article list, for the same floating phone bar. */
+@media (max-width: 1200px) {
+  .rss-dashboard-queue .rss-dashboard-queue-list,
+  .rss-dashboard-queue .rss-dashboard-playing-time {
+    padding-bottom: var(--rss-mobile-bottom-bar-clearance);
+  }
 }

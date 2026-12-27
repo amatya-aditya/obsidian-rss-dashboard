@@ -74,20 +74,30 @@ Each change shows a notice with **Undo**, which puts everything back in its old 
 
 ## See how much you listened and watched
 
-Select **Queue options → Statistics**. The page shows hours listened and watched, items finished, the time you saved with a faster podcast speed, and your top feeds, for the week, month, year or all time.
+Statistics are off until you turn them on. Select **Queue options → Statistics → Turn on statistics**, or turn on **Settings → RSS Dashboard → Media → Count playing time**.
+
+The page shows hours listened and watched, items finished, the time you saved with a faster podcast speed, and your top feeds, for the week, month, year or all time.
 
 The plugin counts real playing time, for everything you play in it, queued or not. Pauses and skipped parts add nothing, and an hour of audio at `2×` counts as 30 minutes. Twitch is left out, because it does not report what it plays.
 
-The numbers stay in your vault. To stop counting, turn off **Settings → RSS Dashboard → Media → Count playing time**. To start again from zero, select **Reset statistics** on the page. This clears the totals of all your devices, and you cannot undo it.
+The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. The numbers name feeds by an internal id, not the items you played.
+
+To stop counting, turn off **Count playing time**. What was counted before stays, and counting goes on from there when you turn it on again. To delete the numbers and start again from zero, select **Reset statistics** on the page. This clears the totals of all your devices, and you cannot undo it.
 
 ## Keep a history in your notes
 
-Both of these are off until you turn them on in **Settings → RSS Dashboard → Media**.
+Both of these are off until you turn them on in **Settings → RSS Dashboard → Media**, under **Queue**. **Queue options → Queue settings** opens that page.
 
 - **Write a history note** adds one line for each finished item, with the date, title, feed, type and length. The title links to your saved note, or to the web page. A new note starts each month, and each device writes its own, so that sync never mixes them. **History note folder** sets the place. It is `RSS Dashboard/Playback history` by default.
 - **Save a note when something finishes** saves the item as the save button does, with the same template. It adds the properties `finished` (a date) and `length_minutes`, so you can list finished items in Obsidian Bases.
 
 An item is finished when it plays to the end, or when you select **Mark as finished**. A skipped or removed item is not. **Undo** on the notice takes the history line and the `finished` property away again. A saved note stays.
+
+To open this month's note, select **Queue options → History note**.
+
+### Mark an item as not finished
+
+After the notice is gone, right-click the finished item in the article list, or press and hold it, and select **Mark as not finished**. The item becomes unread, and leaves the finished items in Statistics. The hours you played stay. Its line stays in the history note and ends with "Not finished". The item does not go back to the queue. You can do this on the device where the item finished.
 
 ## Export the queue
 

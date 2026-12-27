@@ -1252,6 +1252,11 @@ export class RssDashboardView extends ItemView {
       getSettings: () => this.settings,
       play: (item) => void this.playFromQueue(queue, item),
       toggleSidebar: () => this.handleToggleSidebar(),
+      openSettings: () => void this.plugin.openSettingsToTab("Media"),
+      turnOnStatistics: async () => {
+        this.settings.media.countPlayingTime = true;
+        await this.plugin.saveSettings();
+      },
       isDownloaded: (item) =>
         this.plugin.podcastDownloadService.findDownloadedEpisode(item) !== null,
       isMobile: Platform.isMobile,
@@ -4031,6 +4036,7 @@ export class RssDashboardView extends ItemView {
         this.closeInlineArticle();
         return;
       }
+      if (this.isQueueOpen() && this.queueView?.closeStatistics()) return;
       this.openMobileSidebar();
       return;
     }

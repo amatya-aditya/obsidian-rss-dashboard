@@ -29,6 +29,7 @@ import { moveFocusIfRemoved } from "../utils/focus-utils";
 import { formatChapterTime } from "../utils/podcast-chapters";
 import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
+import { NoteMarkerList } from "../components/note-marker-list";
 import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
 import type { YouTubeNotesActions } from "./youtube-notes";
 import type { YouTubeTimestampMarker } from "../utils/youtube-timestamps";
@@ -93,6 +94,7 @@ export class VideoPlayer {
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
+  private readonly noteList = new NoteMarkerList();
   private noteMarkerWrapper: HTMLElement | null = null;
   /** What the marker layer shows, so an unchanged report leaves it alone. */
   private noteMarkersKey = "";
@@ -372,8 +374,7 @@ export class VideoPlayer {
     this.focusMode = enabled;
     if (this.upNextEl) this.upNextEl.hidden = enabled;
     if (this.focusMode) {
-      this.noteMarkerLayer?.destroy();
-      this.noteMarkerLayer = null;
+      this.clearMarkerLayer();
       this.timestampActionsEl?.remove();
       this.timestampActionsEl = null;
       this.captureButtonEl = null;
@@ -527,6 +528,7 @@ export class VideoPlayer {
     this.lastPositionReportAt = Date.now();
     this.positionReportSequence += 1;
     this.noteMarkerLayer?.setActiveTime(seconds);
+    this.noteList.setActiveTime(seconds);
     this.confirmPendingSeek(seconds);
   }
 
@@ -884,7 +886,7 @@ export class VideoPlayer {
     }
     const toggle = actions.createEl("button", {
       cls: "rss-note-marker-toggle",
-      text: this.noteMarkersVisible ? "Hide markers" : "Show markers",
+      text: this.noteMarkersVisible ? "Hide notes" : "Show notes",
       attr: {
         type: "button",
         "aria-pressed": String(this.noteMarkersVisible),
@@ -896,8 +898,8 @@ export class VideoPlayer {
       this.noteMarkersVisible = !this.noteMarkersVisible;
       toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
       toggle.textContent = this.noteMarkersVisible
-        ? "Hide markers"
-        : "Show markers";
+        ? "Hide notes"
+        : "Show notes";
       void this.syncNoteMarkers();
     });
     if (this.captureButtonEl) {
@@ -1015,10 +1017,21 @@ export class VideoPlayer {
     this.clearMarkerLayer();
     if (markers.length === 0) return;
     this.noteMarkerLayer = this.createMarkerLayer(wrapper, markers);
+    if (this.timestampActionsEl) {
+      this.noteList.show(this.timestampActionsEl, markers, (seconds) =>
+        this.seekToMarker(seconds),
+      );
+      this.noteList.setActiveTime(this.reportedPosition ?? 0);
+    }
     this.noteMarkersKey = key;
   }
 
+  private seekToMarker(seconds: number): void {
+    if (!this.seekTo(seconds)) this.showTimestampFallback(seconds);
+  }
+
   private clearMarkerLayer(): void {
+    this.noteList.hide();
     this.noteMarkerLayer?.destroy();
     this.noteMarkerLayer = null;
   }
@@ -1029,9 +1042,7 @@ export class VideoPlayer {
   ): SeekBarMarkerLayer {
     const layer = new SeekBarMarkerLayer(wrapper, {
       getDuration: () => this.videoDuration,
-      onSeek: (seconds) => {
-        if (!this.seekTo(seconds)) this.showTimestampFallback(seconds);
-      },
+      onSeek: (seconds) => this.seekToMarker(seconds),
       groupLabel: "Note markers",
       markerClass: "seek-bar-note-marker",
     });
