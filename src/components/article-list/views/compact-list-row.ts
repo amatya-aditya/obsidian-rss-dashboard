@@ -1,8 +1,12 @@
 import { setIcon, setTooltip } from "obsidian";
-import type { FeedItem } from "../../../types/types";
+import type { FeedItem, Tag } from "../../../types/types";
 import { getArticlePreviewSummaryText } from "../../../utils/article-preview-utils";
 import type { formatArticleDate } from "../../../utils/platform-utils";
-import { DEFAULT_TAG_APPEARANCE_SETTINGS } from "../../../utils/tag-colors";
+import {
+  applyTagAppearance,
+  DEFAULT_TAG_APPEARANCE_SETTINGS,
+  type TagAppearanceSettings,
+} from "../../../utils/tag-colors";
 import { renderTagChips } from "../utils/tag-layout-utils";
 import type { ListViewContext } from "./list-view-renderer";
 import type { ViewDeps } from "./view-types";
@@ -12,15 +16,15 @@ export const COMPACT_ROW_CLASS = "rss-dashboard-compact-row";
 const COMPACT_MAIN_CLASS = "rss-dashboard-compact-main";
 const COMPACT_PREVIEW_CLASS = "rss-dashboard-compact-preview";
 
-/** Set on a row while its article has tags. */
-export const TAGGED_CLASS = "tagged";
+const TAG_MARKS_CLASS = "rss-dashboard-compact-tag-marks";
+/** More tags than this show as a number, to leave room for the feed name. */
+const MAX_TAG_MARKS = 4;
 
 /** The state icons of the narrow layout. The row's state class shows each one. */
 const STATE_MARKS = [
   { state: "starred", icon: "star", label: "Starred" },
   { state: "read", icon: "check-circle", label: "Read" },
   { state: "saved", icon: "save", label: "Saved" },
-  { state: "tagged", icon: "tag", label: "Has tags" },
 ] as const;
 
 /** The tag chips' place on a compact row: between the title and the preview. */
@@ -33,6 +37,34 @@ export function createCompactTagContainer(
   const previewEl = mainEl.querySelector(`.${COMPACT_PREVIEW_CLASS}`);
   if (previewEl) mainEl.insertBefore(tagsEl, previewEl);
   return tagsEl;
+}
+
+/**
+ * Redraws the tag icons of the narrow layout, one per tag in the tag's color.
+ * Does nothing on a row that is not compact.
+ */
+export function renderCompactTagMarks(
+  articleEl: HTMLElement,
+  tags: Tag[],
+  settings: TagAppearanceSettings,
+): void {
+  const tagMarksEl = articleEl.querySelector<HTMLElement>(
+    `.${TAG_MARKS_CLASS}`,
+  );
+  if (!tagMarksEl) return;
+  tagMarksEl.empty();
+  tagMarksEl.setAttribute(
+    "aria-label",
+    `Tags: ${tags.map((tag) => tag.name).join(", ")}`,
+  );
+  for (const tag of tags.slice(0, MAX_TAG_MARKS)) {
+    const markEl = tagMarksEl.createSpan("rss-dashboard-compact-tag-mark");
+    setIcon(markEl, "tag");
+    applyTagAppearance(markEl, tag, settings);
+  }
+  if (tags.length > MAX_TAG_MARKS) {
+    tagMarksEl.createSpan({ text: `+${tags.length - MAX_TAG_MARKS}` });
+  }
 }
 
 /**
@@ -67,7 +99,10 @@ export function renderCompactRow(
     });
     setIcon(markEl, icon);
   }
-  articleEl.toggleClass(TAGGED_CLASS, !!article.tags?.length);
+  marksEl.createSpan({ cls: TAG_MARKS_CLASS, attr: { role: "img" } });
+  const tagSettings =
+    ctx.tagAppearanceSettings ?? DEFAULT_TAG_APPEARANCE_SETTINGS;
+  renderCompactTagMarks(articleEl, article.tags ?? [], tagSettings);
 
   if (ctx.showFeedSource) {
     const metaEl = contentEl.createDiv(
@@ -100,11 +135,7 @@ export function renderCompactRow(
   if (article.tags?.length) {
     const tagsEl = createCompactTagContainer(articleEl);
     if (tagsEl) {
-      renderTagChips(
-        tagsEl,
-        article.tags,
-        ctx.tagAppearanceSettings ?? DEFAULT_TAG_APPEARANCE_SETTINGS,
-      );
+      renderTagChips(tagsEl, article.tags, tagSettings);
     }
   }
 
