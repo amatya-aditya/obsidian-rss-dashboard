@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as obsidian from "obsidian";
 import {
   ArticleHeaderMenu,
   type ArticleHeaderMenuCallbacks,
@@ -132,7 +133,7 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       expect(toggle.getAttribute("aria-pressed")).toBe("false");
     });
 
-    it("is reached by Tab before Clear search, in the order they are drawn", () => {
+    it("is reached by Tab after Clear search, in the order they are drawn", () => {
       render("Samsung");
 
       const field = searchInput().closest(
@@ -141,7 +142,7 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       const order = Array.from(
         field?.querySelectorAll<HTMLButtonElement>("button") ?? [],
       ).map((control) => control.getAttribute("aria-label"));
-      expect(order).toEqual(["Match case", "Clear search"]);
+      expect(order).toEqual(["Clear search", "Match case"]);
     });
 
     it("changes the draft's Match case without submitting it", () => {
@@ -152,6 +153,20 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       expect(button("Match case").getAttribute("aria-pressed")).toBe("true");
       expect(callbacks.onSearchMatchCaseChange).toHaveBeenCalledWith(true);
       expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
+    });
+
+    it("says what the toggle did", () => {
+      const notice = vi.spyOn(obsidian, "Notice");
+      render("Samsung");
+
+      button("Match case").click();
+      button("Match case").click();
+
+      expect(notice.mock.calls.map(([message]) => message)).toEqual([
+        "Match case on",
+        "Match case off",
+      ]);
+      notice.mockRestore();
     });
 
     it("shows the Match case it was given and follows a restored draft", () => {

@@ -42,6 +42,7 @@ const READER_VIEW_LOCATION = "general.readerViewLocation";
 const SAVED_ARTICLE_LOCATION = "general.savedArticleOpenLocation";
 const USE_WEB_VIEWER = "general.useWebViewer";
 const SWIPE_BETWEEN_PANELS = "general.swipeBetweenPanels";
+const ARTICLE_ROW_SWIPES = "general.articleRowSwipes";
 const FIRST_SEEN_FALLBACK = "general.useFirstSeenDateFallback";
 const CORS_PROXY_ENABLED = "general.corsProxyEnabled";
 
@@ -126,6 +127,15 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
       plugin.settings.display.swipeBetweenPanels = value as boolean;
       await plugin.saveSettings();
       await syncSwipeNavigation(plugin, RSS_READER_VIEW_TYPE);
+    },
+  },
+  [ARTICLE_ROW_SWIPES]: {
+    read: (plugin) => plugin.settings.display.articleRowSwipes,
+    write: async (plugin, value) => {
+      plugin.settings.display.articleRowSwipes =
+        value as Plugin["settings"]["display"]["articleRowSwipes"];
+      await plugin.saveSettings();
+      await renderActiveDashboard(plugin);
     },
   },
   [FIRST_SEEN_FALLBACK]: {
@@ -264,7 +274,10 @@ function createViewGroup(
 }
 
 /** Swipe navigation exists on mobile only, so desktop has no group for it. */
-function createMobileGroup({ toggle }: RowBuilders): SettingDefinitionGroup[] {
+function createMobileGroup({
+  toggle,
+  dropdown,
+}: RowBuilders): SettingDefinitionGroup[] {
   if (!Platform.isMobile) return [];
   return [
     {
@@ -275,6 +288,12 @@ function createMobileGroup({ toggle }: RowBuilders): SettingDefinitionGroup[] {
           "Swipe between panels",
           "Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead.",
           SWIPE_BETWEEN_PANELS,
+        ),
+        dropdown(
+          "Swipe article rows",
+          "In list view, swipe an article right to mark it read or unread, and left to star or unstar it. A swipe that starts on an article does not move between panels or open Obsidian's sidebars.",
+          ARTICLE_ROW_SWIPES,
+          { off: "Off", compact: "Compact list only", all: "All lists" },
         ),
       ],
     },

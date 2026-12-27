@@ -136,6 +136,7 @@ describe("Display page() characterization", () => {
       "Cards per row",
       "Card spacing",
       "Article title size",
+      "List density",
       "Card press animation",
       "Show filter status bar",
       "Show version in status bar",

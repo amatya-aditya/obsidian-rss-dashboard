@@ -35,6 +35,7 @@ import {
   Tag,
   FeedEncoding,
   ArticleGroupByOption,
+  DisplaySettings,
   DEFAULT_SETTINGS,
 } from "../types/types";
 import type {
@@ -105,6 +106,8 @@ import {
   SwipeNavigator,
   type SwipeDirection,
 } from "../utils/swipe-gesture";
+import { afterFirstPaint } from "../utils/after-first-paint";
+import { LONG_PRESS_MS } from "../utils/long-press";
 import {
   formatArticlesTitle,
   formatDashboardMultiFiltersTitle,
@@ -195,6 +198,7 @@ interface DashboardFilterChange {
     bypassAll?: boolean;
     highlightsEnabled?: boolean;
     statusBarVisible?: boolean;
+    listDensity?: DisplaySettings["listDensity"];
     cardColumnsPerRow?: number;
     cardSpacing?: number;
   };
@@ -1536,6 +1540,11 @@ export class RssDashboardView extends ItemView {
     scopedArticles: FeedItem[],
     articlesIgnoringAge: FeedItem[],
   ): void {
+    contentContainer.toggleClass(
+      "rss-dashboard-content-compact",
+      this.settings.viewStyle === "list" &&
+        this.settings.display.listDensity === "compact",
+    );
     this.renderToolbar(contentContainer);
     const totalArticles = allFilteredArticles.length;
     const { pageSize, pagination, articlesForPage } =
@@ -2665,7 +2674,7 @@ export class RssDashboardView extends ItemView {
   }
 
   /**
-   * Right-click, the platform context-menu key, and a 500 ms touch long-press
+   * Right-click, the platform context-menu key, and a touch long-press
    * hide the error icon until the next refresh attempt (#1353). Left click,
    * Enter, and Space keep opening the Feed error dialog.
    */
@@ -2706,7 +2715,7 @@ export class RssDashboardView extends ItemView {
         longPressTimer = null;
         longPressTriggered = true;
         this.dismissRefreshErrorButton(button);
-      }, 500);
+      }, LONG_PRESS_MS);
     });
     button.addEventListener("pointerup", clearLongPressTimer);
     button.addEventListener("pointercancel", clearLongPressTimer);
@@ -3961,11 +3970,15 @@ export class RssDashboardView extends ItemView {
 
     dashboardContent.addClass("rss-inline-reader-return-container");
     dashboardContent.appendChild(overlay);
+    overlay.addClass("rss-inline-reader-return-waiting");
+    afterFirstPaint(overlay, () =>
+      overlay.removeClass("rss-inline-reader-return-waiting"),
+    );
     this.inlineReturnOverlay = overlay;
     overlay.addEventListener("animationend", this.finishInlineReturnAnimation);
     this.inlineReturnAnimationTimeout = window.setTimeout(
       this.finishInlineReturnAnimation,
-      240,
+      500,
     );
   }
 
@@ -5698,6 +5711,12 @@ export class RssDashboardView extends ItemView {
     if (b.statusBarVisible !== undefined) {
       if (this.settings.display.showFilterStatusBar !== b.statusBarVisible) {
         this.settings.display.showFilterStatusBar = b.statusBarVisible;
+        needsFullRender = true;
+      }
+    }
+    if (b.listDensity !== undefined) {
+      if (this.settings.display.listDensity !== b.listDensity) {
+        this.settings.display.listDensity = b.listDensity;
         needsFullRender = true;
       }
     }

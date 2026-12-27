@@ -23,6 +23,8 @@ export interface ArticleContext {
       intent: SaveIntent,
     ) => Promise<void> | void;
     onArticleClick?: (article: FeedItem) => void;
+    /** Opens the tag list for the article (#2292). */
+    onEditTags?: (article: FeedItem) => void;
     /**
      * Fetches the article page's cover image (#1314). Resolves true when a
      * usable image was stored on the article, false otherwise.
@@ -145,7 +147,7 @@ export function showArticleContextMenu(
 
   menu.addItem((item: MenuItem) => {
     item
-      .setTitle(article.starred ? "Unstar articles" : "Star articles")
+      .setTitle(article.starred ? "Unstar article" : "Star article")
       .setIcon("star")
       .onClick(() => {
         ctx.callbacks.onArticleUpdate?.(
@@ -155,6 +157,16 @@ export function showArticleContextMenu(
         );
       });
   });
+
+  const { onEditTags } = ctx.callbacks;
+  if (onEditTags) {
+    menu.addItem((item: MenuItem) => {
+      item
+        .setTitle("Tags")
+        .setIcon("tag")
+        .onClick(() => onEditTags(article));
+    });
+  }
 
   const coverAction = ctx.coverImageAction;
   const runCoverAction =

@@ -4,6 +4,8 @@ since: 1.0.0
 verified: 9bb49ab4
 covers:
   - src/components/article-filter-menu.ts
+  - src/components/article-list/utils/article-row-swipe.ts
+  - src/components/article-list/views/compact-list-row.ts
   - src/components/reader-content-versions.ts
   - src/modals/custom-save-modal.ts
   - src/services/article-saver.ts
@@ -82,6 +84,30 @@ An episode opens in the podcast player, with the show's other episodes in a list
 
 To organize the sidebar, drag feeds and folders to a new place. Select **Add folder** in the sidebar toolbar for a new folder.
 
+## Fit more articles on the screen
+
+_Added in 3.0.0._
+
+In list view, select **Menu** (☰) and set **Style** to **Compact**. The same choice is **Settings → RSS Dashboard → Display → List density**.
+
+- In a wide pane, each article is one line: the star, the feed, the title, its tags, the start of the text and the time. Point at a line to show its read, save and tags buttons.
+- On a phone or in a narrow pane, each article is its title above the feed and the time. Small icons after the time show if it is starred, read, saved or has tags. There are no buttons. Swipe the article, or press and hold it to open the menu.
+
+## Swipe an article to mark it read or star it
+
+_Added in 3.0.0._
+
+On a phone or tablet, swipe an article in the list:
+
+| Swipe | Result                                 |
+| ----- | -------------------------------------- |
+| Right | Marks the article as read or as unread |
+| Left  | Stars the article or removes its star  |
+
+Let go when the color changes. If you let go earlier, nothing happens. When the swipe takes the article out of the list, for example in the **Unread** filter, a message offers **Undo**.
+
+This works in the compact list. To use it in every list view, or to turn it off, change **Settings → RSS Dashboard → General → Swipe article rows**. Card view and feed view have no swipes.
+
 ## Save an article to your vault
 
 1. In the Reader toolbar, select **Save content**. On the dashboard, use the save button on the article.
@@ -108,6 +134,8 @@ Turn on **Settings → RSS Dashboard → General → Swipe between panels**. It 
 | Article opened with **Inline (inside dashboard)** | Right | Closes the article                                 |
 
 The plugin remembers the last article only until Obsidian closes.
+
+A swipe that starts on an article in the list can belong to [that article](#swipe-an-article-to-mark-it-read-or-star-it). To change panels there, start the swipe at the left or right edge of the screen, or swipe on the title bar.
 
 A swipe does nothing if it starts on a wide table or code block, a text field, a slider, the podcast seek bar, the row of sidebar icons or an enlarged image. Scrolling up and down is never treated as a swipe.
 

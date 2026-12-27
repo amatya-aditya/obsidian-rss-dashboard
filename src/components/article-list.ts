@@ -86,6 +86,17 @@ import type {
   ViewDeps,
 } from "./article-list/views/view-types";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
+import type { ActionButtonsMode } from "./article-list/utils/article-actions";
+import {
+  areArticleRowSwipesEnabled,
+  type RowSwipeAction,
+} from "./article-list/utils/article-row-swipe";
+import { showRowSwipeUndo } from "./article-list/utils/row-swipe-undo";
+import {
+  COMPACT_ROW_CLASS,
+  createCompactTagContainer,
+  TAGGED_CLASS,
+} from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
 import {
@@ -1426,6 +1437,7 @@ export class ArticleList {
     articleEl.classList.toggle("read", !!article.read);
     articleEl.classList.toggle("unread", !article.read);
     articleEl.classList.toggle("saved", !!article.saved);
+    articleEl.classList.toggle(TAGGED_CLASS, !!article.tags?.length);
     articleEl.classList.toggle("starred", !!article.starred);
     articleEl.classList.toggle("unstarred", !article.starred);
 
@@ -1559,6 +1571,12 @@ export class ArticleList {
             articleContent.insertBefore(tagContainer, listFooter);
           }
           existingContainers.push(tagContainer);
+          tagsContainerAdded = true;
+        }
+      } else if (articleEl.classList.contains(COMPACT_ROW_CLASS)) {
+        const tagsContainer = createCompactTagContainer(articleEl);
+        if (tagsContainer) {
+          existingContainers.push(tagsContainer);
           tagsContainerAdded = true;
         }
       } else if (articleEl.classList.contains("rss-dashboard-feed-item")) {
@@ -1784,6 +1802,14 @@ export class ArticleList {
         `${cardSpacing}px`,
       );
     }
+    if (
+      this.settings.viewStyle === "list" &&
+      this.settings.display.listDensity === "compact"
+    ) {
+      // The toolbar settings lay out comfortable rows only (#2292).
+      articlesList.addClass("rss-dashboard-compact-list");
+      return articlesList;
+    }
     const showToolbar = this.shouldShowToolbarForView(this.settings.viewStyle);
     articlesList.toggleClass(
       "rss-dashboard-mobile-toolbar-hidden",
@@ -1948,6 +1974,9 @@ export class ArticleList {
         this.createArticleActionButtons(actionToolbar, article, mode),
       showArticleContextMenu: (event, article) =>
         this.showArticleContextMenu(event, article),
+      onRowSwipe: this.areRowSwipesActive()
+        ? (article, action) => this.runRowSwipe(article, action)
+        : undefined,
       ...this.getCoverImageActionDeps(),
       scheduleMathRendering: (element: HTMLElement) =>
         this.callbacks.onRenderArticleTitle?.(element),
@@ -1955,6 +1984,26 @@ export class ArticleList {
       onToggleFeedSectionCollapse: (feedSourceName, isCollapsed) =>
         this.onToggleFeedSectionCollapse(feedSourceName, isCollapsed),
     };
+  }
+
+  private areRowSwipesActive(): boolean {
+    return (
+      areArticleRowSwipesEnabled(this.settings.display) &&
+      !this.callbacks.isReadOnlyStorage?.()
+    );
+  }
+
+  private runRowSwipe(article: FeedItem, action: RowSwipeAction): void {
+    const updates: Partial<FeedItem> =
+      action === "read"
+        ? { read: !article.read }
+        : { starred: !article.starred };
+    this.callbacks.onArticleUpdate(article, updates, false);
+    // The update drops the row at once when it no longer matches the filters.
+    if (this.hasArticle(article.guid, article.feedUrl)) return;
+    showRowSwipeUndo(updates, (previous) =>
+      this.callbacks.onArticleUpdate(article, previous, false),
+    );
   }
 
   /** The handlers a cover-image action runs through, wherever it starts. */
@@ -2047,7 +2096,7 @@ export class ArticleList {
   private createArticleActionButtons(
     actionToolbar: HTMLElement,
     article: FeedItem,
-    mode: "full" | "minimal-read",
+    mode: ActionButtonsMode,
   ): void {
     createArticleActionButtonsUtil({
       article,
@@ -2111,10 +2160,26 @@ export class ArticleList {
           : undefined,
         onCoverImageChanged: (updated: FeedItem) =>
           this.replaceArticleInPlace(updated),
+        onEditTags: this.callbacks.isReadOnlyStorage?.()
+          ? undefined
+          : (target: FeedItem) => this.showTagsDropdownForRow(target),
       },
       coverImageAction: coverImageAction ?? undefined,
       settings: { articleSaving: this.settings.articleSaving },
     });
+  }
+
+  /** Opens the tag list at the row's own button, or at the row without one. */
+  private showTagsDropdownForRow(article: FeedItem): void {
+    const rowEl = this.findArticleElement(article);
+    if (!rowEl) return;
+    const button = rowEl.querySelector<HTMLElement>(
+      ".rss-dashboard-tags-toggle",
+    );
+    this.showTagsDropdownPortal(
+      button?.getClientRects().length ? button : rowEl,
+      article,
+    );
   }
 
   /**

@@ -492,6 +492,7 @@ describe("Sidebar Core", () => {
 
     it("opens the tag menu on touch long-press and suppresses the follow-up click", () => {
       vi.useFakeTimers();
+      document.body.appendChild(container);
       const row = container.querySelector<HTMLElement>(
         ".rss-dashboard-sidebar-tag-row",
       );
@@ -504,7 +505,7 @@ describe("Sidebar Core", () => {
       });
 
       row.dispatchEvent(event);
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(400);
       row.dispatchEvent(
         new MouseEvent("click", { bubbles: true, cancelable: true }),
       );

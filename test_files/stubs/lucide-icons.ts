@@ -3,7 +3,8 @@
  * from real Obsidian **1.14.4 desktop (Windows)** with
  * `test_files/stubs/probes/set-icon.repl` (see the setIcon step in
  * `obsidian-console-probes.md`).
- * The twelve settings page icons were read from 1.16.2 desktop.
+ * The twelve settings page icons and Obsidian's own Match case icon were read
+ * from 1.16.2 desktop.
  *
  * Real Obsidian ships roughly 2000 icons. This stub carries the icons RSS
  * Dashboard's code and tests name (the literals passed to `setIcon`, the
@@ -165,6 +166,8 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
     '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>',
   "lucide-rotate-cw":
     '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path>',
+  "lucide-rows-3":
+    '<rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M21 9H3"></path><path d="M21 15H3"></path>',
   "lucide-rss":
     '<path d="M4 11a9 9 0 0 1 9 9"></path><path d="M4 4a16 16 0 0 1 16 16"></path><circle cx="5" cy="19" r="1"></circle>',
   "lucide-save":
@@ -219,6 +222,8 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
   "lucide-wand-2":
     '<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"></path><path d="m14 7 3 3"></path><path d="M5 6v4"></path><path d="M19 14v4"></path><path d="M10 2v2"></path><path d="M7 8H3"></path><path d="M21 16h-4"></path><path d="M11 3H9"></path>',
   "lucide-x": '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
+  "uppercase-lowercase-a":
+    '<path d="M10.5 14L4.5 14"></path><path d="M12.5 18L7.5 6"></path><path d="M3 18L7.5 6"></path><path d="M15.9526 10.8322C15.9526 10.8322 16.6259 10 18.3832 10C20.1406 9.99999 20.9986 11.0587 20.9986 11.9682V16.7018C20.9986 17.1624 21.2815 17.7461 21.7151 18"></path><path d="M20.7151 13.5C18.7151 13.5 15.7151 14.2837 15.7151 16C15.7151 17.7163 17.5908 18.2909 18.7151 18C19.5635 17.7804 20.5265 17.3116 20.889 16.6199"></path>',
 };
 
 /**
@@ -231,6 +236,7 @@ const ICON_ALIASES: Readonly<Record<string, string>> = {
   link: "link",
   pencil: "lucide-edit-3",
   trash: "lucide-trash-2",
+  "uppercase-lowercase-a": "uppercase-lowercase-a",
 };
 
 /**

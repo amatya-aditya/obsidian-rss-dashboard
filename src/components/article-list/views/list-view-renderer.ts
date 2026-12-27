@@ -9,6 +9,13 @@ import {
   createTagOverflowChip,
   MAX_VISIBLE_TAGS,
 } from "../utils/tag-layout-utils";
+import { attachArticleMenu } from "../utils/article-row-gestures";
+import { attachArticleRowSwipe } from "../utils/article-row-swipe";
+import {
+  areSwipePanelsEnabled,
+  isInPanelEdge,
+} from "../../../utils/swipe-gesture";
+import { renderCompactRow } from "./compact-list-row";
 import type { BaseViewContext, ViewDeps } from "./view-types";
 import {
   applyTagAppearance,
@@ -19,6 +26,9 @@ export interface ListViewContext extends BaseViewContext {
   showListToolbar: boolean;
   listToolbarStyle: "left-grid" | "bottom-row" | "minimal";
 }
+
+/** The Obsidian view that holds the list, which panel swipes also measure. */
+const PANEL_SELECTOR = ".workspace-leaf-content";
 
 interface ListArticleElements {
   articleEl: HTMLElement;
@@ -49,12 +59,11 @@ function getListArticleClasses(
   );
 }
 
-function createListArticleElements(
+function createListArticleRow(
   container: HTMLElement,
   article: FeedItem,
   ctx: ListViewContext,
-  deps: ViewDeps,
-): ListArticleElements {
+): Pick<ListArticleElements, "articleEl" | "contentEl" | "dateInfo"> {
   const articleEl = container.createDiv({
     cls: getListArticleClasses(article, ctx.selectedArticle),
     attr: {
@@ -62,13 +71,34 @@ function createListArticleElements(
       "data-feed-url": article.feedUrl,
     },
   });
+  const contentEl = articleEl.createDiv("rss-dashboard-article-content");
+  const displayDate = resolveDisplayDate(
+    article,
+    ctx.settings.useFirstSeenDateFallback,
+  );
+  const dateInfo = formatArticleDate(
+    displayDate,
+    ctx.settings.display.articleDateStyle ?? "relative",
+    {
+      isFirstSeenFallback: getPubDateMs(article.pubDate) <= 0 && !!displayDate,
+    },
+  );
+  return { articleEl, contentEl, dateInfo };
+}
+
+function createListArticleElements(
+  row: ReturnType<typeof createListArticleRow>,
+  article: FeedItem,
+  ctx: ListViewContext,
+  deps: ViewDeps,
+): ListArticleElements {
+  const { articleEl, contentEl, dateInfo } = row;
   const useBottomRow =
     ctx.showListToolbar && ctx.listToolbarStyle === "bottom-row";
   const useMinimal = ctx.showListToolbar && ctx.listToolbarStyle === "minimal";
   if (useBottomRow) {
     articleEl.addClass("rss-dashboard-list-item-bottom-row");
   }
-  const contentEl = articleEl.createDiv("rss-dashboard-article-content");
   const mainGrid = contentEl.createDiv("rss-dashboard-article-grid");
   if (ctx.showFeedSource) {
     mainGrid.addClass("rss-dashboard-list-has-source");
@@ -87,17 +117,6 @@ function createListArticleElements(
   }
   titleEl.dataset.articleTitle = article.title;
   deps.scheduleMathRendering?.(titleEl);
-  const displayDate = resolveDisplayDate(
-    article,
-    ctx.settings.useFirstSeenDateFallback,
-  );
-  const dateInfo = formatArticleDate(
-    displayDate,
-    ctx.settings.display.articleDateStyle ?? "relative",
-    {
-      isFirstSeenFallback: getPubDateMs(article.pubDate) <= 0 && !!displayDate,
-    },
-  );
   if (!useBottomRow) {
     const timeEl = mainGrid.createDiv("rss-dashboard-grid-time");
     const dateEl = timeEl.createSpan("rss-dashboard-article-date");
@@ -211,7 +230,7 @@ function renderListBottomRow(
 }
 
 function attachListArticleEvents(
-  articleEl: HTMLElement,
+  { articleEl, contentEl }: ReturnType<typeof createListArticleRow>,
   article: FeedItem,
   ctx: ListViewContext,
   deps: ViewDeps,
@@ -219,10 +238,18 @@ function attachListArticleEvents(
   articleEl.addEventListener("click", () => {
     ctx.callbacks.onArticleClick(article);
   });
-  articleEl.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    deps.showArticleContextMenu(e, article);
-  });
+  const isMenuOpen = attachArticleMenu(articleEl, article, deps);
+  if (deps.onRowSwipe) {
+    attachArticleRowSwipe(articleEl, {
+      article,
+      slidingEl: contentEl,
+      isBlocked: isMenuOpen,
+      isPanelSwipeStart: (x) =>
+        areSwipePanelsEnabled(ctx.settings) &&
+        isInPanelEdge(x, articleEl.closest(PANEL_SELECTOR) ?? articleEl),
+      onAction: (action) => deps.onRowSwipe?.(article, action),
+    });
+  }
 }
 
 function renderListArticle(
@@ -231,12 +258,17 @@ function renderListArticle(
   ctx: ListViewContext,
   deps: ViewDeps,
 ): void {
-  const elements = createListArticleElements(container, article, ctx, deps);
-  renderListGridActionsAndSource(elements, article, ctx, deps);
-  if (ctx.showListToolbar && elements.useBottomRow) {
-    renderListBottomRow(elements, article, ctx, deps);
+  const row = createListArticleRow(container, article, ctx);
+  if (ctx.settings.display.listDensity === "compact") {
+    renderCompactRow(row, article, ctx, deps);
+  } else {
+    const elements = createListArticleElements(row, article, ctx, deps);
+    renderListGridActionsAndSource(elements, article, ctx, deps);
+    if (ctx.showListToolbar && elements.useBottomRow) {
+      renderListBottomRow(elements, article, ctx, deps);
+    }
   }
-  attachListArticleEvents(elements.articleEl, article, ctx, deps);
+  attachListArticleEvents(row, article, ctx, deps);
 }
 
 export function renderListView(

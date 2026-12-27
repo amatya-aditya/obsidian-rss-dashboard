@@ -16,6 +16,7 @@ import {
   attachArticleOpenHandler,
   renderCoverImageControl,
 } from "../utils/cover-image-control";
+import { attachArticleMenu } from "../utils/article-row-gestures";
 import type { BaseViewContext, ViewDeps } from "./view-types";
 import {
   renderPreviewPlaceholder,
@@ -468,10 +469,7 @@ function attachCardInteractions(
     ctx.callbacks.onArticleClick(article);
   });
 
-  card.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    deps.showArticleContextMenu(e, article);
-  });
+  attachArticleMenu(card, article, deps);
 
   deps.scheduleCardTagLayout?.(card);
 }

@@ -13,6 +13,69 @@ class ResizeObserverMock {
 }
 window.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
 
+describe("a press outside the open menu (#2292)", () => {
+  function setup() {
+    installObsidianDomPolyfills();
+    const container = document.body.createDiv();
+    const menu = new ArticleHeaderMenu(
+      {
+        viewStyle: "list",
+        articleSort: "newest",
+        articleGroupBy: "none",
+        articleFilter: { type: "none", value: 0 },
+        display: {},
+      } as unknown as RssDashboardSettings,
+      "",
+      {} as ArticleHeaderMenuCallbacks,
+    );
+    menu.render(container);
+    const behind = document.body.createDiv();
+    const onPress = vi.fn();
+    const onClick = vi.fn();
+    behind.addEventListener("pointerdown", onPress);
+    behind.addEventListener("click", onClick);
+    const press = (pointerType: string) => {
+      behind.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, pointerType }),
+      );
+      behind.click();
+    };
+    container
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    const isOpen = () =>
+      container.querySelector(".rss-dashboard-dropdown-menu.is-menu-open") !==
+      null;
+    return { menu, press, onPress, onClick, isOpen };
+  }
+
+  afterEach(() => document.body.empty());
+
+  it("only closes the menu on touch, and the next tap works again", () => {
+    const { menu, press, onPress, onClick, isOpen } = setup();
+    expect(isOpen()).toBe(true);
+
+    press("touch");
+    expect(isOpen()).toBe(false);
+    expect(onPress).not.toHaveBeenCalled();
+    expect(onClick).not.toHaveBeenCalled();
+
+    press("touch");
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    menu.destroy();
+  });
+
+  it("still passes a mouse click on", () => {
+    const { menu, press, onClick, isOpen } = setup();
+
+    press("mouse");
+    expect(isOpen()).toBe(false);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    menu.destroy();
+  });
+});
+
 describe("ArticleHeaderMenu Component", () => {
   let container: HTMLElement;
   let settings: RssDashboardSettings;
@@ -294,6 +357,24 @@ describe("ArticleHeaderMenu Component", () => {
     expect(spacingInput?.value).toBe("15");
     expect(spacingInput?.min).toBe("0");
     expect(spacingInput?.max).toBe("40");
+  });
+
+  it("puts refresh beside the age, and names the view and its style (#2292)", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    expect(
+      container.querySelector(".rss-dashboard-age-row .rss-dashboard-filter"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        ".rss-dashboard-age-row .rss-dashboard-view-refresh-button",
+      ),
+    ).not.toBeNull();
+    const rows = Array.from(
+      container.querySelectorAll(".rss-dashboard-view-style-row"),
+    ).map((row) => row.textContent);
+    expect(rows).toEqual(["View:List", "Style:Comfortable"]);
   });
 
   it("gives the refresh button an accessible name and preserves its action", () => {

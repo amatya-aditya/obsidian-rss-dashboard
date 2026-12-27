@@ -1,5 +1,5 @@
 import { setIcon } from "obsidian";
-import { RssDashboardSettings } from "../types/types";
+import { DisplaySettings, RssDashboardSettings } from "../types/types";
 import { applyTagAppearance } from "../utils/tag-colors";
 
 export interface FilterChangeEvent {
@@ -15,6 +15,7 @@ export interface FilterChangeEvent {
     bypassAll?: boolean;
     highlightsEnabled?: boolean;
     statusBarVisible?: boolean;
+    listDensity?: DisplaySettings["listDensity"];
     cardColumnsPerRow?: number;
     cardSpacing?: number;
   };

@@ -448,6 +448,10 @@ export interface DisplaySettings {
   mobileShowCardToolbar: boolean;
   mobileShowListToolbar: boolean;
   mobileListToolbarStyle: "left-grid" | "bottom-row" | "minimal";
+  /** Row height of the dashboard's List view (#2292). */
+  listDensity: "comfortable" | "compact";
+  /** Lists whose rows take a swipe for read and star on mobile (#2292). */
+  articleRowSwipes: "off" | "compact" | "all";
   /** Opt-in: horizontal swipes move between sidebar, dashboard, and reader on mobile. */
   swipeBetweenPanels: boolean;
   /** CSS border-radius shared by every plugin-rendered tag chip (#663). */
@@ -1066,6 +1070,8 @@ guid: "{{guid}}"
     mobileShowCardToolbar: true,
     mobileShowListToolbar: true,
     mobileListToolbarStyle: "minimal",
+    listDensity: "comfortable",
+    articleRowSwipes: "compact",
     swipeBetweenPanels: false,
     defaultFilter: "all",
     hiddenFilters: [],

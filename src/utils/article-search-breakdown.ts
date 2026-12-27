@@ -9,6 +9,8 @@ export interface ArticleSearchDraft {
 
 const REGEX_EXAMPLES =
   "JavaScript regex examples: /^OpenAI/i and /podcast|video/.";
+const MATCH_CASE_ENABLED =
+  "Match case is enabled: plain text must match upper and lower case.";
 
 function describeRegexCase(flags: string): string {
   const caseRule = flags.includes("i") ? "ignores case" : "case-sensitive";
@@ -21,7 +23,11 @@ export function describeRegexPattern(pattern: string, flags: string): string {
 }
 
 function describeExpression(draft: ArticleSearchDraft): string[] {
-  if (!draft.query.trim()) return [REGEX_EXAMPLES];
+  if (!draft.query.trim()) {
+    return draft.matchCase
+      ? [REGEX_EXAMPLES, MATCH_CASE_ENABLED]
+      : [REGEX_EXAMPLES];
+  }
 
   const parsed = parseArticleSearchQuery(draft.query);
   if (parsed.kind === "invalid") return [parsed.message];

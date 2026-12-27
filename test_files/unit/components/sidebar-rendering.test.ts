@@ -399,7 +399,7 @@ describe("Sidebar Rendering", () => {
       folderHeader.dispatchEvent(
         new PointerEvent("pointerdown", { bubbles: true }),
       );
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(400);
 
       expect(showFolderContextMenuSpy).toHaveBeenCalledTimes(1);
       expect(showFolderContextMenuSpy.mock.calls[0][1]).toMatchObject({
