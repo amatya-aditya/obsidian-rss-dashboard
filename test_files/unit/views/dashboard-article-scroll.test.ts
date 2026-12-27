@@ -202,6 +202,26 @@ describe("Dashboard article list scroll", () => {
     expect(listContainer(view).scrollTop).toBe(250);
   });
 
+  it("keeps everything above the list in one block, so the scrollbar starts below it", async () => {
+    // Two pinned elements with an edge between them bring back the line of
+    // scrolled articles over the title on iPhone (#1736, #2293). The block sits
+    // outside the scrolling list, which starts the scrollbar below it (#2310).
+    const view = createView();
+    view.render();
+
+    chooseSelectArticles(view);
+    await settle();
+
+    const list = listContainer(view);
+    const pinned = find(view, ".rss-dashboard-articles-top");
+    expect(list.previousElementSibling).toBe(pinned);
+    expect(pinned.previousElementSibling).toBeNull();
+    expect(pinned.querySelector(".rss-dashboard-articles-header")).toBeTruthy();
+    expect(pinned.contains(find(view, ".rss-dashboard-selection-bar"))).toBe(
+      true,
+    );
+  });
+
   it("moves focus to the selection bar instead of the first row", async () => {
     const view = createView();
     view.render();

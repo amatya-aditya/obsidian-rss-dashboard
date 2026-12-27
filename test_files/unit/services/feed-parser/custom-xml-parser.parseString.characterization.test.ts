@@ -183,20 +183,16 @@ describe("CustomXMLParser.parseString routing (characterization)", () => {
     expect(result?.items).toHaveLength(0);
   });
 
-  it("reads item-level namespaced iTunes fields as empty through the jsdom DOM path", () => {
-    // jsdom's XML querySelector cannot match escaped-colon selectors such as
-    // `itunes\:duration` (the same limitation pinned in
-    // feed-parser-class.parseFeed.characterization.test.ts). Pin the current
-    // empty output rather than treating it as a product defect.
+  it("reads item-level namespaced iTunes fields", () => {
     const result = parser.parseString(RSS_WITH_NAMESPACED_ITUNES);
     expect(result.items).toHaveLength(1);
     const itunes = result.items[0].itunes;
-    expect(itunes?.duration).toBe("");
-    expect(itunes?.explicit).toBe("");
-    expect(itunes?.summary).toBe("");
-    expect(itunes?.episodeType).toBe("");
-    expect(itunes?.season).toBe("");
-    expect(itunes?.episode).toBe("");
-    expect(itunes?.image?.href).toBe("");
+    expect(itunes?.duration).toBe("01:02:03");
+    expect(itunes?.explicit).toBe("no");
+    expect(itunes?.summary).toBe("summary text");
+    expect(itunes?.episodeType).toBe("full");
+    expect(itunes?.season).toBe("2");
+    expect(itunes?.episode).toBe("5");
+    expect(itunes?.image?.href).toBe("https://example.com/ep.png");
   });
 });

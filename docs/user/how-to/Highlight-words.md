@@ -62,7 +62,7 @@ For example, with `machine learning` and `learning models` in the list, the text
 
 ## Read the counts
 
-When highlighting is on, the status bar above the article list shows each word that is turned on and a number, such as `climate (12)`. This is the number of articles in the current list that contain the word, not the number of times it occurs.
+When highlighting is on, the status bar under the dashboard title shows the total number of matches. Select the arrow at the end of the bar to see each word that has matches and a number, such as `climate 12`. This is the number of articles in the current list that contain the word, not the number of times it occurs.
 
 The count includes the article body when **Highlight in content** is on, so it can be higher than the number of highlights you see in the list. It also searches the hidden HTML code of the body, so a word such as `table` or `image` can have a count that is too high.
 

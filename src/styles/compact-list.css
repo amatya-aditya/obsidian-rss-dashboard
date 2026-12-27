@@ -15,32 +15,8 @@
   padding-inline: 0;
 }
 
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader {
-  margin: 0;
-  padding: 4px 44px 4px 12px;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-content {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-content > * + * {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-toggle {
-  top: 3px;
-}
-
 .rss-dashboard-content-compact
-  .rss-dashboard-articles
+  .rss-dashboard-articles-top
   .rss-dashboard-articles-header {
   padding: 4px 8px;
 }
@@ -224,7 +200,8 @@
   display: none;
 }
 
-.rss-dashboard-compact-mark svg {
+.rss-dashboard-compact-mark svg,
+.rss-dashboard-compact-tag-mark svg {
   width: 12px;
   height: 12px;
 }
@@ -245,8 +222,27 @@
   color: var(--color-purple);
 }
 
-.rss-dashboard-compact-mark.is-tagged {
+.rss-dashboard-compact-tag-marks {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: var(--font-ui-smaller);
   color: var(--text-muted);
+}
+
+.rss-dashboard-compact-tag-marks:empty {
+  display: none;
+}
+
+.rss-dashboard-compact-tag-mark {
+  display: flex;
+  color: var(--tag-color);
+}
+
+/* A light fill makes the color easier to tell apart on so small an icon. */
+.rss-dashboard-compact-tag-mark svg {
+  fill: currentcolor;
+  fill-opacity: 0.35;
 }
 
 /* A column of crossed-out stars is noisy, so an unstarred row shows an outline. */
@@ -404,8 +400,7 @@
 
   .rss-dashboard-compact-row.starred .rss-dashboard-compact-mark.is-starred,
   .rss-dashboard-compact-row.read .rss-dashboard-compact-mark.is-read,
-  .rss-dashboard-compact-row.saved .rss-dashboard-compact-mark.is-saved,
-  .rss-dashboard-compact-row.tagged .rss-dashboard-compact-mark.is-tagged {
+  .rss-dashboard-compact-row.saved .rss-dashboard-compact-mark.is-saved {
     display: flex;
   }
 }

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { App } from "obsidian";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   DEFAULT_SETTINGS,
@@ -7,6 +8,7 @@ import {
   type RssDashboardSettings,
 } from "../../../src/types/types";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
+import { readStatusBar } from "../views/status-bar-reader";
 
 // Keep platform-utils mocked so other tests that expect robustFetch to be a vi.fn
 // (e.g. fetch-helpers.test.ts) don't end up importing the real module first.
@@ -73,6 +75,7 @@ interface TestPlugin {
 }
 
 interface TestView {
+  app: App;
   activeStatusFilters: Set<string>;
   activeTagFilters: Set<string>;
   filterLogic?: "AND" | "OR";
@@ -110,7 +113,10 @@ interface TestView {
     filteredOut: number;
     total: number;
   };
-  renderFilterSubheader?: (container: HTMLElement) => void;
+  renderDashboardStatusBar?: (
+    articlesEl: HTMLElement,
+    searchMatchCount: number | undefined,
+  ) => void;
   syncArticleListAfterUpdate?: (article: FeedItem, feed: Feed) => void;
 }
 
@@ -204,20 +210,12 @@ describe("Filter Status Bar counts (TDD)", () => {
 
     const container: HTMLDivElement = createDiv();
     document.body.appendChild(container);
-    view.renderFilterSubheader!(container);
+    view.app = new App();
+    view.renderDashboardStatusBar!(container, undefined);
 
-    const subheader = container.querySelector(
-      ".rss-dashboard-filter-subheader",
-    );
-    expect(subheader).toBeTruthy();
-
-    const spans = Array.from(subheader?.querySelectorAll("span") ?? []);
-    const match = spans.find(
-      (s) =>
-        (s.textContent ?? "").trim() ===
-        "Viewing filters: Showing 3 | Filtered out 1 | Total 4",
-    );
-    expect(match).toBeTruthy();
+    const { lines } = readStatusBar(container);
+    expect(lines.articles).toBe("3 of 4 articles");
+    expect(lines.filtered).toBe("1 filtered out - Unread");
   });
 
   it("renders the no-filters message when dashboard multi-filters are enabled but empty", async () => {
@@ -254,20 +252,12 @@ describe("Filter Status Bar counts (TDD)", () => {
 
     const container: HTMLDivElement = createDiv();
     document.body.appendChild(container);
-    view.renderFilterSubheader!(container);
+    view.app = new App();
+    view.renderDashboardStatusBar!(container, undefined);
 
-    const subheader = container.querySelector(
-      ".rss-dashboard-filter-subheader",
-    );
-    expect(subheader).toBeTruthy();
-
-    const spans = Array.from(subheader?.querySelectorAll("span") ?? []);
-    const match = spans.find(
-      (s) =>
-        (s.textContent ?? "").trim() ===
-        "No filters applied - Showing 4 | Filtered out 0 | Total 4",
-    );
-    expect(match).toBeTruthy();
+    expect(readStatusBar(container).lines).toMatchObject({
+      articles: "4 articles - no filters applied",
+    });
   });
 
   it("filter-menu apply path refreshes the status bar", async () => {

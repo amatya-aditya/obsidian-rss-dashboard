@@ -810,3 +810,33 @@ describe("CustomXMLParser - Robust Fetch Integration (via robustFetch mock)", ()
     expect(result.items[0].title).toBe("Ãrticlë with ßpecial chärs");
   });
 });
+
+describe("CustomXMLParser - podcast fields", () => {
+  it("reads them by their whole name, not a tag that shares the last part", () => {
+    const { items } = new CustomXMLParser().parseString(`<?xml version="1.0"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Show</title>
+    <item>
+      <title>One</title>
+      <guid>one</guid>
+      <category>News</category>
+      <media:duration>5</media:duration>
+      <itunes:duration>1:02:05</itunes:duration>
+      <itunes:explicit>yes</itunes:explicit>
+      <itunes:season>2</itunes:season>
+      <itunes:episode>7</itunes:episode>
+      <itunes:image href="https://show.example/one.jpg"/>
+    </item>
+  </channel>
+</rss>`);
+    expect(items[0]?.itunes).toMatchObject({
+      duration: "1:02:05",
+      explicit: "yes",
+      season: "2",
+      episode: "7",
+      image: { href: "https://show.example/one.jpg" },
+      category: "",
+    });
+  });
+});

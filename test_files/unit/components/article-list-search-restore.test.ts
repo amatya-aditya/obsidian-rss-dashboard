@@ -22,7 +22,7 @@ describe("ArticleList restoring a search into a rebuilt list", () => {
   }
 
   function searchInput(h: ReturnType<typeof setup>): HTMLInputElement | null {
-    return h.container.querySelector<HTMLInputElement>(
+    return h.root.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
   }

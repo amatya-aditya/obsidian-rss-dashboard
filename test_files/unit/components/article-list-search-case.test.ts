@@ -4,7 +4,7 @@ import { buildArticle, createArticleListHarness } from "./article-list-harness";
 type Harness = ReturnType<typeof createArticleListHarness>;
 
 function typeSearch(h: Harness, value: string): void {
-  const input = h.container.querySelector<HTMLInputElement>(
+  const input = h.root.querySelector<HTMLInputElement>(
     ".rss-dashboard-article-search-input",
   );
   if (!input) throw new Error("search input not rendered");
@@ -13,7 +13,7 @@ function typeSearch(h: Harness, value: string): void {
 }
 
 function submitSearch(h: Harness): void {
-  const input = h.container.querySelector<HTMLInputElement>(
+  const input = h.root.querySelector<HTMLInputElement>(
     ".rss-dashboard-article-search-input",
   );
   if (!input) throw new Error("search input not rendered");
@@ -69,7 +69,7 @@ describe("ArticleList search query casing (#902)", () => {
     setup();
     h.list.setSearchMatchTitles(new Set(["Samsung unveils new AI chip"]));
     typeSearch(h, "/^Samsung/");
-    h.container
+    h.root
       .querySelector<HTMLInputElement>(".rss-dashboard-article-search-input")
       ?.dispatchEvent(
         new KeyboardEvent("keydown", {
@@ -127,7 +127,7 @@ describe("ArticleList search query casing (#902)", () => {
 
       expect(h.getVisibleArticleIds()).toEqual(["1"]);
       expect(
-        h.container.querySelector<HTMLInputElement>(
+        h.root.querySelector<HTMLInputElement>(
           ".rss-dashboard-article-search-input",
         )?.value,
       ).toBe("/^Samsung/");
@@ -138,7 +138,7 @@ describe("ArticleList search query casing (#902)", () => {
     setup();
     h.list.setSearchFeedback("Unsupported regular expression flag: g.");
 
-    const input = h.container.querySelector<HTMLInputElement>(
+    const input = h.root.querySelector<HTMLInputElement>(
       ".rss-dashboard-article-search-input",
     );
     const describedBy = input?.getAttribute("aria-describedby")?.split(" ");
@@ -146,12 +146,10 @@ describe("ArticleList search query casing (#902)", () => {
       "Search article titles",
     );
     expect(
-      describedBy?.map(
-        (id) => h.container.querySelector(`#${id}`)?.textContent,
-      ),
+      describedBy?.map((id) => h.root.querySelector(`#${id}`)?.textContent),
     ).toContain("Unsupported regular expression flag: g.");
     expect(input?.getAttribute("aria-invalid")).toBe("true");
-    expect(h.container.querySelector('[role="status"]')?.textContent).toContain(
+    expect(h.root.querySelector('[role="status"]')?.textContent).toContain(
       "Unsupported regular expression flag: g.",
     );
   });

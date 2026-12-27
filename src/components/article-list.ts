@@ -95,7 +95,7 @@ import { showRowSwipeUndo } from "./article-list/utils/row-swipe-undo";
 import {
   COMPACT_ROW_CLASS,
   createCompactTagContainer,
-  TAGGED_CLASS,
+  renderCompactTagMarks,
 } from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
@@ -230,6 +230,14 @@ export class ArticleList {
   private totalArticles: number;
   private currentFeedUrl: string | null = null;
   private header: ArticleHeader | null = null;
+
+  /**
+   * The title bar and the Simple status bar. It sits before the scrolling
+   * container, so the scrollbar starts below it (#2310).
+   */
+  private readonly pinnedTopEl = createDiv({
+    cls: "rss-dashboard-articles-top",
+  });
   private highlightService: HighlightService | null = null;
   // The header's fetch-all-covers run (#1702). The closures read this list
   // lazily, so they are safe to declare before the constructor assigns it.
@@ -316,7 +324,7 @@ export class ArticleList {
     // to reduce this file's length and complexity. Legacy methods like renderHeader(),
     // createControls(), and showFiltersMenu() now live in those respective classes.
     this.header = new ArticleHeader(
-      this.container,
+      this.pinnedTopEl,
       this.settings,
       this.title,
       this.titleTooltip,
@@ -734,6 +742,7 @@ export class ArticleList {
     this.headerTitleEl = null;
 
     if (this.header) {
+      this.container.before(this.pinnedTopEl);
       this.header.render();
     }
     this.renderArticles();
@@ -909,22 +918,6 @@ export class ArticleList {
     );
   }
 
-  private getCardTopAnchorViewportInset(listEl: HTMLElement): number {
-    const stickyHeaderEl = listEl.querySelector<HTMLElement>(
-      ".rss-dashboard-articles-header",
-    );
-    if (!stickyHeaderEl) {
-      return 0;
-    }
-
-    const listRect = listEl.getBoundingClientRect();
-    const headerRect = stickyHeaderEl.getBoundingClientRect();
-    const overlapTop = Math.max(listRect.top, headerRect.top);
-    const overlapBottom = Math.min(listRect.bottom, headerRect.bottom);
-
-    return Math.max(0, overlapBottom - overlapTop);
-  }
-
   private scrollSelectedArticleIntoViewIfNeeded(
     article: FeedItem,
     options?: { forceCardTopAnchor?: boolean },
@@ -941,9 +934,7 @@ export class ArticleList {
     if (options?.forceCardTopAnchor) {
       const listRect = listEl.getBoundingClientRect();
       const articleRect = articleEl.getBoundingClientRect();
-      const topAnchorInset = this.getCardTopAnchorViewportInset(listEl);
-      const nextScrollTop =
-        listEl.scrollTop + (articleRect.top - listRect.top - topAnchorInset);
+      const nextScrollTop = listEl.scrollTop + (articleRect.top - listRect.top);
       listEl.scrollTop = Math.max(0, nextScrollTop);
       this.pendingCardTopAnchor = false;
       return;
@@ -1397,10 +1388,9 @@ export class ArticleList {
     }
     const listRect = listEl.getBoundingClientRect();
     const articleRect = articleEl.getBoundingClientRect();
-    const topAnchorInset = this.getCardTopAnchorViewportInset(listEl);
     listEl.scrollTop = Math.max(
       0,
-      listEl.scrollTop + (articleRect.top - listRect.top - topAnchorInset),
+      listEl.scrollTop + (articleRect.top - listRect.top),
     );
     this.pendingCardTopAnchor = false;
   }
@@ -1439,7 +1429,6 @@ export class ArticleList {
     articleEl.classList.toggle("read", !!article.read);
     articleEl.classList.toggle("unread", !article.read);
     articleEl.classList.toggle("saved", !!article.saved);
-    articleEl.classList.toggle(TAGGED_CLASS, !!article.tags?.length);
     articleEl.classList.toggle("starred", !!article.starred);
     articleEl.classList.toggle("unstarred", !article.starred);
 
@@ -1508,6 +1497,7 @@ export class ArticleList {
 
   private syncArticleTags(articleEl: HTMLElement, article: FeedItem): void {
     const tags = article.tags || [];
+    renderCompactTagMarks(articleEl, tags, this.settings);
     const existingContainers = Array.from(
       articleEl.querySelectorAll<HTMLElement>(".rss-dashboard-tag-container"),
     );

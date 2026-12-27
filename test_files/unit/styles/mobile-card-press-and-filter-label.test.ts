@@ -56,31 +56,3 @@ describe("article card press feedback (#1703, #1727)", () => {
     );
   });
 });
-
-describe("filter status bar label (#1704)", () => {
-  it("hides the label only at mobile widths", () => {
-    let hiddenAtMobile = false;
-    let hiddenOutsideMobile = false;
-    postcss.parse(read("controls.css")).walkRules((rule) => {
-      if (!rule.selector.includes("rss-dashboard-viewing-filter-stats-label"))
-        return;
-      let hides = false;
-      rule.walkDecls("display", (decl) => {
-        if (decl.value === "none") hides = true;
-      });
-      if (!hides) return;
-      const parent = rule.parent;
-      if (
-        parent?.type === "atrule" &&
-        (parent as postcss.AtRule).params === "(max-width: 768px)"
-      ) {
-        hiddenAtMobile = true;
-      } else {
-        hiddenOutsideMobile = true;
-      }
-    });
-
-    expect(hiddenAtMobile).toBe(true);
-    expect(hiddenOutsideMobile).toBe(false);
-  });
-});

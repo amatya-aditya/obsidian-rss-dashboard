@@ -10,7 +10,8 @@ export interface SidebarSettingsPlugin {
   getDirectFeeds(): Promise<Feed[]>;
   getActiveDashboardView(): Promise<{
     leaf: WorkspaceLeaf;
-    sidebar?: { render(): void };
+    /** Redraws the sidebar, and the drawer that a phone shows instead. */
+    refreshSidebarOnly(): void;
     render(): void;
   } | null>;
 }

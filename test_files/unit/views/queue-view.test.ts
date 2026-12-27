@@ -308,6 +308,21 @@ describe("QueuePlayback", () => {
     expect(s.queue.takeStartRequest(s.b)).toBe(true);
   });
 
+  it("tells podcasts and videos apart, and follows the podcast theme", () => {
+    const s = playing();
+    Object.assign(s.b, { mediaType: "video", videoId: "aaaaaaaaaaa" });
+    const box = () => s.parent.querySelector(".rss-dashboard-up-next")!;
+    expect(box().hasAttribute("data-podcast-theme")).toBe(false);
+
+    s.playback.render(s.parent, s.a, "nord");
+    expect(box().getAttribute("data-podcast-theme")).toBe("nord");
+    const icons = box().querySelectorAll("li .rss-dashboard-up-next-icon");
+    expect([...icons].map((icon) => icon.className.split(" ")[1])).toEqual([
+      "is-video",
+      "is-podcast",
+    ]);
+  });
+
   it("stops after the last item", () => {
     const s = playing();
     s.queue.remove([s.b, s.c]);

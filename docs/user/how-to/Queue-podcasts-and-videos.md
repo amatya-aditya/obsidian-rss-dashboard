@@ -55,7 +55,7 @@ These episodes are not added:
 Use any of these:
 
 - Select **Queue** below **All feeds** in the sidebar.
-- Select **Open queue** in the player, beside **Up next**.
+- Select **Open queue** in the player, beside **Up next**. In the podcast player, **Up next** has the colors of your podcast theme.
 - Select **Show queue** in the message that appears when you add something.
 - Run **RSS Dashboard: Open queue** from the command palette.
 

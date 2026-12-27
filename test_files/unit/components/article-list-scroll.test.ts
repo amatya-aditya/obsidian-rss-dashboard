@@ -412,7 +412,7 @@ describe("ArticleList scroll behavior", () => {
       rectSpy.mockRestore();
     });
 
-    it("anchors selected card below sticky articles header overlap", () => {
+    it("puts the selected card at the top edge of the list, which starts below the title", () => {
       settings.viewStyle = "card";
       const articleList = makeArticleList();
       articleList.render();
@@ -426,13 +426,7 @@ describe("ArticleList scroll behavior", () => {
       const rectSpy = vi
         .spyOn(Element.prototype, "getBoundingClientRect")
         .mockImplementation(function (this: Element) {
-          if (this === container) return makeBoundingRect(0, 400) as DOMRect;
-          if (
-            this instanceof HTMLElement &&
-            this.classList.contains("rss-dashboard-articles-header")
-          ) {
-            return makeBoundingRect(0, 56) as DOMRect;
-          }
+          if (this === container) return makeBoundingRect(56, 400) as DOMRect;
           if (this instanceof HTMLElement && this.id === "article-2") {
             return makeBoundingRect(200, 260) as DOMRect;
           }
@@ -443,65 +437,6 @@ describe("ArticleList scroll behavior", () => {
       articleList.scrollSelectedCardToTop();
 
       expect(container.scrollTop).toBe(144);
-
-      rectSpy.mockRestore();
-    });
-
-    it("ignores a sibling filter status bar when computing the top-anchor scroll amount", () => {
-      settings.viewStyle = "card";
-      const contentEl = createDiv();
-      const statusBarEl = createDiv();
-      const statusBarContentEl = createDiv();
-      const keywordRow = createDiv();
-      const highlightRow = createDiv();
-      const viewingRow = createDiv();
-      statusBarEl.className = "rss-dashboard-filter-subheader";
-      statusBarContentEl.className = "rss-dashboard-filter-subheader-content";
-      keywordRow.className = "rss-dashboard-filter-stats-row";
-      highlightRow.className = "rss-dashboard-highlight-stats";
-      viewingRow.className =
-        "rss-dashboard-filter-stats-row rss-dashboard-viewing-filter-stats-row";
-      Object.assign(statusBarEl.style, {
-        paddingTop: "8px",
-        paddingBottom: "8px",
-        borderTop: "1px solid transparent",
-        borderBottom: "1px solid transparent",
-        marginBottom: "14px",
-      });
-      statusBarContentEl.appendChild(keywordRow);
-      statusBarContentEl.appendChild(highlightRow);
-      statusBarContentEl.appendChild(viewingRow);
-      statusBarEl.appendChild(statusBarContentEl);
-      document.body.appendChild(contentEl);
-      contentEl.appendChild(statusBarEl);
-      contentEl.appendChild(container);
-
-      const articleList = makeArticleList();
-      articleList.render();
-      articleList.setSelectedArticle(articles[1]);
-
-      Object.defineProperty(container, "scrollTop", {
-        value: 0,
-        writable: true,
-        configurable: true,
-      });
-      const rectSpy = vi
-        .spyOn(Element.prototype, "getBoundingClientRect")
-        .mockImplementation(function (this: Element) {
-          if (this === container) return makeBoundingRect(100, 500) as DOMRect;
-          if (this === keywordRow) return makeBoundingRect(28, 45) as DOMRect;
-          if (this === highlightRow) return makeBoundingRect(56, 72) as DOMRect;
-          if (this === viewingRow) return makeBoundingRect(83, 100) as DOMRect;
-          if (this instanceof HTMLElement && this.id === "article-2") {
-            return makeBoundingRect(300, 360) as DOMRect;
-          }
-
-          return makeBoundingRect(0, 0) as DOMRect;
-        });
-
-      articleList.scrollSelectedCardToTop();
-
-      expect(container.scrollTop).toBe(200);
 
       rectSpy.mockRestore();
     });

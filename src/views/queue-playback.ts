@@ -70,7 +70,7 @@ function describeWaiting(waiting: readonly QueuedMedia[]): string {
 /** What a player asks of the playback queue. */
 export interface PlayerQueueHooks {
   /** Draws the "Up next" list below the controls. */
-  render: (parent: HTMLElement, item: FeedItem) => void;
+  render: (parent: HTMLElement, item: FeedItem, podcastTheme?: string) => void;
   /** Returns true when the queue decided what follows `item`. */
   handleEnded: (item: FeedItem, canStartNext?: boolean) => boolean;
   /** Reports the position while `item` plays, for the playing time (#2296). */
@@ -182,8 +182,11 @@ export class QueuePlayback implements PlayerQueueHooks {
     this.host.play(item);
   }
 
-  /** Draws "Up next" for the item a player shows. The player calls it again for each. */
-  render(parent: HTMLElement, item: FeedItem): void {
+  /**
+   * Draws "Up next" for the item a player shows. The player calls it again for
+   * each. Without a podcast theme it takes the colors of the Obsidian theme.
+   */
+  render(parent: HTMLElement, item: FeedItem, podcastTheme?: string): void {
     this.upNextEl?.remove();
     this.current = item;
     this.queue.notePlayer(this, item);
@@ -191,6 +194,9 @@ export class QueuePlayback implements PlayerQueueHooks {
       cls: "rss-dashboard-up-next",
       attr: { role: "group", "aria-label": "Up next" },
     });
+    if (podcastTheme) {
+      this.upNextEl.setAttribute("data-podcast-theme", podcastTheme);
+    }
     this.redraw();
   }
 
@@ -372,7 +378,9 @@ export class QueuePlayback implements PlayerQueueHooks {
         attr: { type: "button" },
       });
       setIcon(
-        button.createSpan("rss-dashboard-up-next-icon"),
+        button.createSpan(
+          `rss-dashboard-up-next-icon ${kind === "podcast" ? "is-podcast" : "is-video"}`,
+        ),
         queuedMediaIcon(kind),
       );
       const text = button.createSpan("rss-dashboard-up-next-text");

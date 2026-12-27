@@ -279,7 +279,7 @@ function createDashboardGroup(
       ),
       toggle(
         "Show filter status bar",
-        "Show the dashboard status bar with retrieved and filtered article counts",
+        "Show the status bar under the dashboard title, with article counts, the last refresh, and failing feeds",
         "display.showFilterStatusBar",
       ),
       toggle(

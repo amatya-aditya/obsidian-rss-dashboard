@@ -220,10 +220,119 @@
  * 3. "Up next" in the players
  * ============================================ */
 .rss-dashboard-up-next {
+  --rss-up-next-text: var(--text-normal);
+  --rss-up-next-muted: var(--text-muted);
+  --rss-up-next-link: var(--text-accent);
+  --rss-up-next-row: var(--background-primary);
+  --rss-up-next-hover: var(--background-modifier-hover);
+  --rss-up-next-button: var(--interactive-normal);
+  --rss-up-next-border: var(--background-modifier-border);
   margin: 12px 0;
-  padding: 8px 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  color: var(--rss-up-next-text);
+}
+
+/* A podcast theme paints the box itself, as it does the other sections of the
+   player (podcast-themes.css). The rules below only set the colors inside. */
+.rss-dashboard-up-next:not([data-podcast-theme]) {
   border: 1px solid var(--background-modifier-border);
-  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+
+.rss-dashboard-up-next[data-podcast-theme="minimal"] {
+  --rss-up-next-row: var(--background-secondary);
+  --rss-up-next-button: transparent;
+}
+
+.rss-dashboard-up-next:is(
+  [data-podcast-theme="gradient"],
+  [data-podcast-theme="spotify"],
+  [data-podcast-theme="nord"],
+  [data-podcast-theme="dracula"],
+  [data-podcast-theme="solarized"],
+  [data-podcast-theme="catppuccin"],
+  [data-podcast-theme="gruvbox"],
+  [data-podcast-theme="tokyonight"]
+) {
+  --rss-up-next-muted: color-mix(
+    in srgb,
+    var(--rss-up-next-text) 80%,
+    transparent
+  );
+}
+
+.rss-dashboard-up-next[data-podcast-theme="gradient"] {
+  --rss-up-next-text: white;
+  --rss-up-next-link: white;
+  --rss-up-next-row: rgb(167 167 167 / 29%);
+  --rss-up-next-hover: rgb(255 255 255 / 15%);
+  --rss-up-next-button: rgb(255 255 255 / 15%);
+  --rss-up-next-border: rgb(255 255 255 / 20%);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+}
+
+.rss-dashboard-up-next[data-podcast-theme="spotify"] {
+  --rss-up-next-text: #fff;
+  --rss-up-next-link: #1db954;
+  --rss-up-next-row: #181818;
+  --rss-up-next-hover: #282828;
+  --rss-up-next-button: #282828;
+  --rss-up-next-border: #404040;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="nord"] {
+  --rss-up-next-text: #eceff4;
+  --rss-up-next-link: #88c0d0;
+  --rss-up-next-row: #3b4252;
+  --rss-up-next-hover: #4c566a;
+  --rss-up-next-button: #4c566a;
+  --rss-up-next-border: #4c566a;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="dracula"] {
+  --rss-up-next-text: #f8f8f2;
+  --rss-up-next-link: #bd93f9;
+  --rss-up-next-row: #44475a;
+  --rss-up-next-hover: #6272a4;
+  --rss-up-next-button: #44475a;
+  --rss-up-next-border: #6272a4;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="solarized"] {
+  --rss-up-next-text: #93a1a1;
+  --rss-up-next-link: #268bd2;
+  --rss-up-next-row: #073642;
+  --rss-up-next-hover: #0d4a59;
+  --rss-up-next-button: #073642;
+  --rss-up-next-border: #586e75;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="catppuccin"] {
+  --rss-up-next-text: #cdd6f4;
+  --rss-up-next-link: #cba6f7;
+  --rss-up-next-row: #313244;
+  --rss-up-next-hover: #45475a;
+  --rss-up-next-button: #313244;
+  --rss-up-next-border: #45475a;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="gruvbox"] {
+  --rss-up-next-text: #ebdbb2;
+  --rss-up-next-link: #fe8019;
+  --rss-up-next-row: #3c3836;
+  --rss-up-next-hover: #504945;
+  --rss-up-next-button: #504945;
+  --rss-up-next-border: #665c54;
+}
+
+.rss-dashboard-up-next[data-podcast-theme="tokyonight"] {
+  --rss-up-next-text: #c0caf5;
+  --rss-up-next-link: #7aa2f7;
+  --rss-up-next-row: #24283b;
+  --rss-up-next-hover: #414868;
+  --rss-up-next-button: #24283b;
+  --rss-up-next-border: #414868;
 }
 
 .rss-dashboard-up-next-header {
@@ -234,6 +343,7 @@
 
 .rss-dashboard-up-next .rss-dashboard-up-next-header h4 {
   margin: 0;
+  color: var(--rss-up-next-text);
   font-size: var(--font-ui-medium);
   white-space: nowrap;
 }
@@ -242,7 +352,7 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--rss-up-next-muted);
   font-size: var(--font-ui-smaller);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -255,11 +365,11 @@
   border: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--text-accent);
+  color: var(--rss-up-next-link);
 }
 
 .rss-dashboard-up-next button.rss-dashboard-up-next-open:hover {
-  color: var(--text-accent-hover);
+  text-decoration: underline;
 }
 
 .rss-dashboard-up-next button.rss-dashboard-up-next-open:focus-visible {
@@ -293,7 +403,7 @@
 }
 
 .rss-dashboard-up-next button.rss-dashboard-up-next-item:hover {
-  background-color: var(--background-modifier-hover);
+  background-color: var(--rss-up-next-hover);
 }
 
 .rss-dashboard-up-next button.rss-dashboard-up-next-item:focus-visible {
@@ -307,14 +417,14 @@
   button.rss-dashboard-up-next-item {
   padding-block: 8px;
   border-radius: var(--radius-m);
-  background-color: var(--background-secondary);
+  background-color: var(--rss-up-next-row);
 }
 
 .rss-dashboard-up-next
   .rss-dashboard-up-next-list
   li:first-child
   button.rss-dashboard-up-next-item:hover {
-  background-color: var(--background-modifier-hover);
+  background-color: var(--rss-up-next-hover);
 }
 
 .rss-dashboard-up-next-list li:first-child .rss-dashboard-up-next-title {
@@ -324,6 +434,14 @@
 .rss-dashboard-up-next-icon {
   display: flex;
   flex: none;
+}
+
+.rss-dashboard-up-next-icon.is-podcast {
+  color: var(--rss-color-podcast-badge);
+}
+
+.rss-dashboard-up-next-icon.is-video {
+  color: var(--rss-color-youtube-badge);
 }
 
 .rss-dashboard-up-next-text {
@@ -344,7 +462,7 @@
 .rss-dashboard-up-next-feed,
 .rss-dashboard-up-next-length,
 .rss-dashboard-up-next-note {
-  color: var(--text-muted);
+  color: var(--rss-up-next-muted);
   font-size: var(--font-ui-smaller);
 }
 
@@ -362,6 +480,20 @@
   flex: 1 0 auto;
   gap: 6px;
   padding-inline: 8px;
+  border: 1px solid var(--rss-up-next-border);
+  background-color: var(--rss-up-next-button);
+  box-shadow: none;
+  color: var(--rss-up-next-text);
+}
+
+.rss-dashboard-up-next
+  .rss-dashboard-up-next-actions
+  button:not(:disabled):hover {
+  background-color: var(--rss-up-next-hover);
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-actions button:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .rss-dashboard-up-next
@@ -471,7 +603,7 @@
 }
 
 .rss-dashboard-playing-time .is-watched {
-  --rss-playing-color: var(--color-orange);
+  --rss-playing-color: var(--rss-color-youtube-badge);
 }
 
 .rss-dashboard-playing-time-totals {

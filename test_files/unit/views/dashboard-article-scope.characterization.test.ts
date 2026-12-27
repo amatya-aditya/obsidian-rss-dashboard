@@ -9,6 +9,7 @@ import {
 } from "../../../src/types/types";
 import type { FilterContext } from "../../../src/utils/filter-detection";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
+import { readStatusBar } from "./status-bar-reader";
 
 // Pin the three article-pool paths before #486 moves them. The list, status
 // bar, and empty state are read through public render(), not the pool methods.
@@ -226,9 +227,7 @@ function renderScope(setup: ScopeSetup = {}): RenderedScope {
     articles: (articleListArgs[4] ?? []) as FeedItem[],
     total: articleListArgs[10] as number,
     title: articleListArgs[2] as string,
-    status:
-      view.containerEl.querySelector(".rss-dashboard-viewing-filter-stats-text")
-        ?.textContent ?? null,
+    status: readStatusBar(view.containerEl).counts || null,
     empty: emptyStateContext,
     // This method currently has no production caller. Render cannot observe it.
     countOnly: internals.getTotalArticlesCountForCurrentView(),
@@ -278,9 +277,7 @@ describe("Dashboard article scope (characterization, #486)", () => {
     expect(guids(result)).toEqual(all);
     expect(result.total).toBe(10);
     expect(result.title).toBe("All articles");
-    expect(result.status).toBe(
-      "No filters applied - Showing 10 | Filtered out 0 | Total 10",
-    );
+    expect(result.status).toBe("Showing 10 | Filtered out 0 | Total 10");
     expect(result.empty).toEqual({
       type: "NoArticlesAtAll",
       unfilteredCount: 10,
@@ -475,7 +472,7 @@ describe("Dashboard article scope (characterization, #486)", () => {
       const result = renderScope({ selectedTags: ["Red", "Blue"], tagMode });
       expect(guids(result)).toEqual([...expected].sort());
       expect(result.status).toBe(
-        `No filters applied - Showing ${expected.length} | Filtered out 0 | Total ${expected.length}`,
+        `Showing ${expected.length} | Filtered out 0 | Total ${expected.length}`,
       );
       expect(result.empty?.unfilteredCount).toBe(expected.length);
       expect(result.countOnly).toBe(expected.length);

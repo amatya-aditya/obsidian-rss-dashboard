@@ -122,7 +122,9 @@ export function createArticleListHarness(
   }
 
   const createdContainer = !overrides.container;
-  const container: HTMLElement = overrides.container ?? createDiv();
+  const container: HTMLElement = overrides.container ?? createDiv().createDiv();
+  // The title bar sits before the list, so tests look for it from the parent.
+  const root: HTMLElement = container.parentElement ?? container;
 
   const settings = cloneSettings();
   if (overrides.settings) {
@@ -188,7 +190,7 @@ export function createArticleListHarness(
   );
 
   const getHeaderEl = () =>
-    container.querySelector<HTMLElement>(".rss-dashboard-articles-header");
+    root.querySelector<HTMLElement>(".rss-dashboard-articles-header");
   const getArticlesListEl = () =>
     container.querySelector<HTMLElement>(".rss-dashboard-articles-list");
   const getPaginationEl = () =>
@@ -213,6 +215,7 @@ export function createArticleListHarness(
 
   return {
     container,
+    root,
     settings,
     callbacks,
     articles,
