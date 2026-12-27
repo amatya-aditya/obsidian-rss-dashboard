@@ -10,6 +10,7 @@ covers:
   - src/services/podcast-download-retention.ts
   - src/services/podcast-download-service.ts
   - src/settings/tabs/downloaded-podcasts-section.ts
+  - src/utils/lock-screen.ts
   - src/utils/podcast-chapters.ts
   - src/views/podcast-download-menu.ts
   - src/views/podcast-episode-details.ts
@@ -38,6 +39,8 @@ The plugin remembers where you stopped. To turn this off, use **Settings → RSS
 > **Screenshot placeholder:** The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it.
 
 If an episode does not play, see [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md#an-episode-does-not-play).
+
+While an episode plays, the lock screen of a phone and the media controls of a computer show its title, its podcast and its cover, if the device supports it.
 
 ## Jump between chapters
 

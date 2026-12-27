@@ -155,6 +155,7 @@ import { PodcastPlayer } from "./podcast-player";
 import { addSettingsItem } from "./queue-tab";
 import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
 import type { PlaybackQueueService } from "../services/playback-queue-service";
+import { showOnLockScreen } from "../utils/lock-screen";
 import { podcastEpisodesOf } from "../utils/media-length";
 import { createPodcastNotesActions } from "./podcast-notes";
 import type { PodcastTimestamp } from "../utils/podcast-timestamps";
@@ -207,6 +208,7 @@ export function getLastClosedMainReaderArticle(app: App): FeedItem | null {
 
 export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
+  private clearLockScreen?: () => void;
   private openInBrowserButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
   private storageNotices: HTMLElement[] = [];
@@ -1277,6 +1279,8 @@ export class ReaderView extends ItemView {
         updateHeader?: () => void;
       }
     ).updateHeader?.();
+    // Obsidian names the window when a tab opens, before the item is known.
+    (this.app.workspace as { updateTitle?: () => void }).updateTitle?.();
   }
 
   onOpen(): Promise<void> {
@@ -1760,6 +1764,7 @@ export class ReaderView extends ItemView {
 
   private invalidateDisplay(): void {
     this.queuePlayback?.clear();
+    this.clearLockScreen?.();
     this.displayIdentity = {};
     this.contentVersions?.dispose();
     this.contentVersions = undefined;
@@ -3442,6 +3447,12 @@ export class ReaderView extends ItemView {
     this.syncReaderTitle();
   }
 
+  private nameOnLockScreen(video: HTMLVideoElement, item: FeedItem): void {
+    video.addEventListener("play", () => {
+      this.clearLockScreen = showOnLockScreen(video, item);
+    });
+  }
+
   private async displayVideoPodcast(item: FeedItem): Promise<void> {
     if (this.podcastPlayer) {
       this.podcastPlayer.destroy();
@@ -3504,6 +3515,7 @@ export class ReaderView extends ItemView {
           reportProgress();
         }
       });
+      this.nameOnLockScreen(video, item);
       video.addEventListener("pause", () => reportProgress(true));
       video.addEventListener("ended", () => {
         reportProgress(true);
