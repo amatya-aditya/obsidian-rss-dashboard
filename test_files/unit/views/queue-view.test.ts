@@ -7,7 +7,10 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
-import { QueuePlayback } from "../../../src/views/queue-playback";
+import {
+  QueuePlayback,
+  showQueueUndo,
+} from "../../../src/views/queue-playback";
 import { QueueView } from "../../../src/views/queue-view";
 import { queueFeed, queueItem } from "../services/playback-queue-fixtures";
 
@@ -325,6 +328,51 @@ describe("QueuePlayback", () => {
     s.queue.clear();
     expect(s.playback.handleEnded(s.a)).toBe(false);
     expect(s.a.read).toBe(false);
+  });
+
+  it("steps through the queue in its order without taking anything out", () => {
+    const s = playing();
+    expect(button(s.parent, "Previous in the queue").disabled).toBe(true);
+    button(s.parent, "Next in the queue: Episode b").click();
+    expect(s.play).toHaveBeenLastCalledWith(s.b);
+
+    s.playback.render(s.parent, s.b);
+    button(s.parent, "Next in the queue: Episode c").click();
+    expect(s.play).toHaveBeenLastCalledWith(s.c);
+    button(s.parent, "Previous in the queue: Episode a").click();
+    expect(s.play).toHaveBeenLastCalledWith(s.a);
+
+    s.playback.render(s.parent, s.c);
+    expect(button(s.parent, "Next in the queue").disabled).toBe(true);
+    expect(order({ ...s, view: undefined as never })).toEqual(["a", "b", "c"]);
+  });
+
+  it("steps from an item outside the queue to the one that plays next", () => {
+    const s = playing();
+    s.queue.remove([s.a]);
+    expect(button(s.parent, "Previous in the queue").disabled).toBe(true);
+    button(s.parent, "Next in the queue: Episode b").click();
+    expect(s.play).toHaveBeenCalledWith(s.b);
+  });
+
+  it("offers the way to the queue beside Undo only where it is out of sight", () => {
+    let shown = createDiv();
+    const setMessage = vi
+      .spyOn(ObsidianStubs.Notice.prototype, "setMessage")
+      .mockImplementation(function (this: ObsidianStubs.Notice, message) {
+        shown = createDiv();
+        shown.append(message);
+        return this;
+      });
+    const s = setup();
+    showQueueUndo("Moved", s.queue.add(s.a, "end"));
+    expect(shown.querySelectorAll("button")).toHaveLength(1);
+
+    const openQueue = vi.fn();
+    showQueueUndo("Added to the queue", s.queue.add(s.b, "end"), openQueue);
+    button(shown, "Show queue").click();
+    expect(openQueue).toHaveBeenCalledOnce();
+    setMessage.mockRestore();
   });
 
   it("lists what comes next and follows changes to the queue", () => {

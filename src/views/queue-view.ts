@@ -523,26 +523,30 @@ function showMenu(menu: Menu, event: MouseEvent): void {
   menu.showAtMouseEvent(event);
 }
 
-/** The queue's actions for one item, in its row menu and in article menus. */
+/**
+ * The queue's actions for one item, in its row menu and in article menus.
+ * Article menus pass `openQueue`, because the queue is not on screen there.
+ */
 export function addQueueMenuItems(
   menu: Menu,
   queue: PlaybackQueueService,
   item: FeedItem,
+  openQueue?: () => void,
 ): void {
   const add = (title: string, icon: string, run: () => void): void => {
     menu.addItem((entry) => entry.setTitle(title).setIcon(icon).onClick(run));
   };
   add("Play next", "list-start", () =>
-    showQueueUndo("Plays next", queue.add(item, "next")),
+    showQueueUndo("Plays next", queue.add(item, "next"), openQueue),
   );
   if (!queue.isQueued(item)) {
     add("Add to queue", "list-end", () =>
-      showQueueUndo("Added to the queue", queue.add(item, "end")),
+      showQueueUndo("Added to the queue", queue.add(item, "end"), openQueue),
     );
     return;
   }
   add("Move to the end", "list-end", () =>
-    showQueueUndo("Moved to the end", queue.add(item, "end")),
+    showQueueUndo("Moved to the end", queue.add(item, "end"), openQueue),
   );
   add("Mark as finished", "check-circle", () =>
     showQueueUndo("Finished and removed from the queue", queue.finish(item)),

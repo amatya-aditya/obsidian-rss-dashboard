@@ -223,6 +223,10 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
   "lucide-x": '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
   "lucide-list-music":
     '<path d="M16 5H3"></path><path d="M11 12H3"></path><path d="M11 19H3"></path><path d="M21 16V5"></path><circle cx="18" cy="16" r="3"></circle>',
+  "lucide-skip-back":
+    '<path d="M17.971 4.285A2 2 0 0 1 21 6v12a2 2 0 0 1-3.029 1.715l-9.997-5.998a2 2 0 0 1-.003-3.432z"></path><path d="M3 20V4"></path>',
+  "lucide-skip-forward":
+    '<path d="M21 4v16"></path><path d="M6.029 4.285A2 2 0 0 0 3 6v12a2 2 0 0 0 3.029 1.715l9.997-5.998a2 2 0 0 0 .003-3.432z"></path>',
   "lucide-arrow-up-down":
     '<path d="m21 16-4 4-4-4"></path><path d="M17 20V4"></path><path d="m3 8 4-4 4 4"></path><path d="M7 4v16"></path>',
   "lucide-more-vertical":

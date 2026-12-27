@@ -1771,7 +1771,7 @@ export class RssDashboardView extends ItemView {
       addQueueItems: (menu, article) => {
         const queue = this.plugin.playbackQueue;
         if (!queue?.canEdit() || !queuedMediaKind(article)) return;
-        addQueueMenuItems(menu, queue, article);
+        addQueueMenuItems(menu, queue, article, () => this.openQueue());
       },
       onArticleUpdate: (article, updates, shouldRerender) => {
         void this.handleArticleUpdate(article, updates, shouldRerender);

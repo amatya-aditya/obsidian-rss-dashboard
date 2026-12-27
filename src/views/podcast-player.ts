@@ -123,6 +123,8 @@ export class PodcastPlayer {
   private markerLayer: SeekBarMarkerLayer | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
   private noteMarkersVisible = true;
+  /** Hidden while the episode's note has no timestamps to show. */
+  private noteMarkerToggleEl: HTMLElement | null = null;
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private readonly notes?: PodcastNotesActions;
@@ -1037,12 +1039,18 @@ export class PodcastPlayer {
     }
 
     const toggle = actions.createEl("button", {
-      text: "Show note markers",
+      cls: "rss-note-marker-toggle",
+      text: this.noteMarkersVisible ? "Hide markers" : "Show markers",
       attr: { type: "button", "aria-pressed": String(this.noteMarkersVisible) },
     });
+    toggle.hidden = true;
+    this.noteMarkerToggleEl = toggle;
     toggle.addEventListener("click", () => {
       this.noteMarkersVisible = !this.noteMarkersVisible;
       toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
+      toggle.textContent = this.noteMarkersVisible
+        ? "Hide markers"
+        : "Show markers";
       void this.syncNoteMarkers();
     });
   }
@@ -1051,7 +1059,8 @@ export class PodcastPlayer {
     const request = ++this.noteMarkersRequest;
     const item = this.currentItem;
     const wrapper = this.progressWrapperEl;
-    if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
+    if (!this.noteMarkersVisible) this.noteMarkerLayer?.destroy();
+    if (!this.notes || !item || !wrapper) {
       this.noteMarkerLayer?.destroy();
       return;
     }
@@ -1059,7 +1068,9 @@ export class PodcastPlayer {
     if (request !== this.noteMarkersRequest) return;
     this.notesFilePath = snapshot?.path ?? null;
     this.noteMarkerLayer?.destroy();
-    if (!snapshot || snapshot.markers.length === 0) return;
+    const hasMarkers = snapshot !== null && snapshot.markers.length > 0;
+    this.noteMarkerToggleEl?.toggleAttribute("hidden", !hasMarkers);
+    if (!hasMarkers || !this.noteMarkersVisible) return;
 
     const layer = new SeekBarMarkerLayer(wrapper, {
       getDuration: () => this.getFiniteDuration(),

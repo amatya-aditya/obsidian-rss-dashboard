@@ -54,7 +54,7 @@ _Added in 3.0.0._
 2. The episode's note opens with a new link under **Timestamps**, and the cursor is ready for your comment. If the episode has no saved note yet, the plugin saves one first.
 3. Switch back to the Reader to return to the player.
 
-Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Show note markers** turns these markers on and off.
+Select a timestamp link in the note to jump to that moment. Your timestamps also appear as markers on the seek bar, with your comment as the preview. **Hide markers** and **Show markers** switch them off and on, and appear only when there are markers.
 
 To capture while you type in the note, give **RSS Dashboard: Add podcast timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
 

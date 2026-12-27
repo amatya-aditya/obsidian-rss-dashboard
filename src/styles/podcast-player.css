@@ -704,9 +704,17 @@
   margin-top: var(--size-4-3);
 }
 
+/* Narrow enough that both buttons share one row on a phone. */
 .rss-reader-podcast-container .podcast-timestamp-actions button {
   display: inline-flex;
   gap: var(--size-4-1);
+  padding-inline: 10px;
+}
+
+.rss-reader-podcast-container
+  .podcast-timestamp-actions
+  button.rss-note-marker-toggle[hidden] {
+  display: none;
 }
 
 .rss-reader-podcast-container .podcast-timestamp-actions [aria-pressed="true"] {
