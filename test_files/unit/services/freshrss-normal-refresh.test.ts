@@ -66,11 +66,15 @@ function createSubject(options: {
           partial: false,
         } satisfies FreshRssSyncOutcome);
   });
+  const refreshViews = vi.fn(async () => {
+    events.push("refresh-views");
+  });
   const subject = new FreshRssNormalRefresh({
     getSettings: () => options.settings,
     isReadOnlyStorage: () => false,
     getLinkedFeedIds,
     syncNow,
+    refreshViews,
     showNotice,
     announce,
   });
@@ -93,6 +97,33 @@ describe("FreshRSS normal refresh routing", () => {
     expect(events.slice(0, 2)).toEqual(["lookup-links", "fresh-rss-pull"]);
     expect(directFeeds).toEqual([direct]);
     expect(harness.syncNow).toHaveBeenCalledOnce();
+  });
+
+  it("redraws the dashboard after a pull when every feed is linked", async () => {
+    const harness = createSubject({
+      settings: createSettings([createFeed("linked-feed", true)]),
+      linkedFeedIds: new Set(["linked-feed"]),
+    });
+
+    await expect(harness.subject.prepare(undefined, "global")).resolves.toEqual(
+      [],
+    );
+    expect(harness.events.slice(1, 3)).toEqual([
+      "fresh-rss-pull",
+      "refresh-views",
+    ]);
+  });
+
+  it("leaves the dashboard alone when a pull did not start", async () => {
+    const harness = createSubject({
+      settings: createSettings([createFeed("linked-feed", true)]),
+      linkedFeedIds: new Set(["linked-feed"]),
+      syncNow: async () => ({ outcome: "not-started" }),
+    });
+
+    await harness.subject.prepare(undefined, "global");
+
+    expect(harness.events).not.toContain("refresh-views");
   });
 
   it("routes a linked single-feed refresh through FreshRSS without direct fallback", async () => {
