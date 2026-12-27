@@ -48,7 +48,7 @@ Save articles directly to your vault as Markdown. Customize what gets saved with
 
 ## Own Your Data
 
-Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see part of what you read. The CORS proxy fallback (on by default) sends feed and article URLs to the proxy services. Icon requests send only a site's domain name to Google. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
+Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see part of what you read. The CORS proxy fallback (on by default) sends feed and article URLs to the proxy services. Icon requests send only a site's domain name to Google. While you have Discover open, it loads public lists from Apple Podcasts (which gets the region of your system language), Kagi, GitHub and Bear Blog. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
 
 ## Move Your Data Freely
 
