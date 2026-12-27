@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as obsidian from "obsidian";
 import {
   ArticleHeaderMenu,
   type ArticleHeaderMenuCallbacks,
@@ -152,6 +153,20 @@ describe("ArticleHeaderMenu search settings (#1927)", () => {
       expect(button("Match case").getAttribute("aria-pressed")).toBe("true");
       expect(callbacks.onSearchMatchCaseChange).toHaveBeenCalledWith(true);
       expect(callbacks.onSearchSubmit).not.toHaveBeenCalled();
+    });
+
+    it("says what the toggle did", () => {
+      const notice = vi.spyOn(obsidian, "Notice");
+      render("Samsung");
+
+      button("Match case").click();
+      button("Match case").click();
+
+      expect(notice.mock.calls.map(([message]) => message)).toEqual([
+        "Match case on",
+        "Match case off",
+      ]);
+      notice.mockRestore();
     });
 
     it("shows the Match case it was given and follows a restored draft", () => {

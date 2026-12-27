@@ -1,4 +1,4 @@
-import { setIcon } from "obsidian";
+import { Notice, setIcon } from "obsidian";
 import {
   ArticleGroupByOption,
   DisplaySettings,
@@ -699,6 +699,7 @@ export class ArticleHeaderMenu {
       onClick: () => {
         this.setDraftMatchCase(!this.searchMatchCase);
         this.callbacks.onSearchMatchCaseChange?.(this.searchMatchCase);
+        new Notice(this.searchMatchCase ? "Match case on" : "Match case off");
       },
     });
     // A press keeps focus (and a phone's keyboard) in the field, as the clear

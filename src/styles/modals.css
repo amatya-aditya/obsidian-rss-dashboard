@@ -1339,7 +1339,12 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     flex-direction: column;
     z-index: var(--z-index-drawer);
     transform: none;
-    animation: rss-mobile-drawer-in 0.18s ease-out;
+    animation: rss-mobile-drawer-in 0.28s cubic-bezier(0.32, 0.72, 0, 1) both;
+    will-change: transform;
+  }
+  /* The drawer waits off screen until its sidebar is painted. */
+  .modal.rss-mobile-navigation-modal.rss-mobile-drawer-waiting {
+    animation-play-state: paused;
   }
   .modal.rss-mobile-navigation-modal .rss-dashboard-header {
     padding-top: var(--rss-dashboard-header-top-padding);
