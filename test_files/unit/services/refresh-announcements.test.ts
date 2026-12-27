@@ -38,6 +38,19 @@ describe("refresh announcement messages", () => {
     ).toBe("Refresh finished: no new articles, 1 feed failed.");
   });
 
+  it("says how many episodes went into the queue, before any failures", () => {
+    expect(
+      refreshFinishedMessage({
+        newArticles: 4,
+        queued: 3,
+        timedOut: 0,
+        failed: 1,
+      }),
+    ).toBe(
+      "Refresh finished: 4 new articles, 3 added to the queue, 1 feed failed.",
+    );
+  });
+
   it("reports a stop and a failure", () => {
     expect(refreshStoppedMessage()).toBe("Refresh stopped.");
     expect(refreshFailedMessage(new Error("boom"))).toBe(

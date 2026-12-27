@@ -207,6 +207,48 @@ export function addToQueue(
   return write(state, now);
 }
 
+/** Automatic adding stops at this many items. Adding by hand does not. */
+export const AUTO_QUEUE_LIMIT = 100;
+
+export interface AutoQueueItem extends QueueItemRef {
+  publishedAt: number;
+  position: "next" | "end";
+}
+
+/**
+ * Adds new episodes by themselves, the oldest first at either position. One
+ * that is queued, or that left the queue, stays as it is. Each counts as added
+ * when it was published, so a removal on a device that this one has not heard
+ * from yet is always the later change, and stands.
+ */
+export function autoAddToQueue(
+  queue: unknown,
+  items: readonly AutoQueueItem[],
+  now = Date.now(),
+): { queue: PlaybackQueue | undefined; addedCount: number } {
+  const state = read(queue);
+  const inserted = {
+    next: new Map<string, PlaybackQueueEntry>(),
+    end: new Map<string, PlaybackQueueEntry>(),
+  };
+  let addedCount = 0;
+  const oldestFirst = [...items].sort((a, b) => a.publishedAt - b.publishedAt);
+  for (const { feedId, guid, publishedAt, position } of oldestFirst) {
+    if (state.entries.size + addedCount >= AUTO_QUEUE_LIMIT) break;
+    const key = queueKey({ feedId, guid });
+    if (state.added.has(key) || state.removed.has(key)) continue;
+    inserted[position].set(key, { feedId, guid });
+    state.added.set(key, Math.min(publishedAt, now));
+    addedCount += 1;
+  }
+  state.entries = new Map([
+    ...inserted.next,
+    ...state.entries,
+    ...inserted.end,
+  ]);
+  return { queue: write(state, now), addedCount };
+}
+
 export function removeFromQueue(
   queue: unknown,
   items: readonly QueueItemRef[],

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   addToQueue,
+  AUTO_QUEUE_LIMIT,
+  autoAddToQueue,
   hasNewerQueue,
   mergePlaybackQueues,
   QUEUE_REMOVAL_LIFETIME_MS,
@@ -190,6 +192,71 @@ describe("cleanup", () => {
       }),
     });
     expect(kept.items.map(({ guid }) => guid)).toEqual(["newer", "old-queued"]);
+  });
+
+  describe("automatic adding", () => {
+    const found = (
+      guid: string,
+      publishedAt: number,
+      position: "next" | "end" = "end",
+    ) => ({ ...ref(guid), publishedAt, position });
+
+    it("puts the oldest first at the top and at the end", () => {
+      const { queue, addedCount } = autoAddToQueue(
+        queueOf("a", "b"),
+        [
+          found("end2", 20),
+          found("top2", 21, "next"),
+          found("end1", 10),
+          found("top1", 11, "next"),
+        ],
+        2000,
+      );
+      expect(order(queue)).toEqual(["top1", "top2", "a", "b", "end1", "end2"]);
+      expect(addedCount).toBe(4);
+    });
+
+    it("leaves queued and removed items as they are", () => {
+      const queue = removeFromQueue(queueOf("a", "b"), refs("a"), 1500);
+      const again = autoAddToQueue(
+        queue,
+        [found("a", 1600), found("b", 1600, "next")],
+        2000,
+      );
+      expect(again.addedCount).toBe(0);
+      expect(again.queue).toEqual(queue);
+    });
+
+    it("stops at the limit, which adding by hand can pass", () => {
+      const guids = Array.from({ length: AUTO_QUEUE_LIMIT - 1 }, (_, i) =>
+        String(i),
+      );
+      const { queue, addedCount } = autoAddToQueue(
+        queueOf(...guids),
+        [found("later", 20), found("first", 10)],
+        2000,
+      );
+      expect(addedCount).toBe(1);
+      expect(order(queue).at(-1)).toBe("first");
+      expect(order(addToQueue(queue, refs("hand"), "end", 2100))).toHaveLength(
+        AUTO_QUEUE_LIMIT + 1,
+      );
+    });
+
+    it("joins one episode that two devices found into one item", () => {
+      const left = autoAddToQueue(undefined, [found("a", 10)], 2000).queue;
+      const right = autoAddToQueue(undefined, [found("a", 10)], 3000).queue;
+      expect(order(mergePlaybackQueues(left, right, 4000))).toEqual(["a"]);
+    });
+
+    it("does not bring back an item when an offline device finds it later", () => {
+      const added = autoAddToQueue(undefined, [found("a", 10)], 2000).queue;
+      const removed = removeFromQueue(added, refs("a"), 3000);
+      const offline = autoAddToQueue(undefined, [found("a", 10)], 9000).queue;
+      expect(order(offline)).toEqual(["a"]);
+      expect(order(mergePlaybackQueues(removed, offline, 9500))).toEqual([]);
+      expect(order(mergePlaybackQueues(offline, removed, 9500))).toEqual([]);
+    });
   });
 
   it("reads the guids again after the queue changed", () => {

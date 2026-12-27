@@ -21,6 +21,7 @@ import {
   IMPORT_RUNNING_NOTICE,
 } from "./feed-operation-tracker";
 import {
+  queuedPhrase,
   RefreshRunTally,
   refreshFailedMessage,
   refreshFinishedMessage,
@@ -29,6 +30,7 @@ import {
   shouldAnnounceFinish,
   type FeedRefreshOutcome,
 } from "./refresh-announcements";
+import type { ArrivedArticle } from "./playback-queue-service";
 import { isFeedImportFailed } from "../utils/feed-import-status";
 
 /** The dashboard view methods the runner redraws through. main.ts supplies the view. */
@@ -76,6 +78,8 @@ export interface FeedRefreshRunnerOptions {
   saveSettings: () => Promise<void>;
   clearFeedShardHealth: (feed: Feed) => void;
   getActiveDashboardView: () => Promise<RefreshDashboardViewLike | null>;
+  /** Adds new episodes to the playback queue; returns how many (#2309). */
+  autoQueue: (arrived: readonly ArrivedArticle[]) => number;
   /** Says one refresh event to every open dashboard's live region. */
   announce: (message: string) => void;
   /**
@@ -339,10 +343,11 @@ export class FeedRefreshRunner {
   ): FeedRefreshOutcome {
     const completedAt = Date.now();
     if (updatedFeed) {
-      const newArticles = guidsBeforeFetch
-        ? updatedFeed.items.filter((item) => !guidsBeforeFetch.has(item.guid))
-            .length
-        : 0;
+      const arrived = guidsBeforeFetch
+        ? updatedFeed.items
+            .filter((item) => !guidsBeforeFetch.has(item.guid))
+            .map(({ guid }) => ({ feedUrl: updatedFeed.url, guid }))
+        : [];
       this.mergeRefreshedFeed({
         ...updatedFeed,
         lastRefreshAttemptCompletedAt: completedAt,
@@ -355,7 +360,8 @@ export class FeedRefreshRunner {
       const timedOut =
         updatedFeed.lastFetchError?.startsWith("Timed out") ?? false;
       return {
-        newArticles,
+        newArticles: arrived.length,
+        arrived,
         failed: Boolean(updatedFeed.lastFetchError),
         timedOut,
       };
@@ -417,6 +423,7 @@ export class FeedRefreshRunner {
             guidsBeforeFetch,
           ),
         );
+        tally.queued = this.options.autoQueue(tally.arrived);
       } catch (error) {
         if (cancelSignal.aborted) return;
         this.finalizeRefreshAttempt(feed, undefined, error);
@@ -442,7 +449,9 @@ export class FeedRefreshRunner {
       if (cancelSignal.aborted) return;
       if (view) {
         view.refresh();
-        new Notice(`Feeds refreshed: ${feedNoticeText}`);
+        new Notice(
+          `Feeds refreshed: ${feedNoticeText}${this.queuedSuffix(tally)}`,
+        );
       }
       if (shouldAnnounceFinish(tally, quiet)) {
         this.options.announce(refreshFinishedMessage(tally));
@@ -564,6 +573,7 @@ export class FeedRefreshRunner {
       await Promise.all(backgroundPromises);
 
       if (this.feedOperationTracker.isDisposed) return;
+      tally.queued = this.options.autoQueue(tally.arrived);
       if (isGlobalIntent(intent) && !this.feedOperationTracker.isCancelled) {
         this.settings.lastGlobalRefreshCompletedAt = Date.now();
       }
@@ -581,7 +591,9 @@ export class FeedRefreshRunner {
           tally,
           isGlobalIntent(intent),
         );
-        new Notice(`Feeds refreshed: ${feedNoticeText}${failureSuffix}`);
+        new Notice(
+          `Feeds refreshed: ${feedNoticeText}${this.queuedSuffix(tally)}${failureSuffix}`,
+        );
         if (shouldAnnounceFinish(tally, quiet)) {
           this.options.announce(refreshFinishedMessage(tally));
         }
@@ -591,6 +603,10 @@ export class FeedRefreshRunner {
     } finally {
       await this.feedOperationTracker.end(cancelSignal);
     }
+  }
+
+  private queuedSuffix({ queued }: RefreshRunTally): string {
+    return queued > 0 ? `, ${queuedPhrase(queued)}` : "";
   }
 
   private buildRefreshFailureSummary(

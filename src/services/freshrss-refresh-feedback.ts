@@ -2,6 +2,7 @@ import type {
   FreshRssStateExchangeSummary,
   FreshRssSyncOutcome,
 } from "./freshrss-sync-coordinator";
+import { queuedPhrase } from "./refresh-announcements";
 
 function formatTimestamp(timestamp?: number): string {
   return typeof timestamp === "number" && Number.isFinite(timestamp)
@@ -71,8 +72,11 @@ export function getFreshRssRefreshFeedback(
   }
 
   if (outcome.outcome === "synced") {
+    const queued = outcome.queuedCount
+      ? `, ${queuedPhrase(outcome.queuedCount)}`
+      : "";
     if (!outcome.partial) {
-      return `FreshRSS pull completed: ${pluralize(outcome.importedArticleCount, "new article")}. ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+      return `FreshRSS pull completed: ${pluralize(outcome.importedArticleCount, "new article")}${queued}. ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
     }
 
     const details: string[] = [];
@@ -118,7 +122,7 @@ export function getFreshRssRefreshFeedback(
       );
     }
     const retry = actions.join(" ");
-    return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported. ${retry} ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
+    return `FreshRSS pull was partial: ${cause}. ${pluralize(outcome.importedArticleCount, "new article")} imported${queued}. ${retry} ${describeArticleStates(outcome.articleStates)}${lastSuccessfulPull(lastSuccessfulPullAt)}`;
   }
 
   const action = {

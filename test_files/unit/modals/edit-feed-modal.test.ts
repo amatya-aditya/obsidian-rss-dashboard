@@ -484,6 +484,95 @@ describe("EditFeedModal", () => {
     expect(feed.articleContentFirst).toBeUndefined();
   });
 
+  it("saves where new episodes go in the queue, and since when", async () => {
+    const feed = {
+      title: "Show",
+      url: "https://example.com/show.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      mediaType: "podcast",
+    } as Feed;
+    const plugin = {
+      app: createMockApp(),
+      settings: {
+        feeds: [feed],
+        folders: [],
+        maxItems: 50,
+        corsProxyEnabled: false,
+        corsProxyUrl: "",
+        articleSaving: { savedTemplates: [] },
+      },
+      ensureFolderExists: vi.fn(async () => {}),
+      saveSettings: vi.fn(async () => {}),
+      refreshSelectedFeed: vi.fn(async () => {}),
+      notifyFiltersUpdated: vi.fn(),
+    };
+    const choose = async (value: string) => {
+      const modal = new EditFeedModal(
+        createMockApp(),
+        asRssDashboardPlugin(plugin),
+        feed,
+        vi.fn(),
+      );
+      modal.open();
+      const select = getSelectBySettingName(
+        modal.contentEl,
+        "Auto-add to queue",
+      );
+      select.value = value;
+      select.dispatchEvent(new Event("change"));
+      getButtonByText(modal.contentEl, "Save").click();
+      await flushPromises();
+    };
+
+    const before = Date.now();
+    await choose("end");
+    const since = feed.autoQueue?.since ?? 0;
+    expect(feed.autoQueue?.position).toBe("end");
+    expect(since).toBeGreaterThanOrEqual(before);
+
+    feed.autoQueue = { position: "end", since: since - 5000 };
+    await choose("next");
+    expect(feed.autoQueue).toEqual({ position: "next", since: since - 5000 });
+
+    await choose("");
+    expect(feed.autoQueue).toBeUndefined();
+  });
+
+  it("does not offer the queue for a feed with only articles", () => {
+    const feed = {
+      title: "News",
+      url: "https://example.com/news.xml",
+      folder: "",
+      items: [],
+      lastUpdated: 0,
+      mediaType: "article",
+    } as Feed;
+    const modal = new EditFeedModal(
+      createMockApp(),
+      asRssDashboardPlugin({
+        app: createMockApp(),
+        settings: {
+          feeds: [feed],
+          folders: [],
+          maxItems: 50,
+          corsProxyEnabled: false,
+          corsProxyUrl: "",
+          articleSaving: { savedTemplates: [] },
+        },
+        ensureFolderExists: vi.fn(async () => {}),
+        saveSettings: vi.fn(async () => {}),
+        refreshSelectedFeed: vi.fn(async () => {}),
+        notifyFiltersUpdated: vi.fn(),
+      }),
+      feed,
+      vi.fn(),
+    );
+    modal.open();
+    expect(modal.contentEl.textContent).not.toContain("Auto-add to queue");
+  });
+
   it("persists an encoding change and immediately refreshes the feed", async () => {
     const app = createMockApp();
     const feed: Feed = {

@@ -163,6 +163,13 @@ export type FeedEncoding = "auto" | "windows-1251";
 /** Which version of an article a feed's reader opens on (#1748). */
 export type ArticleContentFirst = "rss" | "fetched";
 
+/** Where a feed's new episodes go in the playback queue by themselves (#2309). */
+export interface AutoQueueSettings {
+  position: "next" | "end";
+  /** When it was turned on. Episodes published before then are not added. */
+  since: number;
+}
+
 export interface Feed {
   feedId?: string;
   title: string;
@@ -193,6 +200,8 @@ export interface Feed {
    * Show fetched content first setting (#1748).
    */
   articleContentFirst?: ArticleContentFirst;
+  /** Absent when new episodes are not added to the queue. */
+  autoQueue?: AutoQueueSettings;
 
   autoDeleteDuration?: number;
   maxItemsLimit?: number;

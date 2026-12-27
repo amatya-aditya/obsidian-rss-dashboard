@@ -4,6 +4,7 @@ import type RssDashboardPlugin from "../../../main";
 import type {
   Feed,
   ArticleContentFirst,
+  AutoQueueSettings,
   FeedEncoding,
   FeedKeywordRulesSettings,
 } from "../../types/types";
@@ -61,6 +62,7 @@ export class EditFeedModal extends AccessibleModal {
   private customTags: string[];
   private feedEncoding: FeedEncoding;
   private articleContentFirst: ArticleContentFirst | undefined;
+  private autoQueuePosition: AutoQueueSettings["position"] | undefined;
   private originalCustomTags: string[];
   private autoDeleteDuration: number;
   private maxItemsLimit: number;
@@ -101,6 +103,7 @@ export class EditFeedModal extends AccessibleModal {
     this.customTags = [...fields.customTags];
     this.feedEncoding = fields.feedEncoding;
     this.articleContentFirst = fields.articleContentFirst;
+    this.autoQueuePosition = fields.autoQueuePosition;
     this.autoDeleteDuration = fields.autoDeleteDuration;
     this.maxItemsLimit = fields.maxItemsLimit;
     this.scanInterval = fields.scanInterval;
@@ -126,6 +129,7 @@ export class EditFeedModal extends AccessibleModal {
       customTags: this.customTags,
       feedEncoding: this.feedEncoding,
       articleContentFirst: this.articleContentFirst,
+      autoQueuePosition: this.autoQueuePosition,
       autoDeleteDuration: this.autoDeleteDuration,
       maxItemsLimit: this.maxItemsLimit,
       scanInterval: this.scanInterval,
@@ -504,6 +508,10 @@ export class EditFeedModal extends AccessibleModal {
       getArticleContentFirst: () => this.articleContentFirst,
       setArticleContentFirst: (value) => {
         this.articleContentFirst = value;
+      },
+      getAutoQueuePosition: () => this.autoQueuePosition,
+      setAutoQueuePosition: (value) => {
+        this.autoQueuePosition = value;
       },
       getAutoDeleteDuration: () => this.autoDeleteDuration,
       setAutoDeleteDuration: (value) => {

@@ -9,8 +9,12 @@ import { isPlayedToEnd } from "../utils/media-length";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { resolveVideoSource } from "../utils/video-source";
 import type { PlaybackRecords } from "./playback-records";
+import { getEffectiveDateMs } from "./feed-parser/feed-retention.js";
+import { KeywordFilterService } from "./keyword-filter-service";
 import {
   addToQueue,
+  autoAddToQueue,
+  type AutoQueueItem,
   queueEntries,
   queueKey,
   removeFromQueue,
@@ -66,6 +70,19 @@ export function queuedMediaKind(item: FeedItem): QueuedMediaKind | null {
     default:
       return null;
   }
+}
+
+/** Names an article that a refresh found. */
+export type ArrivedArticle = Pick<FeedItem, "feedUrl" | "guid">;
+
+/** Whether a feed has episodes or videos to add to the queue by themselves. */
+export function canAutoQueue(feed: Feed): boolean {
+  return (
+    feed.autoQueue !== undefined ||
+    feed.mediaType === "podcast" ||
+    feed.mediaType === "video" ||
+    feed.items.some((item) => queuedMediaKind(item) !== null)
+  );
 }
 
 /** The one playback queue (#2295): what is in it, and what plays next. */
@@ -168,6 +185,53 @@ export class PlaybackQueueService {
       this.options.setPosition(item, 0, item.playbackProgress?.duration ?? 0);
     }
     return this.apply(addToQueue(this.queue, refs, position));
+  }
+
+  /**
+   * Adds what a refresh found in feeds that are set to do so (#2309), and
+   * returns how many. The caller saves, together with the refresh itself.
+   */
+  autoAdd(arrived: readonly ArrivedArticle[]): number {
+    if (!this.canEdit() || arrived.length === 0) return 0;
+    const settings = this.options.getSettings();
+    const guidsByUrl = new Map<string, Set<string>>();
+    for (const { feedUrl, guid } of arrived) {
+      const guids = guidsByUrl.get(feedUrl) ?? new Set();
+      guidsByUrl.set(feedUrl, guids.add(guid));
+    }
+    const items = settings.feeds.flatMap((feed) => {
+      const guids = guidsByUrl.get(feed.url);
+      return guids ? this.autoQueueItems(feed, guids) : [];
+    });
+    const { queue, addedCount } = autoAddToQueue(this.queue, items);
+    if (addedCount > 0) {
+      settings.playbackQueue = queue;
+      this.notify();
+    }
+    return addedCount;
+  }
+
+  private autoQueueItems(
+    feed: Feed,
+    guids: ReadonlySet<string>,
+  ): AutoQueueItem[] {
+    const { feedId, autoQueue } = feed;
+    if (!feedId || !autoQueue) return [];
+    const { keywordRules } = this.options.getSettings();
+    return feed.items.flatMap((item) => {
+      if (!guids.has(item.guid) || item.read || isPlayedToEnd(item)) return [];
+      const publishedAt = getEffectiveDateMs(item, true);
+      if (publishedAt <= autoQueue.since || !queuedMediaKind(item)) return [];
+      // This also covers rules that mark as read, which run after the refresh.
+      if (
+        !KeywordFilterService.evaluateForArticle(item, feed, keywordRules)
+          .included
+      ) {
+        return [];
+      }
+      const { position } = autoQueue;
+      return [{ feedId, guid: item.guid, publishedAt, position }];
+    });
   }
 
   remove(items: readonly FeedItem[]): QueueChange | null {

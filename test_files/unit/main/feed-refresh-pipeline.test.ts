@@ -704,6 +704,54 @@ describe("refreshFeeds() pipeline behavior", () => {
     expect(notices.some((m) => m.startsWith("Feeds refreshed:"))).toBe(false);
   });
 
+  it.each(["single", "batch"])(
+    "adds new episodes to the queue in the same save after a %s refresh",
+    async (run) => {
+      const episode = createItem({
+        guid: "new-episode",
+        mediaType: "podcast",
+        audioUrl: "https://media.example/new.mp3",
+        pubDate: "2026-03-02T00:00:00Z",
+      });
+      const feedA = createFeed({
+        feedId: "feed-a",
+        mediaType: "podcast",
+        autoQueue: { position: "end", since: Date.parse("2026-03-01") },
+      });
+      const feedB = createFeed({
+        title: "Feed B",
+        url: "https://example.com/b.xml",
+        items: [],
+      });
+      const plugin = createPluginWithSettings([feedA, feedB]);
+      (
+        plugin.feedParser.refreshFeed as unknown as {
+          mockImplementation: (fetch: (feed: Feed) => Promise<Feed>) => void;
+        }
+      ).mockImplementation((feed) =>
+        Promise.resolve(
+          feed.url === feedA.url
+            ? { ...feed, items: [...feed.items, episode] }
+            : feed,
+        ),
+      );
+      vi.spyOn(plugin, "getActiveDashboardView").mockResolvedValue({
+        refresh: vi.fn(),
+      } as never);
+
+      await plugin.refreshFeeds(run === "single" ? [feedA] : [feedA, feedB]);
+
+      expect(plugin.settings.playbackQueue?.entries).toEqual([
+        { feedId: "feed-a", guid: "new-episode" },
+      ]);
+      expect(plugin.saveData).toHaveBeenCalledTimes(1);
+      const label = run === "single" ? "Feed A" : "2 feeds";
+      expect(getNoticeMessages(consoleLogSpy)).toContain(
+        `Feeds refreshed: ${label}, 1 added to the queue`,
+      );
+    },
+  );
+
   it("swallows direct refresh errors and shows an error Notice", async () => {
     const plugin = createPluginWithSettings([createFeed()]);
     vi.spyOn(Date, "now").mockReturnValue(9_876);

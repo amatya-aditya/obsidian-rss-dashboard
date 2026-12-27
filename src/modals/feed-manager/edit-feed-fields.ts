@@ -1,5 +1,6 @@
 import type {
   ArticleContentFirst,
+  AutoQueueSettings,
   Feed,
   FeedEncoding,
   FeedKeywordRulesSettings,
@@ -13,6 +14,7 @@ export interface EditFeedFields {
   customTags: string[];
   feedEncoding: FeedEncoding;
   articleContentFirst: ArticleContentFirst | undefined;
+  autoQueuePosition: AutoQueueSettings["position"] | undefined;
   autoDeleteDuration: number;
   maxItemsLimit: number;
   scanInterval: number;
@@ -34,6 +36,7 @@ export function readEditFeedFields(
     customTags: [...(feed.customTags ?? [])],
     feedEncoding: feed.feedEncoding ?? "auto",
     articleContentFirst: feed.articleContentFirst,
+    autoQueuePosition: feed.autoQueue?.position,
     autoDeleteDuration: feed.autoDeleteDuration || 0,
     maxItemsLimit: feed.maxItemsLimit ?? defaultMaxItems,
     scanInterval: feed.scanInterval ?? 0,

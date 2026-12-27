@@ -41,6 +41,7 @@ import type {
 } from "./freshrss-connection-service";
 import { openFreshRssSession } from "./freshrss-session";
 import type { FreshRssTwoWaySync } from "./freshrss-two-way-sync";
+import type { ArrivedArticle } from "./playback-queue-service";
 
 type ScopeRepository = Pick<
   FreshRssConnectionScopeRepository,
@@ -77,6 +78,7 @@ export class FreshRssConnectionSetup {
       expectedFeedUrl: string,
     ) => Promise<Feed["items"] | null>,
     private readonly twoWay?: FreshRssTwoWaySync,
+    private readonly autoQueue?: (arrived: readonly ArrivedArticle[]) => number,
   ) {}
 
   public async saveConfiguration(
@@ -194,6 +196,7 @@ export class FreshRssConnectionSetup {
       readOrphanFeedItems: (feedId, expectedFeedUrl) =>
         this.readOrphanFeedItems?.(feedId, expectedFeedUrl) ??
         Promise.resolve(null),
+      ...(this.autoQueue ? { autoQueue: this.autoQueue } : {}),
       ...(statePort ? { statePort } : {}),
     });
     return coordinator.run({ endpoint, credentials, scope, owner });

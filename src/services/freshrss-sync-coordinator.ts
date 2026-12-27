@@ -43,6 +43,7 @@ import {
 } from "./freshrss-article-state-exchange";
 import { openFreshRssSession } from "./freshrss-session";
 import type { FreshRssStatePort } from "./freshrss-two-way-sync";
+import type { ArrivedArticle } from "./playback-queue-service";
 import { getMetadataPath } from "./metadata-location";
 import { articleStateFromItem } from "./user-state-journal";
 
@@ -70,6 +71,8 @@ export type FreshRssSyncOutcome =
       failedFeedCount: number;
       limitedFeedCount: number;
       importedArticleCount: number;
+      /** New episodes added to the playback queue; absent when none. */
+      queuedCount?: number;
       partial: boolean;
       /** Only present while two-way sync is on. */
       articleStates?: FreshRssStateExchangeSummary;
@@ -104,6 +107,8 @@ export interface FreshRssSyncCoordinatorDeps {
     feedId: string,
     expectedFeedUrl: string,
   ) => Promise<FeedItem[] | null>;
+  /** Adds new episodes to the playback queue; returns how many (#2309). */
+  autoQueue?: (arrived: readonly ArrivedArticle[]) => number;
   /** Present while two-way sync of article states is on. */
   statePort?: FreshRssStatePort;
 }
@@ -122,6 +127,7 @@ interface FreshRssSyncAccumulator {
   failedFeedCount: number;
   limitedFeedCount: number;
   importedArticleCount: number;
+  arrived: readonly ArrivedArticle[];
   partial: boolean;
   settingsChanged: boolean;
   changedFeedIds: Set<string>;
@@ -642,6 +648,7 @@ function createSyncAccumulator(
     failedFeedCount: 0,
     limitedFeedCount: 0,
     importedArticleCount: 0,
+    arrived: [],
     partial: false,
     settingsChanged: false,
     changedFeedIds: new Set(),
@@ -761,6 +768,7 @@ export class FreshRssSyncCoordinator {
       owner,
     });
     const articleStates = exchange && (await this.finishExchange(exchange));
+    const queuedCount = await this.queueArrived(syncState.arrived);
 
     return {
       outcome: "synced",
@@ -772,8 +780,25 @@ export class FreshRssSyncCoordinator {
       limitedFeedCount: syncState.limitedFeedCount,
       importedArticleCount: syncState.importedArticleCount,
       partial: syncState.partial,
+      ...(queuedCount > 0 ? { queuedCount } : {}),
       ...(articleStates ? { articleStates } : {}),
     };
+  }
+
+  /** Waits for the commit, because a failed one takes the articles back. */
+  private async queueArrived(
+    arrived: readonly ArrivedArticle[],
+  ): Promise<number> {
+    const count = this.deps.autoQueue?.(arrived) ?? 0;
+    if (count > 0) {
+      try {
+        await this.deps.saveSettings();
+      } catch (error) {
+        // The pull itself is saved, and the next save writes the queue.
+        console.error("[RSS Dashboard] Could not save the queue:", error);
+      }
+    }
+    return count;
   }
 
   /** Null while two-way sync is off. Sends changes, but applies none here. */
@@ -929,9 +954,11 @@ export class FreshRssSyncCoordinator {
       });
     }
     if (newItems.length > 0) {
-      syncState.importedArticleCount += updatedFeed.items.filter(
-        (item) => !heldGuids.has(item.guid),
-      ).length;
+      const arrived = updatedFeed.items
+        .filter((item) => !heldGuids.has(item.guid))
+        .map(({ guid }) => ({ feedUrl: updatedFeed.url, guid }));
+      syncState.importedArticleCount += arrived.length;
+      syncState.arrived = [...syncState.arrived, ...arrived];
       syncState.settingsChanged = true;
       syncState.changedFeedIds.add(feedId);
     }
