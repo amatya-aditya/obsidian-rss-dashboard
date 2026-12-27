@@ -709,34 +709,9 @@
   outline-offset: 1px;
 }
 
-.rss-reader-podcast-container .podcast-timestamp-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--size-4-2);
-  margin-top: var(--size-4-3);
-}
-
 /* Obsidian gives buttons the arrow cursor. */
 .rss-reader-podcast-container button:not(:disabled, [aria-disabled="true"]) {
   cursor: pointer;
-}
-
-/* Narrow enough that both buttons share one row on a phone. */
-.rss-reader-podcast-container .podcast-timestamp-actions button {
-  display: inline-flex;
-  gap: var(--size-4-1);
-  padding-inline: 10px;
-}
-
-.rss-reader-podcast-container
-  .podcast-timestamp-actions
-  button.rss-note-marker-toggle[hidden] {
-  display: none;
-}
-
-.rss-reader-podcast-container .podcast-timestamp-actions [aria-pressed="true"] {
-  color: var(--text-accent);
 }
 
 /* The note's timestamps with their text, below either player. */
@@ -892,117 +867,244 @@
   display: none;
 }
 
-/* Episode details (collapsible notes + metadata) */
-.podcast-episode-details {
+/* Chapters, timestamps and episode details as tabs. The themes set the
+   --rss-podcast-tab-* colors. */
+.rss-reader-podcast-container .podcast-episode-tabs {
   margin-top: 12px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 12px;
-  background: var(--background-secondary);
-  overflow: hidden;
+  color: var(--rss-podcast-tab-text);
 }
 
-.rss-reader-podcast-container .podcast-episode-details > summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  font-weight: 700;
-  color: var(--text-normal);
-  background: var(--background-primary);
-  border-bottom: 1px solid transparent;
-  user-select: none;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.podcast-episode-details > summary::-webkit-details-marker {
+.rss-reader-podcast-container .podcast-episode-tabs[hidden],
+.rss-reader-podcast-container .podcast-episode-tabs [hidden] {
   display: none;
 }
 
-.podcast-episode-details > summary::before {
-  content: "▾";
-  color: var(--text-muted);
-  font-weight: 900;
-  transform: rotate(-90deg);
-  transition: transform 0.15s ease;
-  width: 14px;
-  text-align: center;
+.podcast-episode-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--rss-podcast-tab-line);
 }
 
-.rss-reader-podcast-container .podcast-episode-details > summary:hover {
-  background: var(--background-modifier-hover);
+/* The theme attribute outranks each theme's fill for plain buttons. */
+.rss-reader-podcast-container[data-podcast-theme]
+  .podcast-episode-tabs
+  button[type="button"] {
+  height: auto;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.podcast-episode-details > summary:focus-visible {
-  outline: 2px solid var(--interactive-accent);
+.rss-reader-podcast-container[data-podcast-theme]
+  .podcast-episode-tabs
+  button[type="button"]:is(:hover, [aria-current="true"]) {
+  background: var(--rss-podcast-tab-hover);
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button[type="button"]:focus-visible {
+  outline: 2px solid var(--rss-podcast-tab-accent);
   outline-offset: -2px;
 }
 
-.podcast-episode-details[open] > summary {
-  border-bottom-color: var(--background-modifier-border);
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-episode-tab[type="button"] {
+  min-height: 42px;
+  margin-bottom: -1px;
+  padding: 0 10px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--rss-podcast-tab-muted);
+  font-size: var(--font-ui-small);
 }
 
-.podcast-episode-details[open] > summary::before {
-  transform: rotate(0deg);
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-episode-tab[type="button"][aria-selected="true"] {
+  border-bottom-color: var(--rss-podcast-tab-accent);
+  color: var(--rss-podcast-tab-text);
+  font-weight: var(--font-semibold);
 }
 
-.podcast-episode-details-body {
-  padding: 12px;
+.podcast-episode-tab-count:not(:empty) {
+  margin-inline-start: 5px;
+  color: var(--rss-podcast-tab-muted);
+  font-weight: var(--font-normal);
 }
 
-.podcast-episode-meta-grid {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 6px 12px;
-  align-items: baseline;
+.podcast-episode-tab-panel {
+  padding-top: 6px;
 }
 
-.podcast-episode-meta-label {
-  font-size: 0.8rem;
-  font-weight: 650;
-  color: var(--text-muted);
-  white-space: nowrap;
+.rss-reader-podcast-container ol.podcast-chapter-list {
+  max-height: 272px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
-.podcast-episode-meta-value {
-  font-size: 0.9rem;
-  color: var(--text-normal);
+.podcast-chapter-list li {
+  margin: 0;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-tab-row[type="button"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px;
+  border-radius: var(--radius-m);
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  .podcast-tab-row[aria-current="true"] {
+  font-weight: var(--font-semibold);
+}
+
+.podcast-tab-row-time,
+.podcast-episode-tabs .rss-note-marker-time {
+  flex: none;
+  min-width: 44px;
+  color: var(--rss-podcast-tab-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.podcast-tab-row-time svg {
+  display: block;
+}
+
+.podcast-tab-row-text {
+  flex: 1;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.podcast-episode-meta-value a {
-  color: var(--interactive-accent);
-  text-decoration: none;
+.podcast-tab-row-length {
+  flex: none;
+  color: var(--rss-podcast-tab-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  font-variant-numeric: tabular-nums;
 }
 
-.podcast-episode-meta-value a:hover {
-  text-decoration: underline;
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  .rss-note-marker-list
+  button[type="button"] {
+  gap: 12px;
 }
 
-.podcast-episode-notes {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--background-modifier-border);
+.podcast-episode-tabs .rss-note-marker-empty {
+  color: var(--rss-podcast-tab-muted);
 }
 
-.podcast-episode-notes-title {
-  font-size: 0.85rem;
-  font-weight: 750;
-  color: var(--text-muted);
-  margin-bottom: 8px;
+.podcast-timestamp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding-inline: 8px 0;
+  color: var(--rss-podcast-tab-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.podcast-timestamp-toolbar label {
+  display: flex;
+  align-items: center;
+}
+
+/* Below the list, so it stays in place while a long list scrolls. */
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-add-timestamp[type="button"] {
+  margin-top: 6px;
+  border-top: 1px solid var(--rss-podcast-tab-line);
+  border-radius: 0;
+  color: var(--rss-podcast-tab-accent);
+  font-weight: var(--font-semibold);
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-tab-link[type="button"] {
+  padding: 8px 4px;
+  color: var(--rss-podcast-tab-accent);
+  font-size: var(--font-ui-smaller);
+}
+
+.podcast-episode-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 6px 0 10px;
+  color: var(--rss-podcast-tab-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.podcast-episode-meta-entry {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  :is(.podcast-episode-meta, .podcast-episode-notes-body)
+  a {
+  color: var(--rss-podcast-tab-accent);
 }
 
 .podcast-episode-notes-body {
-  line-height: 1.45;
-  color: var(--text-normal);
+  position: relative;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.podcast-episode-notes-body.is-folded {
+  max-height: 160px;
+  overflow: hidden;
+  mask-image: linear-gradient(#000 60%, transparent);
 }
 
 .podcast-episode-notes-body pre {
   white-space: pre-wrap;
+}
+
+.rss-reader-podcast-container
+  .podcast-episode-tabs
+  button.podcast-time-link[type="button"] {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  color: var(--rss-podcast-tab-accent);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  vertical-align: baseline;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .rss-reader-podcast-container
+    .podcast-episode-tabs
+    button:is(
+      .podcast-episode-tab,
+      .podcast-tab-row,
+      .podcast-tab-link
+    )[type="button"] {
+    min-height: 44px;
+  }
 }
 
 /* Episode list */

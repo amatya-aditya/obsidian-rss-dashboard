@@ -4,6 +4,7 @@ since: 2.0.0
 verified: 9bb49ab4
 covers:
   - src/components/podcast-episode-list.ts
+  - src/components/podcast-episode-tabs.ts
   - src/components/seek-bar-chapter-breaks.ts
   - src/services/podcast-deletion-queue.ts
   - src/services/podcast-download-paths.ts
@@ -11,6 +12,7 @@ covers:
   - src/services/podcast-download-service.ts
   - src/settings/tabs/downloaded-podcasts-section.ts
   - src/utils/podcast-chapters.ts
+  - src/utils/timestamp-links.ts
   - src/views/podcast-download-menu.ts
   - src/views/podcast-episode-details.ts
   - src/views/podcast-notes.ts
@@ -33,9 +35,9 @@ To continue with the next episode by itself, turn on **Autoplay next episode** a
 
 The plugin remembers where you stopped. To turn this off, use **Settings → RSS Dashboard → Media → Remember playback progress**. To change the look of the player, use **Player theme** on the same page.
 
-<!-- screenshot: podcast-player-markers | The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it | desktop, dark theme -->
+<!-- screenshot: podcast-player-markers | The podcast player with chapter markers and note markers on the seek bar and the Timestamps tab open below it | desktop, dark theme -->
 
-> **Screenshot placeholder:** The podcast player with chapter markers and note markers on the seek bar and the Add timestamp button below it.
+> **Screenshot placeholder:** The podcast player with chapter markers and note markers on the seek bar and the Timestamps tab open below it.
 
 If an episode does not play, see [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md#an-episode-does-not-play).
 
@@ -47,17 +49,19 @@ If the episode description lists chapter times, small breaks in the seek bar sho
 
 When many chapters start close together, some breaks are left out. The name of the current chapter always shows below the bar.
 
-Many shows list no times, so most episodes have no markers. To hide them, turn off **Settings → RSS Dashboard → Media → Show chapter markers on the seek bar**, or run **RSS Dashboard: Toggle podcast chapter markers**.
+The **Chapters** tab below the bar lists every chapter with its start time, title and length. Select one to jump there. The current chapter is highlighted. Times in the show notes, in the **About** tab, also move the playhead when you select them.
+
+Many shows list no times, so most episodes have no markers and no **Chapters** tab. To hide the markers on the bar, turn off **Settings → RSS Dashboard → Media → Show chapter markers on the seek bar**, or run **RSS Dashboard: Toggle podcast chapter markers**.
 
 ## Add a timestamp to an episode note
 
 _Added in 3.0.0._
 
-1. Select **Add timestamp** below the seek bar, or press `Shift+M` while the player has focus.
+1. Open the **Timestamps** tab below the seek bar and select **Add timestamp**, its last row, or press `Shift+M` while the player has focus.
 2. The episode's note opens with a new link under **Timestamps**, and the cursor is ready for your comment. If the episode has no saved note yet, the plugin saves one first.
 3. Switch back to the Reader to return to the player.
 
-Select a timestamp link in the note to jump to that moment. Your timestamps also appear as small arrows above the seek bar, with your comment as the preview. A list below the player shows each time with your text. Select a line to jump to that moment, and edit the text in the note itself. **Hide notes** and **Show notes** switch both off and on, and appear only when the note has timestamps.
+Select a timestamp link in the note to jump to that moment. Your timestamps also appear as small arrows above the seek bar, with your comment as the preview. The **Timestamps** tab lists each time with your text. Select a line to jump to that moment. To edit the text, select **Open note**. To hide the arrows, turn off **Arrows on the bar**. Both appear only when the note has timestamps.
 
 To capture while you type in the note, give **RSS Dashboard: Add podcast timestamp** a hotkey in Obsidian's **Hotkeys** settings. It has none by default.
 

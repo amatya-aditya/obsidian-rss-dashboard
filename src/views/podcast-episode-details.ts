@@ -7,6 +7,8 @@ import { formatBytes } from "../utils/format-bytes";
 interface EpisodeMetaEntry {
   label: string;
   value: string;
+  /** What the line shows. Screen readers get both. Default: the value. */
+  shows?: "label" | "both";
   /**
    * Anchored value. Must already be an openable http(s) URL: `renderMetaGrid`
    * assigns this straight to an anchor's `href` with no further check, so a
@@ -44,7 +46,9 @@ function buildLeadingMetaEntries(item: FeedItem): EpisodeMetaEntry[] {
     const d = new Date(item.pubDate);
     entries.push({
       label: "Published",
-      value: Number.isNaN(d.getTime()) ? item.pubDate : d.toLocaleString(),
+      value: Number.isNaN(d.getTime())
+        ? item.pubDate
+        : d.toLocaleDateString(undefined, { dateStyle: "medium" }),
     });
   }
 
@@ -54,9 +58,8 @@ function buildLeadingMetaEntries(item: FeedItem): EpisodeMetaEntry[] {
   const author = itemAuthorText(item).trim();
   if (author) entries.push({ label: "Author", value: author });
 
-  if (typeof item.explicit === "boolean") {
-    entries.push({ label: "Explicit", value: item.explicit ? "Yes" : "No" });
-  }
+  if (item.explicit)
+    entries.push({ label: "Explicit", value: "Yes", shows: "label" });
 
   return entries;
 }
@@ -65,12 +68,21 @@ function buildTrailingMetaEntries(item: FeedItem): EpisodeMetaEntry[] {
   const entries: EpisodeMetaEntry[] = [];
 
   if (typeof item.season === "number")
-    entries.push({ label: "Season", value: String(item.season) });
+    entries.push({
+      label: "Season",
+      value: String(item.season),
+      shows: "both",
+    });
   if (typeof item.episode === "number")
-    entries.push({ label: "Episode", value: String(item.episode) });
+    entries.push({
+      label: "Episode",
+      value: String(item.episode),
+      shows: "both",
+    });
 
   const episodeType = (item.episodeType || "").trim();
-  if (episodeType) entries.push({ label: "Type", value: episodeType });
+  if (episodeType && episodeType.toLowerCase() !== "full")
+    entries.push({ label: "Type", value: episodeType });
 
   const category = (item.category || "").trim();
   if (category) entries.push({ label: "Category", value: category });
@@ -93,60 +105,51 @@ function buildTrailingMetaEntries(item: FeedItem): EpisodeMetaEntry[] {
   return entries;
 }
 
-function renderMetaGrid(body: HTMLElement, entries: EpisodeMetaEntry[]): void {
-  const grid = body.createDiv({ cls: "podcast-episode-meta-grid" });
-  entries.forEach((entry) => {
-    grid.createDiv({
-      cls: "podcast-episode-meta-label",
-      text: entry.label,
+function renderMeta(body: HTMLElement, entries: EpisodeMetaEntry[]): void {
+  const meta = body.createDiv({ cls: "podcast-episode-meta" });
+  for (const { label, value, shows, href } of entries) {
+    const entry = meta.createSpan({ cls: "podcast-episode-meta-entry" });
+    entry.createSpan({
+      cls: [
+        "podcast-episode-meta-label",
+        ...(shows ? [] : ["rss-dashboard-visually-hidden"]),
+      ],
+      text: label,
     });
-    const valueEl = grid.createDiv({ cls: "podcast-episode-meta-value" });
-    if (entry.href) {
-      const a = valueEl.createEl("a", {
-        text: entry.value,
-        attr: { href: entry.href },
-      });
+    entry.appendText(" ");
+    const valueEl = entry.createSpan({
+      cls: [
+        "podcast-episode-meta-value",
+        ...(shows === "label" ? ["rss-dashboard-visually-hidden"] : []),
+      ],
+    });
+    if (href) {
+      const a = valueEl.createEl("a", { text: value, attr: { href } });
       a.target = "_blank";
       a.rel = "noopener noreferrer";
     } else {
-      valueEl.textContent = entry.value;
+      valueEl.textContent = value;
     }
-  });
+  }
 }
 
-function renderNotes(body: HTMLElement, notesHtml: string): void {
-  const notes = body.createDiv({ cls: "podcast-episode-notes" });
-  notes.createDiv({
-    cls: "podcast-episode-notes-title",
-    text: "Show notes",
-  });
-  const notesBody = notes.createDiv({ cls: "podcast-episode-notes-body" });
-  sanitizeAndAppendHtml(notesBody, notesHtml);
-}
-
+/**
+ * Fills the player's About tab. Returns the element with the show notes, or
+ * null when the episode has none.
+ */
 export function renderEpisodeDetails(
-  playerEl: HTMLElement,
+  body: HTMLElement,
   item: FeedItem,
-  theme: string,
-): void {
-  const notesHtml = selectEpisodeNotesHtml(item);
+): HTMLElement | null {
   const entries = [
     ...buildLeadingMetaEntries(item),
     ...buildTrailingMetaEntries(item),
   ];
+  if (entries.length > 0) renderMeta(body, entries);
 
-  const hasNotes = Boolean(notesHtml && notesHtml.trim());
-  const hasMeta = entries.length > 0;
-  if (!hasNotes && !hasMeta) return;
-
-  const details = playerEl.createEl("details", {
-    cls: "podcast-episode-details",
-  });
-  details.setAttribute("data-podcast-theme", theme);
-
-  details.createEl("summary", { text: "Episode details" });
-  const body = details.createDiv({ cls: "podcast-episode-details-body" });
-
-  if (hasMeta) renderMetaGrid(body, entries);
-  if (hasNotes) renderNotes(body, notesHtml);
+  const notesHtml = selectEpisodeNotesHtml(item);
+  if (!notesHtml.trim()) return null;
+  const notesBody = body.createDiv({ cls: "podcast-episode-notes-body" });
+  sanitizeAndAppendHtml(notesBody, notesHtml);
+  return notesBody;
 }

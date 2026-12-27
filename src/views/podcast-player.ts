@@ -3,10 +3,7 @@ import { App, setIcon, Menu, Notice } from "obsidian";
 import { PodcastEpisodeList } from "../components/podcast-episode-list";
 import { MediaService } from "../services/media-service";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
-import {
-  renderEpisodeDetails,
-  selectEpisodeNotesHtml,
-} from "./podcast-episode-details";
+import { selectEpisodeNotesHtml } from "./podcast-episode-details";
 import { PodcastSourceSwitch } from "./podcast-source-switch";
 import { createIconButton } from "../utils/icon-button";
 import { createLiveRegion, type LiveRegion } from "../utils/live-region";
@@ -24,7 +21,10 @@ import type { PodcastNotesActions } from "./podcast-notes";
 import { isDomNode } from "../utils/dom-node";
 import { SeekBarChapterBreaks } from "../components/seek-bar-chapter-breaks";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
-import { NoteMarkerList } from "../components/note-marker-list";
+import {
+  PodcastEpisodeTabs,
+  type PodcastEpisodeTab,
+} from "../components/podcast-episode-tabs";
 import {
   attachLocalDownloadCaveat,
   describePodcastAudioAction,
@@ -130,11 +130,10 @@ export class PodcastPlayer {
   private markerLayer: SeekBarMarkerLayer | null = null;
   private chapterBreaks: SeekBarChapterBreaks | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
-  private readonly noteList = new NoteMarkerList();
-  private timestampActionsEl: HTMLElement | null = null;
+  private episodeTabs: PodcastEpisodeTabs | null = null;
+  private selectedEpisodeTab: PodcastEpisodeTab | null = null;
   private noteMarkersVisible = true;
   /** Hidden while the episode's note has no timestamps to show. */
-  private noteMarkerToggleEl: HTMLElement | null = null;
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private readonly notes?: PodcastNotesActions;
@@ -529,6 +528,7 @@ export class PodcastPlayer {
     this.progressWrapperEl = null;
     this.progressAreaEl = null;
     this.chapterLabelEl = null;
+    this.episodeTabs = null;
     this.progressFilledEl = null;
     this.sleepBandEl = null;
     this.sleepTimerMenu?.hide();
@@ -568,7 +568,8 @@ export class PodcastPlayer {
 
     this.renderPlaybackError();
 
-    this.renderEpisodeDetailsUnderProgress();
+    this.renderEpisodeTabs();
+    this.syncChapterMarkers();
 
     if (this.currentItem) {
       this.queue?.render(
@@ -984,10 +985,8 @@ export class PodcastPlayer {
       attr: { "aria-live": "polite", "aria-atomic": "true" },
     });
     this.chapterLabelEl.hidden = true;
-    this.renderTimestampControls(progressArea);
 
     this.bindSeekHandlers();
-    this.syncChapterMarkers();
   }
 
   canCaptureTimestamp(): boolean {
@@ -1017,73 +1016,63 @@ export class PodcastPlayer {
     ) {
       return false;
     }
-    if (this.audioElement?.readyState) this.seekTo(seconds);
-    else this.pendingTimestampSeek = seconds;
+    this.seekWhenReady(seconds);
     return true;
   }
 
-  private renderTimestampControls(progressArea: HTMLElement): void {
+  private seekWhenReady(seconds: number): void {
+    if (this.audioElement?.readyState) this.seekTo(seconds);
+    else this.pendingTimestampSeek = seconds;
+  }
+
+  private renderEpisodeTabs(): void {
     const item = this.currentItem;
-    if (!item || !this.hasAudioForCurrentItem || !this.notes?.identity(item))
-      return;
-
-    const actions = progressArea.createDiv({
-      cls: "podcast-timestamp-actions",
+    if (!item || !this.playerEl) return;
+    const canCapture = this.canCaptureTimestamp();
+    if (canCapture) this.bindTimestampKey(this.playerEl);
+    this.episodeTabs = new PodcastEpisodeTabs(this.playerEl, item, {
+      onSeek: this.hasAudioForCurrentItem
+        ? (seconds) => this.seekWhenReady(seconds)
+        : null,
+      onAddTimestamp: canCapture ? () => void this.captureTimestamp() : null,
+      onOpenNote: () => void this.notes?.open(item),
+      areArrowsVisible: () => this.noteMarkersVisible,
+      onShowArrows: (visible) => {
+        this.noteMarkersVisible = visible;
+        void this.syncNoteMarkers();
+      },
+      selected: this.selectedEpisodeTab,
+      onSelect: (tab) => {
+        this.selectedEpisodeTab = tab;
+      },
     });
-    this.timestampActionsEl = actions;
-    if (this.canCaptureTimestamp()) {
-      const captureButton = actions.createEl("button", {
-        attr: { type: "button" },
-      });
-      setIcon(
-        captureButton.createSpan({ attr: { "aria-hidden": "true" } }),
-        "clock",
-      );
-      captureButton.createSpan({ text: "Add timestamp" });
-      captureButton.addEventListener(
-        "click",
-        () => void this.captureTimestamp(),
-      );
+  }
 
-      this.playerEl?.addEventListener("keydown", (event) => {
-        if (
-          event.key.toLowerCase() !== "m" ||
-          !event.shiftKey ||
-          event.altKey ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.repeat ||
-          event.isComposing
-        )
-          return;
-        const target = event.target;
-        if (
-          isDomNode(target) &&
-          target.instanceOf(HTMLElement) &&
-          (target.isContentEditable ||
-            target.matches("input:not([type=range]), textarea, select"))
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
-        void this.captureTimestamp();
-      });
-    }
-
-    const toggle = actions.createEl("button", {
-      cls: "rss-note-marker-toggle",
-      text: this.noteMarkersVisible ? "Hide notes" : "Show notes",
-      attr: { type: "button", "aria-pressed": String(this.noteMarkersVisible) },
-    });
-    toggle.hidden = true;
-    this.noteMarkerToggleEl = toggle;
-    toggle.addEventListener("click", () => {
-      this.noteMarkersVisible = !this.noteMarkersVisible;
-      toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
-      toggle.textContent = this.noteMarkersVisible
-        ? "Hide notes"
-        : "Show notes";
-      void this.syncNoteMarkers();
+  private bindTimestampKey(playerEl: HTMLElement): void {
+    playerEl.addEventListener("keydown", (event) => {
+      if (
+        event.key.toLowerCase() !== "m" ||
+        !event.shiftKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.repeat ||
+        event.isComposing
+      )
+        return;
+      const target = event.target;
+      if (
+        isDomNode(target) &&
+        target.instanceOf(HTMLElement) &&
+        (target.isContentEditable ||
+          target.matches(
+            "input:not([type=range], [type=checkbox]), textarea, select",
+          ))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      void this.captureTimestamp();
     });
   }
 
@@ -1091,7 +1080,6 @@ export class PodcastPlayer {
     const request = ++this.noteMarkersRequest;
     const item = this.currentItem;
     const wrapper = this.progressWrapperEl;
-    if (!this.noteMarkersVisible) this.clearNoteMarkers();
     if (!this.notes || !item || !wrapper) {
       this.clearNoteMarkers();
       return;
@@ -1101,7 +1089,8 @@ export class PodcastPlayer {
     this.notesFilePath = snapshot?.path ?? null;
     this.clearNoteMarkers();
     const hasMarkers = snapshot !== null && snapshot.markers.length > 0;
-    this.noteMarkerToggleEl?.toggleAttribute("hidden", !hasMarkers);
+    this.episodeTabs?.setTimestamps(snapshot?.markers ?? []);
+    this.episodeTabs?.setActiveTime(this.sourceSwitch.position());
     if (!hasMarkers || !this.noteMarkersVisible) return;
 
     const layer = new SeekBarMarkerLayer(wrapper, {
@@ -1118,17 +1107,11 @@ export class PodcastPlayer {
       }),
     );
     this.noteMarkerLayer = layer;
-    if (this.timestampActionsEl) {
-      this.noteList.show(this.timestampActionsEl, snapshot.markers, (seconds) =>
-        this.seekTo(seconds),
-      );
-      this.noteList.setActiveTime(this.sourceSwitch.position());
-    }
   }
 
   private clearNoteMarkers(): void {
     this.noteMarkerLayer?.destroy();
-    this.noteList.hide();
+    this.noteMarkerLayer = null;
   }
 
   /** Seek without changing play or pause state, redrawing the sleep band now. */
@@ -1206,11 +1189,6 @@ export class PodcastPlayer {
         activeWindow.addEventListener("touchend", upHandler);
       });
     }
-  }
-
-  private renderEpisodeDetailsUnderProgress(): void {
-    if (!this.currentItem || !this.playerEl) return;
-    renderEpisodeDetails(this.playerEl, this.currentItem, this.theme);
   }
 
   refreshPlaylistTags(_episodeGuid?: string): void {
@@ -1811,21 +1789,26 @@ export class PodcastPlayer {
       this.chapterLabelEl.textContent = "";
       this.chapterLabelEl.hidden = true;
     }
+
+    // With the duration known, a timestamp at or past the end is dropped
+    // (DEC-005). The Chapters tab does not wait for it, and the setting covers
+    // the markers on the bar only.
+    const duration = this.getFiniteDuration();
+    this.chapters = parsePodcastChapters(
+      this.currentNotesHtml,
+      duration ?? undefined,
+    );
+    this.episodeTabs?.setChapters(this.chapters, duration);
+    this.episodeTabs?.setActiveTime(this.sourceSwitch.position());
     if (
       !this.chapterMarkersEnabled ||
       !this.progressWrapperEl ||
-      !this.progressAreaEl
+      !this.progressAreaEl ||
+      duration === null ||
+      this.chapters.length === 0
     ) {
       return;
     }
-
-    const duration = this.getFiniteDuration();
-    if (duration === null) return;
-
-    // Parse again with the duration so a timestamp at or past the end is
-    // dropped (DEC-005); the pre-metadata parse ran without it.
-    this.chapters = parsePodcastChapters(this.currentNotesHtml, duration);
-    if (this.chapters.length === 0) return;
 
     const layer = new SeekBarMarkerLayer(this.progressWrapperEl, {
       getDuration: () => this.getFiniteDuration(),
@@ -1879,7 +1862,7 @@ export class PodcastPlayer {
   private updateChapterState(): void {
     const seconds = this.sourceSwitch.position();
     this.markerLayer?.setActiveTime(seconds);
-    this.noteList.setActiveTime(seconds);
+    this.episodeTabs?.setActiveTime(seconds);
     const label = this.chapterLabelEl;
     if (!label || !this.markerLayer) return;
 
