@@ -6,6 +6,7 @@ import type {
 } from "../services/playback-queue-service";
 import { queuedMediaKind } from "../services/playback-queue-service";
 import type { FeedItem } from "../types/types";
+import { createIconButton } from "../utils/icon-button";
 import { describeLength } from "../utils/media-length";
 import { PlayClock } from "../utils/play-clock";
 
@@ -17,24 +18,29 @@ let shownNotice: Notice | null = null;
 
 /**
  * Says what happened to the queue and offers the way back. It replaces the one
- * before it, whose Undo would also take back what was done since.
+ * before it, whose Undo would also take back what was done since. Pass
+ * `openQueue` where the queue is out of sight, to offer the way there too.
  */
 export function showQueueUndo(
   message: string,
   change: QueueChange | null,
+  openQueue?: () => void,
 ): void {
   if (!change) return;
   shownNotice?.hide();
   shownNotice = new Notice(
     createFragment((fragment) => {
       fragment.createSpan({ text: message });
-      fragment
-        .createEl("button", {
-          cls: "rss-dashboard-queue-undo",
-          text: "Undo",
-          attr: { type: "button" },
-        })
-        .addEventListener("click", () => change.undo());
+      const addButton = (text: string, onClick: () => void): void =>
+        fragment
+          .createEl("button", {
+            cls: "rss-dashboard-queue-notice-button",
+            text,
+            attr: { type: "button" },
+          })
+          .addEventListener("click", onClick);
+      addButton("Undo", () => change.undo());
+      if (openQueue) addButton("Show queue", openQueue);
     }),
     UNDO_NOTICE_MS,
   );
@@ -174,7 +180,9 @@ export class QueuePlayback implements PlayerQueueHooks {
     const waiting = this.queue.upNext(current);
 
     const header = upNextEl.createDiv("rss-dashboard-up-next-header");
+    setIcon(header.createSpan("rss-dashboard-up-next-icon"), "list-music");
     header.createEl("h4", { text: "Up next" });
+    this.renderSteps(header, current);
     this.addButton(header, "Open queue", () => this.host.openQueue());
 
     if (waiting.length > 0) this.renderWaiting(upNextEl, waiting);
@@ -201,7 +209,27 @@ export class QueuePlayback implements PlayerQueueHooks {
     if (kind && this.queue.canEdit()) {
       this.renderActions(upNextEl, current, kind, isQueued);
     }
-    if (focused) upNextEl.querySelector("button")?.focus();
+    if (focused) {
+      upNextEl
+        .querySelector<HTMLButtonElement>("button:not(:disabled)")
+        ?.focus();
+    }
+  }
+
+  /** Steps through the queue in its own order. Nothing leaves the queue. */
+  private renderSteps(header: HTMLElement, current: FeedItem): void {
+    const { previous, next } = this.queue.neighbors(current);
+    const add = (name: string, icon: string, to: QueuedMedia | null): void => {
+      createIconButton({
+        parent: header,
+        cls: "clickable-icon",
+        label: to ? `${name}: ${to.item.title}` : name,
+        icon,
+        onClick: () => to && this.play(to.item),
+      }).disabled = to === null;
+    };
+    add("Previous in the queue", "skip-back", previous);
+    add("Next in the queue", "skip-forward", next);
   }
 
   private renderWaiting(parent: HTMLElement, waiting: QueuedMedia[]): void {
@@ -241,10 +269,14 @@ export class QueuePlayback implements PlayerQueueHooks {
       return;
     }
     this.addButton(actions, "Play next", () =>
-      showQueueUndo("Plays next", this.queue.add(current, "next")),
+      showQueueUndo("Plays next", this.queue.add(current, "next"), () =>
+        this.host.openQueue(),
+      ),
     );
     this.addButton(actions, "Add to queue", () =>
-      showQueueUndo("Added to the queue", this.queue.add(current, "end")),
+      showQueueUndo("Added to the queue", this.queue.add(current, "end"), () =>
+        this.host.openQueue(),
+      ),
     );
   }
 

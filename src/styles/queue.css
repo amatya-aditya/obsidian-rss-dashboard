@@ -186,7 +186,7 @@
   transition: transform 0.2s ease-out;
 }
 
-.rss-dashboard-queue-undo {
+.rss-dashboard-queue-notice-button {
   margin-inline-start: 12px;
 }
 
@@ -226,12 +226,18 @@
 .rss-dashboard-up-next-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .rss-dashboard-up-next .rss-dashboard-up-next-header h4 {
+  flex: 1;
   margin: 0;
+  font-size: var(--font-ui-medium);
+  white-space: nowrap;
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-header button:disabled {
+  opacity: 0.4;
 }
 
 .rss-dashboard-up-next ol.rss-dashboard-up-next-list {

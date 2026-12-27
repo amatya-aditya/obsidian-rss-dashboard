@@ -222,6 +222,23 @@ export class PlaybackQueueService {
     ];
   }
 
+  /** What stands before and after `current` in the queue's own order. */
+  neighbors(current: FeedItem): {
+    previous: QueuedMedia | null;
+    next: QueuedMedia | null;
+  } {
+    const items = this.items();
+    const currentKey = this.keyOf(current);
+    const index = items.findIndex(({ key }) => key === currentKey);
+    if (index < 0) {
+      return { previous: null, next: this.upNext(current)[0] ?? null };
+    }
+    return {
+      previous: items[index - 1] ?? null,
+      next: items[index + 1] ?? null,
+    };
+  }
+
   /** Asks the player that opens `item` next to start playing at once. */
   requestStart(item: FeedItem): void {
     this.startRequest = this.keyOf(item);

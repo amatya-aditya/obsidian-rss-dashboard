@@ -1701,6 +1701,8 @@ export class ReaderView extends ItemView {
     this.closeTagsDropdown();
     if (this.readingContainer) {
       this.readingContainer.empty();
+      // Only another item starts at its top: a redraw keeps the place.
+      if (item !== this.currentItem) this.readingContainer.scrollTop = 0;
     }
     this.currentItem = item;
     this.relatedItems = relatedItems;
@@ -2016,6 +2018,7 @@ export class ReaderView extends ItemView {
     if (this.podcastPlayer && resolveReaderMediaRoute(item) === "podcast") {
       // Kept open, so that a running sleep timer goes on.
       this.podcastPlayer.playQueued(item, podcastEpisodesOf(feed));
+      this.readingContainer.scrollTop = 0;
       return;
     }
     await this.displayItem(

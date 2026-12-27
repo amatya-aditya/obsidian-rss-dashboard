@@ -2568,6 +2568,46 @@ describe("PodcastPlayer", () => {
   });
 
   describe("podcast note markers", () => {
+    it("does not offer to show note markers when the note has none", async () => {
+      const container: HTMLDivElement = createDiv();
+      document.body.appendChild(container);
+      const read = vi.fn(async () => ({
+        path: "Episodes/Ep 1.md",
+        markers: [],
+      }));
+      const player = new PodcastPlayer(
+        container,
+        new App(),
+        "obsidian",
+        undefined,
+        undefined,
+        undefined,
+        true,
+        1,
+        false,
+        undefined,
+        true,
+        true,
+        {
+          notes: {
+            identity: () => ({ feed: "fixture", guid: "guid-ep1" }),
+            canCapture: () => true,
+            capture: vi.fn(async () => {}),
+            read,
+          },
+        },
+      );
+      player.loadEpisode(baseEpisode());
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await Promise.resolve();
+
+      const toggle = container.querySelector<HTMLElement>(
+        ".rss-note-marker-toggle",
+      );
+      expect(toggle?.hidden).toBe(true);
+      player.destroy();
+    });
+
     it("lets a read-only episode hide and show its existing note markers", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
@@ -2609,18 +2649,21 @@ describe("PodcastPlayer", () => {
       );
 
       const toggle = Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "Show note markers",
+        (button) => button.textContent === "Hide markers",
       );
       expect(toggle).toBeDefined();
+      expect(toggle?.hidden).toBe(false);
       expect(
         container.querySelector(".podcast-timestamp-actions button")
           ?.textContent,
-      ).toBe("Show note markers");
+      ).toBe("Hide markers");
 
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).toBeNull(),
       );
+      expect(toggle?.textContent).toBe("Show markers");
+      expect(toggle?.hidden).toBe(false);
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),

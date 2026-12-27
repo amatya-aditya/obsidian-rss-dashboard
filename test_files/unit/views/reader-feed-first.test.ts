@@ -462,6 +462,35 @@ describe.each(["ReaderView", "ArticleRenderer"])(
   },
 );
 
+describe("Reader scroll position", () => {
+  it("opens another item at its top and keeps the place on a redraw", async () => {
+    fetchMock.mockResolvedValue(result("A"));
+    const view = new ReaderView(
+      { app: App.createMock(), detach: vi.fn() } as never,
+      structuredClone(DEFAULT_SETTINGS),
+      { saveArticle: vi.fn(), checkSavedFileExists: vi.fn() } as never,
+      vi.fn(),
+      vi.fn(),
+    );
+    const container = createDiv();
+    (view as unknown as { contentEl: HTMLElement }).contentEl = container;
+    await view.onOpen();
+    const scroller = container.querySelector<HTMLElement>(
+      ".rss-reader-content",
+    )!;
+    const first = item("A");
+    await view.displayItem(first);
+    scroller.scrollTop = 300;
+
+    await view.displayItem(first);
+    expect(scroller.scrollTop).toBe(300);
+
+    await view.displayItem(item("B"));
+    expect(scroller.scrollTop).toBe(0);
+    await view.onClose();
+  });
+});
+
 describe("feed-first Reader saving", () => {
   it("waits for the pending article cache, but not Web Viewer, without fetching twice", async () => {
     const app = App.createMock();
