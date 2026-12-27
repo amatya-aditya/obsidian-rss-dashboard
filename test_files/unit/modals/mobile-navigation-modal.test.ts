@@ -60,6 +60,48 @@ describe("MobileNavigationModal", () => {
     vi.restoreAllMocks();
   });
 
+  it("holds the drawer's slide until the sidebar is painted", async () => {
+    const { MobileNavigationModal } =
+      await import("../../../src/modals/mobile-navigation-modal");
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) =>
+      frames.push(frame),
+    );
+    const modal = new MobileNavigationModal(
+      obsidian.App.createMock(),
+      { saveSettings: vi.fn(async () => {}) } as unknown as RssDashboardPlugin,
+      {
+        sidebarWidth: 310,
+        display: { swipeBetweenPanels: false },
+      } as unknown as RssDashboardSettings,
+      {} as SidebarOptions,
+      {} as SidebarCallbacks,
+    );
+    const isWaiting = () =>
+      modal.modalEl.classList.contains("rss-mobile-drawer-waiting");
+
+    modal.onOpen();
+    expect(isWaiting()).toBe(true);
+
+    frames.shift()?.(0);
+    expect(isWaiting()).toBe(true);
+    frames.shift()?.(16);
+    expect(isWaiting()).toBe(false);
+
+    // On a phone Obsidian places the modal off screen, then slides it in.
+    let running: object[] = [{ animationName: "rss-mobile-drawer-in" }];
+    modal.modalEl.style.transform = "translateY(800px)";
+    modal.modalEl.getAnimations = () => running as Animation[];
+    frames.length = 0;
+    modal.onOpen();
+    frames.shift()?.(0);
+    frames.shift()?.(16);
+    expect(isWaiting()).toBe(true);
+    running = [...running, {}];
+    frames.shift()?.(32);
+    expect(isWaiting()).toBe(false);
+  });
+
   it("wraps sidebar callbacks and closes on feed/folder clicks", async () => {
     const { MobileNavigationModal } =
       await import("../../../src/modals/mobile-navigation-modal");

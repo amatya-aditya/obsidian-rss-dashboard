@@ -10,7 +10,14 @@
   margin: 0;
   background-color: var(--background-primary);
   pointer-events: auto;
-  animation: rss-inline-reader-return 0.18s ease-out both;
+  animation: rss-inline-reader-return 0.28s cubic-bezier(0.32, 0.72, 0, 1) both;
+  will-change: transform;
+}
+
+/* The article waits in place until the list behind it is painted. */
+.rss-dashboard-content.rss-inline-reader-return-container
+  > .rss-inline-reader-return-overlay.rss-inline-reader-return-waiting {
+  animation-play-state: paused;
 }
 
 @keyframes rss-inline-reader-return {
