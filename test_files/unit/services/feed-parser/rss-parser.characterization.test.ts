@@ -282,12 +282,7 @@ describe("rss-parser characterization - iTunes fields", () => {
     expect(result.items[0].itunes).toEqual(EMPTY_ITUNES);
   });
 
-  it("keeps the empty itunes object when namespaced iTunes tags are present", () => {
-    // jsdom's XML `querySelector` cannot match escaped-colon selectors such as
-    // `itunes\:duration`, so the namespaced item fields read empty through the
-    // DOM path here. This is the same limitation noted in
-    // `feed-parser-class.parseFeed.characterization.test.ts`; the extraction
-    // must keep producing the same object.
+  it("reads every namespaced iTunes tag", () => {
     const result = parseFeed(
       item(
         "<title>Episode</title>" +
@@ -303,7 +298,16 @@ describe("rss-parser characterization - iTunes fields", () => {
       ),
     );
 
-    expect(result.items[0].itunes).toEqual(EMPTY_ITUNES);
+    expect(result.items[0].itunes).toEqual({
+      duration: "01:02:03",
+      explicit: "yes",
+      image: { href: "https://example.com/art.png" },
+      category: "Technology",
+      summary: "An episode",
+      episodeType: "full",
+      season: "2",
+      episode: "5",
+    });
   });
 });
 
