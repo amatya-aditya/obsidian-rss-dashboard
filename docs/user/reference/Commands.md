@@ -19,6 +19,7 @@ No command has a default hotkey. To add one, go to **Settings → Hotkeys** and 
 | Command                        | Action                                                                                                                                                                        |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Open dashboard                 | Open the dashboard                                                                                                                                                            |
+| Open queue                     | Open the [playback queue](../how-to/Queue-podcasts-and-videos.md) in the dashboard.                                                                                           |
 | Open RSS Discover              | Open the Discover page                                                                                                                                                        |
 | Refresh feeds                  | Refresh all feeds                                                                                                                                                             |
 | Import OPML/XML                | Import feeds from a file                                                                                                                                                      |

@@ -12,6 +12,7 @@ export { isValidFeed } from "./feed-parser/feed-validation.js";
 export {
   mergeFeedHistoryItems,
   applyFeedRetentionLimits,
+  retentionProtectionsOf,
 } from "./feed-parser/feed-retention.js";
 
 export type {

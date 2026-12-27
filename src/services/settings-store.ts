@@ -83,6 +83,7 @@ import {
 } from "./feed-storage-shard";
 import { collapseDuplicateFeedIds } from "../utils/collapse-duplicate-feed-ids";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { joinQueueCopy, saveQueueCopy } from "./playback-queue-copy";
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -624,8 +625,12 @@ export class SettingsStore {
     didMigrate: boolean,
     didCollapseDuplicateFeeds: boolean,
     didKeepEdits: boolean,
+    didJoinQueueCopy: boolean,
   ): PersistSettingsOptions | undefined {
-    return didMigrate || didCollapseDuplicateFeeds || didKeepEdits
+    return didMigrate ||
+      didCollapseDuplicateFeeds ||
+      didKeepEdits ||
+      didJoinQueueCopy
       ? { forceMetadata: true }
       : undefined;
   }
@@ -636,6 +641,7 @@ export class SettingsStore {
     didMigrateKeywordRules,
     didCollapseDuplicateFeeds,
     didDropDeletedFeeds,
+    didJoinQueueCopy,
     didNormalizeAndDedupeItems,
     didClearMissingSavedArticlePaths,
     originalSettingsJson,
@@ -645,6 +651,7 @@ export class SettingsStore {
     didMigrateKeywordRules: boolean;
     didCollapseDuplicateFeeds: boolean;
     didDropDeletedFeeds: boolean;
+    didJoinQueueCopy: boolean;
     didNormalizeAndDedupeItems: boolean;
     didClearMissingSavedArticlePaths: boolean;
     originalSettingsJson: string;
@@ -665,7 +672,8 @@ export class SettingsStore {
       (didMigrateKeywordRules ||
         didCollapseDuplicateFeeds ||
         // The merge that follows a delivery saves this with this device's edits.
-        (didDropDeletedFeeds && this.deliveryReload === null) ||
+        ((didDropDeletedFeeds || didJoinQueueCopy) &&
+          this.deliveryReload === null) ||
         hydrated.didChange ||
         didNormalizeAndDedupeItems ||
         didClearMissingSavedArticlePaths ||
@@ -1043,6 +1051,7 @@ export class SettingsStore {
       if (data === null) {
         this.settings.lastShownVersion = this.options.manifest.version;
       }
+      const didJoinQueueCopy = joinQueueCopy(this.app, this.settings);
       // A reload after startup (e.g. a synced data.json) replaces the settings
       // object, so services built from the previous one must follow it.
       if (this.options.hasFolderService()) {
@@ -1115,6 +1124,7 @@ export class SettingsStore {
         didMigrateKeywordRules,
         didCollapseDuplicateFeeds,
         didDropDeletedFeeds,
+        didJoinQueueCopy,
         didNormalizeAndDedupeItems,
         didClearMissingSavedArticlePaths:
           savedArticleAssociationUpdates.length > 0,
@@ -1126,6 +1136,7 @@ export class SettingsStore {
             didMigrateKeywordRules,
             didCollapseDuplicateFeeds,
             didKeepEdits,
+            didJoinQueueCopy,
           ),
           didKeepEdits,
         );
@@ -1927,7 +1938,9 @@ export class SettingsStore {
       this.deferredStagedArrivalGroups = structuredClone(keptGroups);
       return;
     }
-    await this.options.saveSettings();
+    // The load already put the queue of this device in memory, so a plain save
+    // would find nothing to write.
+    await this.options.saveSettings({ forceMetadata: true });
   }
 
   /** `itemsBefore` has the articles of a deferred feed that is not saved yet. */
@@ -1975,7 +1988,7 @@ export class SettingsStore {
     }
     this.hasDeferredStagedArrivalSave = false;
     try {
-      await this.options.saveSettings();
+      await this.options.saveSettings({ forceMetadata: true });
       this.deferredStagedArrivalGroups = null;
     } catch (error) {
       this.hasDeferredStagedArrivalSave = true;
@@ -2399,6 +2412,7 @@ export class SettingsStore {
   private noteOwnSettingsWrite(written: RssDashboardSettings): void {
     if (this.settings.storageMode !== "vault-shards-v2") return;
     try {
+      saveQueueCopy(this.app, written);
       this.ancestor.noteOwnWrite(written as unknown as Record<string, unknown>);
     } catch (error) {
       storageLog("Could not record this device's settings write", { error });

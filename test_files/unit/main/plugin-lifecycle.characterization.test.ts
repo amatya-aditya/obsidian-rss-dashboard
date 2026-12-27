@@ -189,6 +189,7 @@ const STARTUP_SEQUENCE = [
   "addRibbonIcon:compass",
   "addSettingTab",
   "addCommand:open-dashboard",
+  "addCommand:open-queue",
   "addCommand:open-discover",
   "addCommand:refresh-feeds",
   "addCommand:import-opml",
@@ -705,6 +706,7 @@ describe("onload steps (characterization)", () => {
         "addRibbonIcon:compass",
         "addSettingTab",
         "addCommand:open-dashboard",
+        "addCommand:open-queue",
         "addCommand:open-discover",
         "addCommand:refresh-feeds",
         "addCommand:import-opml",
@@ -969,6 +971,7 @@ describe("onload steps (characterization)", () => {
 
     it.each([
       ["open-dashboard", "activateView"],
+      ["open-queue", "openQueue"],
       ["open-discover", "activateDiscoverView"],
       ["export-opml", "exportOpml"],
       ["import-usersettings-json", "importUserSettingsJson"],

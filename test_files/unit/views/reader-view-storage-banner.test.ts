@@ -33,6 +33,7 @@ describe("an open Reader's read-only storage banner", () => {
       view.contentEl.querySelector(".rss-storage-read-only-banner");
     const refresh = (): Promise<void> =>
       RssDashboardPlugin.prototype.refreshDashboardViews.call({
+        playbackQueue: { notify: vi.fn() },
         app: {
           workspace: {
             getLeavesOfType: (type: string) =>

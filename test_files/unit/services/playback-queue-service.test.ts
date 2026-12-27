@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  PlaybackQueueService,
+  queuedMediaKind,
+} from "../../../src/services/playback-queue-service";
+import type { FeedItem, RssDashboardSettings } from "../../../src/types/types";
+import { queueFeed, queueItem } from "./playback-queue-fixtures";
+
+const FEED = "https://show.example/feed";
+
+describe("PlaybackQueueService", () => {
+  let settings: RssDashboardSettings;
+  let readOnly: boolean;
+  const setRead = vi.fn((item: FeedItem, read: boolean) => {
+    item.read = read;
+  });
+  const setPosition = vi.fn();
+  let queue: PlaybackQueueService;
+  const [a, b, c] = ["a", "b", "c"].map((guid) =>
+    queueItem({ guid, feedUrl: FEED }),
+  ) as [FeedItem, FeedItem, FeedItem];
+  const order = () => queue.items().map(({ item }) => item.guid);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const item of [a, b, c]) {
+      item.read = false;
+      delete item.playbackProgress;
+    }
+    readOnly = false;
+    settings = {
+      feeds: [queueFeed(FEED, [a, b, c])],
+    } as unknown as RssDashboardSettings;
+    queue = new PlaybackQueueService({
+      getSettings: () => settings,
+      saveSettings: () => Promise.resolve(),
+      setRead,
+      setPosition,
+      isReadOnly: () => readOnly,
+    });
+  });
+
+  it("adds to the end or the top, and moves an item that is queued", () => {
+    queue.add(a, "end");
+    queue.add(b, "end");
+    queue.add(c, "next");
+    expect(order()).toEqual(["c", "a", "b"]);
+    queue.add(c, "end");
+    expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("takes podcasts and videos, and nothing else", () => {
+    expect(queuedMediaKind(a)).toBe("podcast");
+    const article = queueItem({
+      guid: "x",
+      feedUrl: FEED,
+      mediaType: "article",
+      audioUrl: undefined,
+      enclosure: undefined,
+    });
+    expect(queuedMediaKind(article)).toBeNull();
+    expect(queue.add(article, "end")).toBeNull();
+  });
+
+  it("puts the exact order back on Undo", () => {
+    for (const item of [a, b, c]) queue.add(item, "end");
+    queue.reorder([c, b, a])?.undo();
+    expect(order()).toEqual(["a", "b", "c"]);
+    queue.remove([b])?.undo();
+    expect(order()).toEqual(["a", "b", "c"]);
+    const change = queue.clear();
+    expect(order()).toEqual([]);
+    change?.undo();
+    expect(order()).toEqual(["a", "b", "c"]);
+  });
+
+  it("marks a finished item as read, and Undo takes both back", () => {
+    queue.add(a, "end");
+    const change = queue.finish(a);
+    expect(order()).toEqual([]);
+    expect(a.read).toBe(true);
+    change?.undo();
+    expect(order()).toEqual(["a"]);
+    expect(a.read).toBe(false);
+  });
+
+  it("leaves an item that was already read alone", () => {
+    a.read = true;
+    queue.add(a, "end");
+    queue.finish(a)?.undo();
+    expect(setRead).not.toHaveBeenCalled();
+  });
+
+  it("plays an item again from its start after it was played to the end", () => {
+    a.playbackProgress = { position: 599, duration: 600, lastUpdated: 1 };
+    queue.add(a, "end");
+    expect(setPosition).toHaveBeenCalledWith(a, 0, 600);
+  });
+
+  it("returns to the interrupted item after one that is not in the queue", () => {
+    for (const item of [a, b]) queue.add(item, "end");
+    const player = {};
+    queue.notePlayer(player, b);
+    queue.notePlayer(player, c);
+    expect(queue.upNext(c).map(({ item }) => item.guid)).toEqual(["b", "a"]);
+  });
+
+  it("does not list an item that has no article here, but counts it", () => {
+    queue.add(a, "end");
+    queue.add(b, "end");
+    settings.feeds = [queueFeed(FEED, [b])];
+    expect(order()).toEqual(["b"]);
+    expect(queue.missingCount()).toBe(1);
+  });
+
+  it("changes nothing while storage is read-only", () => {
+    queue.add(a, "end");
+    readOnly = true;
+    expect(queue.add(b, "end")).toBeNull();
+    expect(queue.remove([a])).toBeNull();
+    expect(queue.finish(a)).toBeNull();
+    expect(order()).toEqual(["a"]);
+  });
+
+  it("tells listeners when a player takes another item, and only then", () => {
+    const listener = vi.fn();
+    queue.subscribe(listener);
+    const player = {};
+    queue.notePlayer(player, a);
+    queue.notePlayer(player, a);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands a start request to the item it was made for, once", () => {
+    queue.requestStart(a);
+    expect(queue.takeStartRequest(a)).toBe(true);
+    expect(queue.takeStartRequest(a)).toBe(false);
+    queue.requestStart(a);
+    expect(queue.takeStartRequest(b)).toBe(false);
+    expect(queue.takeStartRequest(a)).toBe(false);
+  });
+});

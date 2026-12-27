@@ -152,11 +152,12 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Sidebar
 
-| Setting                             | What it does                                                                                                     | Default |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------- |
-| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds. | Off     |
-| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                    | Off     |
-| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                               | On      |
+| Setting                             | What it does                                                                                                              | Default |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds.          | Off     |
+| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                             | Off     |
+| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                                        | On      |
+| Show Queue in the sidebar           | Show the playback queue below All feeds. When this is off, open the queue from the player or with the Open queue command. | On      |
 
 ### Unread badges
 
@@ -215,6 +216,12 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | ----------------------------- | --------------------------------------------------------------------------------------- | ------- |
 | Remember playback progress    | Save and restore podcast and video playback position across reader and plugin restarts. | On      |
 | Clear saved playback progress | Remove all remembered podcast and video resume positions stored by the plugin.          |         |
+
+### Queue
+
+| Setting                           | What it does                                                       | Default |
+| --------------------------------- | ------------------------------------------------------------------ | ------- |
+| Start the next item automatically | When a podcast or video finishes, play the next item in the queue. | On      |
 
 ### Video player
 

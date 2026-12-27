@@ -78,6 +78,7 @@ import {
   showSidebarFolderContextMenu,
   type SidebarFolderMenuHost,
 } from "./sidebar-folder-menu";
+import { QUEUE_SCOPE } from "../services/playback-queue-service";
 import {
   attachSidebarRootAreaEvents,
   type SidebarRootAreaHost,
@@ -175,6 +176,7 @@ export interface SidebarCallbacks {
 
 type SidebarFocusTarget =
   | { type: "all-feeds" }
+  | { type: "queue" }
   | { type: "folder"; path: string }
   | { type: "feed"; url: string };
 
@@ -685,6 +687,7 @@ export class Sidebar {
 
     // Render "All Feeds" button at the top
     this.renderAllFeedsButton(feedFoldersSection);
+    this.renderQueueRow(feedFoldersSection);
     this.renderTagsSection(feedFoldersSection);
 
     if (this.settings.feeds.length === 0) {
@@ -1137,6 +1140,41 @@ export class Sidebar {
       e.stopPropagation();
       this.showAllFeedsContextMenu(e);
     });
+  }
+
+  private renderQueueRow(container: HTMLElement): void {
+    const queue = this.plugin.playbackQueue;
+    if (!queue || this.settings.display.showQueueInSidebar === false) return;
+    const isActive = this.options.currentFolder === QUEUE_SCOPE;
+    const row = container.createDiv({
+      cls: "rss-dashboard-all-feeds-button rss-dashboard-queue-button",
+    });
+    row.toggleClass("active", isActive);
+    row.setAttr("tabindex", "-1");
+    this.registerSidebarRow({ type: "queue" }, row);
+    setIcon(row.createSpan("rss-dashboard-queue-button-icon"), "list-music");
+    row
+      .createDiv("rss-dashboard-all-feeds-label-container")
+      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: "Queue" });
+    const count = queue.items().length;
+    if (count > 0) {
+      row
+        .createDiv("rss-dashboard-all-feeds-right")
+        .createDiv({ cls: "rss-dashboard-queue-count", text: String(count) });
+    }
+    applySidebarRowSemantics(row, { current: isActive });
+    row.addEventListener("click", () => {
+      this.callbacks.onFolderClick(QUEUE_SCOPE);
+    });
+  }
+
+  /** Shows the queue's new item count without redrawing the sidebar. */
+  public refreshQueueRow(): void {
+    const row = this.sidebarRows.find(({ target }) => target.type === "queue");
+    if (!row) return;
+    this.replaceRenderedRow(row.element, (scratch) =>
+      this.renderQueueRow(scratch),
+    );
   }
 
   public refreshGlobalRefreshProgressOnly(): void {
@@ -2534,6 +2572,9 @@ export class Sidebar {
       case "all-feeds":
         this.callbacks.onFolderClick(null);
         break;
+      case "queue":
+        this.callbacks.onFolderClick(QUEUE_SCOPE);
+        break;
       case "folder":
         if (row.folderPath) {
           this.callbacks.onFolderClick(row.folderPath);
@@ -2641,6 +2682,9 @@ export class Sidebar {
     switch (target.type) {
       case "all-feeds":
         return "all-feeds";
+      case "queue":
+        // As the dashboard names an open folder, which the queue passes for.
+        return `folder:${QUEUE_SCOPE}`;
       case "folder":
         return `folder:${target.path}`;
       case "feed":
@@ -4275,10 +4319,11 @@ export class Sidebar {
     const section = foldersSection.querySelector<HTMLElement>(
       ".rss-dashboard-sidebar-tags-section",
     );
-    const allFeeds = foldersSection.querySelector(
-      ".rss-dashboard-all-feeds-button",
-    );
-    if (section && allFeeds) allFeeds.after(section);
+    // The Queue row shares this class and comes after "All feeds".
+    const lastTopRow = Array.from(
+      foldersSection.querySelectorAll(".rss-dashboard-all-feeds-button"),
+    ).at(-1);
+    if (section && lastTopRow) lastTopRow.after(section);
   }
 
   private applyFeedAndFolderVisibility(matches: SidebarSearchMatches): void {

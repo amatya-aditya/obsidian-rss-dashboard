@@ -7,7 +7,11 @@ import type {
 } from "../types/types";
 import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { normalizeUrlForComparison } from "../utils/url-utils";
-import { applyFeedRetentionLimits, mergeFeedHistoryItems } from "./feed-parser";
+import {
+  applyFeedRetentionLimits,
+  mergeFeedHistoryItems,
+  retentionProtectionsOf,
+} from "./feed-parser";
 import type {
   FreshRssConnectionScope,
   FreshRssCredentialBundle,
@@ -911,12 +915,7 @@ export class FreshRssSyncCoordinator {
         lastUpdated: newItems.length > 0 ? Date.now() : feed.lastUpdated,
       },
       {
-        protections: {
-          protectStarred: settings.protectStarred,
-          protectSaved: settings.protectSaved,
-          protectTagged: settings.protectTagged,
-          protectUnread: settings.protectUnread,
-        },
+        protections: retentionProtectionsOf(settings),
         useFirstSeenDateFallback: settings.useFirstSeenDateFallback,
       },
     );

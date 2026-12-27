@@ -1,4 +1,4 @@
-import { type App, Notice, setIcon, setTooltip } from "obsidian";
+import { type App, type Menu, Notice, setIcon, setTooltip } from "obsidian";
 import {
   ARTICLE_TITLE_SCALE_DEFAULT,
   ARTICLE_TITLE_SCALE_MAX,
@@ -134,6 +134,8 @@ interface ArticleListCallbacks {
     shouldRerender?: boolean,
   ) => void;
   onArticleSave?: (article: FeedItem) => Promise<void> | void;
+  /** Adds the playback queue's actions to an article's menu (#2295). */
+  addQueueItems?: (menu: Menu, article: FeedItem) => void;
   onArticleCustomSave?: (
     article: FeedItem,
     hooks: CustomSaveHooks,

@@ -31,6 +31,8 @@ import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import type { YouTubeTimestamp } from "../utils/youtube-timestamps";
 import type { YouTubeNotesActions } from "./youtube-notes";
+import type { YouTubeTimestampMarker } from "../utils/youtube-timestamps";
+import type { PlayerQueueHooks } from "./queue-playback";
 
 const FRESH_PLAYING_REPORT_MS = 10000;
 const SEEK_CONFIRMATION_TOLERANCE_SECONDS = 8;
@@ -38,6 +40,8 @@ const SWITCHED_VIDEO_MESSAGE =
   "The player switched videos. Reload this Reader item before capturing a timestamp.";
 
 interface VideoPlayerOptions {
+  /** The playback queue; absent where the player stands alone (#2295). */
+  queue?: PlayerQueueHooks;
   notes?: YouTubeNotesActions;
   noteVault?: App["vault"];
   startSeconds?: number;
@@ -80,7 +84,11 @@ export class VideoPlayer {
   private detailsEl: HTMLElement | null = null;
   private descriptionEl: HTMLElement | null = null;
   private notes?: YouTubeNotesActions;
+  private queue?: PlayerQueueHooks;
+  private upNextEl: HTMLElement | null = null;
   private noteMarkersVisible = true;
+  /** Hidden while the video's note has no timestamps to show. */
+  private noteMarkerToggleEl: HTMLElement | null = null;
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
@@ -127,6 +135,7 @@ export class VideoPlayer {
     this.useFirstSeenDateFallback = useFirstSeenDateFallback;
     this.focusMode = focusMode;
     this.notes = options?.notes;
+    this.queue = options?.queue;
     this.noteVault = options?.noteVault;
     this.startAtSeconds = options?.startSeconds;
     this.autoplay = options?.autoplay ?? true;
@@ -213,6 +222,12 @@ export class VideoPlayer {
     // Twitch's embed has no position channel, so only YouTube reports progress.
     // A live stream has no position to resume either way.
     if (this.iframeEl) this.connectPlayer(this.iframeEl);
+
+    if (this.queue) {
+      this.upNextEl = this.playerEl.createDiv("rss-video-up-next");
+      this.upNextEl.hidden = this.focusMode;
+      this.queue.render(this.upNextEl, this.currentItem);
+    }
 
     this.tags = this.currentItem.tags;
     this.renderDetails();
@@ -353,6 +368,7 @@ export class VideoPlayer {
   setFocusMode(enabled: boolean, focusFallback?: HTMLElement | null): void {
     if (this.focusMode === enabled) return;
     this.focusMode = enabled;
+    if (this.upNextEl) this.upNextEl.hidden = enabled;
     if (this.focusMode) {
       this.noteMarkerLayer?.destroy();
       this.noteMarkerLayer = null;
@@ -390,6 +406,7 @@ export class VideoPlayer {
     if (this.focusMode || !this.playerEl || !this.currentItem) return;
 
     const details = this.playerEl.createDiv({ cls: "rss-video-details" });
+    if (this.upNextEl) this.upNextEl.before(details);
     const titleSetting = new Setting(details)
       .setName(this.currentItem.title)
       .setHeading();
@@ -535,6 +552,17 @@ export class VideoPlayer {
       this.saveProgress(true);
       this.stopTracking();
     }
+    if (state === 0) this.reportEnd();
+  }
+
+  /** After the player's own message is handled, since the next video replaces it. */
+  private reportEnd(): void {
+    const item = this.currentItem;
+    window.setTimeout(() => {
+      if (item && this.playerEl && item === this.currentItem) {
+        this.queue?.handleEnded(item);
+      }
+    }, 0);
   }
 
   private startTracking(): void {
@@ -835,27 +863,33 @@ export class VideoPlayer {
       this.captureButtonEl.addEventListener("click", () => {
         void this.captureTimestamp();
       });
+    }
+    const toggle = actions.createEl("button", {
+      cls: "rss-note-marker-toggle",
+      text: this.noteMarkersVisible ? "Hide markers" : "Show markers",
+      attr: {
+        type: "button",
+        "aria-pressed": String(this.noteMarkersVisible),
+      },
+    });
+    toggle.hidden = true;
+    this.noteMarkerToggleEl = toggle;
+    toggle.addEventListener("click", () => {
+      this.noteMarkersVisible = !this.noteMarkersVisible;
+      toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
+      toggle.textContent = this.noteMarkersVisible
+        ? "Hide markers"
+        : "Show markers";
+      void this.syncNoteMarkers();
+    });
+    if (this.captureButtonEl) {
+      // Below both buttons, which share one row.
       this.captureStatusEl = actions.createDiv({
         cls: "youtube-timestamp-status",
         attr: { role: "status" },
       });
       this.refreshTimestampControls();
     }
-    const toggle = actions.createEl("button", {
-      text: this.noteMarkersVisible ? "Hide note markers" : "Show note markers",
-      attr: {
-        type: "button",
-        "aria-pressed": String(this.noteMarkersVisible),
-      },
-    });
-    toggle.addEventListener("click", () => {
-      this.noteMarkersVisible = !this.noteMarkersVisible;
-      toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
-      toggle.textContent = this.noteMarkersVisible
-        ? "Hide note markers"
-        : "Show note markers";
-      void this.syncNoteMarkers();
-    });
     if (this.playerEl && !this.timestampHotkeyAttached) {
       this.playerEl.addEventListener("keydown", (event) => {
         if (
@@ -941,9 +975,9 @@ export class VideoPlayer {
     const request = ++this.noteMarkersRequest;
     const item = this.currentItem;
     const wrapper = this.noteMarkerWrapper;
-    if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
-      this.noteMarkerLayer?.destroy();
-      this.noteMarkerLayer = null;
+    if (!this.noteMarkersVisible) this.clearMarkerLayer();
+    if (!this.notes || !item || !wrapper) {
+      this.clearMarkerLayer();
       return;
     }
     const snapshot = await this.notes.read(item);
@@ -954,13 +988,27 @@ export class VideoPlayer {
       return;
     this.notesFilePath = snapshot?.path ?? null;
     const markers = this.hasKnownTimeline() ? (snapshot?.markers ?? []) : [];
+    this.noteMarkerToggleEl?.toggleAttribute("hidden", markers.length === 0);
+    if (!this.noteMarkersVisible) return;
     // The player repeats its duration, and a rebuild would drop the focus and
     // preview of the marker in use.
     const key = JSON.stringify([this.videoDuration, markers]);
     if (this.noteMarkerLayer && key === this.noteMarkersKey) return;
+    this.clearMarkerLayer();
+    if (markers.length === 0) return;
+    this.noteMarkerLayer = this.createMarkerLayer(wrapper, markers);
+    this.noteMarkersKey = key;
+  }
+
+  private clearMarkerLayer(): void {
     this.noteMarkerLayer?.destroy();
     this.noteMarkerLayer = null;
-    if (markers.length === 0) return;
+  }
+
+  private createMarkerLayer(
+    wrapper: HTMLElement,
+    markers: readonly YouTubeTimestampMarker[],
+  ): SeekBarMarkerLayer {
     const layer = new SeekBarMarkerLayer(wrapper, {
       getDuration: () => this.videoDuration,
       onSeek: (seconds) => {
@@ -977,8 +1025,7 @@ export class VideoPlayer {
       })),
     );
     layer.setActiveTime(this.reportedPosition ?? 0);
-    this.noteMarkerLayer = layer;
-    this.noteMarkersKey = key;
+    return layer;
   }
 
   setRelatedVideos(videos: FeedItem[]): void {
@@ -1041,18 +1088,21 @@ export class VideoPlayer {
           cls: "rss-video-related-title",
           text: video.title,
         });
-        videoInfo.createDiv({
+        const footer = videoInfo.createDiv("rss-video-related-footer");
+        footer.createDiv({
           cls: "rss-video-related-date",
           text: this.formatVideoDate(video),
         });
 
-        videoItem.addEventListener("click", () => {
+        const open = (): void => {
           if (this.onVideoSelect) {
             this.onVideoSelect(video);
           } else {
             this.loadVideo(video);
           }
-        });
+        };
+        this.queue?.attachListItem(videoItem, footer, video, open);
+        videoItem.addEventListener("click", open);
       });
     } else {
       relatedContainer.createDiv({

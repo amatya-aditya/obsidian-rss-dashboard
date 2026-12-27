@@ -157,6 +157,7 @@ export class ImportExportService {
     delete settingsOnly.feeds;
     delete settingsOnly.folders;
     delete settingsOnly.availableTags;
+    delete settingsOnly.playbackQueue;
     return JSON.stringify(settingsOnly, null, 2);
   }
 

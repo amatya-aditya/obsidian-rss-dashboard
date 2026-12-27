@@ -54,6 +54,11 @@
 .rss-reader-video-container .youtube-timestamp-fallback button {
   min-height: 36px;
 }
+.rss-reader-video-container
+  .youtube-timestamp-actions
+  button.rss-note-marker-toggle[hidden] {
+  display: none;
+}
 .rss-reader-video-container .youtube-timestamp-status {
   flex-basis: 100%;
   color: var(--text-muted);

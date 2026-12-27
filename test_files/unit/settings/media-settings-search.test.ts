@@ -19,6 +19,7 @@ const INVENTORY: [string, string, string][] = [
     "Remember playback progress",
     "rememberPlaybackProgress",
   ],
+  ["Queue", "Start the next item automatically", "startNextInQueue"],
   ["Video player", "Video focus mode", "youtubeFocusMode"],
   ["Podcast player", "Default play speed", "defaultPlaySpeed"],
   [

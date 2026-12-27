@@ -44,6 +44,13 @@ const INVENTORY: [string, string, string[], string?][] = [
     "showFeedFetchErrorBadges",
   ],
   [
+    "Sidebar",
+    "Show Queue in the sidebar",
+    // On when absent, so the defaults do not list it.
+    [],
+    "showQueueInSidebar",
+  ],
+  [
     "Unread badges",
     "All feeds badge",
     ["showAllFeedsUnreadBadges", "allFeedsUnreadBadgeColor"],
