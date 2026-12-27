@@ -2062,6 +2062,29 @@ describe("PodcastPlayer", () => {
   });
 
   describe("autoplay behavior", () => {
+    it("ignores the late pause of the episode it replaced", () => {
+      const container = document.body.createDiv();
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      const first = baseEpisode();
+      const second = { ...first, title: "Ep 2", guid: "guid-2" };
+      player.loadEpisode(first, [first, second]);
+      const replaced = container.querySelector("audio")!;
+      replaced.dispatchEvent(new Event("play"));
+
+      player.playQueued(second, [first, second]);
+      const audio = container.querySelector("audio")!;
+      audio.dispatchEvent(new Event("play"));
+      // The browser pauses an element that left the page, and says so later.
+      replaced.dispatchEvent(new Event("pause"));
+
+      const button = container.querySelector<HTMLElement>(".rss-play-pause")!;
+      expect(lucideIconId(button)).toBe("pause");
+      const pause = vi.spyOn(audio, "pause");
+      button.click();
+      expect(pause).toHaveBeenCalledOnce();
+      player.destroy();
+    });
+
     it("stops playing by default at the end of an episode", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);

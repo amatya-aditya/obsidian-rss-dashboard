@@ -374,7 +374,68 @@
   opacity: 0.4;
 }
 
+/* ============================================
+ * 4. Queue button in the players' own lists
+ * ============================================ */
+.rss-player-list-item {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.rss-player-list-item button.rss-player-list-queue-button {
+  flex: none;
+  align-self: center;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.rss-player-list-item button.rss-player-list-queue-button.is-queued {
+  color: var(--text-accent);
+}
+
+.rss-video-related-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* A narrow row stacks: the queue button shares the line below the episode with
+   the download button. */
+@container podcast-episode-list (max-width: 480px) {
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .episode-list-row-container.rss-player-list-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-row {
+    grid-column: 1 / -1;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-audio-action {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-audio-transfer {
+    grid-column: 2;
+  }
+}
+
 @media (hover: none) and (pointer: coarse) {
+  .rss-player-list-item button.rss-player-list-queue-button,
   .rss-dashboard-queue .clickable-icon,
   .rss-dashboard-up-next button,
   .rss-dashboard-up-next button.rss-dashboard-up-next-item {

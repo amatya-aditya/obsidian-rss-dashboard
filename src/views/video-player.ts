@@ -409,6 +409,7 @@ export class VideoPlayer {
     if (this.focusMode || !this.playerEl || !this.currentItem) return;
 
     const details = this.playerEl.createDiv({ cls: "rss-video-details" });
+    if (this.upNextEl) this.upNextEl.before(details);
     const titleSetting = new Setting(details)
       .setName(this.currentItem.title)
       .setHeading();
@@ -1117,18 +1118,21 @@ export class VideoPlayer {
           cls: "rss-video-related-title",
           text: video.title,
         });
-        videoInfo.createDiv({
+        const footer = videoInfo.createDiv("rss-video-related-footer");
+        footer.createDiv({
           cls: "rss-video-related-date",
           text: this.formatVideoDate(video),
         });
 
-        videoItem.addEventListener("click", () => {
+        const open = (): void => {
           if (this.onVideoSelect) {
             this.onVideoSelect(video);
           } else {
             this.loadVideo(video);
           }
-        });
+        };
+        this.queue?.attachListItem(videoItem, footer, video, open);
+        videoItem.addEventListener("click", open);
       });
     } else {
       relatedContainer.createDiv({

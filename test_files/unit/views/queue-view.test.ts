@@ -387,6 +387,49 @@ describe("QueuePlayback", () => {
     expect(feeds).toEqual([title, title]);
   });
 
+  it("puts a queue button on an item in the player's list and keeps it right", () => {
+    const s = playing();
+    s.queue.remove([s.c]);
+    const row = s.parent.createDiv();
+    s.playback.attachListItem(row, row, s.c, vi.fn());
+
+    button(row, "Add Episode c to the queue").click();
+    expect(s.queue.isQueued(s.c)).toBe(true);
+    button(row, "Remove Episode c from the queue").click();
+    expect(s.queue.isQueued(s.c)).toBe(false);
+
+    s.queue.add(s.c, "next");
+    expect(button(row, "Remove Episode c from the queue")).toBeTruthy();
+  });
+
+  it("opens the menu on a long press without also opening the item", () => {
+    vi.useFakeTimers();
+    const s = setup();
+    const showItemMenu = vi.fn();
+    const playback = new QueuePlayback(s.queue, {
+      play: vi.fn(),
+      openQueue: vi.fn(),
+      startsNext: () => true,
+      showItemMenu,
+    });
+    const row = document.body.createDiv();
+    const open = vi.fn();
+    playback.attachListItem(row, row, s.a, open);
+    row.addEventListener("click", open);
+
+    row.dispatchEvent(
+      new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }),
+    );
+    vi.advanceTimersByTime(500);
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    expect(showItemMenu).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 0 }));
+    expect(open).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
   it("lists what comes next and follows changes to the queue", () => {
     const s = playing();
     const upNext = () =>

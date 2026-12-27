@@ -88,6 +88,8 @@ import {
   ReaderView,
   RSS_READER_VIEW_TYPE,
 } from "./reader-view";
+import { showArticleContextMenu } from "../components/article-list/utils/article-context-menu";
+import type { ShowPlayerItemMenu } from "./queue-playback";
 import { addQueueMenuItems, QueueView } from "./queue-view";
 import {
   QUEUE_SCOPE,
@@ -1236,10 +1238,39 @@ export class RssDashboardView extends ItemView {
       podcastDownloadService: this.plugin.podcastDownloadService,
       playbackQueue: this.plugin.playbackQueue,
       openQueue: () => this.openQueue(),
+      showPlayerItemMenu: (...args) => this.showPlayerItemMenu(...args),
       onOpenItem: (item) => {
         this.inlineArticle = item;
         void this.render();
       },
+    });
+  }
+
+  /**
+   * The article menu for an item in a player's list, such as another episode.
+   * It has no cover action, because those lists follow their own cover rules.
+   */
+  public showPlayerItemMenu(
+    ...[event, item, itemEl, open]: Parameters<ShowPlayerItemMenu>
+  ): void {
+    const callbacks = this.buildArticleListCallbacks();
+    showArticleContextMenu(event, item, {
+      callbacks: {
+        ...callbacks,
+        onArticleClick: open,
+        onEditTags: callbacks.isReadOnlyStorage?.()
+          ? undefined
+          : (target) => {
+              this.closeInlineTagsDropdown();
+              this.openTagsDropdown(
+                target,
+                itemEl,
+                itemEl.closest<HTMLElement>(".workspace-leaf-content") ??
+                  this.containerEl,
+              );
+            },
+      },
+      settings: { articleSaving: this.settings.articleSaving },
     });
   }
 
@@ -6268,8 +6299,14 @@ export class RssDashboardView extends ItemView {
     }
 
     const item = this.inlineArticle;
-    if (!item) return;
+    if (item) this.openTagsDropdown(item, anchor, this.containerEl);
+  }
 
+  private openTagsDropdown(
+    item: FeedItem,
+    anchor: HTMLElement,
+    appContainer: HTMLElement,
+  ): void {
     let cleanup: (() => void) | null = null;
     cleanup = createTagsDropdownPortal({
       app: this.app,
@@ -6287,7 +6324,7 @@ export class RssDashboardView extends ItemView {
         this.app.workspace.trigger("rss-dashboard:tags-mutated");
       },
       onOpenTagsSettings: () => this.plugin.openTagsSettings(),
-      appContainer: this.containerEl,
+      appContainer,
       containTab: true,
       onOpen: (portal) => {
         this.inlineTagsDropdownPortal = portal;

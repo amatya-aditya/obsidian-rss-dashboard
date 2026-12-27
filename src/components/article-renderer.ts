@@ -68,7 +68,10 @@ import { VideoPlayer } from "../views/video-player";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
 import type { PlaybackQueueService } from "../services/playback-queue-service";
 import { podcastEpisodesOf } from "../utils/media-length";
-import { QueuePlayback } from "../views/queue-playback";
+import {
+  QueuePlayback,
+  type ShowPlayerItemMenu,
+} from "../views/queue-playback";
 
 export interface ArticleRendererOptions {
   app: App;
@@ -93,6 +96,7 @@ export interface ArticleRendererOptions {
   onPersistSettings?: () => Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
   playbackQueue?: PlaybackQueueService;
+  showPlayerItemMenu?: ShowPlayerItemMenu;
   openQueue?: () => void;
   /** Shows an item in place of the open one, with its own header. */
   onOpenItem?: (item: FeedItem) => void;
@@ -157,6 +161,7 @@ export class ArticleRenderer {
         play: (item) => options.onOpenItem?.(item),
         openQueue: () => options.openQueue?.(),
         startsNext: () => this.settings.media.startNextInQueue ?? true,
+        showItemMenu: options.showPlayerItemMenu,
       });
     }
   }

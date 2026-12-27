@@ -6,6 +6,7 @@ import type {
   PlaybackQueueService,
   QueuedMedia,
 } from "../services/playback-queue-service";
+import { queuedMediaKind } from "../services/playback-queue-service";
 import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { createIconButton, getIconButtonAction } from "../utils/icon-button";
 import { attachLongPress } from "../utils/long-press";
@@ -618,6 +619,24 @@ function showMenu(menu: Menu, event: MouseEvent): void {
     const { left, bottom } = target.getBoundingClientRect();
     menu.showAtPosition({ x: left, y: bottom }, target.ownerDocument);
     return;
+  }
+  menu.showAtMouseEvent(event);
+}
+
+/** The menu of an item in a player while no dashboard is open. */
+export function showQueueItemMenu(
+  event: MouseEvent,
+  queue: PlaybackQueueService,
+  item: FeedItem,
+  open: () => void,
+  openQueue: () => void,
+): void {
+  const menu = new Menu();
+  menu.addItem((entry) =>
+    entry.setTitle("Open article").setIcon("book-open").onClick(open),
+  );
+  if (queue.canEdit() && queuedMediaKind(item)) {
+    addQueueMenuItems(menu, queue, item, openQueue);
   }
   menu.showAtMouseEvent(event);
 }
