@@ -88,7 +88,7 @@ For BRAT beta testing or manual installation, see [Installation Methods](docs/us
 
 ## Getting Started
 
-1. Open RSS Dashboard from the ribbon or command palette.
+1. Open RSS Dashboard from the ribbon or command palette. On a phone with Obsidian 1.16.2 or later, you can [add a button to the bottom bar](docs/user/get-started/Add-your-first-feed.md#open-the-dashboard-on-a-phone).
 2. Click **+** to add your first feed. Try a familiar URL (e.g., a news site or YouTube channel).
 3. Click an article to read in the built-in reader.
 4. Optionally save articles to your vault.

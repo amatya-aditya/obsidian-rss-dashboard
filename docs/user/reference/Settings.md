@@ -11,6 +11,8 @@ This page lists every setting of RSS Dashboard, page by page, with its descripti
 
 Open the settings at **Settings → RSS Dashboard**, or run one of the **Open settings** [commands](Commands.md). You can also type the name of a setting in the search field of Obsidian's **Settings** window. _Added in 3.0.0._ In the tables below, an empty **Default** means that the row is a button, a list or information, not a setting.
 
+On a phone, **General** also has rows that help you [open the dashboard](../get-started/Add-your-first-feed.md#open-the-dashboard-on-a-phone). They hold no setting, so the tables leave them out.
+
 <!-- generated: settings -->
 
 ## General
@@ -152,11 +154,12 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 
 ### Sidebar
 
-| Setting                             | What it does                                                                                                     | Default |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------- |
-| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds. | Off     |
-| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                    | Off     |
-| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                               | On      |
+| Setting                             | What it does                                                                                                              | Default |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds.          | Off     |
+| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                             | Off     |
+| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                                        | On      |
+| Show Queue in the sidebar           | Show the playback queue below All feeds. When this is off, open the queue from the player or with the Open queue command. | On      |
 
 ### Unread badges
 
@@ -215,6 +218,16 @@ Open the settings at **Settings → RSS Dashboard**, or run one of the **Open se
 | ----------------------------- | --------------------------------------------------------------------------------------- | ------- |
 | Remember playback progress    | Save and restore podcast and video playback position across reader and plugin restarts. | On      |
 | Clear saved playback progress | Remove all remembered podcast and video resume positions stored by the plugin.          |         |
+
+### Queue
+
+| Setting                             | What it does                                                                                                                                                                                                                     | Default |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
+| Count playing time                  | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
+| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu.                                                                         | Off     |
+| History note folder                 | Where the history notes go.                                                                                                                                                                                                      | Empty   |
+| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
 
 ### Video player
 

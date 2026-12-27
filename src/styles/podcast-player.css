@@ -704,13 +704,91 @@
   margin-top: var(--size-4-3);
 }
 
+/* Narrow enough that both buttons share one row on a phone. */
 .rss-reader-podcast-container .podcast-timestamp-actions button {
   display: inline-flex;
   gap: var(--size-4-1);
+  padding-inline: 10px;
+}
+
+.rss-reader-podcast-container
+  .podcast-timestamp-actions
+  button.rss-note-marker-toggle[hidden] {
+  display: none;
 }
 
 .rss-reader-podcast-container .podcast-timestamp-actions [aria-pressed="true"] {
   color: var(--text-accent);
+}
+
+/* The note's timestamps with their text, below either player. */
+.rss-reader-podcast-container ol.rss-note-marker-list,
+.rss-reader-video-container ol.rss-note-marker-list {
+  max-height: 240px;
+  margin: var(--size-4-2) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rss-reader-video-container ol.rss-note-marker-list {
+  margin: 0 15px var(--size-4-2);
+}
+
+.rss-note-marker-list li {
+  margin: 0;
+}
+
+.rss-note-marker-list li button[type="button"] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--size-4-2);
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  text-align: start;
+  white-space: normal;
+}
+
+.rss-note-marker-list li button[type="button"]:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-note-marker-list li button[type="button"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.rss-note-marker-list li button[type="button"][aria-current="true"] {
+  background-color: var(--background-modifier-active-hover);
+  font-weight: var(--font-semibold);
+}
+
+.rss-note-marker-time {
+  flex: none;
+  color: var(--text-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rss-note-marker-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rss-note-marker-empty {
+  color: var(--text-muted);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .rss-note-marker-list li button[type="button"] {
+    min-height: 44px;
+  }
 }
 
 /* A note marker is the shared tick in the accent colour, in every player. */

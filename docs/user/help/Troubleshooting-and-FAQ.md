@@ -83,7 +83,7 @@ No. X/Twitter and Nitter addresses stopped working in version 2.7.0, because the
 
 An `obsidian://rss-dashboard` link shows a notice when something is wrong with it:
 
-- `Missing URI action. Use action=add-feed with a URL parameter.` The link has no `url` part.
+- `Missing URI action. Use action=add-feed with a URL parameter.` The `url` part of the link is empty. A link with no `url` part and no action opens the dashboard.
 - `Feed URL is malformed. Ensure the url parameter is URL-encoded.` Encode the feed address, for example with `%3A` for `:`.
 - `URL must start with http:// or https://`. The link has an incomplete feed address.
 

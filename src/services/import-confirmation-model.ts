@@ -6,6 +6,7 @@
 
 import { normalizeAutoBackupSettings } from "../utils/auto-backup-settings";
 import { FEED_REMOVALS_KEY } from "./feed-removals";
+import { PLAYBACK_QUEUE_KEY } from "./playback-queue";
 import { resolveBackupFolder } from "./storage-defaults";
 
 /** Replacing imports discard the feed data; Overwriting imports set preferences. */
@@ -158,7 +159,12 @@ export function feedsWithBundleItems(bundle: BundleFeedData): CountableFeed[] {
 }
 
 /** Feed data keys, which a preferences comparison leaves out. */
-const FEED_DATA_KEYS = new Set(["feeds", "folders", "availableTags"]);
+const FEED_DATA_KEYS = new Set([
+  "feeds",
+  "folders",
+  "availableTags",
+  PLAYBACK_QUEUE_KEY,
+]);
 
 /** Written into data.json for sync between devices; not preferences. */
 const SYNC_BOOKKEEPING_KEYS = new Set([

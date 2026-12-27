@@ -40,6 +40,7 @@ Master the everyday tasks that make RSS Dashboard powerful.
 - **[Syncing Guide](./user/how-to/Sync-across-devices.md)** — Set up RSS Dashboard on multiple devices with Obsidian Sync or other sync solutions, including essential setup order and naming rules.
 - **[FreshRSS Guide](./user/how-to/Connect-to-FreshRSS.md)** — Connect to your FreshRSS server and pull its subscriptions and articles, with optional two-way sync of read and starred articles.
 - **[Listen to Podcasts](./user/how-to/Listen-to-podcasts.md)** — Add a podcast, play episodes, and download them.
+- **[Queue Podcasts and Videos](./user/how-to/Queue-podcasts-and-videos.md)** — Line up episodes and videos and play them in order.
 - **[Back Up and Restore](./user/how-to/Back-up-and-restore.md)** — Keep a copy of your feeds, articles, and settings, and bring them back.
 - **[Import Starred Articles](./user/how-to/Import-starred-articles.md)** — Migrate a Google Reader-compatible `starred.json` export (Inoreader, FreshRSS): what gets imported, the Options toggles, and how full-content fetching works.
 - **Move from another reader** — Step-by-step guides for [Inoreader](./user/how-to/Move-from-Inoreader.md), [FreshRSS](./user/how-to/Move-from-FreshRSS.md), and [any reader with OPML](./user/how-to/Move-from-any-reader-with-OPML.md).

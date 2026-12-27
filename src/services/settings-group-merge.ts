@@ -11,6 +11,11 @@ import {
   folderHashOf,
   withoutDeletedFolders,
 } from "./folder-removals";
+import {
+  hasNewerQueue,
+  mergePlaybackQueues,
+  PLAYBACK_QUEUE_KEY,
+} from "./playback-queue";
 import { comparableSnapshotJson, hashText } from "./storage-json";
 
 /** The two settings groups that merge per entry rather than as one value. */
@@ -84,8 +89,16 @@ const FOLDER_BOOKKEEPING = ["modifiedAt"] as const;
 const FEED_IGNORED = [...FEED_OWNED, ...FEED_BOOKKEEPING];
 const FOLDER_IGNORED = [...FOLDER_OWNED, ...FOLDER_BOOKKEEPING];
 
-/** Sync bookkeeping, and the record of deletes, which has its own merge. */
-const NOT_GROUPS = new Set(["_syncNonce", "_syncPad", FEED_REMOVALS_KEY]);
+/**
+ * Sync bookkeeping, and the record of deletes and the playback queue, which
+ * have their own merges.
+ */
+const NOT_GROUPS = new Set([
+  "_syncNonce",
+  "_syncPad",
+  FEED_REMOVALS_KEY,
+  PLAYBACK_QUEUE_KEY,
+]);
 
 type Entry = Record<string, unknown>;
 
@@ -1019,6 +1032,20 @@ function applyRemovals(
   );
 }
 
+/** Joins both sides' queues, so no change to it is lost or in conflict (#2295). */
+function joinQueues(
+  merged: Record<string, unknown>,
+  disk: Record<string, unknown>,
+  memory: Record<string, unknown>,
+): void {
+  const queue = mergePlaybackQueues(
+    disk[PLAYBACK_QUEUE_KEY],
+    memory[PLAYBACK_QUEUE_KEY],
+  );
+  if (queue === undefined) delete merged[PLAYBACK_QUEUE_KEY];
+  else merged[PLAYBACK_QUEUE_KEY] = queue;
+}
+
 /**
  * The same merge with the ancestor as hashes (ADR 0036). `disk` is a delivered
  * file and `memory` this device's settings; with `diskWinsConflicts`, a group
@@ -1108,6 +1135,7 @@ export function mergeSettingsAgainstAncestor(
   }
 
   applyRemovals(merged, disk, memory);
+  joinQueues(merged, disk, memory);
 
   // A synced feed keeps its folder path even when that path names no folder:
   // it renders as a root feed, and rewriting the path on a guess would move
@@ -1166,6 +1194,8 @@ export function groupsKeptFromMemory(
   for (const key of NOT_GROUPS) keys.delete(key);
   if (hasNewerFeedRemovals(merged[FEED_REMOVALS_KEY], disk[FEED_REMOVALS_KEY]))
     kept.push(FEED_REMOVALS_KEY);
+  if (hasNewerQueue(merged[PLAYBACK_QUEUE_KEY], disk[PLAYBACK_QUEUE_KEY]))
+    kept.push(PLAYBACK_QUEUE_KEY);
   for (const key of keys) {
     if (groupSignature(key, merged[key]) !== groupSignature(key, disk[key])) {
       kept.push(key);

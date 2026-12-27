@@ -36,6 +36,8 @@ export interface PodcastEpisodeListOptions {
   onDeleteRequested?: (episode: FeedItem) => void;
   onUndoDeleteRequested?: (episode: FeedItem) => void;
   onEpisodeSelected: (episode: FeedItem) => void;
+  /** Adds the queue button and the article menu to a row (#2295). */
+  onRowRendered?: (rowEl: HTMLElement, episode: FeedItem) => void;
   onSortRequested: (order: "recent" | "oldest") => void;
   onAutoplayChanged?: (enabled: boolean) => void;
   onVisibleCountChanged?: (count: number) => void;
@@ -211,6 +213,7 @@ export class PodcastEpisodeList {
       meta.createSpan({ cls: "episode-list-row-duration", text: duration });
     }
     this.renderTags(meta, episode.tags);
+    this.options.onRowRendered?.(rowContainer, episode);
     this.renderAudioDownloadState(row, rowContainer, episode);
     this.keepRowTallEnoughForItsContent(rowContainer, row);
   }

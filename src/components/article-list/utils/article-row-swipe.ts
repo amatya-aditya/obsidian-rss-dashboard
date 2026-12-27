@@ -16,15 +16,33 @@ const SLIDE_BACK_MS = 200;
 
 export type RowSwipeAction = "read" | "star";
 
-export interface RowSwipeOptions {
-  article: FeedItem;
+interface RowSwipeBase<Action extends string> {
   /** Slides with the finger. The colored panel fills the space it leaves. */
   slidingEl: HTMLElement;
   /** True while something else owns the touch, such as an open row menu. */
   isBlocked: () => boolean;
   /** True where a touch at this position starts a panel swipe instead. */
   isPanelSwipeStart?: (x: number) => boolean;
-  onAction: (action: RowSwipeAction) => void;
+  onAction: (action: Action) => void;
+}
+
+export interface RowSwipeOptions extends RowSwipeBase<RowSwipeAction> {
+  article: FeedItem;
+}
+
+interface SwipeActionLook {
+  icon: string;
+  label: string;
+  undoes: boolean;
+}
+
+export interface AnyRowSwipeOptions<
+  Action extends string,
+> extends RowSwipeBase<Action> {
+  /** The action of each direction. A row does not move toward a missing one. */
+  right?: Action;
+  left?: Action;
+  describe: (action: Action) => SwipeActionLook;
 }
 
 /** Row swipes exist on phones and tablets only, for the chosen lists (#2292). */
@@ -50,7 +68,7 @@ interface ActiveSwipe {
 function describeAction(
   action: RowSwipeAction,
   article: FeedItem,
-): { icon: string; label: string; undoes: boolean } {
+): SwipeActionLook {
   if (action === "read") {
     return article.read
       ? { icon: "circle", label: "Unread", undoes: true }
@@ -63,10 +81,9 @@ function describeAction(
 
 function createSwipePanel(
   rowEl: HTMLElement,
-  action: RowSwipeAction,
-  article: FeedItem,
+  action: string,
+  { icon, label, undoes }: SwipeActionLook,
 ): { panelEl: HTMLElement; trackEl: HTMLElement } {
-  const { icon, label, undoes } = describeAction(action, article);
   // The menu and the shortcuts offer the same actions, so screen readers skip it.
   const panelEl = rowEl.createDiv({
     cls: `rss-dashboard-row-swipe-panel is-${action}`,
@@ -100,8 +117,24 @@ export function attachArticleRowSwipe(
   rowEl: HTMLElement,
   options: RowSwipeOptions,
 ): void {
-  const { article, slidingEl, isBlocked, isPanelSwipeStart, onAction } =
+  const { article, ...shared } = options;
+  attachRowSwipe(rowEl, {
+    ...shared,
+    right: "read",
+    left: "star",
+    describe: (action) => describeAction(action, article),
+  });
+}
+
+/** Lets a touch drag `rowEl` sideways to run the action of that direction. */
+export function attachRowSwipe<Action extends string>(
+  rowEl: HTMLElement,
+  options: AnyRowSwipeOptions<Action>,
+): void {
+  const { slidingEl, isBlocked, isPanelSwipeStart, onAction, describe } =
     options;
+  const actionToward = (dx: number): Action | undefined =>
+    dx > 0 ? options.right : options.left;
   let swipe: ActiveSwipe | null = null;
   let settling = false;
   let suppressClick = false;
@@ -110,16 +143,17 @@ export function attachArticleRowSwipe(
   // Obsidian's own swipe handler skips touches that begin inside this marker.
   rowEl.dataset.ignoreSwipe = "true";
 
-  const slideTo = (active: ActiveSwipe, dx: number): void => {
+  const slideTo = (active: ActiveSwipe, wantedDx: number): void => {
+    const dx = actionToward(wantedDx) ? wantedDx : 0;
     active.dx = dx;
     const distance = Math.abs(dx);
     const shown =
       Math.min(distance, FREE_TRAVEL_PX) +
       Math.max(0, distance - FREE_TRAVEL_PX) / 4;
-    const action: RowSwipeAction = dx > 0 ? "read" : "star";
-    if (!active.panelEl?.hasClass(`is-${action}`)) {
+    const action = actionToward(dx);
+    if (action && !active.panelEl?.hasClass(`is-${action}`)) {
       active.panelEl?.remove();
-      Object.assign(active, createSwipePanel(rowEl, action, article));
+      Object.assign(active, createSwipePanel(rowEl, action, describe(action)));
     }
     active.panelEl?.toggleClass("is-armed", distance >= ROW_SWIPE_ACTION_PX);
     revealPanel(active, shown);
@@ -128,7 +162,7 @@ export function attachArticleRowSwipe(
     });
   };
 
-  const settle = (active: ActiveSwipe, action: RowSwipeAction | null): void => {
+  const settle = (active: ActiveSwipe, action?: Action): void => {
     const finish = (): void => {
       settling = false;
       active.panelEl?.remove();
@@ -183,6 +217,10 @@ export function attachArticleRowSwipe(
         return;
       }
       if (absX < START_PX || absY > absX * MAX_ANGLE_TANGENT) return;
+      if (!actionToward(dx)) {
+        swipe = null;
+        return;
+      }
       suppressClick = true;
       rowEl.addClass("rss-dashboard-row-swiping");
     }
@@ -196,7 +234,7 @@ export function attachArticleRowSwipe(
     if (!active.panelEl) return;
     const acts =
       event.type === "pointerup" && Math.abs(active.dx) >= ROW_SWIPE_ACTION_PX;
-    settle(active, acts ? (active.dx > 0 ? "read" : "star") : null);
+    settle(active, acts ? actionToward(active.dx) : undefined);
   };
   rowEl.addEventListener("pointerup", end);
   rowEl.addEventListener("pointercancel", end);

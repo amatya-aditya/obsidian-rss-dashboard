@@ -1,0 +1,626 @@
+/* ============================================
+ * Playback Queue Styles (queue.css)
+ * The dashboard's queue list, its sidebar row and "Up next" in the players
+ * ============================================ */
+
+/* ============================================
+ * 1. Queue list
+ * ============================================ */
+.rss-dashboard-queue {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.rss-dashboard-queue-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 0;
+}
+
+.rss-dashboard-queue-header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-ui-large);
+}
+
+.rss-dashboard-queue-header .clickable-icon.is-active,
+.rss-dashboard-queue-header .clickable-icon[aria-pressed="true"] {
+  background-color: var(--background-modifier-active-hover);
+  color: var(--text-accent);
+}
+
+.rss-dashboard-queue-summary {
+  padding: 0 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-queue input.rss-dashboard-queue-search {
+  flex: none;
+  width: auto;
+  margin: 0 12px 8px;
+}
+
+.rss-dashboard-queue-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 16px 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-queue-note[hidden] {
+  display: none;
+}
+
+.rss-dashboard-queue-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 16px;
+}
+
+.rss-dashboard-queue-empty {
+  padding: 32px 16px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.rss-dashboard-queue-row {
+  position: relative;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-queue-row.rss-dashboard-row-swiping {
+  overflow: hidden;
+}
+
+.rss-dashboard-queue-row-content {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background-color: var(--background-primary);
+}
+
+.rss-dashboard-queue-row.is-current .rss-dashboard-queue-row-content {
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+}
+
+.rss-dashboard-queue-row.is-dragging {
+  z-index: 1;
+  opacity: 0.85;
+  box-shadow: var(--shadow-s);
+}
+
+.rss-dashboard-queue-row-content > .rss-dashboard-article-feed-icon {
+  flex: none;
+}
+
+.rss-dashboard-queue-row .rss-dashboard-queue-handle {
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+.rss-dashboard-queue-row.is-dragging .rss-dashboard-queue-handle {
+  cursor: grabbing;
+}
+
+.rss-dashboard-queue-row button.rss-dashboard-queue-row-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.rss-dashboard-queue-row button.rss-dashboard-queue-row-main:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-queue-row button.rss-dashboard-queue-row-main:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.rss-dashboard-queue-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: var(--font-medium);
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.rss-dashboard-queue-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-queue-progress {
+  display: block;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background-color: var(--background-modifier-border);
+}
+
+.rss-dashboard-queue-progress > span {
+  display: block;
+  height: 100%;
+  background-color: var(--interactive-accent);
+}
+
+.rss-dashboard-row-swiping .rss-dashboard-queue-row-content {
+  will-change: transform;
+}
+
+.rss-dashboard-row-swipe-panel.is-remove .rss-dashboard-row-swipe-track {
+  justify-content: flex-end;
+}
+
+.rss-dashboard-row-swipe-panel.is-remove.is-armed {
+  background: #b3261e;
+  color: #fff;
+}
+
+.rss-dashboard-row-swipe-settling .rss-dashboard-queue-row-content {
+  transition: transform 0.2s ease-out;
+}
+
+.rss-dashboard-queue-notice-button {
+  margin-inline-start: 12px;
+}
+
+/* ============================================
+ * 2. Sidebar row
+ * ============================================ */
+.rss-dashboard-all-feeds-button.rss-dashboard-queue-button {
+  border-top: 0;
+}
+
+.rss-dashboard-queue-button-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-queue-count {
+  padding-inline-end: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+/* ============================================
+ * 3. "Up next" in the players
+ * ============================================ */
+.rss-dashboard-up-next {
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.rss-dashboard-up-next-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-header h4 {
+  margin: 0;
+  font-size: var(--font-ui-medium);
+  white-space: nowrap;
+}
+
+.rss-dashboard-up-next-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-open {
+  flex: none;
+  gap: 2px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-accent);
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-open:hover {
+  color: var(--text-accent-hover);
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-open:focus-visible {
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+.rss-dashboard-up-next ol.rss-dashboard-up-next-list {
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-list li {
+  margin: 0;
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-item {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  text-align: start;
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-up-next button.rss-dashboard-up-next-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+/* The item that plays next stands out from the ones after it. */
+.rss-dashboard-up-next
+  .rss-dashboard-up-next-list
+  li:first-child
+  button.rss-dashboard-up-next-item {
+  padding-block: 8px;
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.rss-dashboard-up-next
+  .rss-dashboard-up-next-list
+  li:first-child
+  button.rss-dashboard-up-next-item:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-up-next-list li:first-child .rss-dashboard-up-next-title {
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-up-next-icon {
+  display: flex;
+  flex: none;
+}
+
+.rss-dashboard-up-next-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  line-height: var(--line-height-tight);
+}
+
+.rss-dashboard-up-next-title,
+.rss-dashboard-up-next-feed {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-up-next-feed,
+.rss-dashboard-up-next-length,
+.rss-dashboard-up-next-note {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-up-next-note {
+  margin: 6px 0;
+}
+
+.rss-dashboard-up-next-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-actions button {
+  flex: 1 0 auto;
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.rss-dashboard-up-next
+  .rss-dashboard-up-next-actions
+  button.rss-dashboard-up-next-step {
+  flex: 0 1 56px;
+}
+
+.rss-dashboard-up-next .rss-dashboard-up-next-actions button:disabled {
+  opacity: 0.4;
+}
+
+/* ============================================
+ * 4. Queue button in the players' own lists
+ * ============================================ */
+.rss-player-list-item {
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.rss-player-list-item button.rss-player-list-queue-button {
+  flex: none;
+  align-self: center;
+  min-width: 32px;
+  min-height: 32px;
+}
+
+.rss-player-list-item button.rss-player-list-queue-button.is-queued {
+  color: var(--text-accent);
+}
+
+.rss-video-related-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* A narrow row stacks: the queue button shares the line below the episode with
+   the download button. */
+@container podcast-episode-list (max-width: 480px) {
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .episode-list-row-container.rss-player-list-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-row {
+    grid-column: 1 / -1;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-audio-action {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .rss-reader-podcast-container
+    .podcast-episode-list-section
+    .rss-player-list-item
+    > .episode-list-audio-transfer {
+    grid-column: 2;
+  }
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .rss-player-list-item button.rss-player-list-queue-button,
+  .rss-dashboard-queue .clickable-icon,
+  .rss-dashboard-up-next button,
+  .rss-dashboard-up-next button.rss-dashboard-up-next-item {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* ============================================
+ * Statistics page (#2296)
+ * ============================================ */
+.rss-dashboard-playing-time-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+}
+
+.rss-dashboard-playing-time-ranges button[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-dashboard-playing-time {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 16px 24px;
+}
+
+.rss-dashboard-playing-time .is-listened {
+  --rss-playing-color: var(--color-purple);
+}
+
+.rss-dashboard-playing-time .is-watched {
+  --rss-playing-color: var(--color-orange);
+}
+
+.rss-dashboard-playing-time-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.rss-dashboard-playing-time-totals > div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  padding: 10px 12px;
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.rss-dashboard-playing-time-totals dt {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-totals dd {
+  margin: 0;
+  font-size: var(--font-ui-large);
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-playing-time-legend {
+  display: flex;
+  gap: 16px;
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-legend > span::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 6px;
+  border-radius: 2px;
+  background-color: var(--rss-playing-color);
+}
+
+.rss-dashboard-playing-time-detail,
+.rss-dashboard-playing-time-off {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+
+.rss-dashboard-playing-time-off p {
+  margin: 0;
+}
+
+.rss-dashboard-playing-time-hint {
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 180px;
+  margin: 8px 0 16px;
+}
+
+.rss-dashboard-playing-time-chart button.rss-dashboard-playing-time-bar {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 4px 0;
+  background: none;
+  box-shadow: none;
+}
+
+.rss-dashboard-playing-time-chart button.rss-dashboard-playing-time-bar:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-playing-time-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  width: 100%;
+  max-width: 36px;
+  min-height: 0;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-playing-time-stack > span {
+  flex-shrink: 1;
+  min-height: 2px;
+  border-radius: 2px 2px 0 0;
+  background-color: var(--rss-playing-color);
+}
+
+.rss-dashboard-playing-time-label {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.rss-dashboard-playing-time ol.rss-dashboard-playing-time-feeds {
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.rss-dashboard-playing-time-feeds li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.rss-dashboard-playing-time-feed {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-playing-time-track > span {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background-color: var(--rss-playing-color);
+}
+
+/* The narrow-window gate of the article list, for the same floating phone bar. */
+@media (max-width: 1200px) {
+  .rss-dashboard-queue .rss-dashboard-queue-list,
+  .rss-dashboard-queue .rss-dashboard-playing-time {
+    padding-bottom: var(--rss-mobile-bottom-bar-clearance);
+  }
+}

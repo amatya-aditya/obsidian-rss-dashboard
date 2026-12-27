@@ -66,6 +66,12 @@ import { applyReaderImageLoading } from "../utils/reader-image-loading";
 import { PodcastPlayer } from "../views/podcast-player";
 import { VideoPlayer } from "../views/video-player";
 import type { PodcastDownloadService } from "../services/podcast-download-service";
+import type { PlaybackQueueService } from "../services/playback-queue-service";
+import { podcastEpisodesOf } from "../utils/media-length";
+import {
+  QueuePlayback,
+  type ShowPlayerItemMenu,
+} from "../views/queue-playback";
 
 export interface ArticleRendererOptions {
   app: App;
@@ -89,6 +95,11 @@ export interface ArticleRendererOptions {
   /** Persists the settings object after this renderer mutates it. */
   onPersistSettings?: () => Promise<void>;
   podcastDownloadService?: PodcastDownloadService;
+  playbackQueue?: PlaybackQueueService;
+  showPlayerItemMenu?: ShowPlayerItemMenu;
+  openQueue?: () => void;
+  /** Shows an item in place of the open one, with its own header. */
+  onOpenItem?: (item: FeedItem) => void;
 }
 
 export class ArticleRenderer {
@@ -121,6 +132,7 @@ export class ArticleRenderer {
   };
 
   private podcastPlayer: PodcastPlayer | null = null;
+  private readonly queuePlayback?: QueuePlayback;
   private videoPlayer: VideoPlayer | null = null;
   private videoHostContainer: HTMLElement | null = null;
   private currentItem: FeedItem | null = null;
@@ -144,6 +156,14 @@ export class ArticleRenderer {
     this.onPlaybackProgress = options.onPlaybackProgress;
     this.onPersistSettings = options.onPersistSettings;
     this.podcastDownloadService = options.podcastDownloadService;
+    if (options.playbackQueue) {
+      this.queuePlayback = new QueuePlayback(options.playbackQueue, {
+        play: (item) => options.onOpenItem?.(item),
+        openQueue: () => options.openQueue?.(),
+        startsNext: () => this.settings.media.startNextInQueue ?? true,
+        showItemMenu: options.showPlayerItemMenu,
+      });
+    }
   }
 
   // Plugin imports replace plugin.settings with a new object, so resolve it per read.
@@ -266,6 +286,7 @@ export class ArticleRenderer {
   }
 
   public cancelPendingDisplay(): void {
+    this.queuePlayback?.clear();
     this.displayIdentity = {};
     this.contentVersions?.dispose();
     this.contentVersions = undefined;
@@ -298,7 +319,10 @@ export class ArticleRenderer {
         this.settings.media.rememberPlaybackProgress,
         this.settings.useFirstSeenDateFallback,
         this.settings.media.youtubeFocusMode,
+        { queue: this.queuePlayback },
       );
+      // A video always starts by itself.
+      this.queuePlayback?.takeStartRequest(item);
       this.videoPlayer.loadVideo(item);
       if (this.relatedItems.length > 0) {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
@@ -342,13 +366,9 @@ export class ArticleRenderer {
       cls: "rss-reader-podcast-container enhanced",
     });
 
-    let fullFeedEpisodes: FeedItem[] | undefined = undefined;
-    if (item.feedUrl) {
-      const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-      if (feed) {
-        fullFeedEpisodes = feed.items.filter((i) => i.mediaType === "podcast");
-      }
-    }
+    const fullFeedEpisodes = podcastEpisodesOf(
+      this.settings.feeds.find((f) => f.url === item.feedUrl),
+    );
 
     const onEpisodeSelected = (selectedEpisode: FeedItem) => {
       this.currentItem = selectedEpisode;
@@ -373,9 +393,14 @@ export class ArticleRenderer {
         this.onPodcastPlaySpeedChange,
         this.settings.media.showPodcastChapterMarkers ?? true,
         this.settings.media.showPodcastSleepTimerBand ?? true,
-        { downloadService: this.podcastDownloadService },
+        {
+          downloadService: this.podcastDownloadService,
+          queue: this.queuePlayback,
+        },
       );
-      this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
+      this.podcastPlayer.loadEpisode(item, fullFeedEpisodes, {
+        autoplay: this.queuePlayback?.takeStartRequest(item) ?? false,
+      });
       renderSourceFooter(container, item);
     } else {
       await this.displayArticle(container, item);

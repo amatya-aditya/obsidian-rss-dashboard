@@ -79,6 +79,14 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
       await refreshSidebar(plugin);
     },
   },
+  "sidebar.showQueueInSidebar": {
+    read: (plugin) => plugin.settings.display.showQueueInSidebar ?? true,
+    write: async (plugin, value) => {
+      plugin.settings.display.showQueueInSidebar = value as boolean;
+      await plugin.saveSettings();
+      await refreshSidebar(plugin);
+    },
+  },
   // The icon rows are disabled while the toolbar is hidden, so redraw them.
   "sidebar.hideToolbarEntirely": displayToggle("hideToolbarEntirely", true),
   ...Object.fromEntries(
@@ -133,6 +141,11 @@ function createSidebarGroup(rows: RowBuilders): SettingDefinitionGroup {
         "Show feed fetch error badges",
         "Show a warning icon in the sidebar for feeds that failed to fetch",
         "sidebar.showFeedFetchErrorBadges",
+      ),
+      rows.toggle(
+        "Show Queue in the sidebar",
+        "Show the playback queue below All feeds. When this is off, open the queue from the player or with the Open queue command.",
+        "sidebar.showQueueInSidebar",
       ),
     ],
   };

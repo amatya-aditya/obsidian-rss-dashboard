@@ -44,6 +44,7 @@ RSS Dashboard is an Obsidian plugin that requires access to certain sensitive Ob
 
 **Data Protection**:
 
+- ✅ **Count playing time** (off by default) saves the hours you listened and watched, and the number of items you finished, per feed and day, in the `playing-time` folder of your vault. The plugin sends these numbers nowhere. A service that syncs your vault copies them like your other files
 - ✅ Vault read access is **read-only** — no modifications occur without explicit user action
 - ✅ Only accesses files necessary for plugin operation (article destinations, configuration files)
 - ✅ No data is transmitted outside the local vault

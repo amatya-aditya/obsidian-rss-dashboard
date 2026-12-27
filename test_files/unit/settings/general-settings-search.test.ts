@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
-import { Platform, Setting } from "obsidian";
+import {
+  Platform,
+  Setting,
+  __resetObsidianVersion,
+  __setObsidianVersion,
+} from "obsidian";
 import type { SettingDefinitionRender } from "obsidian";
 import {
   createGeneralSettingsPage,
@@ -228,6 +233,72 @@ describe("General page definitions", () => {
       "View style and locations",
       "Mobile navigation",
     ]);
+  });
+
+  describe("ways to open the dashboard on a phone", () => {
+    const BAR_ROW = "Open from the bottom bar";
+    const LINK_ROW = "Open from the home screen";
+    const names = () => rows(createPlugin()).map(([, row]) => row.name);
+
+    afterEach(() => {
+      Platform.isPhone = false;
+      __resetObsidianVersion();
+    });
+
+    it("lists them under Mobile navigation on a phone", () => {
+      __setObsidianVersion("1.16.2");
+      Platform.isMobile = true;
+      Platform.isPhone = true;
+
+      const listed = rows(createPlugin())
+        .filter(([group]) => group === "Mobile navigation")
+        .map(([, row]) => row.name);
+
+      expect(listed).toEqual([
+        "Swipe between panels",
+        "Swipe article rows",
+        BAR_ROW,
+        LINK_ROW,
+      ]);
+    });
+
+    it("lists neither on a tablet or on desktop", () => {
+      __setObsidianVersion("1.16.2");
+      expect(names()).not.toContain(LINK_ROW);
+
+      Platform.isMobile = true;
+      expect(names()).not.toContain(BAR_ROW);
+      expect(names()).not.toContain(LINK_ROW);
+    });
+
+    it("leaves out the bottom bar where Obsidian cannot change it", () => {
+      __setObsidianVersion("1.16.1");
+      Platform.isMobile = true;
+      Platform.isPhone = true;
+
+      expect(names()).not.toContain(BAR_ROW);
+      expect(names()).toContain(LINK_ROW);
+    });
+
+    it("copies a link that names the vault, also while storage is blocked", async () => {
+      Platform.isMobile = true;
+      Platform.isPhone = true;
+      const writeText = vi.fn(async () => {});
+      vi.stubGlobal("navigator", { clipboard: { writeText } });
+      const plugin = createPlugin({ isStorageWriteBlocked: true });
+      plugin.app.vault.getName = () => "My vault";
+
+      const button = draw(plugin, LINK_ROW).querySelector("button");
+      expect(button?.textContent).toBe("Copy link");
+      expect(button?.disabled).toBe(false);
+      button?.click();
+      await settle();
+
+      expect(writeText).toHaveBeenCalledWith(
+        "obsidian://rss-dashboard?vault=My%20vault",
+      );
+      vi.unstubAllGlobals();
+    });
   });
 
   it("owns the general. keys and reads and writes them through bindings", async () => {

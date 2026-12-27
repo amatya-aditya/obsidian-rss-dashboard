@@ -750,21 +750,23 @@ describe("VideoPlayer", () => {
 
     it("names the marker toggle for its real state after focus mode", async () => {
       const { container, player, connect } = setup();
-      report(connect(), paused);
-      await settle();
       const toggle = () =>
         Array.from(
           container.querySelectorAll<HTMLButtonElement>(
             ".youtube-timestamp-actions button",
           ),
         ).at(-1);
+      expect(toggle()?.hidden).toBe(true);
+      report(connect(), paused);
+      await settle();
+      expect(toggle()?.hidden).toBe(false);
       toggle()?.click();
 
       player.setFocusMode(true);
       player.setFocusMode(false);
       await settle();
 
-      expect(toggle()?.textContent).toBe("Show note markers");
+      expect(toggle()?.textContent).toBe("Show notes");
       expect(toggle()?.getAttribute("aria-pressed")).toBe("false");
       expect(container.querySelector(".seek-bar-note-marker")).toBeNull();
 

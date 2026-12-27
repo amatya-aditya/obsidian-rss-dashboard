@@ -304,6 +304,7 @@ const SIDEBAR_CALLBACK_NAMES = [
 ];
 
 const ARTICLE_LIST_CALLBACK_NAMES = [
+  "addQueueItems",
   "isArticleSelected",
   "isArticleSelectionMode",
   "isReadOnlyStorage",

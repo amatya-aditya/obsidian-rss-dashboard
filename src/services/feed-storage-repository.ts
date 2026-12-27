@@ -58,6 +58,7 @@ import {
   type LoadedShard,
   type PersistSettingsOptions,
 } from "./feed-storage-runner";
+import { replaceQueue } from "./playback-queue";
 
 export { normalizeFolderPath, isHiddenFromSync };
 export type { PersistSettingsOptions };
@@ -1276,11 +1277,13 @@ export class FeedStorageRepository {
       feeds: _feeds,
       folders: _folders,
       availableTags: _availableTags,
+      playbackQueue: _playbackQueue,
       ...rest
     } = settings;
     void _feeds;
     void _folders;
     void _availableTags;
+    void _playbackQueue;
     const settingsOnly = cloneJson(rest);
     settingsOnly.storageFolder = normalizeFolderPath(
       settingsOnly.storageFolder,
@@ -1313,6 +1316,9 @@ export class FeedStorageRepository {
         feeds: feedBundle.feeds,
         folders: feedBundle.folders,
         availableTags: feedBundle.availableTags,
+        ...(settings.playbackQueue && {
+          playbackQueue: cloneJson(settings.playbackQueue),
+        }),
       },
       shards: feedBundle.shards,
       markdownMirrorFallbackPlanned: true,
@@ -1365,6 +1371,12 @@ export class FeedStorageRepository {
         ...settings,
         ...importedMetadata,
         ...storageTarget,
+        ...(importedMetadata.playbackQueue && {
+          playbackQueue: replaceQueue(
+            settings.playbackQueue,
+            importedMetadata.playbackQueue,
+          ),
+        }),
         feeds: importedFeeds,
       } as RssDashboardSettings;
 
@@ -1398,6 +1410,7 @@ export class FeedStorageRepository {
         );
         const rollbackSettings = {
           ...settings,
+          playbackQueue: undefined,
           ...backupBundle.metadata,
           storageMode: backupBundle.storageMode,
           storageFolder: normalizeFolderPath(

@@ -57,6 +57,13 @@ service cycle exists today.
 - **A deleted folder stays deleted on every device**: the same record holds it,
   and a feed that another device put in it is kept outside it
   ([ADR 0062](../../docs/adr/0062-put-deleted-folders-in-the-record-of-deletes.md)).
+- **The playback queue merges by the time of each change**: `playbackQueue` in
+  `data.json` is joined with a device-local copy on load, never taken from one
+  side whole
+  ([ADR 0063](../../docs/adr/0063-keep-the-playback-queue-in-the-settings-file.md)).
+- **Playing time has one file per device**, `playing-time/<device ID>.json` in the
+  metadata folder. A device writes only its own, and a reader adds them together
+  ([ADR 0064](../../docs/adr/0064-keep-playing-time-in-one-file-per-device.md)).
 - **Article-state writes are batched on a fixed window**: a 2 s flush that is
   not restarted by later changes, a 25-change threshold, and 500 ms coalescing
   for playback progress. A write path that bypasses the queue breaks the

@@ -2,7 +2,9 @@ import type {
   Feed,
   FeedItem,
   FeedRetentionProtections,
+  RssDashboardSettings,
 } from "../../types/types.js";
+import { queuedGuids } from "../playback-queue.js";
 import { canonicalizeItemIdentityUrl } from "../../utils/url-utils.js";
 
 // RFC 822/2822 obsolete named-zone offsets. Some Chromium/V8 builds don't
@@ -92,7 +94,35 @@ export function compareGuidOrdinal(a: string, b: string): number {
   return 0;
 }
 
+/** What the settings and the playback queue keep from cleanup. */
+export function retentionProtectionsOf(
+  settings: Pick<
+    RssDashboardSettings,
+    | "protectStarred"
+    | "protectSaved"
+    | "protectTagged"
+    | "protectUnread"
+    | "playbackQueue"
+  >,
+): FeedRetentionProtections {
+  return {
+    protectStarred: settings.protectStarred,
+    protectSaved: settings.protectSaved,
+    protectTagged: settings.protectTagged,
+    protectUnread: settings.protectUnread,
+    queuedGuids: queuedGuids(settings.playbackQueue),
+  };
+}
+
 export function isProtectedItem(
+  item: FeedItem,
+  protections?: FeedRetentionProtections,
+): boolean {
+  if (protections?.queuedGuids?.has(item.guid)) return true;
+  return isProtectedBySettings(item, protections);
+}
+
+function isProtectedBySettings(
   item: FeedItem,
   protections?: FeedRetentionProtections,
 ): boolean {
