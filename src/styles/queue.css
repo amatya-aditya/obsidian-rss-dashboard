@@ -76,9 +76,32 @@
   color: var(--text-accent);
 }
 
-.rss-dashboard-queue-now-playing-text {
+.rss-dashboard-queue-now-playing button.rss-dashboard-queue-now-playing-text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
   min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: start;
+  cursor: pointer;
+}
+
+.rss-dashboard-queue-now-playing
+  button.rss-dashboard-queue-now-playing-text:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-queue-now-playing
+  button.rss-dashboard-queue-now-playing-text:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .rss-dashboard-queue-now-playing-title {

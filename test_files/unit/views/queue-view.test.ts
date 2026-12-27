@@ -382,7 +382,17 @@ describe("QueuePlayback", () => {
       ".rss-dashboard-queue-now-playing",
     )!;
     expect(section.textContent).toContain(s.a.title);
-    expect(section.querySelector("button")).toBeNull();
+    expect(section.querySelector('[aria-label="Play"]')).toBeNull();
+  });
+
+  it("goes to the player when the item in Now playing is selected", () => {
+    const s = playing();
+    const show = vi.fn();
+    s.queue.nowPlaying.open({}, s.b, undefined, show);
+    s.view["rootEl"]!.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-queue-now-playing-text",
+    )!.click();
+    expect(show).toHaveBeenCalledOnce();
   });
 
   it("stops after the last item", () => {

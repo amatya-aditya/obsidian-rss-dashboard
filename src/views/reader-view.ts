@@ -356,7 +356,7 @@ export class ReaderView extends ItemView {
   private finishSwipeReturnAndClose(): void {
     if (!this.swipeReturnAnimationInProgress) return;
     this.finishSwipeReturnAnimation();
-    this.leaf.detach();
+    this.closeUnlessPlaying();
   }
 
   private async focusDashboardLeafWithSwipeAnimation(): Promise<void> {
@@ -420,6 +420,12 @@ export class ReaderView extends ItemView {
   private async navigateBackToDashboard(): Promise<void> {
     await this.focusDashboardLeaf();
     this.closeTagsDropdown();
+    this.closeUnlessPlaying();
+  }
+
+  /** The podcast player lives in this tab, so closing it stops it (#2330). */
+  private closeUnlessPlaying(): void {
+    if (this.isPodcastPlaying() && this.getDashboardLeaf()) return;
     this.leaf.detach();
   }
 
@@ -481,6 +487,7 @@ export class ReaderView extends ItemView {
         openQueue: () => options.openQueue?.(),
         startsNext: () => this.settings.media.startNextInQueue ?? true,
         showItemMenu: options.showPlayerItemMenu,
+        showPlayer: () => void showLeaf(this.app, this.leaf),
       });
     }
     addMathTurndownRule(this.turndownService);
@@ -3622,19 +3629,29 @@ export class ReaderView extends ItemView {
   }
 }
 
-/** Plays in the Reader that has a player; false when none has one. */
+/** Revealing alone leaves the tab that was active before active. */
+export async function showLeaf(app: App, leaf: WorkspaceLeaf): Promise<void> {
+  await app.workspace.revealLeaf(leaf);
+  app.workspace.setActiveLeaf(leaf, { focus: true });
+}
+
+/** Plays in the Reader that plays, else in one with a player; false without. */
 export async function playInOpenReader(
   app: App,
   queue: PlaybackQueueService,
   item: FeedItem,
 ): Promise<boolean> {
   queue.requestStart(item);
-  for (const leaf of app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE)) {
-    const reader = leaf.view;
-    if (!(reader instanceof ReaderView) || !reader.hasMediaPlayer()) continue;
-    await reader.playQueued(item);
-    await app.workspace.revealLeaf(leaf);
-    return true;
-  }
-  return false;
+  const readers = app.workspace
+    .getLeavesOfType(RSS_READER_VIEW_TYPE)
+    .map(({ view }) => view)
+    .filter(
+      (view): view is ReaderView =>
+        view instanceof ReaderView && view.hasMediaPlayer(),
+    );
+  const reader = readers.find((one) => one.isPodcastPlaying()) ?? readers[0];
+  if (!reader) return false;
+  await reader.playQueued(item);
+  await showLeaf(app, reader.leaf);
+  return true;
 }
