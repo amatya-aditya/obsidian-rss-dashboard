@@ -100,6 +100,7 @@ export class ArticleHeaderMenu {
     target: Document | Window;
     type: string;
     listener: EventListenerOrEventListenerObject;
+    capture: boolean;
   }> = [];
 
   constructor(
@@ -189,17 +190,40 @@ export class ArticleHeaderMenu {
       this.closeMenu();
       hamburgerBtn.focus();
     });
-    this.addDocumentListener(targetDocument, "pointerdown", (e: Event) => {
-      if (!dropdownMenu.classList.contains("is-menu-open")) return;
+    let swallowClick = false;
+    this.addDocumentListener(
+      targetDocument,
+      "pointerdown",
+      (e: Event) => {
+        swallowClick = false;
+        if (!dropdownMenu.classList.contains("is-menu-open")) return;
 
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (hamburgerBtn.contains(target)) return;
-      if (dropdownMenu.contains(target)) return;
-      if (this.popup.contains(target)) return;
+        const target = e.target as Node | null;
+        if (!target) return;
+        if (hamburgerBtn.contains(target)) return;
+        if (dropdownMenu.contains(target)) return;
+        if (this.popup.contains(target)) return;
 
-      this.closeMenu();
-    });
+        this.closeMenu();
+        // A touch outside only closes the menu. Without this it would also open,
+        // swipe or long-press the article behind it (#2292).
+        if ((e as PointerEvent).pointerType !== "touch") return;
+        e.stopPropagation();
+        swallowClick = true;
+      },
+      true,
+    );
+    this.addDocumentListener(
+      targetDocument,
+      "click",
+      (e: Event) => {
+        if (!swallowClick) return;
+        swallowClick = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
     const menuView = targetDocument.defaultView;
     if (menuView) {
       this.addDocumentListener(menuView, "resize", () => {
@@ -212,8 +236,8 @@ export class ArticleHeaderMenu {
   public destroy(): void {
     this.closeMenu();
     this.popup.close();
-    this.documentListeners.forEach(({ target, type, listener }) => {
-      target.removeEventListener(type, listener);
+    this.documentListeners.forEach(({ target, type, listener, capture }) => {
+      target.removeEventListener(type, listener, capture);
     });
     this.documentListeners = [];
   }
@@ -618,13 +642,13 @@ export class ArticleHeaderMenu {
       event.preventDefault();
       this.callbacks.onSearchSubmit?.();
     });
-    // Match case is drawn left of the clear control, so it comes first in the
-    // DOM to keep Tab order the same as what is seen.
-    this.createMatchCaseToggle(searchContainer);
     addInputClearButton(searchInput, {
       container: searchContainer,
       label: "Clear search",
     });
+    // Match case is drawn right of the clear control, so it comes last in the
+    // DOM to keep Tab order the same as what is seen.
+    this.createMatchCaseToggle(searchContainer);
     this.createSearchSettingsButton(queryRow);
     this.renderQueryBreakdown();
 
@@ -930,12 +954,13 @@ export class ArticleHeaderMenu {
     target: Document | Window,
     type: string,
     listener: EventListenerOrEventListenerObject,
+    capture = false,
   ): () => void {
-    target.addEventListener(type, listener);
-    const entry = { target, type, listener };
+    target.addEventListener(type, listener, capture);
+    const entry = { target, type, listener, capture };
     this.documentListeners.push(entry);
     return () => {
-      target.removeEventListener(type, listener);
+      target.removeEventListener(type, listener, capture);
       this.documentListeners = this.documentListeners.filter(
         (existingEntry) => existingEntry !== entry,
       );

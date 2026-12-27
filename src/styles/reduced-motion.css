@@ -489,7 +489,8 @@
   /* compact-list.css */
   .rss-dashboard-row-swipe-settling .rss-dashboard-article-content,
   .rss-dashboard-row-swipe-settling .rss-dashboard-queue-row-content,
-  .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel {
+  .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel,
+  .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-track {
     transition-duration: 0.01ms;
     transition-delay: 0s;
   }

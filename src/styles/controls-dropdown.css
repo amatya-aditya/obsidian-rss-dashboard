@@ -225,17 +225,24 @@
   background-color: var(--background-modifier-hover);
 }
 
-/* Match case sits inside the field, just before the clear control's slot. It
-   keeps that place whether or not the field is empty, so typing never moves
-   it. */
+/* Match case sits at the field's end, as far in as the search icon at the
+   start, and the clear control shows before it. It keeps that place whether or
+   not the field is empty, so typing never moves it. */
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-container
   > .rss-dashboard-article-search-match-case {
   position: absolute;
-  inset-inline-end: 30px;
+  inset-inline-end: 12px;
   top: 50%;
   transform: translateY(-50%);
   padding: 2px;
+}
+
+.rss-dashboard-dropdown-controls
+  .rss-dashboard-article-search-container
+  > input
+  ~ button.search-input-clear-button.rss-input-clear-button {
+  inset-inline-end: 36px;
 }
 
 /* The 24px icon is under a phone's tap size: the press area grows to the
@@ -336,6 +343,7 @@
   top: 50%;
   transform: translateY(-50%);
   z-index: 1;
+  display: flex;
 }
 
 .rss-dashboard-dropdown-controls .rss-dashboard-article-search-input {
@@ -355,7 +363,7 @@
 .rss-dashboard-dropdown-controls
   .rss-dashboard-article-search-container
   > input.rss-dashboard-article-search-input {
-  padding-inline-end: 60px;
+  padding-inline-end: 66px;
 }
 
 /* ============================================

@@ -11,6 +11,10 @@ import {
 } from "../utils/tag-layout-utils";
 import { attachArticleMenu } from "../utils/article-row-gestures";
 import { attachArticleRowSwipe } from "../utils/article-row-swipe";
+import {
+  areSwipePanelsEnabled,
+  isInPanelEdge,
+} from "../../../utils/swipe-gesture";
 import { renderCompactRow } from "./compact-list-row";
 import type { BaseViewContext, ViewDeps } from "./view-types";
 import {
@@ -22,6 +26,9 @@ export interface ListViewContext extends BaseViewContext {
   showListToolbar: boolean;
   listToolbarStyle: "left-grid" | "bottom-row" | "minimal";
 }
+
+/** The Obsidian view that holds the list, which panel swipes also measure. */
+const PANEL_SELECTOR = ".workspace-leaf-content";
 
 interface ListArticleElements {
   articleEl: HTMLElement;
@@ -237,6 +244,9 @@ function attachListArticleEvents(
       article,
       slidingEl: contentEl,
       isBlocked: isMenuOpen,
+      isPanelSwipeStart: (x) =>
+        areSwipePanelsEnabled(ctx.settings) &&
+        isInPanelEdge(x, articleEl.closest(PANEL_SELECTOR) ?? articleEl),
       onAction: (action) => deps.onRowSwipe?.(article, action),
     });
   }

@@ -25,6 +25,7 @@ import {
 } from "../utils/queue-list";
 import { setCssProps } from "../utils/platform-utils";
 import { playableEpisodes } from "../services/queue-export";
+import { areSwipePanelsEnabled, isInPanelEdge } from "../utils/swipe-gesture";
 import {
   loadVaultLocalStorage,
   saveVaultLocalStorage,
@@ -376,6 +377,9 @@ export class QueueView {
     attachRowSwipe(row, {
       slidingEl: content,
       isBlocked: () => isMenuOpen() || this.isDragging,
+      isPanelSwipeStart: (x) =>
+        areSwipePanelsEnabled(this.host.getSettings()) &&
+        isInPanelEdge(x, row.closest(".workspace-leaf-content") ?? row),
       left: "remove",
       describe: () => ({ icon: "trash-2", label: "Remove", undoes: false }),
       onAction: () => this.remove(entry.item),
