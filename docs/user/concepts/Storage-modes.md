@@ -36,10 +36,10 @@ Version 3.0 writes only Shard storage v2, so **Feed storage mode** is there for 
 
 A v2 vault has two locations, and you need both. A backup of only one is not complete.
 
-| Location                        | What it holds                                                                       |
-| ------------------------------- | ----------------------------------------------------------------------------------- |
-| **Feed storage folder**         | One shard file per feed                                                             |
-| **Metadata data.json location** | `data.json`, with your feed list, folders, tags and settings, and `user-state.json` |
+| Location                        | What it holds                                                                                                                                                                                                       |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Feed storage folder**         | One shard file per feed                                                                                                                                                                                             |
+| **Metadata data.json location** | `data.json`, with your feed list, folders, tags and settings, `user-state.json`, and the `playing-time` folder with your [statistics](../how-to/Queue-podcasts-and-videos.md#see-how-much-you-listened-and-watched) |
 
 Metadata storage is a separate setting from feed storage. Changing one does not move the other.
 

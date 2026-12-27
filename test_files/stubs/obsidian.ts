@@ -290,7 +290,10 @@ const createMoment = (input?: string | number | Date) => {
   };
 };
 
-const momentStub = createMoment;
+/** The `en` locale, whose weeks start on Sunday. */
+const momentStub = Object.assign(createMoment, {
+  localeData: () => ({ firstDayOfWeek: () => 0 }),
+});
 
 export type RequestUrlResponse = ObsidianApi.RequestUrlResponse;
 

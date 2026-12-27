@@ -51,6 +51,7 @@ import { ReaderView, RSS_READER_VIEW_TYPE } from "./src/views/reader-view";
 import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
+import { createPlaybackRecords } from "./src/services/create-playback-records";
 import { PlaybackQueueService } from "./src/services/playback-queue-service";
 import type { ShowPlayerItemMenu } from "./src/views/queue-playback";
 import { showQueueItemMenu } from "./src/views/queue-view";
@@ -360,6 +361,13 @@ export default class RssDashboardPlugin extends Plugin {
         item,
       ),
     isReadOnly: () => this.isStorageWriteBlocked,
+    records: createPlaybackRecords({
+      app: this.app,
+      getSettings: () => this.settings,
+      isReadOnly: () => this.isStorageWriteBlocked,
+      getArticleSaver: () => this.articleSaver,
+      onArticleSaved: (item) => this.onArticleSaved(item),
+    }),
   });
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
@@ -1355,6 +1363,7 @@ export default class RssDashboardPlugin extends Plugin {
     );
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
+      void this.playbackQueue.records?.time.start();
       void this.finishCarriedOverPodcastDeletions().catch((error: unknown) => {
         console.error(
           "[RSS Dashboard] Could not finish carried-over podcast deletions:",
@@ -3478,6 +3487,8 @@ export default class RssDashboardPlugin extends Plugin {
     this.autoRefreshScheduler?.stop();
     const flushBackups = async (): Promise<void> => {
       const pendingWrites = [this.flushPendingWrites()];
+      const time = this.playbackQueue.records?.time;
+      if (time) pendingWrites.push(time.flush());
       if (!this.isStorageWriteBlocked) {
         pendingWrites.push(this.podcastDownloadService.flushPendingDeletions());
       }
