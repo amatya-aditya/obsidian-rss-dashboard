@@ -58,7 +58,7 @@ function toEntries(options: SelectOptions): SelectOptionEntries {
 }
 
 function viewStyleText(style: string): string {
-  return style.charAt(0).toUpperCase() + style.slice(1) + " View";
+  return style.charAt(0).toUpperCase() + style.slice(1);
 }
 
 /**

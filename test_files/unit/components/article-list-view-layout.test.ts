@@ -66,7 +66,7 @@ describe("ArticleList view layout", () => {
       const selectorText = container.querySelector(
         ".rss-dashboard-selector-text",
       );
-      expect(selectorText?.textContent).toBe("Feed View");
+      expect(selectorText?.textContent).toBe("Feed");
     });
   });
 

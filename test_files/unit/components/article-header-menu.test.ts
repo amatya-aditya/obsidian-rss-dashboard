@@ -359,6 +359,24 @@ describe("ArticleHeaderMenu Component", () => {
     expect(spacingInput?.max).toBe("40");
   });
 
+  it("puts refresh beside the age, and names the view and its style (#2292)", () => {
+    const menu = new ArticleHeaderMenu(settings, "", callbacks);
+    menu.render(container);
+
+    expect(
+      container.querySelector(".rss-dashboard-age-row .rss-dashboard-filter"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector(
+        ".rss-dashboard-age-row .rss-dashboard-view-refresh-button",
+      ),
+    ).not.toBeNull();
+    const rows = Array.from(
+      container.querySelectorAll(".rss-dashboard-view-style-row"),
+    ).map((row) => row.textContent);
+    expect(rows).toEqual(["View:List", "Style:Comfortable"]);
+  });
+
   it("gives the refresh button an accessible name and preserves its action", () => {
     const menu = new ArticleHeaderMenu(settings, "", callbacks);
     menu.render(container);
