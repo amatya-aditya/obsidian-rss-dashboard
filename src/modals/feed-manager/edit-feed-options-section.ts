@@ -105,7 +105,7 @@ function renderAutoQueueSetting(
   new Setting(containerEl)
     .setName("Auto-add to queue")
     .setDesc(
-      "Add episodes and videos published from now on to the queue after a refresh.",
+      "After a refresh, add new episodes and videos to the queue. Only takes those published after you turn this on.",
     )
     .addDropdown((dropdown) => {
       dropdown
