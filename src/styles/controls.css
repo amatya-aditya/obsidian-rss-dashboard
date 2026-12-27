@@ -171,14 +171,36 @@
   justify-content: space-between;
   background: var(--background-primary);
   position: sticky;
-  top: 0;
   z-index: 10;
   padding: 10px;
   /* The open status bar above has a fractional height, so the scroll
      container's top edge lands on a sub-pixel and the sticky header snaps a
      pixel lower, exposing a 1px sliver of the scrolled card above it. The
-     upward shadow paints the header background over that sliver. */
-  box-shadow: 0 -1px 0 var(--background-primary);
+     header starts one pixel above that edge, so a snap never uncovers it. An
+     upward shadow was not enough on a real iPhone (#2292). */
+  top: -1px;
+  margin-top: -1px;
+  border-top: 1px solid var(--background-primary);
+}
+
+/* iOS WebKit also paints the scrolled articles one device pixel above the
+   list's edge, where nothing inside the list can cover them. While the status
+   bar sits above the list, this strip fills the space between the two and
+   overlaps that edge by 1px. */
+.rss-dashboard-content > .rss-dashboard-filter-subheader::after {
+  position: absolute;
+  top: calc(100% + 1px);
+  right: -11px;
+  left: -11px;
+  height: 9px;
+  background: var(--background-primary);
+  content: "";
+  pointer-events: none;
+}
+
+/* The compact status bar touches the list, so only the overlap is left. */
+.rss-dashboard-content-compact > .rss-dashboard-filter-subheader::after {
+  height: 1px;
 }
 
 .rss-dashboard-header-left {

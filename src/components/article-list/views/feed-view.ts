@@ -16,6 +16,7 @@ import {
   renderCoverImageControl,
 } from "../utils/cover-image-control";
 import { groupArticles } from "../utils/article-grouping";
+import { attachArticleMenu } from "../utils/article-row-gestures";
 import type { BaseViewContext, ViewDeps } from "./view-types";
 import {
   renderPreviewPlaceholder,
@@ -263,10 +264,7 @@ function renderArticleCard(
     ctx.callbacks.onArticleClick(article);
   });
 
-  feedItem.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    deps.showArticleContextMenu(e, article);
-  });
+  attachArticleMenu(feedItem, article, deps);
 }
 
 export function renderFeedView(

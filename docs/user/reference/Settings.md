@@ -31,9 +31,10 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Mobile navigation
 
-| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                | Default |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Swipe between panels | Phones and tablets only. Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead. | Off     |
+| Setting              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                | Default           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Swipe between panels | Phones and tablets only. Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead. | Off               |
+| Swipe article rows   | Phones and tablets only. In list view, swipe an article right to mark it read or unread, and left to star or unstar it. A swipe that starts on an article does not move between panels or open Obsidian's sidebars. Options: Off, Compact list only, All lists.                                                                                                                                                                             | Compact list only |
 
 ### Global feeds
 
@@ -119,6 +120,7 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | Cards per row                                  | Set card columns in dashboard card view (0 = auto).                                                                                                                                                                                                                            | 0                            |
 | Card spacing                                   | Adjust the spacing between cards in dashboard card view.                                                                                                                                                                                                                       | 15                           |
 | Article title size                             | Scale the title text in the dashboard article list (card, list, and feed views).                                                                                                                                                                                               | 100                          |
+| List density                                   | Choose the row height in list view. Compact shows each article on one line, or as a short title and details on a phone. Options: Comfortable, Compact.                                                                                                                         | Comfortable                  |
 | Card press animation                           | Cards shrink slightly while pressed on touch devices.                                                                                                                                                                                                                          | On                           |
 | Show filter status bar                         | Show the dashboard status bar with retrieved and filtered article counts.                                                                                                                                                                                                      | On                           |
 | Show version in status bar                     | Display the plugin version, build identifier, and build timestamp in Obsidian's status bar.                                                                                                                                                                                    | Off                          |
@@ -142,21 +144,22 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Mobile toolbar
 
-| Setting                            | What it does                                                                                                                                                                                                                                                | Default                    |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile.                                                                                                                                                                                                     | On                         |
-| Show toolbar in list view          | Show per-article action buttons in list view.                                                                                                                                                                                                               | On                         |
-| List toolbar style                 | Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Options: Left grid (2x2), Bottom row, Minimal (read/unread only). | Minimal (read/unread only) |
+| Setting                            | What it does                                                                                                                                                                                                                                                                                          | Default                    |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| Show toolbar in card view (mobile) | Show per-article action buttons in card view on mobile.                                                                                                                                                                                                                                               | On                         |
+| Show toolbar in list view          | Show per-article action buttons in list view. Applies when list density is comfortable.                                                                                                                                                                                                               | On                         |
+| List toolbar style                 | Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Applies when list density is comfortable. Options: Left grid (2x2), Bottom row, Minimal (read/unread only). | Minimal (read/unread only) |
 
 ## Sidebar
 
 ### Sidebar
 
-| Setting                             | What it does                                                                                                     | Default |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------- |
-| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds. | Off     |
-| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                    | Off     |
-| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                               | On      |
+| Setting                             | What it does                                                                                                              | Default |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Hide default RSS icon               | Hide the default RSS icon for regular feeds in the sidebar. This also hides the fallback icon on Mastodon feeds.          | Off     |
+| Hide empty feeds/no unread articles | Hide feeds in the sidebar if they have zero articles or zero unread articles.                                             | Off     |
+| Show feed fetch error badges        | Show a warning icon in the sidebar for feeds that failed to fetch.                                                        | On      |
+| Show Queue in the sidebar           | Show the playback queue below All feeds. When this is off, open the queue from the player or with the Open queue command. | On      |
 
 ### Unread badges
 
@@ -215,6 +218,16 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | ----------------------------- | --------------------------------------------------------------------------------------- | ------- |
 | Remember playback progress    | Save and restore podcast and video playback position across reader and plugin restarts. | On      |
 | Clear saved playback progress | Remove all remembered podcast and video resume positions stored by the plugin.          |         |
+
+### Queue
+
+| Setting                             | What it does                                                                                                                                                                                                                     | Default |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
+| Count playing time                  | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
+| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu.                                                                         | Off     |
+| History note folder                 | Where the history notes go.                                                                                                                                                                                                      | Empty   |
+| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
 
 ### Video player
 

@@ -18,6 +18,7 @@ import { cloneJson } from "./storage-json";
 import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { replaceQueue } from "./playback-queue";
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -118,11 +119,13 @@ export class SettingsImportApplier {
       feeds: _feeds,
       folders: _folders,
       availableTags: _availableTags,
+      playbackQueue: _playbackQueue,
       ...settingsOnly
     } = parsed as ReplacingImport;
     void _feeds;
     void _folders;
     void _availableTags;
+    void _playbackQueue;
 
     await this.saveOrRestore({}, () => {
       const storageTarget =
@@ -268,7 +271,7 @@ export class SettingsImportApplier {
     parsedWithCollections: ReplacingImport,
     storageFields: Partial<RssDashboardSettings>,
   ): void {
-    const { folders, availableTags } = this.settings;
+    const { folders, availableTags, playbackQueue } = this.settings;
     this.options.setSettings({
       ...Object.assign(
         {},
@@ -279,10 +282,18 @@ export class SettingsImportApplier {
       ...storageFields,
     });
     // A file without a feed list keeps the current feeds, as it keeps
-    // the current folders and tags (issue #386).
+    // the current folders and tags (issue #386). The queue names articles, so
+    // only a file that has them brings its own.
     const importedFeeds = parsedWithCollections.feeds;
+    this.settings.playbackQueue = playbackQueue;
     if (Array.isArray(importedFeeds)) {
       this.settings.feeds = importedFeeds;
+      if (parsedWithCollections.playbackQueue) {
+        this.settings.playbackQueue = replaceQueue(
+          playbackQueue,
+          parsedWithCollections.playbackQueue,
+        );
+      }
     }
     this.settings.folders = Array.isArray(parsedWithCollections.folders)
       ? parsedWithCollections.folders

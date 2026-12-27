@@ -25,10 +25,14 @@ export interface ActionDependencies {
   isReadOnlyStorage?: boolean;
 }
 
+/** The buttons a toolbar gets. Compact rows keep the star apart (#2292). */
+export type ActionButtonsMode =
+  "full" | "minimal-read" | "star" | "without-star";
+
 export type CreateActionButtonArgs = {
   article: FeedItem;
   actionToolbar: HTMLElement;
-  mode: "full" | "minimal-read";
+  mode: ActionButtonsMode;
   /**
    * The saved template the article's save will use, so the save tooltip can
    * name the version that save writes (#1184).
@@ -327,11 +331,15 @@ export function createTagsToggle(
 }
 
 export function createActionButtons(arg: CreateActionButtonArgs): void {
+  if (arg.mode === "star") {
+    createStarToggle(arg);
+    return;
+  }
   createReadToggle(arg);
   if (arg.mode === "minimal-read") {
     return;
   }
   createSaveButton(arg);
-  createStarToggle(arg);
+  if (arg.mode !== "without-star") createStarToggle(arg);
   createTagsToggle(arg);
 }

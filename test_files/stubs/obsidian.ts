@@ -290,7 +290,10 @@ const createMoment = (input?: string | number | Date) => {
   };
 };
 
-const momentStub = createMoment;
+/** The `en` locale, whose weeks start on Sunday. */
+const momentStub = Object.assign(createMoment, {
+  localeData: () => ({ firstDayOfWeek: () => 0 }),
+});
 
 export type RequestUrlResponse = ObsidianApi.RequestUrlResponse;
 
@@ -2034,6 +2037,8 @@ class ItemViewStub extends ComponentStub {
     return Promise.resolve();
   }
 
+  onResize(): void {}
+
   onClose(): Promise<void> {
     return Promise.resolve();
   }
@@ -2081,6 +2086,7 @@ class MenuItemStub {
   checked: boolean | null = null;
   disabled = false;
   isWarning = false;
+  isLabel = false;
   callback: ((evt: MouseEvent) => unknown) | undefined;
 
   setTitle(title: string | DocumentFragment): this {
@@ -2097,6 +2103,10 @@ class MenuItemStub {
   }
   setDisabled(disabled: boolean): this {
     this.disabled = disabled;
+    return this;
+  }
+  setIsLabel(isLabel: boolean): this {
+    this.isLabel = isLabel;
     return this;
   }
   setWarning(isWarning: boolean): this {

@@ -26,7 +26,9 @@
   /* reader.css and inline-reader-return.css */
   .workspace-leaf.rss-reader-returning,
   .rss-dashboard-content.rss-inline-reader-return-container
-    > .rss-inline-reader-return-overlay {
+    > .rss-inline-reader-return-overlay,
+  .rss-dashboard-content.rss-inline-reader-return-container
+    > .rss-inline-reader-return-overlay.rss-inline-reader-return-waiting {
     animation-duration: 0.01ms;
     animation-delay: 0s;
     animation-iteration-count: 1;
@@ -250,6 +252,7 @@
   }
 
   .modal.rss-mobile-navigation-modal,
+  .modal.rss-mobile-navigation-modal.rss-mobile-drawer-waiting,
   .modal.rss-mobile-discover-filters-modal {
     animation-duration: 0.01ms;
     animation-delay: 0s;
@@ -482,6 +485,15 @@
   /* settings-keyword-filters.css */
   .rss-dashboard-filters-inline .rss-dashboard-filter-item,
   .rss-dashboard-filters-vertical .rss-dashboard-filter-item {
+    transition-duration: 0.01ms;
+    transition-delay: 0s;
+  }
+
+  /* compact-list.css */
+  .rss-dashboard-row-swipe-settling .rss-dashboard-article-content,
+  .rss-dashboard-row-swipe-settling .rss-dashboard-queue-row-content,
+  .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel,
+  .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-track {
     transition-duration: 0.01ms;
     transition-delay: 0s;
   }

@@ -152,6 +152,9 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
+import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
+import type { PlaybackQueueService } from "../services/playback-queue-service";
+import { podcastEpisodesOf } from "../utils/media-length";
 import { createPodcastNotesActions } from "./podcast-notes";
 import type { PodcastTimestamp } from "../utils/podcast-timestamps";
 import { createYouTubeNotesActions } from "./youtube-notes";
@@ -193,7 +196,7 @@ interface ReaderHostPlugin extends StorageRecoveryHost {
   isReadOnlyStorage?: boolean;
   isStorageWriteBlocked?: boolean;
 }
-const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 250;
+const READER_SWIPE_RETURN_CLEANUP_DELAY_MS = 400;
 /** Per-Obsidian-session return target; navigation state is never persisted. */
 const lastClosedMainReaderArticles = new WeakMap<App, FeedItem>();
 
@@ -229,9 +232,11 @@ export class ReaderView extends ItemView {
   ) => void | boolean | Promise<void | boolean>;
   private webViewerIntegration: WebViewerIntegration | null = null;
   private podcastPlayer: PodcastPlayer | null = null;
+  private queuePlayback?: QueuePlayback;
   private videoPlayer: VideoPlayer | null = null;
   private pendingYouTubeTimestamp: YouTubeTimestamp | null = null;
   private relatedItems: FeedItem[] = [];
+  private opensAtTop = false;
   private currentFullContent?: string;
   private displayIdentity = {};
   private contentVersions?: ReaderContentVersions;
@@ -452,6 +457,9 @@ export class ReaderView extends ItemView {
       ) => void;
       podcastDownloadService?: PodcastDownloadService;
       openReaderSettings?: () => void;
+      playbackQueue?: PlaybackQueueService;
+      openQueue?: () => void;
+      showPlayerItemMenu?: ShowPlayerItemMenu;
     },
   ) {
     super(leaf);
@@ -466,6 +474,14 @@ export class ReaderView extends ItemView {
     this.onArticleUpdate = onArticleUpdate;
     this.onPlaybackProgress = options?.onPlaybackProgress;
     this.podcastDownloadService = options?.podcastDownloadService;
+    if (options?.playbackQueue) {
+      this.queuePlayback = new QueuePlayback(options.playbackQueue, {
+        play: (item) => void this.playQueued(item),
+        openQueue: () => options.openQueue?.(),
+        startsNext: () => this.settings.media.startNextInQueue ?? true,
+        showItemMenu: options.showPlayerItemMenu,
+      });
+    }
     addMathTurndownRule(this.turndownService);
     addTableTurndownRule(this.turndownService);
     addYouTubeEmbedTurndownRule(this.turndownService);
@@ -527,6 +543,22 @@ export class ReaderView extends ItemView {
     format.fontScalePct = 100;
     this.applyReaderFormat();
     void this.flushReaderFormatSave();
+  }
+
+  /**
+   * A hidden tab ignores the change and comes back at its old place, so it is
+   * made again once the tab shows (#2295).
+   */
+  private scrollToTop(): void {
+    this.readingContainer.scrollTop = 0;
+    this.opensAtTop = this.readingContainer.clientHeight === 0;
+  }
+
+  /** Obsidian also calls this when a hidden tab shows. */
+  onResize(): void {
+    super.onResize();
+    if (!this.opensAtTop || !this.readingContainer) return;
+    if (this.readingContainer.clientHeight > 0) this.scrollToTop();
   }
 
   private getReaderScrollContainer(): HTMLElement | null {
@@ -1511,6 +1543,7 @@ export class ReaderView extends ItemView {
     this.swipeNavigator?.destroy();
     this.swipeNavigator = null;
     this.invalidateDisplay();
+    this.queuePlayback?.destroy();
     this.closeTagsDropdown();
 
     if (this.readerFormatPortal) {
@@ -1687,6 +1720,8 @@ export class ReaderView extends ItemView {
     this.closeTagsDropdown();
     if (this.readingContainer) {
       this.readingContainer.empty();
+      // Only another item starts at its top: a redraw keeps the place.
+      if (item !== this.currentItem) this.scrollToTop();
     }
     this.currentItem = item;
     this.relatedItems = relatedItems;
@@ -1716,6 +1751,7 @@ export class ReaderView extends ItemView {
   }
 
   private invalidateDisplay(): void {
+    this.queuePlayback?.clear();
     this.displayIdentity = {};
     this.contentVersions?.dispose();
     this.contentVersions = undefined;
@@ -1884,6 +1920,8 @@ export class ReaderView extends ItemView {
         findNote: (video) => this.articleSaver.findSavedArticleFile(video),
         saveNote: (video) => this.saveCurrentArticleNote(video),
       });
+      // A video always starts by itself.
+      this.queuePlayback?.takeStartRequest(item);
       const cue =
         item.videoId === this.pendingYouTubeTimestamp?.video
           ? this.pendingYouTubeTimestamp
@@ -1901,6 +1939,7 @@ export class ReaderView extends ItemView {
         {
           notes,
           noteVault: this.app.vault,
+          queue: this.queuePlayback,
         },
       );
       if (cue) {
@@ -1984,7 +2023,31 @@ export class ReaderView extends ItemView {
     );
   }
 
+  public hasMediaPlayer(): boolean {
+    return (
+      this.podcastPlayer !== null ||
+      this.videoPlayer !== null ||
+      this.readingContainer?.querySelector("video") != null
+    );
+  }
+
+  /** Plays an item of the queue in this Reader. */
+  public async playQueued(item: FeedItem): Promise<void> {
+    this.scrollToTop();
+    const feed = this.settings.feeds.find(({ url }) => url === item.feedUrl);
+    if (this.podcastPlayer && resolveReaderMediaRoute(item) === "podcast") {
+      // Kept open, so that a running sleep timer goes on.
+      this.podcastPlayer.playQueued(item, podcastEpisodesOf(feed));
+      return;
+    }
+    await this.displayItem(
+      item,
+      feed?.items.filter(({ mediaType }) => mediaType === "video"),
+    );
+  }
+
   private async displayPodcast(item: FeedItem): Promise<void> {
+    const starts = this.queuePlayback?.takeStartRequest(item) ?? false;
     if (this.videoPlayer) {
       this.videoPlayer.destroy();
       this.videoPlayer = null;
@@ -1998,13 +2061,9 @@ export class ReaderView extends ItemView {
       cls: "rss-reader-podcast-container enhanced",
     });
 
-    let fullFeedEpisodes: FeedItem[] | undefined = undefined;
-    if (item.feedUrl) {
-      const feed = this.settings.feeds.find((f) => f.url === item.feedUrl);
-      if (feed) {
-        fullFeedEpisodes = feed.items.filter((i) => i.mediaType === "podcast");
-      }
-    }
+    const fullFeedEpisodes = podcastEpisodesOf(
+      this.settings.feeds.find((f) => f.url === item.feedUrl),
+    );
 
     const onEpisodeSelected = (selectedEpisode: FeedItem) => {
       this.currentItem = selectedEpisode;
@@ -2045,10 +2104,16 @@ export class ReaderView extends ItemView {
         this.onPodcastPlaySpeedChange,
         this.settings.media.showPodcastChapterMarkers ?? true,
         this.settings.media.showPodcastSleepTimerBand ?? true,
-        { downloadService: this.podcastDownloadService, notes },
+        {
+          downloadService: this.podcastDownloadService,
+          notes,
+          queue: this.queuePlayback,
+        },
       );
       this.podcastPlayer.setTagAppearanceSettings(this.settings);
-      this.podcastPlayer.loadEpisode(item, fullFeedEpisodes);
+      this.podcastPlayer.loadEpisode(item, fullFeedEpisodes, {
+        autoplay: starts,
+      });
       renderSourceFooter(this.readingContainer, item);
     } else {
       const audioUrl = MediaService.extractPodcastAudio(item.description);
@@ -2070,10 +2135,16 @@ export class ReaderView extends ItemView {
           this.onPodcastPlaySpeedChange,
           this.settings.media.showPodcastChapterMarkers ?? true,
           this.settings.media.showPodcastSleepTimerBand ?? true,
-          { downloadService: this.podcastDownloadService, notes },
+          {
+            downloadService: this.podcastDownloadService,
+            notes,
+            queue: this.queuePlayback,
+          },
         );
         this.podcastPlayer.setTagAppearanceSettings(this.settings);
-        this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes);
+        this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes, {
+          autoplay: starts,
+        });
         renderSourceFooter(this.readingContainer, item);
       } else {
         container.createDiv({
@@ -3426,7 +3497,14 @@ export class ReaderView extends ItemView {
         }
       });
       video.addEventListener("pause", () => reportProgress(true));
-      video.addEventListener("ended", () => reportProgress(true));
+      video.addEventListener("ended", () => {
+        reportProgress(true);
+        this.queuePlayback?.handleEnded(item);
+      });
+      if (this.queuePlayback?.takeStartRequest(item)) {
+        // A phone can refuse to start sound; the video then waits for a tap.
+        void video.play().catch(() => undefined);
+      }
     } else {
       container.createDiv({
         cls: "rss-reader-error",
@@ -3453,6 +3531,7 @@ export class ReaderView extends ItemView {
         : "Unknown date",
       cls: "rss-video-date",
     });
+    this.queuePlayback?.render(container, item);
 
     const relatedContainer = container.createDiv({
       cls: "rss-video-related",

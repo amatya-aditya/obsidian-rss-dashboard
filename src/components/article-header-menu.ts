@@ -1,5 +1,9 @@
-import { setIcon } from "obsidian";
-import { ArticleGroupByOption, RssDashboardSettings } from "../types/types";
+import { Notice, setIcon } from "obsidian";
+import {
+  ArticleGroupByOption,
+  DisplaySettings,
+  RssDashboardSettings,
+} from "../types/types";
 import { FilterChangeEvent } from "./article-filter-menu";
 import { SelectOptionEntries, ThemedSelectPopup } from "./themed-select-popup";
 import { addInputClearButton } from "../utils/input-clear-button";
@@ -96,6 +100,7 @@ export class ArticleHeaderMenu {
     target: Document | Window;
     type: string;
     listener: EventListenerOrEventListenerObject;
+    capture: boolean;
   }> = [];
 
   constructor(
@@ -185,17 +190,40 @@ export class ArticleHeaderMenu {
       this.closeMenu();
       hamburgerBtn.focus();
     });
-    this.addDocumentListener(targetDocument, "pointerdown", (e: Event) => {
-      if (!dropdownMenu.classList.contains("is-menu-open")) return;
+    let swallowClick = false;
+    this.addDocumentListener(
+      targetDocument,
+      "pointerdown",
+      (e: Event) => {
+        swallowClick = false;
+        if (!dropdownMenu.classList.contains("is-menu-open")) return;
 
-      const target = e.target as Node | null;
-      if (!target) return;
-      if (hamburgerBtn.contains(target)) return;
-      if (dropdownMenu.contains(target)) return;
-      if (this.popup.contains(target)) return;
+        const target = e.target as Node | null;
+        if (!target) return;
+        if (hamburgerBtn.contains(target)) return;
+        if (dropdownMenu.contains(target)) return;
+        if (this.popup.contains(target)) return;
 
-      this.closeMenu();
-    });
+        this.closeMenu();
+        // A touch outside only closes the menu. Without this it would also open,
+        // swipe or long-press the article behind it (#2292).
+        if ((e as PointerEvent).pointerType !== "touch") return;
+        e.stopPropagation();
+        swallowClick = true;
+      },
+      true,
+    );
+    this.addDocumentListener(
+      targetDocument,
+      "click",
+      (e: Event) => {
+        if (!swallowClick) return;
+        swallowClick = false;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true,
+    );
     const menuView = targetDocument.defaultView;
     if (menuView) {
       this.addDocumentListener(menuView, "resize", () => {
@@ -208,8 +236,8 @@ export class ArticleHeaderMenu {
   public destroy(): void {
     this.closeMenu();
     this.popup.close();
-    this.documentListeners.forEach(({ target, type, listener }) => {
-      target.removeEventListener(type, listener);
+    this.documentListeners.forEach(({ target, type, listener, capture }) => {
+      target.removeEventListener(type, listener, capture);
     });
     this.documentListeners = [];
   }
@@ -452,8 +480,9 @@ export class ArticleHeaderMenu {
 
     this.createArticleSearchControls(controls, instanceId);
 
+    const ageRow = controls.createDiv({ cls: "rss-dashboard-age-row" });
     this.popup.createSelector(
-      controls,
+      ageRow,
       "history",
       "Age:",
       this.getAgeOptions(),
@@ -465,6 +494,7 @@ export class ArticleHeaderMenu {
         }),
       "rss-dashboard-filter",
     );
+    this.createRefreshButton(ageRow, "rss-dashboard-view-refresh-button");
 
     this.popup.createSelector(
       controls,
@@ -496,15 +526,33 @@ export class ArticleHeaderMenu {
     const viewStyleRow = controls.createDiv({
       cls: "rss-dashboard-view-style-row",
     });
+    viewStyleRow.createSpan({
+      cls: "rss-dashboard-select-label",
+      text: "View:",
+    });
     this.popup.createViewStyleSelector(
       viewStyleRow,
       () => this.settings.viewStyle,
       (style) => this.callbacks.onToggleViewStyle(style),
     );
-    this.createRefreshButton(viewStyleRow, "rss-dashboard-view-refresh-button");
 
     if (this.settings.viewStyle === "card") {
       this.createDropdownCardLayoutControls(controls);
+    } else if (this.settings.viewStyle === "list") {
+      this.popup.createSelector(
+        controls.createDiv({ cls: "rss-dashboard-view-style-row" }),
+        "rows-3",
+        "Style:",
+        { Comfortable: "comfortable", Compact: "compact" },
+        () => this.settings.display.listDensity ?? "comfortable",
+        (val) =>
+          this.callbacks.onFilterChange({
+            type: "batch",
+            value: null,
+            batch: { listDensity: val as DisplaySettings["listDensity"] },
+          }),
+        "rss-dashboard-list-density",
+      );
     }
 
     const markAllRow = controls.createDiv({
@@ -599,13 +647,13 @@ export class ArticleHeaderMenu {
       event.preventDefault();
       this.callbacks.onSearchSubmit?.();
     });
-    // Match case is drawn left of the clear control, so it comes first in the
-    // DOM to keep Tab order the same as what is seen.
-    this.createMatchCaseToggle(searchContainer);
     addInputClearButton(searchInput, {
       container: searchContainer,
       label: "Clear search",
     });
+    // Match case is drawn right of the clear control, so it comes last in the
+    // DOM to keep Tab order the same as what is seen.
+    this.createMatchCaseToggle(searchContainer);
     this.createSearchSettingsButton(queryRow);
     this.renderQueryBreakdown();
 
@@ -645,11 +693,13 @@ export class ArticleHeaderMenu {
       parent: searchContainer,
       cls: "rss-dashboard-article-search-match-case clickable-icon",
       label: "Match case",
-      icon: "type",
+      // The icon of Match case in Obsidian's own search.
+      icon: "uppercase-lowercase-a",
       pressed: this.searchMatchCase,
       onClick: () => {
         this.setDraftMatchCase(!this.searchMatchCase);
         this.callbacks.onSearchMatchCaseChange?.(this.searchMatchCase);
+        new Notice(this.searchMatchCase ? "Match case on" : "Match case off");
       },
     });
     // A press keeps focus (and a phone's keyboard) in the field, as the clear
@@ -911,12 +961,13 @@ export class ArticleHeaderMenu {
     target: Document | Window,
     type: string,
     listener: EventListenerOrEventListenerObject,
+    capture = false,
   ): () => void {
-    target.addEventListener(type, listener);
-    const entry = { target, type, listener };
+    target.addEventListener(type, listener, capture);
+    const entry = { target, type, listener, capture };
     this.documentListeners.push(entry);
     return () => {
-      target.removeEventListener(type, listener);
+      target.removeEventListener(type, listener, capture);
       this.documentListeners = this.documentListeners.filter(
         (existingEntry) => existingEntry !== entry,
       );

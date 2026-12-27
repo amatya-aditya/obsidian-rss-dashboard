@@ -5,6 +5,7 @@ import {
   areSwipePanelsEnabled,
   recognizeSwipe,
   shouldIgnoreSwipeStart,
+  SWIPE_ROW_CLASS,
   SwipeNavigator,
   type SwipePoint,
 } from "../../../src/utils/swipe-gesture";
@@ -166,6 +167,22 @@ describe("SwipeNavigator", () => {
     nav.sync();
     nav.destroy();
     expect(el.dataset.ignoreSwipe).toBeUndefined();
+  });
+
+  it("takes a swipe from an article row only at the panel's edge (#2292)", () => {
+    const el = document.body.createDiv();
+    const row = el.createDiv(SWIPE_ROW_CLASS);
+    const onSwipe = vi.fn();
+    new SwipeNavigator(el, { isEnabled: () => true, onSwipe }).sync();
+
+    // The helper starts at x = 200.
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 390, 800);
+    swipeOn(row, -120);
+    expect(onSwipe).not.toHaveBeenCalled();
+
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 230, 800);
+    swipeOn(row, -120);
+    expect(onSwipe).toHaveBeenCalledWith("left");
   });
 
   it("reports a swipe without stopping the event, so Obsidian can clean up its own touch state", () => {

@@ -166,6 +166,7 @@ const BINDINGS: Record<string, Binding> = {
   "readerFormat.textAlign": readerBinding("textAlign"),
   "readerFormat.paragraphSpacing": readerBinding("paragraphSpacing"),
   "display.mobileShowCardToolbar": displayBinding("mobileShowCardToolbar"),
+  "display.listDensity": displayBinding("listDensity"),
   "display.mobileShowListToolbar": displayBinding("mobileShowListToolbar"),
   "display.mobileListToolbarStyle": displayBinding("mobileListToolbarStyle"),
 };
@@ -261,6 +262,12 @@ function createDashboardGroup(
         "Scale the title text in the dashboard article list (card, list, and feed views)",
         (setting, disabled) =>
           addArticleTitleSizeSlider(setting, plugin, disabled),
+      ),
+      dropdown(
+        "List density",
+        "Choose the row height in list view. Compact shows each article on one line, or as a short title and details on a phone.",
+        "display.listDensity",
+        { comfortable: "Comfortable", compact: "Compact" },
       ),
       toggle(
         "Card press animation",
@@ -419,12 +426,12 @@ function createMobileToolbarGroup(rows: RowBuilders): SettingDefinitionGroup {
       ),
       toggle(
         "Show toolbar in list view",
-        "Show per-article action buttons in list view",
+        "Show per-article action buttons in list view. Applies when list density is comfortable.",
         "display.mobileShowListToolbar",
       ),
       dropdown(
         "List toolbar style",
-        "Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header.",
+        "Choose how action buttons are laid out in list view, on desktop and mobile. Minimal shows only the read toggle; save, star, and tags stay in the right-click menu and the article header. Applies when list density is comfortable.",
         "display.mobileListToolbarStyle",
         {
           "left-grid": "Left grid (2x2)",

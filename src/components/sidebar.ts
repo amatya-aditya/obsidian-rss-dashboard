@@ -32,6 +32,7 @@ import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { showEditTagModal } from "../utils/tag-utils";
 import { deleteTagFromSettings } from "../utils/tag-settings";
 import { windowInstanceOf } from "../utils/platform-utils";
+import { attachLongPress } from "../utils/long-press";
 import type { ArticleStateChange } from "../utils/article-update";
 import { addInputClearButton } from "../utils/input-clear-button";
 import { addTagColorPaletteControl } from "./tag-color-palette-control";
@@ -77,6 +78,7 @@ import {
   showSidebarFolderContextMenu,
   type SidebarFolderMenuHost,
 } from "./sidebar-folder-menu";
+import { QUEUE_SCOPE } from "../services/playback-queue-service";
 import {
   attachSidebarRootAreaEvents,
   type SidebarRootAreaHost,
@@ -174,6 +176,7 @@ export interface SidebarCallbacks {
 
 type SidebarFocusTarget =
   | { type: "all-feeds" }
+  | { type: "queue" }
   | { type: "folder"; path: string }
   | { type: "feed"; url: string };
 
@@ -243,7 +246,6 @@ export class Sidebar {
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
   private isAddTagExpanded = false;
-  private longPressTimer: number | null = null;
   private pendingImportFeedUrls = new Set<string>();
   private processingImportFeedUrls = new Set<string>();
   private iconBtnEls = new Map<string, HTMLElement>();
@@ -685,6 +687,7 @@ export class Sidebar {
 
     // Render "All Feeds" button at the top
     this.renderAllFeedsButton(feedFoldersSection);
+    this.renderQueueRow(feedFoldersSection);
     this.renderTagsSection(feedFoldersSection);
 
     if (this.settings.feeds.length === 0) {
@@ -846,7 +849,7 @@ export class Sidebar {
         cls: "rss-dashboard-sidebar-tag-count",
       });
 
-      this.attachLongPressContextMenu(row, (event) => {
+      attachLongPress(row, (event) => {
         this.showTagContextMenu(event, tag);
       });
 
@@ -1137,6 +1140,41 @@ export class Sidebar {
       e.stopPropagation();
       this.showAllFeedsContextMenu(e);
     });
+  }
+
+  private renderQueueRow(container: HTMLElement): void {
+    const queue = this.plugin.playbackQueue;
+    if (!queue || this.settings.display.showQueueInSidebar === false) return;
+    const isActive = this.options.currentFolder === QUEUE_SCOPE;
+    const row = container.createDiv({
+      cls: "rss-dashboard-all-feeds-button rss-dashboard-queue-button",
+    });
+    row.toggleClass("active", isActive);
+    row.setAttr("tabindex", "-1");
+    this.registerSidebarRow({ type: "queue" }, row);
+    setIcon(row.createSpan("rss-dashboard-queue-button-icon"), "list-music");
+    row
+      .createDiv("rss-dashboard-all-feeds-label-container")
+      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: "Queue" });
+    const count = queue.items().length;
+    if (count > 0) {
+      row
+        .createDiv("rss-dashboard-all-feeds-right")
+        .createDiv({ cls: "rss-dashboard-queue-count", text: String(count) });
+    }
+    applySidebarRowSemantics(row, { current: isActive });
+    row.addEventListener("click", () => {
+      this.callbacks.onFolderClick(QUEUE_SCOPE);
+    });
+  }
+
+  /** Shows the queue's new item count without redrawing the sidebar. */
+  public refreshQueueRow(): void {
+    const row = this.sidebarRows.find(({ target }) => target.type === "queue");
+    if (!row) return;
+    this.replaceRenderedRow(row.element, (scratch) =>
+      this.renderQueueRow(scratch),
+    );
   }
 
   public refreshGlobalRefreshProgressOnly(): void {
@@ -1445,7 +1483,7 @@ export class Sidebar {
   ): void {
     const folderName = folderObj.name;
 
-    this.attachLongPressContextMenu(folderHeader, (event) => {
+    attachLongPress(folderHeader, (event) => {
       this.showFolderContextMenu(event, folderObj, fullPath, folderName);
     });
 
@@ -1855,7 +1893,7 @@ export class Sidebar {
   }
 
   private attachFeedRowInteractions(feedEl: HTMLElement, feed: Feed): void {
-    this.attachLongPressContextMenu(feedEl, (event) => {
+    attachLongPress(feedEl, (event) => {
       this.showFeedContextMenu(event, feed);
     });
 
@@ -2043,69 +2081,6 @@ export class Sidebar {
     }
     const problem = health === "missing" ? "missing" : "missing or corrupted";
     return `Feed shard file is ${problem}. Please run Settings > Storage > Repair/rebuild storage and refetch the feed.`;
-  }
-
-  private attachLongPressContextMenu(
-    targetEl: HTMLElement,
-    onLongPress: (event: MouseEvent) => void,
-  ): void {
-    let longPressTriggered = false;
-    let touchPress = false;
-
-    const clearTimer = () => {
-      if (this.longPressTimer !== null) {
-        window.clearTimeout(this.longPressTimer);
-        this.longPressTimer = null;
-      }
-    };
-
-    targetEl.addEventListener("pointerdown", (event: PointerEvent) => {
-      longPressTriggered = false;
-      touchPress = event.pointerType !== "mouse";
-      if (!touchPress) return;
-
-      clearTimer();
-      this.longPressTimer = window.setTimeout(() => {
-        longPressTriggered = true;
-        const syntheticEvent = new MouseEvent("contextmenu", {
-          bubbles: true,
-          cancelable: true,
-          clientX: event.clientX,
-          clientY: event.clientY,
-        });
-        onLongPress(syntheticEvent);
-      }, 500);
-    });
-
-    // Android sends its own contextmenu at about the same time as the timer.
-    // Whichever comes first opens the menu, and the other is dropped (#2208).
-    // Capture runs before the row's own contextmenu listener.
-    targetEl.addEventListener(
-      "contextmenu",
-      (event) => {
-        if (!touchPress) return;
-        if (longPressTriggered) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          return;
-        }
-        clearTimer();
-        longPressTriggered = true;
-      },
-      true,
-    );
-
-    targetEl.addEventListener("pointerup", clearTimer);
-    targetEl.addEventListener("pointercancel", clearTimer);
-    targetEl.addEventListener("pointermove", clearTimer);
-
-    targetEl.addEventListener("click", (event) => {
-      if (longPressTriggered) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        longPressTriggered = false;
-      }
-    });
   }
 
   private isMultiSelectionTarget(
@@ -2597,6 +2572,9 @@ export class Sidebar {
       case "all-feeds":
         this.callbacks.onFolderClick(null);
         break;
+      case "queue":
+        this.callbacks.onFolderClick(QUEUE_SCOPE);
+        break;
       case "folder":
         if (row.folderPath) {
           this.callbacks.onFolderClick(row.folderPath);
@@ -2704,6 +2682,9 @@ export class Sidebar {
     switch (target.type) {
       case "all-feeds":
         return "all-feeds";
+      case "queue":
+        // As the dashboard names an open folder, which the queue passes for.
+        return `folder:${QUEUE_SCOPE}`;
       case "folder":
         return `folder:${target.path}`;
       case "feed":
@@ -4338,10 +4319,11 @@ export class Sidebar {
     const section = foldersSection.querySelector<HTMLElement>(
       ".rss-dashboard-sidebar-tags-section",
     );
-    const allFeeds = foldersSection.querySelector(
-      ".rss-dashboard-all-feeds-button",
-    );
-    if (section && allFeeds) allFeeds.after(section);
+    // The Queue row shares this class and comes after "All feeds".
+    const lastTopRow = Array.from(
+      foldersSection.querySelectorAll(".rss-dashboard-all-feeds-button"),
+    ).at(-1);
+    if (section && lastTopRow) lastTopRow.after(section);
   }
 
   private applyFeedAndFolderVisibility(matches: SidebarSearchMatches): void {

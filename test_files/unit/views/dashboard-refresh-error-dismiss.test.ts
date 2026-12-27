@@ -7,7 +7,7 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 /**
  * The refresh row's error icon is dismissible without persisting anything: a
- * right-click, the context-menu key, or a 500 ms touch long-press hides it for
+ * right-click, the context-menu key, or a 400 ms touch long-press hides it for
  * the rest of the current refresh attempt, and the next attempt brings it back
  * (#1353). Tests re-render through `refreshFilterStatusBarOnly`, the path a
  * settings or sidebar change uses, so the icon's gate is exercised the way the
@@ -150,7 +150,7 @@ describe("Dashboard refresh error icon dismissal", () => {
     expect(errorButtonOrThrow(renderStrip())).not.toBeNull();
   });
 
-  it("dismisses after a 500 ms touch long-press and swallows the click", () => {
+  it("dismisses after a 400 ms touch long-press and swallows the click", () => {
     vi.useFakeTimers();
     const container = renderStrip();
     const button = errorButtonOrThrow(container);
@@ -161,7 +161,7 @@ describe("Dashboard refresh error icon dismissal", () => {
         pointerType: "touch",
       }),
     );
-    vi.advanceTimersByTime(499);
+    vi.advanceTimersByTime(399);
     expect(errorButton(container)).not.toBeNull();
 
     vi.advanceTimersByTime(1);

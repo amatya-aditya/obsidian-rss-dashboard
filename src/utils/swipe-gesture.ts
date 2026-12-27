@@ -44,6 +44,19 @@ export function recognizeSwipe(
   return dx > 0 ? "right" : "left";
 }
 
+/** An article row that takes horizontal swipes itself (#2292). */
+export const SWIPE_ROW_CLASS = "rss-dashboard-swipe-row";
+
+/** Room at each side of a panel where a swipe changes panels, not a row. */
+export const PANEL_EDGE_PX = 44;
+
+/** True when a touch at `x` starts in the left or right edge of `panelEl`. */
+export function isInPanelEdge(x: number, panelEl: Element): boolean {
+  const { left, right, width } = panelEl.getBoundingClientRect();
+  if (width === 0) return false;
+  return x < left + PANEL_EDGE_PX || x > right - PANEL_EDGE_PX;
+}
+
 /** Controls that own horizontal touch movement themselves. */
 const IGNORED_START_SELECTOR = [
   "input",
@@ -140,10 +153,21 @@ export class SwipeNavigator {
       this.start = null;
       return;
     }
-    this.start = shouldIgnoreSwipeStart(evt.target, this.el)
-      ? null
-      : { x: touch.clientX, y: touch.clientY, t: evt.timeStamp };
+    this.start =
+      shouldIgnoreSwipeStart(evt.target, this.el) ||
+      this.belongsToRow(evt.target, touch.clientX)
+        ? null
+        : { x: touch.clientX, y: touch.clientY, t: evt.timeStamp };
   };
+
+  /** Article rows take swipes themselves, except at the panel's edges. */
+  private belongsToRow(target: EventTarget | null, x: number): boolean {
+    return (
+      target instanceof Element &&
+      target.closest(`.${SWIPE_ROW_CLASS}`) !== null &&
+      !isInPanelEdge(x, this.el)
+    );
+  }
 
   private readonly onTouchEnd = (evt: TouchEvent): void => {
     const start = this.start;

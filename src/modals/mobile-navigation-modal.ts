@@ -7,7 +7,11 @@ import {
 } from "../components/sidebar";
 import type RssDashboardPlugin from "../../main";
 import { RssDashboardSettings } from "../types/types";
+import { afterFirstPaint } from "../utils/after-first-paint";
 import { areSwipePanelsEnabled, SwipeNavigator } from "../utils/swipe-gesture";
+
+/** How long the drawer waits for the slide that Obsidian starts on a phone. */
+const OBSIDIAN_SLIDE_WAIT_FRAMES = 12;
 
 export class MobileNavigationModal extends AccessibleModal {
   private sidebar!: Sidebar;
@@ -120,6 +124,9 @@ export class MobileNavigationModal extends AccessibleModal {
 
     this.sidebar.render();
 
+    this.modalEl.addClass("rss-mobile-drawer-waiting");
+    afterFirstPaint(this.modalEl, () => this.releaseDrawer());
+
     // A swipe left pushes the drawer back off screen.
     this.swipeNavigator = new SwipeNavigator(this.containerEl, {
       isEnabled: () => areSwipePanelsEnabled(this.settings),
@@ -128,6 +135,26 @@ export class MobileNavigationModal extends AccessibleModal {
       },
     });
     this.swipeNavigator.sync();
+  }
+
+  /**
+   * Ends the wait at the left edge. On a phone, Obsidian slides every modal to
+   * its place itself, from wherever the modal is when that slide starts. The
+   * drawer therefore waits for it: a slide of its own that is already under way
+   * makes the drawer jump when the second one takes over (#2292).
+   */
+  private releaseDrawer(framesLeft = OBSIDIAN_SLIDE_WAIT_FRAMES): void {
+    const { modalEl } = this;
+    const obsidianSlides = modalEl.style.transform !== "";
+    const hasStarted = modalEl
+      .getAnimations?.()
+      .some((animation) => !("animationName" in animation));
+    if (obsidianSlides && !hasStarted && framesLeft > 0) {
+      const view = modalEl.ownerDocument.defaultView ?? window;
+      view.requestAnimationFrame(() => this.releaseDrawer(framesLeft - 1));
+      return;
+    }
+    modalEl.removeClass("rss-mobile-drawer-waiting");
   }
 
   /**

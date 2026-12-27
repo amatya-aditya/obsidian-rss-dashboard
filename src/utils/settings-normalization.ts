@@ -315,6 +315,13 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
     settings.display.swipeBetweenPanels =
       DEFAULT_SETTINGS.display.swipeBetweenPanels;
   }
+  if (!["comfortable", "compact"].includes(settings.display.listDensity)) {
+    settings.display.listDensity = DEFAULT_SETTINGS.display.listDensity;
+  }
+  if (!["off", "compact", "all"].includes(settings.display.articleRowSwipes)) {
+    settings.display.articleRowSwipes =
+      DEFAULT_SETTINGS.display.articleRowSwipes;
+  }
   if (typeof settings.display.showFetchedContentFirst !== "boolean") {
     settings.display.showFetchedContentFirst =
       DEFAULT_SETTINGS.display.showFetchedContentFirst;

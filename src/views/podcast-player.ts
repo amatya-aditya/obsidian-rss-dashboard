@@ -23,6 +23,7 @@ import { samePodcastEpisode } from "../utils/podcast-timestamps";
 import type { PodcastNotesActions } from "./podcast-notes";
 import { isDomNode } from "../utils/dom-node";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
+import { NoteMarkerList } from "../components/note-marker-list";
 import {
   attachLocalDownloadCaveat,
   describePodcastAudioAction,
@@ -38,6 +39,7 @@ import {
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../utils/tag-colors";
+import type { PlayerQueueHooks } from "./queue-playback";
 
 /** The speeds the player's control offers, in menu order. */
 const PLAY_SPEEDS: readonly number[] = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -80,6 +82,23 @@ function downloadStatusLabel(
   }
 }
 
+/** By name, because an error from a popout window has another `Error` class. */
+function hasErrorName(error: unknown, name: string): boolean {
+  return (error as { name?: unknown } | null)?.name === name;
+}
+
+/** The browser refused to start sound without a tap; the episode is ready. */
+function isStartBlocked(error: unknown): boolean {
+  return hasErrorName(error, "NotAllowedError");
+}
+
+export interface PodcastPlayerOptions {
+  downloadService?: PodcastDownloadService;
+  notes?: PodcastNotesActions;
+  /** The playback queue; absent where the player stands alone (#2295). */
+  queue?: PlayerQueueHooks;
+}
+
 export class PodcastPlayer {
   private container: HTMLElement;
   private app: App;
@@ -109,10 +128,15 @@ export class PodcastPlayer {
   private currentNotesHtml = "";
   private markerLayer: SeekBarMarkerLayer | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
+  private readonly noteList = new NoteMarkerList();
+  private timestampActionsEl: HTMLElement | null = null;
   private noteMarkersVisible = true;
+  /** Hidden while the episode's note has no timestamps to show. */
+  private noteMarkerToggleEl: HTMLElement | null = null;
   private noteMarkersRequest = 0;
   private notesFilePath: string | null = null;
   private readonly notes?: PodcastNotesActions;
+  private readonly queue?: PlayerQueueHooks;
   private stopWatchingNotes?: () => void;
   private pendingTimestampSeek: number | null = null;
   private progressWrapperEl: HTMLElement | null = null;
@@ -212,10 +236,7 @@ export class PodcastPlayer {
     onPlaySpeedChange?: (speed: number) => void,
     chapterMarkersEnabled = true,
     sleepTimerBandEnabled = true,
-    options?: {
-      downloadService?: PodcastDownloadService;
-      notes?: PodcastNotesActions;
-    },
+    options?: PodcastPlayerOptions,
   ) {
     this.container = container;
     this.app = app;
@@ -233,6 +254,7 @@ export class PodcastPlayer {
     this.onPlaySpeedChange = onPlaySpeedChange;
     this.downloadService = options?.downloadService;
     this.notes = options?.notes;
+    this.queue = options?.queue;
     if (this.notes) {
       const modified = this.app.vault.on("modify", (file) => {
         if (file.path === this.notesFilePath) void this.syncNoteMarkers();
@@ -335,6 +357,15 @@ export class PodcastPlayer {
     void this.syncNoteMarkers();
   }
 
+  /** Goes on with an item of the playback queue. */
+  playQueued(item: FeedItem, episodes: FeedItem[] = []): void {
+    this.loadEpisode(item, episodes, {
+      notify: true,
+      source: "autoplay",
+      autoplay: true,
+    });
+  }
+
   private resolveEpisodeAudioUrl(item: FeedItem): string | undefined {
     const resolvedAudioUrl =
       item.audioUrl ||
@@ -369,6 +400,8 @@ export class PodcastPlayer {
    * the player says why, so a failed play is not a control that does nothing.
    */
   private reportPlaybackStartFailure(reason: string, error: unknown): void {
+    // A pause or a new source interrupted the start. Nothing failed.
+    if (hasErrorName(error, "AbortError")) return;
     this.updatePlayButtonIcon(false);
     console.error(reason, error);
     this.reportPlaybackFailure(this.sourceSwitch.appliedSource());
@@ -424,8 +457,14 @@ export class PodcastPlayer {
 
         if (autoplay) {
           this.updatePlayButtonIcon(true);
-          void this.audioElement.play().catch((error) => {
-            this.reportPlaybackStartFailure("Failed to play audio:", error);
+          const audio = this.audioElement;
+          void audio.play().catch((error) => {
+            // Another episode took over while this one was still starting.
+            if (audio !== this.audioElement) return;
+            if (isStartBlocked(error)) this.updatePlayButtonIcon(false);
+            else {
+              this.reportPlaybackStartFailure("Failed to play audio:", error);
+            }
           });
         }
       } else {
@@ -491,6 +530,8 @@ export class PodcastPlayer {
     this.progressFilledEl = null;
     this.sleepBandEl = null;
     this.sleepTimerMenu?.hide();
+    this.stopProgressTracking();
+    this.releaseAudioElement();
     this.container.empty();
 
     const podcastContainer = this.container.createDiv({
@@ -527,6 +568,8 @@ export class PodcastPlayer {
 
     this.renderEpisodeDetailsUnderProgress();
 
+    if (this.currentItem) this.queue?.render(this.container, this.currentItem);
+
     this.playlistWindowStart = undefined;
     this.renderPlaylistSection();
 
@@ -551,9 +594,7 @@ export class PodcastPlayer {
       this.audioElement.src = item.audioUrl;
     }
     this.isAudioPlaying = false;
-    this.audioElement.addEventListener("error", () =>
-      this.sourceSwitch.onError(),
-    );
+    this.audioElement.onerror = () => this.sourceSwitch.onError();
     this.audioElement.onplay = () => {
       this.isAudioPlaying = true;
       // A switch applies the play state the listener has now, not the one it
@@ -570,8 +611,12 @@ export class PodcastPlayer {
       this.updatePlayButtonIcon(false);
       this.stopProgressTracking();
       this.saveProgress(true);
+      this.queue?.notePaused();
     };
-    this.audioElement.ontimeupdate = () => this.updateProgressDisplay();
+    this.audioElement.ontimeupdate = () => {
+      this.updateProgressDisplay();
+      this.notePlaying();
+    };
     this.audioElement.onseeked = () => {
       this.updateProgressDisplay();
       this.updateSleepBand(true);
@@ -971,6 +1016,7 @@ export class PodcastPlayer {
     const actions = progressArea.createDiv({
       cls: "podcast-timestamp-actions",
     });
+    this.timestampActionsEl = actions;
     if (this.canCaptureTimestamp()) {
       const captureButton = actions.createEl("button", {
         attr: { type: "button" },
@@ -1011,12 +1057,18 @@ export class PodcastPlayer {
     }
 
     const toggle = actions.createEl("button", {
-      text: "Show note markers",
+      cls: "rss-note-marker-toggle",
+      text: this.noteMarkersVisible ? "Hide notes" : "Show notes",
       attr: { type: "button", "aria-pressed": String(this.noteMarkersVisible) },
     });
+    toggle.hidden = true;
+    this.noteMarkerToggleEl = toggle;
     toggle.addEventListener("click", () => {
       this.noteMarkersVisible = !this.noteMarkersVisible;
       toggle.setAttribute("aria-pressed", String(this.noteMarkersVisible));
+      toggle.textContent = this.noteMarkersVisible
+        ? "Hide notes"
+        : "Show notes";
       void this.syncNoteMarkers();
     });
   }
@@ -1025,15 +1077,18 @@ export class PodcastPlayer {
     const request = ++this.noteMarkersRequest;
     const item = this.currentItem;
     const wrapper = this.progressWrapperEl;
-    if (!this.noteMarkersVisible || !this.notes || !item || !wrapper) {
-      this.noteMarkerLayer?.destroy();
+    if (!this.noteMarkersVisible) this.clearNoteMarkers();
+    if (!this.notes || !item || !wrapper) {
+      this.clearNoteMarkers();
       return;
     }
     const snapshot = await this.notes.read(item);
     if (request !== this.noteMarkersRequest) return;
     this.notesFilePath = snapshot?.path ?? null;
-    this.noteMarkerLayer?.destroy();
-    if (!snapshot || snapshot.markers.length === 0) return;
+    this.clearNoteMarkers();
+    const hasMarkers = snapshot !== null && snapshot.markers.length > 0;
+    this.noteMarkerToggleEl?.toggleAttribute("hidden", !hasMarkers);
+    if (!hasMarkers || !this.noteMarkersVisible) return;
 
     const layer = new SeekBarMarkerLayer(wrapper, {
       getDuration: () => this.getFiniteDuration(),
@@ -1049,6 +1104,17 @@ export class PodcastPlayer {
       }),
     );
     this.noteMarkerLayer = layer;
+    if (this.timestampActionsEl) {
+      this.noteList.show(this.timestampActionsEl, snapshot.markers, (seconds) =>
+        this.seekTo(seconds),
+      );
+      this.noteList.setActiveTime(this.sourceSwitch.position());
+    }
+  }
+
+  private clearNoteMarkers(): void {
+    this.noteMarkerLayer?.destroy();
+    this.noteList.hide();
   }
 
   /** Seek without changing play or pause state, redrawing the sleep band now. */
@@ -1164,12 +1230,11 @@ export class PodcastPlayer {
       onUndoDeleteRequested: (episode) => {
         this.downloadService?.undoDeleteEpisode(episode);
       },
-      onEpisodeSelected: (episode) => {
-        this.loadEpisode(episode, undefined, {
-          notify: true,
-          source: "playlist",
-        });
-      },
+      onEpisodeSelected: (episode) => this.openFromPlaylist(episode),
+      onRowRendered: (rowEl, episode) =>
+        this.queue?.attachListItem(rowEl, rowEl, episode, () =>
+          this.openFromPlaylist(episode),
+        ),
       onAutoplayChanged: (enabled) => {
         this.isAutoplayEnabled = enabled;
         new Notice(enabled ? "Autoplay enabled" : "Autoplay disabled");
@@ -1181,6 +1246,10 @@ export class PodcastPlayer {
     });
     this.playlistComponent = list;
     list.render();
+  }
+
+  private openFromPlaylist(episode: FeedItem): void {
+    this.loadEpisode(episode, undefined, { notify: true, source: "playlist" });
   }
 
   private replacePlaylistSection(): void {
@@ -1399,6 +1468,21 @@ export class PodcastPlayer {
     }
   }
 
+  private notePlaying(): void {
+    const { audioElement, currentItem } = this;
+    if (!currentItem || !audioElement || audioElement.paused) return;
+    this.queue?.notePlaying(
+      currentItem,
+      audioElement.currentTime,
+      audioElement.playbackRate,
+    );
+  }
+
+  private isEndHandledByQueue(): boolean {
+    if (!this.currentItem || !this.queue) return false;
+    return this.queue.handleEnded(this.currentItem, !this.stopAtEndOfEpisode);
+  }
+
   private handleEpisodeEnd(): void {
     this.updatePlayButtonIcon(false);
 
@@ -1410,7 +1494,7 @@ export class PodcastPlayer {
           this.reportPlaybackStartFailure("Failed to play audio:", error);
         });
       }
-    } else {
+    } else if (!this.isEndHandledByQueue()) {
       if (this.isAutoplayEnabled) {
         if (this.playlist.length === 0) return;
         this.currentPlaylistIndex =
@@ -1620,7 +1704,9 @@ export class PodcastPlayer {
       return;
     }
 
-    void this.audioElement.play().catch((error) => {
+    const audio = this.audioElement;
+    void audio.play().catch((error) => {
+      if (audio !== this.audioElement) return;
       this.reportPlaybackStartFailure("Failed to play audio:", error);
     });
   }
@@ -1773,6 +1859,7 @@ export class PodcastPlayer {
   private updateChapterState(): void {
     const seconds = this.sourceSwitch.position();
     this.markerLayer?.setActiveTime(seconds);
+    this.noteList.setActiveTime(seconds);
     const label = this.chapterLabelEl;
     if (!label || !this.markerLayer) return;
 
@@ -1927,19 +2014,28 @@ export class PodcastPlayer {
     this.markerLayer = null;
     this.sleepBandEl = null;
 
-    if (this.audioElement) {
-      this.saveProgress(true);
-      this.audioElement.onplay = null;
-      this.audioElement.onpause = null;
-      this.audioElement.onended = null;
-      this.audioElement.onseeked = null;
-      this.audioElement.onratechange = null;
-      this.audioElement.onloadedmetadata = null;
-      this.audioElement.ontimeupdate = null;
-      this.audioElement.pause();
-      this.audioElement.src = "";
-      this.audioElement.remove();
-      this.audioElement = null;
-    }
+    this.saveProgress(true);
+    this.releaseAudioElement();
+  }
+
+  /**
+   * Lets go of the audio element. The browser reports its pause only later,
+   * which must not reach the episode that plays by then (#2295).
+   */
+  private releaseAudioElement(): void {
+    const audio = this.audioElement;
+    if (!audio) return;
+    this.audioElement = null;
+    audio.onerror = null;
+    audio.onplay = null;
+    audio.onpause = null;
+    audio.onended = null;
+    audio.onseeked = null;
+    audio.onratechange = null;
+    audio.onloadedmetadata = null;
+    audio.ontimeupdate = null;
+    audio.pause();
+    audio.src = "";
+    audio.remove();
   }
 }

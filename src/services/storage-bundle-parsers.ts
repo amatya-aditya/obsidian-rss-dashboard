@@ -161,11 +161,13 @@ export function parseSettingsBundle(input: unknown): SettingsBundle {
     feeds: _feeds,
     folders: _folders,
     availableTags: _availableTags,
+    playbackQueue: _playbackQueue,
     ...settingsOnly
   } = bundle.settings as Record<string, unknown>;
   void _feeds;
   void _folders;
   void _availableTags;
+  void _playbackQueue;
 
   if (
     settingsOnly.storageMode !== "legacy-json" &&

@@ -76,10 +76,9 @@ const INVENTORY: [string, string, string[]][] = [
   ["Proxy", "Enable CORS proxy", ["corsProxyEnabled"]],
   ["Proxy", "Proxy URL", ["corsProxyUrl"]],
 ];
-const MOBILE_ONLY: [string, string, string[]] = [
-  "Mobile navigation",
-  "Swipe between panels",
-  ["display.swipeBetweenPanels"],
+const MOBILE_ONLY: [string, string, string[]][] = [
+  ["Mobile navigation", "Swipe between panels", ["display.swipeBetweenPanels"]],
+  ["Mobile navigation", "Swipe article rows", ["display.articleRowSwipes"]],
 ];
 /** Stored values the page does not edit. */
 const EXCLUDED = [
@@ -188,7 +187,9 @@ describe("General page definitions", () => {
         .filter((key) => /swipe/i.test(key))
         .map((key) => `display.${key}`),
     ];
-    const covered = [...INVENTORY, MOBILE_ONLY].flatMap(([, , keys]) => keys);
+    const covered = [...INVENTORY, ...MOBILE_ONLY].flatMap(
+      ([, , keys]) => keys,
+    );
 
     expect([...covered, ...EXCLUDED].sort()).toEqual(stored.sort());
   });
@@ -253,7 +254,12 @@ describe("General page definitions", () => {
         .filter(([group]) => group === "Mobile navigation")
         .map(([, row]) => row.name);
 
-      expect(listed).toEqual(["Swipe between panels", BAR_ROW, LINK_ROW]);
+      expect(listed).toEqual([
+        "Swipe between panels",
+        "Swipe article rows",
+        BAR_ROW,
+        LINK_ROW,
+      ]);
     });
 
     it("lists neither on a tablet or on desktop", () => {
