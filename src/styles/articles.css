@@ -19,8 +19,8 @@
   overflow: hidden;
   /* Creates a stacking context so iOS WebKit compositing of the overflow-y:auto
      scroll child (.rss-dashboard-articles) cannot paint over preceding siblings
-     like .rss-dashboard-filter-subheader. Without this, real iPhone hides the
-     filter/highlight status bar even though it renders correctly in emulation. */
+     like .rss-dashboard-data-alerts. Without this, real iPhone hides those
+     warnings even though they render correctly in emulation. */
   isolation: isolate;
   background-color: var(--background-primary);
   width: 100%;

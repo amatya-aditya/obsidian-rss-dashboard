@@ -144,14 +144,26 @@ import {
   type FilterContext,
 } from "../utils/filter-detection";
 import {
-  formatRefreshStatusTime,
   getFailingFeeds,
   getRefreshStatus,
-  getRefreshStatusSegments,
   type RefreshStatus,
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
+import {
+  buildStatusBarItems,
+  type StatusBarInput,
+  type StatusBarItem,
+  type StatusBarItemId,
+} from "../utils/status-bar-items";
+import {
+  focusStatusBarToggle,
+  loadStatusBarMode,
+  removeStatusBar,
+  renderStatusBar,
+  saveStatusBarMode,
+  type StatusBarMode,
+} from "../components/dashboard-status-bar";
 import { findLiveFeed } from "../utils/live-feed";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import type { ArticleMenuSearchControl } from "../components/article-header-menu";
@@ -320,7 +332,7 @@ export class RssDashboardView extends ItemView {
     total: number;
   } | null = null;
   private keywordFilterTooltip = "";
-  private isFilterSubheaderCollapsed = false;
+  private statusBarItems: StatusBarItem[] = [];
   private mobileSidebarModal: MobileNavigationModal | null = null;
   private lastViewportMobileSidebarMode: boolean | null = null;
   private viewportResizeBinding: {
@@ -359,7 +371,7 @@ export class RssDashboardView extends ItemView {
 
   // ── Highlight match stats ─────────────────────────────────────────────────
   // Populated by computeHighlightMatchCounts() on every render cycle (before
-  // renderFilterSubheader() runs). Each entry holds one enabled highlight word
+  // the status bar is drawn). Each entry holds one enabled highlight word
   // and the count of currently-displayed articles that contain it.
   // Reset to [] when highlights are disabled or no words are enabled.
   private highlightMatchCounts: Array<{ word: HighlightWord; count: number }> =
@@ -1072,6 +1084,9 @@ export class RssDashboardView extends ItemView {
       onSwipe: (direction) => this.handleSwipe(direction),
     });
     this.swipeNavigator.sync();
+    this.registerInterval(
+      window.setInterval(() => this.updateStatusBarAge(), 60_000),
+    );
 
     this.registerEvent(
       (
@@ -1528,7 +1543,7 @@ export class RssDashboardView extends ItemView {
     );
     const allFilteredArticles = this.getFilteredArticles(feedsByUrl);
     // Must run after getFilteredArticles() so counts reflect the active view,
-    // and before renderFilterSubheader() which reads this.highlightMatchCounts.
+    // and before the status bar, which reads this.highlightMatchCounts.
     this.computeHighlightMatchCounts(allFilteredArticles);
     return { scopedArticles, articlesIgnoringAge, allFilteredArticles };
   }
@@ -1610,17 +1625,18 @@ export class RssDashboardView extends ItemView {
       this.articleSearchMatchCase,
     );
     this.articleList.render();
+    this.renderDashboardStatusBar(articlesContainer, searchMatchCount);
 
     this.updateRefreshButtonText();
     this.setupSidebarResize();
   }
 
-  /** Renders the filter status bar and selection or undo bar above the list. */
+  /** Renders the data warnings and the selection or undo bar above the list. */
   private renderResultsSummary(
     container: HTMLElement,
     searchMatchCount: number | undefined,
   ): void {
-    this.renderFilterSubheader(container, searchMatchCount);
+    this.renderDataAlerts(container);
     this.announceArticleSearchResults(searchMatchCount);
     if (this.articleSelectionMode) {
       this.renderArticleSelectionBar(container);
@@ -1809,7 +1825,7 @@ export class RssDashboardView extends ItemView {
 
     contentContainer
       .querySelectorAll(
-        ":scope > .rss-dashboard-filter-subheader, :scope > .rss-dashboard-selection-bar, :scope > .rss-dashboard-undo-bar",
+        ":scope > .rss-dashboard-data-alerts, :scope > .rss-dashboard-selection-bar, :scope > .rss-dashboard-undo-bar",
       )
       .forEach((element) => element.remove());
     const summary = contentContainer.createDiv();
@@ -1817,6 +1833,7 @@ export class RssDashboardView extends ItemView {
     articlesContainer.before(...Array.from(summary.children));
     summary.remove();
 
+    this.renderDashboardStatusBar(articlesContainer, undefined);
     this.articleList.showClearedSearch({
       articles: articlesForPage,
       currentPage: pagination.currentPage,
@@ -2358,38 +2375,6 @@ export class RssDashboardView extends ItemView {
   }
 
   // --- Status bar / dashboard filter summary ---
-  /**
-   * FILTER STATUS BAR
-   * ─────────────────
-   * Renders a collapsible info strip directly below the toolbar. It contains
-   * up to three rows:
-   *
-   *   Row 1 – Keyword rules stats:
-   *     "Articles retrieved: N | Excluded by global keyword rules: X | Excluded by per-feed keyword rules: Y"
-   *     or "Keyword rules bypassed - showing all N articles" when bypass mode is on.
-   *     Only rendered when keyword rules are active or bypassed.
-   *     (Data written by applyKeywordFiltersWithStats() → this.keywordFilterStats)
-   *
-   *   Row 2 – Highlight match stats:
-   *     "Highlights: ● word1 (N) | ● word2 (N) …"
-   *     One chip per enabled highlight word, showing how many of the currently-
-   *     displayed articles contain that word/phrase. Counts are per-article
-   *     (an article counted once even if the word appears multiple times).
-   *     (Data written by computeHighlightMatchCounts() → this.highlightMatchCounts)
-   *
-   *   Row 3 – Viewing filters:
-   *     "Viewing filters: Showing N | Filtered out N | Total N" when dashboard
-   *     multi-filters are active, or
-   *     "No filters applied - Showing N | Filtered out 0 | Total N" when the
-   *     status/tag filter panel is enabled but no filters are selected.
-   *     (Data written by computeDashboardMultiFilterCounts() →
-   *     this.dashboardMultiFilterCounts)
-   *
-   * The static refresh status is always present when this existing status-bar
-   * setting is enabled. It intentionally has no relative-time polling timer.
-   *
-   * Collapse state persisted in this.isFilterSubheaderCollapsed across renders.
-   */
   /** The generic failed-load alert, which yields to any more specific one (#2042). */
   private renderSettingsLoadFailedAlert(container: HTMLElement): void {
     renderSettingsLoadFailedBanner(container, {
@@ -2420,31 +2405,18 @@ export class RssDashboardView extends ItemView {
     return `No feed articles have reached this device because they are stored in the hidden folder "${folder}", which Obsidian sync and most sync tools skip. Do not run Repair here. On the device where your articles appear, change the storage folder and the metadata data.json location in Settings > Storage to folders without a leading ".", then let sync finish and reload the plugin here. If you renamed or moved the folder yourself, update the storage folder in Settings > Storage to match.`;
   }
 
-  private renderFilterSubheader(
-    container: HTMLElement,
-    searchMatchCount?: number,
-  ): void {
+  /**
+   * Warnings about data that is not being saved or synced. They sit above the
+   * title at full width and ignore the status bar preference and its mode.
+   */
+  private renderDataAlerts(container: HTMLElement): void {
     const userStateUnreadable = this.plugin.isUserStateUnreadable;
     const shardFolderHiddenFromSync = this.plugin.isShardFolderHiddenFromSync;
-    const statusBarHidden = this.settings.display.showFilterStatusBar === false;
-    if (statusBarHidden && !userStateUnreadable && !shardFolderHiddenFromSync) {
-      return;
-    }
+    if (!userStateUnreadable && !shardFolderHiddenFromSync) return;
 
-    const { keywordFilterStats } = this;
-    const hasKeywordStats =
-      keywordFilterStats.bypassActive || keywordFilterStats.filtersActive;
-    const hasDashboardMultiFilterStats =
-      this.dashboardMultiFilterCounts !== null;
-    const hasHighlightStats = this.highlightMatchCounts.length > 0;
-
-    const subheader = container.createDiv({
-      cls: "rss-dashboard-filter-subheader",
-    });
+    const alerts = container.createDiv({ cls: "rss-dashboard-data-alerts" });
     if (userStateUnreadable) {
-      // Sits outside the collapsible content and ignores the status-bar
-      // preference: this warns of possible data loss.
-      const alertEl = subheader.createDiv({
+      const alertEl = alerts.createDiv({
         cls: "rss-dashboard-user-state-alert",
         attr: { role: "alert" },
       });
@@ -2456,142 +2428,130 @@ export class RssDashboardView extends ItemView {
     if (shardFolderHiddenFromSync) {
       // Replaces the per-feed missing-shard badges: every shard is absent
       // because the folder is hidden from sync, not because any one is damaged.
-      const alertEl = subheader.createDiv({
+      const alertEl = alerts.createDiv({
         cls: "rss-dashboard-user-state-alert rss-dashboard-hidden-storage-alert",
         attr: { role: "alert" },
       });
       setIcon(alertEl.createSpan(), "alert-triangle");
       alertEl.createSpan({ text: this.getHiddenStorageAlertText() });
     }
-    if (statusBarHidden) {
-      return;
-    }
-    // subheaderContent animates between open/collapsed via CSS max-height transition.
-    const subheaderContent = subheader.createDiv({
-      cls: "rss-dashboard-filter-subheader-content",
-    });
-    if (this.keywordFilterTooltip) {
-      setTooltip(subheaderContent, this.keywordFilterTooltip);
-    }
-
-    const refreshStatus = this.getCurrentRefreshStatus();
-    this.renderRefreshStatusRow(subheaderContent, refreshStatus);
-
-    // ── Row 1: Keyword rules stats ──────────────────────────────────────────
-    if (hasKeywordStats) {
-      this.renderKeywordStatsRow(subheaderContent);
-    }
-
-    // ── Row 2: Highlight match stats ─────────────────────────────────────────
-    // Renders "Highlights: ● word (N) | ● word (N)" chips.
-    // Each dot's background uses the word's individual --highlight-color,
-    // matching the <mark> tags applied to article text.
-    if (hasHighlightStats) {
-      const highlightRow = subheaderContent.createDiv({
-        cls: "rss-dashboard-highlight-stats",
-      });
-
-      // Edit button for highlights settings
-      const highlightEditBtn = highlightRow.createEl("button", {
-        cls: "rss-dashboard-highlight-edit-btn clickable-icon",
-        attr: {
-          type: "button",
-          "aria-label": "Edit highlights",
-        },
-      });
-      setIcon(highlightEditBtn, "pencil");
-      highlightEditBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        void this.plugin.openSettingsToTab("Highlights");
-      });
-
-      highlightRow.createSpan({
-        cls: "rss-highlight-stats-label",
-        text: "Highlights:",
-      });
-
-      this.highlightMatchCounts.forEach((entry, i) => {
-        if (i > 0) {
-          highlightRow.createSpan({
-            cls: "rss-highlight-stats-sep",
-            text: "|",
-          });
-        }
-        const chip = highlightRow.createSpan({
-          cls: "rss-highlight-stat-item",
-        });
-        // Colored dot — reuses the same CSS variable as the <mark> highlight tags
-        const dot = chip.createSpan({ cls: "rss-highlight-dot" });
-        dot.style.setProperty(
-          "--highlight-color",
-          entry.word.color || this.settings.highlights.defaultColor,
-        );
-        chip.appendText(`${entry.word.text} (${entry.count})`);
-      });
-    }
-
-    // ── Row 3: Viewing filters / collapse toggle ──────────────────────────────
-    if (hasDashboardMultiFilterStats && this.dashboardMultiFilterCounts) {
-      this.renderViewingFiltersRow(
-        subheaderContent,
-        this.dashboardMultiFilterCounts,
-      );
-    }
-
-    if (searchMatchCount !== undefined) {
-      this.renderArticleSearchStatsRow(subheaderContent, searchMatchCount);
-    }
-
-    const toggleButton = subheader.createEl("button", {
-      cls: "rss-dashboard-filter-subheader-toggle",
-      attr: { type: "button" },
-    });
-
-    const applyCollapsedState = () => {
-      subheader.classList.toggle(
-        "is-collapsed",
-        this.isFilterSubheaderCollapsed,
-      );
-      toggleButton.setAttribute(
-        "aria-label",
-        this.isFilterSubheaderCollapsed
-          ? "Expand filter status"
-          : "Collapse filter status",
-      );
-      toggleButton.setAttribute(
-        "aria-expanded",
-        (!this.isFilterSubheaderCollapsed).toString(),
-      );
-      toggleButton.setText(this.isFilterSubheaderCollapsed ? "▾" : "▴");
-    };
-
-    toggleButton.addEventListener("click", () => {
-      this.isFilterSubheaderCollapsed = !this.isFilterSubheaderCollapsed;
-      applyCollapsedState();
-    });
-
-    applyCollapsedState();
   }
 
-  private renderArticleSearchStatsRow(
-    subheaderContent: HTMLElement,
-    matchCount: number,
+  /**
+   * Draws the status bar under the title (#2293). The counts come from the last
+   * getFilteredArticles() and computeHighlightMatchCounts() calls.
+   */
+  private renderDashboardStatusBar(
+    articlesEl: HTMLElement,
+    searchMatchCount: number | undefined,
   ): void {
-    // The visible row carries no live semantics: it is recreated with the view
-    // content, so a fresh status node here would never be announced. The
-    // stable region created by ensureArticleSearchAnnouncer() announces the
-    // same sentence (#1931).
-    const searchRow = subheaderContent.createDiv({
-      cls: "rss-dashboard-filter-stats-row rss-dashboard-article-search-stats-row",
+    if (this.settings.display.showFilterStatusBar === false) {
+      this.statusBarItems = [];
+      removeStatusBar(articlesEl);
+      return;
+    }
+    this.statusBarItems = buildStatusBarItems(
+      this.getStatusBarInput(searchMatchCount),
+    );
+    this.drawStatusBar(articlesEl);
+  }
+
+  private drawStatusBar(articlesEl: HTMLElement): void {
+    renderStatusBar(articlesEl, this.statusBarItems, {
+      mode: loadStatusBarMode(this.app),
+      onModeChange: (mode) => this.changeStatusBarMode(articlesEl, mode),
+      onAction: (id, opener) => this.runStatusBarAction(id, opener),
+      // Attached before the click handler: a long press swallows the trailing
+      // click before it can reach the dialog.
+      onFailingButton: (button) =>
+        this.attachRefreshErrorDismissGestures(button),
     });
-    searchRow.createSpan({
-      cls: "rss-dashboard-filter-stats-text",
-      text: formatArticleSearchResult(
-        this.appliedArticleSearchQuery,
-        this.appliedArticleSearchScope,
-        matchCount,
-      ),
-    });
+  }
+
+  /** Keeps "2h" true while nothing else redraws the bar. */
+  private updateStatusBarAge(): void {
+    const articlesEl = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-articles",
+    );
+    const shown = this.statusBarItems.find((item) => item.id === "refresh");
+    if (!articlesEl || !shown) return;
+    const current = buildStatusBarItems(this.getStatusBarInput(undefined)).find(
+      (item) => item.id === "refresh",
+    );
+    if (!current || current.text === shown.text) return;
+    this.statusBarItems = this.statusBarItems.map((item) =>
+      item === shown ? current : item,
+    );
+    this.drawStatusBar(articlesEl);
+  }
+
+  private changeStatusBarMode(
+    articlesEl: HTMLElement,
+    mode: StatusBarMode,
+  ): void {
+    saveStatusBarMode(this.app, mode);
+    this.drawStatusBar(articlesEl);
+    // Detailed scrolls with the articles, so opening it from further down
+    // would otherwise show nothing.
+    if (mode === "detailed") articlesEl.scrollTop = 0;
+    focusStatusBarToggle(articlesEl);
+  }
+
+  private runStatusBarAction(
+    id: StatusBarItemId,
+    opener: HTMLButtonElement,
+  ): void {
+    if (id === "filtered") {
+      this.openViewingFiltersMenu(opener);
+    } else if (id === "failing") {
+      new RefreshDetailsModal(this.app, {
+        title: "Feed error",
+        lines: [],
+        errors: getFailingFeeds(this.getCurrentRefreshScope()).map(
+          getFeedErrorDetail,
+        ),
+      }).open();
+    } else if (id === "rules") {
+      void this.plugin.openSettingsToTab("Rules");
+    } else if (id === "highlights") {
+      void this.plugin.openSettingsToTab("Highlights");
+    }
+  }
+
+  private getStatusBarInput(
+    searchMatchCount: number | undefined,
+  ): StatusBarInput {
+    return {
+      counts: this.dashboardMultiFilterCounts,
+      activeFilters: [
+        ...Array.from(
+          this.activeStatusFilters,
+          (status) => status.charAt(0).toUpperCase() + status.slice(1),
+        ),
+        ...this.activeTagFilters,
+      ],
+      search:
+        searchMatchCount === undefined
+          ? null
+          : {
+              count: searchMatchCount,
+              text: formatArticleSearchResult(
+                this.appliedArticleSearchQuery,
+                this.appliedArticleSearchScope,
+                searchMatchCount,
+              ),
+            },
+      refresh: this.getCurrentRefreshStatus(),
+      failingDismissed: this.isRefreshErrorDismissed(),
+      keywordRules: this.keywordFilterStats,
+      keywordRulesTooltip: this.keywordFilterTooltip,
+      highlights: this.highlightMatchCounts.map(({ word, count }) => ({
+        text: word.text,
+        color: word.color || this.settings.highlights.defaultColor,
+        count,
+      })),
+      now: Date.now(),
+    };
   }
 
   private getArticleSearchMatchCount(
@@ -2605,71 +2565,6 @@ export class RssDashboardView extends ItemView {
     return articlesForPage.filter((article) =>
       this.articleMatchesAppliedSearch(article),
     ).length;
-  }
-
-  /**
-   * The visible refresh summary is recreated with the view content and has no
-   * live-region semantics. Transient announcements belong to the stable region
-   * mounted by mountRefreshAnnouncer(); the error control stays adjacent.
-   */
-  private renderRefreshStatusRow(
-    subheaderContent: HTMLElement,
-    refreshStatus: RefreshStatus,
-  ): void {
-    const refreshStatusRow = subheaderContent.createDiv({
-      cls: "rss-dashboard-filter-stats-row rss-dashboard-refresh-status-row",
-    });
-    const refreshStatusText = [
-      `${refreshStatus.completionLabel}: ${formatRefreshStatusTime(refreshStatus.completionAt)}`,
-      ...getRefreshStatusSegments(refreshStatus),
-    ].join(" | ");
-    refreshStatusRow.createSpan({
-      cls: "rss-dashboard-filter-stats-text rss-dashboard-refresh-status-text",
-      text: refreshStatusText,
-    });
-    if (refreshStatus.failingCount > 0) {
-      this.renderRefreshErrorButton(refreshStatusRow, refreshStatus);
-    }
-  }
-
-  /**
-   * Opens the feed error dialog for the feeds the row is reporting. Single-feed
-   * scope shows that one feed; `all` and `aggregate` list every failing feed
-   * with its own Copy and a Copy all.
-   */
-  private renderRefreshErrorButton(
-    row: HTMLElement,
-    refreshStatus: RefreshStatus,
-  ): void {
-    // A dismissed icon stays hidden through non-refresh re-renders; a new
-    // refresh attempt bumps the generation and brings it back (#1353).
-    if (this.isRefreshErrorDismissed()) {
-      return;
-    }
-    const scope = this.getCurrentRefreshScope();
-    const failingFeeds = getFailingFeeds(scope);
-    const count = refreshStatus.failingCount;
-    // Single-feed scope names the button after the message it reveals; a
-    // multi-feed scope names the count it lists.
-    const label =
-      refreshStatus.failingMessage ??
-      `Show details for ${count} failing ${count === 1 ? "feed" : "feeds"}`;
-    const button = row.createEl("button", {
-      cls: "rss-dashboard-refresh-error-btn",
-      attr: { type: "button", "aria-label": label },
-    });
-    setIcon(button, "alert-circle");
-    // Attached before the click handler: a long press swallows the trailing
-    // click before it can reach the dialog.
-    this.attachRefreshErrorDismissGestures(button);
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      new RefreshDetailsModal(this.app, {
-        title: "Feed error",
-        lines: [],
-        errors: failingFeeds.map(getFeedErrorDetail),
-      }).open();
-    });
   }
 
   /**
@@ -2738,7 +2633,12 @@ export class RssDashboardView extends ItemView {
     }
     this.dismissedRefreshErrorGeneration = this.plugin.refreshAttemptGeneration;
     const hadFocus = button.ownerDocument.activeElement === button;
+    const articlesEl = button.closest<HTMLElement>(".rss-dashboard-articles");
     button.remove();
+    this.statusBarItems = this.statusBarItems.map((item) =>
+      item.id === "failing" ? { ...item, action: undefined } : item,
+    );
+    if (articlesEl) this.drawStatusBar(articlesEl);
     if (hadFocus) {
       this.containerEl.focus({ preventScroll: true });
     }
@@ -2754,79 +2654,10 @@ export class RssDashboardView extends ItemView {
     );
   }
 
-  private renderKeywordStatsRow(subheaderContent: HTMLElement): void {
-    const { keywordFilterStats } = this;
-    const filterStatsRow = subheaderContent.createDiv({
-      cls: "rss-dashboard-filter-stats-row",
-    });
-
-    // Edit button for keyword rules settings
-    const filterEditBtn = filterStatsRow.createEl("button", {
-      cls: "rss-dashboard-filter-edit-btn clickable-icon",
-      attr: {
-        type: "button",
-        "aria-label": "Edit keyword rules",
-      },
-    });
-    setIcon(filterEditBtn, "cog");
-    filterEditBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      void this.plugin.openSettingsToTab("Rules");
-    });
-
-    // Keyword rules stats text
-    const statusText = keywordFilterStats.bypassActive
-      ? `Keyword rules bypassed - showing all ${keywordFilterStats.articlesRetrieved} articles`
-      : `Articles retrieved: ${keywordFilterStats.articlesRetrieved} | Excluded by global keyword rules: ${keywordFilterStats.globalExcluded} | Excluded by per-feed keyword rules: ${keywordFilterStats.feedExcluded}`;
-    filterStatsRow.createSpan({
-      cls: "rss-dashboard-filter-stats-text",
-      text: statusText,
-    });
-  }
-
-  private renderViewingFiltersRow(
-    subheaderContent: HTMLElement,
-    counts: { shown: number; filteredOut: number; total: number },
-  ): void {
-    const hasActiveDashboardMultiFilters =
-      this.activeStatusFilters.size > 0 || this.activeTagFilters.size > 0;
-    const { shown, filteredOut, total } = counts;
-    const viewingFilterRow = subheaderContent.createDiv({
-      cls: "rss-dashboard-filter-stats-row rss-dashboard-viewing-filter-stats-row",
-    });
-
-    const viewFiltersBtn: HTMLButtonElement = createIconButton({
-      parent: viewingFilterRow,
-      cls: "rss-dashboard-viewing-filter-open-btn clickable-icon",
-      label: "Open viewing filters",
-      icon: "filter",
-      hasPopup: "dialog",
-      expanded: false,
-      onClick: (e) => {
-        e.stopPropagation();
-        this.openViewingFiltersMenu(viewFiltersBtn);
-      },
-    });
-
-    const statsText = viewingFilterRow.createSpan({
-      cls: "rss-dashboard-viewing-filter-stats-text",
-    });
-    // The label is hidden on mobile widths, where the row needs the room.
-    statsText.createSpan({
-      cls: "rss-dashboard-viewing-filter-stats-label",
-      text: hasActiveDashboardMultiFilters
-        ? "Viewing filters: "
-        : "No filters applied - ",
-    });
-    statsText.appendText(
-      `Showing ${shown} | Filtered out ${filteredOut} | Total ${total}`,
-    );
-  }
-
   // --- Highlight match counting ---
   /**
    * Called once per render cycle, after getFilteredArticles() returns and
-   * before renderFilterSubheader() reads this.highlightMatchCounts. The
+   * before the status bar reads this.highlightMatchCounts. The
    * per-article matching and its cache live in utils/highlight-match-counts.
    */
   private computeHighlightMatchCounts(articles: FeedItem[]): void {
@@ -5208,12 +5039,12 @@ export class RssDashboardView extends ItemView {
   }
 
   /**
-   * Refresh only the filter/highlight status subheader without rebuilding the
+   * Refresh only the status bar and the data warnings without rebuilding the
    * articles list. This preserves current scroll position while keeping counts
    * and chips in sync with latest settings.
    */
   refreshFilterStatusBarOnly(): void {
-    // The inline article view has no filter status bar; render() adds it back
+    // The inline article view has no status bar; render() adds it back
     // when the list returns.
     if (this.inlineArticle) return;
 
@@ -5222,28 +5053,29 @@ export class RssDashboardView extends ItemView {
     );
     if (!contentContainer) return;
 
-    const existingSubheader = contentContainer.querySelector(
-      ".rss-dashboard-filter-subheader",
+    const articlesContainer = contentContainer.querySelector<HTMLElement>(
+      ".rss-dashboard-articles",
     );
-    existingSubheader?.remove();
+    if (!articlesContainer) return;
 
     const allFilteredArticles = this.getFilteredArticles();
     this.computeHighlightMatchCounts(allFilteredArticles);
     const { articlesForPage } = this.getCurrentPageResults(allFilteredArticles);
-    this.renderFilterSubheader(
-      contentContainer,
+    this.renderDashboardStatusBar(
+      articlesContainer,
       this.getArticleSearchMatchCount(allFilteredArticles, articlesForPage),
     );
+    this.refreshDataAlerts(contentContainer, articlesContainer);
+  }
 
-    const newSubheader = contentContainer.querySelector(
-      ".rss-dashboard-filter-subheader",
-    );
-    const articlesContainer = contentContainer.querySelector(
-      ".rss-dashboard-articles",
-    );
-    if (newSubheader && articlesContainer) {
-      contentContainer.insertBefore(newSubheader, articlesContainer);
-    }
+  private refreshDataAlerts(
+    contentContainer: HTMLElement,
+    articlesContainer: HTMLElement,
+  ): void {
+    contentContainer.querySelector(".rss-dashboard-data-alerts")?.remove();
+    this.renderDataAlerts(contentContainer);
+    const alerts = contentContainer.querySelector(".rss-dashboard-data-alerts");
+    if (alerts) contentContainer.insertBefore(alerts, articlesContainer);
   }
 
   private currentSidebarOptions(): SidebarOptions {

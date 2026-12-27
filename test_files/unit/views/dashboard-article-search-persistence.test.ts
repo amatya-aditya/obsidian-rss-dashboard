@@ -477,7 +477,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+      view.containerEl.querySelector('[data-status-key="search"]'),
     ).toBeNull();
   });
 
@@ -575,7 +575,7 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(menuIsOpen(view)).toBe(false);
     expect(latestList?.showClearedSearch).toHaveBeenCalledTimes(1);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row"),
+      view.containerEl.querySelector('[data-status-key="search"]'),
     ).toBeNull();
   });
 
@@ -673,16 +673,18 @@ describe("Dashboard article search across re-renders (#1465)", () => {
       "OpenAI releases a new model",
     ]);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("Search “OpenAI” in All articles: 1 match");
 
     submitSearch();
 
     expect(latestListArticles()).toEqual([]);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("Search “Nothing” in All articles: no matches");
   });
 
@@ -702,8 +704,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(latestListArguments[8]).toBe(1);
     expect(latestListArguments[10]).toBe(1);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("All articles: 1 match");
   });
 
@@ -721,8 +724,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
     expect(latestListArguments[8]).toBe(3);
     expect(latestListArguments[10]).toBe(25);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toBe("Search “Copper index atlas” in This page: 1 match");
   });
 
@@ -759,8 +763,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     await Promise.resolve();
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("Search “/^Item 1$/” in All articles: 1 match");
     expect(lastRestoredQuery()).toBe("/^Item 1$/");
     expect(lastRestoredScope()).toBe("all");
@@ -822,8 +827,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
 
     expect(latestListArticles()).toEqual([]);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("no matches");
     expect(latestEmptyStateContext).toMatchObject({ searchQuery: "Nothing" });
   });
@@ -864,8 +870,9 @@ describe("Dashboard article search across re-renders (#1465)", () => {
       "OpenAI releases a new model",
     ]);
     expect(
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent,
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label"),
     ).toContain("All articles: 1 match");
     submitSearch();
 
@@ -1111,8 +1118,9 @@ describe("Dashboard article search regex feedback (#1931)", () => {
 
     const resultText = "Search “/^Item 22$/” in This page: 1 match";
     const resultSummary = () =>
-      view.containerEl.querySelector(".rss-dashboard-article-search-stats-row")
-        ?.textContent;
+      view.containerEl
+        .querySelector('[data-status-key="search"]')
+        ?.getAttribute("aria-label");
     expect(resultSummary()).toBe(resultText);
     expect(latestListArguments[7]).toBe(3);
     expect(latestListArguments[10]).toBe(25);

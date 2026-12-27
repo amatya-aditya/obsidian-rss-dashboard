@@ -6,6 +6,7 @@ import {
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
+import { readStatusBar } from "./status-bar-reader";
 
 type ScopeState = {
   currentFeed: Feed | null;
@@ -81,9 +82,7 @@ function fixture() {
     Array.from(view.containerEl.querySelectorAll(".rss-dashboard-article-item"))
       .map((el) => el.id)
       .sort();
-  const status = () =>
-    view.containerEl.querySelector(".rss-dashboard-filter-subheader")
-      ?.textContent ?? "";
+  const status = () => readStatusBar(view.containerEl).counts;
   const update = (feed: Feed, updates: Partial<FeedItem>) =>
     view.applyExternalArticleUpdate(feed.items[0].guid, feed.url, updates);
   return { view, scope, settings, alpha, beta, rows, status, update };

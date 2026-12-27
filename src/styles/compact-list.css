@@ -15,34 +15,6 @@
   padding-inline: 0;
 }
 
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader {
-  margin: 0;
-  padding: 4px 44px 4px 12px;
-  border-width: 0 0 1px;
-  border-radius: 0;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader.is-collapsed {
-  min-height: 27px;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-content {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-content > * + * {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-filter-subheader-toggle {
-  top: 3px;
-}
-
 .rss-dashboard-content-compact
   .rss-dashboard-articles
   .rss-dashboard-articles-header {

@@ -1,6 +1,6 @@
 /**
  * Characterization tests for `RssDashboardView.onOpen`, `render` and
- * `renderFilterSubheader`.
+ * `renderDashboardStatusBar`.
  *
  * Each method is over the 150-line function limit. These tests pin what they
  * do today so each can be split into smaller private methods without these
@@ -26,6 +26,13 @@ import {
 import type RssDashboardPlugin from "../../../main";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 import { ArticleHeader } from "../../../src/components/article-header";
+import {
+  loadStatusBarMode,
+  saveStatusBarMode,
+} from "../../../src/components/dashboard-status-bar";
+import { readStatusBar, statusToggle } from "./status-bar-reader";
+
+const LINE = ".rss-dashboard-status-line";
 
 const recorded = vi.hoisted(() => ({
   sidebars: [] as Array<{ args: unknown[]; renders: number; cleared: number }>,
@@ -149,7 +156,8 @@ interface ViewInternals {
   onOpen(): Promise<void>;
   onClose(): Promise<void>;
   render(): void;
-  renderFilterSubheader(container: HTMLElement): void;
+  app: App;
+  renderDashboardStatusBar(articles: HTMLElement, matches?: number): void;
   containerEl: HTMLElement;
   settings: RssDashboardSettings;
   sidebarContainer: HTMLElement | null;
@@ -163,7 +171,6 @@ interface ViewInternals {
   currentFeed: Feed | null;
   selectedArticle: FeedItem | null;
   isRenderInProgress: boolean;
-  isFilterSubheaderCollapsed: boolean;
   keywordFilterTooltip: string;
   keywordFilterStats: {
     bypassActive: boolean;
@@ -445,10 +452,11 @@ describe("Dashboard onOpen characterization", () => {
 
     await view.onOpen();
 
-    // filters-updated, tags-mutated, layout-change, then the container's click
+    // The status bar age timer, then filters-updated, tags-mutated, layout-change, then the container's click
     // and copy listeners, the math-selection cleanup, active-leaf-change, the
     // refresh announcer, and (from the first render) the sidebar resize drag.
     expect(order).toEqual([
+      "register",
       "event",
       "event",
       "event",
@@ -674,16 +682,16 @@ describe("Dashboard onOpen characterization", () => {
   });
 });
 
-describe("Dashboard render characterization", () => {
-  async function openedView(
-    options: Parameters<typeof createHarness>[0] = {},
-  ): Promise<Harness> {
-    const h = createHarness(options);
-    await h.view.onOpen();
-    recorded.articleLists.length = 0;
-    return h;
-  }
+async function openedView(
+  options: Parameters<typeof createHarness>[0] = {},
+): Promise<Harness> {
+  const h = createHarness(options);
+  await h.view.onOpen();
+  recorded.articleLists.length = 0;
+  return h;
+}
 
+describe("Dashboard render characterization", () => {
   it("queues one trailing render when render is called while one is running", async () => {
     const { view } = await openedView();
     let calls = 0;
@@ -754,7 +762,7 @@ describe("Dashboard render characterization", () => {
     expect(sidebar.options.selectedTags).toBe(view.selectedTags);
   });
 
-  it("empties the content area and rebuilds toolbar, filter strip and articles container in order", async () => {
+  it("empties the content area and rebuilds the toolbar and the articles container, with the status bar inside it", async () => {
     const { view } = await openedView();
     const content = view.containerEl.querySelector(
       ".rss-dashboard-content",
@@ -765,8 +773,12 @@ describe("Dashboard render characterization", () => {
 
     const classes = Array.from(content.children).map((c) => c.className);
     expect(classes[0]).toBe("rss-dashboard-toolbar");
-    expect(classes[1]).toBe("rss-dashboard-filter-subheader");
-    expect(classes[2]).toBe("rss-dashboard-articles");
+    expect(classes[1]).toBe("rss-dashboard-articles");
+    expect(
+      content.querySelector(
+        ".rss-dashboard-articles .rss-dashboard-status-bar",
+      ),
+    ).not.toBeNull();
     expect(content.querySelector(".stale")).toBeNull();
   });
 
@@ -830,7 +842,7 @@ describe("Dashboard render characterization", () => {
     expect(recorded.articleLists[0].args[7]).toBe(2);
   });
 
-  it("computes highlight counts after filtering and before the filter strip draws", async () => {
+  it("computes highlight counts after filtering and before the status bar draws", async () => {
     const { view } = await openedView();
     const order: string[] = [];
     const filtered = view.getFilteredArticles.bind(view);
@@ -841,15 +853,15 @@ describe("Dashboard render characterization", () => {
     view.computeHighlightMatchCounts = () => {
       order.push("counts");
     };
-    const strip = view.renderFilterSubheader.bind(view);
-    view.renderFilterSubheader = (c) => {
-      order.push("strip");
-      strip(c);
+    const drawBar = view.renderDashboardStatusBar.bind(view);
+    view.renderDashboardStatusBar = (articlesEl, matches) => {
+      order.push("status bar");
+      drawBar(articlesEl, matches);
     };
 
     view.render();
 
-    expect(order).toEqual(["filter", "counts", "strip"]);
+    expect(order).toEqual(["filter", "counts", "status bar"]);
   });
 
   it("renders only the inline article when one is open", async () => {
@@ -896,15 +908,18 @@ describe("Dashboard render characterization", () => {
   });
 });
 
-describe("Dashboard renderFilterSubheader characterization", () => {
+describe("Dashboard status bar wiring", () => {
   function strip(
     configure: (view: ViewInternals, settings: RssDashboardSettings) => void,
     options: Parameters<typeof createHarness>[0] = {},
   ): { container: HTMLElement; h: Harness } {
     const h = createHarness(options);
     configure(h.view, h.settings);
-    const container = document.body.createDiv();
-    h.view.renderFilterSubheader(container);
+    saveStatusBarMode(h.view.app, "detailed");
+    const container = document.body.createDiv({
+      cls: "rss-dashboard-articles",
+    });
+    h.view.renderDashboardStatusBar(container, undefined);
     return { container, h };
   }
 
@@ -920,29 +935,18 @@ describe("Dashboard renderFilterSubheader characterization", () => {
     return { text, color, enabled: true } as HighlightWord;
   }
 
-  it("shows the refresh status row without live-region semantics", () => {
+  it("shows the refresh line without live-region semantics", () => {
     const { container } = strip(() => {});
 
-    const rows = container.querySelectorAll(
-      ".rss-dashboard-filter-subheader-content > *",
-    );
-    expect(rows).toHaveLength(1);
-    expect(rows[0].classList.contains("rss-dashboard-refresh-status-row")).toBe(
-      true,
-    );
-    expect(
-      rows[0]
-        .querySelector(".rss-dashboard-refresh-status-text")
-        ?.hasAttribute("aria-live"),
-    ).toBe(false);
+    expect(container.querySelectorAll(LINE)).toHaveLength(1);
+    expect(container.querySelector(`${LINE}.is-refresh`)).not.toBeNull();
+    expect(container.querySelector("[aria-live]")).toBeNull();
   });
 
   it("adds no error button while nothing is failing", () => {
     const { container } = strip(() => {});
 
-    expect(
-      container.querySelector(".rss-dashboard-refresh-error-btn"),
-    ).toBeNull();
+    expect(container.querySelector(`${LINE}.is-failing button`)).toBeNull();
   });
 
   it("reports a failed background import as failing, with the button outside the live region", () => {
@@ -951,14 +955,10 @@ describe("Dashboard renderFilterSubheader characterization", () => {
       settings.feeds[0].importError = "boom";
     });
 
-    const row = container.querySelector(".rss-dashboard-refresh-status-row");
-    expect(
-      row?.querySelector(".rss-dashboard-refresh-status-text")?.textContent,
-    ).toContain("Feeds currently failing: 1");
+    const row = container.querySelector(`${LINE}.is-failing`);
+    expect(row?.textContent).toContain("1 feed failing");
 
-    const button = row?.querySelector<HTMLElement>(
-      ".rss-dashboard-refresh-error-btn",
-    );
+    const button = row?.querySelector<HTMLElement>("button");
     expect(button).not.toBeNull();
     expect(button?.getAttribute("aria-label")).toBe(
       "Show details for 1 failing feed",
@@ -974,12 +974,11 @@ describe("Dashboard renderFilterSubheader characterization", () => {
     });
 
     expect(
-      container.querySelector(".rss-dashboard-refresh-status-text")
-        ?.textContent,
+      container.querySelector(`${LINE}.is-failing`)?.textContent,
     ).toContain("Refresh failed: HTTP 500");
     expect(
       container
-        .querySelector(".rss-dashboard-refresh-error-btn")
+        .querySelector(`${LINE}.is-failing button`)
         ?.getAttribute("aria-label"),
     ).toBe("Refresh failed: HTTP 500");
   });
@@ -991,7 +990,7 @@ describe("Dashboard renderFilterSubheader characterization", () => {
     });
 
     container
-      .querySelector<HTMLElement>(".rss-dashboard-refresh-error-btn")
+      .querySelector<HTMLElement>(`${LINE}.is-failing button`)
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     const dialog = document.querySelector(
@@ -1031,12 +1030,12 @@ describe("Dashboard renderFilterSubheader characterization", () => {
 
     expect(
       container
-        .querySelector(".rss-dashboard-refresh-error-btn")
+        .querySelector(`${LINE}.is-failing button`)
         ?.getAttribute("aria-label"),
     ).toBe("Show details for 2 failing feeds");
 
     container
-      .querySelector<HTMLElement>(".rss-dashboard-refresh-error-btn")
+      .querySelector<HTMLElement>(`${LINE}.is-failing button`)
       ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
     const dialog = document.querySelector(
@@ -1050,135 +1049,73 @@ describe("Dashboard renderFilterSubheader characterization", () => {
     expect(dialog?.textContent).toContain("Second");
   });
 
-  it("draws the rows in order: refresh status, keyword rules, highlights, viewing filters", () => {
+  it("leaves out what has nothing to report", () => {
     const { container } = strip((view) => {
-      view.keywordFilterStats = keywordStats;
-      view.highlightMatchCounts = [{ word: word("a"), count: 1 }];
+      view.keywordFilterStats = {
+        ...keywordStats,
+        globalExcluded: 0,
+        feedExcluded: 0,
+      };
+      view.highlightMatchCounts = [{ word: word("a"), count: 0 }];
       view.dashboardMultiFilterCounts = { shown: 1, filteredOut: 0, total: 1 };
     });
 
-    const rows = Array.from(
-      container.querySelectorAll(".rss-dashboard-filter-subheader-content > *"),
-    ).map((el) => el.className);
-    expect(rows).toEqual([
-      "rss-dashboard-filter-stats-row rss-dashboard-refresh-status-row",
-      "rss-dashboard-filter-stats-row",
-      "rss-dashboard-highlight-stats",
-      "rss-dashboard-filter-stats-row rss-dashboard-viewing-filter-stats-row",
+    expect(Object.keys(readStatusBar(container).lines)).toEqual([
+      "articles",
+      "refresh",
     ]);
   });
 
-  it("describes the keyword rules counts and opens the Rules settings tab from its edit button", () => {
-    const { container, h } = strip((view) => {
+  it("opens the Rules and Highlights settings from their buttons", () => {
+    const { container, h } = strip((view, settings) => {
+      settings.highlights.defaultColor = "#123456";
       view.keywordFilterStats = keywordStats;
+      view.highlightMatchCounts = [
+        { word: word("alpha", "#ff0000"), count: 4 },
+        { word: word("beta"), count: 1 },
+      ];
     });
 
-    const row = container.querySelectorAll(
-      ".rss-dashboard-filter-stats-row",
-    )[1] as HTMLElement;
-    expect(
-      row.querySelector(".rss-dashboard-filter-stats-text")?.textContent,
-    ).toBe(
-      "Articles retrieved: 9 | Excluded by global keyword rules: 3 | Excluded by per-feed keyword rules: 1",
+    expect(readStatusBar(container).rules).toBe(
+      "4 hidden by keyword rules - 3 by global rules, 1 by feed rules",
     );
-    const edit = row.querySelector("button") as HTMLButtonElement;
-    expect(edit.getAttribute("aria-label")).toBe("Edit keyword rules");
-    expect(edit.getAttribute("type")).toBe("button");
-    const click = new MouseEvent("click", { bubbles: true });
-    const stop = vi.spyOn(click, "stopPropagation");
-    edit.dispatchEvent(click);
-    expect(stop).toHaveBeenCalled();
+    container
+      .querySelector<HTMLElement>('[aria-label="Edit keyword rules"]')
+      ?.click();
     expect(h.plugin.openSettingsToTab).toHaveBeenCalledWith("Rules");
+
+    expect(readStatusBar(container).lines.highlights).toBe(
+      "5 highlight matches - alpha 4 - beta 1",
+    );
+    const dots = container.querySelectorAll<HTMLElement>(".rss-highlight-dot");
+    expect(dots[0].style.getPropertyValue("--highlight-color")).toBe("#ff0000");
+    expect(dots[1].style.getPropertyValue("--highlight-color")).toBe("#123456");
+    container
+      .querySelector<HTMLElement>('[aria-label="Edit highlights"]')
+      ?.click();
+    expect(h.plugin.openSettingsToTab).toHaveBeenCalledWith("Highlights");
   });
 
   it("says keyword rules are bypassed, with the article count, when bypass is on", () => {
     const { container } = strip((view) => {
-      view.keywordFilterStats = {
-        ...keywordStats,
-        bypassActive: true,
-        filtersActive: false,
-      };
+      view.keywordFilterStats = { ...keywordStats, bypassActive: true };
     });
 
-    expect(
-      container.querySelectorAll(".rss-dashboard-filter-stats-text")[1]
-        .textContent,
-    ).toBe("Keyword rules bypassed - showing all 9 articles");
-  });
-
-  it("lists highlight chips with separators, dot colors and an edit button for the Highlights tab", () => {
-    const { container, h } = strip((view, settings) => {
-      settings.highlights.defaultColor = "#123456";
-      view.highlightMatchCounts = [
-        { word: word("alpha", "#ff0000"), count: 4 },
-        { word: word("beta"), count: 0 },
-      ];
-    });
-
-    const row = container.querySelector(
-      ".rss-dashboard-highlight-stats",
-    ) as HTMLElement;
-    expect(row.querySelector(".rss-highlight-stats-label")?.textContent).toBe(
-      "Highlights:",
+    expect(readStatusBar(container).rules).toBe(
+      "Keyword rules bypassed - showing all 9 articles",
     );
-    const chips = row.querySelectorAll(".rss-highlight-stat-item");
-    expect(Array.from(chips).map((c) => c.textContent)).toEqual([
-      "alpha (4)",
-      "beta (0)",
-    ]);
-    expect(row.querySelectorAll(".rss-highlight-stats-sep")).toHaveLength(1);
-    const dots = row.querySelectorAll<HTMLElement>(".rss-highlight-dot");
-    expect(dots[0].style.getPropertyValue("--highlight-color")).toBe("#ff0000");
-    expect(dots[1].style.getPropertyValue("--highlight-color")).toBe("#123456");
-    const edit = row.querySelector("button") as HTMLButtonElement;
-    expect(edit.getAttribute("aria-label")).toBe("Edit highlights");
-    edit.click();
-    expect(h.plugin.openSettingsToTab).toHaveBeenCalledWith("Highlights");
   });
 
-  it("words the viewing-filters row by whether any filter is active", () => {
-    const counts = { shown: 5, filteredOut: 2, total: 7 };
-    const none = strip((view) => {
-      view.dashboardMultiFilterCounts = counts;
-    });
-    expect(
-      none.container.querySelector(".rss-dashboard-viewing-filter-stats-text")
-        ?.textContent,
-    ).toBe("No filters applied - Showing 5 | Filtered out 2 | Total 7");
-
-    const active = strip((view) => {
-      view.dashboardMultiFilterCounts = counts;
+  it("names the active filters beside the filtered count", () => {
+    const { container } = strip((view) => {
+      view.dashboardMultiFilterCounts = { shown: 5, filteredOut: 2, total: 7 };
       view.activeStatusFilters = new Set(["unread"]);
+      view.activeTagFilters = new Set(["Work"]);
     });
-    expect(
-      active.container.querySelector(".rss-dashboard-viewing-filter-stats-text")
-        ?.textContent,
-    ).toBe("Viewing filters: Showing 5 | Filtered out 2 | Total 7");
-  });
 
-  it("opens the viewing filters menu from a native button on click only", () => {
-    const { container, h } = strip((view) => {
-      view.dashboardMultiFilterCounts = { shown: 1, filteredOut: 0, total: 1 };
-    });
-    const open = vi.fn();
-    h.view.openViewingFiltersMenu = open;
-    const button = container.querySelector(
-      ".rss-dashboard-viewing-filter-open-btn",
-    ) as HTMLElement;
-    expect(button.tagName).toBe("BUTTON");
-    expect(button.getAttribute("type")).toBe("button");
-    expect(button.hasAttribute("role")).toBe(false);
-    expect(button.hasAttribute("tabindex")).toBe(false);
-    expect(button.getAttribute("aria-label")).toBe("Open viewing filters");
-
-    button.click();
-    expect(open).toHaveBeenCalledTimes(1);
-
-    // The browser maps Enter/Space to a click; the plugin adds no key handler.
-    button.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-    );
-    expect(open).toHaveBeenCalledTimes(1);
+    const { lines } = readStatusBar(container);
+    expect(lines.articles).toBe("5 of 7 articles");
+    expect(lines.filtered).toBe("2 filtered out - Unread, Work");
   });
 
   describe("viewing filters button popup state", () => {
@@ -1186,12 +1123,12 @@ describe("Dashboard renderFilterSubheader characterization", () => {
       const { container } = strip((view) => {
         view.dashboardMultiFilterCounts = {
           shown: 1,
-          filteredOut: 0,
-          total: 1,
+          filteredOut: 1,
+          total: 2,
         };
       });
       const button = container.querySelector(
-        ".rss-dashboard-viewing-filter-open-btn",
+        '[aria-label="Open viewing filters"]',
       ) as HTMLElement;
       expect(button.getAttribute("aria-haspopup")).toBe("dialog");
       expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -1201,14 +1138,14 @@ describe("Dashboard renderFilterSubheader characterization", () => {
       const { container, h } = strip((view) => {
         view.dashboardMultiFilterCounts = {
           shown: 1,
-          filteredOut: 0,
-          total: 1,
+          filteredOut: 1,
+          total: 2,
         };
       });
       const open = vi.fn();
       h.view.openViewingFiltersMenu = open;
       const button = container.querySelector(
-        ".rss-dashboard-viewing-filter-open-btn",
+        '[aria-label="Open viewing filters"]',
       ) as HTMLElement;
 
       button.click();
@@ -1221,8 +1158,8 @@ describe("Dashboard renderFilterSubheader characterization", () => {
       const { container, h } = strip((view) => {
         view.dashboardMultiFilterCounts = {
           shown: 1,
-          filteredOut: 0,
-          total: 1,
+          filteredOut: 1,
+          total: 2,
         };
       });
       vi.stubGlobal(
@@ -1246,7 +1183,7 @@ describe("Dashboard renderFilterSubheader characterization", () => {
       );
       header.render();
       const button = container.querySelector(
-        ".rss-dashboard-viewing-filter-open-btn",
+        '[aria-label="Open viewing filters"]',
       ) as HTMLElement;
 
       button.click();
@@ -1267,89 +1204,61 @@ describe("Dashboard renderFilterSubheader characterization", () => {
     });
   });
 
-  it("attaches the keyword filter tooltip to the content only when there is one", () => {
-    const withTip = strip((view) => {
+  it("explains the keyword rules on hover of their line", () => {
+    const { container } = strip((view) => {
+      view.keywordFilterStats = { ...keywordStats };
       view.keywordFilterTooltip = "Excluded: x";
     });
-    expect(
-      withTip.container
-        .querySelector(".rss-dashboard-filter-subheader-content")
-        ?.getAttribute("aria-label"),
-    ).toBe("Excluded: x");
 
-    const without = strip(() => {});
-    expect(
-      without.container
-        .querySelector(".rss-dashboard-filter-subheader-content")
-        ?.hasAttribute("aria-label"),
-    ).toBe(false);
+    expect(readStatusBar(container).rulesTooltip).toBe("Excluded: x");
   });
 
-  it("starts expanded and toggles collapsed state, label, aria-expanded and glyph on click", () => {
+  it("switches between Detailed and Simple and remembers the choice on this device", () => {
     const { container, h } = strip(() => {});
-    const subheader = container.querySelector(
-      ".rss-dashboard-filter-subheader",
-    ) as HTMLElement;
-    const toggle = subheader.querySelector(
-      ".rss-dashboard-filter-subheader-toggle",
-    ) as HTMLButtonElement;
-    expect(subheader.classList.contains("is-collapsed")).toBe(false);
-    expect(toggle.getAttribute("aria-label")).toBe("Collapse filter status");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.textContent).toBe("▴");
+    const bar = () => container.querySelector(".rss-dashboard-status-bar");
+    expect(statusToggle(container)?.getAttribute("aria-expanded")).toBe("true");
 
-    toggle.click();
+    statusToggle(container)?.click();
 
-    expect(h.view.isFilterSubheaderCollapsed).toBe(true);
-    expect(subheader.classList.contains("is-collapsed")).toBe(true);
-    expect(toggle.getAttribute("aria-label")).toBe("Expand filter status");
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(toggle.textContent).toBe("▾");
+    expect(bar()?.classList.contains("is-simple")).toBe(true);
+    expect(statusToggle(container)?.getAttribute("aria-expanded")).toBe(
+      "false",
+    );
+    expect(loadStatusBarMode(h.view.app)).toBe("simple");
 
-    toggle.click();
-    expect(h.view.isFilterSubheaderCollapsed).toBe(false);
+    statusToggle(container)?.click();
+    expect(bar()?.classList.contains("is-detailed")).toBe(true);
+    expect(loadStatusBarMode(h.view.app)).toBe("detailed");
   });
 
-  it("draws a collapsed strip when the collapsed state was kept from an earlier render", () => {
-    const { container } = strip((view) => {
-      view.isFilterSubheaderCollapsed = true;
-    });
-
-    expect(
-      container
-        .querySelector(".rss-dashboard-filter-subheader")
-        ?.classList.contains("is-collapsed"),
-    ).toBe(true);
-  });
-
-  it("puts both storage alerts above the collapsible content, user-state first", () => {
-    const { container } = strip(() => {}, {
+  it("puts both data warnings above the articles, user-state first", async () => {
+    const { view } = await openedView({
       userStateUnreadable: true,
       shardFolderHiddenFromSync: true,
     });
 
-    const kids = Array.from(
-      container.querySelector(".rss-dashboard-filter-subheader")!.children,
-    ).map((el) => el.className);
-    expect(kids).toEqual([
+    const alerts = view.containerEl.querySelector(".rss-dashboard-data-alerts");
+    expect(Array.from(alerts!.children).map((el) => el.className)).toEqual([
       "rss-dashboard-user-state-alert",
       "rss-dashboard-user-state-alert rss-dashboard-hidden-storage-alert",
-      "rss-dashboard-filter-subheader-content",
-      "rss-dashboard-filter-subheader-toggle",
     ]);
+    const articles = view.containerEl.querySelector(".rss-dashboard-articles");
+    expect(
+      alerts!.compareDocumentPosition(articles!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
-  it("keeps the alerts but drops the content and toggle when the status bar is off", () => {
-    const { container } = strip(
-      (_view, settings) => {
-        settings.display.showFilterStatusBar = false;
-      },
-      { userStateUnreadable: true },
-    );
+  it("keeps the warnings but draws no bar when the status bar is off", async () => {
+    const { view, settings } = await openedView({ userStateUnreadable: true });
+    settings.display.showFilterStatusBar = false;
+    view.render();
 
-    const kids = Array.from(
-      container.querySelector(".rss-dashboard-filter-subheader")!.children,
-    ).map((el) => el.className);
-    expect(kids).toEqual(["rss-dashboard-user-state-alert"]);
+    expect(
+      view.containerEl.querySelectorAll(".rss-dashboard-user-state-alert"),
+    ).toHaveLength(1);
+    expect(
+      view.containerEl.querySelector(".rss-dashboard-status-bar"),
+    ).toBeNull();
   });
 });

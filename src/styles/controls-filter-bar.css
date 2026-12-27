@@ -1,296 +1,290 @@
 /* =============================================================================
- * Controls Filter Bar Styles (controls-filter-bar.css)
+ * Dashboard Status Bar Styles (controls-filter-bar.css)
  *
- * This file contains the styles for the collapsible info strip below the toolbar
- * showing keyword filter stats and highlight match counts.
- * Extracted from controls.css as part of the 2.3.0 audit-remediation refactor.
+ * The status bar under the dashboard title (#2293), in its Simple and Detailed
+ * modes, and the data warnings above the title.
  * =============================================================================
  */
 
 /* ============================================
- * 1. Subheader Shell & Collapsible State
+ * 1. Data Warnings
  * ============================================ */
-.rss-dashboard-filter-subheader {
+.rss-dashboard-data-alerts {
   position: relative;
-  z-index: 999999;
-  padding: 8px 44px 8px 10px;
-  margin: 0 10px 8px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--text-muted);
-  background: var(--background-secondary);
+  /* Keeps iOS from painting the scrolling articles over the warnings. */
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
   flex-shrink: 0;
+  gap: 6px;
+  margin: 0 10px 8px;
 }
 
-.rss-dashboard-filter-subheader .rss-dashboard-user-state-alert {
+.rss-dashboard-data-alerts .rss-dashboard-user-state-alert {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
   padding: 6px 8px;
   border: 1px solid var(--text-error);
   border-radius: 4px;
   color: var(--text-error);
   background: var(--background-primary);
+  font-size: 12px;
   font-weight: 600;
 }
 
-.rss-dashboard-filter-subheader .rss-dashboard-user-state-alert:last-child {
-  margin-bottom: 0;
-}
-
-.rss-dashboard-filter-subheader-content {
-  max-height: 200px;
-  transition:
-    max-height 120ms ease,
-    opacity 120ms ease;
-}
-
-.rss-dashboard-filter-subheader-content > * + * {
-  margin-top: 5px;
-  padding-top: 5px;
-  border-top: 1px solid var(--background-modifier-border);
-}
-
-/* The toggle is out of flow, so without this height it hangs over the
-   hamburger button in the title bar below. */
-.rss-dashboard-filter-subheader.is-collapsed {
-  min-height: 36px;
-}
-
-.rss-dashboard-filter-subheader.is-collapsed
-  .rss-dashboard-filter-subheader-content {
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.rss-dashboard-filter-subheader-toggle {
-  position: absolute;
-  top: 7px;
-  right: 8px;
-  width: 32px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 4px;
-  background: var(--background-secondary);
-  color: var(--text-muted);
-  cursor: pointer;
-  padding: 0;
-  font-size: 16px;
-  line-height: 1;
-  transition:
-    color 120ms ease,
-    border-color 120ms ease,
-    background-color 120ms ease;
-}
-
-.rss-dashboard-filter-subheader-toggle:hover {
-  color: var(--text-normal);
-  border-color: var(--interactive-accent);
-  background: var(--background-modifier-hover);
-}
-
 /* ============================================
- * 2. Keyword Filter Stats
+ * 2. Placement
  * ============================================ */
-.rss-dashboard-filter-stats-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.4;
+
+/* The title bar and the Simple status bar stay in view together. */
+.rss-dashboard-articles-top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--background-primary);
 }
 
-.rss-dashboard-filter-edit-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  min-height: 15px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
-}
-
-.rss-dashboard-filter-edit-btn:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-  border-radius: 4px;
-}
-
-.rss-dashboard-filter-stats-text {
-  flex: 1;
-}
-
-/*
- * The refresh row's error button. It sits beside the `aria-live` status text,
- * never inside it, and is a native button so Enter and Space work and focus is
- * visible. Explicit `> svg` sizing plus a paint-layer hint cover the documented
- * Android WebView icon failure modes; no `clickable-icon`, no `!important`.
- *
- * Scoped through the status row rather than left as a bare class: this is a
- * `<button>`, and Obsidian's own `button:not(.clickable-icon)` sets `color` and
- * `background` at 0-1-1, which beats a single class at 0-1-0. Unscoped, the
- * button takes Obsidian's grey text and its grey button background instead of
- * the row's muted text colour and the transparent reset below.
- */
-.rss-dashboard-refresh-status-row .rss-dashboard-refresh-error-btn {
+.rss-dashboard-status-bar {
   --icon-size: 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  contain: layout style;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  box-shadow: none;
-  color: inherit;
-  cursor: pointer;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
 }
 
-.rss-dashboard-refresh-status-row .rss-dashboard-refresh-error-btn:hover {
-  background: var(--background-modifier-hover);
-}
-
-.rss-dashboard-refresh-status-row
-  .rss-dashboard-refresh-error-btn:focus-visible {
-  outline: 2px solid var(--interactive-accent);
-  outline-offset: 1px;
-}
-
-.rss-dashboard-refresh-status-row .rss-dashboard-refresh-error-btn > svg {
-  display: block;
-  width: var(--icon-size);
-  height: var(--icon-size);
-  overflow: visible;
-  will-change: transform;
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .rss-dashboard-refresh-status-row .rss-dashboard-refresh-error-btn {
-    width: 40px;
-    height: 40px;
-    min-width: 40px;
-    min-height: 40px;
-  }
-}
-
-/* ============================================
- * 3. Highlight Match Stats
- * ============================================ */
-.rss-dashboard-highlight-stats {
+.rss-dashboard-status-bar.is-simple {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
-  font-size: 12px;
+  /* The icon, not the hover padding around it, lines up with the title bar. */
+  padding: 0 10px 6px 3px;
 }
 
-.rss-dashboard-viewing-filter-open-btn {
-  --icon-size: 15px;
+.rss-dashboard-status-bar.is-detailed {
+  position: relative;
+  margin: 0 10px 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+/* ============================================
+ * 3. Items
+ * Color is an extra hint: every item also has its own icon and label.
+ * ============================================ */
+.rss-dashboard-status-icon,
+.rss-dashboard-status-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  min-height: 15px;
-  padding: 0;
-  border: none;
-  box-shadow: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
   flex-shrink: 0;
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
 }
 
-.rss-dashboard-viewing-filter-open-btn:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-  border-radius: 4px;
-}
-
-.rss-dashboard-viewing-filter-open-btn svg {
+.rss-dashboard-status-icon svg,
+.rss-dashboard-status-toggle svg {
+  display: block;
   width: var(--icon-size);
   height: var(--icon-size);
-  display: block;
-  visibility: visible;
-  /* audit-ok: svg normalizer */
 }
 
-.rss-highlight-stats-label {
-  margin-right: 2px;
-  color: var(--text-muted);
+.rss-dashboard-status-icon.is-spinning svg {
+  animation: rss-dashboard-status-spin 1.2s linear infinite;
+}
+
+@keyframes rss-dashboard-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rss-dashboard-status-line.is-refresh .rss-dashboard-status-icon,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-refresh {
+  color: var(--text-success);
+}
+
+.rss-dashboard-status-line.is-failing .rss-dashboard-status-icon,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-failing {
+  color: var(--text-error);
+}
+
+.rss-dashboard-status-line.is-rules .rss-dashboard-status-icon,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-rules {
+  color: var(--text-warning);
+}
+
+.rss-dashboard-status-line.is-filtered .rss-dashboard-status-icon,
+.rss-dashboard-status-line.is-search .rss-dashboard-status-icon,
+.rss-dashboard-status-line.is-highlights .rss-dashboard-status-icon,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-filtered,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-search,
+.rss-dashboard-status-bar .rss-dashboard-status-item.is-highlights {
+  color: var(--text-accent);
+}
+
+/* ============================================
+ * 4. Simple
+ * ============================================ */
+.rss-dashboard-status-bar .rss-dashboard-status-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.rss-dashboard-highlight-edit-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  min-height: 15px;
-  padding: 0;
-  border: none;
+/* Obsidian styles every button that is not a clickable icon, so the reset is
+   scoped through the bar to win over it. */
+.rss-dashboard-status-bar button.rss-dashboard-status-item,
+.rss-dashboard-status-bar button.rss-dashboard-status-toggle,
+.rss-dashboard-status-bar button.rss-dashboard-status-action,
+.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch {
+  border: 0;
+  border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-muted);
+  box-shadow: none;
   cursor: pointer;
-  flex-shrink: 0;
-  margin-right: 4px;
-  transition:
-    color 120ms ease,
-    background-color 120ms ease;
 }
 
-.rss-dashboard-highlight-edit-btn:hover {
+.rss-dashboard-status-bar button.rss-dashboard-status-toggle {
+  width: 28px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-status-bar.is-simple .rss-dashboard-status-toggle {
+  margin-left: auto;
+}
+
+@media (hover: hover) {
+  .rss-dashboard-status-bar button.rss-dashboard-status-item:hover,
+  .rss-dashboard-status-bar button.rss-dashboard-status-toggle:hover,
+  .rss-dashboard-status-bar button.rss-dashboard-status-action:hover {
+    background: var(--background-modifier-hover);
+  }
+}
+
+.rss-dashboard-status-bar button:focus-visible,
+.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -1px;
+}
+
+.rss-dashboard-articles button.rss-dashboard-status-bar.is-touch {
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 36px;
+  padding: 0 10px 0 3px;
+  font-size: var(--font-ui-small);
+  color: var(--text-muted);
+}
+
+/* ============================================
+ * 5. Detailed
+ * ============================================ */
+.rss-dashboard-status-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 2px 0;
+  line-height: 1.4;
+}
+
+/* The mode control sits at the end of the first line. */
+.rss-dashboard-status-line:first-child {
+  padding-inline-end: 44px;
+}
+
+.rss-dashboard-status-line .rss-dashboard-status-icon {
+  height: 1.4em;
+}
+
+.rss-dashboard-status-text {
+  flex: 1;
+  min-width: 0;
   color: var(--text-normal);
-  background: var(--background-modifier-hover);
-  border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
-.rss-highlight-stat-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+.rss-dashboard-status-detail {
+  margin-inline-start: 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
 }
 
 .rss-highlight-dot {
   display: inline-block;
   width: 8px;
   height: 8px;
+  margin-inline-end: 4px;
   border-radius: 50%;
   background-color: var(--highlight-color, #ffd700);
-  flex-shrink: 0;
 }
 
-.rss-highlight-stats-sep {
-  color: var(--text-faint);
-  user-select: none;
-  -webkit-user-select: none;
+.rss-dashboard-status-bar button.rss-dashboard-status-action {
+  flex-shrink: 0;
+  height: 1.5em;
+  padding: 0 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-accent);
+}
+
+.rss-dashboard-status-bar.is-detailed button.rss-dashboard-status-toggle {
+  position: absolute;
+  top: 2px;
+  right: 0;
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .rss-dashboard-status-line {
+    padding: 4px 0;
+  }
+
+  /* A finger needs more room than the text line gives. */
+  .rss-dashboard-status-bar button.rss-dashboard-status-action {
+    height: 32px;
+    margin-block: -6px;
+    padding: 0 12px;
+  }
+
+  .rss-dashboard-status-bar.is-detailed button.rss-dashboard-status-toggle {
+    width: 44px;
+    height: 32px;
+  }
+}
+
+/* ============================================
+ * 6. Compact density
+ * ============================================ */
+.rss-dashboard-content-compact .rss-dashboard-data-alerts {
+  margin: 0 8px 4px;
+}
+
+.rss-dashboard-content-compact .rss-dashboard-status-bar.is-simple {
+  padding-inline: 5px 8px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.rss-dashboard-content-compact .rss-dashboard-status-bar.is-detailed {
+  margin: 0;
+  padding: 2px 8px 2px 12px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rss-dashboard-content-compact
+    .rss-dashboard-status-bar
+    .rss-dashboard-status-item,
+  .rss-dashboard-content-compact
+    .rss-dashboard-status-bar
+    button.rss-dashboard-status-toggle {
+    height: 22px;
+  }
+
+  .rss-dashboard-content-compact .rss-dashboard-status-line {
+    padding: 1px 0;
+  }
 }

@@ -3,8 +3,8 @@
  * from real Obsidian **1.14.4 desktop (Windows)** with
  * `test_files/stubs/probes/set-icon.repl` (see the setIcon step in
  * `obsidian-console-probes.md`).
- * The twelve settings page icons and Obsidian's own Match case icon were read
- * from 1.16.2 desktop.
+ * The twelve settings page icons, Obsidian's own Match case icon and the two eye
+ * icons were read from 1.16.2 desktop.
  *
  * Real Obsidian ships roughly 2000 icons. This stub carries the icons RSS
  * Dashboard's code and tests name (the literals passed to `setIcon`, the
@@ -93,6 +93,10 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
     '<path d="m15 15 6 6"></path><path d="m15 9 6-6"></path><path d="M21 16v5h-5"></path><path d="M21 8V3h-5"></path><path d="M3 16v5h5"></path><path d="m3 21 6-6"></path><path d="M3 8V3h5"></path><path d="M9 9 3 3"></path>',
   "lucide-external-link":
     '<path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>',
+  "lucide-eye":
+    '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle>',
+  "lucide-eye-off":
+    '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"></path><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"></path><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"></path><path d="m2 2 20 20"></path>',
   "lucide-file-plus":
     '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"></path><path d="M14 2v5a1 1 0 0 0 1 1h5"></path><path d="M9 15h6"></path><path d="M12 18v-6"></path>',
   "lucide-file-search":

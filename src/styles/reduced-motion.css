@@ -226,13 +226,9 @@
   }
 
   /* controls-filter-bar.css */
-  .rss-dashboard-filter-subheader-content,
-  .rss-dashboard-filter-subheader-toggle,
-  .rss-dashboard-filter-edit-btn,
-  .rss-dashboard-viewing-filter-open-btn,
-  .rss-dashboard-highlight-edit-btn {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
+  .rss-dashboard-status-icon.is-spinning svg {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
   }
 
   /* modals.css */

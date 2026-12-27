@@ -23,7 +23,7 @@ be shared when their scope is explicit.
 | ------------------------- | ------------------------------------------- |
 | `controls.css`            | Shared dashboard controls.                  |
 | `controls-dropdown.css`   | Dashboard control dropdowns.                |
-| `controls-filter-bar.css` | Dashboard filter bar.                       |
+| `controls-filter-bar.css` | Dashboard status bar and data warnings.     |
 | `filter-menu.css`         | Filter menu and its options.                |
 | `dropdown-portal.css`     | Dropdown content rendered through a portal. |
 | `pagination.css`          | Article pagination controls.                |
