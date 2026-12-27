@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
+import { chapterBreakMask } from "../../../src/components/seek-bar-chapter-breaks";
 import { PodcastPlayer } from "../../../src/views/podcast-player";
 import {
   installMediaElementPolyfills,
@@ -230,6 +231,25 @@ describe("PodcastPlayer chapter markers", () => {
     expect(previewOf(container).hidden).toBe(false);
     marker.dispatchEvent(new FocusEvent("blur"));
     expect(previewOf(container).hidden).toBe(true);
+  });
+
+  it("breaks the bar at each chapter after the first, and mends it when chapters are off", () => {
+    // jsdom has no layout, so give the track the width that the breaks need.
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      width: 200,
+    } as DOMRect);
+    const { container, player, audio } = load();
+    withDuration(audio, 100);
+    const mask = () =>
+      container
+        .querySelector<HTMLElement>(".podcast-progress-track")!
+        .style.getPropertyValue("--seek-bar-chapter-mask");
+
+    expect(mask()).toBe(chapterBreakMask([20, 100, 180]));
+
+    player.setChapterMarkersEnabled(false);
+    expect(mask()).toBe("");
   });
 
   it("seeks to the nearest tick when dense markers overlap", () => {

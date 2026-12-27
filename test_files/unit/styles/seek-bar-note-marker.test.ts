@@ -35,6 +35,10 @@ describe("seek bar note marker styles", () => {
     expect(selectorsWith("box-shadow")).toContain(RESET);
   });
 
+  it("strips the border that the minimal theme gives buttons (#2319)", () => {
+    expect(selectorsWith("border")).toContain(RESET);
+  });
+
   it("colours note markers with the accent above the theme button rule", () => {
     expect(selectorsWith("color")).toContain(NOTE);
   });

@@ -22,6 +22,7 @@ import type { PodcastTimestampEpisode } from "../utils/podcast-timestamps";
 import { samePodcastEpisode } from "../utils/podcast-timestamps";
 import type { PodcastNotesActions } from "./podcast-notes";
 import { isDomNode } from "../utils/dom-node";
+import { SeekBarChapterBreaks } from "../components/seek-bar-chapter-breaks";
 import { SeekBarMarkerLayer } from "../components/seek-bar-marker-layer";
 import { NoteMarkerList } from "../components/note-marker-list";
 import {
@@ -127,6 +128,7 @@ export class PodcastPlayer {
   private chapters: PodcastChapter[] = [];
   private currentNotesHtml = "";
   private markerLayer: SeekBarMarkerLayer | null = null;
+  private chapterBreaks: SeekBarChapterBreaks | null = null;
   private noteMarkerLayer: SeekBarMarkerLayer | null = null;
   private readonly noteList = new NoteMarkerList();
   private timestampActionsEl: HTMLElement | null = null;
@@ -960,10 +962,15 @@ export class PodcastPlayer {
     this.progressBarEl.value = 0;
     this.progressBarEl.max = 1;
 
-    this.progressFilledEl = progressBarWrapper.createDiv({
+    const track = progressBarWrapper.createDiv({
+      cls: "podcast-progress-track",
+    });
+    this.chapterBreaks?.clear();
+    this.chapterBreaks = new SeekBarChapterBreaks(track);
+    this.progressFilledEl = track.createDiv({
       cls: "podcast-progress-bar-filled",
     });
-    this.sleepBandEl = progressBarWrapper.createDiv({
+    this.sleepBandEl = track.createDiv({
       cls: "podcast-sleep-band",
       attr: { "aria-hidden": "true" },
     });
@@ -1799,6 +1806,7 @@ export class PodcastPlayer {
   private syncChapterMarkers(): void {
     this.markerLayer?.destroy();
     this.markerLayer = null;
+    this.chapterBreaks?.clear();
     this.progressAreaEl?.removeAttribute("aria-label");
     if (this.chapterLabelEl) {
       this.chapterLabelEl.textContent = "";
@@ -1824,6 +1832,7 @@ export class PodcastPlayer {
       getDuration: () => this.getFiniteDuration(),
       onSeek: (start) => this.seekToChapter(start),
       groupLabel: "Chapters",
+      markerClass: "seek-bar-chapter-marker",
     });
     layer.setMarkers(
       this.chapters.map((chapter, index) => {
@@ -1838,6 +1847,10 @@ export class PodcastPlayer {
       }),
     );
     this.markerLayer = layer;
+    this.chapterBreaks?.setChapters(
+      this.chapters.map((chapter) => chapter.start),
+      duration,
+    );
     this.updateChapterState();
   }
 
@@ -2020,6 +2033,8 @@ export class PodcastPlayer {
     this.clearSleepTimer();
     this.markerLayer?.destroy();
     this.markerLayer = null;
+    this.chapterBreaks?.clear();
+    this.chapterBreaks = null;
     this.sleepBandEl = null;
 
     this.saveProgress(true);
