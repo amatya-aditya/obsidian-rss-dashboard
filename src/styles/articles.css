@@ -17,10 +17,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Creates a stacking context so iOS WebKit compositing of the overflow-y:auto
-     scroll child (.rss-dashboard-articles) cannot paint over preceding siblings
-     like .rss-dashboard-data-alerts. Without this, real iPhone hides those
-     warnings even though they render correctly in emulation. */
+  /* Keeps the stacking order of the list and its menus inside this area. */
   isolation: isolate;
   background-color: var(--background-primary);
   width: 100%;

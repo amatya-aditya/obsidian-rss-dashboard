@@ -10,28 +10,11 @@
  * 1. Data Warnings
  * ============================================ */
 .rss-dashboard-data-alerts {
-  position: relative;
-  /* Keeps iOS from painting the scrolling articles over the warnings. */
-  z-index: 1;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   gap: 6px;
   margin: 0 10px 8px;
-}
-
-/* iOS WebKit paints the scrolled articles one device pixel above the list's
-   edge, where nothing inside the list can cover them. This strip fills the
-   space between the warnings and the list and overlaps that edge by 1px. */
-.rss-dashboard-data-alerts::after {
-  position: absolute;
-  top: 100%;
-  right: -10px;
-  left: -10px;
-  height: 9px;
-  background: var(--background-primary);
-  content: "";
-  pointer-events: none;
 }
 
 .rss-dashboard-data-alerts .rss-dashboard-user-state-alert {
@@ -51,12 +34,32 @@
  * 2. Placement
  * ============================================ */
 
-/* The title bar and the Simple status bar stay in view together. */
+/* One opaque block holds the notices, the title bar and the Simple status bar
+   while the articles scroll. It is the first thing in the list, and the list is
+   the first thing in the content area, so no edge is left where the scrolled
+   articles can show above it (#1736, #2293). It starts one pixel above the
+   list's edge, so rounding cannot uncover that edge either. */
 .rss-dashboard-articles-top {
   position: sticky;
-  top: 0;
+  top: -1px;
   z-index: 10;
+  margin: -1px -10px 0;
+  padding: 0 10px;
+  border-top: 1px solid var(--background-primary);
   background: var(--background-primary);
+}
+
+.rss-dashboard-articles-notices {
+  margin: 0 -10px;
+}
+
+.rss-dashboard-content-compact .rss-dashboard-articles-top {
+  margin-inline: 0;
+  padding-inline: 0;
+}
+
+.rss-dashboard-content-compact .rss-dashboard-articles-notices {
+  margin-inline: 0;
 }
 
 .rss-dashboard-status-bar {
@@ -77,7 +80,6 @@
   position: relative;
   margin: 0 10px 8px;
   padding: 4px 0;
-  border-top: 1px solid var(--background-modifier-border);
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
@@ -276,12 +278,6 @@
  * ============================================ */
 .rss-dashboard-content-compact .rss-dashboard-data-alerts {
   margin: 0 8px 4px;
-}
-
-.rss-dashboard-content-compact .rss-dashboard-data-alerts::after {
-  right: -8px;
-  left: -8px;
-  height: 5px;
 }
 
 .rss-dashboard-content-compact .rss-dashboard-status-bar.is-simple {

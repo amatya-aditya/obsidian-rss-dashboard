@@ -170,17 +170,10 @@
   align-items: center;
   justify-content: space-between;
   background: var(--background-primary);
-  position: sticky;
+  position: relative;
+  /* Keeps an open menu above the status bar. */
   z-index: 10;
   padding: 10px;
-  /* The open status bar above has a fractional height, so the scroll
-     container's top edge lands on a sub-pixel and the sticky header snaps a
-     pixel lower, exposing a 1px sliver of the scrolled card above it. The
-     header starts one pixel above that edge, so a snap never uncovers it. An
-     upward shadow was not enough on a real iPhone (#2292). */
-  top: -1px;
-  margin-top: -1px;
-  border-top: 1px solid var(--background-primary);
 }
 
 .rss-dashboard-header-left {

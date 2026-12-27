@@ -1626,10 +1626,36 @@ export class RssDashboardView extends ItemView {
       this.articleSearchMatchCase,
     );
     this.articleList.render();
+    this.pinNotices(contentContainer, articlesContainer);
     this.renderDashboardStatusBar(articlesContainer, searchMatchCount);
 
     this.updateRefreshButtonText();
     this.setupSidebarResize();
+  }
+
+  /**
+   * Moves everything above the list into its pinned block. The list then always
+   * starts at the top edge of the content area. When an element of a fractional
+   * height sat above it, iOS showed the scrolled articles in a line one pixel
+   * high over the title (#1736, #2293).
+   */
+  private pinNotices(
+    contentContainer: HTMLElement,
+    articlesContainer: HTMLElement,
+  ): void {
+    const pinned = articlesContainer.querySelector<HTMLElement>(
+      ":scope > .rss-dashboard-articles-top",
+    );
+    if (!pinned) return;
+    let notices = pinned.querySelector<HTMLElement>(
+      ":scope > .rss-dashboard-articles-notices",
+    );
+    if (!notices) {
+      notices = createDiv({ cls: "rss-dashboard-articles-notices" });
+      pinned.prepend(notices);
+    }
+    const children = Array.from(contentContainer.children);
+    notices.append(...children.slice(0, children.indexOf(articlesContainer)));
   }
 
   /** Renders the data warnings and the selection or undo bar above the list. */
@@ -1826,13 +1852,14 @@ export class RssDashboardView extends ItemView {
 
     contentContainer
       .querySelectorAll(
-        ":scope > .rss-dashboard-data-alerts, :scope > .rss-dashboard-selection-bar, :scope > .rss-dashboard-undo-bar",
+        ".rss-dashboard-data-alerts, .rss-dashboard-selection-bar, .rss-dashboard-undo-bar",
       )
       .forEach((element) => element.remove());
     const summary = contentContainer.createDiv();
     this.renderResultsSummary(summary, undefined);
     articlesContainer.before(...Array.from(summary.children));
     summary.remove();
+    this.pinNotices(contentContainer, articlesContainer);
 
     this.renderDashboardStatusBar(articlesContainer, undefined);
     this.articleList.showClearedSearch({
@@ -5080,7 +5107,12 @@ export class RssDashboardView extends ItemView {
     contentContainer.querySelector(".rss-dashboard-data-alerts")?.remove();
     this.renderDataAlerts(contentContainer);
     const alerts = contentContainer.querySelector(".rss-dashboard-data-alerts");
-    if (alerts) contentContainer.insertBefore(alerts, articlesContainer);
+    if (!alerts) return;
+    articlesContainer.before(alerts);
+    this.pinNotices(contentContainer, articlesContainer);
+    contentContainer
+      .querySelector(".rss-dashboard-selection-bar, .rss-dashboard-undo-bar")
+      ?.before(alerts);
   }
 
   private currentSidebarOptions(): SidebarOptions {
