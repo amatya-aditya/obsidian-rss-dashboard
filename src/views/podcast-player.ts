@@ -82,9 +82,14 @@ function downloadStatusLabel(
   }
 }
 
+/** By name, because an error from a popout window has another `Error` class. */
+function hasErrorName(error: unknown, name: string): boolean {
+  return (error as { name?: unknown } | null)?.name === name;
+}
+
 /** The browser refused to start sound without a tap; the episode is ready. */
 function isStartBlocked(error: unknown): boolean {
-  return error instanceof Error && error.name === "NotAllowedError";
+  return hasErrorName(error, "NotAllowedError");
 }
 
 export interface PodcastPlayerOptions {
@@ -395,6 +400,8 @@ export class PodcastPlayer {
    * the player says why, so a failed play is not a control that does nothing.
    */
   private reportPlaybackStartFailure(reason: string, error: unknown): void {
+    // A pause or a new source interrupted the start. Nothing failed.
+    if (hasErrorName(error, "AbortError")) return;
     this.updatePlayButtonIcon(false);
     console.error(reason, error);
     this.reportPlaybackFailure(this.sourceSwitch.appliedSource());
