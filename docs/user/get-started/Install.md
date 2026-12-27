@@ -16,7 +16,7 @@ Install RSS Dashboard from the Community plugins directory. You can also test a 
 2. If **Restricted mode** is on, turn it off.
 3. Select **Browse** and search for `RSS Dashboard`.
 4. Select **Install**, then **Enable**.
-5. Select **RSS Dashboard**, the compass icon in the ribbon, to open the dashboard.
+5. Select **RSS Dashboard**, the compass icon in the ribbon, to open the dashboard. If your phone shows no ribbon, see [Open the dashboard on a phone](Add-your-first-feed.md#open-the-dashboard-on-a-phone).
 
 > [!WARNING]
 > If you already use RSS Dashboard on another device and sync this vault, do not enable the plugin yet. Follow [Sync across devices](../how-to/Sync-across-devices.md) first.
