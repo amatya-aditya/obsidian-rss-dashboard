@@ -68,9 +68,9 @@ export async function refreshSidebar(
   reveal = true,
 ): Promise<void> {
   const view = await plugin.getActiveDashboardView();
-  if (!view?.sidebar) return;
+  if (!view) return;
   if (reveal) await plugin.app.workspace.revealLeaf(view.leaf);
-  view.sidebar.render();
+  view.refreshSidebarOnly();
 }
 
 /** A page drawn before storage became blocked snaps back instead of saving. */

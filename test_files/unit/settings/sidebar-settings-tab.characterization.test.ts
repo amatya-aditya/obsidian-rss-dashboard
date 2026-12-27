@@ -25,7 +25,7 @@ vi.mock("../../../src/utils/domain-icon-helpers", async () => {
 
 type DashboardViewMock = {
   leaf: object;
-  sidebar: { render: ReturnType<typeof vi.fn> };
+  refreshSidebarOnly: ReturnType<typeof vi.fn>;
   render: ReturnType<typeof vi.fn>;
 };
 
@@ -47,15 +47,15 @@ function createFixture(
   (app.workspace as unknown as { revealLeaf: unknown }).revealLeaf = revealLeaf;
   const view: DashboardViewMock = {
     leaf: { id: "leaf" },
-    sidebar: { render: vi.fn() },
+    refreshSidebarOnly: vi.fn(),
     render: vi.fn(),
   };
   const calls: string[] = [];
   const saveSettings = vi.fn(async () => {
     calls.push("save");
   });
-  view.sidebar.render.mockImplementation(() => {
-    calls.push("sidebar.render");
+  view.refreshSidebarOnly.mockImplementation(() => {
+    calls.push("refreshSidebarOnly");
   });
   revealLeaf.mockImplementation(async () => {
     calls.push("revealLeaf");
@@ -262,7 +262,7 @@ describe("Sidebar settings tab characterization: simple toggles", () => {
     await flushPromises();
 
     expect(settings.display.hideDefaultRssIcon).toBe(true);
-    expect(calls).toEqual(["save", "revealLeaf", "sidebar.render"]);
+    expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
     expect(revealLeaf).toHaveBeenCalledWith(view.leaf);
   });
 
@@ -388,7 +388,7 @@ describe("Sidebar settings tab characterization: unread badges", () => {
       await flushPromises();
 
       expect(settings.display[enabledKey]).toBe(false);
-      expect(calls).toEqual(["save", "revealLeaf", "sidebar.render"]);
+      expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
     },
   );
 
@@ -413,7 +413,7 @@ describe("Sidebar settings tab characterization: unread badges", () => {
       expect(text.value).toBe("#123456");
       expect(settings.display[colorKey]).toBe("#123456");
       expect(saveSettings).toHaveBeenCalledTimes(1);
-      expect(calls).toEqual(["save", "revealLeaf", "sidebar.render"]);
+      expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
     },
   );
 
@@ -504,7 +504,7 @@ describe("Sidebar settings tab characterization: padding and spacing", () => {
       expect(number.value).toBe(String(min));
 
       expect(saveSettings).toHaveBeenCalledTimes(2);
-      expect(view.sidebar.render).toHaveBeenCalledTimes(2);
+      expect(view.refreshSidebarOnly).toHaveBeenCalledTimes(2);
     },
   );
 
@@ -550,7 +550,7 @@ describe("Sidebar settings tab characterization: padding and spacing", () => {
 
     expect(settings.display.sidebarRowSpacing).toBe(30);
     expect(number.value).toBe("30");
-    expect(view.sidebar.render).toHaveBeenCalledTimes(1);
+    expect(view.refreshSidebarOnly).toHaveBeenCalledTimes(1);
   });
 
   it("shows stored values and falls back to the defaults", () => {
@@ -651,7 +651,7 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     await flushPromises();
 
     expect(settings.display.hideIconSearch).toBe(true);
-    expect(calls).toEqual(["save", "revealLeaf", "sidebar.render"]);
+    expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
   });
 
   it("moves a row down with its arrow, re-renders, and saves without revealing the leaf", async () => {
@@ -675,7 +675,7 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     ]);
     await flushPromises();
 
-    expect(calls).toEqual(["onRefresh", "save", "sidebar.render"]);
+    expect(calls).toEqual(["onRefresh", "save", "refreshSidebarOnly"]);
     expect(revealLeaf).not.toHaveBeenCalled();
   });
 
@@ -752,10 +752,10 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     expect(calls).toEqual([
       "onRefresh",
       "save",
-      "sidebar.render",
+      "refreshSidebarOnly",
       "onRefresh",
       "save",
-      "sidebar.render",
+      "refreshSidebarOnly",
     ]);
   });
 
@@ -900,7 +900,7 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     await flushPromises();
 
     expect(settings.display.hideToolbarEntirely).toBe(true);
-    expect(calls).toEqual(["save", "revealLeaf", "sidebar.render"]);
+    expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
     expect(
       getIconRow(containerEl, "search").classList.contains("is-disabled"),
     ).toBe(true);
@@ -951,7 +951,7 @@ describe("Sidebar settings tab characterization: icon visibility and order", () 
     expect(settings.display.hideToolbarEntirely).toBe(false);
     expect(settings.display.hideIconSearch).toBe(false);
     expect(settings.display.hideIconSort).toBe(false);
-    expect(calls).toEqual(["save", "onRefresh", "sidebar.render"]);
+    expect(calls).toEqual(["save", "onRefresh", "refreshSidebarOnly"]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 });
