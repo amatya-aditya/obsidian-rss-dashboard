@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 // its UA value and track pseudo-elements even with `appearance: none` and a
 // transparent element background. Every podcast theme therefore showed the UA
 // green value and gray track instead of the theme's colours. The contract is
-// that those pseudo-elements paint nothing, leaving the wrapper's themed track
+// that those pseudo-elements paint nothing, leaving the themed track
 // and the themed fill as the only visible bar.
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const stylesDir = path.resolve(testDir, "../../../src/styles");
@@ -130,13 +130,31 @@ describe("Podcast seek bar paint order", () => {
         );
 
       expect(
-        backgrounds(".podcast-progress-bar-wrapper").map(describeDecl),
-        `the ${theme} theme needs a wrapper track now that the UA track is transparent`,
+        backgrounds(".podcast-progress-track").map(describeDecl),
+        `the ${theme} theme needs a track now that the UA track is transparent`,
       ).not.toEqual([]);
       expect(
         backgrounds(".podcast-progress-bar-filled").map(describeDecl),
         `the ${theme} theme needs a fill now that the UA value is transparent`,
       ).not.toEqual([]);
+    },
+  );
+
+  it.each(PODCAST_THEMES)(
+    "gives the unplayed track another color than the %s player (#2319)",
+    (theme) => {
+      const last = (suffix: string) =>
+        collectDecls()
+          .filter(
+            (decl) =>
+              decl.selector === `[data-podcast-theme="${theme}"] ${suffix}` &&
+              decl.prop === "background",
+          )
+          .pop()?.value;
+
+      const track = last(".podcast-progress-track");
+      expect(track).toBeDefined();
+      expect(track).not.toBe(last(".podcast-player-main"));
     },
   );
 });
