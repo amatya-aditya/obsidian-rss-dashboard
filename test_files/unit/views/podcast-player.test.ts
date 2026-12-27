@@ -2085,6 +2085,23 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
+    it("shows no failure when a pause interrupts an episode that still loads", async () => {
+      const container = document.body.createDiv();
+      const player = new PodcastPlayer(container, new App(), "obsidian");
+      const episode = baseEpisode();
+      player.loadEpisode(episode, [episode]);
+      const audio = container.querySelector("audio")!;
+      vi.spyOn(audio, "play").mockRejectedValue(
+        new DOMException("Interrupted by a call to pause()", "AbortError"),
+      );
+      container.querySelector<HTMLElement>(".rss-play-pause")!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(container.querySelector(".podcast-player-error")).toBeNull();
+      player.destroy();
+    });
+
     it("stops playing by default at the end of an episode", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
