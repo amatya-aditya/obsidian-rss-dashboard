@@ -487,6 +487,22 @@ describe("Reader scroll position", () => {
 
     await view.displayItem(item("B"));
     expect(scroller.scrollTop).toBe(0);
+
+    // A hidden tab comes back at its old place when it shows again.
+    scroller.scrollTop = 300;
+    let height = 0;
+    Object.defineProperty(scroller, "clientHeight", { get: () => height });
+    await view.displayItem(item("C"));
+    scroller.scrollTop = 300;
+    view.onResize();
+    expect(scroller.scrollTop).toBe(300);
+    height = 600;
+    view.onResize();
+    expect(scroller.scrollTop).toBe(0);
+
+    scroller.scrollTop = 300;
+    view.onResize();
+    expect(scroller.scrollTop).toBe(300);
     await view.onClose();
   });
 });

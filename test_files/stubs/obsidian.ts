@@ -2037,6 +2037,8 @@ class ItemViewStub extends ComponentStub {
     return Promise.resolve();
   }
 
+  onResize(): void {}
+
   onClose(): Promise<void> {
     return Promise.resolve();
   }
