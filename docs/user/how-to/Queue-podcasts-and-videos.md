@@ -3,6 +3,7 @@ type: how-to
 since: 3.0.0
 verified: 18b95e34
 covers:
+  - src/components/sidebar-queue-row.ts
   - src/services/create-playback-records.ts
   - src/services/finished-media-notes.ts
   - src/services/playback-queue.ts
@@ -19,6 +20,8 @@ covers:
   - src/views/queue-export.ts
   - src/views/queue-playback.ts
   - src/views/queue-row-drag.ts
+  - src/views/queue-tab.ts
+  - src/views/queue-tab-view.ts
   - src/views/queue-view.ts
 ---
 
@@ -34,6 +37,17 @@ Line up podcast episodes and videos from any of your feeds, and play them one af
 2. Select **Play next** to put it at the top, or **Add to queue** to put it at the end.
 
 The same two buttons are in the player, under **Up next**. The lists below a player, **More episodes** and **From the same channel**, have a queue button for each item, and the same menu. Articles without audio or video cannot be queued, and neither can live Twitch channels.
+
+## Add everything from a feed or folder
+
+1. Right-click a feed or folder in the sidebar. On a phone or tablet, press and hold it.
+2. Select **Add all to queue**. If there are more than 100 items, confirm the number.
+
+The podcasts and videos go to the end of the queue, the oldest first. Items that your [keyword rules](Filter-articles-by-keyword.md) hide stay out.
+
+In the podcast player, select **Add all** beside **More episodes** to add every episode of that feed, in the order the list shows.
+
+Both skip items that you finished or that are already in the queue. The message says how many were added, and **Undo** takes them out again.
 
 ## Add new episodes automatically
 
@@ -59,7 +73,17 @@ Use any of these:
 - Select **Show queue** in the message that appears when you add something.
 - Run **RSS Dashboard: Open queue** from the command palette.
 
-To hide the row in the sidebar, turn off **Settings → RSS Dashboard → Sidebar → Show Queue in the sidebar**.
+The row in the sidebar shows how many items wait and how long they take, such as **Queue (2)** and `30m15s`. The time leaves out what you already played, and items of unknown length. To change the row, right-click it, or press and hold it on a phone or tablet:
+
+- **Items in queue** and **Total queue time** turn the two numbers on or off.
+- **Hide from sidebar** hides the row. To show it again, turn on **Settings → RSS Dashboard → Sidebar → Show Queue in the sidebar**.
+
+## Open the queue in its own tab or window
+
+1. Right-click **Queue** in the sidebar, or press and hold it on a phone or tablet.
+2. Select **Open queue in new tab** or **Open queue in new window**. Phones and tablets have the tab only.
+
+Both are also in the **Queue options** menu of the queue. There is one such tab, so a second choice moves it. An item you select there plays in the Reader that already has a player, and otherwise where your articles open.
 
 ## Play through the queue
 

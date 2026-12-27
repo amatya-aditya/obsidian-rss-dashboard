@@ -196,6 +196,14 @@ export class MobileNavigationModal extends AccessibleModal {
     this.modalEl.style.maxWidth = `${width}px`;
   }
 
+  refreshQueueRow(): void {
+    this.sidebar?.refreshQueueRow();
+  }
+
+  updateQueueRowTime(): void {
+    this.sidebar?.updateQueueRowTime();
+  }
+
   onClose() {
     this.swipeNavigator?.destroy();
     this.swipeNavigator = null;

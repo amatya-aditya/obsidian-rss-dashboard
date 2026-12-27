@@ -152,6 +152,7 @@ import {
   resolveFullResolutionImageSource,
 } from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
+import { addSettingsItem } from "./queue-tab";
 import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
 import type { PlaybackQueueService } from "../services/playback-queue-service";
 import { podcastEpisodesOf } from "../utils/media-length";
@@ -1234,6 +1235,13 @@ export class ReaderView extends ItemView {
           this.currentDisplayTitle ||
           this.currentItem.title
       : "RSS reader";
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    const open = this.openReaderSettings;
+    if (source !== "more-options" || !open) return;
+    addSettingsItem(menu, "Reader settings", () => open());
   }
 
   getIcon(): string {
@@ -3592,4 +3600,21 @@ export class ReaderView extends ItemView {
     }
     renderSourceFooter(this.readingContainer, item);
   }
+}
+
+/** Plays in the Reader that has a player; false when none has one. */
+export async function playInOpenReader(
+  app: App,
+  queue: PlaybackQueueService,
+  item: FeedItem,
+): Promise<boolean> {
+  queue.requestStart(item);
+  for (const leaf of app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE)) {
+    const reader = leaf.view;
+    if (!(reader instanceof ReaderView) || !reader.hasMediaPlayer()) continue;
+    await reader.playQueued(item);
+    await app.workspace.revealLeaf(leaf);
+    return true;
+  }
+  return false;
 }

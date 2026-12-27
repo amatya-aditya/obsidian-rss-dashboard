@@ -1,4 +1,5 @@
 import {
+  type Menu,
   ItemView,
   WorkspaceLeaf,
   Notice,
@@ -85,11 +86,13 @@ import {
 import { ArticleRenderer } from "../components/article-renderer";
 import {
   getLastClosedMainReaderArticle,
+  playInOpenReader,
   ReaderView,
   RSS_READER_VIEW_TYPE,
 } from "./reader-view";
 import { showArticleContextMenu } from "../components/article-list/utils/article-context-menu";
 import type { ShowPlayerItemMenu } from "./queue-playback";
+import { addQueuePlaceItems, addSettingsItem, openQueueTab } from "./queue-tab";
 import { addQueueMenuItems, QueueView } from "./queue-view";
 import {
   QUEUE_SCOPE,
@@ -244,6 +247,8 @@ interface PendingArticleScroll extends ArticleScrollSnapshot {
   renderGeneration: number;
   restoreAttempt: number;
 }
+
+const QUEUE_ROW_UPDATE_MS = 30_000;
 
 export class RssDashboardView extends ItemView {
   private static readonly CARD_LAYOUT_RELAYOUT_DELAY_MS = 90;
@@ -434,6 +439,17 @@ export class RssDashboardView extends ItemView {
 
   getDisplayText(): string {
     return "RSS Dashboard";
+  }
+
+  onPaneMenu(menu: Menu, source: string): void {
+    super.onPaneMenu(menu, source);
+    if (source !== "more-options") return;
+    addQueuePlaceItems(menu, (place) => void openQueueTab(this.app, place));
+    addSettingsItem(
+      menu,
+      "RSS Dashboard settings",
+      () => void this.plugin.openSettingsToTab("General"),
+    );
   }
 
   getIcon(): string {
@@ -1275,6 +1291,11 @@ export class RssDashboardView extends ItemView {
       callbacks: {
         ...callbacks,
         onArticleClick: open,
+        addQueueItems: (menu, article) => {
+          callbacks.addQueueItems?.(menu, article);
+          const downloads = this.plugin.podcastDownloadService;
+          if (downloads) addPodcastAudioMenuItem(menu, downloads, article);
+        },
         onEditTags: callbacks.isReadOnlyStorage?.()
           ? undefined
           : (target) => {
@@ -1300,6 +1321,7 @@ export class RssDashboardView extends ItemView {
       getSettings: () => this.settings,
       play: (item) => void this.playFromQueue(queue, item),
       toggleSidebar: () => this.handleToggleSidebar(),
+      openIn: (place) => void openQueueTab(this.app, place),
       openSettings: () => void this.plugin.openSettingsToTab("Media"),
       turnOnStatistics: async () => {
         this.settings.media.countPlayingTime = true;
@@ -1310,7 +1332,18 @@ export class RssDashboardView extends ItemView {
       isMobile: Platform.isMobile,
     });
     this.register(() => this.queueView?.destroy());
-    this.register(queue.subscribe(() => this.sidebar?.refreshQueueRow()));
+    this.register(
+      queue.subscribe(() => {
+        this.sidebar?.refreshQueueRow();
+        this.mobileSidebarModal?.refreshQueueRow();
+      }),
+    );
+    this.registerInterval(
+      window.setInterval(() => {
+        this.sidebar?.updateQueueRowTime();
+        this.mobileSidebarModal?.updateQueueRowTime();
+      }, QUEUE_ROW_UPDATE_MS),
+    );
   }
 
   public openQueue(): void {
@@ -1327,20 +1360,11 @@ export class RssDashboardView extends ItemView {
   }
 
   /** Plays in the Reader that has a player, else where articles open. */
-  private async playFromQueue(
+  public async playFromQueue(
     queue: PlaybackQueueService,
     item: FeedItem,
   ): Promise<void> {
-    queue.requestStart(item);
-    for (const leaf of this.app.workspace.getLeavesOfType(
-      RSS_READER_VIEW_TYPE,
-    )) {
-      const reader = leaf.view;
-      if (!(reader instanceof ReaderView) || !reader.hasMediaPlayer()) continue;
-      await reader.playQueued(item);
-      await this.app.workspace.revealLeaf(leaf);
-      return;
-    }
+    if (await playInOpenReader(this.app, queue, item)) return;
     await this.openSelectedArticle(item);
   }
 

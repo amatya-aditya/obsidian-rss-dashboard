@@ -3,6 +3,7 @@ import type { Feed, Folder, RssDashboardSettings } from "../types/types";
 import type { ArticleStateChange } from "../utils/article-update";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { isDomNode } from "../utils/dom-node";
+import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 
 /**
  * What the folder context menu needs from its owner. `Sidebar` keeps the state
@@ -60,6 +61,7 @@ export interface SidebarFolderMenuHost {
   ) => Promise<void>;
   showFolderAutoTagModal: (folderPath: string) => void;
   showConfirmModal: (message: string, onConfirm: () => void) => void;
+  queueAll: QueueAllHost;
 }
 
 function addRefreshAllFeedsItem(menu: Menu, host: SidebarFolderMenuHost): void {
@@ -339,6 +341,12 @@ export function showSidebarFolderContextMenu(
   addRenameFolderItem(menu, fullPath, folderName, host);
   addSortItems(menu, fullPath, host);
   addMarkAllReadItem(menu, fullPath, host);
+  const folderPaths = new Set(host.getAllDescendantFolderPaths(fullPath));
+  addQueueAllItem(
+    menu,
+    host.settings.feeds.filter(({ folder }) => folderPaths.has(folder)),
+    host.queueAll,
+  );
   addRefreshAndAutoTagItems(menu, fullPath, host);
   addPinFolderItem(menu, folderObj, host);
   addDeleteFolderItem(menu, fullPath, folderName, host);

@@ -79,6 +79,9 @@ import {
   type SidebarFolderMenuHost,
 } from "./sidebar-folder-menu";
 import { QUEUE_SCOPE } from "../services/playback-queue-service";
+import { openQueueTab } from "../views/queue-tab";
+import { describeQueueRow, showQueueRowMenu } from "./sidebar-queue-row";
+import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 import {
   attachSidebarRootAreaEvents,
   type SidebarRootAreaHost,
@@ -1153,19 +1156,43 @@ export class Sidebar {
     row.setAttr("tabindex", "-1");
     this.registerSidebarRow({ type: "queue" }, row);
     setIcon(row.createSpan("rss-dashboard-queue-button-icon"), "list-music");
+    const { name, time } = describeQueueRow(
+      queue.items(),
+      this.settings.display,
+    );
     row
       .createDiv("rss-dashboard-all-feeds-label-container")
-      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: "Queue" });
-    const count = queue.items().length;
-    if (count > 0) {
+      .createDiv({ cls: "rss-dashboard-all-feeds-label", text: name });
+    if (time) {
       row
         .createDiv("rss-dashboard-all-feeds-right")
-        .createDiv({ cls: "rss-dashboard-queue-count", text: String(count) });
+        .createDiv({ cls: "rss-dashboard-queue-time", text: time });
     }
     applySidebarRowSemantics(row, { current: isActive });
     row.addEventListener("click", () => {
       this.callbacks.onFolderClick(QUEUE_SCOPE);
     });
+    const showMenu = (event: MouseEvent): void =>
+      showQueueRowMenu(event, {
+        display: this.settings.display,
+        openIn: (place) => void openQueueTab(this.app, place),
+        save: () => void this.plugin.saveSettings().then(() => this.render()),
+      });
+    attachLongPress(row, showMenu);
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      showMenu(event);
+    });
+  }
+
+  /** Keeps the time in the Queue row current while something plays. */
+  public updateQueueRowTime(): void {
+    const queue = this.plugin.playbackQueue;
+    const textEl = this.container.querySelector(".rss-dashboard-queue-time");
+    if (!queue || !textEl) return;
+    const { time } = describeQueueRow(queue.items(), this.settings.display);
+    if (textEl.textContent !== time) textEl.setText(time);
   }
 
   /** Shows the queue's new item count without redrawing the sidebar. */
@@ -2477,6 +2504,16 @@ export class Sidebar {
         this.showFolderAutoTagModal(folderPath),
       showConfirmModal: (message, onConfirm) =>
         this.showConfirmModal(message, onConfirm),
+      queueAll: this.queueAllHost(),
+    };
+  }
+
+  private queueAllHost(): QueueAllHost {
+    return {
+      queue: this.plugin.playbackQueue,
+      confirm: (message, onConfirm) =>
+        this.showConfirmModal(message, onConfirm),
+      openQueue: () => this.callbacks.onFolderClick(QUEUE_SCOPE),
     };
   }
 
@@ -3743,6 +3780,8 @@ export class Sidebar {
           this.render();
         });
     });
+
+    addQueueAllItem(menu, [feed], this.queueAllHost());
 
     menu.addItem((item: MenuItem) => {
       item

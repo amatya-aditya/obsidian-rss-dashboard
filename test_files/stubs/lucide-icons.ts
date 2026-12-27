@@ -157,6 +157,8 @@ const ICON_BODIES: Readonly<Record<string, string>> = {
     '<rect x="3" y="3" width="18" height="18" rx="2"></rect><path d="M9 3v18"></path>',
   "lucide-pause":
     '<rect x="14" y="3" width="5" height="18" rx="1"></rect><rect x="5" y="3" width="5" height="18" rx="1"></rect>',
+  "lucide-picture-in-picture-2":
+    '<path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"></path><rect x="12" y="13" width="10" height="7" rx="2"></rect>',
   "lucide-play":
     '<path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"></path>',
   "lucide-play-circle":

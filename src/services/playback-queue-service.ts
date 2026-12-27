@@ -157,8 +157,15 @@ export class PlaybackQueueService {
 
   private apply(next: PlaybackQueue | undefined): QueueChange {
     const before = queueEntries(this.queue);
+    const known = new Set(before.map(queueKey));
+    const added = queueEntries(next).filter(
+      (entry) => !known.has(queueKey(entry)),
+    );
     this.store(next);
-    return { undo: () => this.store(restoreQueue(this.queue, before)) };
+    return {
+      undo: () =>
+        this.store(restoreQueue(removeFromQueue(this.queue, added), before)),
+    };
   }
 
   private store(next: PlaybackQueue | undefined): void {
@@ -185,6 +192,51 @@ export class PlaybackQueueService {
       this.options.setPosition(item, 0, item.playbackProgress?.duration ?? 0);
     }
     return this.apply(addToQueue(this.queue, refs, position));
+  }
+
+  /**
+   * The podcasts and videos of these feeds, the oldest first, as automatic
+   * adding puts them. It leaves out those that a keyword rule hides.
+   */
+  mediaIn(feeds: readonly Feed[]): FeedItem[] {
+    return feeds
+      .flatMap((feed) =>
+        feed.items.filter(
+          (item) => queuedMediaKind(item) && this.passesRules(item, feed),
+        ),
+      )
+      .map((item) => ({ item, date: getEffectiveDateMs(item, true) }))
+      .sort((first, second) => first.date - second.date)
+      .map(({ item }) => item);
+  }
+
+  /** What "Add all" would add: neither finished nor in the queue yet. */
+  addable(items: readonly FeedItem[]): FeedItem[] {
+    const feedIds = new Map(
+      this.options.getSettings().feeds.map(({ url, feedId }) => [url, feedId]),
+    );
+    const queued = new Set(queueEntries(this.queue).map(queueKey));
+    return items.filter((item) => {
+      const feedId = feedIds.get(item.feedUrl);
+      if (!feedId || !queuedMediaKind(item) || isPlayedToEnd(item)) {
+        return false;
+      }
+      const key = queueKey({ feedId, guid: item.guid });
+      return !queued.has(key) && !this.records?.hasFinished(key);
+    });
+  }
+
+  /** Adds what of these is not finished or queued to the end, in this order. */
+  addAll(items: readonly FeedItem[]): QueueChange | null {
+    const refs = this.refsOf(this.addable(items));
+    if (!this.canEdit() || refs.length === 0) return null;
+    return this.apply(addToQueue(this.queue, refs, "end"));
+  }
+
+  private passesRules(item: FeedItem, feed: Feed): boolean {
+    const { keywordRules } = this.options.getSettings();
+    return KeywordFilterService.evaluateForArticle(item, feed, keywordRules)
+      .included;
   }
 
   /**
@@ -217,18 +269,12 @@ export class PlaybackQueueService {
   ): AutoQueueItem[] {
     const { feedId, autoQueue } = feed;
     if (!feedId || !autoQueue) return [];
-    const { keywordRules } = this.options.getSettings();
     return feed.items.flatMap((item) => {
       if (!guids.has(item.guid) || item.read || isPlayedToEnd(item)) return [];
       const publishedAt = getEffectiveDateMs(item, true);
       if (publishedAt <= autoQueue.since || !queuedMediaKind(item)) return [];
       // This also covers rules that mark as read, which run after the refresh.
-      if (
-        !KeywordFilterService.evaluateForArticle(item, feed, keywordRules)
-          .included
-      ) {
-        return [];
-      }
+      if (!this.passesRules(item, feed)) return [];
       const { position } = autoQueue;
       return [{ feedId, guid: item.guid, publishedAt, position }];
     });
