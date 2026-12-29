@@ -292,6 +292,7 @@
 .rss-reader-article-header,
 .rss-reader-inline-banner,
 .rss-reader-description-callout,
+.rss-reader-hero-slot,
 .rss-reader-source-footer,
 .rss-reader-content .rss-reader-article-navigation,
 .rss-reader-article-content {
@@ -408,6 +409,7 @@
   gap: var(--size-4-1);
   margin-block: var(--size-4-6) var(--size-4-3);
   margin-inline: auto;
+  padding-inline: 0;
 }
 .rss-reader-content button.rss-reader-article-navigation-button {
   display: flex;
