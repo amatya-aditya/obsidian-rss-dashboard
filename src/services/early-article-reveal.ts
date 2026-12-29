@@ -34,14 +34,18 @@ export class EarlyArticleReveal {
   ) {}
 
   public start(): void {
+    if (this.signal.aborted) return;
+    // At once, so no timer outlives a stopped run or an unloaded plugin.
+    this.signal.addEventListener("abort", this.stop, { once: true });
     this.schedule(EARLY_REVEAL_DELAY_MS);
   }
 
-  public stop(): void {
+  public readonly stop = (): void => {
     this.isStopped = true;
+    this.signal.removeEventListener("abort", this.stop);
     if (this.timeoutId !== null) window.clearTimeout(this.timeoutId);
     this.timeoutId = null;
-  }
+  };
 
   /** The last redraw of the run. */
   public finish(view: EarlyRevealViewLike): void {
@@ -64,10 +68,10 @@ export class EarlyArticleReveal {
   private async check(): Promise<void> {
     if (this.arrived.length > this.shownCount) {
       const view = await this.getView();
-      if (this.isStopped || this.signal.aborted) return;
+      if (this.isStopped) return;
       if (view) this.show(view);
     }
-    if (this.isStopped || this.signal.aborted) return;
+    if (this.isStopped) return;
     this.schedule(LATE_ARTICLES_CHECK_MS);
   }
 
