@@ -11,6 +11,7 @@ import {
   type EventRef,
   setTooltip,
 } from "obsidian";
+import { countTagRows, type TagRowCount } from "../utils/tag-row-counts";
 import {
   STARRED_FILTER,
   filterTagLabel,
@@ -1542,6 +1543,7 @@ export class RssDashboardView extends ItemView {
           onFeedClick: this.handleFeedClick.bind(this),
           onActivateDiscover: () => this.openDiscover(),
           onTagToggle: this.handleTagToggle.bind(this),
+          getTagRowCounts: () => this.getTagRowCounts(),
           onClearTags: this.handleClearTags.bind(this),
           onTagFilterModeChange: this.handleTagFilterModeChange.bind(this),
           onToggleTagsCollapse: this.handleToggleTagsCollapse.bind(this),
@@ -3362,6 +3364,38 @@ export class RssDashboardView extends ItemView {
     return keywordIncluded && this.matchesFilters(article);
   }
 
+  /** What each sidebar tag row would list in the open folder or feed. */
+  private getTagRowCounts(): Map<string, TagRowCount> {
+    // A tag click leaves the Queue and Discover, so count from all feeds there.
+    const currentFolder =
+      this.isQueueOpen() || this.isDiscoverOpen() ? null : this.currentFolder;
+    const pool = getFilteredArticleScope({
+      ...this.getArticleScopeState(),
+      currentFolder,
+      selectedTags: [],
+    });
+    const feedsByUrl = this.buildFeedUrlIndex();
+    const evaluator = new KeywordRuleEvaluator(
+      this.ensureKeywordRules(),
+      this.keywordDecisions,
+    );
+    return countTagRows(
+      pool,
+      (item) =>
+        matchesArticleFilters(item, {
+          selectedTags: [],
+          currentFolder,
+          activeStatusFilters: this.activeStatusFilters,
+          activeTagFilters: this.activeTagFilters,
+          filterLogic: this.filterLogic,
+          settings: this.settings,
+        }),
+      (item) =>
+        evaluator.evaluate(item, this.findFeedForArticle(item, feedsByUrl))
+          .included,
+    );
+  }
+
   private hasActiveFeedRulesInScope(
     articles: FeedItem[],
     feedsByUrl: ReadonlyMap<string, Feed>,
@@ -3981,6 +4015,7 @@ export class RssDashboardView extends ItemView {
           this.handleTagToggle(tag);
           drawerOptions.selectedTags = this.selectedTags;
         },
+        getTagRowCounts: () => this.getTagRowCounts(),
         onClearTags: () => {
           this.handleClearTags();
           drawerOptions.selectedTags = this.selectedTags;

@@ -380,13 +380,27 @@
   width: 8px;
   margin-right: 8px;
   flex-shrink: 0;
-  color: var(--text-muted);
+  color: var(--color-yellow);
 }
 
 .rss-dashboard-sidebar-starred-icon svg {
   width: 12px;
   height: 12px;
   flex-shrink: 0;
+  fill: var(--color-yellow);
+}
+
+.rss-dashboard-sidebar-tag-hidden {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  color: var(--text-warning);
+}
+
+.rss-dashboard-sidebar-tag-hidden svg {
+  width: 10px;
+  height: 10px;
 }
 
 .rss-dashboard-sidebar-tag-label {

@@ -106,6 +106,8 @@ Manage your tag list in **Settings → RSS Dashboard → Tags → Tags editor**,
 
 The first row of the Tags section in the sidebar is **Starred**. It shows only starred articles, and it combines with your tags through **AND**, **OR** and **NOT**. It is not a tag, so you cannot rename, recolor or delete it.
 
+Each count is the number of articles the row lists in the open folder or feed. When keyword rules hide some, an eye-off icon and their number follow it.
+
 ## Related pages
 
 - [Auto-tag a folder](../how-to/Auto-tag-a-folder.md)

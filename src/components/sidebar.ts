@@ -1,4 +1,6 @@
 import { Menu, MenuItem, Notice, App, Modal, setIcon, Setting } from "obsidian";
+import { countTagRows, type TagRowCount } from "../utils/tag-row-counts";
+import { renderTagRowCount } from "./sidebar-tag-count";
 import { STARRED_FILTER } from "../utils/starred-filter";
 import { AccessibleModal } from "../utils/accessible-modal";
 import {
@@ -134,6 +136,8 @@ export interface SidebarCallbacks {
   onFolderClick: (folder: string | null) => void;
   onFeedClick: (feed: Feed, e?: MouseEvent) => void;
   onTagToggle: (tag: string) => void;
+  /** Per tag row, what a click lists and what keyword rules hide of it. */
+  getTagRowCounts?: () => ReadonlyMap<string, TagRowCount>;
   onClearTags: () => void;
   onTagFilterModeChange: (mode: "and" | "or" | "not") => void;
   onToggleTagsCollapse: () => void;
@@ -818,20 +822,15 @@ export class Sidebar {
       cls: "rss-dashboard-sidebar-tags-list",
     });
 
-    let starredCount = 0;
-    const tagCountMap = new Map<string, number>();
-    this.settings.feeds.forEach((feed) => {
-      feed.items.forEach((item) => {
-        if (item.starred) starredCount++;
-        if (item.tags) {
-          item.tags.forEach((t) => {
-            tagCountMap.set(t.name, (tagCountMap.get(t.name) || 0) + 1);
-          });
-        }
-      });
-    });
+    const counts =
+      this.callbacks.getTagRowCounts?.() ??
+      countTagRows(
+        this.settings.feeds.flatMap((feed) => feed.items),
+        () => true,
+        () => true,
+      );
 
-    this.renderStarredRow(tagsList, starredCount);
+    this.renderStarredRow(tagsList, counts.get(STARRED_FILTER));
 
     this.settings.availableTags.forEach((tag) => {
       const selected = this.options.selectedTags.includes(tag.name);
@@ -854,11 +853,7 @@ export class Sidebar {
         cls: "rss-dashboard-sidebar-tag-label",
       });
 
-      const count = tagCountMap.get(tag.name) || 0;
-      row.createSpan({
-        text: count.toString(),
-        cls: "rss-dashboard-sidebar-tag-count",
-      });
+      renderTagRowCount(row, counts.get(tag.name));
 
       attachLongPress(row, (event) => {
         this.showTagContextMenu(event, tag);
@@ -880,7 +875,10 @@ export class Sidebar {
   }
 
   /** A filter row that works like a tag row, with no tag behind it. */
-  private renderStarredRow(tagsList: HTMLElement, count: number): void {
+  private renderStarredRow(
+    tagsList: HTMLElement,
+    count: TagRowCount | undefined,
+  ): void {
     const selected = this.options.selectedTags.includes(STARRED_FILTER);
     const row = tagsList.createDiv({
       cls:
@@ -902,10 +900,7 @@ export class Sidebar {
       text: "Starred",
       cls: "rss-dashboard-sidebar-tag-label",
     });
-    row.createSpan({
-      text: count.toString(),
-      cls: "rss-dashboard-sidebar-tag-count",
-    });
+    renderTagRowCount(row, count);
 
     row.addEventListener("click", (e) => {
       e.preventDefault();
