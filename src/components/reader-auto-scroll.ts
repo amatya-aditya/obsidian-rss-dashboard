@@ -284,17 +284,22 @@ export class ReaderAutoScroll {
     );
   }
 
+  /** Moves the bar above the phone's floating buttons and the status bar. */
   private placeBar(): void {
     const bar = this.bar;
     const host = bar?.parentElement;
     if (!bar || !host) return;
-    const navbar = bar.ownerDocument.querySelector(".mobile-navbar");
-    const buttons = navbar?.getBoundingClientRect();
     const area = host.getBoundingClientRect();
-    const covered =
-      buttons && buttons.height > 0
-        ? Math.max(0, area.bottom - buttons.top)
-        : 0;
+    const own = bar.getBoundingClientRect();
+    let covered = 0;
+    bar.ownerDocument
+      .querySelectorAll(".mobile-navbar, .status-bar")
+      .forEach((other) => {
+        const rect = other.getBoundingClientRect();
+        if (rect.height === 0) return;
+        if (rect.right <= own.left || rect.left >= own.right) return;
+        covered = Math.max(covered, area.bottom - rect.top);
+      });
     bar.setCssProps({ "--rss-auto-scroll-bottom": `${covered + GAP_PX}px` });
   }
 

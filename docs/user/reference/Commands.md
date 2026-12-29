@@ -56,6 +56,7 @@ No command has a default hotkey. To add one, go to **Settings → Hotkeys** and 
 | Expand all folders                  | Open all folders in the sidebar                      |
 | Mark all articles in view as read   | Mark the filtered articles as read, without asking   |
 | Mark all articles in view as unread | Mark the filtered articles as unread, without asking |
+| Toggle auto-scroll in reader        | Start or stop auto-scroll in the Reader              |
 
 <!-- end generated -->
 
