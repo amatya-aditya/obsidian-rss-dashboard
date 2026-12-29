@@ -226,7 +226,7 @@ Files go to your system trash, or to the `.trash` folder in your vault if the sy
 
 ## Bundles
 
-A bundle is one file that you can use as a backup or to move to another vault. Export and import are under **Storage actions**. [Back up and restore](../how-to/Back-up-and-restore.md) has the steps, the other kinds of export, and the automatic backups.
+A bundle is one file that you can use as a backup or to move to another vault. Export and import are under **Settings → RSS Dashboard → Import/Export**. [Back up and restore](../how-to/Back-up-and-restore.md) has the steps, the other kinds of export, and the automatic backups.
 
 | Bundle                   | What it holds                                                     | What importing it does                                     |
 | ------------------------ | ----------------------------------------------------------------- | ---------------------------------------------------------- |

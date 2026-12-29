@@ -111,6 +111,17 @@ describe("Reader lightbox controls on a touch device (#1722)", () => {
     expect(captionWithLink.get("bottom")).not.toBe(caption.get("bottom"));
   });
 
+  it("lifts the controls and caption above Obsidian's bottom buttons on a phone", () => {
+    const backdrop = declarations(
+      ".is-phone .rss-reader-lightbox-backdrop",
+      "touch",
+    );
+
+    const inset = backdrop.get("--safe-area-inset-bottom");
+    expect(inset).toContain("var(--navbar-height, 0px)");
+    expect(inset).toContain("var(--navbar-bottom-offset");
+  });
+
   it("adds no !important", () => {
     expect(css).not.toMatch(/!important/);
   });

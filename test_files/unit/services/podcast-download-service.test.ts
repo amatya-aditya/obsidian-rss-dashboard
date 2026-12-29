@@ -198,6 +198,60 @@ describe("PodcastDownloadService", () => {
     await expect(firstDownload).resolves.toBeNull();
   });
 
+  describe("downloading a list", () => {
+    const list = ["one", "two", "three"].map((guid) => ({
+      ...episode,
+      guid,
+      title: guid,
+      audioUrl: `https://cdn.example.com/audio/${guid}.mp3`,
+    }));
+
+    it("downloads one after the other and skips past a failure", async () => {
+      const app = new obsidian.App();
+      mockTransferWrites(app, mockBinaryWrites(app));
+      const service = new PodcastDownloadService(app);
+      const fetchMock = vi.fn((url: string) =>
+        url.includes("two")
+          ? Promise.reject(new TypeError("CORS"))
+          : Promise.resolve(streamingResponse([new Uint8Array([1])])),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      const result = service.downloadAll(list);
+      expect(service.downloadingAll).toBe(true);
+      expect(
+        await service.downloadEpisode({ ...episode, guid: "x" }),
+      ).toBeNull();
+      expect(await result).toBe(2);
+      expect(service.downloadingAll).toBe(false);
+      expect(
+        list.map((item) => service.findDownloadedEpisode(item) !== null),
+      ).toEqual([true, false, true]);
+    });
+
+    it("stops the rest when the current download is canceled", async () => {
+      const app = new obsidian.App();
+      mockTransferWrites(app, mockBinaryWrites(app));
+      const service = new PodcastDownloadService(app);
+      const fetchMock = vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            );
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = service.downloadAll(list);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      service.cancelAll();
+      expect(await result).toBe(0);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("rejects an incomplete declared response, removes its partial, and explains the retry", async () => {
     const app = obsidian.App.createMock();
     const writtenBytes = mockBinaryWrites(app);

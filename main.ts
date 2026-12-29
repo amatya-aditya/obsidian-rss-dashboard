@@ -40,13 +40,9 @@ import {
   RSS_DASHBOARD_VIEW_TYPE,
 } from "./src/views/dashboard-view";
 import {
-  DiscoverView,
-  RSS_DISCOVER_VIEW_TYPE,
-} from "./src/views/discover-view";
-import {
-  KagiSmallwebView,
-  RSS_SMALLWEB_VIEW_TYPE,
-} from "./src/views/kagi-smallweb-view";
+  DiscoverRedirectView,
+  OLD_DISCOVER_VIEW_TYPES,
+} from "./src/views/discover-redirect-view";
 import {
   playInOpenReader,
   ReaderView,
@@ -515,10 +511,6 @@ export default class RssDashboardPlugin extends Plugin {
       refreshDashboardViews: async () => {
         await this.refreshDashboardViews();
         await this.applyVideoFocusMode(this.settings.media.youtubeFocusMode);
-      },
-      renderDiscoverView: async () => {
-        const discoverView = await this.getActiveDiscoverView();
-        discoverView?.render();
       },
     });
   }
@@ -1052,20 +1044,6 @@ export default class RssDashboardPlugin extends Plugin {
     return this.autoReadProcessing;
   }
 
-  public async getActiveDiscoverView(): Promise<DiscoverView | null> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DISCOVER_VIEW_TYPE);
-    for (const leaf of leaves) {
-      if (requireApiVersion("1.7.2")) {
-        await leaf.loadIfDeferred();
-      }
-      const view = leaf.view;
-      if (view instanceof DiscoverView) {
-        return view;
-      }
-    }
-    return null;
-  }
-
   /**
    * The focused Reader when one is active, else the first open Reader. Several
    * Readers can be open at once (a playing podcast keeps its own), so the
@@ -1221,11 +1199,6 @@ export default class RssDashboardPlugin extends Plugin {
     const dashboardView = await this.getActiveDashboardView();
     if (dashboardView) {
       dashboardView.refresh();
-    }
-
-    const discoverView = await this.getActiveDiscoverView();
-    if (discoverView) {
-      discoverView.render();
     }
 
     if (this.settingTab) {
@@ -1426,10 +1399,15 @@ export default class RssDashboardPlugin extends Plugin {
       (leaf) => new RssDashboardView(leaf, this),
     );
 
-    this.registerView(
-      RSS_DISCOVER_VIEW_TYPE,
-      (leaf) => new DiscoverView(leaf, this),
-    );
+    for (const viewType of OLD_DISCOVER_VIEW_TYPES) {
+      this.registerView(
+        viewType,
+        (leaf) =>
+          new DiscoverRedirectView(leaf, viewType, () =>
+            this.activateDiscoverView(),
+          ),
+      );
+    }
 
     this.registerView(
       RSS_READER_VIEW_TYPE,
@@ -1482,11 +1460,6 @@ export default class RssDashboardPlugin extends Plugin {
     );
 
     this.registerView(
-      RSS_SMALLWEB_VIEW_TYPE,
-      (leaf) => new KagiSmallwebView(leaf, this),
-    );
-
-    this.registerView(
       RSS_QUEUE_VIEW_TYPE,
       (leaf) =>
         new QueueTabView(leaf, {
@@ -1499,8 +1472,7 @@ export default class RssDashboardPlugin extends Plugin {
             this.settings.media.countPlayingTime = true;
             await this.saveSettings();
           },
-          isDownloaded: (item) =>
-            this.podcastDownloadService.findDownloadedEpisode(item) !== null,
+          downloads: this.podcastDownloadService,
           isMobile: Platform.isMobile,
         }),
     );
@@ -1778,54 +1750,9 @@ export default class RssDashboardPlugin extends Plugin {
     );
   }
 
-  async activateDiscoverView() {
-    const { workspace } = this.app;
-
-    try {
-      let leaf: WorkspaceLeaf | null = null;
-      const leaves = workspace.getLeavesOfType(RSS_DISCOVER_VIEW_TYPE);
-
-      if (leaves.length > 0) {
-        leaf = leaves[0] ?? null;
-      } else {
-        leaf = workspace.getLeaf("tab");
-      }
-
-      if (leaf) {
-        await leaf.setViewState({
-          type: RSS_DISCOVER_VIEW_TYPE,
-          active: true,
-        });
-        void workspace.revealLeaf(leaf);
-      }
-    } catch {
-      new Notice("Error opening RSS Discover view");
-    }
-  }
-
-  async activateSmallwebView() {
-    const { workspace } = this.app;
-
-    try {
-      let leaf: WorkspaceLeaf | null = null;
-      const leaves = workspace.getLeavesOfType(RSS_SMALLWEB_VIEW_TYPE);
-
-      if (leaves.length > 0) {
-        leaf = leaves[0] ?? null;
-      } else {
-        leaf = workspace.getLeaf("tab");
-      }
-
-      if (leaf) {
-        await leaf.setViewState({
-          type: RSS_SMALLWEB_VIEW_TYPE,
-          active: true,
-        });
-        void workspace.revealLeaf(leaf);
-      }
-    } catch {
-      new Notice("Error opening Kagi Smallweb");
-    }
+  public async activateDiscoverView(): Promise<void> {
+    await this.activateView();
+    (await this.getActiveDashboardView())?.openDiscover();
   }
 
   private async onArticleSaved(item: FeedItem): Promise<void> {

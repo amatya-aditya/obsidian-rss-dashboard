@@ -25,6 +25,7 @@ related:
 - 2026-12-12: Record **Revealing Controls Without Moving Hit Targets**: the article menu's search options appear when the field is focused and stay until the menu closes, an accepted search closes the menu onto its own button, a background refresh no longer closes it, and the keyboard-shortcuts reference lives in Settings and the palette command only (#1977)
 - 2026-12-09: A free-text field that shares its row with a button (the Media **Podcast audio folder** and its **Choose folder**) takes the row's spare control width and wraps the button beneath it once the two cannot share a line, so the field shows its whole default folder path at the widths the settings layout supports (#1937)
 - 2026-11-19: Calibrate the reviewed settings rows to a 400px settings-pane breakpoint (about a 665px settings window, matching where core stacks its own rows), so the two-column layout holds at tablet widths on mouse and touch alike and stacked rows come from pane width instead of the touch query; size the control column by the text it holds and let the name/help column flex, so no dropdown or button clips its value; keep core's row background on touch instead of an invisible group card, and open **Template variables** by default (#1819)
+- 2026-12-27: Discover is a page of the dashboard (#2322). Replace the two navigation tiers, which only Discover and Kagi Small Web used, with **Topic Buttons**
 - 2026-11-16: Set the default settings-row layout to stack at tablet widths, require full-width free-text fields and trailing-edge clear buttons, and document compact numeric/color-value exceptions (#1813)
 - 2026-11-16: Clarify Android SVG sizing and paint-layer coverage for plugin-owned icon controls, including custom native-button resets, and require device evidence for the reported form factor
 - 2026-10-28: Add **Dropdown Controls**: every dropdown trigger and select shows Obsidian's up/down chevron (`chevrons-up-down`) at its right edge, and every native color picker shows the same hover and focus ring. Settings color rows put the picker right after the row name with no hex readout; Tag appearance defaults are a draft, previewed in their own card, until the user applies them; Tag shape previews are drawn in the applied default colors, and Add new tag shows a live preview chip; native color pickers get a Randomize dice button that rolls any color
@@ -49,12 +50,11 @@ This document defines the UI design rules for the plugin so visual changes are c
 ## Scope
 
 - Dashboard sidebar and header controls
-- Discover sidebar controls
 - RSS Dashboard settings tabs and settings dialogs
 - Modal/mobile navigation surfaces
 - Branding guidance for logo typography and logo asset organization
 - Common CTA, neutral, destructive, and icon-button patterns
-- Discover cards and filter control surfaces
+- Discover rows, cards and topic buttons
 - Typography and hierarchy for interactive controls
 - Breakpoint behavior
 
@@ -63,14 +63,12 @@ This document defines the UI design rules for the plugin so visual changes are c
 Styles live in `src/styles/`, one file per surface, imported in order by
 `src/styles/index.css`. The files this spec governs most directly:
 
-- `src/styles/layout.css`: dashboard shell and Tier 1 navigation buttons
+- `src/styles/layout.css`: dashboard shell
 - `src/styles/sidebar.css`: dashboard sidebar, feed and folder rows, toolbar icons
 - `src/styles/modals.css`: shared modal shell, mobile modal headers and insets, shared primary and danger buttons
-- Per-modal files: `add-feed-modal.css`, `edit-feed-modal.css`, `feed-manager-modal.css`, `feed-preview-modal.css`, `import-opml-modal.css`, `import-starred-modal.css`
+- Per-modal files: `add-feed-modal.css`, `edit-feed-modal.css`, `feed-manager-modal.css`, `import-opml-modal.css`, `import-starred-modal.css`
 - `src/styles/controls.css`, `controls-dropdown.css`, `controls-filter-bar.css`: shared controls
-- `src/styles/discover.css`: Discover cards
-- `src/styles/discover-sidebar.css`, `discover-sidebar-nav.css`, `discover-sidebar-filters.css`: Discover sidebar, secondary tabs, and filters
-- `src/styles/kagi-smallweb.css`: Kagi Small Web view
+- `src/styles/discover.css`: Discover page in the dashboard
 - `src/styles/reader.css`: Reader, including the format menu and status banners
 - `src/styles/settings.css`, `settings-keyword-filters.css`, `settings-icon-proxy.css`, and `tag-color-palette.css`: settings rows and their specialized control groups
 - `src/styles/input-clear-button.css`: shared clear-button placement and sizing
@@ -114,16 +112,12 @@ Use this format when adding or updating governed surfaces:
 
 Current governed surfaces:
 
-- Dashboard primary navigation
-  - Canonical selector / owner: `.rss-dashboard-nav-button` in `src/styles/layout.css` (overridden for modals in `src/styles/modals.css`); used by `src/components/discover-sidebar.ts` and `src/views/kagi-smallweb-view.ts`
-  - Purpose: switching between the Dashboard, Discover, and Kagi Small Web views
-  - Visual hierarchy role: Tier 1 primary navigation
-- Discover secondary navigation
-  - Canonical selector / owner: `.rss-discover-sidebar-nav button` in `src/styles/discover-sidebar-nav.css` and `src/components/discover-sidebar.ts`
-  - Purpose: local content-mode switching inside Discover
-  - Visual hierarchy role: Tier 2 secondary navigation
+- Discover topic buttons
+  - Canonical selector / owner: `.rss-dashboard-discover-topic` in `src/styles/discover.css` and `src/views/discover-page.ts`
+  - Purpose: show one topic of the feed list
+  - Visual hierarchy role: navigation inside a page; see **Topic Buttons**
 - Mobile modal headers and close affordances
-  - Canonical selector / owner: `.modal.rss-mobile-navigation-modal .rss-dashboard-header`, `.modal.rss-mobile-discover-filters-modal .rss-discover-header`, `.rss-dashboard-header-close-button` in `src/styles/modals.css`
+  - Canonical selector / owner: `.modal.rss-mobile-navigation-modal .rss-dashboard-header`, `.rss-dashboard-header-close-button` in `src/styles/modals.css`
   - Purpose: mobile-specific top bar layout, safe-area ownership, dismiss action
   - Visual hierarchy role: structural shell controls
 - Folder suggestion list
@@ -137,15 +131,15 @@ Current governed surfaces:
   - Visual hierarchy role: reference metadata
   - Breakpoint notes: row alignment is width-independent; the help header stacks to two rows at the mobile tier (see **Responsive Intent by Breakpoint**)
 - Accent CTA buttons
-  - Canonical selector / owner: `.rss-dashboard-primary-button` in `src/styles/modals.css` (with import-modal variants in `import-opml-modal.css` and `import-starred-modal.css`), `.rss-discover-ok-button` in `src/styles/discover-sidebar-filters.css`
+  - Canonical selector / owner: `.rss-dashboard-primary-button` in `src/styles/modals.css` (with import-modal variants in `import-opml-modal.css` and `import-starred-modal.css`)
   - Purpose: confirm, save, proceed, or commit actions
   - Visual hierarchy role: primary action
 - Neutral buttons
-  - Canonical selector / owner: `.rss-discover-card-add-btn`, `.rss-discover-card-preview-btn` and other neutral action buttons in `src/styles/discover.css`
+  - Canonical selector / owner: `.rss-dashboard-discover-button` in `src/styles/discover.css`
   - Purpose: secondary actions that should not visually outrank primary CTAs
   - Visual hierarchy role: supporting action
 - Destructive buttons
-  - Canonical selector / owner: `.rss-dashboard-danger-button` in `src/styles/modals.css` (plus the import modals), `.rss-clear-filter-button` in `src/styles/discover-sidebar-filters.css`, `.rss-discover-card-remove-btn` in `src/styles/discover.css`
+  - Canonical selector / owner: `.rss-dashboard-danger-button` in `src/styles/modals.css` (plus the import modals)
   - Purpose: delete, clear, cancel-destructive, or unfollow/remove actions
   - Visual hierarchy role: destructive action
 - Clickable-icon controls
@@ -163,14 +157,10 @@ Current governed surfaces:
   - Visual hierarchy role: compact article utility actions
   - States: shared inactive, hover, focus-visible, and action-specific selected-state treatment across Dashboard card, feed, list, and Reader presentations; see **Article Action Button States**
   - Breakpoint notes: Dashboard Card, Feed, and List actions share a subtle border at tablet and mobile tiers; Reader toolbar actions stay borderless
-- Discover cards
-  - Canonical selector / owner: `.rss-discover-card` family in `src/styles/discover.css`
-  - Purpose: feed and Smallweb result presentation with metadata and actions
+- Discover rows and cards
+  - Canonical selector / owner: `.rss-dashboard-discover-row` and `.rss-dashboard-discover-card` in `src/styles/discover.css`
+  - Purpose: a feed or a Small Web post with its **Add** button
   - Visual hierarchy role: content container
-- Discover filter controls
-  - Canonical selector / owner: `.rss-discover-filter-header` and `.rss-discover-filter-controls` in `src/styles/discover-sidebar-filters.css`
-  - Purpose: search, sort, filter, and bulk action grouping
-  - Visual hierarchy role: supportive control surface
 - Reader restricted banner
   - Canonical selector / owner: `.rss-reader-inline-banner.rss-reader-paywall-banner` in `src/styles/reader.css`
   - Purpose: explain restricted or paywalled article text and provide a plain source-verification link
@@ -181,70 +171,20 @@ Reader restricted banner styling note:
 - Keep this surface as a simple colored status banner.
 - Do not use interactive accent treatments (accent stripes, accent-pill links, or accent hover states) for this banner.
 
-## Navigation Hierarchy
+## Navigation
 
-### Tier 1: Primary Tabs
+The dashboard shows one page at a time: the articles, the queue or Discover.
+Discover opens from the compass icon in the sidebar toolbar
+(`src/components/sidebar-header.ts`), whose position users can change in
+settings. That icon follows the clickable-icon pattern and stays highlighted
+while Discover is open. A page inside a page, such as a feed in Discover, has a
+back arrow in the title bar.
 
-Tier 1 navigation moves between the plugin's views:
+### Topic Buttons
 
-- In Discover's header: **Home** (back to the Dashboard) and **Kagi** (Kagi Small Web).
-- In the Kagi Small Web view: **← Discover**.
-
-The Dashboard itself reaches Discover through the **Discover** icon in the
-sidebar toolbar (`src/components/sidebar.ts`), whose position users can change
-in settings. That icon follows the clickable-icon pattern, not the Tier 1
-button style.
-
-Visual rules:
-
-- Filled active state
-- Higher emphasis than all secondary controls
-- Font size is one step above secondary tabs at same breakpoint
-
-Canonical selector:
-
-- `.rss-dashboard-nav-button`
-
-### Tier 2: Secondary Tabs
-
-Secondary tabs are `Types`, `Categories`, `Tags` in Discover.
-
-Visual rules:
-
-- Tab semantics, not button semantics
-- Inactive: text-only, no fill
-- Active: accent text + underline indicator
-- Hover: color emphasis only (no full fill)
-- Must appear lower priority than Tier 1
-
-Canonical selector:
-
-- `.rss-discover-sidebar-nav button`
-
-## Tab Component Specs
-
-### Primary Navigation Buttons (Tier 1)
-
-- Display: centered inline-flex
-- Active treatment: filled accent background
-- Typography:
-  - Weight: semibold
-  - Line-height: tight (around `1.1`)
-- Shape:
-  - Rounded rectangle (not capsule)
-- Size contract:
-  - Keep visibly larger than secondary tabs at each breakpoint
-
-### Secondary Tabs (Types/Categories/Tags)
-
-- Display: centered inline-flex
-- Base surface: transparent
-- Border: no box border, bottom indicator only for active state
-- Typography:
-  - Weight: medium inactive, semibold active
-  - Line-height: compact (`1.0`)
-- Size contract:
-  - At least one scale step smaller than primary tabs
+- Toggle buttons in a group, with `aria-pressed`
+- Each topic has one color, set in `src/discover/discover-topics.ts`. Its icon and its selected button use that color; "All" uses the accent color
+- The text of a selected button must meet the contrast minimum in light and dark themes
 
 ## Responsive Intent by Breakpoint
 
@@ -265,27 +205,23 @@ Rules:
 
 1. Preserve the same hierarchy model at all breakpoints.
 2. Modal overrides must not invert hierarchy.
-3. Discover secondary tabs must keep tab semantics in both sidebar and modal.
-4. Any breakpoint-specific overrides for nav controls must be declared in one place per component and referenced here.
-5. Mobile sidebar modal header top spacing must be status-bar aware and may include platform-scoped overrides.
-6. The keyboard shortcut help header is a single row above the mobile tier and stacks to two rows at the mobile tier (`<= 768px`); that override lives with the rest of the shortcut-help rules in `src/styles/modals.css`.
-7. Settings pages are native Obsidian pages, so Obsidian lays out their rows and decides when a row stacks. Plugin CSS must not restack native rows by window width or touch query. Custom sections marked `rss-dashboard-settings-reviewed` may adapt their own contents when the section is `400px` wide or narrower, on mouse and touch alike. Intentional exceptions must be documented.
+3. Any breakpoint-specific overrides for nav controls must be declared in one place per component and referenced here.
+4. Mobile sidebar modal header top spacing must be status-bar aware and may include platform-scoped overrides.
+5. The keyboard shortcut help header is a single row above the mobile tier and stacks to two rows at the mobile tier (`<= 768px`); that override lives with the rest of the shortcut-help rules in `src/styles/modals.css`.
+6. Settings pages are native Obsidian pages, so Obsidian lays out their rows and decides when a row stacks. Plugin CSS must not restack native rows by window width or touch query. Custom sections marked `rss-dashboard-settings-reviewed` may adapt their own contents when the section is `400px` wide or narrower, on mouse and touch alike. Intentional exceptions must be documented.
 
 ### Desktop Intent
 
-- Keep sidebar-based layout for Discover filters and preserve simultaneous visibility of navigation + content.
-- Tier 1 and Tier 2 controls should read as distinct by both scale and fill treatment, not only position.
+- Keep the sidebar visible next to every page, including Discover.
 - Card grids may expand horizontally, but card action rows must remain stable and legible.
 
 ### Tablet Intent
 
-- Sidebar filters may collapse out of the main layout and be replaced by mobile/modal filter affordances.
 - Hierarchy must remain unchanged when controls stack or wrap.
 - Wrapped control groups are acceptable, but nav labels and key CTA labels should remain single-line.
 
 ### Mobile Intent
 
-- Discover filters and some navigation affordances may move into modal shells.
 - Header spacing must be safe-area aware and platform-scoped where needed.
 - Primary nav and close affordances must remain easy to hit without oversized vertical chrome.
 - Content cards may stack to a single column, but card actions and labels should remain readable without text truncation regressions beyond existing intentional ellipsis patterns.
@@ -387,7 +323,7 @@ mouse-driven desktop.
 
 - Platform marker classes (`.rss-mobile-platform-ios`, `.rss-mobile-platform-android`) live on mobile modal root elements.
 - The Android marker is retained as an explicit platform hook. It currently has no built-in CSS rules; Android uses the shared modal styling.
-- Mobile sidebar header top-padding tokens and rules are defined in `src/styles/modals.css`, including `.modal.rss-mobile-navigation-modal .rss-dashboard-header` and `.modal.rss-mobile-discover-filters-modal .rss-discover-header`.
+- Mobile sidebar header top-padding tokens and rules are defined in `src/styles/modals.css`, including `.modal.rss-mobile-navigation-modal .rss-dashboard-header`.
 - iPhone modal header top spacing must use normalized safe-area tokens (not direct raw `env(safe-area-inset-top)` additions) to avoid duplicate status-bar clearance/headroom.
 
 ## Color and Token Usage
@@ -419,14 +355,13 @@ Most-used Obsidian tokens, by `var()` uses in `src/styles/` on 2026-09-27 (count
 - `--text-accent` (46): accent-colored text treatment without a filled background
 - `--icon-size` (40): icon dimensions; see **Icon Rendering Standards**
 - `--interactive-normal` (25) and `--interactive-hover` (18): Obsidian's neutral button fill and its hover
-- `--color-accent` (20): theme accent used by Tier 1 navigation and some legacy high-emphasis surfaces
+- `--color-accent` (20): theme accent used by some legacy high-emphasis surfaces
 
 Destructive and error states use `--text-error` and `--background-modifier-error`.
 
 Accent button pairing rule:
 
 - When a button or tab uses `background: var(--color-accent)` or `background: var(--interactive-accent)`, pair it with `color: var(--text-on-accent)` unless there is a documented accessibility exception.
-- Example patterns in the codebase include `src/styles/layout.css` primary nav buttons and Discover accent buttons in `src/styles/discover.css`.
 
 ## Token Mapping
 
@@ -509,7 +444,6 @@ appear in Dashboard card, feed, and list presentations or in Reader views:
 ### Typography
 
 - Section headers: `font-weight: 600`; use `--text-normal`; visually above control labels but below page titles.
-- Primary nav labels: semibold (`600`), tight line-height around `1.1`, one scale step above secondary tabs at the same breakpoint.
 - Secondary tab labels: medium inactive / semibold active, compact line-height around `1.0`.
 - Standard button labels: medium or semibold depending on emphasis; prefer `13px` to `16px` depending on surface density.
 - Helper and meta text: use smaller UI sizes and `--text-muted` unless stronger emphasis is required.
@@ -528,8 +462,7 @@ appear in Dashboard card, feed, and list presentations or in Reader views:
 - Rounded rectangles are the default control shape; avoid capsule styling unless a surface already establishes it.
 - Standard control and card radii should generally stay in the `4px` to `8px` range.
 - Default border weight is `1px` using `--background-modifier-border`.
-- Underlines or inset accents are preferred over filled surfaces for subordinate navigation such as secondary tabs.
-- Filled accent surfaces are preferred for primary actions and active Tier 1 navigation.
+- Filled accent surfaces are preferred for primary actions.
 - Shadows are optional and should be reserved for overlays, popups, menus, or hover-elevated cards where separation from the background is necessary.
 - Do not stack heavy border + shadow + saturated fill on the same control unless there is a clear hierarchy reason.
 
@@ -565,7 +498,7 @@ Minimum expectations:
 
 ## Review Checklist for UI PRs
 
-1. Does the change preserve Tier 1 vs Tier 2 hierarchy?
+1. Does the change keep primary actions more prominent than navigation?
 2. Are all breakpoints consistent?
 3. Are modal overrides aligned with non-modal behavior?
 4. Are only tokenized colors used (or justified exceptions documented)?
@@ -985,9 +918,8 @@ When a visual pattern changes:
 
 ## Known Exceptions / Legacy Patterns
 
-- `--color-accent` remains an approved token for established high-emphasis nav surfaces and a small number of legacy accent-forward controls. Do not treat that as the default accent choice for all new buttons.
+- `--color-accent` remains an approved token for a small number of legacy accent-forward controls. Do not treat that as the default accent choice for all new buttons.
 - Destructive controls use `--text-error` and `--background-modifier-error` (or `--color-red` with a fallback). The remaining hardcoded reds are `#e74c3c` borders in `src/styles/podcast-themes.css` and the YouTube badge color `--rss-color-youtube-badge: #ff0000` in `src/styles/modals.css`, which is a brand color. New destructive styles use the Obsidian tokens.
-- Discover header nav buttons and related accent-forward controls intentionally inherit parts of the primary nav visual language. Reuse this pattern only when the control is acting as high-emphasis navigation, not as a generic action button.
 - Transitional legacy patterns may remain in place when replacing them immediately would create broad visual churn, but they should not be copied into new components without documenting the reason.
 
 ## Reader Format Control Ownership
@@ -996,9 +928,3 @@ When a visual pattern changes:
 - This surface is a compact quick-actions menu, not a stacked settings form.
 - Icon-only quick actions in the reader format menu must use scoped `.rss-reader-format-*` selectors together with the `clickable-icon` pattern.
 - Lower-frequency reader format controls belong on the `Display` settings page under the `Reader` section.
-
-## Known Current Conventions (September 2026)
-
-- Tier 1 navigation buttons are implemented in `layout.css` and overridden in `modals.css`.
-- Discover secondary tabs are implemented in `discover-sidebar-nav.css`, including modal-specific rules.
-- Discover secondary tabs use an underline active state to remain visually subordinate to primary tabs.

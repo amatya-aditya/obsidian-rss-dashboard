@@ -20,6 +20,7 @@ const INVENTORY: [string, string, string][] = [
     "rememberPlaybackProgress",
   ],
   ["Queue", "Start the next item automatically", "startNextInQueue"],
+  ["Queue", "Ask about the queue after adding a feed", "askAboutAutoQueue"],
   ["Queue", "Count playing time", "countPlayingTime"],
   ["Queue", "Write a history note", "writeHistoryNote"],
   ["Queue", "History note folder", "historyNoteFolder"],

@@ -248,8 +248,7 @@
   }
 
   .modal.rss-mobile-navigation-modal,
-  .modal.rss-mobile-navigation-modal.rss-mobile-drawer-waiting,
-  .modal.rss-mobile-discover-filters-modal {
+  .modal.rss-mobile-navigation-modal.rss-mobile-drawer-waiting {
     animation-duration: 0.01ms;
     animation-delay: 0s;
     animation-iteration-count: 1;
@@ -350,72 +349,10 @@
   }
 
   /* discover.css */
-  .rss-discover-card,
-  .rss-discover-card-add-btn,
-  .rss-discover-card-preview-btn,
-  body .rss-discover-card-remove-btn {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  .rss-discover-loading svg,
-  .rss-discover-error svg {
+  .rss-dashboard-discover-button.is-adding svg {
     animation-duration: 3s;
     animation-delay: 0s;
     animation-iteration-count: infinite;
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* discover-sidebar.css */
-  .rss-discover-header-nav-button {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* discover-sidebar-filters.css */
-  .rss-discover-add-all-btn,
-  .rss-discover-selected-filter,
-  button.rss-discover-selected-filter-remove,
-  .rss-discover-mobile-filters-button,
-  .rss-discover-btn-base,
-  .rss-clear-filter-button,
-  .rss-discover-ok-button {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  .rss-discover-add-all-spinner {
-    animation-duration: 3s;
-    animation-delay: 0s;
-    animation-iteration-count: infinite;
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* discover-sidebar-nav.css */
-  .rss-discover-sidebar-nav button {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* feed-preview-modal.css */
-  .feed-preview-article-card {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  /* kagi-smallweb.css */
-  .rss-smallweb-refresh-btn,
-  body .rss-smallweb-following-btn {
-    transition-duration: 0.01ms;
-    transition-delay: 0s;
-  }
-
-  .rss-smallweb-skeleton {
-    animation-duration: 0.01ms;
-    animation-delay: 0s;
-    animation-iteration-count: 1;
     transition-duration: 0.01ms;
     transition-delay: 0s;
   }

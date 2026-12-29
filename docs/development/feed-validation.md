@@ -59,7 +59,7 @@ The following files manage the feed validation and redirection logic:
 
 - [feed-manager/](../../src/modals/feed-manager/): Holds the `AddFeedModal` and `EditFeedModal`, which orchestrate the resolution process and display status updates.
 - [import-opml-modal.ts](../../src/modals/import-opml-modal.ts): Manages the file selection and preliminary validation of OPML files.
-- [feed-preview-modal.ts](../../src/modals/feed-preview-modal.ts): Provides a visual preview of feed content before finalizing additions.
+- [discover-feed-page.ts](../../src/views/discover-feed-page.ts): Shows the latest articles of a feed in Discover before it is added.
 
 ## 5. Implementation Notes
 

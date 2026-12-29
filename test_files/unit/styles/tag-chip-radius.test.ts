@@ -80,11 +80,9 @@ const INCLUDED_CHIPS: Array<{ className: string }> = [
   { className: "rss-dashboard-tag-badge" },
   { className: "rss-dashboard-tag-overflow" },
   { className: "rss-dashboard-tag-label" },
-  { className: "rss-discover-card-tag" },
   { className: "podcast-tag" },
   { className: "episode-list-row-tag" },
   { className: "rss-reader-tag" },
-  { className: "feed-preview-tag" },
 ];
 
 // The Tags settings tab previews the chosen shape with its own sample chip.
@@ -98,10 +96,7 @@ const INHERITING_CHIPS = [
 ];
 
 const EXCLUDED_SHAPES: Array<[string, string]> = [
-  [".feed-preview-category", "4px"],
-  [".rss-discover-card-category", "12px"],
   [".rss-dashboard-tag-color-dot", "50%"],
-  [".rss-discover-tag-color-dot", "50%"],
   [".rss-dashboard-tag-multi-select-menu-swatch", "999px"],
   ["body .rss-dashboard-tag-color-picker", "50%"],
   [".rss-dashboard-tags-toggle", "12px"],
@@ -112,13 +107,9 @@ const EXCLUDED_SHAPES: Array<[string, string]> = [
   [".rss-dashboard-tag-inline-button", "4px"],
   [".rss-dashboard-tag-filter-mode-btn", "3px"],
   [".rss-dashboard-sidebar-tag-count", "10px"],
-  [".rss-discover-tag-count", "10px"],
   [".rss-dashboard-tag-multi-select-trigger", "8px"],
   [".rss-dashboard-tag-multi-select-menu", "12px"],
   [".import-preview-tags-control.rss-dashboard-tag-container", "4px"],
-  // Kagi Small Web domain and age labels reuse the discover tag chip but are
-  // metadata, so a modifier class keeps their own shape.
-  [".rss-discover-card-tag.rss-smallweb-meta-tag", "12px"],
 ];
 
 describe("Tag chip stylesheet - shared radius", () => {
@@ -197,13 +188,5 @@ describe("Tag chip stylesheet - shared radius", () => {
     );
 
     expect(tagRadiusDecls.some((d) => d.important)).toBe(false);
-  });
-});
-
-describe("Tag chip stylesheet - feed preview split", () => {
-  it("keeps the feed category chip rectangular while the tag chip follows the setting", () => {
-    expect(declsStyling("feed-preview-category")).toHaveLength(1);
-    expect(effectiveRadius(".feed-preview-category")).toBe("4px");
-    expect(effectiveRadius(".feed-preview-tag")).toBe(SHARED_RADIUS);
   });
 });
