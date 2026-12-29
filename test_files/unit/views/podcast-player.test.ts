@@ -1784,21 +1784,21 @@ describe("PodcastPlayer", () => {
   });
 
   describe("episode details section", () => {
-    it("renders the collapsible details section when notes exist", () => {
+    it("shows the notes in the About tab", () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
       const app = new App();
       const player = new PodcastPlayer(container, app, "obsidian");
 
       const ep = baseEpisode();
-      ep.content = "<p>hello</p>";
+      ep.description = "<p>hello</p>";
       player.loadEpisode(ep);
 
-      const details = container.querySelector(".podcast-episode-details");
-      expect(details).not.toBeNull();
-      expect(details?.querySelector("summary")?.textContent).toContain(
-        "Episode details",
-      );
+      const tab = container.querySelector('[role="tab"][aria-selected="true"]');
+      expect(tab?.textContent).toBe("About");
+      expect(
+        container.querySelector('[role="tabpanel"]:not([hidden])')?.textContent,
+      ).toContain("hello");
     });
 
     it("prefers content over description when meaningfully different", () => {
@@ -1882,7 +1882,7 @@ describe("PodcastPlayer", () => {
       };
       player.loadEpisode(ep);
 
-      const grid = container.querySelector(".podcast-episode-meta-grid");
+      const grid = container.querySelector(".podcast-episode-meta");
       expect(grid).not.toBeNull();
       const text = grid?.textContent || "";
       expect(text).toContain("Published");
@@ -1894,8 +1894,8 @@ describe("PodcastPlayer", () => {
       expect(text).toContain("2");
       expect(text).toContain("Episode");
       expect(text).toContain("7");
-      expect(text).toContain("Type");
-      expect(text).toContain("full");
+      // Nearly every episode is a "full" one, so that type says nothing.
+      expect(text).not.toContain("full");
       expect(text).toContain("Category");
       expect(text).toContain("Tech");
       expect(text).toContain("Link");
@@ -2611,7 +2611,7 @@ describe("PodcastPlayer", () => {
   });
 
   describe("podcast note markers", () => {
-    it("does not offer to show note markers when the note has none", async () => {
+    it("does not offer the arrows switch when the note has none", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
       const read = vi.fn(async () => ({
@@ -2636,6 +2636,7 @@ describe("PodcastPlayer", () => {
             identity: () => ({ feed: "fixture", guid: "guid-ep1" }),
             canCapture: () => true,
             capture: vi.fn(async () => {}),
+            open: vi.fn(async () => {}),
             read,
           },
         },
@@ -2644,20 +2645,21 @@ describe("PodcastPlayer", () => {
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       await Promise.resolve();
 
-      const toggle = container.querySelector<HTMLElement>(
-        ".rss-note-marker-toggle",
-      );
-      expect(toggle?.hidden).toBe(true);
+      expect(
+        container.querySelector<HTMLElement>(".podcast-timestamp-toolbar")
+          ?.hidden,
+      ).toBe(true);
       player.destroy();
     });
 
-    it("lets a read-only episode hide and show its existing note markers", async () => {
+    it("lets a read-only episode hide and show the arrows of its existing timestamps", async () => {
       const container: HTMLDivElement = createDiv();
       document.body.appendChild(container);
       const notes = {
         identity: () => ({ feed: "fixture", guid: "guid-ep1" }),
         canCapture: () => false,
         capture: vi.fn(async () => {}),
+        open: vi.fn(async () => {}),
         read: vi.fn(async () => ({
           path: "Episodes/Ep 1.md",
           markers: [{ start: 20, description: "Key point" }],
@@ -2684,6 +2686,10 @@ describe("PodcastPlayer", () => {
         configurable: true,
         value: 100,
       });
+      Object.defineProperty(container.querySelector("audio"), "readyState", {
+        configurable: true,
+        value: 1,
+      });
       container
         .querySelector("audio")
         ?.dispatchEvent(new Event("loadedmetadata"));
@@ -2691,11 +2697,10 @@ describe("PodcastPlayer", () => {
         expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),
       );
 
-      const toggle = Array.from(container.querySelectorAll("button")).find(
-        (button) => button.textContent === "Hide notes",
+      const toggle = container.querySelector<HTMLInputElement>(
+        ".podcast-timestamp-toolbar input",
       );
-      expect(toggle).toBeDefined();
-      expect(toggle?.hidden).toBe(false);
+      expect(toggle?.checked).toBe(true);
       const row = container.querySelector<HTMLButtonElement>(
         ".rss-note-marker-list button",
       );
@@ -2705,18 +2710,14 @@ describe("PodcastPlayer", () => {
       expect(container.querySelector("audio")?.currentTime).toBe(20);
       container.querySelector("audio")?.dispatchEvent(new Event("timeupdate"));
       expect(row?.getAttribute("aria-current")).toBe("true");
-      expect(
-        container.querySelector(".podcast-timestamp-actions button")
-          ?.textContent,
-      ).toBe("Hide notes");
+      expect(container.querySelector(".podcast-add-timestamp")).toBeNull();
 
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).toBeNull(),
       );
-      expect(toggle?.textContent).toBe("Show notes");
-      expect(toggle?.hidden).toBe(false);
-      expect(container.querySelector(".rss-note-marker-list")).toBeNull();
+      // Only the arrows go. The list in the tab stays.
+      expect(container.querySelector(".rss-note-marker-list")).not.toBeNull();
       toggle?.click();
       await vi.waitFor(() =>
         expect(container.querySelector(".seek-bar-note-marker")).not.toBeNull(),
