@@ -102,12 +102,12 @@ describe("Discover page in the dashboard (#2322)", () => {
 
   it("remembers the sorting and the layout", () => {
     const view = setup();
-    button(view.parent, "Sort: A to Z").click();
+    button(view.parent, "Sort and live lists").click();
     choose("Z to A");
     button(view.parent, "View and type").click();
     choose("Cards");
     const again = setup(view.app);
-    expect(button(again.parent, "Sort: Z to A")).toBeTruthy();
+    expect(titles(again)).toEqual(titles(view));
     expect(
       again.parent.querySelector(".rss-dashboard-discover-cards"),
     ).not.toBeNull();

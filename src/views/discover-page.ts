@@ -23,6 +23,12 @@ import {
   SMALL_CHANNELS,
   TOP_PODCASTS,
 } from "../discover/live-sources";
+import {
+  DISCOVER_SOURCES,
+  isSourceOn,
+  setSourceOn,
+  type DiscoverSourceId,
+} from "../discover/source-switches";
 import type { SmallwebEntry } from "../discover/smallweb-atom-feed-parser";
 import {
   AddAllFeedsModal,
@@ -92,7 +98,6 @@ export class DiscoverPage {
   private listEl: HTMLElement | null = null;
   private listScrollTop = 0;
   private frontScrollTop = 0;
-  private readonly countEls = new Map<string, HTMLElement>();
   private focusedKey: string | null = null;
 
   private readonly topicsLabelId = `rss-discover-topics-${++pageCount}`;
@@ -139,7 +144,7 @@ export class DiscoverPage {
       podcasts: this.podcasts,
       videos: this.videos,
       smallWeb: this.smallWeb,
-      hasLiveLists: () => this.hasLiveLists(),
+      isOn: (source) => this.isOn(source),
       isAdded: ({ url }) => this.adder.findFeed(url) !== undefined,
       isAddingAll: () => this.adder.isAddingAll(),
       openTopic: (id) => this.openTopic(id),
@@ -309,25 +314,32 @@ export class DiscoverPage {
 
   // --- Live lists ---
 
-  private hasLiveLists(): boolean {
-    return this.host.settings.discoverLiveLists !== false;
+  private isOn(source: DiscoverSourceId): boolean {
+    return isSourceOn(this.host.settings, source);
+  }
+
+  private switchSource(source: DiscoverSourceId, isOn: boolean): void {
+    setSourceOn(this.host.settings, source, isOn);
   }
 
   /** Loads only what the open page shows. */
   private loadLiveLists(): void {
-    if (!this.hasLiveLists()) return;
     const { topicId } = this.query;
     const isShown = (topic: DiscoverTopic): boolean =>
       this.isFront || topicId === topic.id;
-    if (isShown(PODCASTS_TOPIC)) void this.podcasts.load();
-    if (isShown(VIDEOS_TOPIC)) void this.videos.load();
+    if (isShown(PODCASTS_TOPIC) && this.isOn("apple"))
+      void this.podcasts.load();
+    if (isShown(VIDEOS_TOPIC) && this.isOn("kagi")) void this.videos.load();
     if (isShown(SMALL_WEB_TOPIC)) this.smallWeb.load();
   }
 
   private liveList(topicId: string): LiveList<FeedMetadata> | null {
-    if (!this.hasLiveLists()) return null;
-    if (topicId === PODCASTS_TOPIC.id) return this.podcasts;
-    return topicId === VIDEOS_TOPIC.id ? this.videos : null;
+    if (topicId === PODCASTS_TOPIC.id) {
+      return this.isOn("apple") ? this.podcasts : null;
+    }
+    return topicId === VIDEOS_TOPIC.id && this.isOn("kagi")
+      ? this.videos
+      : null;
   }
 
   /** The feeds of a topic: the catalog, and what its live list adds. */
@@ -375,15 +387,16 @@ export class DiscoverPage {
   private renderLiveListsOff(parent: HTMLElement): void {
     const notice = parent.createDiv("rss-dashboard-discover-empty");
     notice.createDiv({
-      text: "These posts come from other services, and live lists are off.",
+      text: "These posts come from other services, and both are switched off.",
     });
     notice
       .createEl("button", {
-        text: "Turn on live lists",
+        text: "Turn them on",
         attr: { type: "button", "data-discover-key": "live-lists" },
       })
       .addEventListener("click", () => {
-        this.host.settings.discoverLiveLists = true;
+        this.switchSource("kagi", true);
+        this.switchSource("bear", true);
         void this.host.saveSettings();
         this.draw();
       });
@@ -422,7 +435,7 @@ export class DiscoverPage {
     this.renderPastedAddress(listEl);
     const { text, topicId } = this.query;
     if (this.isSmallWeb()) {
-      if (!this.hasLiveLists()) {
+      if (!this.isOn("kagi") && !this.isOn("bear")) {
         this.renderLiveListsOff(listEl);
         return;
       }
@@ -431,11 +444,6 @@ export class DiscoverPage {
       return;
     }
     const feeds = this.feedsFor(topicId);
-    this.countEls
-      .get(topicId)
-      ?.setText(
-        String(feeds.filter((feed) => isInTopic(feed, topicId)).length),
-      );
     const shown = queryFeeds(feeds, this.query);
     const added = shown.filter(({ url }) => this.adder.findFeed(url)).length;
     this.addStatus(
@@ -597,7 +605,6 @@ export class DiscoverPage {
       text: "Topics",
       attr: { id: this.topicsLabelId, hidden: "" },
     });
-    this.countEls.clear();
     const lead = this.topics.length - catalogTopics(this.feeds).length;
     this.topics.forEach((topic, index) => {
       const isSelected = topic.id === this.query.topicId;
@@ -613,12 +620,11 @@ export class DiscoverPage {
       });
       setIcon(button.createSpan("rss-dashboard-discover-icon"), topic.icon);
       button.createSpan({ text: topic.id });
-      if (topic.count > 0) {
-        const countEl = button.createSpan({
+      if (topic.count > 0 && !hasLiveFeeds(topic.id)) {
+        button.createSpan({
           cls: "rss-dashboard-discover-count",
           text: String(topic.count),
         });
-        this.countEls.set(topic.id, countEl);
       }
       button.addEventListener("click", () =>
         this.change({ topicId: topic.id, type: "" }),
@@ -838,13 +844,14 @@ export class DiscoverPage {
         ? "You have all of these"
         : `${left.length} of ${shown.length} not added yet`,
     );
-    createLabelButton(row, {
-      icon: "arrow-up-down",
-      text: DISCOVER_SORTS[this.query.sort],
-      label: `Sort: ${DISCOVER_SORTS[this.query.sort]}`,
-      key: "sort",
+    createIconButton({
+      parent: row,
+      cls: "rss-dashboard-hamburger-button clickable-icon",
+      label: "Sort and live lists",
+      icon: "menu",
+      hasPopup: "menu",
       onClick: (event) => this.openSortMenu(event),
-    }).setAttribute("aria-haspopup", "menu");
+    }).dataset.discoverKey = "sort";
     const isAdding = this.adder.isAddingAll();
     const button = createLabelButton(row, {
       icon: isAdding ? "loader-2" : "plus",
@@ -898,6 +905,20 @@ export class DiscoverPage {
           }),
       );
     }
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle("Live lists").setIsLabel(true));
+    for (const { id, label } of DISCOVER_SOURCES) {
+      menu.addItem((item) =>
+        item
+          .setTitle(label)
+          .setChecked(this.isOn(id))
+          .onClick(() => {
+            this.switchSource(id, !this.isOn(id));
+            void this.host.saveSettings();
+            this.draw();
+          }),
+      );
+    }
     showBelow(menu, event.currentTarget as HTMLElement);
   }
 
@@ -934,6 +955,10 @@ export class DiscoverPage {
     }
     showBelow(menu, event.currentTarget as HTMLElement);
   }
+}
+
+function hasLiveFeeds(topicId: string): boolean {
+  return topicId === PODCASTS_TOPIC.id || topicId === VIDEOS_TOPIC.id;
 }
 
 function topicClass(topic: DiscoverTopic): string {

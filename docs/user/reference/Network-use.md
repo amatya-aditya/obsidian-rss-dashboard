@@ -91,7 +91,7 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 
 ### Live lists in Discover
 
-_Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop all of them, turn off **Settings → RSS Dashboard → General → Global feeds → Live lists in Discover**.
+_Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop one, turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover** in **Settings → RSS Dashboard → General → Global feeds**, or in the menu next to **Add all** in Discover.
 
 | Contacts                                                         | When              | What is sent                                                                                                                          |
 | ---------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -137,7 +137,7 @@ FreshRSS is contacted when you select **Test connection**, when you refresh the 
 2. In **Sidebar**, leave the three feed icon settings above turned off.
 3. In **Display**, turn off **Show cover images**.
 4. Leave **Auto-refresh interval** off, and refresh when you choose.
-5. In **General**, turn off **Live lists in Discover**.
+5. In **General**, turn off **Kagi in Discover**, **Apple Podcasts in Discover** and **Bear Blog in Discover**.
 
 ## Related pages
 

@@ -8,6 +8,7 @@ import {
   ALL_TOPICS,
 } from "../discover/discover-topics";
 import type { LiveList } from "../discover/live-list";
+import type { DiscoverSourceId } from "../discover/source-switches";
 import { APPLE_PODCASTS, KAGI_SMALL_WEB } from "../discover/live-sources";
 import { STARTER_PACKS, type StarterPack } from "../discover/starter-packs";
 import type { FeedMetadata } from "../types/discover-types";
@@ -30,7 +31,7 @@ export interface DiscoverFrontPageHost {
   readonly podcasts: LiveList<FeedMetadata>;
   readonly videos: LiveList<FeedMetadata>;
   readonly smallWeb: DiscoverSmallWeb;
-  hasLiveLists: () => boolean;
+  isOn: (source: DiscoverSourceId) => boolean;
   isAdded: (feed: FeedMetadata) => boolean;
   isAddingAll: () => boolean;
   /** Shows a topic in the full list. */
@@ -62,7 +63,7 @@ export class DiscoverFrontPage {
     this.renderPacks(parent);
     this.renderPodcasts(parent);
     this.renderVideos(parent);
-    if (!this.host.hasLiveLists()) return;
+    if (!this.host.isOn("kagi") && !this.host.isOn("bear")) return;
     this.renderHeading(parent, "New on the Small Web", SMALL_WEB_TOPIC.id);
     this.host.smallWeb.render(parent, "", POST_COUNT);
   }
@@ -195,7 +196,7 @@ export class DiscoverFrontPage {
 
   private renderPodcasts(parent: HTMLElement): void {
     const { podcasts } = this.host;
-    const isLive = this.host.hasLiveLists();
+    const isLive = this.host.isOn("apple");
     this.renderHeading(
       parent,
       isLive ? "Top podcasts" : "Podcasts",
@@ -226,7 +227,7 @@ export class DiscoverFrontPage {
 
   private renderVideos(parent: HTMLElement): void {
     const { videos } = this.host;
-    const isLive = this.host.hasLiveLists();
+    const isLive = this.host.isOn("kagi");
     const catalog = this.catalogShelf(VIDEOS_TOPIC.id);
     this.renderHeading(parent, "Videos", VIDEOS_TOPIC.id);
     if (isLive) {

@@ -7,6 +7,7 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import {
   byTitle,
   button,
+  choose,
   CATALOG,
   RSS,
   settle,
@@ -169,9 +170,12 @@ describe("Discover front page (#2322)", () => {
       const view = offline();
       button(view.parent, "Search feeds").click();
       topic(view, "Small Web").click();
-      button(view.parent, "Turn on live lists").click();
+      button(view.parent, "Turn them on").click();
       await settle();
-      expect(view.settings.discoverLiveLists).toBe(true);
+      expect(view.settings.discoverSources).toMatchObject({
+        kagi: true,
+        bear: true,
+      });
       expect(view.host.saveSettings).toHaveBeenCalled();
       expect(view.parent.textContent).toContain("Post of kagi.example");
     });
@@ -201,13 +205,35 @@ describe("Discover front page (#2322)", () => {
       );
     });
 
-    it("lists live feeds with ours, without doubles, and counts them", async () => {
+    it("stops fetching and showing a source that is switched off", async () => {
+      const off = setup(undefined, { isFront: true });
+      off.settings.discoverSources = { kagi: true, apple: false, bear: false };
+      requests = [];
+      button(off.parent, "Search feeds").click();
+      topic(off, "Small Web").click();
+      await settle();
+      expect(off.parent.textContent).not.toContain("Post of bear.example");
+      expect(off.parent.textContent).toContain("Post of kagi.example");
+      expect(requests.join()).not.toContain("bearblog.dev");
+    });
+
+    it("switches a source from the menu next to Add all", async () => {
+      const view = front();
+      await settle();
+      button(view.parent, "See all Videos").click();
+      button(view.parent, "Sort and live lists").click();
+      choose("Apple Podcasts");
+      expect(view.settings.discoverSources?.apple).toBe(false);
+      expect(view.host.saveSettings).toHaveBeenCalled();
+    });
+
+    it("lists live feeds with ours, without doubles", async () => {
       const view = front();
       await settle();
       button(view.parent, "See all Podcasts").click();
       const own = CATALOG.filter(({ type }) => type === "Podcast").length;
       expect(titles(view)).toHaveLength(own + 1);
-      expect(topic(view, "Podcasts").textContent).toContain(String(own + 1));
+      expect(topic(view, "Podcasts").textContent).toBe("Podcasts");
       topic(view, "All").click();
       expect(titles(view)).toHaveLength(CATALOG.length);
     });

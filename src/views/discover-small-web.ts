@@ -6,6 +6,7 @@ import {
   KAGI_POSTS,
   KAGI_SMALL_WEB,
 } from "../discover/live-sources";
+import { isSourceOn, type DiscoverSourceId } from "../discover/source-switches";
 import type { SmallwebEntry } from "../discover/smallweb-atom-feed-parser";
 import type { RssDashboardSettings } from "../types/types";
 import { extractDomain, getFaviconUrl } from "../utils/favicon-utils";
@@ -43,8 +44,8 @@ export class DiscoverSmallWeb {
   }
 
   load(isRetry = false): void {
-    void this.kagi.load(isRetry);
-    void this.bear.load(isRetry);
+    if (this.isOn("kagi")) void this.kagi.load(isRetry);
+    if (this.isOn("bear")) void this.bear.load(isRetry);
   }
 
   describe(text: string): string {
@@ -56,13 +57,21 @@ export class DiscoverSmallWeb {
   /** Draws the posts that match the text, at most `limit` of them. */
   render(parent: HTMLElement, text: string, limit?: number): void {
     const source = parent.createDiv("rss-dashboard-discover-note");
-    source.appendText("New posts from ");
-    renderSourceLink(source, KAGI_SMALL_WEB);
-    source.appendText(" and trending posts from ");
-    renderSourceLink(source, BEAR_BLOG);
+    const hasKagi = this.isOn("kagi");
+    const hasBear = this.isOn("bear");
+    if (hasKagi) {
+      source.appendText("New posts from ");
+      renderSourceLink(source, KAGI_SMALL_WEB);
+    }
+    if (hasBear) {
+      source.appendText(
+        hasKagi ? " and trending posts from " : "Trending posts from ",
+      );
+      renderSourceLink(source, BEAR_BLOG);
+    }
     const failed = [
-      ...(this.kagi.hasFailed ? [KAGI_SMALL_WEB.name] : []),
-      ...(this.bear.hasFailed ? [BEAR_BLOG.name] : []),
+      ...(hasKagi && this.kagi.hasFailed ? [KAGI_SMALL_WEB.name] : []),
+      ...(hasBear && this.bear.hasFailed ? [BEAR_BLOG.name] : []),
     ];
     if (failed.length > 0) {
       renderFailure(parent, failed.join(" and "), () => {
@@ -87,14 +96,23 @@ export class DiscoverSmallWeb {
     for (const entry of shown) this.renderEntry(list, entry);
   }
 
+  private isOn(source: DiscoverSourceId): boolean {
+    return isSourceOn(this.host.getSettings(), source);
+  }
+
   private isLoading(): boolean {
-    return this.kagi.isLoading || this.bear.isLoading;
+    return (
+      (this.isOn("kagi") && this.kagi.isLoading) ||
+      (this.isOn("bear") && this.bear.isLoading)
+    );
   }
 
   /** The two sources take turns, so that neither fills the top. */
   private find(text: string): SmallwebEntry[] {
     const wanted = text.trim().toLowerCase();
-    return interleave(this.kagi.items, this.bear.items).filter((entry) =>
+    const kagi = this.isOn("kagi") ? this.kagi.items : [];
+    const bear = this.isOn("bear") ? this.bear.items : [];
+    return interleave(kagi, bear).filter((entry) =>
       [entry.blogName, entry.domain, entry.postTitle, entry.excerpt].some(
         (value) => value.toLowerCase().includes(wanted),
       ),

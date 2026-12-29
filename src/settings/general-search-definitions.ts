@@ -37,6 +37,11 @@ export type GeneralSettingsPagePlugin = GeneralPagePlugin;
 
 type Plugin = GeneralSettingsPagePlugin;
 
+import {
+  isSourceOn,
+  setSourceOn,
+  type DiscoverSourceId,
+} from "../discover/source-switches";
 const VIEW_STYLE = "general.viewStyle";
 const VIEW_LOCATION = "general.viewLocation";
 const READER_VIEW_LOCATION = "general.readerViewLocation";
@@ -46,7 +51,9 @@ const SWIPE_BETWEEN_PANELS = "general.swipeBetweenPanels";
 const ARTICLE_ROW_SWIPES = "general.articleRowSwipes";
 const FIRST_SEEN_FALLBACK = "general.useFirstSeenDateFallback";
 const CORS_PROXY_ENABLED = "general.corsProxyEnabled";
-const DISCOVER_LIVE_LISTS = "general.discoverLiveLists";
+const DISCOVER_KAGI = "general.discoverKagi";
+const DISCOVER_APPLE = "general.discoverApplePodcasts";
+const DISCOVER_BEAR = "general.discoverBearBlog";
 
 const PROTECTION_ROWS: {
   key: RetentionProtectionKey;
@@ -76,6 +83,17 @@ const PROTECTION_ROWS: {
 ];
 
 const protectionRowKey = (key: RetentionProtectionKey) => `general.${key}`;
+
+function discoverSourceValue(id: DiscoverSourceId): Binding<Plugin> {
+  return {
+    read: (plugin) => isSourceOn(plugin.settings, id),
+    write: async (plugin, value) => {
+      setSourceOn(plugin.settings, id, value as boolean);
+      await plugin.saveSettings();
+      await renderActiveDashboard(plugin);
+    },
+  };
+}
 
 const BINDINGS: Record<string, Binding<Plugin>> = {
   [VIEW_STYLE]: {
@@ -147,14 +165,9 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
       await plugin.saveSettings();
     },
   },
-  [DISCOVER_LIVE_LISTS]: {
-    read: (plugin) => plugin.settings.discoverLiveLists !== false,
-    write: async (plugin, value) => {
-      plugin.settings.discoverLiveLists = value as boolean;
-      await plugin.saveSettings();
-      await renderActiveDashboard(plugin);
-    },
-  },
+  [DISCOVER_KAGI]: discoverSourceValue("kagi"),
+  [DISCOVER_APPLE]: discoverSourceValue("apple"),
+  [DISCOVER_BEAR]: discoverSourceValue("bear"),
   [CORS_PROXY_ENABLED]: {
     read: (plugin) => plugin.settings.corsProxyEnabled ?? false,
     write: async (plugin, value) => {
@@ -348,9 +361,19 @@ function createGlobalFeedsGroup(
           mountMaxItems(setting, plugin, disabled, refresh),
       ),
       toggle(
-        "Live lists in Discover",
-        "While Discover is open, load the top podcasts from Apple, and small channels and blogs from Kagi and Bear Blog. Each list is kept for a day. When this is off, Discover shows only the feeds that come with the plugin.",
-        DISCOVER_LIVE_LISTS,
+        "Kagi in Discover",
+        "Show small channels and new blog posts from Kagi. Lists are loaded while Discover is open and kept for a day.",
+        DISCOVER_KAGI,
+      ),
+      toggle(
+        "Apple Podcasts in Discover",
+        "Show the top podcasts from Apple. The list is loaded while Discover is open and kept for a day.",
+        DISCOVER_APPLE,
+      ),
+      toggle(
+        "Bear Blog in Discover",
+        "Show trending posts from Bear Blog. The list is loaded while Discover is open and kept for a day.",
+        DISCOVER_BEAR,
       ),
     ],
   };

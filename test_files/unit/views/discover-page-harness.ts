@@ -33,7 +33,11 @@ export function setup(
     folders: [{ name: "News", subfolders: [] }],
   } as unknown as RssDashboardSettings;
   settings.display.useDomainIconsRss = false;
-  settings.discoverLiveLists = hasLiveLists;
+  settings.discoverSources = {
+    kagi: hasLiveLists,
+    apple: hasLiveLists,
+    bear: hasLiveLists,
+  };
   const store = (title: string, url: string, folder: string): Feed => {
     const isMedia = CATALOG.find((feed) => feed.url === url)?.type;
     const feed = {
