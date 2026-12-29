@@ -99,6 +99,7 @@ import { addQueueMenuItems, QueueView } from "./queue-view";
 import {
   QUEUE_SCOPE,
   queuedMediaKind,
+  type ArrivedArticle,
   type PlaybackQueueService,
 } from "../services/playback-queue-service";
 import { FeedManagerModal } from "../modals/feed-manager-modal";
@@ -191,6 +192,7 @@ import {
   saveStatusBarMode,
   type StatusBarMode,
 } from "../components/dashboard-status-bar";
+import { updateLateArticlesButton } from "../components/late-articles-button";
 import { findLiveFeed } from "../utils/live-feed";
 import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
@@ -335,6 +337,8 @@ export class RssDashboardView extends ItemView {
   private sidebarContainer: HTMLElement | null = null;
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
+  /** Articles that arrived since the last render, which showed all others. */
+  private lateArticles: ArrivedArticle[] = [];
   private hasPendingRender = false;
   private pendingArticleScroll: PendingArticleScroll | null = null;
   /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
@@ -1656,6 +1660,7 @@ export class RssDashboardView extends ItemView {
     this.articleRenderer?.cancelPendingDisplay();
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
+    this.lateArticles = [];
     const findHadFocus = this.find.hasFocus;
 
     try {
@@ -5475,6 +5480,54 @@ export class RssDashboardView extends ItemView {
     // render() draws only the inline sidebar; an open drawer has its own (#2220).
     this.mobileSidebarModal?.refreshSidebar(this.currentSidebarOptions());
     if (menuWasOpen) this.reopenArticleSearchMenu();
+  }
+
+  /** Offers articles that arrived after the list was drawn (#2364). */
+  offerLateArticles(articles: readonly ArrivedArticle[]): void {
+    this.lateArticles.push(...articles);
+    this.updateLateArticlesButton();
+  }
+
+  /** Redraws, unless late articles wait for the user to ask for them. */
+  refreshUnlessOffering(): void {
+    this.settings = this.plugin.settings;
+    if (this.updateLateArticlesButton() === 0) {
+      this.refresh();
+      return;
+    }
+    this.refreshSidebarOnly();
+    this.refreshFilterStatusBarOnly();
+  }
+
+  /** Counts the late articles that this list would show; returns the count. */
+  private updateLateArticlesButton(): number {
+    if (this.lateArticles.length === 0) return 0;
+    const late = new Set(
+      this.lateArticles.map(({ feedUrl, guid }) => `${feedUrl}\u0000${guid}`),
+    );
+    const count = this.getFilteredArticles().filter(({ feedUrl, guid }) =>
+      late.has(`${feedUrl}\u0000${guid}`),
+    ).length;
+    const articlesContainer = this.containerEl.querySelector<HTMLElement>(
+      ".rss-dashboard-articles",
+    );
+    if (articlesContainer) {
+      updateLateArticlesButton(articlesContainer, count, () =>
+        this.showLateArticles(),
+      );
+    }
+    return count;
+  }
+
+  /** Newest first, the new articles are at the top of the first page. */
+  private showLateArticles(): void {
+    if (this.settings.articleSort === "oldest") {
+      this.renderPreservingArticleScroll();
+    } else {
+      this.setCurrentPageState(1);
+      this.renderPreservingArticleScroll({ anchor: null, scrollTop: 0 });
+    }
+    this.focusArticleMenu();
   }
 
   private captureArticleScrollSnapshot(): ArticleScrollSnapshot | null {

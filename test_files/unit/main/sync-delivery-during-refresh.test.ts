@@ -229,6 +229,30 @@ describe("a Sync delivery while a slow feed loads", () => {
     expect(b.plugin.settings.feeds).toHaveLength(1);
   });
 
+  it("keeps marks on a new article when Obsidian closes before the refresh ends", async () => {
+    const newArticle = ({ plugin }: Device) =>
+      plugin.settings.feeds
+        .find(({ url }) => url.includes("feed-y"))
+        ?.items.find(({ guid }) => guid === "https://feed-y.test/new");
+    void b.plugin.refreshFeeds();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(newArticle(b)).toBeDefined();
+    await b.plugin.updateArticle(
+      "https://feed-y.test/new",
+      feed("feed-y").url,
+      { read: true, starred: true },
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+
+    const reopened = await startDevice(undefined, b);
+    const refresh = reopened.plugin.refreshFeeds();
+    answerSlowFeed();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    await refresh;
+
+    expect(newArticle(reopened)).toMatchObject({ read: true, starred: true });
+  });
+
   it("keeps a feed name and folder that arrived", async () => {
     await refreshWith(async () => {
       Object.assign(slowFeed(a), { title: "Renamed", folder: "News" });

@@ -31,11 +31,14 @@ import {
   type FeedRefreshOutcome,
 } from "./refresh-announcements";
 import type { ArrivedArticle } from "./playback-queue-service";
+import {
+  EarlyArticleReveal,
+  type EarlyRevealViewLike,
+} from "./early-article-reveal";
 import { isFeedImportFailed } from "../utils/feed-import-status";
 
 /** The dashboard view methods the runner redraws through. main.ts supplies the view. */
-export interface RefreshDashboardViewLike {
-  refresh(): void;
+export interface RefreshDashboardViewLike extends EarlyRevealViewLike {
   refreshSidebarOnly?: () => void;
   refreshFilterStatusBarOnly?: () => void;
   refreshGlobalRefreshProgressOnly?: () => void;
@@ -210,7 +213,7 @@ export class FeedRefreshRunner {
         ]),
       );
       await this.refreshFeedBatch(
-        feedsToRefresh,
+        this.failedFeedsLast(feedsToRefresh),
         feedNoticeText,
         intent,
         timeoutByUrl,
@@ -314,6 +317,14 @@ export class FeedRefreshRunner {
         !this.isFeedExcludedFromRefresh(feed) &&
         !this.backgroundImportService?.isFeedPendingImport(feed.url),
     );
+  }
+
+  /** Feeds that failed last time go last, so they hold up no working feed. */
+  private failedFeedsLast(feeds: Feed[]): Feed[] {
+    return [
+      ...feeds.filter((feed) => !feed.lastFetchError),
+      ...feeds.filter((feed) => feed.lastFetchError),
+    ];
   }
 
   private mergeRefreshedFeed(updatedFeed: Feed): void {
@@ -552,6 +563,11 @@ export class FeedRefreshRunner {
     };
 
     const backgroundPromises: Promise<void>[] = [];
+    const reveal = new EarlyArticleReveal(
+      tally.arrived,
+      () => this.options.getActiveDashboardView(),
+      cancelSignal,
+    );
 
     const worker = async (): Promise<void> => {
       while (true) {
@@ -597,10 +613,12 @@ export class FeedRefreshRunner {
     const workerCount = Math.min(MAX_CONCURRENT_FETCHES, feedsToRefresh.length);
 
     try {
+      reveal.start();
       const workers = Array.from({ length: workerCount }, () => worker());
       await refreshView(true);
       await Promise.all(workers);
       await Promise.all(backgroundPromises);
+      reveal.stop();
 
       if (this.feedOperationTracker.isDisposed) return;
       tally.queued = this.options.autoQueue(tally.arrived);
@@ -612,9 +630,7 @@ export class FeedRefreshRunner {
       this.autoRefreshScheduler?.reschedule();
       this.feedOperationTracker.markIdle();
       const view = await this.options.getActiveDashboardView();
-      if (view) {
-        view.refresh();
-      }
+      if (view) reveal.finish(view);
 
       if (!this.feedOperationTracker.isCancelled) {
         const failureSuffix = this.buildRefreshFailureSummary(
@@ -631,6 +647,7 @@ export class FeedRefreshRunner {
         this.options.announce(refreshStoppedMessage());
       }
     } finally {
+      reveal.stop();
       await this.feedOperationTracker.end(cancelSignal);
     }
   }

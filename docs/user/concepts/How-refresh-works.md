@@ -73,6 +73,8 @@ A refresh adds new articles and updates the ones it already has. It keeps your r
 
 While all feeds refresh, the **All feeds** row shows the progress, and its icon becomes **Stop refresh**. If you stop, feeds that already finished keep their new articles. The next automatic refresh of all feeds waits one full interval.
 
+A slow feed does not hold back the others. When you refresh several feeds, the list shows what has arrived after 3 seconds. Later articles wait behind a button at the top of the list, such as **12 new articles**, so the list does not move while you read. Select the button to show them. Feeds that failed last time load after the others.
+
 Only one refresh of several feeds runs at a time. If you start a second one, you see "A multi-feed refresh is already in progress." An automatic refresh waits for the current one to finish.
 
 ## When a feed fails

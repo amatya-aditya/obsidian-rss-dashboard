@@ -903,7 +903,8 @@ export default class RssDashboardPlugin extends Plugin {
     return null;
   }
 
-  public async refreshDashboardViews(): Promise<void> {
+  /** With `keepOffer`, a list that offers late articles does not move (#2364). */
+  public async refreshDashboardViews(keepOffer = false): Promise<void> {
     this.playbackQueue.notify();
     const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
     for (const leaf of leaves) {
@@ -912,7 +913,8 @@ export default class RssDashboardPlugin extends Plugin {
       }
       const view = leaf.view;
       if (view instanceof RssDashboardView) {
-        view.refresh();
+        if (keepOffer) view.refreshUnlessOffering();
+        else view.refresh();
       }
     }
     for (const leaf of this.app.workspace.getLeavesOfType(
@@ -1033,7 +1035,7 @@ export default class RssDashboardPlugin extends Plugin {
       }
       if (updates.length > 0) {
         await this.flushPendingWrites();
-        await this.refreshDashboardViews();
+        await this.refreshDashboardViews(true);
       }
     });
     this.autoReadProcessing = run.catch((error: unknown) => {
