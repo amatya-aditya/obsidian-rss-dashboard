@@ -352,6 +352,13 @@
   .rss-dashboard-compact-row .rss-dashboard-compact-actions {
     order: 2;
   }
+
+  /* As wide as the three buttons that replace it on hover, so the tag icons do
+     not move away from the pointer. */
+  .rss-dashboard-compact-row .rss-dashboard-compact-time {
+    min-width: 88px;
+    text-align: end;
+  }
 }
 
 /* ============================================
