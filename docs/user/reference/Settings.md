@@ -176,6 +176,7 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | ----------------------------- | -------------------------------------------------------------------------- | ------- |
 | Toolbar icons                 | Choose which icons appear in the sidebar header toolbar and in what order. |         |
 | Hide toolbar entirely         | Hide all icons in the sidebar header.                                      | Off     |
+| Toggle sidebar                | Show the Toggle sidebar icon in the sidebar header.                        | Off     |
 | Discover                      | Show the Discover icon in the sidebar header.                              | On      |
 | Divider                       | Show the Divider icon in the sidebar header.                               | On      |
 | Add feed                      | Show the Add feed icon in the sidebar header.                              | On      |

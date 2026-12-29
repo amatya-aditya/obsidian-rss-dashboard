@@ -517,6 +517,7 @@ export interface DisplaySettings {
   hideIconSort: boolean;
   hideIconCollapseAll: boolean;
   hideIconSettings: boolean;
+  hideIconToggleSidebar: boolean;
   hideIconDivider: boolean;
   hideToolbarEntirely: boolean;
   iconOrder: string[];
@@ -1148,9 +1149,11 @@ guid: "{{guid}}"
     hideIconSort: false,
     hideIconCollapseAll: false,
     hideIconSettings: false,
+    hideIconToggleSidebar: true,
     hideIconDivider: false,
     hideToolbarEntirely: false,
     iconOrder: [
+      "toggleSidebar",
       "discover",
       "divider",
       "addFeed",
