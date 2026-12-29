@@ -87,6 +87,7 @@ import { ArticleRenderer } from "../components/article-renderer";
 import {
   getLastClosedMainReaderArticle,
   playInOpenReader,
+  showLeaf,
   ReaderView,
   RSS_READER_VIEW_TYPE,
 } from "./reader-view";
@@ -1272,6 +1273,7 @@ export class RssDashboardView extends ItemView {
       playbackQueue: this.plugin.playbackQueue,
       openQueue: () => this.openQueue(),
       showPlayerItemMenu: (...args) => this.showPlayerItemMenu(...args),
+      showPlayer: () => void showLeaf(this.app, this.leaf),
       onOpenItem: (item) => {
         this.inlineArticle = item;
         void this.render();
@@ -6021,7 +6023,7 @@ export class RssDashboardView extends ItemView {
           ? (readerIn(workspace.rootSplit) ?? null)
           : null;
       default:
-        return readerLeaves[0] ?? null;
+        return readerLeaves.find((leaf) => !excluded.includes(leaf)) ?? null;
     }
   }
 
@@ -6063,6 +6065,18 @@ export class RssDashboardView extends ItemView {
   private async openArticleInConfiguredReaderLocation(
     article: FeedItem,
   ): Promise<void> {
+    // A second player for the item that plays would start it over.
+    const playing = this.plugin.playbackQueue?.nowPlaying.current();
+    if (
+      playing?.isPlaying &&
+      playing.show &&
+      playing.item.guid === article.guid &&
+      playing.item.feedUrl === article.feedUrl
+    ) {
+      playing.show();
+      return;
+    }
+
     const readerLocation = this.getReaderViewLocation();
 
     const readerLeaves =

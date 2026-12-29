@@ -90,6 +90,10 @@ Both are also in the **Queue options** menu of the queue. There is one such tab,
 
 While something waits in the queue, the player shows **Now playing** above **Up next**, with the time that is left. The queue page shows **Now playing** at the top while a player is open, with a button to play or pause. For a Twitch video there is no button, because Twitch does not let the plugin control its player.
 
+Select the item in **Now playing** to go to its player. When you start another item, the one that was playing pauses.
+
+While a podcast plays, **Back to dashboard** and the swipe back leave the Reader tab open, so you can look through the dashboard and the queue while you listen. An article that you open meanwhile gets a tab of its own. To close the Reader tab when you go back, pause the podcast first. This does not work when **Reader view location** is **Inline**, where the podcast stops when you leave it.
+
 Select an item to play it. When it ends, the plugin marks it as read, takes it out of the queue and starts the next one. Playback stops at the end of the queue.
 
 - To choose each item yourself, turn off **Settings → RSS Dashboard → Media → Start the next item automatically**.

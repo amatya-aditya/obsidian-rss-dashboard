@@ -65,7 +65,11 @@ export class QueueNowPlaying {
       });
       this.showState(this.button, now.isPlaying);
     }
-    const text = row.createDiv("rss-dashboard-queue-now-playing-text");
+    const text = row.createEl("button", {
+      cls: "rss-dashboard-queue-now-playing-text",
+      attr: { type: "button" },
+    });
+    text.addEventListener("click", () => this.players.current()?.show?.());
     text.createDiv({
       cls: "rss-dashboard-queue-now-playing-title",
       text: now.item.title,
