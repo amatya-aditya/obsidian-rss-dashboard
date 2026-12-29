@@ -76,9 +76,32 @@
   color: var(--text-accent);
 }
 
-.rss-dashboard-queue-now-playing-text {
+.rss-dashboard-queue-now-playing button.rss-dashboard-queue-now-playing-text {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
   min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  text-align: start;
+  cursor: pointer;
+}
+
+.rss-dashboard-queue-now-playing
+  button.rss-dashboard-queue-now-playing-text:hover {
+  background-color: var(--background-modifier-hover);
+}
+
+.rss-dashboard-queue-now-playing
+  button.rss-dashboard-queue-now-playing-text:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .rss-dashboard-queue-now-playing-title {
@@ -118,6 +141,45 @@
 
 .rss-dashboard-queue-note[hidden] {
   display: none;
+}
+
+.rss-dashboard-queue-selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 8px;
+}
+
+.rss-dashboard-queue-selection-bar[hidden] {
+  display: none;
+}
+
+.rss-dashboard-queue-selection-bar > span {
+  margin-inline-end: auto;
+  padding-inline-start: 4px;
+  font-weight: var(--font-semibold);
+}
+
+.rss-dashboard-queue-selection-bar button {
+  position: relative;
+  height: 32px;
+  padding: 0 12px;
+}
+
+/* A click with Shift selects rows, not their text. */
+.rss-dashboard-queue-list.is-selecting .rss-dashboard-queue-row-content {
+  cursor: pointer;
+  user-select: none;
+}
+
+.rss-dashboard-queue-row-content > input[type="checkbox"] {
+  flex: none;
+  margin: 0 8px;
+}
+
+.rss-dashboard-queue-row.is-selected .rss-dashboard-queue-row-content {
+  background-color: var(--background-modifier-hover);
 }
 
 .rss-dashboard-queue-list {
@@ -174,7 +236,7 @@
   cursor: grabbing;
 }
 
-.rss-dashboard-queue-row button.rss-dashboard-queue-row-main {
+.rss-dashboard-queue-row .rss-dashboard-queue-row-main {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -685,6 +747,23 @@
   .rss-dashboard-up-next button.rss-dashboard-up-next-item {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  /* The buttons look 32px high and take a tap on 44px. */
+  .rss-dashboard-queue-selection-bar button::after {
+    position: absolute;
+    inset: -6px 0;
+    content: "";
+  }
+
+  /* Six buttons and the title fit side by side from 320px on. */
+  .rss-dashboard-queue-header {
+    gap: 0;
+    padding-inline: 4px;
+  }
+
+  .rss-dashboard-queue .rss-dashboard-queue-header .clickable-icon {
+    min-width: 40px;
   }
 }
 

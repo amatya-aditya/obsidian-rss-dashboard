@@ -17,6 +17,7 @@ export interface PodcastNotesActions {
   identity: PodcastNotesOptions["identity"];
   canCapture: (item: FeedItem) => boolean;
   capture: (item: FeedItem, seconds: number) => Promise<void>;
+  open: (item: FeedItem) => Promise<void>;
   read: (item: FeedItem) => Promise<{
     path: string;
     markers: ReturnType<typeof parsePodcastTimestampMarkers>;
@@ -84,6 +85,16 @@ export function createPodcastNotesActions(
       captureQueues.set(app, pending);
       await pending;
       if (captureQueues.get(app) === pending) captureQueues.delete(app);
+    },
+    async open(item) {
+      try {
+        const file = await options.findNote(item);
+        if (file) await openNoteEditor(app, file);
+        else new Notice("The episode has no saved note.");
+      } catch (error) {
+        console.error("[RSS Dashboard] Could not open episode note:", error);
+        new Notice("Could not open the episode note.");
+      }
     },
     async read(item) {
       const identity = options.identity(item);

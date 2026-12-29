@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NowPlayingPlayers } from "../../../src/services/now-playing";
 import { queueItem } from "./playback-queue-fixtures";
 
@@ -34,5 +34,25 @@ describe("NowPlayingPlayers", () => {
     expect(players.positionOf(player)).toBe(90);
     players.open(player, b);
     expect(players.positionOf(player)).toBeNull();
+  });
+
+  it("pauses the player that plays when another one starts", () => {
+    const players = new NowPlayingPlayers();
+    const [one, two, idle] = [{}, {}, {}];
+    const [toggleOne, toggleTwo, toggleIdle] = [vi.fn(), vi.fn(), vi.fn()];
+    players.open(one, a, toggleOne);
+    players.open(two, b, toggleTwo);
+    players.open(idle, b, toggleIdle);
+    players.played(one, 1);
+    players.played(two, 1);
+    // The first player reports its pause a moment later.
+    players.played(one, 2);
+    players.played(two, 2);
+    players.paused(one);
+
+    expect(toggleOne).toHaveBeenCalledOnce();
+    expect(toggleTwo).not.toHaveBeenCalled();
+    expect(toggleIdle).not.toHaveBeenCalled();
+    expect(players.current()?.item).toBe(b);
   });
 });

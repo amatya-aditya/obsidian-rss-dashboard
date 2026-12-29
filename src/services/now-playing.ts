@@ -8,6 +8,8 @@ export interface NowPlaying {
   isPlaying: boolean;
   /** Plays or pauses. Absent for a player that takes no commands (Twitch). */
   toggle?: () => void;
+  /** Brings the player to the front. */
+  show?: () => void;
 }
 
 /** What the open players hold, for the queue page (#2318). */
@@ -32,11 +34,22 @@ export class NowPlayingPlayers {
   }
 
   /** A player opened an item, or drew the one it has again. */
-  open(player: object, item: FeedItem, toggle?: () => void): void {
+  open(
+    player: object,
+    item: FeedItem,
+    toggle?: () => void,
+    show?: () => void,
+  ): void {
     const before = this.players.get(player);
     const position = before?.item.guid === item.guid ? before.position : null;
     this.players.delete(player);
-    this.players.set(player, { item, position, isPlaying: false, toggle });
+    this.players.set(player, {
+      item,
+      position,
+      isPlaying: false,
+      toggle,
+      show,
+    });
     this.notify();
   }
 
@@ -44,15 +57,19 @@ export class NowPlayingPlayers {
     if (this.players.delete(player)) this.notify();
   }
 
+  /** The first report after a pause also pauses any other player (#2330). */
   played(player: object, position: number): void {
     const state = this.players.get(player);
     if (!state) return;
     if (!state.isPlaying) {
       this.players.delete(player);
       this.players.set(player, state);
+      state.isPlaying = true;
+      for (const other of [...this.players.values()]) {
+        if (other !== state && other.isPlaying) other.toggle?.();
+      }
     }
     state.position = position;
-    state.isPlaying = true;
     this.notify();
   }
 

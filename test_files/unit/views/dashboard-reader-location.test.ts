@@ -7,6 +7,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { NowPlayingPlayers } from "../../../src/services/now-playing";
 import { deleteTagFromSettings } from "../../../src/utils/tag-settings";
 import { updateTagInSettings } from "../../../src/utils/tag-settings";
 import { ReaderView } from "../../../src/views/reader-view";
@@ -740,6 +741,31 @@ describe("Dashboard reader location", () => {
 
     expect(playing.setViewState).not.toHaveBeenCalled();
     expect(fresh.setViewState).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to the player of the episode that plays instead of opening it again", async () => {
+    const settings = cloneSettings();
+    const feed = makeFeed("https://example.com/feed", [{}]);
+    settings.feeds = [feed];
+    const existing = createReaderLeaf(new App(), "existing");
+    const { view } = await createDashboardView(settings, {
+      getLeavesOfType: vi.fn(() => [existing]),
+      getLeaf: vi.fn(),
+      revealLeaf: vi.fn(async () => {}),
+    });
+    const show = vi.fn();
+    const nowPlaying = new NowPlayingPlayers();
+    const player = {};
+    nowPlaying.open(player, feed.items[0], undefined, show);
+    nowPlaying.played(player, 5);
+    Object.assign((view as unknown as { plugin: object }).plugin, {
+      playbackQueue: { nowPlaying },
+    });
+
+    await view.handleArticleClick(feed.items[0]);
+
+    expect(show).toHaveBeenCalledOnce();
+    expect(existing.setViewState).not.toHaveBeenCalled();
   });
 
   it("uses readerViewLocation for explicit open-in-reader actions too", async () => {

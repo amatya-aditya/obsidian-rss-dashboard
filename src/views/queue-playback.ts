@@ -123,6 +123,8 @@ export interface QueuePlaybackHost {
   /** The setting "Start the next item automatically". */
   startsNext: () => boolean;
   showItemMenu?: ShowPlayerItemMenu;
+  /** Brings the player to the front. */
+  showPlayer?: () => void;
 }
 
 /**
@@ -230,7 +232,7 @@ export class QueuePlayback implements PlayerQueueHooks {
   ): void {
     this.upNextEl?.remove();
     this.current = item;
-    this.queue.nowPlaying.open(this, item, toggle);
+    this.queue.nowPlaying.open(this, item, toggle, this.host.showPlayer);
     this.queue.notePlayer(this, item);
     this.upNextEl = parent.createDiv({
       cls: "rss-dashboard-up-next",
