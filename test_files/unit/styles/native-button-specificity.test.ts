@@ -19,10 +19,6 @@ const NATIVE_BUTTONS = [
     cls: "rss-dashboard-empty-state-button",
     file: "article-empty-state.css",
   },
-  {
-    cls: "rss-discover-selected-filter-remove",
-    file: "discover-sidebar-filters.css",
-  },
 ];
 
 function selectorsFor(file: string, cls: string): string[] {

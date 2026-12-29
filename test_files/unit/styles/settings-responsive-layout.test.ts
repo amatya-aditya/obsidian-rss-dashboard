@@ -14,11 +14,6 @@ const responsiveSettingsRows = [
   },
   {
     file: "settings.css",
-    selector: ".rss-dashboard-storage-actions.setting-item",
-    maxWidth: 768,
-  },
-  {
-    file: "settings.css",
     selector: ".rss-dashboard-tag-new-name-setting.setting-item",
     maxWidth: 520,
   },

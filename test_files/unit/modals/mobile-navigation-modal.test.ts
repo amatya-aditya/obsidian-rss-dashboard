@@ -166,6 +166,11 @@ describe("MobileNavigationModal", () => {
     lastSidebarInstance!.callbacks.onFolderClick("Tech");
     expect(callbacks.onFolderClick).toHaveBeenCalledWith("Tech");
     expect(modal.containerEl.isConnected).toBe(false);
+
+    // The drawer is the sidebar on a phone, so its toggle closes it.
+    modal.open();
+    lastSidebarInstance!.callbacks.onToggleSidebar();
+    expect(modal.containerEl.isConnected).toBe(false);
   });
 
   it("opens at 80% of the window width, and never narrower than 240px", async () => {

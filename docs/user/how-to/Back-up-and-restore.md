@@ -42,8 +42,6 @@ _Changed in 3.0.0._ Choose the kind of file in **File type**. The import, export
 | **Feed list (OPML)**                  | `feeds.opml`                          | Feed names, feed addresses and folders. No articles, tags, marks or feed options          |
 | **Legacy data.json**                  | `data.json`                           | Everything in one file, in an older format. For a backup, use the portable bundle instead |
 
-The three bundles are also under **Settings → RSS Dashboard → Storage → Storage actions**.
-
 ### What no export holds
 
 For a full backup, also copy these:

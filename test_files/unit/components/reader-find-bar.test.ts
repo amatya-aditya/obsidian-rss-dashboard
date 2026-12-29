@@ -125,6 +125,60 @@ describe("ReaderFind", () => {
     await vi.waitFor(() => expect(count()).toBe("2 of 4"));
   });
 
+  describe("when the layout changes after a search", () => {
+    let resized: () => void;
+    let matchTop: number;
+
+    beforeEach(() => {
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resized = callback;
+          }
+          observe() {}
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      matchTop = 200;
+      Range.prototype.getBoundingClientRect = () =>
+        new DOMRect(0, matchTop, 10, 10);
+      Object.defineProperty(content, "scrollHeight", { value: 2000 });
+      Object.defineProperty(content, "clientHeight", { value: 600 });
+      setHeight(600);
+      find.open();
+      type("feed");
+      expect(content.scrollTop).toBe(0);
+    });
+
+    const setHeight = (height: number) => {
+      content.getBoundingClientRect = () => new DOMRect(0, 0, 300, height);
+    };
+
+    it("moves the match above the on-screen keyboard", () => {
+      setHeight(150);
+      resized();
+      expect(content.scrollTop).toBe(130);
+    });
+
+    it("moves a match that a loaded image pushed out of view", () => {
+      matchTop = 900;
+      resized();
+      expect(content.scrollTop).toBe(605);
+    });
+
+    it("leaves the article where the reader scrolled it, until the next search", () => {
+      content.dispatchEvent(new Event("touchmove"));
+      setHeight(150);
+      resized();
+      expect(content.scrollTop).toBe(0);
+
+      press("Enter");
+      expect(content.scrollTop).toBe(130);
+    });
+  });
+
   it("offers the last search again when reopened", () => {
     find.open();
     type("second");

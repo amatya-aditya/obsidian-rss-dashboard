@@ -1,19 +1,7 @@
 import { describe, expect, it } from "vitest";
-import * as obsidian from "obsidian";
-import { FeedPreviewModal } from "../../../src/modals/feed-preview-modal";
-import type { FeedMetadata } from "../../../src/types/discover-types";
+import { sanitizeFeedPreviewText as sanitize } from "../../../src/modals/feed-preview-parser";
 
-function sanitize(text: string): string {
-  const modal = new FeedPreviewModal(
-    obsidian.App.createMock() as unknown as obsidian.App,
-    {} as unknown as FeedMetadata,
-  );
-  return (modal as unknown as { sanitizeText(t: string): string }).sanitizeText(
-    text,
-  );
-}
-
-describe("FeedPreviewModal description text", () => {
+describe("feed preview description text", () => {
   it.each([
     ["an empty string", "", ""],
     ["markup", "<p>Hello <b>world</b></p>", "Hello world"],

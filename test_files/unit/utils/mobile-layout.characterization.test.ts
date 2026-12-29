@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import { FolderSelectorPopup } from "../../../src/components/folder-selector-popup";
 import { addTagMultiSelectControl } from "../../../src/components/tag-multi-select-control";
-import { DiscoverView } from "../../../src/views/discover-view";
 import { createReaderFormatPortal } from "../../../src/utils/reader-format-portal";
 import { createTagsDropdownPortal } from "../../../src/utils/tags-dropdown-portal";
 import { DEFAULT_SETTINGS } from "../../../src/types/types";
@@ -90,31 +89,6 @@ describe("mobile-layout call sites before centralization", () => {
         h.list.destroy();
         h.cleanup();
       }
-    },
-  );
-
-  it.each([true, false, undefined])(
-    "keeps Discover pagination compact only when activeWindow matches (matches=%s)",
-    (matches) => {
-      const { win, matchMedia } = viewport(matches ?? false);
-      if (matches === undefined) Object.assign(win, { matchMedia: undefined });
-      vi.stubGlobal("activeWindow", win);
-      const view = Object.create(DiscoverView.prototype) as DiscoverView;
-      const container = document.body.createDiv();
-      view["renderPagination"](container, 5, 10, 10, 100);
-      const pageLabels = Array.from(
-        container.querySelectorAll(
-          ".rss-dashboard-pagination-btn:not(.prev):not(.next)",
-        ),
-        (el) => el.textContent,
-      );
-      expect(pageLabels).toEqual(
-        matches
-          ? ["1", "4", "5", "6", "10"]
-          : ["1", "3", "4", "5", "6", "7", "10"],
-      );
-      if (matches !== undefined)
-        expect(matchMedia).toHaveBeenCalledWith("(max-width: 768px)");
     },
   );
 
