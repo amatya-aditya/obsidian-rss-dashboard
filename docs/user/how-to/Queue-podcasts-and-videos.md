@@ -20,6 +20,7 @@ covers:
   - src/views/queue-export.ts
   - src/views/queue-playback.ts
   - src/views/queue-row-drag.ts
+  - src/views/queue-selection.ts
   - src/views/queue-tab.ts
   - src/views/queue-tab-view.ts
   - src/views/queue-view.ts
@@ -109,6 +110,7 @@ Select an item to play it. When it ends, the plugin marks it as read, takes it o
 - Type in the search box to find a title or a feed.
 - Select **Filter** to show only podcasts, videos, started or downloaded items, one tag, or one feed. Playback still follows the whole queue.
 - Select the remove button on an item. On a phone or tablet, swipe the item left.
+- To remove several items together, choose **Select items** at the top, select the items, then choose **Remove**. To select a range, click its first item, then hold `Shift` and click its last one. **Select all** takes the items that the search and the filter show.
 - To empty the queue, select **Queue options → Clear queue**.
 
 Each change shows a notice with **Undo**, which puts everything back in its old place.

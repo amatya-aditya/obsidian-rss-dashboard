@@ -39,6 +39,7 @@ import { attachQueueRowDrag } from "./queue-row-drag";
 import { QueueNowPlaying } from "./queue-now-playing";
 import { exportQueueNote, exportQueuePlaylist } from "./queue-export";
 import { PlayingTimeView } from "./playing-time-view";
+import { QueueSelection } from "./queue-selection";
 
 const LOCK_STORAGE_KEY = "rss-dashboard-queue-locked";
 
@@ -71,6 +72,13 @@ export class QueueView {
   private readonly statistics: PlayingTimeView | null;
   private isShowingStatistics = false;
   private filterButton!: HTMLButtonElement;
+  private selectButton: HTMLButtonElement | null = null;
+  private readonly selection = new QueueSelection({
+    shownKeys: () => this.rowEls().map(({ dataset }) => dataset.queueKey ?? ""),
+    onChange: () => this.showSelected(),
+    remove: (keys) => this.removeSelected(keys),
+    cancel: () => this.setSelecting(false),
+  });
   private isDragging = false;
   private needsRedraw = false;
   private readonly stopListening: () => void;
@@ -114,9 +122,17 @@ export class QueueView {
     this.summaryEl = this.rootEl.createDiv("rss-dashboard-queue-summary");
     this.renderSearch(this.rootEl);
     this.noteEl = this.rootEl.createDiv("rss-dashboard-queue-note");
+    const bar = this.rootEl.createDiv();
     this.listEl = this.rootEl.createDiv({
       cls: "rss-dashboard-queue-list",
       attr: { role: "list", "aria-label": "Queue" },
+    });
+    this.selection.renderBar(bar);
+    this.rootEl.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || !this.selection.isOn) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.setSelecting(false);
     });
     this.redraw();
     this.listEl.scrollTop = scrollTop;
@@ -125,6 +141,7 @@ export class QueueView {
   /** The next render shows the list, also after the Statistics page. */
   resetToList(): void {
     this.isShowingStatistics = false;
+    this.selection.turn(false);
   }
 
   /** Returns from the Statistics page to the list; false when it is not open. */
@@ -184,6 +201,14 @@ export class QueueView {
       onClick: (event) => this.openFilterMenu(event),
     });
     if (!this.host.queue.canEdit()) return;
+    this.selectButton = createIconButton({
+      parent: header,
+      cls: "clickable-icon",
+      label: "Select items",
+      icon: "check-square",
+      pressed: this.selection.isOn,
+      onClick: () => this.setSelecting(!this.selection.isOn),
+    });
     const lockButton = createIconButton({
       parent: header,
       cls: "clickable-icon",
@@ -251,7 +276,9 @@ export class QueueView {
     const scrollTop = this.listEl.scrollTop;
     const focused = this.focusedControl();
     this.listEl.empty();
-    const canMove = queue.canEdit() && !this.isLocked && !isFiltered;
+    this.listEl.toggleClass("is-selecting", this.selection.isOn);
+    const canMove =
+      queue.canEdit() && !this.isLocked && !isFiltered && !this.selection.isOn;
     const inPlayers = queue.keysInPlayers();
     for (const entry of shown) {
       this.renderRow(entry, canMove, inPlayers.has(entry.key));
@@ -265,8 +292,45 @@ export class QueueView {
             : 'The queue is empty. Open the menu of a podcast or video and choose "Add to queue".',
       });
     }
+    this.selection.keepOnly(new Set(shown.map(({ key }) => key)));
+    this.showSelected();
     this.listEl.scrollTop = scrollTop;
     if (focused) this.focusControl(...focused);
+  }
+
+  private rowEls(): HTMLElement[] {
+    return Array.from(
+      this.listEl.querySelectorAll<HTMLElement>("[data-queue-key]"),
+    );
+  }
+
+  /** Puts a checkbox on every row, or takes them away again (#2324). */
+  private setSelecting(isOn: boolean): void {
+    this.selection.turn(isOn);
+    this.selectButton?.setAttribute("aria-pressed", String(isOn));
+    this.redraw();
+    this.selectButton?.focus({ preventScroll: true });
+  }
+
+  private showSelected(): void {
+    for (const row of this.rowEls()) {
+      const isSelected = this.selection.has(row.dataset.queueKey ?? "");
+      row.toggleClass("is-selected", isSelected);
+      const checkbox = row.querySelector("input");
+      if (checkbox) checkbox.checked = isSelected;
+    }
+  }
+
+  private removeSelected(keys: ReadonlySet<string>): void {
+    const items = this.host.queue
+      .items()
+      .filter(({ key }) => keys.has(key))
+      .map(({ item }) => item);
+    this.setSelecting(false);
+    showQueueUndo(
+      `Removed ${items.length} item${items.length === 1 ? "" : "s"} from the queue`,
+      this.host.queue.remove(items),
+    );
   }
 
   private describeQueue(all: readonly QueuedMedia[]): string {
@@ -302,9 +366,7 @@ export class QueueView {
 
   /** Focuses the same control, or the row now in place of a removed one. */
   private focusControl(key: string, action: string, index: number): void {
-    const rows = Array.from(
-      this.listEl.querySelectorAll<HTMLElement>("[data-queue-key]"),
-    );
+    const rows = this.rowEls();
     const row =
       rows.find(({ dataset }) => dataset.queueKey === key) ??
       rows[Math.min(index, rows.length - 1)];
@@ -312,7 +374,9 @@ export class QueueView {
       Array.from(row?.querySelectorAll<HTMLElement>("button") ?? []).find(
         (button) => getIconButtonAction(button) === action,
       ) ??
-      row?.querySelector<HTMLElement>(".rss-dashboard-queue-row-main") ??
+      row?.querySelector<HTMLElement>(
+        "button.rss-dashboard-queue-row-main, input",
+      ) ??
       this.rootEl?.querySelector<HTMLElement>("input");
     control?.focus({ preventScroll: true });
   }
@@ -330,15 +394,17 @@ export class QueueView {
     });
     row.toggleClass("is-current", isInPlayer);
     const content = row.createDiv("rss-dashboard-queue-row-content");
+    const isSelecting = this.selection.isOn;
+    if (isSelecting) this.addCheckbox(content, entry);
     if (canMove) this.addHandle(row, content, entry);
     renderFeedIcon(content, item.feedUrl, item.mediaType, {
       feeds: this.host.getSettings().feeds,
       display: this.host.getSettings().display,
     });
 
-    const main = content.createEl("button", {
+    // While selecting, the checkbox is the control and the row its target.
+    const main = content.createEl(isSelecting ? "div" : "button", {
       cls: "rss-dashboard-queue-row-main",
-      attr: { type: "button" },
     });
     main.createSpan({ cls: "rss-dashboard-queue-title", text: item.title });
     main.createSpan({
@@ -354,6 +420,8 @@ export class QueueView {
         .join(" · "),
     });
     this.addProgress(main, item);
+    if (isSelecting) return;
+    main.setAttribute("type", "button");
     main.addEventListener("click", () => this.host.play(item));
 
     if (queue.canEdit() && !isMobile) {
@@ -376,6 +444,16 @@ export class QueueView {
       onClick: (event) => this.openRowMenu(event, entry),
     });
     this.attachRowGestures(row, content, entry);
+  }
+
+  private addCheckbox(content: HTMLElement, { item, key }: QueuedMedia): void {
+    content.createEl("input", {
+      type: "checkbox",
+      attr: { "aria-label": `Select ${item.title}` },
+    });
+    content.addEventListener("click", (event) =>
+      this.selection.toggle(key, event.shiftKey),
+    );
   }
 
   private attachRowGestures(
@@ -450,9 +528,9 @@ export class QueueView {
     const entries = new Map(
       this.host.queue.items().map(({ key, item }) => [key, item]),
     );
-    const order = Array.from(
-      this.listEl.querySelectorAll<HTMLElement>("[data-queue-key]"),
-    ).flatMap(({ dataset }) => entries.get(dataset.queueKey ?? "") ?? []);
+    const order = this.rowEls().flatMap(
+      ({ dataset }) => entries.get(dataset.queueKey ?? "") ?? [],
+    );
     showQueueUndo("Order changed", this.host.queue.reorder(order));
   }
 
