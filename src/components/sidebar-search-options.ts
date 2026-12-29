@@ -7,7 +7,7 @@ import {
 } from "./sidebar-search-breakdown";
 
 const SEARCH_HINT =
-  "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.";
+  "Search by name or /regular expression/; try feed:news, folder:tech, url:.co.uk, or tag:/^science$/i.";
 
 export interface SidebarSearchOptionsHost {
   /** Read on each use: the sidebar's settings object can be replaced. */
