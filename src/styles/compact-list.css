@@ -167,6 +167,7 @@
   gap: 4px;
   max-width: 40%;
   margin: 0;
+  margin-inline-start: auto;
   overflow: hidden;
 }
 

@@ -122,7 +122,7 @@ describe("compact list rows and row gestures (#2292)", () => {
     expect(text(".rss-dashboard-compact-time")).not.toBe("");
   });
 
-  it("adds tag chips between the title and the preview when an article gets its first tag", () => {
+  it("adds tag chips after the preview when an article gets its first tag", () => {
     const { h, row, article } = setup();
 
     h.list.updateArticleInPlace({
@@ -135,8 +135,8 @@ describe("compact list rows and row gestures (#2292)", () => {
       Array.from(main?.children ?? []).map((el) => el.classList[0]),
     ).toEqual([
       "rss-dashboard-article-title",
-      "rss-dashboard-tag-container",
       "rss-dashboard-compact-preview",
+      "rss-dashboard-tag-container",
     ]);
   });
 

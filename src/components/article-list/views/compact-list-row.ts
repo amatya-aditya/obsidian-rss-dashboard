@@ -48,16 +48,12 @@ const STATE_MARKS = [
   { state: "saved", icon: "save", label: "Saved" },
 ] as const;
 
-/** The tag chips' place on a compact row: between the title and the preview. */
+/** The tag chips' place on a compact row: after the preview, as the tag icons. */
 export function createCompactTagContainer(
   articleEl: HTMLElement,
 ): HTMLElement | null {
   const mainEl = articleEl.querySelector<HTMLElement>(`.${COMPACT_MAIN_CLASS}`);
-  if (!mainEl) return null;
-  const tagsEl = mainEl.createDiv("rss-dashboard-tag-container");
-  const previewEl = mainEl.querySelector(`.${COMPACT_PREVIEW_CLASS}`);
-  if (previewEl) mainEl.insertBefore(tagsEl, previewEl);
-  return tagsEl;
+  return mainEl?.createDiv("rss-dashboard-tag-container") ?? null;
 }
 
 /**
