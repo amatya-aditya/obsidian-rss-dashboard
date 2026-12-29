@@ -11,6 +11,8 @@ const ROWS = [
   "Font",
   "Alignment",
   "Paragraph spacing",
+  "Text width",
+  "Reading colors",
   "Reset reader format",
 ];
 
@@ -60,7 +62,7 @@ afterEach(() => {
 });
 
 describe("Reader settings modal", () => {
-  it("shows the six Reader preferences and Reset reader format", () => {
+  it("shows the eight Reader preferences and Reset reader format", () => {
     const { modal } = openModal();
 
     expect(modal.titleEl.textContent).toBe("Reader settings");
