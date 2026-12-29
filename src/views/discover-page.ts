@@ -16,6 +16,19 @@ import {
   SMALL_WEB_TOPIC,
   VIDEOS_TOPIC,
 } from "../discover/discover-topics";
+import { LiveList } from "../discover/live-list";
+import {
+  APPLE_PODCASTS,
+  KAGI_SMALL_WEB,
+  SMALL_CHANNELS,
+  TOP_PODCASTS,
+} from "../discover/live-sources";
+import {
+  DISCOVER_SOURCES,
+  isSourceOn,
+  setSourceOn,
+  type DiscoverSourceId,
+} from "../discover/source-switches";
 import type { SmallwebEntry } from "../discover/smallweb-atom-feed-parser";
 import {
   AddAllFeedsModal,
@@ -23,6 +36,7 @@ import {
 } from "../modals/add-all-feeds-modal";
 import type { FeedMetadata } from "../types/discover-types";
 import type { Feed } from "../types/types";
+import { closeOnAndroidBack } from "../utils/android-back-guard";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { collectFolderPaths } from "../utils/folder-paths";
 import { createIconButton } from "../utils/icon-button";
@@ -38,7 +52,12 @@ import {
 } from "./discover-adder";
 import { renderDiscoverAvatar } from "./discover-avatar";
 import { DiscoverFeedPage } from "./discover-feed-page";
-import { DiscoverSmallWeb } from "./discover-small-web";
+import { DiscoverFrontPage } from "./discover-front-page";
+import {
+  DiscoverSmallWeb,
+  renderFailure,
+  renderSourceLink,
+} from "./discover-small-web";
 
 const LOOK_STORAGE_KEY = "rss-dashboard-discover-look";
 const FIRST_TOPICS = 6;
@@ -62,15 +81,23 @@ export class DiscoverPage {
   private readonly topics: (DiscoverTopic & { count: number })[];
   private readonly adder: DiscoverAdder;
   private readonly smallWeb: DiscoverSmallWeb;
+  private readonly podcasts: LiveList<FeedMetadata>;
+  private readonly videos: LiveList<FeedMetadata>;
+  private readonly frontPage: DiscoverFrontPage;
   private readonly query: DiscoverQuery;
   private layout: DiscoverLayout;
   private isSearchOpen = false;
   private hasAllTopics = false;
+  private isFront = true;
   private feedPage: DiscoverFeedPage | null = null;
+  private releaseBack: (() => void) | null = null;
+  /** What opened the list from the front page, to give it the focus again. */
+  private frontKey: string | null = null;
   private rootEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
   private listEl: HTMLElement | null = null;
   private listScrollTop = 0;
+  private frontScrollTop = 0;
   private focusedKey: string | null = null;
 
   private readonly topicsLabelId = `rss-discover-topics-${++pageCount}`;
@@ -100,24 +127,43 @@ export class DiscoverPage {
       { ...SMALL_WEB_TOPIC, count: 0 },
       ...catalog,
     ];
-    this.adder = new DiscoverAdder(host, () => this.drawContent());
+    const redraw = (): void => this.drawContent();
+    this.adder = new DiscoverAdder(host, redraw);
+    this.podcasts = new LiveList(host.app, TOP_PODCASTS, redraw);
+    this.videos = new LiveList(host.app, SMALL_CHANNELS, redraw);
     this.smallWeb = new DiscoverSmallWeb({
+      app: host.app,
       getSettings: () => host.settings,
-      onLoaded: () => this.drawContent(),
+      onLoaded: redraw,
       openLink: (url) => this.openLink(url),
       renderAddButton: (parent, entry) => this.renderSmallWebAdd(parent, entry),
+    });
+    this.frontPage = new DiscoverFrontPage({
+      feeds: this.feeds,
+      catalogTopics: catalog,
+      podcasts: this.podcasts,
+      videos: this.videos,
+      smallWeb: this.smallWeb,
+      isOn: (source) => this.isOn(source),
+      isAdded: ({ url }) => this.adder.findFeed(url) !== undefined,
+      isAddingAll: () => this.adder.isAddingAll(),
+      openTopic: (id) => this.openTopic(id),
+      addPack: (feeds, folder) => void this.adder.addAll(feeds, () => folder),
+      renderCard: (list, feed) =>
+        this.renderFeed(list, this.withCatalogCopy(feed), true),
+      redraw,
     });
   }
 
   render(parent: HTMLElement): void {
-    this.feedPage?.catchBack(true);
     this.rootEl = parent.createDiv("rss-dashboard-discover");
     this.draw();
   }
 
   /** Runs when the dashboard shows something else, so Back is not taken. */
   hide(): void {
-    this.feedPage?.catchBack(false);
+    this.releaseBack?.();
+    this.releaseBack = null;
     this.rootEl = null;
   }
 
@@ -127,24 +173,52 @@ export class DiscoverPage {
     this.hide();
   }
 
-  /** The next render shows the list, also after the page of a feed. */
-  resetToList(): void {
-    this.feedPage?.close();
-    this.feedPage = null;
+  /** The next render shows the front page. */
+  resetToFront(): void {
+    this.closeFeed();
+    this.isFront = true;
+    this.frontScrollTop = 0;
   }
 
-  /** Returns from the page of a feed to the list; false when none is open. */
-  closeFeed(): boolean {
+  /** Returns to the page before this one; false on the front page. */
+  goBack(): boolean {
     const { feedPage } = this;
-    if (!feedPage) return false;
-    this.resetToList();
-    this.focusedKey = `feed:${feedPage.feed.id}`;
+    if (feedPage) {
+      this.closeFeed();
+      this.focusedKey = `feed:${feedPage.feed.id}`;
+    } else if (this.isFront) {
+      return false;
+    } else {
+      this.isFront = true;
+      this.focusedKey = this.frontKey;
+    }
     this.draw();
     return true;
   }
 
+  private closeFeed(): void {
+    this.feedPage?.close();
+    this.feedPage = null;
+  }
+
+  /** Shows a topic in the full list, without the last search and type. */
+  private openTopic(topicId: string): void {
+    this.rememberState();
+    this.frontKey = this.focusedKey ?? `open:${topicId}`;
+    this.isFront = false;
+    this.isSearchOpen = false;
+    this.focusedKey = "lead";
+    this.listScrollTop = 0;
+    Object.assign(this.query, { topicId, type: "", text: "" });
+    this.draw();
+  }
+
   focusSearch(): void {
-    if (this.feedPage) this.resetToList();
+    if (this.feedPage) {
+      this.closeFeed();
+      this.listEl = null; // The scroll place of the feed is not worth keeping.
+    }
+    if (this.isFront) this.openTopic(ALL_TOPICS.id);
     this.isSearchOpen = true;
     this.focusedKey = SEARCH_KEY;
     this.draw();
@@ -157,7 +231,11 @@ export class DiscoverPage {
       active && this.rootEl?.contains(active)
         ? (active.getAttribute("data-discover-key") ?? null)
         : null;
-    if (this.listEl && !this.feedPage) {
+    if (!this.listEl || this.feedPage) return;
+    if (this.isFront) {
+      this.frontScrollTop = this.listEl.scrollTop;
+      this.frontPage.rememberShelves(this.listEl);
+    } else {
       this.listScrollTop = this.listEl.scrollTop;
     }
   }
@@ -199,6 +277,9 @@ export class DiscoverPage {
     if (feedPage) {
       this.renderFeedHeader(rootEl, feedPage.feed);
       this.statusEl = this.createStatus(rootEl);
+    } else if (this.isFront) {
+      this.renderHeader(rootEl);
+      this.statusEl = null;
     } else {
       this.renderHeader(rootEl);
       this.statusEl = this.createStatus(rootEl);
@@ -206,10 +287,119 @@ export class DiscoverPage {
       this.renderTopics(rootEl);
     }
     this.listEl = rootEl.createDiv("rss-dashboard-discover-content");
-    if (this.isSmallWeb() && !feedPage) void this.smallWeb.load();
+    if (!feedPage) this.loadLiveLists();
     this.fillContent();
-    this.listEl.scrollTop = feedPage ? 0 : this.listScrollTop;
+    this.listEl.scrollTop = feedPage
+      ? 0
+      : this.isFront
+        ? this.frontScrollTop
+        : this.listScrollTop;
     this.restoreFocus();
+    this.catchBack();
+  }
+
+  /** Takes the next Android Back press while there is a page to go back to. */
+  private catchBack(): void {
+    const canGoBack = this.feedPage !== null || !this.isFront;
+    if (!canGoBack) {
+      this.releaseBack?.();
+      this.releaseBack = null;
+      return;
+    }
+    this.releaseBack ??= closeOnAndroidBack(this.host.app, () => {
+      this.releaseBack = null;
+      this.goBack();
+    });
+  }
+
+  // --- Live lists ---
+
+  private isOn(source: DiscoverSourceId): boolean {
+    return isSourceOn(this.host.settings, source);
+  }
+
+  private switchSource(source: DiscoverSourceId, isOn: boolean): void {
+    setSourceOn(this.host.settings, source, isOn);
+  }
+
+  /** Loads only what the open page shows. */
+  private loadLiveLists(): void {
+    const { topicId } = this.query;
+    const isShown = (topic: DiscoverTopic): boolean =>
+      this.isFront || topicId === topic.id;
+    if (isShown(PODCASTS_TOPIC) && this.isOn("apple"))
+      void this.podcasts.load();
+    if (isShown(VIDEOS_TOPIC) && this.isOn("kagi")) void this.videos.load();
+    if (isShown(SMALL_WEB_TOPIC)) this.smallWeb.load();
+  }
+
+  private liveList(topicId: string): LiveList<FeedMetadata> | null {
+    if (topicId === PODCASTS_TOPIC.id) {
+      return this.isOn("apple") ? this.podcasts : null;
+    }
+    return topicId === VIDEOS_TOPIC.id && this.isOn("kagi")
+      ? this.videos
+      : null;
+  }
+
+  /** The feeds of a topic: the catalog, and what its live list adds. */
+  private feedsFor(topicId: string): FeedMetadata[] {
+    const live = this.liveList(topicId)?.items ?? [];
+    return [
+      ...this.feeds,
+      ...live.filter((feed) => this.withCatalogCopy(feed) === feed),
+    ];
+  }
+
+  /** The same feed from our catalog, where a live list has it too. */
+  private withCatalogCopy(feed: FeedMetadata): FeedMetadata {
+    const title = feed.title.toLowerCase();
+    return (
+      this.feeds.find(
+        (one) =>
+          one.url === feed.url ||
+          (one.type === feed.type && one.title.toLowerCase() === title),
+      ) ?? feed
+    );
+  }
+
+  private renderLiveNote(parent: HTMLElement): void {
+    const list = this.liveList(this.query.topicId);
+    if (!list) return;
+    const isPodcasts = list === this.podcasts;
+    const source = isPodcasts ? APPLE_PODCASTS : KAGI_SMALL_WEB;
+    if (list.hasFailed) {
+      renderFailure(parent, source.name, () => {
+        void list.load(true);
+        this.drawContent();
+      });
+      return;
+    }
+    const note = parent.createDiv("rss-dashboard-discover-note");
+    note.appendText(
+      isPodcasts
+        ? "Our own list, with the most popular shows on "
+        : "Our own list, with small channels from ",
+    );
+    renderSourceLink(note, source);
+  }
+
+  private renderLiveListsOff(parent: HTMLElement): void {
+    const notice = parent.createDiv("rss-dashboard-discover-empty");
+    notice.createDiv({
+      text: "These posts come from other services, and both are switched off.",
+    });
+    notice
+      .createEl("button", {
+        text: "Turn them on",
+        attr: { type: "button", "data-discover-key": "live-lists" },
+      })
+      .addEventListener("click", () => {
+        this.switchSource("kagi", true);
+        this.switchSource("bear", true);
+        void this.host.saveSettings();
+        this.draw();
+      });
   }
 
   /** Draws the feeds again, and keeps the search field and the scroll place. */
@@ -228,9 +418,9 @@ export class DiscoverPage {
 
   private fillContent(): void {
     const { listEl, statusEl } = this;
-    if (!listEl || !statusEl) return;
+    if (!listEl) return;
     listEl.empty();
-    statusEl.empty();
+    statusEl?.empty();
     if (this.feedPage) {
       const { type, domain } = this.feedPage.feed;
       this.addStatus("rss", type);
@@ -238,20 +428,30 @@ export class DiscoverPage {
       this.feedPage.render(listEl);
       return;
     }
+    if (this.isFront) {
+      this.frontPage.render(listEl);
+      return;
+    }
     this.renderPastedAddress(listEl);
-    const { text } = this.query;
+    const { text, topicId } = this.query;
     if (this.isSmallWeb()) {
+      if (!this.isOn("kagi") && !this.isOn("bear")) {
+        this.renderLiveListsOff(listEl);
+        return;
+      }
       this.smallWeb.render(listEl, text);
       this.addStatus("list", this.smallWeb.describe(text));
       return;
     }
-    const shown = queryFeeds(this.feeds, this.query);
+    const feeds = this.feedsFor(topicId);
+    const shown = queryFeeds(feeds, this.query);
     const added = shown.filter(({ url }) => this.adder.findFeed(url)).length;
     this.addStatus(
       "list",
       `${shown.length} feed${shown.length === 1 ? "" : "s"}`,
     );
     this.addStatus("check", `${added} added`, "is-refresh");
+    this.renderLiveNote(listEl);
     this.renderFeeds(listEl, shown);
   }
 
@@ -288,26 +488,34 @@ export class DiscoverPage {
   }
 
   private renderHeader(parent: HTMLElement): void {
-    const right = this.createHeader(
-      parent,
-      this.query.topicId === ALL_TOPICS.id ? "Discover" : this.query.topicId,
-      {
-        label: "Toggle sidebar",
-        icon: "sidebar",
-        onClick: () => this.host.toggleSidebar(),
-      },
-    );
+    const { isFront } = this;
+    const { topicId } = this.query;
+    const right = isFront
+      ? this.createHeader(parent, "Discover", {
+          label: "Toggle sidebar",
+          icon: "sidebar",
+          onClick: () => this.host.toggleSidebar(),
+        })
+      : this.createHeader(
+          parent,
+          topicId === ALL_TOPICS.id ? "All topics" : topicId,
+          {
+            label: "Back to the front page",
+            icon: "arrow-left",
+            onClick: () => this.goBack(),
+          },
+        );
     const search = createIconButton({
       parent: right,
       cls: "rss-dashboard-hamburger-button clickable-icon",
       label: "Search feeds",
       icon: "search",
-      expanded: this.isSearchOpen,
+      expanded: !isFront && this.isSearchOpen,
       onClick: () => this.toggleSearch(),
     });
     search.dataset.discoverKey = "search-button";
-    search.toggleClass("is-menu-open", this.isSearchOpen);
-    if (this.isSmallWeb()) return;
+    search.toggleClass("is-menu-open", !isFront && this.isSearchOpen);
+    if (isFront || this.isSmallWeb()) return;
     const menu = createIconButton({
       parent: right,
       cls: "rss-dashboard-hamburger-button clickable-icon",
@@ -326,7 +534,7 @@ export class DiscoverPage {
     const right = this.createHeader(parent, feed.title, {
       label: "Back to Discover",
       icon: "arrow-left",
-      onClick: () => this.closeFeed(),
+      onClick: () => this.goBack(),
     });
     this.renderAddButton(right, feed);
   }
@@ -352,7 +560,7 @@ export class DiscoverPage {
   }
 
   private toggleSearch(): void {
-    if (!this.isSearchOpen) {
+    if (this.isFront || !this.isSearchOpen) {
       this.focusSearch();
       return;
     }
@@ -412,7 +620,7 @@ export class DiscoverPage {
       });
       setIcon(button.createSpan("rss-dashboard-discover-icon"), topic.icon);
       button.createSpan({ text: topic.id });
-      if (topic.count > 0) {
+      if (topic.count > 0 && !hasLiveFeeds(topic.id)) {
         button.createSpan({
           cls: "rss-dashboard-discover-count",
           text: String(topic.count),
@@ -539,7 +747,6 @@ export class DiscoverPage {
       app: this.host.app,
       getSettings: () => this.host.settings,
       onLoaded: () => this.drawContent(),
-      onBack: () => this.closeFeed(),
       openLink: (url) => this.openLink(url),
     });
     this.focusedKey = "lead";
@@ -557,12 +764,13 @@ export class DiscoverPage {
   }
 
   private renderSmallWebAdd(parent: HTMLElement, entry: SmallwebEntry): void {
+    const address = entry.feedUrl ?? entry.blogUrl;
     this.renderAdd(parent, {
-      key: entry.blogUrl,
+      key: address,
       title: entry.blogName,
       add: () =>
         this.adder.addFromPage({
-          address: entry.blogUrl,
+          address,
           title: entry.blogName,
           notFound: `"${entry.blogName}" has no feed that could be found.`,
         }),
@@ -636,13 +844,6 @@ export class DiscoverPage {
         ? "You have all of these"
         : `${left.length} of ${shown.length} not added yet`,
     );
-    createLabelButton(row, {
-      icon: "arrow-up-down",
-      text: DISCOVER_SORTS[this.query.sort],
-      label: `Sort: ${DISCOVER_SORTS[this.query.sort]}`,
-      key: "sort",
-      onClick: (event) => this.openSortMenu(event),
-    }).setAttribute("aria-haspopup", "menu");
     const isAdding = this.adder.isAddingAll();
     const button = createLabelButton(row, {
       icon: isAdding ? "loader-2" : "plus",
@@ -683,22 +884,6 @@ export class DiscoverPage {
 
   // --- Menus ---
 
-  private openSortMenu(event: MouseEvent): void {
-    const menu = new Menu();
-    for (const sort of Object.keys(DISCOVER_SORTS) as DiscoverSort[]) {
-      menu.addItem((item) =>
-        item
-          .setTitle(DISCOVER_SORTS[sort])
-          .setChecked(sort === this.query.sort)
-          .onClick(() => {
-            this.change({ sort });
-            this.saveLook();
-          }),
-      );
-    }
-    showBelow(menu, event.currentTarget as HTMLElement);
-  }
-
   private openViewMenu(event: MouseEvent): void {
     const menu = new Menu();
     const layouts: [DiscoverLayout, string][] = [
@@ -718,7 +903,9 @@ export class DiscoverPage {
       );
     }
     menu.addSeparator();
-    const types = this.feeds
+    this.addSortAndSources(menu);
+    menu.addSeparator();
+    const types = this.feedsFor(this.query.topicId)
       .filter((feed) => isInTopic(feed, this.query.topicId))
       .map((feed) => feed.type)
       .sort((a, b) => a.localeCompare(b));
@@ -732,6 +919,38 @@ export class DiscoverPage {
     }
     showBelow(menu, event.currentTarget as HTMLElement);
   }
+
+  private addSortAndSources(menu: Menu): void {
+    for (const sort of Object.keys(DISCOVER_SORTS) as DiscoverSort[]) {
+      menu.addItem((item) =>
+        item
+          .setTitle(DISCOVER_SORTS[sort])
+          .setChecked(sort === this.query.sort)
+          .onClick(() => {
+            this.change({ sort });
+            this.saveLook();
+          }),
+      );
+    }
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle("Live lists").setIsLabel(true));
+    for (const { id, label } of DISCOVER_SOURCES) {
+      menu.addItem((item) =>
+        item
+          .setTitle(label)
+          .setChecked(this.isOn(id))
+          .onClick(() => {
+            this.switchSource(id, !this.isOn(id));
+            void this.host.saveSettings();
+            this.draw();
+          }),
+      );
+    }
+  }
+}
+
+function hasLiveFeeds(topicId: string): boolean {
+  return topicId === PODCASTS_TOPIC.id || topicId === VIDEOS_TOPIC.id;
 }
 
 function topicClass(topic: DiscoverTopic): string {

@@ -7,7 +7,6 @@ import {
 import { fetchFeedXml } from "../services/feed-parser";
 import type { FeedMetadata } from "../types/discover-types";
 import type { FeedItem, RssDashboardSettings } from "../types/types";
-import { closeOnAndroidBack } from "../utils/android-back-guard";
 import { feedProxyFromSettings } from "../utils/proxy-utils";
 
 export interface DiscoverFeedPageHost {
@@ -15,7 +14,6 @@ export interface DiscoverFeedPageHost {
   getSettings: () => RssDashboardSettings;
   /** Runs when the articles have arrived, or could not be loaded. */
   onLoaded: () => void;
-  onBack: () => void;
   openLink: (url: string) => void;
 }
 
@@ -38,32 +36,16 @@ export class DiscoverFeedPage {
   private error: string | null = null;
   private isLoading = true;
   private isClosed = false;
-  private releaseBack: (() => void) | null = null;
 
   constructor(
     readonly feed: FeedMetadata,
     private readonly host: DiscoverFeedPageHost,
   ) {
-    this.catchBack(true);
     void this.load();
   }
 
   close(): void {
     this.isClosed = true;
-    this.catchBack(false);
-  }
-
-  /** Takes the next Android Back press, unless another page is in front. */
-  catchBack(isWanted: boolean): void {
-    if (!isWanted) {
-      this.releaseBack?.();
-      this.releaseBack = null;
-    } else if (!this.releaseBack && !this.isClosed) {
-      this.releaseBack = closeOnAndroidBack(this.host.app, () => {
-        this.releaseBack = null;
-        this.host.onBack();
-      });
-    }
   }
 
   render(parent: HTMLElement): void {

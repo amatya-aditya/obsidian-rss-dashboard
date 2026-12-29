@@ -800,6 +800,10 @@ export interface RssDashboardSettings {
   readerViewLocation: ReaderViewLocation;
   savedArticleOpenLocation: ViewLocation;
   useWebViewer: boolean;
+  /** The services Discover takes lists from (#2322). On when absent. */
+  discoverSources?: Partial<Record<"kagi" | "apple" | "bear", boolean>>;
+  /** The one switch of the test builds, read where a source has none. */
+  discoverLiveLists?: boolean;
 
   corsProxyEnabled: boolean;
   corsProxyUrl: string;

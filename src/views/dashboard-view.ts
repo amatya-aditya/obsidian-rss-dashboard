@@ -3505,7 +3505,7 @@ export class RssDashboardView extends ItemView {
       this.selectedFeeds.length > 0;
     this.clearArticleSelection();
     this.queueView?.resetToList();
-    this.discoverPage?.resetToList();
+    this.discoverPage?.resetToFront();
     this.inlineArticle = null;
     this.selectedFolders = [];
     this.selectedFeeds = [];
@@ -4045,7 +4045,7 @@ export class RssDashboardView extends ItemView {
         return;
       }
       if (this.isQueueOpen() && this.queueView?.closeStatistics()) return;
-      if (this.isDiscoverOpen() && this.discoverPage?.closeFeed()) return;
+      if (this.isDiscoverOpen() && this.discoverPage?.goBack()) return;
       this.openMobileSidebar();
       return;
     }

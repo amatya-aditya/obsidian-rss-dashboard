@@ -3,6 +3,7 @@ type: reference
 since: 1.0.0
 verified: 9bb49ab4
 covers:
+  - src/discover/live-sources.ts
   - src/services/apple-podcasts-service.ts
   - src/services/feed-parser/feed-fetch-direct.ts
   - src/services/feed-parser/feed-fetch-proxies.ts
@@ -88,6 +89,17 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 | **YouTube**, `img.youtube.com`               | A YouTube item is shown with its thumbnail                                        | The video's ID                     | Turn off **Show cover images** for the article list                                                     |
 | **GitHub**, `raw.githubusercontent.com`      | The What's New window opens after an update, or from **About**. _Added in 2.7.0._ | A request for the window's picture | No setting                                                                                              |
 
+### Live lists in Discover
+
+_Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop one, turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover** in **Settings → RSS Dashboard → General → Global feeds**, or in the menu at the top of a topic in Discover.
+
+| Contacts                                                         | When              | What is sent                                                                                                                          |
+| ---------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Apple**, `rss.marketingtools.apple.com` and `itunes.apple.com` | You open Discover | The region of your system language, such as `us`, to get the podcast chart of that region. Then the IDs of the podcasts in the chart. |
+| **GitHub**, `raw.githubusercontent.com`                          | You open Discover | A request for Kagi's list of small YouTube channels                                                                                   |
+| **Kagi Small Web**, `kagi.com`                                   | You open Discover | A request for the list of recent posts                                                                                                |
+| **Bear Blog**, `bearblog.dev`                                    | You open Discover | A request for the list of popular posts                                                                                               |
+
 ## Used only when you use the feature
 
 | Contacts                                          | When                                                                                                        | What is sent                                               | How to stop it                                                             |
@@ -99,8 +111,7 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 | **iTunes**, `itunes.apple.com`                    | You add a podcast with an Apple Podcasts or Pocket Casts link, or select Apple Podcasts in the podcast menu | The podcast's name or ID                                   | Use the podcast's feed address. **Apple podcast links** is off by default. |
 | **Pocket Casts**, through the backup routes above | You add a podcast with a Pocket Casts link that iTunes cannot match                                         | The link                                                   | Turn off **Enable CORS proxy**                                             |
 | **Mastodon servers**                              | You add a Mastodon profile                                                                                  | A request for the profile page                             | Do not add Mastodon profiles                                               |
-| **Kagi Small Web**, `kagi.com`                    | You open the **Small Web** topic in Discover. _Added in 2.2.0._                                             | A request for the public list                              | Do not open the topic                                                      |
-| **Blogs in Kagi Small Web**                       | You add a blog                                                                                              | Requests for the blog's page and for common feed addresses | Do not add blogs from this topic                                           |
+| **Blogs in the Small Web topic**                  | You add a blog                                                                                              | Requests for the blog's page and for common feed addresses | Do not add blogs from this topic                                           |
 | **Feed websites in Discover**                     | You select a feed to see its latest articles, or add it                                                     | A request for the feed address                             | Do not select the feed                                                     |
 | **Podcast hosts**, for downloads                  | You download an episode. _Added in 2.9.0._                                                                  | A request for the audio file                               | Do not download episodes                                                   |
 | **Your browser**                                  | You select a link, such as **Watch on YouTube**, or a link on the About page                                | Whatever your browser sends                                | Do not select the link                                                     |
@@ -126,7 +137,7 @@ FreshRSS is contacted when you select **Test connection**, when you refresh the 
 2. In **Sidebar**, leave the three feed icon settings above turned off.
 3. In **Display**, turn off **Show cover images**.
 4. Leave **Auto-refresh interval** off, and refresh when you choose.
-5. Do not open the **Small Web** topic in Discover.
+5. In **General**, turn off **Kagi in Discover**, **Apple Podcasts in Discover** and **Bear Blog in Discover**.
 
 ## Related pages
 
