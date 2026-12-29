@@ -153,12 +153,10 @@ describe("Previous and Next article in the inline Reader (#2350)", () => {
     direction: "Previous" | "Next",
     expected: string,
   ): Promise<void> {
-    Array.from(
-      view.containerEl.querySelectorAll<HTMLElement>(
-        ".inline-reader-content nav button",
-      ),
-    )
-      .find((button) => button.textContent?.startsWith(direction))
+    view.containerEl
+      .querySelector<HTMLElement>(
+        `.inline-reader-content nav button.is-${direction.toLowerCase()}`,
+      )
       ?.click();
     await vi.waitFor(() => expect(title(view)).toBe(expected));
   }

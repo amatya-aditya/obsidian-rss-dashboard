@@ -4200,6 +4200,7 @@ export class RssDashboardView extends ItemView {
     return {
       previous: this.readingOrder.neighbor(item, -1),
       next: this.readingOrder.neighbor(item, 1),
+      showImages: this.settings.display.showCoverImage,
       open: (article) => void this.openNeighbor(article),
     };
   }
