@@ -36,6 +36,7 @@ import { addQueuePlaceItems, type QueuePlace } from "./queue-tab";
 import { addPodcastAudioMenuItem } from "./podcast-download-menu";
 import { showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
+import { QueueNowPlaying } from "./queue-now-playing";
 import { exportQueueNote, exportQueuePlaylist } from "./queue-export";
 import { PlayingTimeView } from "./playing-time-view";
 
@@ -66,6 +67,7 @@ export class QueueView {
   private summaryEl!: HTMLElement;
   private noteEl!: HTMLElement;
   private listEl!: HTMLElement;
+  private nowPlaying: QueueNowPlaying | null = null;
   private readonly statistics: PlayingTimeView | null;
   private isShowingStatistics = false;
   private filterButton!: HTMLButtonElement;
@@ -90,18 +92,25 @@ export class QueueView {
 
   destroy(): void {
     this.stopListening();
+    this.nowPlaying?.destroy();
     this.rootEl = null;
   }
 
   render(parent: HTMLElement): void {
     const scrollTop = (this.listEl as HTMLElement | undefined)?.scrollTop ?? 0;
     this.isDragging = false;
+    this.nowPlaying?.destroy();
+    this.nowPlaying = null;
     this.rootEl = parent.createDiv("rss-dashboard-queue");
     if (this.isShowingStatistics && this.statistics) {
       this.statistics.render(this.rootEl);
       return;
     }
     this.renderHeader(this.rootEl);
+    this.nowPlaying = new QueueNowPlaying(
+      this.rootEl,
+      this.host.queue.nowPlaying,
+    );
     this.summaryEl = this.rootEl.createDiv("rss-dashboard-queue-summary");
     this.renderSearch(this.rootEl);
     this.noteEl = this.rootEl.createDiv("rss-dashboard-queue-note");

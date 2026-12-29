@@ -8,6 +8,7 @@ import type {
 import { isPlayedToEnd } from "../utils/media-length";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { resolveVideoSource } from "../utils/video-source";
+import { NowPlayingPlayers } from "./now-playing";
 import type { PlaybackRecords } from "./playback-records";
 import { getEffectiveDateMs } from "./feed-parser/feed-retention.js";
 import { KeywordFilterService } from "./keyword-filter-service";
@@ -87,6 +88,7 @@ export function canAutoQueue(feed: Feed): boolean {
 
 /** The one playback queue (#2295): what is in it, and what plays next. */
 export class PlaybackQueueService {
+  readonly nowPlaying = new NowPlayingPlayers();
   private readonly listeners = new Set<() => void>();
   /** The item each open player holds. */
   private readonly playing = new Map<object, PlaybackQueueEntry>();

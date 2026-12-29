@@ -574,7 +574,12 @@ export class PodcastPlayer {
     this.renderEpisodeDetailsUnderProgress();
 
     if (this.currentItem) {
-      this.queue?.render(this.container, this.currentItem, this.theme);
+      this.queue?.render(
+        this.container,
+        this.currentItem,
+        () => this.togglePlayback(),
+        this.theme,
+      );
     }
 
     this.playlistWindowStart = undefined;

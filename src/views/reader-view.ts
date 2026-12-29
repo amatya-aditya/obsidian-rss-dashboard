@@ -3453,6 +3453,24 @@ export class ReaderView extends ItemView {
     });
   }
 
+  /** Tells the queue what the video does. Returns its play and pause. */
+  private connectVideoToQueue(
+    video: HTMLVideoElement,
+    item: FeedItem,
+  ): () => void {
+    this.nameOnLockScreen(video, item);
+    video.addEventListener("timeupdate", () => {
+      if (video.paused) return;
+      const { currentTime, playbackRate } = video;
+      this.queuePlayback?.notePlaying(item, currentTime, playbackRate);
+    });
+    video.addEventListener("pause", () => this.queuePlayback?.notePaused());
+    return () => {
+      if (video.paused) void video.play().catch(() => undefined);
+      else video.pause();
+    };
+  }
+
   private async displayVideoPodcast(item: FeedItem): Promise<void> {
     if (this.podcastPlayer) {
       this.podcastPlayer.destroy();
@@ -3466,6 +3484,7 @@ export class ReaderView extends ItemView {
       cls: "rss-reader-video-podcast-container enhanced",
     });
 
+    let toggle: (() => void) | undefined;
     if (item.videoUrl) {
       const video = container.createEl("video", {
         cls: "rss-reader-video",
@@ -3481,6 +3500,8 @@ export class ReaderView extends ItemView {
         },
       });
       video.appendText("Your browser does not support the video tag.");
+
+      toggle = this.connectVideoToQueue(video, item);
 
       const progressEnabled = this.settings.media.rememberPlaybackProgress;
 
@@ -3515,7 +3536,6 @@ export class ReaderView extends ItemView {
           reportProgress();
         }
       });
-      this.nameOnLockScreen(video, item);
       video.addEventListener("pause", () => reportProgress(true));
       video.addEventListener("ended", () => {
         reportProgress(true);
@@ -3551,7 +3571,7 @@ export class ReaderView extends ItemView {
         : "Unknown date",
       cls: "rss-video-date",
     });
-    this.queuePlayback?.render(container, item);
+    this.queuePlayback?.render(container, item, toggle);
 
     const relatedContainer = container.createDiv({
       cls: "rss-video-related",
