@@ -54,6 +54,7 @@ export function renderFeedIcon(
         );
       },
       "rss-dashboard-article-feed-icon-img",
+      MediaService.squareIconSiteUrl(feed),
     );
   } else if (MastodonService.isResolvedFeedUrl(feedUrl)) {
     renderMastodonFallbackIcon(iconContainer, feedUrl, context);
@@ -106,6 +107,7 @@ export function renderHeaderFeedIcon(
         );
       },
       "rss-dashboard-header-feed-icon-img",
+      MediaService.squareIconSiteUrl(feed),
     );
   } else if (MastodonService.isResolvedFeedUrl(feedUrl)) {
     renderHeaderMastodonFallbackIcon(container, feedUrl, context);

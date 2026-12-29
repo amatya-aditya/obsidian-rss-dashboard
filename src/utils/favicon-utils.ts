@@ -1,3 +1,5 @@
+import { improveIconContrast, resetIconContrastCache } from "./icon-contrast";
+
 export const TRANSPARENT_PIXEL =
   "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
@@ -14,7 +16,18 @@ const feedIconFailureCounts = new Map<string, number>();
 export function resetFeedIconFailureCache(): void {
   failedFeedIconUrls.clear();
   feedIconFailureCounts.clear();
+  resetIconContrastCache();
 }
+
+function hostName(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+export const DISCOVER_AVATAR_CLASS = "rss-dashboard-discover-avatar-img";
 
 export function createSafeIconImage(
   container: HTMLElement,
@@ -22,6 +35,8 @@ export function createSafeIconImage(
   alt: string,
   onErrorFallback: () => void,
   cssClass?: string,
+  /** The feed's website, for a square icon in place of a wide wordmark. */
+  siteUrl?: string,
 ): HTMLImageElement {
   const img = container.createEl("img", {
     attr: { src, alt },
@@ -29,7 +44,17 @@ export function createSafeIconImage(
   });
 
   img.onload = () => {
+    // Once only: swapping in the square icon loads the element again.
+    img.onload = null;
     feedIconFailureCounts.delete(src);
+    if (cssClass === DISCOVER_AVATAR_CLASS) return;
+    // The full host name: extractDomain would cut bbc.co.uk down to co.uk.
+    const domain = siteUrl ? hostName(siteUrl) : "";
+    void improveIconContrast(
+      img,
+      src,
+      domain ? getFaviconUrl(domain) : undefined,
+    );
   };
 
   img.onerror = () => {

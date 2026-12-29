@@ -85,9 +85,16 @@ export function renderFeedIcon(
     feedIcon.addClass("podcast");
   } else if (MediaService.shouldShowFeedIcon(feed, settings.display)) {
     if (feed.iconUrl && !failedFeedIconUrls.has(feed.iconUrl)) {
-      createSafeIconImage(feedIcon, feed.iconUrl, feed.title, () => {
-        renderFallbackFeedIcon(feedIcon, settings);
-      });
+      createSafeIconImage(
+        feedIcon,
+        feed.iconUrl,
+        feed.title,
+        () => {
+          renderFallbackFeedIcon(feedIcon, settings);
+        },
+        undefined,
+        MediaService.squareIconSiteUrl(feed),
+      );
     } else {
       renderFallbackFeedIcon(feedIcon, settings);
     }
