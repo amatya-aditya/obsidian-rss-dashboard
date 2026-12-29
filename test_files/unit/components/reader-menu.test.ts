@@ -32,7 +32,11 @@ describe("Reader menu", () => {
   let anchor: HTMLElement;
 
   const open = (item: FeedItem, options: Partial<ReaderMenuOptions> = {}) =>
-    showReaderMenu(anchor, item, { settings: DEFAULT_SETTINGS, ...options });
+    showReaderMenu(anchor, item, {
+      settings: DEFAULT_SETTINGS,
+      onFind: () => undefined,
+      ...options,
+    });
 
   beforeEach(() => {
     anchor = activeDocument.body.createEl("button");
@@ -47,6 +51,7 @@ describe("Reader menu", () => {
     open(makeItem());
 
     expect(titles()).toEqual([
+      "Find in article",
       "Open in browser",
       "Copy article URL",
       "Copy feed URL",
@@ -56,7 +61,7 @@ describe("Reader menu", () => {
   it("leaves out what the item has no URL for", () => {
     open(makeItem({ link: "", feedUrl: "" }));
 
-    expect(titles()).toEqual([]);
+    expect(titles()).toEqual(["Find in article"]);
   });
 
   it("adds the queue actions and the cover action it is given", () => {

@@ -16,6 +16,7 @@ export interface ReaderMenuOptions {
   settings: RssDashboardSettings;
   addQueueItems?: (menu: Menu, item: FeedItem) => void;
   coverAction?: ReaderCoverAction | null;
+  onFind: () => void;
 }
 
 function showBelow(menu: Menu, anchor: HTMLElement | null): void {
@@ -108,9 +109,12 @@ export function showReaderMenu(
   item: FeedItem,
   options: ReaderMenuOptions,
 ): void {
-  const { settings, addQueueItems, coverAction } = options;
+  const { settings, addQueueItems, coverAction, onFind } = options;
   const menu = new Menu();
 
+  menu.addItem((entry) =>
+    entry.setTitle("Find in article").setIcon("search").onClick(onFind),
+  );
   if (item.mediaType === "podcast" || resolveItemExternalUrl(item)) {
     menu.addItem((entry) =>
       entry

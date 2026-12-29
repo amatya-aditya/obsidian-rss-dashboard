@@ -77,6 +77,7 @@ import {
 } from "../utils/swipe-gesture";
 import { createIconButton } from "../utils/icon-button";
 import { renderReaderArticle } from "../components/reader-article";
+import { ReaderFind } from "../components/reader-find-bar";
 import { fetchStarredImport } from "../components/reader-starred-import";
 import {
   renderReaderToolbar,
@@ -180,6 +181,11 @@ export class ReaderView extends ItemView {
   private clearLockScreen?: () => void;
   private menuButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
+  private readonly find = new ReaderFind(() =>
+    this.currentItem && this.readingContainer
+      ? { content: this.readingContainer, item: this.currentItem }
+      : null,
+  );
   private storageNotices: HTMLElement[] = [];
   private titleElement!: HTMLElement;
   private articleSaverProvider: () => ArticleSaver;
@@ -482,6 +488,7 @@ export class ReaderView extends ItemView {
   private setupScope() {
     if (this.scope) {
       setupReaderHotkeys(this.scope, this);
+      this.find.registerHotkey(this.scope);
     }
   }
 
@@ -1382,6 +1389,7 @@ export class ReaderView extends ItemView {
       settings: this.settings,
       addQueueItems: this.addQueueItems,
       coverAction: this.getDashboardView()?.getReaderCoverAction(item),
+      onFind: () => this.find.open(),
     });
   }
 
@@ -1395,6 +1403,7 @@ export class ReaderView extends ItemView {
     this.invalidateDisplay();
     this.queuePlayback?.destroy();
     this.closeTagsDropdown();
+    this.find.close();
 
     if (this.readerFormatPortal) {
       this.readerFormatPortal.close(true);
@@ -1582,6 +1591,7 @@ export class ReaderView extends ItemView {
     this.currentFetchedArticleReferencesAndCredits = undefined;
     this.currentFullContentFetchAttempted = false;
     this.syncReaderTitle();
+    this.find.redrawn();
 
     // The podcast route extracts an audio URL from the show notes, so the
     // toolbar's audio control binds after the route resolves (#1911).

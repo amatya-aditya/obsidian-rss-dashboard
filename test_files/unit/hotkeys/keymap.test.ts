@@ -15,7 +15,12 @@ import { READER_ACTIONS } from "../../../src/hotkeys/reader-hotkeys";
 import { SHORTCUT_SECTIONS } from "../../../src/modals/shortcut-help-modal";
 
 // Esc is handled by Obsidian, not by a binding in this table (#880).
-const HELP_ONLY_KEYS = new Set(["Esc"]);
+const HELP_ONLY_KEYS = new Set([
+  "Esc",
+  // Registered by the Readers' find bar, because the table has no Ctrl or Cmd.
+  "Ctrl + f",
+  "Cmd + f",
+]);
 
 describe("keymap table", () => {
   it("has no two dashboard bindings that can match the same press", () => {

@@ -1,0 +1,76 @@
+/* Find in article (#2349). The bar sits between the Reader toolbar and the
+   article, so it does not scroll and no on-screen keyboard covers it. */
+.rss-reader-find-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--size-4-1);
+  margin-bottom: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-2);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+.rss-reader-find-bar .rss-reader-find-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.rss-reader-find-bar .rss-reader-find-count {
+  flex-shrink: 0;
+  min-width: 4.5em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+.rss-reader-find-bar.has-no-results .rss-reader-find-count {
+  color: var(--text-error);
+}
+.rss-reader-find-bar .rss-reader-find-button {
+  flex-shrink: 0;
+}
+.rss-reader-find-bar .rss-reader-find-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.is-mobile .rss-reader-find-bar {
+  gap: 0;
+  padding-inline-end: 0;
+}
+.is-mobile .rss-reader-find-bar .rss-reader-find-count {
+  margin-inline: var(--size-4-2) var(--size-4-1);
+}
+.is-mobile .rss-reader-find-bar .rss-reader-find-button {
+  width: 44px;
+  height: 44px;
+}
+
+/* The names come from `reader-find-marks.ts`. Both selectors are needed:
+   older engines do not pass a parent's highlight style on to its children. */
+.rss-reader-content::highlight(rss-reader-find),
+.rss-reader-content *::highlight(rss-reader-find) {
+  background-color: #ffe58a;
+  color: #1a1a1a;
+}
+.rss-reader-content::highlight(rss-reader-find-current),
+.rss-reader-content *::highlight(rss-reader-find-current) {
+  background-color: #ff9632;
+  color: #1a1a1a;
+}
+
+/* Marks the current match where the engine has no highlight API. */
+.rss-reader-content.has-find-boxes {
+  position: relative;
+}
+.rss-reader-content > .rss-reader-find-box {
+  position: absolute;
+  top: var(--rss-find-top);
+  left: var(--rss-find-left);
+  width: var(--rss-find-width);
+  height: var(--rss-find-height);
+  border-radius: var(--radius-s);
+  background-color: #ff9632;
+  opacity: 0.45;
+  pointer-events: none;
+}
