@@ -53,7 +53,6 @@ export interface SettingsImportApplierOptions {
   initializeSettingsBackedServices: () => void;
   refreshSettingTab: () => void;
   refreshDashboardViews: () => Promise<void>;
-  renderDiscoverView: () => Promise<void>;
 }
 
 /**
@@ -213,7 +212,6 @@ export class SettingsImportApplier {
   private async redrawViews(): Promise<void> {
     try {
       await this.options.refreshDashboardViews();
-      await this.options.renderDiscoverView();
     } catch (error) {
       console.error("[RSS Dashboard] Redraw after import failed:", error);
     }
@@ -384,7 +382,6 @@ export class SettingsImportApplier {
       this.options.refreshSettingTab();
 
       await this.options.refreshDashboardViews();
-      await this.options.renderDiscoverView();
       storageLog("Plugin portable bundle import completed", {
         currentMode: this.settings.storageMode,
         folder: this.settings.storageFolder,
@@ -422,7 +419,6 @@ export class SettingsImportApplier {
       this.options.refreshSettingTab();
 
       await this.options.refreshDashboardViews();
-      await this.options.renderDiscoverView();
       storageLog("Plugin Feed bundle import completed", {
         feedCount: this.settings.feeds.length,
       });
@@ -457,7 +453,6 @@ export class SettingsImportApplier {
       this.options.refreshSettingTab();
 
       await this.options.refreshDashboardViews();
-      await this.options.renderDiscoverView();
       storageLog("Plugin Settings bundle import completed", {
         mode: this.settings.storageMode,
       });

@@ -1281,13 +1281,9 @@ body .rss-shortcut-help-modal .modal-header-button {
 /* Removes default Obsidian padding. */
 body .modal.rss-mobile-navigation-modal .modal-content,
 body .modal.rss-mobile-navigation-modal,
-body .modal.rss-mobile-discover-filters-modal,
 body .modal-container.mod-dim .modal.rss-mobile-navigation-modal,
-body .modal-container.mod-dim .modal.rss-mobile-discover-filters-modal,
 body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar-container,
-body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar,
-body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar-container,
-body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
+body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar {
   padding: 0; /* 2.3.1 Audit OK */
 }
 
@@ -1310,8 +1306,7 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     max-height: 85vh;
     padding: 0;
   }
-  .modal.rss-mobile-navigation-modal,
-  .modal.rss-mobile-discover-filters-modal {
+  .modal.rss-mobile-navigation-modal {
     --rss-mobile-statusbar-fallback-top: 24px;
     --rss-mobile-statusbar-inset-top: max(
       env(safe-area-inset-top, 0px),
@@ -1319,9 +1314,6 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     );
     --rss-dashboard-header-top-padding: calc(
       6px + var(--rss-mobile-statusbar-inset-top)
-    );
-    --rss-discover-header-top-padding: calc(
-      10px + var(--rss-mobile-statusbar-inset-top)
     );
     height: 100vh;
     min-height: 100vh;
@@ -1349,11 +1341,7 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
   .modal.rss-mobile-navigation-modal .rss-dashboard-header {
     padding-top: var(--rss-dashboard-header-top-padding);
   }
-  .modal.rss-mobile-discover-filters-modal .rss-discover-header {
-    padding-top: var(--rss-discover-header-top-padding);
-  }
-  .rss-mobile-navigation-modal .modal-content,
-  .rss-mobile-discover-filters-modal .modal-content {
+  .rss-mobile-navigation-modal .modal-content {
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -1362,9 +1350,7 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     overflow: hidden;
   }
   .modal.rss-mobile-navigation-modal .modal-close-button,
-  .modal.rss-mobile-navigation-modal .modal-header-button,
-  .modal.rss-mobile-discover-filters-modal .modal-close-button,
-  .modal.rss-mobile-discover-filters-modal .modal-header-button {
+  .modal.rss-mobile-navigation-modal .modal-header-button {
     display: none;
   }
   body .modal.rss-mobile-navigation-modal .rss-dashboard-sidebar {
@@ -1376,27 +1362,6 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     border-right: none;
     padding: 0;
     flex-direction: column;
-    overflow: hidden;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
-    visibility: visible;
-    opacity: 1;
-  }
-  body
-    .modal.rss-mobile-discover-filters-modal
-    .rss-dashboard-sidebar-container,
-  body .modal.rss-mobile-discover-filters-modal .rss-discover-sidebar {
-    display: flex;
-    flex-direction: column;
-    width: 100%;
-    min-width: 0;
-    height: 100%;
-    max-height: none;
-    min-height: 0;
-    border-right: none;
-    border-bottom: none;
-    padding: 0;
     overflow: hidden;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
@@ -1427,8 +1392,7 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
 
 @supports (height: 100dvh) {
   @media (max-width: 1200px) {
-    .modal.rss-mobile-navigation-modal,
-    .modal.rss-mobile-discover-filters-modal {
+    .modal.rss-mobile-navigation-modal {
       height: 100dvh;
       min-height: 100dvh;
       max-height: 100dvh;
@@ -1438,16 +1402,14 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
 
 /* Mobile styles (<= 768px) */
 @media (max-width: 768px) {
-  body .modal.rss-mobile-navigation-modal,
-  body .modal.rss-mobile-discover-filters-modal {
+  body .modal.rss-mobile-navigation-modal {
     width: 80vw;
     max-width: 80vw;
     border-radius: 0;
     border: 1px solid var(--background-modifier-border);
     border-left: none;
   }
-  .modal.rss-mobile-navigation-modal.rss-mobile-platform-ios,
-  .modal.rss-mobile-discover-filters-modal.rss-mobile-platform-ios {
+  .modal.rss-mobile-navigation-modal.rss-mobile-platform-ios {
     --rss-ios-top-safe-raw: env(safe-area-inset-top, 0px);
     --rss-ios-top-safe-effective: clamp(
       0px,
@@ -1457,34 +1419,11 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     --rss-dashboard-header-top-padding: calc(
       4px + var(--rss-ios-top-safe-effective)
     );
-    --rss-discover-header-top-padding: calc(
-      8px + var(--rss-ios-top-safe-effective)
-    );
   }
   .modal.rss-mobile-navigation-modal .rss-dashboard-header {
     display: flex;
     align-items: center;
     justify-content: flex-start;
-  }
-  .modal.rss-mobile-navigation-modal .rss-dashboard-nav-button,
-  .modal.rss-mobile-navigation-modal .rss-dashboard-nav-button.active,
-  .modal.rss-mobile-discover-filters-modal .rss-dashboard-nav-button,
-  .modal.rss-mobile-discover-filters-modal .rss-dashboard-nav-button.active {
-    font-size: 16px;
-    font-weight: 600;
-    padding: 4px 12px;
-    min-height: 32px;
-    line-height: 1.1;
-  }
-  .modal.rss-mobile-navigation-modal .rss-dashboard-nav-button--icon,
-  .modal.rss-mobile-navigation-modal .rss-dashboard-nav-button--icon.active,
-  .modal.rss-mobile-discover-filters-modal .rss-dashboard-nav-button--icon,
-  .modal.rss-mobile-discover-filters-modal
-    .rss-dashboard-nav-button--icon.active {
-    width: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
   }
   .modal.rss-mobile-navigation-modal .rss-dashboard-feed,
   .modal.rss-mobile-navigation-modal .rss-dashboard-feed-folder-header,
@@ -1515,12 +1454,6 @@ body .modal.rss-mobile-discover-filters-modal .rss-dashboard-sidebar {
     min-height: 16px;
     font-size: 4px;
     padding: 8px 16px;
-  }
-  .modal.rss-mobile-navigation-modal .rss-dashboard-nav-container,
-  .modal.rss-mobile-discover-filters-modal .rss-dashboard-nav-container {
-    flex: 1;
-    display: flex;
-    align-items: center;
   }
   /* Ensure the text input accepts taps and opens the iOS soft keyboard */
   body .rss-folder-name-modal .rss-folder-name-modal-input {

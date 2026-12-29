@@ -1,11 +1,13 @@
 /**
- * Represents a single entry from the Kagi Smallweb Atom feed.
+ * A post from the Atom feed of Kagi Small Web or Bear Blog.
  */
 export interface SmallwebEntry {
   postTitle: string;
   postUrl: string;
   blogName: string;
   blogUrl: string;
+  /** The feed of the blog, when the source tells it. */
+  feedUrl?: string;
   updatedAt: Date;
   excerpt: string;
   domain: string;

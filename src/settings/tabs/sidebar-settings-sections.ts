@@ -6,7 +6,11 @@ import {
   SIDEBAR_ICON_IDS,
   SIDEBAR_ICONS,
 } from "../../utils/sidebar-icon-registry";
-import type { DisplaySettings, SidebarIconConfig } from "../../types/types";
+import {
+  DEFAULT_SETTINGS,
+  type DisplaySettings,
+  type SidebarIconConfig,
+} from "../../types/types";
 import { addSettingsSlider } from "../settings-slider";
 import { addInputClearButton } from "../../utils/input-clear-button";
 import type { SettingsWriteState } from "../setting-rows";
@@ -457,7 +461,8 @@ export function mountResetIconsButton(
           plugin.settings.display.iconOrder = [...SIDEBAR_ICON_IDS];
           plugin.settings.display.hideToolbarEntirely = false;
           SIDEBAR_ICONS.forEach((icon) => {
-            (plugin.settings.display[icon.settingKey] as boolean) = false;
+            (plugin.settings.display[icon.settingKey] as boolean) =
+              DEFAULT_SETTINGS.display[icon.settingKey] as boolean;
           });
 
           await plugin.saveSettings();

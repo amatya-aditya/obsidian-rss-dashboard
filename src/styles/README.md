@@ -36,23 +36,18 @@ be shared when their scope is explicit.
 | `add-feed-modal.css`        | Add Feed dialog-specific content and actions.                                                                   |
 | `edit-feed-modal.css`       | Edit Feed dialog-specific content and actions.                                                                  |
 | `feed-manager-modal.css`    | Manage Feeds dialog content and actions.                                                                        |
-| `feed-preview-modal.css`    | Feed preview dialog.                                                                                            |
 | `import-opml-modal.css`     | OPML import and overwrite dialogs.                                                                              |
 | `import-starred-modal.css`  | Starred-article import dialog.                                                                                  |
 | `folder-selector-popup.css` | Folder selector popup.                                                                                          |
 
 ## Discover and Reader
 
-| Stylesheet                     | Owner and scope                                       |
-| ------------------------------ | ----------------------------------------------------- |
-| `discover.css`                 | Discover view cards and content.                      |
-| `discover-sidebar.css`         | Discover sidebar structure.                           |
-| `discover-sidebar-filters.css` | Discover sidebar filters.                             |
-| `discover-sidebar-nav.css`     | Discover sidebar navigation.                          |
-| `kagi-smallweb.css`            | Kagi Small Web view.                                  |
-| `reader.css`                   | Reader content, toolbar, and article presentation.    |
-| `inline-reader-return.css`     | Inline reader return transition and dashboard reveal. |
-| `reader-lightbox.css`          | Reader image lightbox.                                |
+| Stylesheet                 | Owner and scope                                       |
+| -------------------------- | ----------------------------------------------------- |
+| `discover.css`             | Discover page in the dashboard.                       |
+| `reader.css`               | Reader content, toolbar, and article presentation.    |
+| `inline-reader-return.css` | Inline reader return transition and dashboard reveal. |
+| `reader-lightbox.css`      | Reader image lightbox.                                |
 
 ## Media
 
