@@ -60,6 +60,7 @@ import {
 } from "../utils/sidebar-row-interactions";
 import { applyFolderSortOrder } from "../utils/sidebar-folder-sort-utils";
 import { renderFeedBadges, renderFeedIcon } from "./sidebar-feed-row";
+import { applyUnreadBadgeStyles } from "./sidebar-badge-styles";
 import {
   applySidebarRowSemantics,
   syncFolderExpanded,
@@ -544,6 +545,7 @@ export class Sidebar {
       "--rss-unread-badge-feed-color",
       this.settings.display.feedUnreadBadgeColor || "#8e44ad",
     );
+    applyUnreadBadgeStyles(this.container, this.settings.display);
     this.refreshImportStatusLookups();
 
     const controlsSurface = this.container.createDiv({

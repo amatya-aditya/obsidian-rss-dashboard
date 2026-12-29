@@ -441,6 +441,14 @@ export const ARTICLE_TITLE_SCALE_MAX = 200;
 export const ARTICLE_TITLE_SCALE_STEP = 5;
 export const ARTICLE_TITLE_SCALE_DEFAULT = 100;
 
+export interface UnreadBadgeStyle {
+  /** The colored chip behind the number. On when absent. */
+  background?: boolean;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 export interface DisplaySettings {
   showCoverImage: boolean;
   /**
@@ -467,6 +475,10 @@ export interface DisplaySettings {
   allFeedsUnreadBadgeColor: string;
   folderUnreadBadgeColor: string;
   feedUnreadBadgeColor: string;
+  /** How each unread count is drawn. Absent means the colored chip. */
+  allFeedsUnreadBadgeStyle?: UnreadBadgeStyle;
+  folderUnreadBadgeStyle?: UnreadBadgeStyle;
+  feedUnreadBadgeStyle?: UnreadBadgeStyle;
   allFeedsUnreadBadgeDefaultColor: string;
   folderUnreadBadgeDefaultColor: string;
   feedUnreadBadgeDefaultColor: string;
