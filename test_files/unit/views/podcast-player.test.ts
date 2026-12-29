@@ -658,6 +658,45 @@ describe("PodcastPlayer", () => {
       player.destroy();
     });
 
+    it("names the episode on the lock screen until it closes", () => {
+      const session: { metadata: MediaMetadataInit | null } = {
+        metadata: null,
+      };
+      vi.stubGlobal(
+        "MediaMetadata",
+        class {
+          constructor(init: MediaMetadataInit) {
+            Object.assign(this, init);
+          }
+        },
+      );
+      Object.defineProperty(navigator, "mediaSession", {
+        value: session,
+        configurable: true,
+      });
+      const container = document.body.createDiv();
+      const app = App.createMock();
+      const service = new PodcastDownloadService(app, () => "Audio");
+      const player = buildPlayer(container, app, service);
+      const episode = baseEpisode();
+      const second = { ...episode, title: "Ep 2", guid: "guid-ep2" };
+      const play = () =>
+        container.querySelector("audio")!.dispatchEvent(new Event("play"));
+
+      player.loadEpisode(episode, [episode, second]);
+      expect(session.metadata).toBeNull();
+      play();
+      expect(session.metadata?.title).toBe(episode.title);
+      player.loadEpisode(second, [episode, second]);
+      play();
+      expect(session.metadata?.title).toBe("Ep 2");
+      player.destroy();
+      expect(session.metadata).toBeNull();
+
+      Reflect.deleteProperty(navigator, "mediaSession");
+      vi.unstubAllGlobals();
+    });
+
     it("keeps the spot until the local copy reports its metadata", async () => {
       const container = document.body.createDiv();
       const app = App.createMock();

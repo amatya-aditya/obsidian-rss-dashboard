@@ -6,6 +6,7 @@ import type { PodcastDownloadService } from "../services/podcast-download-servic
 import { selectEpisodeNotesHtml } from "./podcast-episode-details";
 import { PodcastSourceSwitch } from "./podcast-source-switch";
 import { createIconButton } from "../utils/icon-button";
+import { showOnLockScreen } from "../utils/lock-screen";
 import { createLiveRegion, type LiveRegion } from "../utils/live-region";
 import { windowInstanceOf } from "../utils/platform-utils";
 import { itemAuthorText } from "../utils/item-author";
@@ -105,6 +106,7 @@ export class PodcastPlayer {
   private app: App;
   private theme: string;
   private audioElement: HTMLAudioElement | null = null;
+  private clearLockScreen?: () => void;
   private currentItem: FeedItem | null = null;
   private hasAudioForCurrentItem = true;
   private playlist: FeedItem[] = [];
@@ -615,6 +617,12 @@ export class PodcastPlayer {
       this.startProgressTracking();
       this.updateSleepBand(true);
       this.clearPlaybackFailure();
+      if (this.audioElement && this.currentItem) {
+        this.clearLockScreen = showOnLockScreen(
+          this.audioElement,
+          this.currentItem,
+        );
+      }
     };
     this.audioElement.onpause = () => {
       this.isAudioPlaying = false;
@@ -2032,6 +2040,7 @@ export class PodcastPlayer {
     const audio = this.audioElement;
     if (!audio) return;
     this.audioElement = null;
+    this.clearLockScreen?.();
     audio.onerror = null;
     audio.onplay = null;
     audio.onpause = null;

@@ -7,14 +7,11 @@ import {
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../../../utils/tag-colors";
-import { renderTagChips } from "../utils/tag-layout-utils";
 import type { ListViewContext } from "./list-view-renderer";
 import type { ViewDeps } from "./view-types";
 
 /** Marks a one-line row; the in-place tag sync also looks for it. */
 export const COMPACT_ROW_CLASS = "rss-dashboard-compact-row";
-const COMPACT_MAIN_CLASS = "rss-dashboard-compact-main";
-const COMPACT_PREVIEW_CLASS = "rss-dashboard-compact-preview";
 
 const TAG_MARKS_CLASS = "rss-dashboard-compact-tag-marks";
 /** More tags than this show as a number, to leave room for the feed name. */
@@ -27,20 +24,8 @@ const STATE_MARKS = [
   { state: "saved", icon: "save", label: "Saved" },
 ] as const;
 
-/** The tag chips' place on a compact row: between the title and the preview. */
-export function createCompactTagContainer(
-  articleEl: HTMLElement,
-): HTMLElement | null {
-  const mainEl = articleEl.querySelector<HTMLElement>(`.${COMPACT_MAIN_CLASS}`);
-  if (!mainEl) return null;
-  const tagsEl = mainEl.createDiv("rss-dashboard-tag-container");
-  const previewEl = mainEl.querySelector(`.${COMPACT_PREVIEW_CLASS}`);
-  if (previewEl) mainEl.insertBefore(tagsEl, previewEl);
-  return tagsEl;
-}
-
 /**
- * Redraws the tag icons of the narrow layout, one per tag in the tag's color.
+ * Redraws the tag icons, one per tag in the tag's color.
  * Does nothing on a row that is not compact.
  */
 export function renderCompactTagMarks(
@@ -90,7 +75,8 @@ export function renderCompactRow(
   );
   deps.createArticleActionButtons(starEl, article, "star");
 
-  // The narrow layout has no buttons, so it shows the states as plain icons.
+  // The narrow layout has no buttons, so it shows the states as plain icons. A
+  // one-line row uses only the tag icons.
   const marksEl = contentEl.createSpan("rss-dashboard-compact-marks");
   for (const { state, icon, label } of STATE_MARKS) {
     const markEl = marksEl.createSpan({
@@ -116,7 +102,7 @@ export function renderCompactRow(
     setTooltip(sourceEl, article.feedTitle);
   }
 
-  const mainEl = contentEl.createDiv(COMPACT_MAIN_CLASS);
+  const mainEl = contentEl.createDiv("rss-dashboard-compact-main");
   const titleEl = mainEl.createDiv(
     "rss-dashboard-article-title rss-dashboard-compact-title",
   );
@@ -130,13 +116,7 @@ export function renderCompactRow(
 
   const preview = getArticlePreviewSummaryText(article);
   if (preview) {
-    mainEl.createDiv({ cls: COMPACT_PREVIEW_CLASS, text: preview });
-  }
-  if (article.tags?.length) {
-    const tagsEl = createCompactTagContainer(articleEl);
-    if (tagsEl) {
-      renderTagChips(tagsEl, article.tags, tagSettings);
-    }
+    mainEl.createDiv({ cls: "rss-dashboard-compact-preview", text: preview });
   }
 
   const dateEl = contentEl.createSpan({
