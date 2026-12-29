@@ -1,0 +1,29 @@
+/* The auto-scroll bar floats over the article (#2373). */
+.rss-auto-scroll-host {
+  position: relative;
+}
+.rss-auto-scroll-host > .rss-auto-scroll-bar {
+  position: absolute;
+  bottom: var(--rss-auto-scroll-bottom, var(--size-4-2));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--layer-cover);
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  background-color: var(--background-secondary);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-s);
+  white-space: nowrap;
+}
+.rss-auto-scroll-speed {
+  min-width: 4.5em;
+  text-align: center;
+  font-size: var(--font-ui-small);
+}
+.is-mobile .rss-auto-scroll-bar > button.clickable-icon {
+  min-width: 44px;
+  min-height: 44px;
+}

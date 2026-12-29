@@ -17,6 +17,8 @@ export interface ReaderMenuOptions {
   addQueueItems?: (menu: Menu, item: FeedItem) => void;
   coverAction?: ReaderCoverAction | null;
   onFind: () => void;
+  /** Left out for video and podcasts. */
+  autoScroll?: { isOn: boolean; toggle: () => void } | null;
 }
 
 function showBelow(menu: Menu, anchor: HTMLElement | null): void {
@@ -109,12 +111,20 @@ export function showReaderMenu(
   item: FeedItem,
   options: ReaderMenuOptions,
 ): void {
-  const { settings, addQueueItems, coverAction, onFind } = options;
+  const { settings, addQueueItems, coverAction, onFind, autoScroll } = options;
   const menu = new Menu();
 
   menu.addItem((entry) =>
     entry.setTitle("Find in article").setIcon("search").onClick(onFind),
   );
+  if (autoScroll) {
+    menu.addItem((entry) =>
+      entry
+        .setTitle(autoScroll.isOn ? "Stop auto-scroll" : "Auto-scroll")
+        .setIcon("chevrons-down")
+        .onClick(autoScroll.toggle),
+    );
+  }
   if (item.mediaType === "podcast" || resolveItemExternalUrl(item)) {
     menu.addItem((entry) =>
       entry

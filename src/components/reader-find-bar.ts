@@ -269,7 +269,10 @@ export class ReaderFind {
   private item: object | null = null;
   private lastQuery = "";
 
-  constructor(private readonly getTarget: () => ReaderFindTarget | null) {}
+  constructor(
+    private readonly getTarget: () => ReaderFindTarget | null,
+    private readonly onOpen?: () => void,
+  ) {}
 
   get hasFocus(): boolean {
     return this.bar?.hasFocus ?? false;
@@ -279,6 +282,7 @@ export class ReaderFind {
   open(): boolean {
     const target = this.getTarget();
     if (!target) return false;
+    this.onOpen?.();
     (this.bar ?? this.createBar(target)).focus();
     return true;
   }

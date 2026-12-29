@@ -155,6 +155,7 @@ import {
 } from "../components/reader-toolbar";
 import type { ArticleNavigation } from "../components/reader-article-navigation";
 import { ReaderFind } from "../components/reader-find-bar";
+import { ReaderAutoScroll } from "../components/reader-auto-scroll";
 import { isSameItem, ReadingOrder } from "../utils/reading-order";
 import {
   showReaderMenu,
@@ -378,13 +379,17 @@ export class RssDashboardView extends ItemView {
   } | null = null;
   private inlineArticle: FeedItem | null = null;
   private readonly readingOrder = new ReadingOrder(() => this.settings.feeds);
-  private readonly find = new ReaderFind(() => {
-    const content = this.containerEl.querySelector<HTMLElement>(
-      ".inline-reader-content",
-    );
-    return this.inlineArticle && content
-      ? { content, item: this.inlineArticle }
-      : null;
+  private readonly find = new ReaderFind(
+    () => this.getInlineReadingTarget(),
+    () => this.autoScroll.close(),
+  );
+  private readonly autoScroll = new ReaderAutoScroll({
+    getTarget: () => this.getInlineReadingTarget(),
+    getSpeed: () => this.settings.readerAutoScrollSpeed,
+    setSpeed: (speed) => {
+      this.settings.readerAutoScrollSpeed = speed;
+      void this.plugin.saveSettings();
+    },
   });
   private inlineTagsDropdownCleanup: (() => void) | null = null;
   private inlineTagsDropdownPortal: HTMLElement | null = null;
@@ -1762,6 +1767,7 @@ export class RssDashboardView extends ItemView {
       );
     } finally {
       this.find.redrawn(findHadFocus);
+      this.autoScroll.redrawn();
       this.isRenderInProgress = false;
 
       if (this.hasPendingRender) {
@@ -4090,6 +4096,7 @@ export class RssDashboardView extends ItemView {
 
     this.inlineArticle = null;
     this.find.close();
+    this.autoScroll.close();
     void this.render();
 
     if (!overlay || !layout) return;
@@ -6523,6 +6530,23 @@ export class RssDashboardView extends ItemView {
     }
   }
 
+  private getInlineReadingTarget(): {
+    content: HTMLElement;
+    item: FeedItem;
+  } | null {
+    const content = this.containerEl.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    );
+    return this.inlineArticle && content
+      ? { content, item: this.inlineArticle }
+      : null;
+  }
+
+  /** Action: start or stop auto-scroll in the inline Reader. */
+  public actionToggleAutoScroll(): boolean {
+    return this.autoScroll.toggle();
+  }
+
   private renderInlineReaderActions(header: HTMLElement): void {
     if (!this.inlineArticle) return;
     const withArticle = (run: (article: FeedItem) => void) => () => {
@@ -6556,6 +6580,12 @@ export class RssDashboardView extends ItemView {
             addQueueItems: (menu, item) => this.addQueueItems(menu, item),
             coverAction: this.getReaderCoverAction(article),
             onFind: () => this.find.open(),
+            autoScroll: this.autoScroll.isAvailable
+              ? {
+                  isOn: this.autoScroll.isOn,
+                  toggle: () => void this.autoScroll.toggle(),
+                }
+              : null,
           }),
         )(),
     });
