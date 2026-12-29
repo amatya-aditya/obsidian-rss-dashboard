@@ -85,7 +85,7 @@ An episode opens in the podcast player, with the show's other episodes in a list
 ## Narrow down the article list
 
 - Select **Filters** at the top of the dashboard to show only **Unread**, **Read**, **Saved**, **Starred**, **Podcast**, **Videos**, **Tagged** or **Untagged** articles. When you select several, **And** needs all of them to match and **Or** needs only one.
-- Select **Menu** (☰) to limit the list by **Age**, from one hour to one year. The same menu has **Sort** (newest or oldest first), **Grouping** (by feed, date or folder), and the list, card and feed views. Feed and folder groups are listed from A to Z, date groups follow **Sort**, and **Date > Feed** and **Folder > Feed** add a header for each feed.
+- Select **Menu** (☰) to limit the list by **Age**, from one hour to one year. The same menu has **Sort** (newest or oldest first), **Grouping** (by feed, date or folder), and the list, card and feed views. Feed and folder groups on a page are listed from A to Z, date groups follow **Sort**, and **Date > Feed** and **Folder > Feed** add a header for each feed.
 - Use **Search articles...** in the same menu to [find an article by title](../how-to/Search-the-sidebar.md#find-an-article-by-title).
 
 To organize the sidebar, drag feeds and folders to a new place. Select **Add folder** in the sidebar toolbar for a new folder.

@@ -62,9 +62,37 @@ export function hasNestedFeedGroups(groupBy: ArticleGroupByOption): boolean {
 }
 
 /**
- * Orders an already date-sorted list the way its groups are shown, so a group
- * stays together when the list is split into pages. Feed and folder names go
- * A to Z; date groups and the articles inside a group keep their date order.
+ * Orders the groups of each page without moving an article to another page, so
+ * a page holds the same articles whatever the grouping.
+ */
+export function orderPagesForGrouping(
+  articles: FeedItem[],
+  pageSize: number,
+  groupBy: ArticleGroupByOption,
+  getFeedFolderFn?: (feedUrl: string) => string | undefined,
+  useFirstSeenDateFallback?: boolean,
+): FeedItem[] {
+  if (groupBy === "none" || groupBy === "date") return articles;
+
+  const size = pageSize > 0 ? pageSize : articles.length;
+  const ordered: FeedItem[] = [];
+  for (let start = 0; start < articles.length; start += size) {
+    ordered.push(
+      ...orderArticlesForGrouping(
+        articles.slice(start, start + size),
+        groupBy,
+        getFeedFolderFn,
+        useFirstSeenDateFallback,
+      ),
+    );
+  }
+  return ordered;
+}
+
+/**
+ * Orders an already date-sorted page the way its groups are shown. Feed and
+ * folder names go A to Z; date groups and the articles inside a group keep
+ * their date order.
  */
 export function orderArticlesForGrouping(
   articles: FeedItem[],

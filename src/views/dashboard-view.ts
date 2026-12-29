@@ -57,7 +57,7 @@ import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
 import {
   getFeedFolder,
-  orderArticlesForGrouping,
+  orderPagesForGrouping,
 } from "../components/article-list/utils/article-grouping";
 import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
 import { isInsidePluginFolder } from "../utils/plugin-folder";
@@ -3135,8 +3135,9 @@ export class RssDashboardView extends ItemView {
       );
     }
 
-    return orderArticlesForGrouping(
+    return orderPagesForGrouping(
       articles,
+      this.getCurrentPageSize(),
       this.settings.articleGroupBy,
       (feedUrl) => getFeedFolder(feedUrl, this.settings.feeds),
       this.settings.useFirstSeenDateFallback,

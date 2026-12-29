@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   groupArticles,
   orderArticlesForGrouping,
+  orderPagesForGrouping,
 } from "../../../../../src/components/article-list/utils/article-grouping";
 import { buildArticle } from "../../article-list-harness";
 
@@ -56,6 +57,12 @@ describe("orderArticlesForGrouping", () => {
   it("leaves date and ungrouped lists as they are", () => {
     expect(guids("date")).toEqual(["1", "2", "3", "4"]);
     expect(guids("none")).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("keeps each article on its page and orders the groups inside it", () => {
+    const paged = orderPagesForGrouping(articles, 2, "folder", folderOf);
+
+    expect(paged.map((a) => a.guid)).toEqual(["1", "2", "4", "3"]);
   });
 
   it("does not move a number-like feed name ahead of the others", () => {
