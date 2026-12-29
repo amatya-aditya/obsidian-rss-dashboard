@@ -1,3 +1,5 @@
+import type { Feed } from "../../types/types.js";
+
 export interface ParsedFeed {
   title: string;
   description?: string;
@@ -66,6 +68,12 @@ export interface FeedPreviewData {
 export interface FeedParseOptions {
   allowEmpty?: boolean;
   signal?: AbortSignal;
+  /**
+   * Returns the feed to build the result on, once its text has arrived: a
+   * synced file can replace the stored feeds during the fetch (#2363).
+   * Undefined when the feed is gone.
+   */
+  getCurrentFeed?: () => Promise<Feed | undefined>;
 }
 
 export interface ItunesLookupResponse {

@@ -475,6 +475,7 @@ export default class RssDashboardPlugin extends Plugin {
       getBackgroundImportService: () => this.backgroundImportService,
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
       saveSettings: () => this.saveSettings(),
+      settleSettingsLoad: () => this.settingsStore.settleLoadGate(),
       clearFeedShardHealth: (feed) => this.clearFeedShardHealth(feed),
       getActiveDashboardView: () => this.getActiveDashboardView(),
       autoQueue: (arrived) => this.playbackQueue.autoAdd(arrived),

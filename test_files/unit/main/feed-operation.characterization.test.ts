@@ -743,6 +743,7 @@ describe("global feed operation: batches Stop cannot end (targeted, due, retry f
     expect(plugin.isGlobalRefreshCancellable).toBe(false);
     expect(parser.refreshFeed.mock.calls[0]?.[1]).toEqual({
       signal: expect.any(AbortSignal),
+      getCurrentFeed: expect.any(Function),
     });
 
     for (const url of heldUrls(harness)) await settle(harness, url);
@@ -778,6 +779,7 @@ describe("global feed operation: batches Stop cannot end (targeted, due, retry f
     expect(plugin.isGlobalRefreshCancellable).toBe(false);
     expect(parser.refreshFeed.mock.calls[0]?.[1]).toEqual({
       signal: expect.any(AbortSignal),
+      getCurrentFeed: expect.any(Function),
     });
 
     plugin.cancelGlobalRefresh();
@@ -845,6 +847,7 @@ describe("global feed operation: single-feed refresh", () => {
 
     expect(parser.refreshFeed).toHaveBeenCalledWith(single, {
       signal: expect.any(AbortSignal),
+      getCurrentFeed: expect.any(Function),
     });
     expect(notices()).not.toContain(BUSY_REFRESH_NOTICE);
     expect(notices()).not.toContain(BUSY_OPERATION_NOTICE);
