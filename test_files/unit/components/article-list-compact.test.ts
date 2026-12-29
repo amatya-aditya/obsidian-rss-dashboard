@@ -100,11 +100,8 @@ describe("compact list rows and row gestures (#2292)", () => {
     expect(row.classList.contains("rss-dashboard-compact-row")).toBe(false);
   });
 
-  it("shows the star apart from the other buttons, with title, tags, preview and time", () => {
-    const { row } = setup(
-      {},
-      { article: { tags: [{ name: "Later", color: "#ff0000" }] } },
-    );
+  it("shows the star apart from the other buttons, with title, preview and time", () => {
+    const { row } = setup();
     const text = (selector: string) => row.querySelector(selector)?.textContent;
 
     expect(
@@ -116,28 +113,24 @@ describe("compact list rows and row gestures (#2292)", () => {
     expect(actions?.querySelectorAll("button")).toHaveLength(3);
     expect(actions?.querySelector(".rss-dashboard-star-toggle")).toBeNull();
     expect(text(".rss-dashboard-article-title")).toBe("One");
-    expect(text(".rss-dashboard-tag-container")).toBe("Later");
     expect(text(".rss-dashboard-compact-preview")).toBe("desc");
     expect(text(".rss-dashboard-article-source")).toBe("Feed");
     expect(text(".rss-dashboard-compact-time")).not.toBe("");
   });
 
-  it("adds tag chips between the title and the preview when an article gets its first tag", () => {
+  it("shows tags as icons only, also when an article gets its first tag", () => {
+    const tags = [{ name: "Later", color: "#ff0000" }];
+    const icons = (row: HTMLElement) =>
+      row.querySelectorAll(".rss-dashboard-compact-tag-mark").length;
+    const tagged = setup({}, { article: { tags } });
+    expect(icons(tagged.row)).toBe(1);
+    expect(tagged.row.querySelector(".rss-dashboard-tag-badge")).toBeNull();
+
     const { h, row, article } = setup();
-
-    h.list.updateArticleInPlace({
-      ...article,
-      tags: [{ name: "Later", color: "#ff0000" }],
-    });
-
-    const main = row.querySelector(".rss-dashboard-compact-main");
-    expect(
-      Array.from(main?.children ?? []).map((el) => el.classList[0]),
-    ).toEqual([
-      "rss-dashboard-article-title",
-      "rss-dashboard-tag-container",
-      "rss-dashboard-compact-preview",
-    ]);
+    expect(icons(row)).toBe(0);
+    h.list.updateArticleInPlace({ ...article, tags });
+    expect(icons(row)).toBe(1);
+    expect(row.querySelector(".rss-dashboard-tag-badge")).toBeNull();
   });
 
   it("shows an icon for each state of the article", () => {

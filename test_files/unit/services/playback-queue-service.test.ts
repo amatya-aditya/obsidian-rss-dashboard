@@ -82,6 +82,8 @@ describe("PlaybackQueueService", () => {
       expect(queue.addAll([a, b, c])).toBeNull();
       change?.undo();
       expect(order()).toEqual(["c"]);
+      queue.addAll([a, b, c], true);
+      expect(order()).toEqual(["c", "a", "b"]);
     });
 
     it("adds nothing in a read-only vault", () => {

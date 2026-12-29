@@ -99,6 +99,8 @@ export class MobileNavigationModal extends AccessibleModal {
       onTagFilterModeChange: (mode) => {
         this.callbacks.onTagFilterModeChange(mode);
       },
+      // The drawer is the sidebar here, so hiding it means closing it.
+      onToggleSidebar: () => this.close(),
       onActivateDashboard: () => {
         if (this.callbacks.onActivateDashboard) {
           this.callbacks.onActivateDashboard();

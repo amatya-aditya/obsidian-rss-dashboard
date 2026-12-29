@@ -155,6 +155,7 @@ import { PodcastPlayer } from "./podcast-player";
 import { addSettingsItem } from "./queue-tab";
 import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
 import type { PlaybackQueueService } from "../services/playback-queue-service";
+import { showOnLockScreen } from "../utils/lock-screen";
 import { podcastEpisodesOf } from "../utils/media-length";
 import { createPodcastNotesActions } from "./podcast-notes";
 import type { PodcastTimestamp } from "../utils/podcast-timestamps";
@@ -207,6 +208,7 @@ export function getLastClosedMainReaderArticle(app: App): FeedItem | null {
 
 export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
+  private clearLockScreen?: () => void;
   private openInBrowserButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
   private storageNotices: HTMLElement[] = [];
@@ -356,7 +358,7 @@ export class ReaderView extends ItemView {
   private finishSwipeReturnAndClose(): void {
     if (!this.swipeReturnAnimationInProgress) return;
     this.finishSwipeReturnAnimation();
-    this.leaf.detach();
+    this.closeUnlessPlaying();
   }
 
   private async focusDashboardLeafWithSwipeAnimation(): Promise<void> {
@@ -420,6 +422,12 @@ export class ReaderView extends ItemView {
   private async navigateBackToDashboard(): Promise<void> {
     await this.focusDashboardLeaf();
     this.closeTagsDropdown();
+    this.closeUnlessPlaying();
+  }
+
+  /** The podcast player lives in this tab, so closing it stops it (#2330). */
+  private closeUnlessPlaying(): void {
+    if (this.isPodcastPlaying() && this.getDashboardLeaf()) return;
     this.leaf.detach();
   }
 
@@ -481,6 +489,7 @@ export class ReaderView extends ItemView {
         openQueue: () => options.openQueue?.(),
         startsNext: () => this.settings.media.startNextInQueue ?? true,
         showItemMenu: options.showPlayerItemMenu,
+        showPlayer: () => void showLeaf(this.app, this.leaf),
       });
     }
     addMathTurndownRule(this.turndownService);
@@ -1277,6 +1286,8 @@ export class ReaderView extends ItemView {
         updateHeader?: () => void;
       }
     ).updateHeader?.();
+    // Obsidian names the window when a tab opens, before the item is known.
+    (this.app.workspace as { updateTitle?: () => void }).updateTitle?.();
   }
 
   onOpen(): Promise<void> {
@@ -1760,6 +1771,7 @@ export class ReaderView extends ItemView {
 
   private invalidateDisplay(): void {
     this.queuePlayback?.clear();
+    this.clearLockScreen?.();
     this.displayIdentity = {};
     this.contentVersions?.dispose();
     this.contentVersions = undefined;
@@ -3442,6 +3454,30 @@ export class ReaderView extends ItemView {
     this.syncReaderTitle();
   }
 
+  private nameOnLockScreen(video: HTMLVideoElement, item: FeedItem): void {
+    video.addEventListener("play", () => {
+      this.clearLockScreen = showOnLockScreen(video, item);
+    });
+  }
+
+  /** Tells the queue what the video does. Returns its play and pause. */
+  private connectVideoToQueue(
+    video: HTMLVideoElement,
+    item: FeedItem,
+  ): () => void {
+    this.nameOnLockScreen(video, item);
+    video.addEventListener("timeupdate", () => {
+      if (video.paused) return;
+      const { currentTime, playbackRate } = video;
+      this.queuePlayback?.notePlaying(item, currentTime, playbackRate);
+    });
+    video.addEventListener("pause", () => this.queuePlayback?.notePaused());
+    return () => {
+      if (video.paused) void video.play().catch(() => undefined);
+      else video.pause();
+    };
+  }
+
   private async displayVideoPodcast(item: FeedItem): Promise<void> {
     if (this.podcastPlayer) {
       this.podcastPlayer.destroy();
@@ -3455,6 +3491,7 @@ export class ReaderView extends ItemView {
       cls: "rss-reader-video-podcast-container enhanced",
     });
 
+    let toggle: (() => void) | undefined;
     if (item.videoUrl) {
       const video = container.createEl("video", {
         cls: "rss-reader-video",
@@ -3470,6 +3507,8 @@ export class ReaderView extends ItemView {
         },
       });
       video.appendText("Your browser does not support the video tag.");
+
+      toggle = this.connectVideoToQueue(video, item);
 
       const progressEnabled = this.settings.media.rememberPlaybackProgress;
 
@@ -3539,7 +3578,7 @@ export class ReaderView extends ItemView {
         : "Unknown date",
       cls: "rss-video-date",
     });
-    this.queuePlayback?.render(container, item);
+    this.queuePlayback?.render(container, item, toggle);
 
     const relatedContainer = container.createDiv({
       cls: "rss-video-related",
@@ -3602,19 +3641,29 @@ export class ReaderView extends ItemView {
   }
 }
 
-/** Plays in the Reader that has a player; false when none has one. */
+/** Revealing alone leaves the tab that was active before active. */
+export async function showLeaf(app: App, leaf: WorkspaceLeaf): Promise<void> {
+  await app.workspace.revealLeaf(leaf);
+  app.workspace.setActiveLeaf(leaf, { focus: true });
+}
+
+/** Plays in the Reader that plays, else in one with a player; false without. */
 export async function playInOpenReader(
   app: App,
   queue: PlaybackQueueService,
   item: FeedItem,
 ): Promise<boolean> {
   queue.requestStart(item);
-  for (const leaf of app.workspace.getLeavesOfType(RSS_READER_VIEW_TYPE)) {
-    const reader = leaf.view;
-    if (!(reader instanceof ReaderView) || !reader.hasMediaPlayer()) continue;
-    await reader.playQueued(item);
-    await app.workspace.revealLeaf(leaf);
-    return true;
-  }
-  return false;
+  const readers = app.workspace
+    .getLeavesOfType(RSS_READER_VIEW_TYPE)
+    .map(({ view }) => view)
+    .filter(
+      (view): view is ReaderView =>
+        view instanceof ReaderView && view.hasMediaPlayer(),
+    );
+  const reader = readers.find((one) => one.isPodcastPlaying()) ?? readers[0];
+  if (!reader) return false;
+  await reader.playQueued(item);
+  await showLeaf(app, reader.leaf);
+  return true;
 }

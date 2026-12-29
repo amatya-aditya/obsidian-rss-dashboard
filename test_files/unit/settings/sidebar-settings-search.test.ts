@@ -446,6 +446,7 @@ describe("Sidebar page definitions", () => {
     const refresh = vi.fn();
     const plugin = createPlugin();
     plugin.settings.display.hideIconSearch = true;
+    plugin.settings.display.hideIconToggleSidebar = false;
     plugin.settings.display.hideToolbarEntirely = true;
     plugin.settings.display.iconOrder = [
       ...plugin.settings.display.iconOrder,
@@ -456,6 +457,7 @@ describe("Sidebar page definitions", () => {
     await settle();
 
     expect(plugin.settings.display.hideIconSearch).toBe(false);
+    expect(plugin.settings.display.hideIconToggleSidebar).toBe(true);
     expect(plugin.settings.display.hideToolbarEntirely).toBe(false);
     expect(plugin.settings.display.iconOrder).toEqual(
       DEFAULT_SETTINGS.display.iconOrder,

@@ -387,8 +387,6 @@
   .podcast-sleep-band,
   .seek-bar-marker,
   .seek-bar-marker::before,
-  .rss-reader-podcast-container .podcast-episode-details > summary,
-  .podcast-episode-details > summary::before,
   .rss-reader-podcast-container .episode-list-row,
   .rss-reader-podcast-container .episode-list-row-container {
     transition-duration: 0.01ms;

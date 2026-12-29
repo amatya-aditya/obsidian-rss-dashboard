@@ -23,7 +23,7 @@ function createItem(overrides: Partial<FeedItem> = {}): FeedItem {
 
 function render(item: FeedItem): HTMLElement {
   const player: HTMLDivElement = createDiv();
-  renderEpisodeDetails(player, item, "obsidian");
+  renderEpisodeDetails(player, item);
   return player;
 }
 

@@ -29,7 +29,7 @@ In these steps, your **existing device** is the one that has your feeds. Your **
 
 On your existing device:
 
-- **Export a backup.** Go to **Settings → RSS Dashboard → Storage → Storage actions** and export a portable data bundle. Keep it outside the vault. See [Back up and restore](Back-up-and-restore.md).
+- **Export a backup.** Go to **Settings → RSS Dashboard → Import/Export** and export a portable data bundle. Keep it outside the vault. See [Back up and restore](Back-up-and-restore.md).
 - **Check for a read-only banner.** If you see one, the vault uses an older storage mode. Let sync finish, then migrate on this device only. See [Storage modes](../concepts/Storage-modes.md).
 
 ## Step 1: Keep the plugin off on the new device
@@ -112,7 +112,7 @@ If the new device says "This device has no feed data", your existing device stil
 If feeds have also disappeared from your existing device, turn the plugin off on **every** device before you do anything else. If you moved storage to vault folders, your feed files are probably still there. Then:
 
 1. On your existing device only, turn the plugin on.
-2. Import the bundle you exported, under **Storage actions**.
+2. Import the bundle you exported, under **Settings → RSS Dashboard → Import/Export**.
 3. Check both storage locations again, as in step 2. The bundle can bring back older ones.
 4. When your feeds are back and sync has finished, continue from step 3.
 

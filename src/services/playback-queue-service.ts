@@ -8,6 +8,7 @@ import type {
 import { isPlayedToEnd } from "../utils/media-length";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { resolveVideoSource } from "../utils/video-source";
+import { NowPlayingPlayers } from "./now-playing";
 import type { PlaybackRecords } from "./playback-records";
 import { getEffectiveDateMs } from "./feed-parser/feed-retention.js";
 import { KeywordFilterService } from "./keyword-filter-service";
@@ -87,6 +88,7 @@ export function canAutoQueue(feed: Feed): boolean {
 
 /** The one playback queue (#2295): what is in it, and what plays next. */
 export class PlaybackQueueService {
+  readonly nowPlaying = new NowPlayingPlayers();
   private readonly listeners = new Set<() => void>();
   /** The item each open player holds. */
   private readonly playing = new Map<object, PlaybackQueueEntry>();
@@ -210,25 +212,46 @@ export class PlaybackQueueService {
       .map(({ item }) => item);
   }
 
-  /** What "Add all" would add: neither finished nor in the queue yet. */
-  addable(items: readonly FeedItem[]): FeedItem[] {
+  /**
+   * What the latest fetch that brought anything added to each of these feeds,
+   * in the order of `mediaIn` (#2340). One fetch gives all it adds one time.
+   */
+  newestIn(feeds: readonly Feed[]): FeedItem[] {
+    return this.mediaIn(
+      feeds.map((feed) => {
+        const media = feed.items.filter((item) => queuedMediaKind(item));
+        const latest = media.reduce(
+          (time, { firstSeenMs = 0 }) => Math.max(time, firstSeenMs),
+          0,
+        );
+        return {
+          ...feed,
+          items: media.filter(({ firstSeenMs = 0 }) => firstSeenMs === latest),
+        };
+      }),
+    );
+  }
+
+  /** What "Add all" would add: not in the queue yet, and unless asked for not finished. */
+  addable(items: readonly FeedItem[], withFinished = false): FeedItem[] {
     const feedIds = new Map(
       this.options.getSettings().feeds.map(({ url, feedId }) => [url, feedId]),
     );
     const queued = new Set(queueEntries(this.queue).map(queueKey));
     return items.filter((item) => {
       const feedId = feedIds.get(item.feedUrl);
-      if (!feedId || !queuedMediaKind(item) || isPlayedToEnd(item)) {
-        return false;
-      }
+      if (!feedId || !queuedMediaKind(item)) return false;
       const key = queueKey({ feedId, guid: item.guid });
-      return !queued.has(key) && !this.records?.hasFinished(key);
+      if (queued.has(key)) return false;
+      return (
+        withFinished || !(isPlayedToEnd(item) || this.records?.hasFinished(key))
+      );
     });
   }
 
-  /** Adds what of these is not finished or queued to the end, in this order. */
-  addAll(items: readonly FeedItem[]): QueueChange | null {
-    const refs = this.refsOf(this.addable(items));
+  /** Adds what of these is addable to the end, in this order. */
+  addAll(items: readonly FeedItem[], withFinished = false): QueueChange | null {
+    const refs = this.refsOf(this.addable(items, withFinished));
     if (!this.canEdit() || refs.length === 0) return null;
     return this.apply(addToQueue(this.queue, refs, "end"));
   }

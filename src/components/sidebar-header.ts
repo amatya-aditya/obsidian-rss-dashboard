@@ -36,6 +36,7 @@ export interface SidebarHeaderHost {
   callbacks: {
     onActivateDiscover?: () => void;
     onManageFeeds?: () => void;
+    onToggleSidebar: () => void;
   };
   /** Owned by the owner; the header clears and fills them on every render. */
   iconBtnEls: Map<string, HTMLElement>;
@@ -265,6 +266,15 @@ function buildSettingsButton(
   return createToolbarButton(iconConfig, action);
 }
 
+function buildToggleSidebarButton(
+  iconConfig: SidebarIconConfig,
+  host: SidebarHeaderHost,
+): HTMLElement {
+  const action = () => host.callbacks.onToggleSidebar();
+  host.iconActions.set("toggleSidebar", action);
+  return createToolbarButton(iconConfig, action);
+}
+
 /** Builds the button for one icon id, or null when the id has no button. */
 function createHeaderIconButton(
   id: string,
@@ -291,6 +301,8 @@ function createHeaderIconButton(
       return buildCollapseAllButton(iconConfig, host, collapseAll);
     case "settings":
       return buildSettingsButton(iconConfig, host);
+    case "toggleSidebar":
+      return buildToggleSidebarButton(iconConfig, host);
     default:
       return null;
   }

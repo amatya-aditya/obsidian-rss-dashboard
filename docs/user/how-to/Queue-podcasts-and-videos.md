@@ -20,6 +20,7 @@ covers:
   - src/views/queue-export.ts
   - src/views/queue-playback.ts
   - src/views/queue-row-drag.ts
+  - src/views/queue-selection.ts
   - src/views/queue-tab.ts
   - src/views/queue-tab-view.ts
   - src/views/queue-view.ts
@@ -41,11 +42,11 @@ The same two buttons are in the player, under **Up next**. The lists below a pla
 ## Add everything from a feed or folder
 
 1. Right-click a feed or folder in the sidebar. On a phone or tablet, press and hold it.
-2. Select **Add all to queue**. If there are more than 100 items, confirm the number.
+2. Select **Add all to queue**. If there are more than 100 items, confirm the number. To add only what the latest fetch brought, select **Add new items to queue** instead.
 
 The podcasts and videos go to the end of the queue, the oldest first. Items that your [keyword rules](Filter-articles-by-keyword.md) hide stay out.
 
-In the podcast player, select **Add all** beside **More episodes** to add every episode of that feed, in the order the list shows.
+In the podcast player, select **Add all** beside **More episodes** to add every episode of that feed, in the order the list shows. Finished episodes stay out. When only those are left, the button offers to add them too.
 
 Both skip items that you finished or that are already in the queue. The message says how many were added, and **Undo** takes them out again.
 
@@ -87,6 +88,12 @@ Both are also in the **Queue options** menu of the queue. There is one such tab,
 
 ## Play through the queue
 
+While something waits in the queue, the player shows **Now playing** above **Up next**, with the time that is left. The queue page shows **Now playing** at the top while a player is open, with a button to play or pause. For a Twitch video there is no button, because Twitch does not let the plugin control its player.
+
+Select the item in **Now playing** to go to its player. When you start another item, the one that was playing pauses.
+
+While a podcast plays, **Back to dashboard** and the swipe back leave the Reader tab open, so you can look through the dashboard and the queue while you listen. An article that you open meanwhile gets a tab of its own. To close the Reader tab when you go back, pause the podcast first. This does not work when **Reader view location** is **Inline**, where the podcast stops when you leave it.
+
 Select an item to play it. When it ends, the plugin marks it as read, takes it out of the queue and starts the next one. Playback stops at the end of the queue.
 
 - To choose each item yourself, turn off **Settings → RSS Dashboard → Media → Start the next item automatically**.
@@ -102,11 +109,19 @@ Select an item to play it. When it ends, the plugin marks it as read, takes it o
 - Select **Sort** to reorder the whole queue once, for example by date or length. New items still go to the top or the end.
 - Select **Lock the order** to hide the handles, so that you cannot move an item by accident.
 
+## Download podcasts from the queue
+
+- To download one podcast, right-click it, or long-press it on a phone or tablet, and select **Download podcast audio**. The button with three dots on the item opens the same menu.
+- To download every podcast in the queue, select **Queue options → Download all podcasts**. They download one at a time, so keep Obsidian open until the notice says how many are done. **Queue options → Stop downloading** ends it.
+
+Videos are left out, because YouTube and Twitch do not allow downloads. See [Listen to podcasts](Listen-to-podcasts.md) for where the audio goes.
+
 ## Find and remove items
 
 - Type in the search box to find a title or a feed.
 - Select **Filter** to show only podcasts, videos, started or downloaded items, one tag, or one feed. Playback still follows the whole queue.
 - Select the remove button on an item. On a phone or tablet, swipe the item left.
+- To remove several items together, choose **Select items** at the top, select the items, then choose **Remove**. To select a range, click its first item, then hold `Shift` and click its last one. **Select all** takes the items that the search and the filter show.
 - To empty the queue, select **Queue options → Clear queue**.
 
 Each change shows a notice with **Undo**, which puts everything back in its old place.
