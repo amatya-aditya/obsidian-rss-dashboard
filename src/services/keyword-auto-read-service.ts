@@ -5,7 +5,7 @@ import type {
   KeywordFilterRule,
   RssDashboardSettings,
 } from "../types/types";
-import { KeywordFilterService } from "./keyword-filter-service";
+import { KeywordRuleEvaluator } from "./keyword-filter-service";
 
 export interface AutoReadArticleUpdate {
   feedUrl: string;
@@ -75,13 +75,10 @@ export class KeywordAutoReadService {
             rules: replaceRule(globalRules.rules, rule),
           };
 
+      const evaluator = new KeywordRuleEvaluator(candidateGlobal);
       for (const item of feed.items) {
         if (item.read) continue;
-        const decision = KeywordFilterService.evaluateForArticle(
-          item,
-          candidateFeed,
-          candidateGlobal,
-        );
+        const decision = evaluator.evaluate(item, candidateFeed);
         const expectedSource = feedScope ? "feed" : "global";
         if (
           decision.excludedBy === expectedSource &&
@@ -114,16 +111,13 @@ export class KeywordAutoReadService {
   static planUpdates(settings: RssDashboardSettings): AutoReadArticleUpdate[] {
     const updates: AutoReadArticleUpdate[] = [];
     const hasGlobalRule = settings.keywordRules.rules.some(marksItemsRead);
+    const evaluator = new KeywordRuleEvaluator(settings.keywordRules);
     for (const feed of settings.feeds) {
       if (!hasGlobalRule && !feed.keywordRules?.rules.some(marksItemsRead)) {
         continue;
       }
       for (const item of feed.items) {
-        const decision = KeywordFilterService.evaluateForArticle(
-          item,
-          feed,
-          settings.keywordRules,
-        );
+        const decision = evaluator.evaluate(item, feed);
         if (decision.included || decision.excludedBy === "none") continue;
 
         const rules =
