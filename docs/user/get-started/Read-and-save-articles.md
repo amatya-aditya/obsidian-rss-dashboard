@@ -28,7 +28,7 @@ To open articles somewhere else, change **Settings → RSS Dashboard → General
 
 To change the font, size, line height, alignment or paragraph spacing, select **Reader settings** in the Reader toolbar. Each change shows in the article at once.
 
-At the end of an article, **Previous article** and **Next article** open the one before or after it in the list that you opened it from.
+At the end of an article, the **Up next** card opens the next article in the list that you opened it from, and **Previous** opens the one before it.
 
 To find a word in the open article, press `Ctrl+F` (`Cmd+F` on macOS), or select **More actions → Find in article** on a phone. `Enter` goes to the next match, `Shift+Enter` to the previous one, and `Esc` closes the bar. The search covers the version of the article that you see.
 
