@@ -5,7 +5,6 @@
   },
   "ratchets": {
     "allowedMainImporters": [
-      "src/components/discover-sidebar.ts",
       "src/components/folder-selector-popup.ts",
       "src/components/sidebar.ts",
       "src/modals/feed-manager/add-feed-modal.ts",
@@ -14,13 +13,10 @@
       "src/modals/feed-manager/folder-auto-tag-modal.ts",
       "src/modals/import-opml-modal.ts",
       "src/modals/import-starred-modal.ts",
-      "src/modals/mobile-discover-filters-modal.ts",
       "src/modals/mobile-navigation-modal.ts",
       "src/modals/storage-migration-modal.ts",
       "src/settings/settings-tab.ts",
-      "src/views/dashboard-view.ts",
-      "src/views/discover-view.ts",
-      "src/views/kagi-smallweb-view.ts"
+      "src/views/dashboard-view.ts"
     ],
     "allowedRuntimeCycleNodeSets": [
       ["src/views/dashboard-view.ts", "src/views/reader-view.ts"],

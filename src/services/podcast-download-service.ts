@@ -60,6 +60,9 @@ interface PodcastDownloadJob {
   result: Promise<TFile | null>;
 }
 
+const DOWNLOAD_IN_PROGRESS =
+  "Another podcast download is already in progress. Wait for it to finish before downloading another episode.";
+
 function episodeKey(item: FeedItem): string {
   return JSON.stringify([item.feedUrl, item.guid || item.link]);
 }
@@ -69,6 +72,7 @@ export class PodcastDownloadService {
   private readonly pendingDeletes = new Set<string>();
   private readonly downloadsInProgress = new Map<string, PodcastDownloadJob>();
   private readonly folderWatchers: EventRef[] = [];
+  private isDownloadingAll = false;
 
   constructor(
     private readonly app: App,
@@ -107,6 +111,7 @@ export class PodcastDownloadService {
     if (!job || job.committing || job.controller.signal.aborted) return false;
     job.progress = { ...job.progress, canceling: true };
     job.controller.abort();
+    this.isDownloadingAll = false;
     this.notifyChanged(item);
     return true;
   }
@@ -152,7 +157,50 @@ export class PodcastDownloadService {
     return this.getAudioFileState(item) === "deletion-pending";
   }
 
-  async downloadEpisode(item: FeedItem): Promise<TFile | null> {
+  /** True while `downloadAll` works through its list. */
+  get downloadingAll(): boolean {
+    return this.isDownloadingAll;
+  }
+
+  /**
+   * Downloads the episodes one after the other, because only one transfer runs
+   * at a time. Canceling the current transfer also ends the rest. Returns how
+   * many are saved, or null when another download is in the way.
+   */
+  async downloadAll(items: readonly FeedItem[]): Promise<number | null> {
+    if (this.isReadOnlyStorage()) return null;
+    if (this.isDownloadingAll || this.downloadsInProgress.size > 0) {
+      new Notice(DOWNLOAD_IN_PROGRESS);
+      return null;
+    }
+    this.isDownloadingAll = true;
+    let saved = 0;
+    try {
+      for (const item of items) {
+        const file =
+          this.findDownloadedEpisode(item) ??
+          (await this.downloadEpisode(item, true));
+        if (file) saved++;
+        if (!this.downloadingAll) break;
+      }
+    } finally {
+      this.isDownloadingAll = false;
+    }
+    return saved;
+  }
+
+  /** Ends `downloadAll`, and the transfer it is waiting for. */
+  cancelAll(): void {
+    this.isDownloadingAll = false;
+    for (const job of this.downloadsInProgress.values()) {
+      if (!job.committing) job.controller.abort();
+    }
+  }
+
+  async downloadEpisode(
+    item: FeedItem,
+    isPartOfAll = false,
+  ): Promise<TFile | null> {
     // A read-only vault (ADR 0024) pauses podcast file changes.
     if (this.isReadOnlyStorage()) return null;
     const audioUrl = item.audioUrl || item.enclosure?.url;
@@ -170,10 +218,11 @@ export class PodcastDownloadService {
     const key = episodeKey(item);
     const inProgress = this.downloadsInProgress.get(key);
     if (inProgress) return inProgress.result;
-    if (this.downloadsInProgress.size > 0) {
-      new Notice(
-        "Another podcast download is already in progress. Wait for it to finish before downloading another episode.",
-      );
+    if (
+      this.downloadsInProgress.size > 0 ||
+      (this.isDownloadingAll && !isPartOfAll)
+    ) {
+      new Notice(DOWNLOAD_IN_PROGRESS);
       return null;
     }
 
@@ -386,9 +435,12 @@ export class PodcastDownloadService {
         );
       }
       this.records?.record(file.path);
-      new Notice(
-        `Saved “${item.title}” for offline listening on this device. It may not sync to other devices.`,
-      );
+      // One notice at the end speaks for a whole list.
+      if (!this.isDownloadingAll) {
+        new Notice(
+          `Saved “${item.title}” for offline listening on this device. It may not sync to other devices.`,
+        );
+      }
       return file;
     } catch (error) {
       if (error instanceof PodcastDownloadCleanupError) {

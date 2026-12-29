@@ -11,7 +11,7 @@
  *
  * The confirmation dialog is answered through its real buttons. Redraws and
  * the "services rebuilt" step are observed through public seams: the setting
- * tab, `refreshDashboardViews`, `getActiveDiscoverView`, and the identity of
+ * tab, `refreshDashboardViews`, and the identity of
  * `plugin.feedParser`, which a rebuild replaces.
  */
 import {
@@ -208,14 +208,6 @@ describe("applying a confirmed settings import (issue #535)", () => {
     vi.spyOn(plugin, "refreshDashboardViews").mockImplementation(() => {
       step("refreshDashboardViews")();
       return Promise.resolve();
-    });
-    vi.spyOn(plugin, "getActiveDiscoverView").mockImplementation(() => {
-      step("discover.render")();
-      return Promise.resolve({
-        render: () => undefined,
-      } as unknown as Awaited<
-        ReturnType<RssDashboardPlugin["getActiveDiscoverView"]>
-      >);
     });
   });
 
@@ -491,7 +483,6 @@ describe("applying a confirmed settings import (issue #535)", () => {
       expect(calls).toEqual([
         "saveSettings+rebuilt",
         "refreshDashboardViews+rebuilt",
-        "discover.render+rebuilt",
       ]);
     });
 
@@ -675,10 +666,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
       );
 
       expect(plugin.feedParser).not.toBe(originalParser);
-      expect(calls).toEqual([
-        "refreshDashboardViews+rebuilt",
-        "discover.render+rebuilt",
-      ]);
+      expect(calls).toEqual(["refreshDashboardViews+rebuilt"]);
       const saved = JSON.parse(await adapter().read(dataJsonPath)) as {
         refreshInterval: number;
       };
@@ -711,7 +699,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
       }[kind]();
     }
 
-    it("rebuilds the services, then redraws the setting tab, the views and Discover", async () => {
+    it("rebuilds the services, then redraws the setting tab and the views", async () => {
       const originalParser = plugin.feedParser;
 
       const result = await importFile(
@@ -725,7 +713,6 @@ describe("applying a confirmed settings import (issue #535)", () => {
       expect(calls).toEqual([
         "settingTab.refresh+rebuilt",
         "refreshDashboardViews+rebuilt",
-        "discover.render+rebuilt",
       ]);
     });
 
@@ -765,7 +752,7 @@ describe("applying a confirmed settings import (issue #535)", () => {
       ).rejects.toBe(failure);
       // An import that replaces the feeds may have loaded synced changes (#2284).
       expect(calls).toEqual(
-        kind === "settings" ? [] : ["refreshDashboardViews", "discover.render"],
+        kind === "settings" ? [] : ["refreshDashboardViews"],
       );
     });
 

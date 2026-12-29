@@ -27,8 +27,8 @@ what it draws, not by directory:
 ## Boundary
 
 Components render; they do not own plugin lifecycle and do not persist. A
-component receives data and callbacks and raises an event through them. Three
-components (`sidebar`, `discover-sidebar`, `folder-selector-popup`) are on the
+component receives data and callbacks and raises an event through them. Two
+components (`sidebar`, `folder-selector-popup`) are on the
 `main.ts` importer ratchet, all type-only; new components must not join them.
 
 ## Invariants

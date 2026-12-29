@@ -136,7 +136,7 @@ describe("reduced motion stylesheet", () => {
   it("slows loading spinners instead of removing the busy indicator", () => {
     const spinnerSelectors = [
       ".rss-dashboard-load-button.loading::after",
-      ".rss-discover-add-all-spinner",
+      ".rss-dashboard-discover-button.is-adding svg",
       ".rss-reader-lightbox-spinner",
       ".rss-dashboard-refresh-button.refreshing .rss-dashboard-filter-icon",
     ];

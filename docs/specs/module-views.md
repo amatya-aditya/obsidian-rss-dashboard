@@ -23,9 +23,9 @@ players.
 
 ## Boundary
 
-May import components, modals, services, utils, and types. Three views
-(`dashboard-view`, `discover-view`, `kagi-smallweb-view`) are on the `main.ts`
-importer ratchet, all type-only; new views must not join them. The reader takes
+May import components, modals, services, utils, and types. One view
+(`dashboard-view`) is on the `main.ts` importer ratchet, type-only; new views
+must not join it. The reader takes
 settings and the article saver as getters rather than holding them, so a synced
 settings reload is visible without a rebuild.
 

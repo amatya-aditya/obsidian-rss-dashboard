@@ -13,8 +13,6 @@ import {
   normalizePath,
   type WorkspaceLeaf,
 } from "obsidian";
-import type { ImportResult } from "../../services/import-export-service";
-import { ImportSaveError } from "../../services/import-confirmation-model";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { setCssProps } from "../../utils/platform-utils";
 import { trashVaultFile, vaultFileExists } from "../../utils/vault-files";
@@ -55,12 +53,7 @@ export interface StorageSettingsPlugin
   getUnloadedShardFeedCount(): number;
   previewRepairVaultStorage(): Promise<RepairPreview>;
   repairVaultStorage(): Promise<RepairResult>;
-  importPortableDataBundleFromFile(file: File): Promise<ImportResult>;
   exportPortableDataBundle(): Promise<void>;
-  importFeedBundleFromFile(file: File): Promise<ImportResult>;
-  exportFeedBundle(): Promise<void>;
-  importSettingsBundleFromFile(file: File): Promise<ImportResult>;
-  exportSettingsBundle(): Promise<void>;
   migrateMetadataToVaultLocation(): Promise<void>;
   revertMetadataToPluginDefault(): Promise<void>;
 }
@@ -79,14 +72,6 @@ interface FolderFieldState {
 interface MetadataFieldState {
   pendingMetadataStorageFolder: string;
   lastSavedMetadataStorageFolder: string;
-}
-
-interface BundleAction {
-  label: string;
-  logName: string;
-  failureName: string;
-  run(file?: File): Promise<void>;
-  import?: boolean;
 }
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -142,27 +127,38 @@ export function withPluginFolderNote(
     : description;
 }
 
-export function renderStorageStatus(plugin: StorageSettingsPlugin): string {
+function storageModeText(status: FeedStorageStatus): string {
+  if (status.mode === "vault-shards-v2") return "Shard storage v2";
+  if (status.mode === "vault-shards") return "Shard storage v1";
+  return status.migrationReady
+    ? "Legacy JSON, ready to migrate"
+    : "Legacy JSON";
+}
+
+/** One line for each fact about the storage, under the row's name. */
+export function mountStorageStatusRow(
+  setting: Setting,
+  plugin: StorageSettingsPlugin,
+): void {
   const status = plugin.getStorageStatus();
-  const migrationState = status.migrationReady
-    ? "Migration ready"
-    : status.mode === "vault-shards-v2"
-      ? "Shard storage v2 active"
-      : status.mode === "vault-shards"
-        ? "Shard storage v1 active"
-        : "Legacy JSON active";
-  return [
-    `Mode: ${status.mode}`,
-    `Folder: ${status.folder}`,
-    `Metadata: ${plugin.getMetadataFilePath()}`,
-    `Feeds: ${status.feedCount}`,
+  const lines = [
+    ["Storage mode", storageModeText(status)],
+    ["Feed folder", status.folder],
+    ["Metadata file", plugin.getMetadataFilePath()],
+    ["Feeds", String(status.feedCount)],
     // v2 reports what is on disk in the health check below (#318).
     ...(status.mode === "vault-shards-v2"
       ? []
-      : [`Shards: ${status.shardCount}`]),
-    migrationState,
-    status.lastRepairResult,
-  ].join(" • ");
+      : [["Shard files", String(status.shardCount)]]),
+    ["Last repair", status.lastRepairResult],
+  ];
+  const listEl = setting.descEl.createEl("dl", {
+    cls: "rss-dashboard-storage-status",
+  });
+  for (const [label, value] of lines) {
+    listEl.createEl("dt", { text: label });
+    listEl.createEl("dd", { text: value });
+  }
 }
 
 function noticeHiddenUserState(plugin: StorageSettingsPlugin): void {
@@ -351,25 +347,7 @@ export function mountLeftoverStateRow(
   });
 }
 
-/** Repair and the bundle buttons. Exports stay usable while blocked. */
-export function mountStorageActions(
-  setting: Setting,
-  plugin: StorageSettingsPlugin,
-  refresh: () => void,
-  disabled: boolean,
-): void {
-  setting.settingEl.addClass("rss-dashboard-storage-actions");
-  addRepairButton(setting, plugin, refresh, disabled);
-  addBundleButtons(setting, plugin, disabled);
-  if (disabled) {
-    setting.controlEl.createDiv({
-      cls: "setting-item-description rss-dashboard-storage-actions-reason",
-      text: blockedWriteReason(plugin),
-    });
-  }
-}
-
-/** The tooltip repeats the reason shown under the buttons. */
+/** The tooltip repeats the reason shown in the row. */
 function disableButton(
   button: ButtonComponent,
   plugin: StorageSettingsPlugin,
@@ -464,7 +442,7 @@ async function confirmStorageFolderChange(
   return (await warningClosed) === "apply";
 }
 
-function addRepairButton(
+export function mountRepairButton(
   setting: Setting,
   plugin: StorageSettingsPlugin,
   refresh: () => void,
@@ -516,143 +494,6 @@ async function runRepairAction(
       }`,
     );
   }
-}
-
-function addBundleButtons(
-  setting: Setting,
-  plugin: StorageSettingsPlugin,
-  disabled: boolean,
-): void {
-  const actions: BundleAction[] = [
-    {
-      label: "Import portable data bundle",
-      logName: "portable data bundle",
-      failureName: "Portable data bundle import",
-      import: true,
-      run: (file) =>
-        file
-          ? plugin.importPortableDataBundleFromFile(file).then(() => {})
-          : Promise.resolve(),
-    },
-    {
-      label: "Export portable data bundle",
-      logName: "portable data bundle",
-      failureName: "Portable data bundle export",
-      run: () => plugin.exportPortableDataBundle(),
-    },
-    {
-      label: "Import feed bundle",
-      logName: "Feed bundle",
-      failureName: "Feed bundle import",
-      import: true,
-      run: (file) =>
-        file
-          ? plugin.importFeedBundleFromFile(file).then(() => {})
-          : Promise.resolve(),
-    },
-    {
-      label: "Export feed bundle",
-      logName: "Feed bundle",
-      failureName: "Feed bundle export",
-      run: () => plugin.exportFeedBundle(),
-    },
-    {
-      label: "Import settings bundle",
-      logName: "Settings bundle",
-      failureName: "Settings bundle import",
-      import: true,
-      run: (file) =>
-        file
-          ? plugin.importSettingsBundleFromFile(file).then(() => {})
-          : Promise.resolve(),
-    },
-    {
-      label: "Export settings bundle",
-      logName: "Settings bundle",
-      failureName: "Settings bundle export",
-      run: () => plugin.exportSettingsBundle(),
-    },
-  ];
-  for (const action of actions) {
-    if (action.import) {
-      addImportBundleButton(setting, plugin, action, disabled);
-    } else {
-      addExportBundleButton(setting, plugin, action);
-    }
-  }
-}
-
-function addImportBundleButton(
-  setting: Setting,
-  plugin: StorageSettingsPlugin,
-  action: BundleAction,
-  disabled: boolean,
-): void {
-  setting.addButton((button) => {
-    button.setButtonText(action.label).onClick(() => {
-      if (refuseBlockedWrite(plugin)) return;
-      const input = activeDocument.body.createEl("input", {
-        attr: { type: "file", accept: ".json,.backup,application/json" },
-      });
-      input.onchange = () => {
-        void (async () => {
-          const file = input.files?.[0];
-          if (!file) return;
-          storageLog(`Clicked import ${action.logName}`, {
-            currentMode: plugin.settings.storageMode,
-            folder: plugin.settings.storageFolder,
-          });
-          try {
-            await action.run(file);
-          } catch (error) {
-            reportBundleFailure(action, plugin, error);
-          }
-        })();
-      };
-      input.click();
-    });
-    disableButton(button, plugin, disabled);
-  });
-}
-
-function addExportBundleButton(
-  setting: Setting,
-  plugin: StorageSettingsPlugin,
-  action: BundleAction,
-): void {
-  setting.addButton((button) =>
-    button.setButtonText(action.label).onClick(() => {
-      void (async () => {
-        storageLog(`Clicked export ${action.logName}`, {
-          currentMode: plugin.settings.storageMode,
-          folder: plugin.settings.storageFolder,
-        });
-        try {
-          await action.run();
-        } catch (error) {
-          reportBundleFailure(action, plugin, error);
-        }
-      })();
-    }),
-  );
-}
-
-function reportBundleFailure(
-  action: BundleAction,
-  plugin: StorageSettingsPlugin,
-  error: unknown,
-): void {
-  storageError(`${action.failureName} failed`, error, {
-    currentMode: plugin.settings.storageMode,
-    folder: plugin.settings.storageFolder,
-  });
-  new Notice(
-    error instanceof ImportSaveError
-      ? error.message
-      : `${action.failureName} failed${
-          error instanceof Error ? `: ${error.message}` : ""
-        }`,
-  );
 }
 
 function addMetadataApplyButton(

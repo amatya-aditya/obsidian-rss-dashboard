@@ -33,7 +33,10 @@ import {
   saveVaultLocalStorage,
 } from "../utils/vault-local-storage";
 import { addQueuePlaceItems, type QueuePlace } from "./queue-tab";
-import { addPodcastAudioMenuItem } from "./podcast-download-menu";
+import {
+  addDownloadAllMenuItem,
+  addPodcastAudioMenuItem,
+} from "./podcast-download-menu";
 import { showQueueUndo } from "./queue-playback";
 import { attachQueueRowDrag } from "./queue-row-drag";
 import { QueueNowPlaying } from "./queue-now-playing";
@@ -55,7 +58,7 @@ export interface QueueViewHost {
   /** Opens the settings page with the Queue group. */
   openSettings: () => void;
   turnOnStatistics: () => Promise<void>;
-  isDownloaded: (item: FeedItem) => boolean;
+  downloads?: PodcastDownloadService;
   /** Rows take a swipe on phones and tablets only. */
   isMobile: boolean;
 }
@@ -82,6 +85,8 @@ export class QueueView {
   private isDragging = false;
   private needsRedraw = false;
   private readonly stopListening: () => void;
+  private stopWatchingDownloads: (() => void) | null = null;
+  private isDownloading = false;
 
   constructor(private readonly host: QueueViewHost) {
     this.isLocked = loadVaultLocalStorage(host.app, LOCK_STORAGE_KEY) === true;
@@ -100,11 +105,34 @@ export class QueueView {
 
   destroy(): void {
     this.stopListening();
+    this.stopWatchingDownloads?.();
     this.nowPlaying?.destroy();
     this.rootEl = null;
   }
 
+  private isDownloaded(item: FeedItem): boolean {
+    return Boolean(this.host.downloads?.findDownloadedEpisode(item));
+  }
+
+  private describeDownload(item: FeedItem): string {
+    if (this.host.downloads?.getDownloadProgress(item)) return "Downloading";
+    return this.isDownloaded(item) ? "Downloaded" : "";
+  }
+
+  /** Redraws when a download starts or ends, not for each part of it. */
+  private onDownloadChange(item?: FeedItem): void {
+    const isDownloading = Boolean(
+      item && this.host.downloads?.getDownloadProgress(item),
+    );
+    if (isDownloading && this.isDownloading) return;
+    this.isDownloading = isDownloading;
+    this.redraw();
+  }
+
   render(parent: HTMLElement): void {
+    this.stopWatchingDownloads ??=
+      this.host.downloads?.subscribe((item) => this.onDownloadChange(item)) ??
+      null;
     const scrollTop = (this.listEl as HTMLElement | undefined)?.scrollTop ?? 0;
     this.isDragging = false;
     this.nowPlaying?.destroy();
@@ -257,7 +285,9 @@ export class QueueView {
     this.needsRedraw = false;
     const { queue } = this.host;
     const all = queue.items();
-    const shown = filterQueue(all, this.filters, this.host.isDownloaded);
+    const shown = filterQueue(all, this.filters, (item) =>
+      this.isDownloaded(item),
+    );
     const isFiltered = isQueueFiltered(this.filters);
     this.filterButton.toggleClass("is-active", hasMenuFilters(this.filters));
     this.summaryEl.setText(this.describeQueue(all));
@@ -412,7 +442,7 @@ export class QueueView {
       text: [
         isInPlayer ? "In the player" : "",
         describeLength(item),
-        this.host.isDownloaded(item) ? "Downloaded" : "",
+        this.describeDownload(item),
         // Last, because a narrow row cuts the end off.
         feed.title,
       ]
@@ -553,7 +583,7 @@ export class QueueView {
   }
 
   private openRowMenu(event: MouseEvent, { item }: QueuedMedia): void {
-    const { queue } = this.host;
+    const { queue, downloads } = this.host;
     const menu = new Menu();
     menu.addItem((entry) =>
       entry
@@ -561,7 +591,11 @@ export class QueueView {
         .setIcon("play")
         .onClick(() => this.host.play(item)),
     );
-    if (queue.canEdit()) addQueueMenuItems(menu, queue, item);
+    // A read-only vault takes no changes to the queue and no downloads.
+    if (queue.canEdit()) {
+      addQueueMenuItems(menu, queue, item);
+      if (downloads) addPodcastAudioMenuItem(menu, downloads, item);
+    }
     showMenu(menu, event);
   }
 
@@ -657,7 +691,7 @@ export class QueueView {
 
   private openQueueMenu(event: MouseEvent): void {
     const menu = new Menu();
-    const { app, queue } = this.host;
+    const { app, queue, downloads } = this.host;
     if (this.statistics) {
       menu.addItem((entry) =>
         entry
@@ -689,6 +723,10 @@ export class QueueView {
         .setDisabled(playableEpisodes(entries).length === 0)
         .onClick(() => void exportQueuePlaylist(app, entries)),
     );
+    if (downloads && queue.canEdit()) {
+      const items = entries.map(({ item }) => item);
+      addDownloadAllMenuItem(menu, downloads, items);
+    }
     const { openIn } = this.host;
     if (openIn) {
       menu.addSeparator();
