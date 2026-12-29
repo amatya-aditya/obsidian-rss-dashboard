@@ -34,6 +34,8 @@ function describePlainTerm(
       return `feeds whose title or folder path contains every word of “${text}”`;
     case "folders":
       return `folders whose name or path contains every word of “${text}”`;
+    case "urls":
+      return `feeds whose address contains every word of “${text}”, where * stands for any characters`;
     case "tags":
       return `tags starting with “${text.replace(/^#/, "")}”`;
     default:
@@ -50,7 +52,10 @@ export function describeSidebarSearchDraft(
 ): SidebarSearchDescription {
   const query = SidebarSearchService.parseQuery(draft);
   const description: SidebarSearchDescription = {
-    scopeLine: query.scope === "all" ? null : `Searches ${query.scope} only.`,
+    scopeLine:
+      query.scope === "all"
+        ? null
+        : `Searches ${query.scope === "urls" ? "feed addresses" : query.scope} only.`,
     expressionLine: null,
     minimumLength: null,
     invalid: query.regex.kind === "invalid",

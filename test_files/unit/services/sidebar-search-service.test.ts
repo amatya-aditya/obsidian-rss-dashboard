@@ -486,3 +486,51 @@ describe("SidebarSearchService result summary", () => {
     expect(summary.matchingFeedUrls.size).toBe(0);
   });
 });
+
+describe("url: qualifier", () => {
+  const feeds = [
+    { title: "BBC", url: "https://feeds.BBCI.co.uk/news/rss.xml", items: [] },
+    { title: "co.uk fans", url: "https://example.com/feed", items: [] },
+  ] as unknown as Parameters<typeof SidebarSearchService.summarize>[1];
+  const match = (raw: string) => [
+    ...SidebarSearchService.summarize(
+      SidebarSearchService.parseQuery(raw),
+      feeds,
+      [],
+      [],
+    ).matchingFeedUrls,
+  ];
+
+  it.each(["url:.co.uk", "url:*.co.uk", "URL: bbci*rss"])(
+    "%s matches the feed address only",
+    (raw) => {
+      expect(match(raw)).toEqual([feeds[0].url]);
+    },
+  );
+
+  it("requires the parts around * in order", () => {
+    expect(match("url:rss*bbci")).toEqual([]);
+  });
+
+  it("matches a regular expression against the address", () => {
+    const query = SidebarSearchService.parseQuery("url:/[.]co[.]uk/i");
+    const values = SidebarSearchService.createSearchValues(
+      query,
+      feeds,
+      [],
+      [],
+    );
+    expect(values.map((entry) => entry.value)).toEqual(
+      feeds.map((feed) => feed.url),
+    );
+    expect([
+      ...SidebarSearchService.summarizeRegex(
+        query,
+        new Set([values[0].key]),
+        feeds,
+        [],
+        [],
+      ).matchingFeedUrls,
+    ]).toEqual([feeds[0].url]);
+  });
+});

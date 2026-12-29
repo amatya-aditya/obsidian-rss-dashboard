@@ -40,6 +40,7 @@ Start the query with a qualifier to search one kind of thing. A query with a qua
 | `tag:#Saved`       | The same as `tag:Saved`. The `#` is optional                                         |
 | `/^Science$/i`     | Every feed title, folder and tag that is exactly `Science`, in upper or lower case   |
 | `tag:/^science$/i` | Tags that are exactly `science`, in upper or lower case, and the feeds that use them |
+| `url:.co.uk`       | Feeds, by their feed address. Added in 3.0.0                                         |
 
 `feeds:`, `folders:`, `path:` and `tags:` also work. `path:` is the same as `folder:`. Use one qualifier, at the start. The search treats a second qualifier, or an unknown one such as `title:`, as ordinary text.
 
@@ -49,7 +50,8 @@ A plain search also shows a feed when only its folder matches, or when one of it
 
 - **Feeds and folders** match any part of the name or path. When you type several words, every word must appear. For example, `daily news` finds a feed called "Daily technology news", and also a feed called "Daily cooking" in a `News` folder.
 - **Tags** match from the start of the name. `Sav` finds `Saved`, but `ave` does not.
-- There are no wildcards. `Save*` looks for an asterisk.
+- Only `url:` has a wildcard: `*` stands for any characters, so `url:*.co.uk` works. Elsewhere, `Save*` looks for an asterisk.
+- **Addresses** match any part of the feed address, not of the website it belongs to. `url:.co.uk` finds `https://example.co.uk/news/rss.xml`. _Added in 3.0.0._
 - `#Saved` without `tag:` does not find the tag `Saved`.
 - An empty field, a qualifier with nothing after it, and `tag:#` do not change the sidebar.
 

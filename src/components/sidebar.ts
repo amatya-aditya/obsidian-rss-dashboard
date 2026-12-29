@@ -4599,7 +4599,7 @@ export class Sidebar {
 
   /**
    * Filter sidebar entities by search query.
-   * Supports scoped queries: feed:, folder:/path:, tag:
+   * Supports scoped queries: feed:, folder:/path:, tag:, url:
    */
   private filterFeedsAndFolders(query: string): void {
     const focusedRow = this.captureFocusedSearchRow();

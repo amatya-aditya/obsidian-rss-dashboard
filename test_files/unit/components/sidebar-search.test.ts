@@ -885,7 +885,7 @@ describe("Sidebar search", () => {
 
   describe("Search settings (#2090)", () => {
     const HINT =
-      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.";
+      "Search by name or /regular expression/; try feed:news, folder:tech, url:.co.uk, or tag:/^science$/i.";
     const toggle = (): HTMLElement => button("Search settings");
     const options = (): string[] =>
       Array.from(
