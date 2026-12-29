@@ -48,6 +48,12 @@ export interface RefreshDashboardViewLike {
 export type FeedRefreshIntent =
   "global" | "scheduled" | "scheduled-direct" | "targeted" | "due" | "failed";
 
+interface FeedFetchOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  getCurrentFeed?: () => Promise<Feed | undefined>;
+}
+
 /** Whether the run refreshes every feed, as a manual or scheduled global refresh. */
 function isGlobalIntent(intent: FeedRefreshIntent): boolean {
   return (
@@ -76,6 +82,8 @@ export interface FeedRefreshRunnerOptions {
   getBackgroundImportService: () => BackgroundImportService | undefined;
   getAutoRefreshScheduler: () => FeedRefreshScheduler | null;
   saveSettings: () => Promise<void>;
+  /** Resolves once no settings load is replacing the stored feeds. */
+  settleSettingsLoad?: () => Promise<void>;
   clearFeedShardHealth: (feed: Feed) => void;
   getActiveDashboardView: () => Promise<RefreshDashboardViewLike | null>;
   /** Adds new episodes to the playback queue; returns how many (#2309). */
@@ -327,12 +335,41 @@ export class FeedRefreshRunner {
   }
 
   /**
-   * The guids a feed holds before its fetch. The parser rewrites the stored
-   * feed's items in place, so this has to be read before the fetch starts, not
-   * when the result comes back.
+   * The guids a feed holds before its fetched articles are added. The parser
+   * rewrites the stored feed's items in place, so this has to be read before
+   * it does, not when the result comes back.
    */
   private snapshotGuids(feed: Feed): Set<string> {
     return new Set(feed.items.map((item) => item.guid));
+  }
+
+  /**
+   * Fetches one feed and stores the result. A synced file can replace the
+   * stored feeds during the fetch, so the result is built on the feed that is
+   * stored when the answer arrives. Built on `feed`, it would put back the
+   * marks, name and folder from before the delivery (#2363).
+   */
+  private async fetchAndStoreFeed(
+    feed: Feed,
+    options: { signal?: AbortSignal; timeoutMs: number },
+  ): Promise<FeedRefreshOutcome | null> {
+    let guidsBeforeFetch = this.snapshotGuids(feed);
+    const updatedFeed = await this.refreshFeedWithTimeout(feed, {
+      ...options,
+      getCurrentFeed: async () => {
+        await this.options.settleSettingsLoad?.();
+        const current = this.settings.feeds.find(({ url }) => url === feed.url);
+        if (current) guidsBeforeFetch = this.snapshotGuids(current);
+        return current;
+      },
+    });
+    if (options.signal?.aborted) return null;
+    return this.finalizeRefreshAttempt(
+      feed,
+      updatedFeed,
+      undefined,
+      guidsBeforeFetch,
+    );
   }
 
   private finalizeRefreshAttempt(
@@ -409,22 +446,15 @@ export class FeedRefreshRunner {
       try {
         await this.feedOperationTracker.renderStatus();
         if (cancelSignal.aborted) return;
-        const guidsBeforeFetch = this.snapshotGuids(feed);
-        const updatedFeed = await this.refreshFeedWithTimeout(feed, {
+        const outcome = await this.fetchAndStoreFeed(feed, {
           signal: cancelSignal,
           timeoutMs,
         });
-        if (cancelSignal.aborted) return;
-        tally.recordFeed(
-          this.finalizeRefreshAttempt(
-            feed,
-            updatedFeed,
-            undefined,
-            guidsBeforeFetch,
-          ),
-        );
+        if (!outcome) return;
+        tally.recordFeed(outcome);
         tally.queued = this.options.autoQueue(tally.arrived);
       } catch (error) {
+        await this.options.settleSettingsLoad?.();
         if (cancelSignal.aborted) return;
         this.finalizeRefreshAttempt(feed, undefined, error);
         if (isExplicitGlobalRefresh) {
@@ -645,23 +675,14 @@ export class FeedRefreshRunner {
     this.feedOperationTracker.scheduleSidebarRender();
 
     try {
-      const guidsBeforeFetch = this.snapshotGuids(currentFeed);
-      const updatedFeed = await this.refreshFeedWithTimeout(currentFeed, {
+      const outcome = await this.fetchAndStoreFeed(currentFeed, {
         signal,
         timeoutMs,
       });
       this.feedOperationTracker.recordSettled();
-      if (!this.feedOperationTracker.isCancelled) {
-        tally.recordFeed(
-          this.finalizeRefreshAttempt(
-            currentFeed,
-            updatedFeed,
-            undefined,
-            guidsBeforeFetch,
-          ),
-        );
-      }
+      if (outcome) tally.recordFeed(outcome);
     } catch (error) {
+      await this.options.settleSettingsLoad?.();
       this.feedOperationTracker.recordSettled();
       // A feed cut off by Stop or by unloading did not fail (#2201).
       if (!this.feedOperationTracker.isCancelled) {
@@ -683,7 +704,7 @@ export class FeedRefreshRunner {
 
   private async refreshFeedWithTimeout(
     feed: Feed,
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: FeedFetchOptions,
   ): Promise<Feed> {
     const timeoutMs = options?.timeoutMs ?? FEED_REQUEST_TIMEOUT_MS;
     const timeout = this.feedOperationTracker.createSoftTimeout(
@@ -709,13 +730,16 @@ export class FeedRefreshRunner {
 
   private async refreshFeedDirect(
     feed: Feed,
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: FeedFetchOptions,
   ): Promise<Feed> {
     if (typeof this.feedParser.refreshFeed === "function") {
       const parserOptions =
         options?.timeoutMs === undefined ||
         options.timeoutMs === FEED_REQUEST_TIMEOUT_MS
-          ? { signal: options?.signal }
+          ? {
+              signal: options?.signal,
+              getCurrentFeed: options?.getCurrentFeed,
+            }
           : options;
       return await this.feedParser.refreshFeed(feed, parserOptions);
     }
