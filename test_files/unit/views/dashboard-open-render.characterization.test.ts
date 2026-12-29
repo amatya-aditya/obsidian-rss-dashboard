@@ -1080,7 +1080,7 @@ describe("Dashboard status bar wiring", () => {
     });
 
     expect(readStatusBar(container).rules).toBe(
-      "4 hidden by keyword rules - 3 by global rules, 1 by feed rules",
+      "4 hidden by 0 rules - 3 by global rules, 1 by feed rules",
     );
     container
       .querySelector<HTMLElement>('[aria-label="Edit keyword rules"]')

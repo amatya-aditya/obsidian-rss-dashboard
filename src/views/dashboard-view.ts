@@ -25,7 +25,6 @@ import {
   FeedKeywordRulesSettings,
   FeedItem,
   HighlightWord,
-  KeywordFilterRule,
   RssDashboardSettings,
   SavedTemplate,
   Folder,
@@ -106,8 +105,9 @@ import { FeedManagerModal } from "../modals/feed-manager-modal";
 import { MobileNavigationModal } from "../modals/mobile-navigation-modal";
 import { ShortcutHelpModal } from "../modals/shortcut-help-modal";
 import {
+  KeywordDecisionCache,
   KeywordFilterService,
-  type KeywordFilterDecision,
+  KeywordRuleEvaluator,
 } from "../services/keyword-filter-service";
 import { matchesArticleFilters } from "../services/article-filters";
 import { resolveSidebarRangeSelection } from "../services/sidebar-range-selection";
@@ -177,6 +177,11 @@ import {
   type RefreshStatusScope,
 } from "../utils/refresh-status";
 import { getFeedErrorDetail } from "../utils/feed-error";
+import {
+  buildKeywordRulesTooltip,
+  RuleHideCounts,
+  type TooltipFeedRules,
+} from "../utils/keyword-rules-tooltip";
 import {
   buildStatusBarItems,
   type StatusBarInput,
@@ -369,6 +374,7 @@ export class RssDashboardView extends ItemView {
     total: number;
   } | null = null;
   private keywordFilterTooltip = "";
+  private readonly keywordDecisions = new KeywordDecisionCache();
   private statusBarItems: StatusBarItem[] = [];
   private mobileSidebarModal: MobileNavigationModal | null = null;
   private lastViewportMobileSidebarMode: boolean | null = null;
@@ -2797,6 +2803,16 @@ export class RssDashboardView extends ItemView {
     }
   }
 
+  /** Every rule that is on, also of feeds outside the current view. */
+  private countEnabledKeywordRules(): number {
+    const { settings } = this;
+    return [settings.keywordRules, ...settings.feeds.map((f) => f.keywordRules)]
+      .map(
+        (set) => KeywordFilterService.getActiveRules(set?.rules ?? []).length,
+      )
+      .reduce((sum, count) => sum + count, 0);
+  }
+
   private getStatusBarInput(
     searchMatchCount: number | undefined,
   ): StatusBarInput {
@@ -2822,7 +2838,10 @@ export class RssDashboardView extends ItemView {
             },
       refresh: this.getCurrentRefreshStatus(),
       failingDismissed: this.isRefreshErrorDismissed(),
-      keywordRules: this.keywordFilterStats,
+      keywordRules: {
+        ...this.keywordFilterStats,
+        enabledRules: this.countEnabledKeywordRules(),
+      },
       keywordRulesTooltip: this.keywordFilterTooltip,
       highlights: this.highlightMatchCounts.map(({ word, count }) => ({
         text: word.text,
@@ -3262,12 +3281,18 @@ export class RssDashboardView extends ItemView {
       articles,
       feedsByUrl,
     );
-    this.keywordFilterTooltip = this.buildKeywordFilterTooltip(
-      globalRules.includeLogic,
-      activeGlobalRules,
-      activeFeedRules,
-      globalRules.bypassAll,
-    );
+    const hiddenPerRule = globalRules.bypassAll ? null : new RuleHideCounts();
+    const updateTooltip = () => {
+      this.keywordFilterTooltip = buildKeywordRulesTooltip({
+        global: {
+          includeLogic: globalRules.includeLogic,
+          rules: activeGlobalRules,
+        },
+        feeds: activeFeedRules,
+        enabledRules: this.countEnabledKeywordRules(),
+        hiddenPerRule,
+      });
+    };
 
     if (globalRules.bypassAll) {
       this.keywordFilterStats = {
@@ -3278,23 +3303,37 @@ export class RssDashboardView extends ItemView {
         bypassActive: true,
         filtersActive,
       };
+      updateTooltip();
       return articles;
     }
 
     let globalExcluded = 0;
     let feedExcluded = 0;
     const filtered: FeedItem[] = [];
+    const evaluator = new KeywordRuleEvaluator(
+      globalRules,
+      this.keywordDecisions,
+    );
 
     for (const article of articles) {
-      const decision = this.evaluateArticleKeywordRules(article, feedsByUrl);
+      const feed = this.findFeedForArticle(article, feedsByUrl);
+      const decision = evaluator.evaluate(article, feed);
       if (decision.included) {
         filtered.push(article);
-      } else if (decision.excludedBy === "global") {
+        continue;
+      }
+      const ruleIds =
+        decision.excludedByRuleIds ?? decision.missedIncludeRuleIds ?? [];
+      if (decision.excludedBy === "global") {
         globalExcluded++;
+        hiddenPerRule?.add(ruleIds);
       } else if (decision.excludedBy === "feed") {
         feedExcluded++;
+        hiddenPerRule?.add(ruleIds, feed?.url);
       }
     }
+    this.keywordDecisions.prune(this.settings.feeds);
+    updateTooltip();
 
     this.keywordFilterStats = {
       articlesRetrieved: articles.length,
@@ -3306,17 +3345,6 @@ export class RssDashboardView extends ItemView {
     };
 
     return filtered;
-  }
-
-  private evaluateArticleKeywordRules(
-    article: FeedItem,
-    feedsByUrl: ReadonlyMap<string, Feed>,
-  ): KeywordFilterDecision {
-    return KeywordFilterService.evaluateForArticle(
-      article,
-      this.findFeedForArticle(article, feedsByUrl),
-      this.ensureKeywordRules(),
-    );
   }
 
   /** Combines a known keyword verdict with the remaining viewing filters. */
@@ -3348,17 +3376,9 @@ export class RssDashboardView extends ItemView {
   private getActiveFeedRulesForScope(
     articles: FeedItem[],
     feedsByUrl: ReadonlyMap<string, Feed>,
-  ): Array<{
-    feedTitle: string;
-    includeLogic: "AND" | "OR";
-    rules: KeywordFilterRule[];
-  }> {
+  ): TooltipFeedRules[] {
     const seenFeeds = new Set<string>();
-    const result: Array<{
-      feedTitle: string;
-      includeLogic: "AND" | "OR";
-      rules: KeywordFilterRule[];
-    }> = [];
+    const result: TooltipFeedRules[] = [];
 
     for (const article of articles) {
       const feed = this.findFeedForArticle(article, feedsByUrl);
@@ -3375,6 +3395,7 @@ export class RssDashboardView extends ItemView {
       }
 
       result.push({
+        feedUrl: feed.url,
         feedTitle: feed.title || "Untitled feed",
         includeLogic: feed.keywordRules?.includeLogic || "AND",
         rules,
@@ -3382,71 +3403,6 @@ export class RssDashboardView extends ItemView {
     }
 
     return result;
-  }
-
-  private buildKeywordFilterTooltip(
-    globalIncludeLogic: "AND" | "OR",
-    globalRules: KeywordFilterRule[],
-    feedRules: Array<{
-      feedTitle: string;
-      includeLogic: "AND" | "OR";
-      rules: KeywordFilterRule[];
-    }>,
-    bypassAll: boolean,
-  ): string {
-    if (globalRules.length === 0 && feedRules.length === 0) {
-      return "";
-    }
-
-    const lines: string[] = [];
-
-    if (bypassAll) {
-      lines.push("Bypass keyword rules is enabled.");
-      lines.push("");
-    }
-
-    if (globalRules.length > 0) {
-      lines.push(`Global rules (include logic: ${globalIncludeLogic}):`);
-      globalRules.forEach((rule) => {
-        lines.push(`- ${this.formatRuleForTooltip(rule)}`);
-      });
-      lines.push("");
-    }
-
-    if (feedRules.length > 0) {
-      lines.push("Feed rules:");
-      feedRules.forEach((entry) => {
-        lines.push(
-          `- ${entry.feedTitle} (include logic: ${entry.includeLogic})`,
-        );
-        entry.rules.forEach((rule) => {
-          lines.push(`  - ${this.formatRuleForTooltip(rule)}`);
-        });
-      });
-    }
-
-    return lines.join("\n").trim();
-  }
-
-  private formatRuleForTooltip(rule: KeywordFilterRule): string {
-    return `${rule.type.toUpperCase()} "${rule.keyword.trim()}" (${rule.matchMode}) [${this.formatRuleLocations(rule)}]`;
-  }
-
-  private formatRuleLocations(rule: KeywordFilterRule): string {
-    const parts: string[] = [];
-    if (rule.applyToTitle) {
-      parts.push("title");
-    }
-    if (rule.applyToSummary) {
-      parts.push("summary");
-    }
-    if (rule.applyToContent) {
-      parts.push("content");
-    }
-    if (rule.applyToURL) {
-      parts.push("url");
-    }
-    return parts.join(", ");
   }
 
   private buildFeedUrlIndex(): ReadonlyMap<string, Feed> {
@@ -4894,9 +4850,10 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    const keywordDecision = this.evaluateArticleKeywordRules(
+    const keywordDecision = KeywordFilterService.evaluateForArticle(
       article,
-      this.buildFeedUrlIndex(),
+      this.findFeedForArticle(article, this.buildFeedUrlIndex()),
+      this.ensureKeywordRules(),
     );
     const isInScope = createFeedScopePredicate(this.getArticleScopeState());
     const feedInScope = isInScope(feed);
