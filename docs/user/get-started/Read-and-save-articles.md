@@ -26,7 +26,7 @@ Open articles in the Reader, play videos and podcasts, keep track of what you re
 
 To open articles somewhere else, change **Settings → RSS Dashboard → General → Reader view location**. Desktop offers **Main view (split)**, **Main view (tab)**, **Right sidebar**, **Left sidebar** and **Inline (inside dashboard)**. A phone or tablet offers **Main view** and **Inline (inside dashboard)**.
 
-To change the font, size, line height, alignment or paragraph spacing, select **Reader settings** in the Reader toolbar. Each change shows in the article at once.
+To change the font, size, line height, alignment, paragraph spacing or colors, select **Reader settings** in the Reader toolbar. Each change shows in the article at once. **Light**, **Sepia** and **Dark** color the article only, and **Theme** follows your Obsidian theme. A tablet or desktop also has **Text width**.
 
 At the end of an article, the **Up next** card opens the next article in the list that you opened it from, and **Previous** opens the one before it.
 

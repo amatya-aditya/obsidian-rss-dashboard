@@ -60,6 +60,8 @@ const DISPLAY_INVENTORY: Record<string, [string, string | null][]> = {
     ["Font", "readerFormat.fontFamily"],
     ["Alignment", "readerFormat.textAlign"],
     ["Paragraph spacing", "readerFormat.paragraphSpacing"],
+    ["Text width", "readerFormat.paragraphWidth"],
+    ["Reading colors", "readerFormat.colors"],
   ],
   "Mobile toolbar": [
     ["Show toolbar in card view (mobile)", "display.mobileShowCardToolbar"],
@@ -110,8 +112,6 @@ const NOT_ON_DISPLAY_PAGE: string[] = [
   "display.hideToolbarEntirely",
   "display.iconOrder",
   "display.tagChipRadius",
-  // Set from the Reader view itself, not from Settings.
-  "readerFormat.paragraphWidth",
 ];
 
 function cloneSettings(): typeof DEFAULT_SETTINGS {

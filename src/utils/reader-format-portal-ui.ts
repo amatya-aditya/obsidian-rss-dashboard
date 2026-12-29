@@ -3,6 +3,7 @@ import { closeOnAndroidBack } from "./android-back-guard";
 import type { ReaderFormatSettings } from "../types/types";
 import { createIconButton } from "./icon-button";
 import { isNarrowViewport } from "./platform-utils";
+import { READER_TEXT_WIDTHS } from "./reader-text-width";
 
 export type ReaderFormatPortalOptions = {
   app?: App;
@@ -18,8 +19,9 @@ export type ReaderFormatPortalOptions = {
 
 type ReaderFormatPortalClose = (flushSave: boolean) => void;
 type IconButtonOptions = { cls: string; label: string; icon: string };
-type StepperSettingKey = "fontScalePct" | "lineHeightPct";
-type ChoiceSettingKey = "fontFamily" | "textAlign" | "paragraphSpacing";
+type StepperSettingKey = "fontScalePct" | "lineHeightPct" | "paragraphWidth";
+type ChoiceSettingKey =
+  "fontFamily" | "textAlign" | "paragraphSpacing" | "colors";
 type ChoiceRowOptions<K extends ChoiceSettingKey> = {
   controlsContainer: HTMLElement;
   format: ReaderFormatSettings;
@@ -57,6 +59,7 @@ type ReaderFormatPortalControlOptions = Pick<
   | "openReaderDisplaySettings"
 > & {
   controlsContainer: HTMLElement;
+  isMobile: boolean;
   close: ReaderFormatPortalClose;
 };
 
@@ -113,16 +116,13 @@ function createStepperRow(options: StepperRowOptions): { sync: () => void } {
   };
 
   const stepValue = (direction: -1 | 1) => {
-    const currentIndex = values.indexOf(format[settingKey]);
-    const safeIndex = currentIndex >= 0 ? currentIndex : 0;
-    const nextIndex = Math.max(
-      0,
-      Math.min(values.length - 1, safeIndex + direction),
-    );
-    const nextValue = values[nextIndex] ?? values[0] ?? format[settingKey];
-    if (nextValue === format[settingKey]) {
-      return;
-    }
+    // The stored value can lie between two presets.
+    const current = format[settingKey];
+    const nextValue =
+      direction === 1
+        ? values.find((value) => value > current)
+        : values.filter((value) => value < current).pop();
+    if (nextValue === undefined) return;
     format[settingKey] = nextValue;
     updateValue();
     onFormatMutated();
@@ -264,6 +264,17 @@ function createReaderFormatControls(
   const rows = [
     createChoiceRow({
       ...shared,
+      settingKey: "colors",
+      label: "Colors",
+      choices: [
+        { value: "default", label: "Theme" },
+        { value: "light", label: "Light" },
+        { value: "sepia", label: "Sepia" },
+        { value: "dark", label: "Dark" },
+      ],
+    }),
+    createChoiceRow({
+      ...shared,
       settingKey: "fontFamily",
       label: "Font",
       choices: [
@@ -306,6 +317,17 @@ function createReaderFormatControls(
       ],
     }),
   ];
+  // A phone always uses the full width, see readerMaxWidth().
+  if (!options.isMobile) {
+    rows.push(
+      createStepperRow({
+        ...shared,
+        settingKey: "paragraphWidth",
+        label: "Text width",
+        values: READER_TEXT_WIDTHS,
+      }),
+    );
+  }
 }
 
 /** Keeps the sheet above Obsidian's floating bottom buttons on phones. */
@@ -484,6 +506,7 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
     applyFormat,
     scheduleSave,
     openReaderDisplaySettings,
+    isMobile,
     close,
   });
   if (isMobile) {

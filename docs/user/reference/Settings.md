@@ -140,6 +140,8 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | Font                       | Choose the reader font family. Options: Theme default, Serif, Sans, Mono.                                                                                                                       | Theme default |
 | Alignment                  | Choose how reader paragraphs align. Options: Justify, Left.                                                                                                                                     | Justify       |
 | Paragraph spacing          | Choose the spacing between reader paragraphs. Options: Theme default, Tight, Normal, Loose.                                                                                                     | Theme default |
+| Text width                 | Choose how much of the reader's width the text uses. A phone always uses the full width. Options: 50%, 60%, 75%, 90%, 100%.                                                                     | 100%          |
+| Reading colors             | Choose the colors of the article. The rest of Obsidian keeps its theme. Options: Theme default, Light, Sepia, Dark.                                                                             | Theme default |
 | Reset reader format        | Restore the reader format defaults.                                                                                                                                                             |               |
 
 ### Mobile toolbar

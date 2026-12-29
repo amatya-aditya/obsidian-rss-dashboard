@@ -132,6 +132,7 @@ describe("mobile-layout call sites before centralization", () => {
         lineHeightPct: 140,
         fontFamily: "default",
         paragraphSpacing: "default",
+        colors: "default",
       } as const;
       const reader = createReaderFormatPortal({
         anchor,
