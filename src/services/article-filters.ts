@@ -1,3 +1,4 @@
+import { filterTagNames } from "../utils/starred-filter";
 import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { getEffectiveDateMs } from "./feed-parser/feed-retention.js";
 
@@ -44,7 +45,7 @@ function matchesSelectedTags(
   // 1. Check selected tags (if any)
   if (state.selectedTags.length > 0) {
     const mode = state.settings.sidebarTagFilterMode || "or";
-    const itemTags = (item.tags ?? []).map((t) => t.name);
+    const itemTags = filterTagNames(item);
     if (mode === "or") {
       if (!state.selectedTags.some((tag) => itemTags.includes(tag)))
         return false;

@@ -173,8 +173,9 @@ describe("Sidebar search empty state", () => {
       typeQuery(openSearch(), "tag:news");
 
       expect(
-        container.querySelector(".rss-dashboard-sidebar-tag-label")
-          ?.textContent,
+        container.querySelector(
+          ".rss-dashboard-sidebar-tag-row[data-tag-name] .rss-dashboard-sidebar-tag-label",
+        )?.textContent,
       ).toBe("news");
       expect(emptyState()).toBeNull();
     });

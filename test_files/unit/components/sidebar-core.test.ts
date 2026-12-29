@@ -12,6 +12,7 @@ import {
   SidebarOptions,
   SidebarCallbacks,
 } from "../../../src/components/sidebar";
+import { STARRED_FILTER } from "../../../src/utils/starred-filter";
 import { renderFallbackFeedIcon } from "../../../src/components/sidebar-feed-row";
 import * as ObsidianStubs from "../../stubs/obsidian";
 import type { App } from "../../stubs/obsidian";
@@ -209,9 +210,32 @@ describe("Sidebar Core", () => {
       sidebar.destroy();
     });
 
-    it("opens Edit and Delete from a right-click without toggling the tag filter", () => {
+    it("puts a Starred row first, with a count and no tag menu", () => {
+      settings.availableTags = [];
+      settings.feeds = [
+        { items: [{ starred: true }, { starred: false }] } as unknown as Feed,
+      ];
+      sidebar.render();
+      ObsidianStubs.Menu.lastItems = [];
+
       const row = container.querySelector<HTMLElement>(
         ".rss-dashboard-sidebar-tag-row",
+      );
+      if (!row) throw new Error("Expected the Starred row");
+      expect(row.textContent).toBe("Starred1");
+
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+      );
+      expect(ObsidianStubs.Menu.lastItems).toEqual([]);
+
+      row.querySelector<HTMLInputElement>("input")?.click();
+      expect(callbacks.onTagToggle).toHaveBeenCalledWith(STARRED_FILTER);
+    });
+
+    it("opens Edit and Delete from a right-click without toggling the tag filter", () => {
+      const row = container.querySelector<HTMLElement>(
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]",
       );
       if (!row) throw new Error("Expected the Research tag row");
       const event = new MouseEvent("contextmenu", {
@@ -248,7 +272,7 @@ describe("Sidebar Core", () => {
       ];
       settings.media.defaultVideoTags = ["Research"];
       const row = container.querySelector<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]",
       );
       if (!row) throw new Error("Expected the Research tag row");
       row.dispatchEvent(
@@ -283,7 +307,7 @@ describe("Sidebar Core", () => {
 
     it("keeps the selected tag unchanged when Edit tag is cancelled", () => {
       const row = container.querySelector<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]",
       );
       if (!row) throw new Error("Expected the Research tag row");
       row.dispatchEvent(
@@ -418,7 +442,7 @@ describe("Sidebar Core", () => {
 
     it("preserves a tag when deletion is cancelled and removes it with its active filter and folder rule when confirmed", async () => {
       const row = container.querySelector<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]",
       );
       if (!row) throw new Error("Expected the Research tag row");
       // The tag is also a folder auto-tag, so the sibling caller must strip it
@@ -494,7 +518,7 @@ describe("Sidebar Core", () => {
       vi.useFakeTimers();
       document.body.appendChild(container);
       const row = container.querySelector<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]",
       );
       if (!row) throw new Error("Expected the Research tag row");
       const event = new PointerEvent("pointerdown", {

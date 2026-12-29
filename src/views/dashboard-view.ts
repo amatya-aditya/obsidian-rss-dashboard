@@ -11,6 +11,12 @@ import {
   type EventRef,
   setTooltip,
 } from "obsidian";
+import { countTagRows, type TagRowCount } from "../utils/tag-row-counts";
+import {
+  STARRED_FILTER,
+  filterTagLabel,
+  filterTagNames,
+} from "../utils/starred-filter";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { renderReaderTagChips } from "../utils/reader-tag-chips";
 import {
@@ -1493,8 +1499,8 @@ export class RssDashboardView extends ItemView {
         let changed = false;
 
         // 1. Sidebar selected tags
-        const filteredSelectedTags = this.selectedTags.filter((tag) =>
-          availableTagNames.has(tag),
+        const filteredSelectedTags = this.selectedTags.filter(
+          (tag) => tag === STARRED_FILTER || availableTagNames.has(tag),
         );
         if (filteredSelectedTags.length !== this.selectedTags.length) {
           this.selectedTags = filteredSelectedTags;
@@ -1542,6 +1548,7 @@ export class RssDashboardView extends ItemView {
           onFeedClick: this.handleFeedClick.bind(this),
           onActivateDiscover: () => this.openDiscover(),
           onTagToggle: this.handleTagToggle.bind(this),
+          getTagRowCounts: () => this.getTagRowCounts(),
           onClearTags: this.handleClearTags.bind(this),
           onTagFilterModeChange: this.handleTagFilterModeChange.bind(this),
           onToggleTagsCollapse: this.handleToggleTagsCollapse.bind(this),
@@ -2373,6 +2380,8 @@ export class RssDashboardView extends ItemView {
   private getEligibleSelectionTag(): string | null {
     const tags = new Map<string, string>();
     for (const tag of [...this.selectedTags, ...this.activeTagFilters]) {
+      // Bulk selection removes a tag, and Starred is not one.
+      if (tag === STARRED_FILTER) continue;
       const key = tag.toLowerCase();
       if (!tags.has(key)) tags.set(key, tag);
     }
@@ -3361,6 +3370,38 @@ export class RssDashboardView extends ItemView {
     return keywordIncluded && this.matchesFilters(article);
   }
 
+  /** What each sidebar tag row would list in the open folder or feed. */
+  private getTagRowCounts(): Map<string, TagRowCount> {
+    // A tag click leaves the Queue and Discover, so count from all feeds there.
+    const currentFolder =
+      this.isQueueOpen() || this.isDiscoverOpen() ? null : this.currentFolder;
+    const pool = getFilteredArticleScope({
+      ...this.getArticleScopeState(),
+      currentFolder,
+      selectedTags: [],
+    });
+    const feedsByUrl = this.buildFeedUrlIndex();
+    const evaluator = new KeywordRuleEvaluator(
+      this.ensureKeywordRules(),
+      this.keywordDecisions,
+    );
+    return countTagRows(
+      pool,
+      (item) =>
+        matchesArticleFilters(item, {
+          selectedTags: [],
+          currentFolder,
+          activeStatusFilters: this.activeStatusFilters,
+          activeTagFilters: this.activeTagFilters,
+          filterLogic: this.filterLogic,
+          settings: this.settings,
+        }),
+      (item) =>
+        evaluator.evaluate(item, this.findFeedForArticle(item, feedsByUrl))
+          .included,
+    );
+  }
+
   private hasActiveFeedRulesInScope(
     articles: FeedItem[],
     feedsByUrl: ReadonlyMap<string, Feed>,
@@ -3893,7 +3934,7 @@ export class RssDashboardView extends ItemView {
     } else if (this.selectedTags.length > 0) {
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
@@ -3980,6 +4021,7 @@ export class RssDashboardView extends ItemView {
           this.handleTagToggle(tag);
           drawerOptions.selectedTags = this.selectedTags;
         },
+        getTagRowCounts: () => this.getTagRowCounts(),
         onClearTags: () => {
           this.handleClearTags();
           drawerOptions.selectedTags = this.selectedTags;
@@ -4650,7 +4692,9 @@ export class RssDashboardView extends ItemView {
       void this.render();
     } else {
       if (
-        (normalizedUpdates.tags || normalizedUpdates.read !== undefined) &&
+        (normalizedUpdates.tags ||
+          normalizedUpdates.read !== undefined ||
+          normalizedUpdates.starred !== undefined) &&
         this.sidebar
       ) {
         this.sidebar.render();
@@ -4727,7 +4771,12 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    if ((updates.tags || updates.read !== undefined) && this.sidebar) {
+    if (
+      (updates.tags ||
+        updates.read !== undefined ||
+        updates.starred !== undefined) &&
+      this.sidebar
+    ) {
       this.sidebar.render();
     }
 
@@ -5215,7 +5264,9 @@ export class RssDashboardView extends ItemView {
     }
 
     if (this.selectedTags.length === 1) {
-      return `the "${this.selectedTags[0]}" tag filter`;
+      return this.selectedTags[0] === STARRED_FILTER
+        ? "the Starred filter"
+        : `the "${this.selectedTags[0]}" tag filter`;
     }
 
     if (this.selectedTags.length > 1) {
@@ -5782,11 +5833,11 @@ export class RssDashboardView extends ItemView {
       const mode = (this.settings.sidebarTagFilterMode || "or").toUpperCase();
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
-      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.join(", ")}"`;
+      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.map(filterTagLabel).join(", ")}"`;
     } else {
       refreshText = `Refresh all ${this.settings.feeds.length} feeds`;
     }

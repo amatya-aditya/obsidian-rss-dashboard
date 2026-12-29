@@ -1,3 +1,4 @@
+import { filterTagNames } from "../utils/starred-filter";
 import type { Feed, FeedItem, RssDashboardSettings } from "../types/types";
 import { getEffectiveDateMs } from "./feed-parser/feed-retention.js";
 
@@ -65,7 +66,7 @@ export function getFilteredArticleScope(state: ArticleScopeState): FeedItem[] {
   if (state.selectedTags.length > 0) {
     const mode = state.settings.sidebarTagFilterMode || "or";
     articles = articles.filter((item) => {
-      const itemTags = (item.tags ?? []).map((t) => t.name);
+      const itemTags = filterTagNames(item);
       if (mode === "or") {
         return state.selectedTags.some((tag) => itemTags.includes(tag));
       } else if (mode === "and") {
@@ -182,7 +183,7 @@ export function getUnfilteredArticleScope(
   if (state.selectedTags.length > 0) {
     const mode = state.settings.sidebarTagFilterMode || "or";
     articles = articles.filter((item) => {
-      const itemTags = (item.tags ?? []).map((t) => t.name);
+      const itemTags = filterTagNames(item);
       if (mode === "or") {
         return state.selectedTags.some((tag) => itemTags.includes(tag));
       } else if (mode === "and") {
@@ -333,7 +334,7 @@ function getTotalScopePool(state: ArticleScopeState): FeedItem[] {
     for (const feed of state.settings.feeds) {
       articles = articles.concat(
         feed.items.filter((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           if (mode === "or") {
             return state.selectedTags.some((tag) => itemTags.includes(tag));
           } else if (mode === "and") {
