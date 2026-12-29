@@ -73,6 +73,7 @@ const DIALOGS = {
 const COPY = {
   en: {
     names: [
+      "Saving",
       "Save path",
       "Add saved tag",
       "Default save version",
@@ -117,6 +118,7 @@ const COPY = {
   },
   ru: {
     names: [
+      "Сохранение",
       "Путь сохранения",
       "Добавлять тег сохранения",
       "Версия сохранения по умолчанию",
