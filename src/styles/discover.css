@@ -99,14 +99,13 @@
   scrollbar-width: none;
 }
 
-.rss-dashboard-discover-topics.is-expanded {
-  flex-wrap: wrap;
-}
-
-/* A mouse cannot scroll the row sideways, so every topic must be in view. */
+/* A mouse cannot scroll the row sideways, so the topics wrap. A touch screen
+ * keeps one row: all topics would fill a phone and leave no room for feeds. */
 @media (hover: hover) and (pointer: fine) {
   .rss-dashboard-discover-topics {
     flex-wrap: wrap;
+    max-height: 40%;
+    scrollbar-width: thin;
   }
 }
 
