@@ -109,6 +109,13 @@ Select an item to play it. When it ends, the plugin marks it as read, takes it o
 - Select **Sort** to reorder the whole queue once, for example by date or length. New items still go to the top or the end.
 - Select **Lock the order** to hide the handles, so that you cannot move an item by accident.
 
+## Download podcasts from the queue
+
+- To download one podcast, right-click it, or long-press it on a phone or tablet, and select **Download podcast audio**. The button with three dots on the item opens the same menu.
+- To download every podcast in the queue, select **Queue options → Download all podcasts**. They download one at a time, so keep Obsidian open until the notice says how many are done. **Queue options → Stop downloading** ends it.
+
+Videos are left out, because YouTube and Twitch do not allow downloads. See [Listen to podcasts](Listen-to-podcasts.md) for where the audio goes.
+
 ## Find and remove items
 
 - Type in the search box to find a title or a feed.

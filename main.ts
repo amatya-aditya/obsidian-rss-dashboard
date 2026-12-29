@@ -1486,8 +1486,7 @@ export default class RssDashboardPlugin extends Plugin {
             this.settings.media.countPlayingTime = true;
             await this.saveSettings();
           },
-          isDownloaded: (item) =>
-            this.podcastDownloadService.findDownloadedEpisode(item) !== null,
+          downloads: this.podcastDownloadService,
           isMobile: Platform.isMobile,
         }),
     );
