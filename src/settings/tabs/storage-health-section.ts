@@ -19,7 +19,7 @@ export interface StorageHealthPlugin {
 const ORPHAN_NOTE =
   "These don't affect loading. Don't delete them while another device is still syncing.";
 const MISSING_NOTE =
-  "Use Repair/rebuild storage under Storage actions to rewrite shards for feeds with articles loaded on this device.";
+  "Use Repair/rebuild storage below to rewrite shards for feeds with articles loaded on this device.";
 const SYNC_NOTE = "This check can't tell whether remote sync has finished.";
 
 interface ReportGroup {
