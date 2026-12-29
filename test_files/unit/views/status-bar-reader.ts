@@ -59,8 +59,12 @@ export function countsText(shown: number, total: number): string {
 }
 
 /** The keyword rules line for these counts. No line shows when nothing is hidden. */
-export function hiddenByRules(global: number, feed: number): string {
+export function hiddenByRules(
+  global: number,
+  feed: number,
+  rules: number,
+): string {
   return global + feed === 0
     ? ""
-    : `${global + feed} hidden by keyword rules - ${global} by global rules, ${feed} by feed rules`;
+    : `${global + feed} hidden by ${rules} ${rules === 1 ? "rule" : "rules"} - ${global} by global rules, ${feed} by feed rules`;
 }

@@ -77,6 +77,21 @@ describe("dashboard status bar", () => {
     expect(options.onModeChange).toHaveBeenCalledWith("detailed");
   });
 
+  it("adds an item's hover text to its icon in Simple", () => {
+    const { button } = draw("simple", [
+      {
+        id: "rules",
+        icon: "eye-off",
+        short: "4",
+        text: "4 hidden by 2 rules",
+        tooltip: "Rule A: hides 4",
+      },
+    ]);
+    expect(button("rules")?.getAttribute("aria-label")).toBe(
+      "4 hidden by 2 rules\n\nRule A: hides 4",
+    );
+  });
+
   it("is one button on a phone that opens Detailed and names every fact", () => {
     Platform.isMobile = true;
     const { contentEl, options } = draw("simple");

@@ -480,7 +480,11 @@ describe("KeywordFilterService.evaluateForArticle", () => {
       undefined,
       globalRules,
     );
-    expect(decision).toEqual({ included: false, excludedBy: "global" });
+    expect(decision).toEqual({
+      included: false,
+      excludedBy: "global",
+      missedIncludeRuleIds: ["r1"],
+    });
   });
 
   it("does not apply global rules when feed overrides them", () => {
@@ -519,7 +523,11 @@ describe("KeywordFilterService.evaluateForArticle", () => {
       feed,
       globalRules,
     );
-    expect(decision).toEqual({ included: false, excludedBy: "feed" });
+    expect(decision).toEqual({
+      included: false,
+      excludedBy: "feed",
+      missedIncludeRuleIds: ["r1"],
+    });
   });
 
   it("identifies the exclusion rule that hid an item", () => {

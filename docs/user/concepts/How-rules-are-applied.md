@@ -128,7 +128,7 @@ All rules are ignored while **Bypass keyword rules** is on.
 - Rules do not delete articles, and do not stop them from being downloaded. When you remove a rule, its articles come back if they are still stored.
 - Hidden articles still count in the sidebar's unread badges, and still count toward the feed's article limit.
 - Rules run before the status and tag filters, and apply in every article list, including saved and starred articles.
-- The status bar counts an article under the first set of rules that hides it. An article that a global rule hides is not counted for the feed.
+- The status bar counts an article under the first set of rules that hides it. An article that a global rule hides is not counted for the feed. When several rules of that set match an article, the total counts it once and each of those rules counts it.
 
 ## When a rule marks articles as read
 

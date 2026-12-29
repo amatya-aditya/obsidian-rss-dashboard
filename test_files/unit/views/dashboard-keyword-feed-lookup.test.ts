@@ -188,10 +188,14 @@ function result(view: RssDashboardView) {
   };
 }
 
-const globalTooltip =
-  'Global rules (include logic: AND):\n- EXCLUDE "global" (partial) [title]';
-const feedTooltip =
-  'Feed rules:\n- Alpha (include logic: AND)\n  - EXCLUDE "local" (partial) [title]\n- Beta (include logic: OR)\n  - EXCLUDE "keep" (partial) [title]';
+/** Leave the counts out for bypassed rules. */
+const hides = (count?: number) => (count === undefined ? "" : `: ${count}`);
+const globalTooltip = (count?: number) =>
+  `Global rules\nExclude "global"${hides(count)}`;
+const feedTooltip = (alpha?: number, beta?: number) =>
+  `Rules of Alpha\nExclude "local"${hides(alpha)}\n\nRules of Beta\nExclude "keep"${hides(beta)}`;
+// The second feed with the same URL has a rule that never applies.
+const shadowedRule = "\n\nRules of feeds not in view: 1";
 
 beforeEach(() => {
   installObsidianDomPolyfills();
@@ -214,7 +218,8 @@ describe("Dashboard keyword feed lookup", () => {
       guids: ["keep", "local", "duplicate", "beta-local"],
       globalExcluded: 3,
       feedExcluded: 0,
-      tooltip: globalTooltip,
+      tooltip: globalTooltip(3),
+      rules: 1,
     },
     {
       name: "feed rules",
@@ -224,7 +229,8 @@ describe("Dashboard keyword feed lookup", () => {
       guids: ["keep", "global", "duplicate", "beta-global", "beta-local"],
       globalExcluded: 0,
       feedExcluded: 2,
-      tooltip: feedTooltip,
+      tooltip: `${feedTooltip(2, 0)}${shadowedRule}`,
+      rules: 3,
     },
     {
       name: "both rules and a feed override",
@@ -234,7 +240,8 @@ describe("Dashboard keyword feed lookup", () => {
       guids: ["keep", "duplicate", "beta-global", "beta-local"],
       globalExcluded: 2,
       feedExcluded: 1,
-      tooltip: `${globalTooltip}\n\n${feedTooltip}`,
+      tooltip: `${globalTooltip(2)}\n\n${feedTooltip(1, 0)}${shadowedRule}`,
+      rules: 4,
     },
     {
       name: "bypassed rules",
@@ -252,7 +259,8 @@ describe("Dashboard keyword feed lookup", () => {
       ],
       globalExcluded: 0,
       feedExcluded: 0,
-      tooltip: `Bypass keyword rules is enabled.\n\n${globalTooltip}\n\n${feedTooltip}`,
+      tooltip: `Bypass keyword rules is enabled.\n\n${globalTooltip()}\n\n${feedTooltip()}${shadowedRule}`,
+      rules: 4,
     },
   ])(
     "preserves order, counts and tooltips with $name and duplicate URLs",
@@ -292,7 +300,11 @@ describe("Dashboard keyword feed lookup", () => {
         total: testCase.guids.length,
         keywordText: testCase.bypass
           ? "Keyword rules bypassed - showing all 7 articles"
-          : hiddenByRules(testCase.globalExcluded, testCase.feedExcluded),
+          : hiddenByRules(
+              testCase.globalExcluded,
+              testCase.feedExcluded,
+              testCase.rules,
+            ),
         viewingText: `Showing ${testCase.guids.length} | Filtered out 0 | Total ${testCase.guids.length}`,
         tooltip: testCase.tooltip,
         emptyState: { unfilteredCount: testCase.guids.length },
@@ -322,9 +334,9 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: ["star"],
       total: 1,
-      keywordText: hiddenByRules(0, 1),
+      keywordText: hiddenByRules(0, 1, 3),
       emptyState: { unfilteredCount: 1 },
-      tooltip: `${globalTooltip}\n\nFeed rules:\n- Visible (include logic: AND)\n  - EXCLUDE "local" (partial) [title]`,
+      tooltip: `${globalTooltip(0)}\n\nRules of Visible\nExclude "local": 1\n\nRules of feeds not in view: 1`,
     });
   });
 
@@ -342,16 +354,14 @@ describe("Dashboard keyword feed lookup", () => {
       expect(h.internals.applyKeywordFiltersWithStats([article])).toEqual([
         article,
       ]);
-      expect(h.internals.keywordFilterTooltip).toContain(
-        "- Second (include logic: AND)",
-      );
+      expect(h.internals.keywordFilterTooltip).toContain("Rules of Second");
 
       h.internals.currentFeed = null;
       h.settings.keywordRules.rules = [];
       expect(h.internals.applyKeywordFiltersWithStats([article])).toEqual([]);
       expect(h.internals.keywordFilterStats.feedExcluded).toBe(1);
       expect(h.internals.keywordFilterTooltip).toBe(
-        'Feed rules:\n- First (include logic: AND)\n  - EXCLUDE "global" (partial) [title]',
+        'Rules of First\nExclude "global": 1\n\nRules of feeds not in view: 1',
       );
     },
   );
@@ -370,8 +380,8 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: [],
       total: 0,
-      keywordText: hiddenByRules(1, 0),
-      tooltip: globalTooltip,
+      keywordText: hiddenByRules(1, 0, 2),
+      tooltip: `${globalTooltip(1)}\n\nRules of feeds not in view: 1`,
     });
   });
 
@@ -385,9 +395,7 @@ describe("Dashboard keyword feed lookup", () => {
     h.settings.feeds = [duplicate, first];
     h.view.render();
     expect(result(h.view).guids).toEqual(["hidden"]);
-    expect(result(h.view).tooltip).toContain(
-      "- Duplicate (include logic: AND)",
-    );
+    expect(result(h.view).tooltip).toContain("Rules of Duplicate");
 
     h.settings.feeds = [
       {
@@ -402,7 +410,7 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view).guids).toEqual(["hidden", "visible"]);
     // The rules hide nothing now, so the status bar has no line for them.
     expect(result(h.view).tooltip).toBeNull();
-    expect(h.internals.keywordFilterTooltip).toContain('EXCLUDE "unmatched"');
+    expect(h.internals.keywordFilterTooltip).toContain('Exclude "unmatched"');
   });
 
   it("ignores inactive rules and a later duplicate's active rules", () => {
@@ -446,10 +454,52 @@ describe("Dashboard keyword feed lookup", () => {
     expect(result(h.view)).toMatchObject({
       guids: ["unread"],
       total: 1,
-      keywordText: hiddenByRules(0, 1),
+      keywordText: hiddenByRules(0, 1, 2),
       viewingText: "Showing 1 | Filtered out 1 | Total 2",
     });
     expect(h.internals.keywordFilterStats.finalVisible).toBe(2);
+  });
+
+  it("counts an article that two rules hide once in total and once per rule", () => {
+    const news = feed("News", [
+      item("both", "global ads"),
+      item("one", "ads"),
+      item("keep"),
+    ]);
+    delete news.keywordRules;
+    const h = harness([news]);
+    h.settings.keywordRules.rules = [
+      { ...rule("global"), id: "a" },
+      { ...rule("ads"), id: "b" },
+      { ...rule("unused"), id: "c" },
+      { ...rule("off"), id: "d", enabled: false },
+    ];
+
+    h.view.render();
+
+    const { keywordText, tooltip } = result(h.view);
+    expect(keywordText).toBe(hiddenByRules(2, 0, 3));
+    expect(tooltip).toContain('Exclude "global": 1');
+    expect(tooltip).toContain('Exclude "ads": 2');
+    expect(tooltip).toContain('Exclude "unused": 0');
+  });
+
+  it("counts an include rule for the articles that do not match it", () => {
+    const news = feed("News", [item("energy"), item("football")]);
+    delete news.keywordRules;
+    const h = harness([news]);
+    h.settings.keywordRules.includeLogic = "OR";
+    h.settings.keywordRules.rules = [
+      { ...rule("energy"), id: "a", type: "include" },
+      { ...rule("climate"), id: "b", type: "include" },
+    ];
+
+    h.view.render();
+
+    expect(result(h.view).guids).toEqual(["energy"]);
+    expect(result(h.view).tooltip).toBe(
+      'Global rules (include logic: OR)\nInclude "energy": 1\nInclude "climate": 1',
+    );
   });
 
   it("shows no keyword rules line for an empty filtered pool", () => {

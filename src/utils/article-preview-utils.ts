@@ -232,14 +232,18 @@ function getPreviewEntry(article: FeedItem): PreviewCacheEntry {
     return cached;
   }
 
+  const feedOnlyText = resolveArticleFeedPreviewSummaryText(article);
   const entry: PreviewCacheEntry = {
     title,
     summary,
     description,
     content,
     publisherDescription,
-    text: resolveArticlePreviewSummaryText(article),
-    feedOnlyText: resolveArticleFeedPreviewSummaryText(article),
+    // The two differ only by the page description.
+    text: publisherDescription
+      ? resolveArticlePreviewSummaryText(article)
+      : feedOnlyText,
+    feedOnlyText,
   };
   previewCache.set(article, entry);
   return entry;

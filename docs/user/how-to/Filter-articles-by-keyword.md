@@ -74,7 +74,7 @@ The rule marks each article once. If you later mark the article as unread, it st
 
 ## Check or bypass your rules
 
-- When rules are active, the status bar under the dashboard title shows how many articles they hide. Select the arrow at the end of the bar to see how many the global rules and the feed rules hide. On a computer, hover over that line to see the active rules.
+- When rules are active, the status bar under the dashboard title shows how many articles they hide, and how many rules are on in total, such as "120 hidden by 6 rules". Select the arrow at the end of the bar to see how many the global rules and the feed rules hide. On a computer, hover over that line or its icon to see the active rules and how many articles each one hides. A rule that hides 0 articles does nothing in the current view.
 - To see everything again, select **Filters**, select **Bypass keyword rules**, then select **Apply**. This turns off global and feed rules until you clear the option.
 
 If a rule does not do what you expect, read [How rules are applied](../concepts/How-rules-are-applied.md). It gives the exact text that each field matches.
