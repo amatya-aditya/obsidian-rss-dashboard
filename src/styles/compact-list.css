@@ -170,6 +170,18 @@
   overflow: hidden;
 }
 
+/* A chip that still does not fit ends in "…" instead of wrapping. */
+.rss-dashboard-compact-main .rss-dashboard-tag-badge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-compact-main .rss-dashboard-tag-overflow {
+  flex: none;
+}
+
 .rss-dashboard-compact-row .rss-dashboard-compact-source {
   display: flex;
   flex-wrap: nowrap;
@@ -345,6 +357,54 @@
     .rss-dashboard-compact-row:hover .rss-dashboard-compact-time {
       display: none;
     }
+  }
+
+  /* The tag icons come before the title in the row, but show after it. */
+  .rss-dashboard-compact-row .rss-dashboard-compact-marks {
+    order: 1;
+  }
+
+  .rss-dashboard-compact-row .rss-dashboard-compact-time,
+  .rss-dashboard-compact-row .rss-dashboard-compact-actions {
+    order: 2;
+  }
+}
+
+/* Tag names that do not fit give way to the tag icons. Each limit is the list
+   width where 40% of the title's room holds the names of that tag width. */
+@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 770px) {
+  .rss-dashboard-compact-row[data-tag-width="medium"]
+    .rss-dashboard-tag-container {
+    display: none;
+  }
+
+  .rss-dashboard-compact-row[data-tag-width="medium"]
+    .rss-dashboard-compact-marks {
+    display: flex;
+  }
+}
+
+@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 920px) {
+  .rss-dashboard-compact-row[data-tag-width="large"]
+    .rss-dashboard-tag-container {
+    display: none;
+  }
+
+  .rss-dashboard-compact-row[data-tag-width="large"]
+    .rss-dashboard-compact-marks {
+    display: flex;
+  }
+}
+
+@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 1200px) {
+  .rss-dashboard-compact-row[data-tag-width="x-large"]
+    .rss-dashboard-tag-container {
+    display: none;
+  }
+
+  .rss-dashboard-compact-row[data-tag-width="x-large"]
+    .rss-dashboard-compact-marks {
+    display: flex;
   }
 }
 

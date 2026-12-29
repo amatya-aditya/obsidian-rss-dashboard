@@ -182,6 +182,25 @@ describe("compact list rows and row gestures (#2292)", () => {
     expect(group?.childNodes).toHaveLength(0);
   });
 
+  it("marks how much room the tag names need, and follows a tag change", () => {
+    const tags = (...names: string[]) =>
+      names.map((name) => ({ name, color: "#ffffff" }));
+    const { h, row, article } = setup({}, { article: { tags: tags("Saved") } });
+    expect(row.dataset.tagWidth).toBe("small");
+
+    const cases: [string[], string][] = [
+      [["Saved", "Video"], "medium"],
+      [["Saved", "Video", "Podcast"], "large"],
+      [["Saved", "Read later", "Video"], "x-large"],
+      [["AI", "ML", "JS"], "medium"],
+      [[], "small"],
+    ];
+    for (const [names, width] of cases) {
+      h.list.updateArticleInPlace({ ...article, tags: tags(...names) });
+      expect(row.dataset.tagWidth, names.join(", ")).toBe(width);
+    }
+  });
+
   it.each([
     [true, 0],
     [false, 1],

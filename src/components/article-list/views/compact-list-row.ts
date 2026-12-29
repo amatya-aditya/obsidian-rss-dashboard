@@ -20,6 +20,27 @@ const TAG_MARKS_CLASS = "rss-dashboard-compact-tag-marks";
 /** More tags than this show as a number, to leave room for the feed name. */
 const MAX_TAG_MARKS = 4;
 
+/**
+ * How much room the tag names need, as an upper limit in characters. A chip's
+ * padding and gap take about as much room as TAG_CHIP_EXTRA characters.
+ */
+const TAG_WIDTHS = [
+  { width: "small", maxChars: 14 },
+  { width: "medium", maxChars: 22 },
+  { width: "large", maxChars: 30 },
+] as const;
+const TAG_CHIP_EXTRA = 4;
+
+function getTagWidth(tags: Tag[]): string {
+  const chars = tags.reduce(
+    (sum, tag) => sum + tag.name.length + TAG_CHIP_EXTRA,
+    0,
+  );
+  return (
+    TAG_WIDTHS.find(({ maxChars }) => chars <= maxChars)?.width ?? "x-large"
+  );
+}
+
 /** The state icons of the narrow layout. The row's state class shows each one. */
 const STATE_MARKS = [
   { state: "starred", icon: "star", label: "Starred" },
@@ -40,7 +61,9 @@ export function createCompactTagContainer(
 }
 
 /**
- * Redraws the tag icons of the narrow layout, one per tag in the tag's color.
+ * Redraws the tag icons, one per tag in the tag's color. They show in the narrow
+ * layout, and on a one-line row that has no room for the tag names: the
+ * stylesheet compares the row's tag width with the width of the list.
  * Does nothing on a row that is not compact.
  */
 export function renderCompactTagMarks(
@@ -52,6 +75,7 @@ export function renderCompactTagMarks(
     `.${TAG_MARKS_CLASS}`,
   );
   if (!tagMarksEl) return;
+  articleEl.dataset.tagWidth = getTagWidth(tags);
   tagMarksEl.empty();
   tagMarksEl.setAttribute(
     "aria-label",
@@ -90,7 +114,8 @@ export function renderCompactRow(
   );
   deps.createArticleActionButtons(starEl, article, "star");
 
-  // The narrow layout has no buttons, so it shows the states as plain icons.
+  // The narrow layout has no buttons, so it shows the states as plain icons. A
+  // one-line row uses only the tag icons, when the tag names do not fit.
   const marksEl = contentEl.createSpan("rss-dashboard-compact-marks");
   for (const { state, icon, label } of STATE_MARKS) {
     const markEl = marksEl.createSpan({
