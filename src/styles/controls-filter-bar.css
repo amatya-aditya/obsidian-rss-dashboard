@@ -75,9 +75,11 @@
 }
 
 .rss-dashboard-status-bar.is-detailed {
-  position: relative;
-  margin: 0 10px 8px;
-  padding: 4px 0;
+  display: flex;
+  align-items: flex-start;
+  /* The arrow sits where it does in Simple. */
+  margin: 0 10px 8px 3px;
+  padding: 0 0 4px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
@@ -168,8 +170,9 @@
   color: var(--text-muted);
 }
 
-.rss-dashboard-status-bar.is-simple .rss-dashboard-status-toggle {
-  margin-left: auto;
+/* The touch bar's arrow is a span, as wide as the button it stands in for. */
+.rss-dashboard-status-bar.is-touch .rss-dashboard-status-toggle {
+  width: 28px;
 }
 
 @media (hover: hover) {
@@ -208,20 +211,33 @@
   line-height: 1.4;
 }
 
-/* The mode control sits at the end of the first line. */
-.rss-dashboard-status-line:first-child {
-  padding-inline-end: 44px;
+.rss-dashboard-status-lines {
+  flex: 1;
+  min-width: 0;
+  padding-block-start: 2px;
+  padding-inline-start: 7px;
 }
 
 .rss-dashboard-status-line .rss-dashboard-status-icon {
   height: 1.4em;
 }
 
-.rss-dashboard-status-text {
+.rss-dashboard-status-body {
   flex: 1;
   min-width: 0;
   color: var(--text-normal);
   overflow-wrap: anywhere;
+}
+
+/* The divider and its link stay together when the line wraps. */
+.rss-dashboard-status-link {
+  margin-inline-start: 6px;
+  white-space: nowrap;
+}
+
+.rss-dashboard-status-divider {
+  margin-inline-end: 2px;
+  color: var(--text-faint);
 }
 
 .rss-dashboard-status-detail {
@@ -240,22 +256,21 @@
 }
 
 .rss-dashboard-status-bar button.rss-dashboard-status-action {
-  flex-shrink: 0;
+  display: inline-flex;
   height: 1.5em;
+  vertical-align: baseline;
   padding: 0 6px;
   font-size: var(--font-ui-smaller);
   color: var(--text-accent);
 }
 
-.rss-dashboard-status-bar.is-detailed button.rss-dashboard-status-toggle {
-  position: absolute;
-  top: 2px;
-  right: 0;
-}
-
 @media (hover: none) and (pointer: coarse) {
   .rss-dashboard-status-line {
     padding: 4px 0;
+  }
+
+  .rss-dashboard-status-lines {
+    padding-block-start: 5px;
   }
 
   /* A finger needs more room than the text line gives. */
@@ -265,10 +280,13 @@
     padding: 0 12px;
   }
 
+  /* A square target whose arrow still sits where it does in Simple. */
   .rss-dashboard-status-bar.is-detailed button.rss-dashboard-status-toggle {
-    justify-content: flex-end;
-    width: 44px;
-    height: 32px;
+    justify-content: flex-start;
+    width: 36px;
+    height: 36px;
+    margin-inline-end: -8px;
+    padding-inline-start: 6px;
   }
 }
 
@@ -295,13 +313,7 @@
 
 .rss-dashboard-content-compact .rss-dashboard-status-bar.is-detailed {
   margin: 0;
-  padding: 2px 8px 2px 12px;
-}
-
-.rss-dashboard-content-compact
-  .rss-dashboard-status-bar.is-detailed
-  button.rss-dashboard-status-toggle {
-  right: 8px;
+  padding: 0 8px 2px 5px;
 }
 
 @media (hover: hover) and (pointer: fine) {

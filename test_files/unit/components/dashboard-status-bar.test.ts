@@ -132,4 +132,29 @@ describe("dashboard status bar", () => {
     ).toHaveLength(1);
     expect(document.activeElement).toBe(button("filtered"));
   });
+
+  it.each<StatusBarMode>(["simple", "detailed"])(
+    "puts the arrow before everything else in %s",
+    (mode) => {
+      const { contentEl } = draw(mode);
+
+      expect(
+        contentEl.querySelector("button")?.getAttribute("data-status-key"),
+      ).toBe("toggle");
+    },
+  );
+
+  it("puts a line's link after its text, behind a divider screen readers skip", () => {
+    const { contentEl } = draw("detailed");
+
+    const body = contentEl.querySelector(
+      ".rss-dashboard-status-line.is-failing .rss-dashboard-status-body",
+    );
+    expect(body?.textContent).toBe("1 feed failing|Show");
+    expect(
+      body
+        ?.querySelector(".rss-dashboard-status-divider")
+        ?.getAttribute("aria-hidden"),
+    ).toBe("true");
+  });
 });
