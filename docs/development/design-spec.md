@@ -766,7 +766,7 @@ The fix addresses both failure modes at source rather than overriding them with 
 
 - Set explicit pixel dimensions on the `> svg` element, not only on the `.clickable-icon` container. This is where WebView actually fails to resolve sizing.
 - Use `contain: layout style` on the container to isolate the subtree's paint layer.
-- Use `will-change: transform` on `> svg` to force compositing, which prevents the paint-drop bug.
+- Use `will-change: transform` on `> svg` to force compositing, which prevents the paint-drop bug. For an icon that every card or row repeats, set it only inside `@media (hover: none), (pointer: coarse)`: with a mouse, hundreds of layers make every hover slow (#2391).
 - Use the direct child combinator (`> svg`) rather than the descendant combinator (`svg`) to avoid matching nested `<svg>` elements inside compound Lucide icons.
 
 ```css

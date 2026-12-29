@@ -49,13 +49,20 @@
 .rss-dashboard-feed-preview-region {
   position: relative;
   width: 100%;
-  height: 400px;
   max-height: 400px;
   overflow: hidden;
   background: var(--background-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Reserved height while the image's size is unknown (#2390): the size seen last
+ * time, or 16:9, the most common one. A small image is never enlarged, so its
+ * own height is the limit. */
+.rss-dashboard-feed-preview-region.rss-dashboard-feed-image-pending {
+  aspect-ratio: var(--rss-dashboard-feed-image-ratio, 16 / 9);
+  max-height: min(400px, var(--rss-dashboard-feed-image-height, 400px));
 }
 
 .rss-dashboard-feed-hero-blur {
@@ -75,12 +82,20 @@
   position: relative;
   z-index: 1;
   max-width: 100%;
-  max-height: 100%;
+  max-height: 400px;
   width: auto;
   height: auto;
   object-fit: contain;
   display: block;
   transition: transform 0.3s ease;
+}
+
+.rss-dashboard-feed-image-pending .rss-dashboard-feed-hero-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: scale-down;
 }
 
 .rss-dashboard-feed-item:hover .rss-dashboard-feed-hero-image {
@@ -196,10 +211,6 @@
 
   .rss-dashboard-feed-view .rss-dashboard-article-title {
     font-size: calc(1.25rem * var(--rss-dashboard-article-title-scale, 1));
-  }
-
-  .rss-dashboard-feed-hero-image {
-    max-height: 250px;
   }
 }
 

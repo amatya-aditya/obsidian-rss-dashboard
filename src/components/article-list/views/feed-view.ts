@@ -15,6 +15,7 @@ import {
   attachArticleOpenHandler,
   renderCoverImageControl,
 } from "../utils/cover-image-control";
+import { reserveFeedImageHeight } from "../utils/feed-image-size";
 import { groupArticles } from "../utils/article-grouping";
 import { attachArticleMenu } from "../utils/article-row-gestures";
 import type { BaseViewContext, ViewDeps } from "./view-types";
@@ -64,6 +65,11 @@ function renderFeedImage(
         loading: "lazy",
       },
     });
+    reserveFeedImageHeight(
+      previewRegion,
+      heroImage,
+      coverImgSrc ?? displayedCoverImgSrc,
+    );
     heroImage.onerror = () => {
       if (
         displayedCoverImgSrc !== coverImgSrc &&
