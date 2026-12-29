@@ -34,14 +34,11 @@ import { Scope } from "obsidian";
 import {
   addMathTurndownRule,
   protectMathForMarkdown,
-  scheduleProcessMathElements,
 } from "../utils/math-rendering";
 import {
   handleReaderMathCopy,
   trackReaderMathSelection,
 } from "../utils/math-copy";
-import { sanitizeAndAppendHtml } from "../utils/safe-html";
-import { enhanceYouTubeEmbeds } from "../utils/youtube-inline-embed";
 import { resolveVideoSource } from "../utils/video-source";
 import { type FullArticleFetchResult } from "../utils/fetch-helpers";
 import {
@@ -50,8 +47,6 @@ import {
   persistFetchedMetadata,
   persistFetchedPageImage,
   renderRestrictedBanner,
-  renderVideoSourceBanner,
-  shouldRenderVideoSourceBanner,
 } from "../utils/reader-article-fetch";
 import {
   clearSourceFooter,
@@ -67,7 +62,6 @@ import {
   Tag,
   ViewLocation,
 } from "../types/types";
-import { HighlightService } from "../services/highlight-service";
 import { resolveDisplayDate } from "../services/feed-parser/feed-retention";
 import { ArticleSaver } from "../services/article-saver";
 import {
@@ -81,8 +75,9 @@ import {
   SwipeNavigator,
   type SwipeDirection,
 } from "../utils/swipe-gesture";
-import { applyTagAppearance } from "../utils/tag-colors";
 import { createIconButton } from "../utils/icon-button";
+import { renderReaderArticle } from "../components/reader-article";
+import { fetchStarredImport } from "../components/reader-starred-import";
 import {
   renderReaderToolbar,
   syncReaderReadButton,
@@ -102,22 +97,12 @@ import {
 } from "../utils/full-article-fetch-failure";
 import { isLikelyVideoItem } from "../utils/video-detection";
 import {
-  buildReaderImageTooltipText,
-  formatReaderDateText,
-  getReaderImageFilename,
   isFeedIconUrl,
-  placeHeroImage,
-  resolveFeedHeroUrl,
   resolveFetchedHeroUrl,
   resolveReaderMediaRoute,
-  resolveRelativeUrlsInDocument,
-  descriptionToStripFromBody,
   feedDescriptionToStripFromBody,
-  selectArticleSections,
-  stripEmbeddedTooltipAttributes,
 } from "../utils/reader-article-render";
 import {
-  cleanFetchedArticleDocument,
   cleanFetchedArticleHtml,
   extractDisplayTitleFromHtml,
   hasMeaningfulArticleContent,
@@ -139,23 +124,10 @@ import {
   saveVersionTooltip,
 } from "../utils/save-version";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
-import {
-  normalizeSubstackImageUrl,
-  normalizeSubstackImageUrlsInDocument,
-  recoverFailedSubstackImageElement,
-} from "../utils/substack-image-url";
-import {
-  firstNonFormulaImageUrl,
-  promoteLazyImageSources,
-} from "../utils/image-url-utils";
+import { normalizeSubstackImageUrl } from "../utils/substack-image-url";
+import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
 import { getOpenableHttpHref } from "../utils/url-utils";
-import { applyReaderImageLoading } from "../utils/reader-image-loading";
 import { markNamedLandmark } from "../utils/landmarks";
-import { ReaderLightbox } from "../components/reader-lightbox";
-import {
-  isLightboxEligibleImage,
-  resolveFullResolutionImageSource,
-} from "../utils/full-size-image-resolver";
 import { PodcastPlayer } from "./podcast-player";
 import { addSettingsItem } from "./queue-tab";
 import { QueuePlayback, type ShowPlayerItemMenu } from "./queue-playback";
@@ -182,14 +154,6 @@ import {
   protectYouTubeEmbedsForMarkdown,
 } from "../utils/youtube-embed";
 import { addTableTurndownRule } from "../utils/table-markdown";
-
-const STARRED_IMPORT_UNFETCHED_BANNER_TEXT =
-  "This is a cached preview from the starred.json import";
-const STARRED_IMPORT_FAILED_BANNER_TEXT =
-  "The last attempt to fetch article content failed. Showing the cached preview from the starred.json import";
-const STARRED_IMPORT_FETCH_NOW_TEXT = "Fetch now";
-const STARRED_IMPORT_OPEN_IN_BROWSER_TEXT = "Open in browser";
-const STARRED_IMPORT_FETCH_FAILED_NOTICE = "Could not fetch article content.";
 
 export const RSS_READER_VIEW_TYPE = "rss-reader-view";
 
@@ -255,7 +219,6 @@ export class ReaderView extends ItemView {
   private currentFullContentFetchAttempted = false;
   private currentDisplayTitle?: string;
   private currentReaderTitle?: string;
-  private imageAccessibleTextIndex = 0;
   private currentContentIsFullArticle = false;
   private turndownService = new TurndownService();
   private onPlaybackProgress?: (
@@ -2203,130 +2166,21 @@ export class ReaderView extends ItemView {
     container = this.readingContainer,
     version: ReaderContentVersion = "rss",
   ): void {
-    const headerContainer = container.createDiv({
-      cls: "rss-reader-article-header",
-    });
-
-    const displayTitle =
-      this.currentReaderTitle || this.currentDisplayTitle || item.title;
-    const articleTitleEl = headerContainer.createEl("h1", {
-      cls: "rss-reader-item-title",
-    });
-    articleTitleEl.style.fontFamily = this.resolveReaderFontFamily(
-      this.getReaderFormat().fontFamily,
-    );
-    if (
-      this.settings.highlights?.enabled &&
-      this.settings.highlights.highlightInTitles
-    ) {
-      const highlightService = new HighlightService(this.settings.highlights);
-      highlightService.setHighlightedText(articleTitleEl, displayTitle);
-    } else {
-      articleTitleEl.setText(displayTitle);
-    }
-    void scheduleProcessMathElements(articleTitleEl, {
+    renderReaderArticle(container, item, {
       app: this.app,
       component: this,
+      settings: this.settings,
+      displayTitle:
+        this.currentReaderTitle || this.currentDisplayTitle || item.title,
+      titleFontFamily: this.resolveReaderFontFamily(
+        this.getReaderFormat().fontFamily,
+      ),
+      fullContent,
+      isFullArticle: this.currentContentIsFullArticle,
+      version,
+      onRetryFetch: () => void this.retryFullArticleFetch(item),
+      onFetchImported: () => void this.handleStarredImportFetchNow(item),
     });
-
-    const metaContainer = headerContainer.createDiv({
-      cls: "rss-reader-meta",
-    });
-
-    metaContainer.createDiv({
-      cls: "rss-reader-feed-title",
-      text: item.feedTitle,
-    });
-
-    metaContainer.createDiv({
-      cls: "rss-reader-pub-date",
-      text: formatReaderDateText(item, this.settings.useFirstSeenDateFallback),
-    });
-
-    if (item.tags && item.tags.length > 0) {
-      const tagsContainer = headerContainer.createDiv({
-        cls: "rss-reader-tags",
-      });
-
-      for (const tag of item.tags) {
-        const tagElement = tagsContainer.createDiv({
-          cls: "rss-reader-tag",
-        });
-        tagElement.textContent = tag.name;
-        applyTagAppearance(tagElement, tag, this.settings);
-      }
-    }
-
-    const heroSlot = container.createDiv({
-      cls: "rss-reader-hero-slot",
-    });
-
-    const {
-      descriptionHtml,
-      descriptionLabel,
-      mainHtml,
-      hasMeaningfulDescription,
-      hasDistinctMainContent,
-      contentToRender,
-    } = selectArticleSections(item, fullContent);
-    const fallbackHeroUrl =
-      version === "full"
-        ? resolveFetchedHeroUrl(item, this.settings.feeds)
-        : resolveFeedHeroUrl(item, this.settings.feeds);
-
-    if (hasDistinctMainContent && hasMeaningfulDescription) {
-      const descriptionCallout = container.createEl("details", {
-        cls: "rss-reader-description-callout",
-      });
-      descriptionCallout.open = true;
-      descriptionCallout.createEl("summary", { text: descriptionLabel });
-      const descriptionBody = descriptionCallout.createDiv({
-        cls: "rss-reader-description rss-reader-description-body",
-      });
-      this.populateArticleHtml(
-        descriptionBody,
-        descriptionHtml,
-        item.link,
-        fallbackHeroUrl,
-        displayTitle,
-        heroSlot,
-        false,
-        undefined,
-      );
-    }
-
-    if (contentToRender) {
-      const contentContainer = container.createDiv({
-        cls: "rss-reader-article-content",
-      });
-      const shouldStripHeadline =
-        this.currentContentIsFullArticle && contentToRender === mainHtml;
-      this.populateArticleHtml(
-        contentContainer,
-        contentToRender,
-        item.link,
-        fallbackHeroUrl,
-        displayTitle,
-        heroSlot,
-        shouldStripHeadline,
-        descriptionToStripFromBody(hasDistinctMainContent, descriptionHtml),
-      );
-    }
-
-    renderSourceFooter(container, item);
-
-    if (item.restrictedReason) {
-      renderRestrictedBanner(container, item);
-    } else if (shouldRenderVideoSourceBanner(item)) {
-      renderVideoSourceBanner(container, item);
-    } else if (isStarredImportCachedPreview(item)) {
-      this.renderStarredImportBanner(item, container);
-    }
-    // Independent of the banners above: the fetch is skipped while a failure
-    // is remembered, so Try again must stay reachable (#1110).
-    if (hasActiveFetchFailure(item)) {
-      this.renderFetchFailureBanner(item, container);
-    }
   }
 
   /** Records or clears the item's remembered fetch failure (#1110). */
@@ -2360,130 +2214,15 @@ export class ReaderView extends ItemView {
     await this.displayItem(item, this.relatedItems);
   }
 
-  /**
-   * Cached-preview banner (234-09) for a starred.json-imported article whose
-   * full content has never been fetched, or whose last fetch attempt
-   * failed. Offers a "Fetch now" action alongside the reader's existing
-   * "Open in Browser" affordance, since the header's browser button is easy
-   * to miss when the reader opened straight to an export-only preview.
-   */
-  private renderStarredImportBanner(
-    item: FeedItem,
-    container = this.readingContainer,
-  ): void {
-    const banner = container.createDiv({
-      cls: "rss-reader-inline-banner rss-reader-starred-import-banner",
-    });
-
-    const message = banner.createDiv({
-      cls: "rss-reader-starred-import-banner-text",
-    });
-    const baseText =
-      item.starredImportContentState === "failed"
-        ? STARRED_IMPORT_FAILED_BANNER_TEXT
-        : STARRED_IMPORT_UNFETCHED_BANNER_TEXT;
-    const importedAtText =
-      typeof item.starredImportedAt === "number"
-        ? new Date(item.starredImportedAt).toLocaleString()
-        : null;
-    message.setText(
-      importedAtText ? `${baseText} (${importedAtText}).` : `${baseText}.`,
-    );
-
-    const actions = banner.createDiv({
-      cls: "rss-reader-starred-import-banner-actions",
-    });
-
-    const fetchNowButton = actions.createEl("button", {
-      cls: "rss-reader-starred-import-fetch-now",
-      text: STARRED_IMPORT_FETCH_NOW_TEXT,
-    });
-    fetchNowButton.addEventListener("click", () => {
-      void this.handleStarredImportFetchNow(item);
-    });
-
-    const openHref = getOpenableHttpHref(item.link);
-    if (openHref) {
-      const openLink = actions.createEl("a", {
-        cls: "rss-reader-starred-import-open-link",
-        text: STARRED_IMPORT_OPEN_IN_BROWSER_TEXT,
-        href: openHref,
-      });
-      openLink.target = "_blank";
-      openLink.rel = "noopener noreferrer";
-    }
-  }
-
-  /**
-   * Handles the starred-import banner's "Fetch now" action (234-09). Reuses
-   * the same `fetchFullArticleContentWithOutcome` pipeline the reader's
-   * automatic fetch-on-open and the import-time opt-in fetch (234-06) both
-   * use. A successful fetch replaces the article's content, clears its
-   * content-state so the banner won't reappear, and persists that change via
-   * the normal `onArticleUpdate` settings-save path — but only when the
-   * article is starred or saved, per spec, rather than for every article the
-   * reader ever opens. A failed fetch moves the article to the "failed"
-   * state so the banner's wording can distinguish it from "never attempted"
-   * the next time this article is opened.
-   */
+  /** Runs the starred-import banner's "Fetch now" and shows the result. */
   private async handleStarredImportFetchNow(item: FeedItem): Promise<void> {
     const identity = this.displayIdentity;
-    const proxyUrl =
-      this.settings.corsProxyEnabled && this.settings.corsProxyUrl
-        ? this.settings.corsProxyUrl
-        : undefined;
-
-    const result = item.link
-      ? await fetchFullArticleContentWithOutcome(
-          item.link,
-          proxyUrl,
-          this.settings.articleSaving.fetchTimeout,
-          { includeArticleReferencesAndCredits: true },
-        )
-      : { content: "", failureType: "none" as const };
-
-    if (identity !== this.displayIdentity) return;
-    const shouldPersist = Boolean(item.starred || item.saved);
-
-    if (result.content) {
-      if (item.fullContentFetchFailure) {
-        clearFetchFailure(item, (patch) =>
-          this.persistBackgroundUpdate(item, patch, false),
-        );
-      }
-      item.content = result.content;
-      item.starredImportContentState = undefined;
-      // The page's own image (#812), stored with the same gate this path uses
-      // for the fetched content: kept in memory for this session, persisted only
-      // for a starred or saved article.
-      persistFetchedPageImage(
-        item,
-        result.pageImage,
-        this.settings.feeds,
-        (update) => {
-          if (shouldPersist) {
-            this.persistBackgroundUpdate(item, update, false);
-          }
-        },
-      );
-      if (shouldPersist) {
-        this.persistBackgroundUpdate(
-          item,
-          { content: result.content, starredImportContentState: undefined },
-          false,
-        );
-      }
-    } else {
-      item.starredImportContentState = "failed";
-      if (shouldPersist) {
-        this.persistBackgroundUpdate(
-          item,
-          { starredImportContentState: "failed" },
-          false,
-        );
-      }
-      new Notice(STARRED_IMPORT_FETCH_FAILED_NOTICE);
-    }
+    const result = await fetchStarredImport(item, {
+      settings: this.settings,
+      isCurrent: () => identity === this.displayIdentity,
+      persist: (updates) => this.persistBackgroundUpdate(item, updates, false),
+    });
+    if (!result) return;
 
     if (this.currentItem?.guid !== item.guid) {
       return;
@@ -2514,216 +2253,6 @@ export class ReaderView extends ItemView {
       this.currentFullContent,
       this.currentContentIsFullArticle ? "full" : "rss",
     );
-  }
-
-  private populateArticleHtml(
-    container: HTMLElement,
-    rawHtml: string,
-    baseUrl: string,
-    fallbackHeroUrl?: string,
-    title?: string,
-    heroSlot?: HTMLElement,
-    stripTopHeadline = false,
-    feedDescriptionHtml?: string,
-  ): void {
-    if (!rawHtml) return;
-
-    let html = rawHtml;
-
-    try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(html, "text/html");
-
-      promoteLazyImageSources(doc);
-
-      resolveRelativeUrlsInDocument(doc, baseUrl);
-
-      normalizeSubstackImageUrlsInDocument(doc);
-
-      doc.body
-        .querySelectorAll(
-          ".image-link-expand, button.restack-image, button.view-image",
-        )
-        .forEach((el) => el.remove());
-
-      // Clean up fetched full-article HTML before hero extraction so we don't pick
-      // navigation icons / breadcrumbs as the hero image. The shared cleanup is
-      // the same one the inline reader and the save path run (#1362).
-      if (stripTopHeadline) {
-        cleanFetchedArticleDocument(doc, {
-          feedDescriptionHtml,
-          fallbackHeroUrl,
-        });
-      }
-
-      // Attempt to extract and place hero image
-      if (heroSlot) {
-        placeHeroImage(doc, heroSlot, fallbackHeroUrl, title, (img) => {
-          this.setupReaderImageTooltip(img, title);
-          this.setupLightboxForImage(img);
-        });
-      }
-
-      stripEmbeddedTooltipAttributes(doc);
-
-      html = doc.body.innerHTML;
-    } catch {
-      // Fall back to raw HTML if parsing fails
-    }
-
-    if (
-      this.settings.highlights?.enabled &&
-      this.settings.highlights.highlightInContent
-    ) {
-      const highlightService = new HighlightService(this.settings.highlights);
-      sanitizeAndAppendHtml(container, html, { mode: "rich" });
-      highlightService.highlightElement(container);
-    } else {
-      sanitizeAndAppendHtml(container, html, { mode: "rich" });
-    }
-
-    // Only the RSS version and the feed description get the inline player. The
-    // fetched full-article body keeps the sanitizer's plain watch link; the
-    // fetched version is faithful to its source and #1176 upgrades it there.
-    if (!stripTopHeadline) {
-      enhanceYouTubeEmbeds(container, { title });
-    }
-
-    // Add classes to images for styling
-    container.querySelectorAll("img").forEach((img) => {
-      this.decorateReaderImage(img, title);
-    });
-
-    void scheduleProcessMathElements(container, {
-      app: this.app,
-      component: this,
-    });
-  }
-
-  /**
-   * Applies the reader's image affordances — responsive class, lazy loading,
-   * tooltip and lightbox — and keeps the Substack error recovery attached. The
-   * recovery path replaces a failed `<img>` with a clone, which does not inherit
-   * event listeners, so a replacement is reset and decorated again rather than
-   * losing its click and keyboard handlers.
-   */
-  private decorateReaderImage(
-    img: HTMLImageElement,
-    title: string | undefined,
-    recovered = false,
-  ): void {
-    if (recovered) {
-      // cloneNode copies these classes but none of the loading state behind
-      // them, so clear them for a fresh pass.
-      img.removeClass("rss-reader-responsive-img");
-      img.removeClass("rss-reader-lazy-img");
-      img.removeClass("rss-reader-zoomable-img");
-      img.removeClass("is-loading");
-      img.removeClass("is-revealed");
-    }
-    img.addClass("rss-reader-responsive-img");
-    // Before the error listener below, so a failed image is revealed before
-    // Substack recovery clones it.
-    applyReaderImageLoading(img);
-    this.setupReaderImageTooltip(img, title);
-    this.setupLightboxForImage(img);
-    img.addEventListener("error", () => {
-      const replacement = recoverFailedSubstackImageElement(img);
-      if (replacement) this.decorateReaderImage(replacement, title, true);
-    });
-  }
-
-  private setupLightboxForImage(img: HTMLImageElement): void {
-    if (!isLightboxEligibleImage(img)) return;
-
-    img.addClass("rss-reader-zoomable-img");
-    img.setAttribute("role", "button");
-    img.setAttribute("tabindex", "0");
-    img.addEventListener("keydown", (event: KeyboardEvent) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
-      event.preventDefault();
-      img.click();
-    });
-    img.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const source = resolveFullResolutionImageSource(img);
-      const lightbox = new ReaderLightbox({
-        app: this.app,
-        source,
-        doc: this.containerEl.ownerDocument,
-      });
-      lightbox.open();
-    });
-  }
-
-  private setupReaderImageTooltip(
-    img: HTMLImageElement,
-    articleTitle: string | undefined,
-  ): void {
-    const filename = getReaderImageFilename(img);
-    const altText = img.getAttribute("alt");
-    const tooltipText = buildReaderImageTooltipText(
-      altText,
-      articleTitle,
-      filename,
-    );
-    const opensLightbox = isLightboxEligibleImage(img);
-
-    if (tooltipText) {
-      setTooltip(img, tooltipText);
-      // A recovered replacement lands inside the tooltip host already built for
-      // the image it replaced, so only wrap the picture the first time.
-      if (opensLightbox && !img.closest(".rss-reader-image-tooltip-host")) {
-        const tooltipTarget = img.closest("picture") ?? img;
-        const parent = tooltipTarget.parentElement;
-        if (parent) {
-          const tooltipHost = parent.createSpan({
-            cls: "rss-reader-image-tooltip-host",
-          });
-          parent.insertBefore(tooltipHost, tooltipTarget);
-          tooltipHost.appendChild(tooltipTarget);
-          tooltipHost.createSpan({
-            cls: "rss-reader-image-focus-tooltip",
-            text: tooltipText,
-            attr: { "aria-hidden": "true" },
-          });
-        }
-      }
-    }
-
-    const makeAccessibleText = (text: string): string => {
-      let id = "";
-      do {
-        id = `rss-reader-image-text-${++this.imageAccessibleTextIndex}`;
-      } while (this.readingContainer.ownerDocument.getElementById(id));
-      const label = this.readingContainer.createSpan({
-        attr: { id, hidden: "" },
-      });
-      label.setText(text);
-      return id;
-    };
-
-    if (altText === "" && !opensLightbox) {
-      img.setAttribute("aria-hidden", "true");
-    } else if (altText === "" && opensLightbox) {
-      img.setAttribute(
-        "aria-labelledby",
-        makeAccessibleText("Open image in lightbox"),
-      );
-    } else if (altText?.trim()) {
-      img.setAttribute("aria-labelledby", makeAccessibleText(altText));
-      if (
-        filename &&
-        filename.toLocaleLowerCase() !== altText.trim().toLocaleLowerCase()
-      ) {
-        img.setAttribute("aria-describedby", makeAccessibleText(filename));
-      }
-    } else if (filename) {
-      img.setAttribute("aria-labelledby", makeAccessibleText(filename));
-    } else if (opensLightbox) {
-      img.setAttribute("aria-label", "Open image in lightbox");
-    }
   }
 
   private async fetchFullArticleContent(
