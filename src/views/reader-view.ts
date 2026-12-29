@@ -129,6 +129,7 @@ import {
   saveVersionTooltip,
 } from "../utils/save-version";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
+import { readerMaxWidth } from "../utils/reader-text-width";
 import { normalizeSubstackImageUrl } from "../utils/substack-image-url";
 import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
 import { getOpenableHttpHref } from "../utils/url-utils";
@@ -2633,27 +2634,20 @@ export class ReaderView extends ItemView {
     if (format.paragraphSpacing === undefined) {
       format.paragraphSpacing = defaults.paragraphSpacing;
     }
+    format.colors ??= defaults.colors;
 
     return format as ReaderFormatSettings;
   }
 
   private applyReaderFormat(): void {
     const format = this.getReaderFormat();
-    const paragraphWidth = format.paragraphWidth || 100;
     const resolvedFontFamily = this.resolveReaderFontFamily(format.fontFamily);
-
-    let maxWidth = "none";
-    if (paragraphWidth === 100) {
-      maxWidth = "calc(100% - 4px)";
-    } else {
-      maxWidth = `${paragraphWidth}%`;
-    }
 
     setCssProps(this.contentEl, {
       "--rss-reader-body-font-size": `${format.fontScalePct / 100}em`,
       "--rss-reader-font-scale": String(format.fontScalePct / 100),
       "--rss-reader-line-height": String(format.lineHeightPct / 100),
-      "--rss-reader-max-width": maxWidth,
+      "--rss-reader-max-width": readerMaxWidth(format.paragraphWidth),
       "--rss-reader-font-family": resolvedFontFamily,
     });
 
@@ -2661,6 +2655,7 @@ export class ReaderView extends ItemView {
     this.contentEl.dataset.rssReaderAlign = format.textAlign;
     this.contentEl.dataset.rssReaderFont = format.fontFamily;
     this.contentEl.dataset.rssReaderParagraph = format.paragraphSpacing;
+    this.contentEl.dataset.rssReaderColors = format.colors;
   }
 
   private toggleReaderFormatDropdown(anchor: HTMLElement): void {

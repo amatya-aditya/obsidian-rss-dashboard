@@ -540,6 +540,8 @@ export type ReaderTextAlign = "justify" | "left";
 export type ReaderFontFamily = "default" | "serif" | "sans" | "mono";
 export type ReaderParagraphSpacing = "default" | "tight" | "normal" | "loose";
 
+export type ReaderColors = "default" | "light" | "sepia" | "dark";
+
 export interface ReaderFormatSettings {
   textAlign: ReaderTextAlign;
   paragraphWidth: number;
@@ -547,6 +549,8 @@ export interface ReaderFormatSettings {
   lineHeightPct: number;
   fontFamily: ReaderFontFamily;
   paragraphSpacing: ReaderParagraphSpacing;
+  /** Colors of the article only; "default" follows the Obsidian theme. */
+  colors: ReaderColors;
 }
 
 export interface HighlightWord {
@@ -1033,6 +1037,7 @@ export const DEFAULT_SETTINGS: RssDashboardSettings = {
     lineHeightPct: 160,
     fontFamily: "default",
     paragraphSpacing: "default",
+    colors: "default",
   },
   media: {
     rememberPlaybackProgress: true,

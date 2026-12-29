@@ -1,0 +1,80 @@
+/* Reading colors (#2359). They replace Obsidian's color variables inside the
+   article only, so the toolbar and the rest of the app keep the theme. */
+.rss-reader-view[data-rss-reader-colors="light"] .rss-reader-content,
+.inline-reader-content[data-rss-reader-colors="light"] {
+  color-scheme: light;
+  --background-primary: #ffffff;
+  --background-secondary: #f4f4f4;
+  --background-modifier-border: #dcdcdc;
+  --background-modifier-hover: rgb(0 0 0 / 0.07);
+  --text-normal: #222222;
+  --text-muted: #595959;
+  --text-faint: #6e6e6e;
+  --text-accent: #0b57a4;
+  --text-accent-hover: #222222;
+}
+
+.rss-reader-view[data-rss-reader-colors="sepia"] .rss-reader-content,
+.inline-reader-content[data-rss-reader-colors="sepia"] {
+  color-scheme: light;
+  --background-primary: #f6eedd;
+  --background-secondary: #ece1c9;
+  --background-modifier-border: #d8c9a8;
+  --background-modifier-hover: rgb(80 50 10 / 0.1);
+  --text-normal: #3f3020;
+  --text-muted: #665440;
+  --text-faint: #75634d;
+  --text-accent: #8a3f0a;
+  --text-accent-hover: #3f3020;
+}
+
+.rss-reader-view[data-rss-reader-colors="dark"] .rss-reader-content,
+.inline-reader-content[data-rss-reader-colors="dark"] {
+  color-scheme: dark;
+  --background-primary: #1b1b1b;
+  --background-secondary: #272727;
+  --background-modifier-border: #3b3b3b;
+  --background-modifier-hover: rgb(255 255 255 / 0.08);
+  --text-normal: #dcdcdc;
+  --text-muted: #ababab;
+  --text-faint: #949494;
+  --text-accent: #8ab8f5;
+  --text-accent-hover: #dcdcdc;
+}
+
+/* Obsidian resolves these from the colors above on the body element, so they
+   have to be resolved again here. */
+:is(
+  .rss-reader-view:is(
+      [data-rss-reader-colors="light"],
+      [data-rss-reader-colors="sepia"],
+      [data-rss-reader-colors="dark"]
+    )
+    .rss-reader-content,
+  .inline-reader-content:is(
+    [data-rss-reader-colors="light"],
+    [data-rss-reader-colors="sepia"],
+    [data-rss-reader-colors="dark"]
+  )
+) {
+  --background-secondary-alt: var(--background-secondary);
+  --interactive-normal: var(--background-secondary);
+  --interactive-hover: var(--background-modifier-border);
+  --link-color: var(--text-accent);
+  --link-color-hover: var(--text-accent-hover);
+  --link-external-color: var(--text-accent);
+  --link-external-color-hover: var(--text-accent-hover);
+  --icon-color: var(--text-muted);
+  --code-background: var(--background-secondary);
+  --code-normal: var(--text-normal);
+  --blockquote-border-color: var(--text-accent);
+  --hr-color: var(--background-modifier-border);
+  --table-border-color: var(--background-modifier-border);
+  --table-header-border-color: var(--background-modifier-border);
+  --table-header-color: var(--text-normal);
+
+  padding-inline: var(--size-4-4);
+  color: var(--text-normal);
+  background-color: var(--background-primary);
+  border-radius: var(--radius-m);
+}

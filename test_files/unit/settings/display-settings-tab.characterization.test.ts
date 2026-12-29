@@ -152,6 +152,8 @@ describe("Display page() characterization", () => {
       "Font",
       "Alignment",
       "Paragraph spacing",
+      "Text width",
+      "Reading colors",
       "Reset reader format",
       "Mobile toolbar",
       "Show toolbar in card view (mobile)",

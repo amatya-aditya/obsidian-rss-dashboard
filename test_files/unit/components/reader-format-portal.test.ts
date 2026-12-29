@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 import { createReaderFormatPortal } from "../../../src/utils/reader-format-portal";
+import { readerMaxWidth } from "../../../src/utils/reader-text-width";
 import type { ReaderFormatSettings } from "../../../src/types/types";
 
 installObsidianDomPolyfills();
@@ -42,6 +43,7 @@ function createFormat(
     lineHeightPct: 140,
     fontFamily: "default",
     paragraphSpacing: "default",
+    colors: "default",
     ...overrides,
   };
 }
@@ -174,6 +176,8 @@ describe("createReaderFormatPortal", () => {
       "Increase font size",
       "Decrease line height",
       "Increase line height",
+      "Decrease text width",
+      "Increase text width",
     ]);
     iconButtons.forEach((el) => {
       expect(el.tagName).toBe("BUTTON");
@@ -231,7 +235,7 @@ describe("createReaderFormatPortal", () => {
     const pressed = Array.from(
       portal?.querySelectorAll("button[aria-pressed='true']") ?? [],
     ).map((button) => button.textContent);
-    expect(pressed).toEqual(["Theme", "Justify", "Theme"]);
+    expect(pressed).toEqual(["Theme", "Theme", "Justify", "Theme"]);
     expect(applyFormat).toHaveBeenCalledTimes(1);
     expect(scheduleSave).toHaveBeenCalledTimes(1);
   });
@@ -344,5 +348,46 @@ describe("createReaderFormatPortal", () => {
         ".rss-reader-format-dropdown-portal",
       )?.style.bottom,
     ).toBe("78px");
+  });
+
+  it("changes the colors, and steps the width from a value between presets", () => {
+    setMatchMedia(false);
+    const format = createFormat({ paragraphWidth: 80 });
+    createReaderFormatPortal({
+      anchor: document.body.createDiv(),
+      format,
+      defaults: createFormat(),
+      applyFormat: vi.fn(),
+      scheduleSave: vi.fn(),
+      flushSave: vi.fn(),
+      openReaderDisplaySettings: vi.fn(),
+    });
+    document.body
+      .querySelector<HTMLElement>("button[data-value='sepia']")
+      ?.click();
+    expect(format.colors).toBe("sepia");
+
+    const width = "[data-setting='paragraphWidth'] ";
+    document.body
+      .querySelector<HTMLElement>(`${width}.rss-reader-format-stepper-decrease`)
+      ?.click();
+    expect(format.paragraphWidth).toBe(75);
+  });
+
+  it("has no text width on a phone, which always uses the full width", () => {
+    setMatchMedia(true);
+    createReaderFormatPortal({
+      anchor: document.body.createDiv(),
+      format: createFormat(),
+      defaults: createFormat(),
+      applyFormat: vi.fn(),
+      scheduleSave: vi.fn(),
+      flushSave: vi.fn(),
+      openReaderDisplaySettings: vi.fn(),
+    });
+    expect(
+      document.body.querySelector("[data-setting='paragraphWidth']"),
+    ).toBeNull();
+    expect(readerMaxWidth(50)).toContain("min(100% - 4px, 480px)");
   });
 });

@@ -12,6 +12,7 @@ import {
 } from "../utils/left-handed-layout";
 import { prefersReducedMotion } from "../utils/motion-preference";
 import { formatDateWithRelative } from "../utils/platform-utils";
+import { READER_TEXT_WIDTHS } from "../utils/reader-text-width";
 import {
   addArticleTitleSizeSlider,
   addCardSpacingSlider,
@@ -165,6 +166,8 @@ const BINDINGS: Record<string, Binding> = {
   "readerFormat.fontFamily": readerBinding("fontFamily"),
   "readerFormat.textAlign": readerBinding("textAlign"),
   "readerFormat.paragraphSpacing": readerBinding("paragraphSpacing"),
+  "readerFormat.paragraphWidth": readerBinding("paragraphWidth"),
+  "readerFormat.colors": readerBinding("colors"),
   "display.mobileShowCardToolbar": displayBinding("mobileShowCardToolbar"),
   "display.listDensity": displayBinding("listDensity"),
   "display.mobileShowListToolbar": displayBinding("mobileShowListToolbar"),
@@ -398,6 +401,23 @@ export function createReaderGroup(
           tight: "Tight",
           normal: "Normal",
           loose: "Loose",
+        },
+      ),
+      dropdown(
+        "Text width",
+        "Choose how much of the reader's width the text uses. A phone always uses the full width",
+        "readerFormat.paragraphWidth",
+        percentOptions(READER_TEXT_WIDTHS),
+      ),
+      dropdown(
+        "Reading colors",
+        "Choose the colors of the article. The rest of Obsidian keeps its theme",
+        "readerFormat.colors",
+        {
+          default: "Theme default",
+          light: "Light",
+          sepia: "Sepia",
+          dark: "Dark",
         },
       ),
       {
