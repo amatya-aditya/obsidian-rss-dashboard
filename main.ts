@@ -379,6 +379,7 @@ export default class RssDashboardPlugin extends Plugin {
       getBackgroundImportService: () => this.backgroundImportService,
       getAutoRefreshScheduler: () => this.autoRefreshScheduler,
       saveSettings: () => this.saveSettings(),
+      settleSettingsLoad: () => this.settingsStore.settleLoadGate(),
       clearFeedShardHealth: (feed) => this.clearFeedShardHealth(feed),
       getActiveDashboardView: () => this.getActiveDashboardView(),
       announce: (message) =>
@@ -414,10 +415,8 @@ export default class RssDashboardPlugin extends Plugin {
         await this.refreshDashboardViews();
         await this.applyVideoFocusMode(this.settings.media.youtubeFocusMode);
       },
-      renderDiscoverView: async () => {
-        const discoverView = await this.getActiveDiscoverView();
-        discoverView?.render();
-      },
+      renderDiscoverView: async () =>
+        (await this.getActiveDiscoverView())?.render(),
     });
   }
 

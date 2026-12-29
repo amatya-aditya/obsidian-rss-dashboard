@@ -198,6 +198,7 @@ describe("background import orchestration", () => {
 
     expect(mockRefreshFeed).toHaveBeenCalledWith(existingFeed, {
       signal: expect.any(AbortSignal),
+      getCurrentFeed: expect.any(Function),
     });
 
     resolveInitialSave?.();

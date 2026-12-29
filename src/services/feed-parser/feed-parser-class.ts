@@ -351,7 +351,7 @@ export class FeedParser {
 
   async parseFeed(
     url: string,
-    existingFeed: Feed | null = null,
+    knownFeed: Feed | null = null,
     options?: FeedParseOptions,
   ): Promise<Feed> {
     if (!url) {
@@ -362,10 +362,13 @@ export class FeedParser {
       url,
       this.getFeedProxy(),
       options?.signal,
-      existingFeed?.feedEncoding === "windows-1251"
-        ? existingFeed.feedEncoding
+      knownFeed?.feedEncoding === "windows-1251"
+        ? knownFeed.feedEncoding
         : undefined,
     );
+    const existingFeed = (await options?.getCurrentFeed?.()) ?? knownFeed;
+    // The wait can outlast the time limit, and the rest changes the stored feed.
+    if (options?.signal?.aborted) throw new Error("Refresh stopped");
     const parsed = this.parser.parseString(responseText);
 
     assertParsedFeedHasEntries(parsed, options);
@@ -512,7 +515,9 @@ export class FeedParser {
 
   async refreshFeed(
     feed: Feed,
-    options?: { signal?: AbortSignal; timeoutMs?: number },
+    options?: Pick<FeedParseOptions, "signal" | "getCurrentFeed"> & {
+      timeoutMs?: number;
+    },
   ): Promise<Feed> {
     let timeoutId: number | null = null;
     const timeoutMs = options?.timeoutMs ?? FEED_REQUEST_TIMEOUT_MS;
@@ -535,6 +540,7 @@ export class FeedParser {
     try {
       const parsePromise = this.parseFeed(feed.url, feed, {
         signal: abortController.signal,
+        getCurrentFeed: options?.getCurrentFeed,
       });
       const timeoutPromise =
         timeoutMs > 0
@@ -564,8 +570,9 @@ export class FeedParser {
         throw error;
       }
       // Persist the clean error message so the sidebar can show the badge
-      feed.lastFetchError = parseFetchErrorMessage(error);
-      return feed;
+      const currentFeed = (await options?.getCurrentFeed?.()) ?? feed;
+      currentFeed.lastFetchError = parseFetchErrorMessage(error);
+      return currentFeed;
     } finally {
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
