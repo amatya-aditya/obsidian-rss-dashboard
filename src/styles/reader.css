@@ -412,6 +412,79 @@
   overflow: hidden;
 }
 
+.rss-reader-content .rss-reader-article-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+  margin-block: var(--size-4-6) var(--size-4-3);
+}
+.rss-reader-content button.rss-reader-article-navigation-button {
+  display: flex;
+  gap: var(--size-4-2);
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  text-align: start;
+  white-space: normal;
+}
+.rss-reader-content button.rss-reader-article-navigation-button.is-next {
+  gap: var(--size-4-3);
+  padding: var(--size-4-3);
+  background: var(--background-secondary);
+  border-radius: var(--radius-l);
+  box-shadow: none;
+}
+.rss-reader-content button.rss-reader-article-navigation-button.is-previous {
+  padding: 0 var(--size-4-3);
+  background: transparent;
+  box-shadow: none;
+}
+.rss-reader-content button.rss-reader-article-navigation-button:hover {
+  background: var(--background-modifier-hover);
+}
+.rss-reader-content
+  button.rss-reader-article-navigation-button
+  img.rss-reader-article-navigation-image {
+  flex: 0 0 auto;
+  width: 64px;
+  height: 64px;
+  margin: 0;
+  object-fit: cover;
+  border-radius: var(--radius-m);
+}
+.rss-reader-article-navigation-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  min-width: 0;
+}
+.rss-reader-article-navigation-label {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rss-reader-article-navigation-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--font-ui-medium);
+  font-weight: var(--font-semibold);
+  line-height: var(--line-height-tight);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.rss-reader-article-navigation-icon {
+  display: flex;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
 .rss-reader-source-footer {
   display: flex;
   align-items: baseline;

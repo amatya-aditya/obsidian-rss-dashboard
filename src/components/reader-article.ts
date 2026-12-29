@@ -32,6 +32,10 @@ import { renderSourceFooter } from "../utils/reader-source-footer";
 import { renderReaderTagChips } from "../utils/reader-tag-chips";
 import { sanitizeAndAppendHtml } from "../utils/safe-html";
 import { enhanceYouTubeEmbeds } from "../utils/youtube-inline-embed";
+import {
+  renderArticleNavigation,
+  type ArticleNavigation,
+} from "./reader-article-navigation";
 import type { ReaderContentVersion } from "./reader-content-versions";
 import { ReaderLightbox } from "./reader-lightbox";
 import { renderStarredImportBanner } from "./reader-starred-import";
@@ -54,6 +58,7 @@ export interface ReaderArticleOptions extends ReaderArticleHost {
   onRetryFetch: () => void;
   /** Runs "Fetch now" on an imported preview; leave out to show no banner. */
   onFetchImported?: () => void;
+  navigation: ArticleNavigation | null;
 }
 
 /**
@@ -125,6 +130,7 @@ export function renderReaderArticle(
 
   renderSourceFooter(container, item);
   renderArticleBanners(container, item, options);
+  renderArticleNavigation(container, options.navigation);
 }
 
 function renderArticleHeader(

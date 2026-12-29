@@ -151,7 +151,9 @@ import {
   syncReaderReadButton,
   syncReaderStarButton,
 } from "../components/reader-toolbar";
+import type { ArticleNavigation } from "../components/reader-article-navigation";
 import { ReaderFind } from "../components/reader-find-bar";
+import { isSameItem, ReadingOrder } from "../utils/reading-order";
 import {
   showReaderMenu,
   type ReaderCoverAction,
@@ -370,6 +372,7 @@ export class RssDashboardView extends ItemView {
     listener: () => void;
   } | null = null;
   private inlineArticle: FeedItem | null = null;
+  private readonly readingOrder = new ReadingOrder(() => this.settings.feeds);
   private readonly find = new ReaderFind(() => {
     const content = this.containerEl.querySelector<HTMLElement>(
       ".inline-reader-content",
@@ -1305,6 +1308,7 @@ export class RssDashboardView extends ItemView {
         this.inlineArticle = item;
         void this.render();
       },
+      getNavigation: (item) => this.getArticleNavigation(item),
     });
   }
 
@@ -4263,8 +4267,11 @@ export class RssDashboardView extends ItemView {
   // --- Article open/save actions ---
   private async selectArticle(
     article: FeedItem,
-    options?: { open?: boolean },
+    options?: { open?: boolean; keepOrder?: boolean },
   ): Promise<void> {
+    if (options?.open && !options.keepOrder) {
+      this.readingOrder.capture(this.getFilteredArticles());
+    }
     this.selectedArticle = article;
     this.articleList?.setSelectedArticle(article);
 
@@ -4275,6 +4282,29 @@ export class RssDashboardView extends ItemView {
 
   private async handleArticleClick(article: FeedItem): Promise<void> {
     await this.selectArticle(article, { open: true });
+  }
+
+  /** The articles before and after `item` in the list it was opened from. */
+  public getArticleNavigation(item: FeedItem): ArticleNavigation {
+    return {
+      previous: this.readingOrder.neighbor(item, -1),
+      next: this.readingOrder.neighbor(item, 1),
+      showImages: this.settings.display.showCoverImage,
+      open: (article) => void this.openNeighbor(article),
+    };
+  }
+
+  /** Opens an article from the Reader, and keeps the list on its page. */
+  private async openNeighbor(article: FeedItem): Promise<void> {
+    // The list holds copies of the stored articles.
+    const index = this.getFilteredArticles().findIndex((listed) =>
+      isSameItem(listed, article),
+    );
+    const page = Math.floor(index / this.getCurrentPageSize()) + 1;
+    if (index !== -1 && page !== this.getCurrentPage()) {
+      this.handlePageChange(page);
+    }
+    await this.selectArticle(article, { open: true, keepOrder: true });
   }
 
   private async openSelectedArticle(article: FeedItem): Promise<void> {
