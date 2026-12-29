@@ -8,6 +8,11 @@ import {
   runFeedFirstDisplay,
 } from "./reader-feed-first";
 import { renderReaderArticle } from "./reader-article";
+import {
+  clearArticleNavigation,
+  renderArticleNavigation,
+  type ArticleNavigation,
+} from "./reader-article-navigation";
 import { fetchStarredImport } from "./reader-starred-import";
 import { App, type Component, TFile } from "obsidian";
 import { refreshReaderHeaderTags } from "../utils/reader-tag-chips";
@@ -80,6 +85,8 @@ export interface ArticleRendererOptions {
   showPlayer?: () => void;
   /** Shows an item in place of the open one, with its own header. */
   onOpenItem?: (item: FeedItem) => void;
+  /** The articles before and after an item in the dashboard's list. */
+  getNavigation?: (item: FeedItem) => ArticleNavigation;
 }
 
 export class ArticleRenderer {
@@ -101,6 +108,7 @@ export class ArticleRenderer {
     flush?: boolean,
   ) => void;
   private onPersistSettings?: () => Promise<void>;
+  private readonly getNavigation?: (item: FeedItem) => ArticleNavigation;
   private podcastDownloadService?: PodcastDownloadService;
   private readonly onPodcastPlaySpeedChange = (speed: number): void => {
     // Remember the speed the user picked in the inline player so later players
@@ -135,6 +143,7 @@ export class ArticleRenderer {
     this.onOpenSavedArticle = options.onOpenSavedArticle;
     this.onPlaybackProgress = options.onPlaybackProgress;
     this.onPersistSettings = options.onPersistSettings;
+    this.getNavigation = options.getNavigation;
     this.podcastDownloadService = options.podcastDownloadService;
     if (options.playbackQueue) {
       this.queuePlayback = new QueuePlayback(options.playbackQueue, {
@@ -309,7 +318,7 @@ export class ArticleRenderer {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
       }
       if (!this.settings.media.youtubeFocusMode) {
-        renderSourceFooter(container, item);
+        this.renderFooter(container, item);
       }
     } else {
       const errorContainer = videoContainer.createDiv({
@@ -355,7 +364,7 @@ export class ArticleRenderer {
       this.currentItem = selectedEpisode;
       this.currentDisplayTitle = undefined;
       this.currentReaderTitle = undefined;
-      renderSourceFooter(container, selectedEpisode);
+      this.renderFooter(container, selectedEpisode);
       // We might need to bubble this up if the dashboard selection needs to sync
       this.onArticleUpdate(selectedEpisode, { read: true }, false);
     };
@@ -382,7 +391,7 @@ export class ArticleRenderer {
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes, {
         autoplay: this.queuePlayback?.takeStartRequest(item) ?? false,
       });
-      renderSourceFooter(container, item);
+      this.renderFooter(container, item);
     } else {
       await this.displayArticle(container, item);
     }
@@ -413,6 +422,7 @@ export class ArticleRenderer {
         this.currentReaderTitle || this.currentDisplayTitle || item.title,
       fullContent,
       isFullArticle: this.currentContentIsFullArticle,
+      navigation: this.getNavigation?.(item) ?? null,
       version,
       onRetryFetch: () => this.retryFetch(root, item),
       // Without this, the page is fetched on its own when the article opens.
@@ -423,6 +433,12 @@ export class ArticleRenderer {
         ? () => void this.fetchImported(root, item)
         : undefined,
     });
+  }
+
+  /** Ends a podcast or video page; an article's page has its own footer. */
+  private renderFooter(container: HTMLElement, item: FeedItem): void {
+    renderSourceFooter(container, item);
+    renderArticleNavigation(container, this.getNavigation?.(item) ?? null);
   }
 
   /** Records or clears the item's remembered fetch failure (#1110). */
@@ -494,10 +510,11 @@ export class ArticleRenderer {
     this.videoPlayer?.setFocusMode(hide, focusFallback);
     if (isVideo && this.videoHostContainer) {
       if (hide) {
+        clearArticleNavigation(this.videoHostContainer, focusFallback);
         clearSourceFooter(this.videoHostContainer, focusFallback);
       } else {
         if (this.currentItem) {
-          renderSourceFooter(this.videoHostContainer, this.currentItem);
+          this.renderFooter(this.videoHostContainer, this.currentItem);
         }
       }
     }

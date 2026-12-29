@@ -401,6 +401,41 @@
   overflow: hidden;
 }
 
+.rss-reader-content .rss-reader-article-navigation {
+  display: flex;
+  gap: var(--size-4-2);
+  margin-block: var(--size-4-6) var(--size-4-3);
+}
+.rss-reader-content button.rss-reader-article-navigation-button {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--size-2-1);
+  align-items: flex-start;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  padding: var(--size-4-2) var(--size-4-3);
+  white-space: normal;
+  border-radius: var(--radius-m);
+}
+.rss-reader-content button.rss-reader-article-navigation-button.is-next {
+  align-items: flex-end;
+}
+.rss-reader-article-navigation-label {
+  display: flex;
+  gap: var(--size-4-1);
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.rss-reader-article-navigation-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rss-reader-source-footer {
   display: flex;
   align-items: baseline;

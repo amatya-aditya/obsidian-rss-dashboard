@@ -77,6 +77,10 @@ import {
 } from "../utils/swipe-gesture";
 import { createIconButton } from "../utils/icon-button";
 import { renderReaderArticle } from "../components/reader-article";
+import {
+  clearArticleNavigation,
+  renderArticleNavigation,
+} from "../components/reader-article-navigation";
 import { ReaderFind } from "../components/reader-find-bar";
 import { fetchStarredImport } from "../components/reader-starred-import";
 import {
@@ -1815,7 +1819,7 @@ export class ReaderView extends ItemView {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
       }
       if (!this.settings.media.youtubeFocusMode) {
-        renderSourceFooter(this.readingContainer, item);
+        this.renderFooter(this.readingContainer, item);
       }
     } else {
       const errorContainer = container.createDiv({
@@ -1933,7 +1937,7 @@ export class ReaderView extends ItemView {
       this.syncReaderTitle();
       this.updateToggleButtons();
       this.closeTagsDropdown();
-      renderSourceFooter(this.readingContainer, selectedEpisode);
+      this.renderFooter(this.readingContainer, selectedEpisode);
       void this.syncDashboardSelectionFromPlayer(selectedEpisode);
     };
 
@@ -1975,7 +1979,7 @@ export class ReaderView extends ItemView {
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes, {
         autoplay: starts,
       });
-      renderSourceFooter(this.readingContainer, item);
+      this.renderFooter(this.readingContainer, item);
     } else {
       const audioUrl = MediaService.extractPodcastAudio(item.description);
       if (audioUrl) {
@@ -2006,7 +2010,7 @@ export class ReaderView extends ItemView {
         this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes, {
           autoplay: starts,
         });
-        renderSourceFooter(this.readingContainer, item);
+        this.renderFooter(this.readingContainer, item);
       } else {
         container.createDiv({
           cls: "rss-reader-error",
@@ -2028,10 +2032,11 @@ export class ReaderView extends ItemView {
     this.syncVideoFocusChrome(hide);
     if (isVideo && this.readingContainer) {
       if (hide) {
+        clearArticleNavigation(this.readingContainer, backButton);
         clearSourceFooter(this.readingContainer, backButton);
       } else {
         if (this.currentItem) {
-          renderSourceFooter(this.readingContainer, this.currentItem);
+          this.renderFooter(this.readingContainer, this.currentItem);
         }
       }
     }
@@ -2187,10 +2192,20 @@ export class ReaderView extends ItemView {
       ),
       fullContent,
       isFullArticle: this.currentContentIsFullArticle,
+      navigation: this.getDashboardView()?.getArticleNavigation(item) ?? null,
       version,
       onRetryFetch: () => void this.retryFullArticleFetch(item),
       onFetchImported: () => void this.handleStarredImportFetchNow(item),
     });
+  }
+
+  /** Ends a podcast or video page; an article's page has its own footer. */
+  private renderFooter(container: HTMLElement, item: FeedItem): void {
+    renderSourceFooter(container, item);
+    renderArticleNavigation(
+      container,
+      this.getDashboardView()?.getArticleNavigation(item) ?? null,
+    );
   }
 
   /** Records or clears the item's remembered fetch failure (#1110). */
@@ -3008,7 +3023,7 @@ export class ReaderView extends ItemView {
         text: "No related videos found",
       });
     }
-    renderSourceFooter(this.readingContainer, item);
+    this.renderFooter(this.readingContainer, item);
   }
 }
 
