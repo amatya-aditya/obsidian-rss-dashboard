@@ -166,6 +166,18 @@ describe("favicon-utils.extractDomain", () => {
     expect(extractDomain("https://feeds.example.com/rss")).toBe("example.com");
   });
 
+  it.each([
+    ["https://www.bbc.co.uk/news", "bbc.co.uk"],
+    ["https://feeds.bbci.co.uk/news/rss.xml", "bbci.co.uk"],
+    ["https://bbc.co.uk/x", "bbc.co.uk"],
+    ["https://www.abc.net.au/feed", "abc.net.au"],
+    ["https://www.smh.com.au/rss", "smh.com.au"],
+    ["https://www3.nhk.or.jp/rss", "nhk.or.jp"],
+    ["https://blog.example.co.jp/", "example.co.jp"],
+  ])("keeps the site name under a two-part ending: %s", (url, domain) => {
+    expect(extractDomain(url)).toBe(domain);
+  });
+
   it("returns last two parts for long hostnames", () => {
     expect(extractDomain("https://a.b.c.example.com/x")).toBe("example.com");
   });

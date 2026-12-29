@@ -78,42 +78,35 @@ export function createSafeIconImage(
   return img;
 }
 
+/** Second-level labels that countries register under, as in co.uk or com.au. */
+const SECOND_LEVEL_LABELS = new Set([
+  "ac",
+  "co",
+  "com",
+  "edu",
+  "gov",
+  "net",
+  "ne",
+  "or",
+  "org",
+]);
+
+/** The site part of a host name: its last two labels, or three under co.uk. */
+function siteDomain(hostname: string): string {
+  // An IPv4 address has no site part to cut down to.
+  if (/^[\d.]+$/.test(hostname)) return hostname;
+  const parts = hostname.split(".");
+  const [second = "", top = ""] = parts.slice(-2);
+  const twoPartEnding = top.length === 2 && SECOND_LEVEL_LABELS.has(second);
+  return parts.slice(twoPartEnding ? -3 : -2).join(".");
+}
+
 export function extractDomain(url: string): string {
   try {
-    const urlObj = new URL(url);
-    const hostname = urlObj.hostname;
-    const parts = hostname.split(".");
-    if (parts.length >= 2) {
-      if (parts.length === 3 && parts[0] === "feeds") {
-        return `${parts[1]}.${parts[2]}`;
-      } else if (parts.length >= 3) {
-        return `${parts[parts.length - 2]}.${parts[parts.length - 1]}`;
-      } else {
-        return hostname;
-      }
-    }
-    return hostname;
+    return siteDomain(new URL(url).hostname);
   } catch {
-    const match = url.match(/https?:\/\/([^/?]+)/);
-    if (match) {
-      const hostname = match[1];
-      if (!hostname) {
-        return "";
-      }
-      const parts = hostname.split(".");
-      if (parts.length >= 2) {
-        if (parts.length === 3 && parts[0] === "feeds") {
-          return `${parts[1] ?? ""}.${parts[2] ?? ""}`;
-        } else if (parts.length >= 3) {
-          return `${parts[parts.length - 2] ?? hostname}.${parts[parts.length - 1] ?? hostname}`;
-        } else {
-          return hostname;
-        }
-      }
-
-      return hostname;
-    }
-    return "";
+    const hostname = url.match(/https?:\/\/([^/?]+)/)?.[1];
+    return hostname ? siteDomain(hostname) : "";
   }
 }
 
