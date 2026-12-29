@@ -42,6 +42,9 @@ export function migrateDisplaySettings(display: Record<string, unknown>): void {
   if (display.iconOrder === undefined) {
     display.iconOrder = [...CANONICAL_ICON_ORDER];
   } else if (Array.isArray(display.iconOrder)) {
+    if (!display.iconOrder.includes("toggleSidebar")) {
+      display.iconOrder.unshift("toggleSidebar");
+    }
     // Ensure all current canonical icons exist in the order
     for (const id of CANONICAL_ICON_ORDER) {
       if (!display.iconOrder.includes(id)) {

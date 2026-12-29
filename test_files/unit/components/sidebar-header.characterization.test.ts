@@ -465,7 +465,7 @@ describe("Sidebar header (characterization)", () => {
       build();
       sidebar.render();
 
-      expect(rowSummary()).toEqual([...DEFAULT_ROW, "Toggle sidebar"]);
+      expect(rowSummary()).toEqual(["Toggle sidebar", ...DEFAULT_ROW]);
       byLabel("Toggle sidebar").click();
       expect(callbacks.onToggleSidebar).toHaveBeenCalledTimes(1);
     });

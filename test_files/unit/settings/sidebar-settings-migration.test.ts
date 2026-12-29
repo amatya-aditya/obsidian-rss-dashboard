@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { migrateDisplaySettings } from "../../../src/utils/settings-migration";
 
 const CANONICAL_ICON_ORDER = [
+  "toggleSidebar",
   "discover",
   "divider",
   "addFeed",
@@ -12,7 +13,6 @@ const CANONICAL_ICON_ORDER = [
   "sort",
   "collapseAll",
   "settings",
-  "toggleSidebar",
 ];
 
 const ICON_HIDE_FIELDS = [
@@ -120,12 +120,12 @@ describe("migrateDisplaySettings()", () => {
       ];
       const display: Record<string, unknown> = { iconOrder: [...customOrder] };
       migrateDisplaySettings(display);
-      // "divider", "tags" and "toggleSidebar" should be appended
+      // "divider" and "tags" are appended; "toggleSidebar" goes first
       expect(display.iconOrder).toEqual([
+        "toggleSidebar",
         ...customOrder,
         "divider",
         "tags",
-        "toggleSidebar",
       ]);
     });
 
@@ -191,12 +191,12 @@ describe("migrateDisplaySettings()", () => {
         iconOrder: [...orderWithoutSettings],
       };
       migrateDisplaySettings(display);
-      // "divider", "settings" and "toggleSidebar" should be appended
+      // "divider" and "settings" are appended; "toggleSidebar" goes first
       expect(display.iconOrder).toEqual([
+        "toggleSidebar",
         ...orderWithoutSettings,
         "divider",
         "settings",
-        "toggleSidebar",
       ]);
     });
   });

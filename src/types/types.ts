@@ -1153,6 +1153,7 @@ guid: "{{guid}}"
     hideIconDivider: false,
     hideToolbarEntirely: false,
     iconOrder: [
+      "toggleSidebar",
       "discover",
       "divider",
       "addFeed",
@@ -1163,7 +1164,6 @@ guid: "{{guid}}"
       "sort",
       "collapseAll",
       "settings",
-      "toggleSidebar",
     ],
     articleDateStyle: "relative",
     tagChipRadius: DEFAULT_TAG_CHIP_RADIUS,
