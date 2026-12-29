@@ -64,6 +64,16 @@ export function formatShortLength(seconds: number): string {
     : `${Math.floor(minutes / 60)}h${pad(minutes % 60)}m`;
 }
 
+/** What is left after the position a player reported, or after the saved one. */
+export function describeTimeLeft(
+  item: FeedItem,
+  position: number | null,
+): string {
+  const length = mediaLengthSeconds(item);
+  if (position === null || length === null) return describeLength(item);
+  return `${formatLength(Math.max(0, length - position))} left`;
+}
+
 /** "42 min left" for a started item, its length otherwise, "" when unknown. */
 export function describeLength(item: FeedItem): string {
   const seconds = remainingSeconds(item);

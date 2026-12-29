@@ -11,6 +11,7 @@ import {
 import {
   connectYouTubePlayerChannel,
   seekYouTubePlayer,
+  setYouTubePlaying,
   YouTubePlayerUpdate,
 } from "../utils/youtube-player-channel";
 import {
@@ -230,7 +231,15 @@ export class VideoPlayer {
     if (this.queue) {
       this.upNextEl = this.playerEl.createDiv("rss-video-up-next");
       this.upNextEl.hidden = this.focusMode;
-      this.queue.render(this.upNextEl, this.currentItem);
+      const { iframeEl } = this;
+      this.queue.render(
+        this.upNextEl,
+        this.currentItem,
+        // Twitch's embed takes no commands.
+        iframeEl
+          ? () => setYouTubePlaying(iframeEl, this.playerState !== 1)
+          : undefined,
+      );
     }
 
     this.tags = this.currentItem.tags;

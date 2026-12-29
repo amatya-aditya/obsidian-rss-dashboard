@@ -4,6 +4,7 @@ import {
   connectYouTubePlayerChannel,
   parseYouTubePlayerMessage,
   seekYouTubePlayer,
+  setYouTubePlaying,
 } from "../../../src/utils/youtube-player-channel";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
@@ -243,6 +244,18 @@ describe("seekYouTubePlayer", () => {
       NOCOOKIE,
     );
     expect(host.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("asks the nested player to play or to pause", () => {
+    const { iframe, player } = hostIframe();
+
+    expect(setYouTubePlaying(iframe, true)).toBe(true);
+    expect(setYouTubePlaying(iframe, false)).toBe(true);
+
+    const sent = player.postMessage.mock.calls.map(
+      ([data]) => (JSON.parse(data as string) as { func: string }).func,
+    );
+    expect(sent).toEqual(["playVideo", "pauseVideo"]);
   });
 
   it("seeks the iframe itself when Android loads the embed directly", () => {

@@ -45,6 +45,55 @@
   color: var(--text-accent);
 }
 
+.rss-dashboard-queue-now-playing {
+  flex: none;
+  margin: 8px 12px;
+  padding: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background-color: var(--background-secondary);
+}
+
+.rss-dashboard-queue-now-playing[hidden] {
+  display: none;
+}
+
+.rss-dashboard-queue-now-playing h3 {
+  margin: 0 0 4px;
+  padding-inline: 4px;
+  font-size: var(--font-ui-small);
+}
+
+.rss-dashboard-queue-now-playing-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px;
+}
+
+.rss-dashboard-queue-now-playing .clickable-icon {
+  flex: none;
+  color: var(--text-accent);
+}
+
+.rss-dashboard-queue-now-playing-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.rss-dashboard-queue-now-playing-title {
+  overflow: hidden;
+  font-weight: var(--font-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rss-dashboard-queue-now-playing-length {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
 .rss-dashboard-queue-summary {
   padding: 0 16px 8px;
   color: var(--text-muted);
@@ -418,6 +467,23 @@
 
 .rss-dashboard-up-next button.rss-dashboard-up-next-open:focus-visible {
   box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+}
+
+/* The item in the player. It lines up with the rows of "Up next" below it. */
+.rss-dashboard-now-playing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 12px;
+  padding: 4px 6px;
+}
+
+.rss-dashboard-now-playing .rss-dashboard-up-next-icon {
+  color: var(--rss-up-next-link);
+}
+
+.rss-dashboard-now-playing .rss-dashboard-up-next-title {
+  font-weight: var(--font-semibold);
 }
 
 .rss-dashboard-up-next ol.rss-dashboard-up-next-list {
