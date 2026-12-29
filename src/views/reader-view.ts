@@ -30,7 +30,7 @@ import {
 } from "../components/staged-storage-recovery-status";
 import { renderStorageReadOnlyBanner } from "../components/storage-read-only-banner";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
-import { setIcon, Scope } from "obsidian";
+import { Scope } from "obsidian";
 import {
   addMathTurndownRule,
   protectMathForMarkdown,
@@ -83,7 +83,15 @@ import {
 } from "../utils/swipe-gesture";
 import { applyTagAppearance } from "../utils/tag-colors";
 import { createIconButton } from "../utils/icon-button";
-import { attachRovingToolbar } from "../utils/roving-toolbar";
+import {
+  renderReaderToolbar,
+  syncReaderReadButton,
+  syncReaderStarButton,
+} from "../components/reader-toolbar";
+import {
+  openReaderItemInBrowser,
+  showReaderMenu,
+} from "../components/reader-menu";
 import { fetchFullArticleContentWithOutcome } from "../utils/full-article-fetch";
 import {
   applyFetchOutcome,
@@ -124,15 +132,12 @@ import {
   refreshTagsDropdownPortalColors,
   tagsPortalHoldsFocus,
 } from "../utils/tags-dropdown-portal";
-import { resolveItemExternalUrl } from "../utils/item-url-utils";
 import { resolveSavedTemplateForArticle } from "../utils/saved-template-utils";
 import {
   resolveSaveVersion,
   SAVED_ARTICLE_TOOLTIP,
   saveVersionTooltip,
 } from "../utils/save-version";
-import { resolvePodcastOpenDestinations } from "../utils/podcast-open-destinations";
-import { resolveApplePodcastsShowUrl } from "../services/apple-podcasts-service";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
 import {
   normalizeSubstackImageUrl,
@@ -209,7 +214,7 @@ export function getLastClosedMainReaderArticle(app: App): FeedItem | null {
 export class ReaderView extends ItemView {
   private currentItem: FeedItem | null = null;
   private clearLockScreen?: () => void;
-  private openInBrowserButton: HTMLElement | null = null;
+  private menuButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
   private storageNotices: HTMLElement[] = [];
   private titleElement!: HTMLElement;
@@ -236,6 +241,7 @@ export class ReaderView extends ItemView {
   private webViewerIntegration: WebViewerIntegration | null = null;
   private podcastPlayer: PodcastPlayer | null = null;
   private queuePlayback?: QueuePlayback;
+  private addQueueItems?: (menu: Menu, item: FeedItem) => void;
   private videoPlayer: VideoPlayer | null = null;
   private pendingYouTubeTimestamp: YouTubeTimestamp | null = null;
   private relatedItems: FeedItem[] = [];
@@ -469,6 +475,8 @@ export class ReaderView extends ItemView {
       playbackQueue?: PlaybackQueueService;
       openQueue?: () => void;
       showPlayerItemMenu?: ShowPlayerItemMenu;
+      /** Adds the queue's actions for the open item to the menu (#2347). */
+      addQueueItems?: (menu: Menu, item: FeedItem) => void;
     },
   ) {
     super(leaf);
@@ -483,6 +491,7 @@ export class ReaderView extends ItemView {
     this.onArticleUpdate = onArticleUpdate;
     this.onPlaybackProgress = options?.onPlaybackProgress;
     this.podcastDownloadService = options?.podcastDownloadService;
+    this.addQueueItems = options?.addQueueItems;
     if (options?.playbackQueue) {
       this.queuePlayback = new QueuePlayback(options.playbackQueue, {
         play: (item) => void this.playQueued(item),
@@ -879,81 +888,12 @@ export class ReaderView extends ItemView {
 
   /**
    * Action: Open the current article's original page in the browser. A podcast
-   * opens its destination menu, anchored to the toolbar button without an event.
+   * opens its destination menu below the toolbar's menu button.
    * @internal
    */
-  public actionOpenOriginal(event?: MouseEvent): void {
-    const item = this.currentItem;
-    if (!item) return;
-
-    if (item.mediaType === "podcast") {
-      const feedMatch =
-        this.settings.feeds.find((f) => f.url === item.feedUrl) || null;
-      const feed = feedMatch || { url: item.feedUrl, siteUrl: undefined };
-      const destinations = resolvePodcastOpenDestinations(item, feed, {
-        includeApplePodcasts: Boolean(
-          this.settings.media.enableApplePodcastsOpen,
-        ),
-      });
-
-      if (destinations.length === 0) {
-        new Notice("No link available for this podcast.");
-        return;
-      }
-
-      const menu = new Menu();
-      for (const destination of destinations) {
-        menu.addItem((menuItem: MenuItem) => {
-          menuItem.setTitle(destination.title);
-          menuItem.setIcon("external-link");
-
-          if (destination.url) {
-            const dom = (menuItem as unknown as { dom?: HTMLElement }).dom;
-            if (dom) setTooltip(dom, destination.url);
-          }
-
-          if (destination.id === "apple_podcasts") {
-            menuItem.onClick(() => {
-              void (async () => {
-                if (!feedMatch?.url || !feedMatch.title) {
-                  new Notice("Could not find this show in apple podcasts.");
-                  return;
-                }
-                const appleUrl = await resolveApplePodcastsShowUrl(
-                  feedMatch.url,
-                  feedMatch.title,
-                );
-                if (!appleUrl) {
-                  new Notice("Could not find this show in apple podcasts.");
-                  return;
-                }
-                activeWindow.open(appleUrl, "_blank");
-              })();
-            });
-            return;
-          }
-
-          const url = destination.url;
-          if (url) {
-            menuItem.onClick(() => activeWindow.open(url, "_blank"));
-          } else {
-            menuItem.setDisabled(true);
-          }
-        });
-      }
-
-      if (event) {
-        menu.showAtMouseEvent(event);
-      } else {
-        const rect = this.openInBrowserButton?.getBoundingClientRect();
-        menu.showAtPosition({ x: rect?.left ?? 0, y: rect?.bottom ?? 0 });
-      }
-      return;
-    }
-
-    const url = resolveItemExternalUrl(item);
-    if (!url) return;
-    activeWindow.open(url, "_blank");
+  public actionOpenOriginal(): void {
+    if (!this.currentItem) return;
+    openReaderItemInBrowser(this.currentItem, this.settings, this.menuButton);
   }
 
   /**
@@ -1431,127 +1371,55 @@ export class ReaderView extends ItemView {
    * aria-label and behavior; keyboard activation comes from the native button.
    */
   private renderToolbar(header: HTMLElement): void {
-    const region = "reader-toolbar";
-    const actions = header.createDiv({
-      cls: "rss-reader-actions",
-      attr: { role: "toolbar", "aria-label": "Reader actions" },
-    });
-
-    this.saveButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button rss-reader-save-toggle",
+    const toolbar = renderReaderToolbar(header, {
+      region: "reader-toolbar",
+      item: this.currentItem,
       // One control serves articles and podcast episodes, so its own name is
       // about saving content; a displayed item's tooltip then names what its
       // save will write, or what an episode's menu offers (#1758).
-      label: "Save content",
-      icon: "save",
-      action: "save",
-      region,
-      onClick: (e) => {
-        if (
-          this.currentItem?.saved &&
-          this.currentItem.mediaType !== "podcast"
-        ) {
-          void this.openSavedArticle(this.currentItem);
-          return;
-        }
-        if (this.currentItem) {
-          if (
-            this.isReadOnlyStorage() &&
-            this.currentItem.mediaType !== "podcast"
-          )
-            return;
-          this.showSaveOptions(e, this.currentItem);
-        }
+      saveLabel: "Save content",
+      onSave: (event) => this.handleSaveButton(event),
+      onToggleRead: () => {
+        if (this.currentItem) this.toggleReadStatus();
       },
-    });
-
-    this.readToggleButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button rss-reader-read-toggle",
-      label: "Mark as read/unread",
-      icon: "circle",
-      action: "read",
-      region,
-      onClick: () => {
-        if (this.currentItem) {
-          this.toggleReadStatus();
-        }
+      onToggleStar: () => {
+        if (this.currentItem) this.toggleStarStatus();
       },
-    });
-
-    this.starToggleButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button rss-reader-star-toggle",
-      label: "Star/unstar article",
-      icon: "star-off",
-      action: "star",
-      region,
-      pressed: false,
-      onClick: () => {
-        if (this.currentItem) {
-          this.toggleStarStatus();
-        }
+      onTags: (button) => {
+        if (this.currentItem) this.toggleTagsDropdown(button);
       },
+      onFormat: (button) => this.toggleReaderFormatDropdown(button),
+      onMenu: (button) => this.showMenu(button),
     });
-    this.starToggleButton.empty();
-    const starIcon = this.starToggleButton.createSpan({
-      cls: "rss-reader-star-icon",
-    });
-    setIcon(starIcon, "star-off");
-    const starPreviewIcon = this.starToggleButton.createSpan({
-      cls: "rss-reader-star-preview-icon",
-    });
-    setIcon(starPreviewIcon, "star");
+    this.saveButton = toolbar.saveButton;
+    this.readToggleButton = toolbar.readButton;
+    this.starToggleButton = toolbar.starButton;
+    this.tagsToggleButton = toolbar.tagsButton;
+    this.menuButton = toolbar.menuButton;
+    this.register(() => toolbar.roving.destroy());
+  }
 
-    // Tags button (same portal menu as dashboard cards)
-    const tagsButton = (this.tagsToggleButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button",
-      label: "Manage tags",
-      icon: "tag",
-      action: "tags",
-      region,
-      hasPopup: true,
-      expanded: false,
-      onClick: (e) => {
-        e.stopPropagation();
-        if (!this.currentItem) {
-          return;
-        }
-        this.toggleTagsDropdown(tagsButton);
-      },
-    }));
+  private handleSaveButton(event: MouseEvent): void {
+    const item = this.currentItem;
+    if (!item) return;
+    if (item.mediaType !== "podcast") {
+      if (item.saved) {
+        void this.openSavedArticle(item);
+        return;
+      }
+      if (this.isReadOnlyStorage()) return;
+    }
+    this.showSaveOptions(event, item);
+  }
 
-    const readerFormatButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button rss-reader-format-button",
-      label: "Reader settings",
-      icon: "type",
-      action: "format",
-      region,
-      hasPopup: true,
-      expanded: false,
-      onClick: (e) => {
-        e.stopPropagation();
-        this.toggleReaderFormatDropdown(readerFormatButton);
-      },
+  private showMenu(button: HTMLElement): void {
+    const item = this.currentItem;
+    if (!item) return;
+    showReaderMenu(button, item, {
+      settings: this.settings,
+      addQueueItems: this.addQueueItems,
+      coverAction: this.getDashboardView()?.getReaderCoverAction(item),
     });
-
-    this.openInBrowserButton = createIconButton({
-      parent: actions,
-      cls: "rss-reader-action-button",
-      label: "Open in browser",
-      icon: "external-link",
-      action: "open",
-      region,
-      onClick: (e) => {
-        this.actionOpenOriginal(e);
-      },
-    });
-
-    const roving = attachRovingToolbar(actions);
-    this.register(() => roving.destroy());
   }
 
   async onClose(): Promise<void> {
@@ -3391,12 +3259,7 @@ export class ReaderView extends ItemView {
 
     // Update read toggle
     if (this.readToggleButton) {
-      setIcon(
-        this.readToggleButton,
-        this.currentItem.read ? "check-circle" : "circle",
-      );
-      this.readToggleButton.classList.toggle("read", this.currentItem.read);
-      this.readToggleButton.classList.toggle("unread", !this.currentItem.read);
+      syncReaderReadButton(this.readToggleButton, this.currentItem.read);
       setTooltip(
         this.readToggleButton,
         this.currentItem.read ? "Mark as unread" : "Mark as read",
@@ -3405,38 +3268,7 @@ export class ReaderView extends ItemView {
 
     // Update star toggle
     if (this.starToggleButton) {
-      const starIcon = this.starToggleButton.querySelector(
-        ".rss-reader-star-icon",
-      );
-      if (starIcon) {
-        setIcon(
-          starIcon as HTMLElement,
-          this.currentItem.starred ? "star" : "star-off",
-        );
-      }
-      this.starToggleButton.classList.toggle(
-        "starred",
-        this.currentItem.starred,
-      );
-      this.starToggleButton.classList.toggle(
-        "unstarred",
-        !this.currentItem.starred,
-      );
-      // The name stays "Star/unstar article": aria-pressed carries the state,
-      // and setTooltip would overwrite aria-label with state text.
-      this.starToggleButton.setAttribute(
-        "aria-pressed",
-        String(this.currentItem.starred),
-      );
-    }
-
-    // A podcast opens a destination menu rather than a page.
-    if (this.openInBrowserButton) {
-      if (this.currentItem.mediaType === "podcast") {
-        this.openInBrowserButton.setAttribute("aria-haspopup", "menu");
-      } else {
-        this.openInBrowserButton.removeAttribute("aria-haspopup");
-      }
+      syncReaderStarButton(this.starToggleButton, this.currentItem.starred);
     }
 
     // Update save button state

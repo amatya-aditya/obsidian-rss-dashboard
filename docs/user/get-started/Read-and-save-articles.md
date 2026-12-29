@@ -28,6 +28,8 @@ To open articles somewhere else, change **Settings → RSS Dashboard → General
 
 To change the font, size, line height or alignment, select **Reader settings** in the Reader toolbar.
 
+To open the article in your browser, select **More actions** (the menu icon) in the Reader toolbar, then **Open in browser**. The same menu copies the article URL and the feed URL. For a podcast episode or a video, it also has the queue actions.
+
 ## Switch between RSS content and fetched content
 
 _Added in 2.8.0._

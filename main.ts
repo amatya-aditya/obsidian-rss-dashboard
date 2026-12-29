@@ -56,11 +56,14 @@ import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { createPlaybackRecords } from "./src/services/create-playback-records";
-import { PlaybackQueueService } from "./src/services/playback-queue-service";
+import {
+  PlaybackQueueService,
+  queuedMediaKind,
+} from "./src/services/playback-queue-service";
 import type { ShowPlayerItemMenu } from "./src/views/queue-playback";
 import { RSS_QUEUE_VIEW_TYPE } from "./src/views/queue-tab";
 import { QueueTabView } from "./src/views/queue-tab-view";
-import { showQueueItemMenu } from "./src/views/queue-view";
+import { addQueueMenuItems, showQueueItemMenu } from "./src/views/queue-view";
 import { BackupService } from "./src/services/backup-service";
 import { AutoBackupCoordinator } from "./src/services/auto-backup-coordinator";
 import { FullBackupScheduler } from "./src/services/full-backup-scheduler";
@@ -1464,6 +1467,16 @@ export default class RssDashboardPlugin extends Plugin {
             openQueue: () => void this.openQueue(),
             showPlayerItemMenu: (...args) =>
               void this.showPlayerItemMenu(...args),
+            addQueueItems: (menu, item) => {
+              if (!this.playbackQueue.canEdit() || !queuedMediaKind(item))
+                return;
+              addQueueMenuItems(
+                menu,
+                this.playbackQueue,
+                item,
+                () => void this.openQueue(),
+              );
+            },
           },
         ),
     );

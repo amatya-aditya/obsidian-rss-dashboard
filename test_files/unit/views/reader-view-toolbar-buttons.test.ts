@@ -43,7 +43,7 @@ const TOOLBAR_NAMES = [
   "Star/unstar article",
   "Manage tags",
   "Reader settings",
-  "Open in browser",
+  "More actions",
 ] as const;
 
 function makeItem(overrides: Partial<FeedItem> = {}): FeedItem {
@@ -98,6 +98,12 @@ describe("ReaderView toolbar icon buttons", () => {
   // view writes its tooltip to aria-label, so look buttons up by action.
   const byAction = (action: string) =>
     buttons().find((b) => b.getAttribute("data-rss-action") === action)!;
+  const chooseFromMenu = (title: string) => {
+    byName("More actions").click();
+    Menu.lastItems.find((item) => item.title === title)!.callback!(
+      new MouseEvent("click"),
+    );
+  };
   const tabStops = () => buttons().filter((button) => button.tabIndex === 0);
 
   async function openArticle(overrides: Partial<FeedItem> = {}) {
@@ -244,7 +250,7 @@ describe("ReaderView toolbar icon buttons", () => {
         "star",
         "tags",
         "format",
-        "open",
+        "menu",
       ]);
       for (const button of buttons()) {
         expect(button.getAttribute("data-rss-region")).toBe("reader-toolbar");
@@ -335,13 +341,13 @@ describe("ReaderView toolbar icon buttons", () => {
       expect(tabStops()).toEqual([byName("Star/unstar article")]);
 
       press(activeDocument.activeElement as HTMLElement, "End");
-      expect(activeDocument.activeElement).toBe(byName("Open in browser"));
+      expect(activeDocument.activeElement).toBe(byName("More actions"));
 
       press(activeDocument.activeElement as HTMLElement, "ArrowRight");
       expect(activeDocument.activeElement).toBe(byName("Save content"));
 
       press(activeDocument.activeElement as HTMLElement, "ArrowLeft");
-      expect(activeDocument.activeElement).toBe(byName("Open in browser"));
+      expect(activeDocument.activeElement).toBe(byName("More actions"));
 
       press(activeDocument.activeElement as HTMLElement, "Home");
       expect(activeDocument.activeElement).toBe(byName("Save content"));
@@ -510,10 +516,10 @@ describe("ReaderView toolbar icon buttons", () => {
       expect(format.getAttribute("aria-expanded")).toBe("false");
     });
 
-    it("opens the article in the browser", async () => {
+    it("opens the article in the browser from the menu", async () => {
       await openArticle();
 
-      byName("Open in browser").click();
+      chooseFromMenu("Open in browser");
 
       expect(openSpy).toHaveBeenCalledWith(
         "https://example.com/article",
@@ -528,20 +534,23 @@ describe("ReaderView toolbar icon buttons", () => {
         link: "https://example.com/ep1",
         audioUrl: "https://cdn.example.com/ep1.mp3",
       });
-      const showAtMouseEvent = vi.spyOn(
-        (Menu as unknown as { prototype: { showAtMouseEvent: () => void } })
-          .prototype,
-        "showAtMouseEvent",
-      );
 
-      byName("Open in browser").click();
+      chooseFromMenu("Open in browser");
 
       expect(openSpy).not.toHaveBeenCalled();
-      expect(showAtMouseEvent).toHaveBeenCalledTimes(1);
-      const titles = (
-        Menu as unknown as { lastItems: { title: string }[] }
-      ).lastItems.map((item) => item.title);
-      expect(titles).toEqual(["Episode page", "Audio file", "RSS feed"]);
+      expect(Menu.lastItems.map((item) => item.title)).toEqual([
+        "Episode page",
+        "Audio file",
+        "RSS feed",
+      ]);
+    });
+
+    it("shows no menu before an article is open", () => {
+      const showAtPosition = vi.spyOn(Menu.prototype, "showAtPosition");
+
+      byName("More actions").click();
+
+      expect(showAtPosition).not.toHaveBeenCalled();
     });
 
     it("anchors the podcast menu below the button for a keyboard-style open without an event", async () => {
@@ -561,24 +570,8 @@ describe("ReaderView toolbar icon buttons", () => {
       expect(showAtPosition).toHaveBeenCalledTimes(1);
     });
 
-    it("tells assistive technology only the podcast open button opens a menu", async () => {
-      const open = byName("Open in browser");
-      expect(open.hasAttribute("aria-haspopup")).toBe(false);
-
-      await openArticle();
-      expect(open.hasAttribute("aria-haspopup")).toBe(false);
-
-      internals().currentItem = makeItem({ mediaType: "podcast" });
-      (
-        view as unknown as { updateToggleButtons: () => void }
-      ).updateToggleButtons();
-      expect(open.getAttribute("aria-haspopup")).toBe("menu");
-
-      internals().currentItem = makeItem();
-      (
-        view as unknown as { updateToggleButtons: () => void }
-      ).updateToggleButtons();
-      expect(open.hasAttribute("aria-haspopup")).toBe(false);
+    it("tells assistive technology that the menu button opens a menu", () => {
+      expect(byName("More actions").getAttribute("aria-haspopup")).toBe("menu");
     });
   });
 

@@ -53,6 +53,33 @@ export interface ArticleContext {
   };
 }
 
+/** The items that copy an article's own URL and its feed's URL. */
+export function addCopyUrlItems(menu: Menu, article: FeedItem): void {
+  if (article.link) {
+    menu.addItem((item: MenuItem) => {
+      item
+        .setTitle("Copy article URL")
+        .setIcon("link")
+        .onClick(() => {
+          void navigator.clipboard.writeText(article.link);
+          new Notice("Article URL copied to clipboard");
+        });
+    });
+  }
+
+  if (article.feedUrl) {
+    menu.addItem((item: MenuItem) => {
+      item
+        .setTitle("Copy feed URL")
+        .setIcon("rss")
+        .onClick(() => {
+          void navigator.clipboard.writeText(article.feedUrl);
+          new Notice("Feed URL copied to clipboard");
+        });
+    });
+  }
+}
+
 export function showArticleContextMenu(
   event: MouseEvent,
   article: FeedItem,
@@ -110,29 +137,7 @@ export function showArticleContextMenu(
 
   ctx.callbacks.addQueueItems?.(menu, article);
 
-  if (article.link) {
-    menu.addItem((item: MenuItem) => {
-      item
-        .setTitle("Copy article URL")
-        .setIcon("link")
-        .onClick(() => {
-          void navigator.clipboard.writeText(article.link);
-          new Notice("Article URL copied to clipboard");
-        });
-    });
-  }
-
-  if (article.feedUrl) {
-    menu.addItem((item: MenuItem) => {
-      item
-        .setTitle("Copy feed URL")
-        .setIcon("rss")
-        .onClick(() => {
-          void navigator.clipboard.writeText(article.feedUrl);
-          new Notice("Feed URL copied to clipboard");
-        });
-    });
-  }
+  addCopyUrlItems(menu, article);
 
   menu.addSeparator();
 
