@@ -976,8 +976,8 @@
   width: 100%;
 }
 
-/* Two classes, because the shared portal rule comes later in the bundle. */
-.rss-dashboard-tags-dropdown-content-portal.rss-reader-format-dropdown-portal {
+/* The :not() also outranks the shared portal rule, later in the bundle. */
+.rss-reader-format-dropdown-portal:not(.rss-reader-format-mobile-sheet) {
   width: 360px;
   max-width: 95vw;
   max-height: 520px;
