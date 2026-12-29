@@ -26,7 +26,7 @@ Open articles in the Reader, play videos and podcasts, keep track of what you re
 
 To open articles somewhere else, change **Settings → RSS Dashboard → General → Reader view location**. Desktop offers **Main view (split)**, **Main view (tab)**, **Right sidebar**, **Left sidebar** and **Inline (inside dashboard)**. A phone or tablet offers **Main view** and **Inline (inside dashboard)**.
 
-To change the font, size, line height or alignment, select **Reader settings** in the Reader toolbar.
+To change the font, size, line height, alignment or paragraph spacing, select **Reader settings** in the Reader toolbar. Each change shows in the article at once.
 
 At the end of an article, **Previous article** and **Next article** open the one before or after it in the list that you opened it from.
 
