@@ -70,6 +70,15 @@ describe("Discover page in the dashboard (#2322)", () => {
     expect(document.activeElement?.textContent).toBe("Fewer topics");
   });
 
+  it("stays where the topic row was scrolled when more topics appear", () => {
+    const { parent } = setup();
+    const row = () =>
+      parent.querySelector(".rss-dashboard-discover-topics") as HTMLElement;
+    row().scrollLeft = 300;
+    button(parent, "More topics").click();
+    expect(row().scrollLeft).toBe(300);
+  });
+
   it("keeps the search field and its text while the list changes", async () => {
     const view = setup();
     const input = search(view, "radiolab");

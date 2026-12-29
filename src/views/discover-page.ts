@@ -597,7 +597,6 @@ export class DiscoverPage {
       text: "Topics",
       attr: { id: this.topicsLabelId, hidden: "" },
     });
-    row.toggleClass("is-expanded", this.hasAllTopics);
     this.countEls.clear();
     const lead = this.topics.length - catalogTopics(this.feeds).length;
     this.topics.forEach((topic, index) => {
@@ -638,7 +637,12 @@ export class DiscoverPage {
       .addEventListener("click", () => {
         this.rememberState();
         this.hasAllTopics = !this.hasAllTopics;
+        const { scrollLeft } = row;
         this.draw();
+        const newRow = this.rootEl?.querySelector(
+          ".rss-dashboard-discover-topics",
+        );
+        if (newRow) newRow.scrollLeft = scrollLeft;
       });
     this.showSelectedTopic(row);
   }
