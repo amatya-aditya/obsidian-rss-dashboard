@@ -85,8 +85,7 @@ describe("createReaderFormatPortal", () => {
       document.body.querySelector(".rss-reader-format-sheet-backdrop"),
     ).toBeNull();
 
-    expect(portal?.textContent).toContain("Theme default");
-    expect(portal?.textContent).not.toContain("Font default");
+    expect(portal?.textContent).toContain("Theme");
     expect(portal?.textContent).not.toContain("Paragraph width");
 
     const fontScaleValue = portal?.querySelector(
@@ -120,11 +119,11 @@ describe("createReaderFormatPortal", () => {
     expect(scheduleSave).toHaveBeenCalledTimes(2);
 
     const fontFamilyButtons = Array.from(
-      portal?.querySelectorAll(".rss-reader-format-font-button") ?? [],
+      portal?.querySelectorAll("[data-setting='fontFamily'] button") ?? [],
     ) as unknown as HTMLElement[];
     expect(
       fontFamilyButtons.map((button) => button.textContent?.trim()),
-    ).toEqual(["Theme default", "Serif", "Sans", "Mono"]);
+    ).toEqual(["Theme", "Serif", "Sans", "Mono"]);
 
     const serifButton = fontFamilyButtons.find(
       (button) => button.dataset.value === "serif",
@@ -168,12 +167,13 @@ describe("createReaderFormatPortal", () => {
     );
 
     expect(iconButtons.map((el) => el.getAttribute("aria-label"))).toEqual([
+      "Reset reader format",
+      "Open reader display settings",
+      "Close text settings",
       "Decrease font size",
       "Increase font size",
       "Decrease line height",
       "Increase line height",
-      "Reset reader format",
-      "Open reader display settings",
     ]);
     iconButtons.forEach((el) => {
       expect(el.tagName).toBe("BUTTON");
@@ -191,6 +191,8 @@ describe("createReaderFormatPortal", () => {
       fontScalePct: 150,
       lineHeightPct: 180,
       fontFamily: "mono",
+      textAlign: "left",
+      paragraphSpacing: "loose",
     });
     const defaults = createFormat();
 
@@ -226,10 +228,10 @@ describe("createReaderFormatPortal", () => {
     ) as HTMLElement | null;
     expect(fontScaleValue?.textContent).toBe("100%");
 
-    const activeFontButton = portal?.querySelector(
-      ".rss-reader-format-font-button.is-active",
-    ) as HTMLElement | null;
-    expect(activeFontButton?.textContent?.trim()).toBe("Theme default");
+    const pressed = Array.from(
+      portal?.querySelectorAll("button[aria-pressed='true']") ?? [],
+    ).map((button) => button.textContent);
+    expect(pressed).toEqual(["Theme", "Justify", "Theme"]);
     expect(applyFormat).toHaveBeenCalledTimes(1);
     expect(scheduleSave).toHaveBeenCalledTimes(1);
   });
@@ -265,5 +267,82 @@ describe("createReaderFormatPortal", () => {
     expect(
       document.body.querySelector(".rss-reader-format-dropdown-portal"),
     ).toBeNull();
+  });
+
+  it("changes the alignment and the paragraph spacing", () => {
+    setMatchMedia(false);
+    const format = createFormat();
+    const applyFormat = vi.fn();
+    createReaderFormatPortal({
+      anchor: document.body.createDiv(),
+      format,
+      defaults: createFormat(),
+      applyFormat,
+      scheduleSave: vi.fn(),
+      flushSave: vi.fn(),
+      openReaderDisplaySettings: vi.fn(),
+    });
+    const click = (value: string) =>
+      document.body
+        .querySelector<HTMLElement>(`button[data-value='${value}']`)
+        ?.click();
+
+    click("left");
+    click("loose");
+    click("loose");
+
+    expect(format).toMatchObject({
+      textAlign: "left",
+      paragraphSpacing: "loose",
+    });
+    expect(applyFormat).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes from the panel, saves, and returns focus to the text button", () => {
+    setMatchMedia(true);
+    const anchor = document.body.createEl("button");
+    const flushSave = vi.fn();
+    createReaderFormatPortal({
+      anchor,
+      format: createFormat(),
+      defaults: createFormat(),
+      applyFormat: vi.fn(),
+      scheduleSave: vi.fn(),
+      flushSave,
+      openReaderDisplaySettings: vi.fn(),
+    });
+
+    document.body
+      .querySelector<HTMLElement>(".rss-reader-format-close-button")
+      ?.click();
+
+    expect(
+      document.body.querySelector(".rss-reader-format-dropdown-portal"),
+    ).toBeNull();
+    expect(flushSave).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(anchor);
+  });
+
+  it("keeps the phone sheet above Obsidian's bottom buttons", () => {
+    setMatchMedia(true);
+    const navbar = document.body.createDiv({ cls: "mobile-navbar" });
+    vi.spyOn(navbar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, window.innerHeight - 70, 390, 70),
+    );
+    createReaderFormatPortal({
+      anchor: document.body.createDiv(),
+      format: createFormat(),
+      defaults: createFormat(),
+      applyFormat: vi.fn(),
+      scheduleSave: vi.fn(),
+      flushSave: vi.fn(),
+      openReaderDisplaySettings: vi.fn(),
+    });
+
+    expect(
+      document.body.querySelector<HTMLElement>(
+        ".rss-reader-format-dropdown-portal",
+      )?.style.bottom,
+    ).toBe("78px");
   });
 });
