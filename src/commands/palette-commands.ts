@@ -19,6 +19,7 @@ export type DashboardCommandTarget = Pick<
   | "actionSetAllFoldersCollapsed"
   | "actionMarkAllAsRead"
   | "actionMarkAllAsUnread"
+  | "actionToggleAutoScroll"
 >;
 
 /** The reader view methods the palette commands call (DEC-007). */
@@ -31,6 +32,7 @@ export type ReaderCommandTarget = Pick<
   | "actionToggleReadStatus"
   | "actionToggleTagsMenu"
   | "actionOpenOriginal"
+  | "actionToggleAutoScroll"
 >;
 
 /** What the commands need from the plugin; the plugin class satisfies it. */
@@ -199,6 +201,32 @@ function registerReaderCommands(plugin: PaletteCommandPlugin): void {
 }
 
 /**
+ * Adds the command that starts or stops auto-scroll (#2373), in the inline
+ * Reader when it shows an article, otherwise in the Reader view.
+ */
+function registerAutoScrollCommand(plugin: PaletteCommandPlugin): void {
+  plugin.addCommand({
+    id: "toggle-reader-auto-scroll",
+    name: "Toggle auto-scroll in reader",
+    checkCallback: (checking: boolean) => {
+      const { workspace } = plugin.app;
+      const open = [RSS_DASHBOARD_VIEW_TYPE, RSS_READER_VIEW_TYPE].some(
+        (type) => workspace.getLeavesOfType(type).length > 0,
+      );
+      if (!open) return false;
+      if (!checking) {
+        void (async () => {
+          const dashboard = await plugin.getActiveDashboardView();
+          if (dashboard?.actionToggleAutoScroll()) return;
+          (await plugin.getActiveReaderView())?.actionToggleAutoScroll();
+        })();
+      }
+      return true;
+    },
+  });
+}
+
+/**
  * Adds the global command that opens the keyboard shortcut reference. It is
  * available from any view, like the settings commands.
  */
@@ -253,6 +281,7 @@ export function registerPaletteCommands(plugin: PaletteCommandPlugin): void {
   registerSettingsCommands(plugin);
   registerDashboardCommands(plugin);
   registerReaderCommands(plugin);
+  registerAutoScrollCommand(plugin);
   registerShortcutHelpCommand(plugin);
   registerFocusModeCommand(plugin);
   registerChapterMarkersCommand(plugin);

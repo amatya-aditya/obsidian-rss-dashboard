@@ -62,6 +62,8 @@ const EXPECTED_READER_IDS = [
   "reader-open-original",
 ];
 
+const EXPECTED_AUTO_SCROLL_IDS = ["toggle-reader-auto-scroll"];
+
 const EXPECTED_HELP_IDS = ["show-keyboard-shortcuts"];
 
 const EXPECTED_FOCUS_MODE_IDS = ["toggle-youtube-focus-mode"];
@@ -78,6 +80,7 @@ function createDashboardStub() {
     actionSetAllFoldersCollapsed: vi.fn(),
     actionMarkAllAsRead: vi.fn(),
     actionMarkAllAsUnread: vi.fn(),
+    actionToggleAutoScroll: vi.fn(() => false),
   } satisfies DashboardCommandTarget;
 }
 
@@ -90,6 +93,7 @@ function createReaderStub() {
     actionToggleReadStatus: vi.fn(),
     actionToggleTagsMenu: vi.fn(),
     actionOpenOriginal: vi.fn(),
+    actionToggleAutoScroll: vi.fn(() => true),
   } satisfies ReaderCommandTarget;
 }
 
@@ -142,6 +146,7 @@ describe("palette command registration", () => {
       ...EXPECTED_SETTINGS_IDS,
       ...EXPECTED_DASHBOARD_IDS,
       ...EXPECTED_READER_IDS,
+      ...EXPECTED_AUTO_SCROLL_IDS,
       ...EXPECTED_HELP_IDS,
       ...EXPECTED_FOCUS_MODE_IDS,
       ...EXPECTED_CHAPTER_MARKER_IDS,

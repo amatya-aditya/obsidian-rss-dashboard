@@ -825,6 +825,8 @@ export interface RssDashboardSettings {
   corsProxyUrl: string;
 
   readerFormat: ReaderFormatSettings;
+  /** Auto-scroll speed of the Readers, 1 to 10 (#2373). */
+  readerAutoScrollSpeed?: number;
 
   media: MediaSettings;
   articleSaving: ArticleSavingSettings;

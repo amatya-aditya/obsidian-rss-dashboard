@@ -141,6 +141,7 @@ const PALETTE_COMMAND_LOG = [
   "addCommand:reader-toggle-read",
   "addCommand:reader-open-tags",
   "addCommand:reader-open-original",
+  "addCommand:toggle-reader-auto-scroll",
   "addCommand:show-keyboard-shortcuts",
   "addCommand:toggle-youtube-focus-mode",
   "addCommand:toggle-podcast-chapter-markers",

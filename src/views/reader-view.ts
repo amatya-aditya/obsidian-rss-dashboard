@@ -82,6 +82,7 @@ import {
   renderArticleNavigation,
 } from "../components/reader-article-navigation";
 import { ReaderFind } from "../components/reader-find-bar";
+import { ReaderAutoScroll } from "../components/reader-auto-scroll";
 import { fetchStarredImport } from "../components/reader-starred-import";
 import {
   renderReaderToolbar,
@@ -186,11 +187,18 @@ export class ReaderView extends ItemView {
   private clearLockScreen?: () => void;
   private menuButton: HTMLElement | null = null;
   private readingContainer!: HTMLElement;
-  private readonly find = new ReaderFind(() =>
-    this.currentItem && this.readingContainer
-      ? { content: this.readingContainer, item: this.currentItem }
-      : null,
+  private readonly find = new ReaderFind(
+    () => this.getReadingTarget(),
+    () => this.autoScroll.close(),
   );
+  private readonly autoScroll = new ReaderAutoScroll({
+    getTarget: () => this.getReadingTarget(),
+    getSpeed: () => this.settingsProvider().readerAutoScrollSpeed,
+    setSpeed: (speed) => {
+      this.settingsProvider().readerAutoScrollSpeed = speed;
+      void this.persistSettings();
+    },
+  });
   private storageNotices: HTMLElement[] = [];
   private titleElement!: HTMLElement;
   private articleSaverProvider: () => ArticleSaver;
@@ -553,6 +561,20 @@ export class ReaderView extends ItemView {
     super.onResize();
     if (!this.opensAtTop || !this.readingContainer) return;
     if (this.readingContainer.clientHeight > 0) this.scrollToTop();
+  }
+
+  private getReadingTarget(): {
+    content: HTMLElement;
+    item: FeedItem;
+  } | null {
+    return this.currentItem && this.readingContainer
+      ? { content: this.readingContainer, item: this.currentItem }
+      : null;
+  }
+
+  /** Action: start or stop auto-scroll. False when there is no article. */
+  public actionToggleAutoScroll(): boolean {
+    return this.autoScroll.toggle();
   }
 
   private getReaderScrollContainer(): HTMLElement | null {
@@ -1395,6 +1417,12 @@ export class ReaderView extends ItemView {
       addQueueItems: this.addQueueItems,
       coverAction: this.getDashboardView()?.getReaderCoverAction(item),
       onFind: () => this.find.open(),
+      autoScroll: this.autoScroll.isAvailable
+        ? {
+            isOn: this.autoScroll.isOn,
+            toggle: () => void this.autoScroll.toggle(),
+          }
+        : null,
     });
   }
 
@@ -1409,6 +1437,7 @@ export class ReaderView extends ItemView {
     this.queuePlayback?.destroy();
     this.closeTagsDropdown();
     this.find.close();
+    this.autoScroll.close();
 
     if (this.readerFormatPortal) {
       this.readerFormatPortal.close(true);
@@ -1597,6 +1626,7 @@ export class ReaderView extends ItemView {
     this.currentFullContentFetchAttempted = false;
     this.syncReaderTitle();
     this.find.redrawn();
+    this.autoScroll.redrawn();
 
     // The podcast route extracts an audio URL from the show notes, so the
     // toolbar's audio control binds after the route resolves (#1911).
