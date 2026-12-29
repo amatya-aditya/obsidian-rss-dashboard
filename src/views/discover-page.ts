@@ -903,6 +903,8 @@ export class DiscoverPage {
       );
     }
     menu.addSeparator();
+    this.addSortAndSources(menu);
+    menu.addSeparator();
     const types = this.feedsFor(this.query.topicId)
       .filter((feed) => isInTopic(feed, this.query.topicId))
       .map((feed) => feed.type)
@@ -915,8 +917,6 @@ export class DiscoverPage {
           .onClick(() => this.change({ type })),
       );
     }
-    menu.addSeparator();
-    this.addSortAndSources(menu);
     showBelow(menu, event.currentTarget as HTMLElement);
   }
 
