@@ -42,8 +42,10 @@ import {
 import { getManualTagUpdates } from "../utils/tag-utils";
 import {
   groupArticles as groupArticlesUtil,
+  hasNestedFeedGroups,
   getFeedFolder as getFeedFolderUtil,
 } from "./article-list/utils/article-grouping";
+import { renderFeedSections } from "./article-list/views/feed-sections";
 import {
   renderTagChips,
   renderSingleRowCardTagChips,
@@ -831,7 +833,9 @@ export class ArticleList {
       .filter(
         (element) =>
           !element.classList.contains(SEARCH_HIDDEN_CLASS) &&
-          !element.closest(".rss-dashboard-article-group-content.collapsed"),
+          !element.closest(
+            ".rss-dashboard-article-group-content.collapsed, .rss-dashboard-feed-section-cards.collapsed",
+          ),
       )
       .map((element) =>
         this.articles.find(
@@ -1867,7 +1871,7 @@ export class ArticleList {
       cls: `rss-dashboard-article-group-content ${isInitiallyCollapsed ? "collapsed" : ""}`,
     });
 
-    this.renderArticlesInView(groupContent, groupArticles);
+    this.renderGroupArticles(groupContent, groupArticles);
 
     const toggleGroup = (): void => {
       const isCollapsed = groupContent.classList.toggle("collapsed");
@@ -1887,6 +1891,24 @@ export class ArticleList {
       if ((e.target as HTMLElement).closest("button") === groupToggle) return;
       toggleGroup();
     });
+  }
+
+  private renderGroupArticles(target: HTMLElement, articles: FeedItem[]): void {
+    // The feed view draws its own feed sections.
+    if (
+      this.settings.viewStyle === "feed" ||
+      !hasNestedFeedGroups(this.settings.articleGroupBy)
+    ) {
+      this.renderArticlesInView(target, articles);
+      return;
+    }
+    renderFeedSections(
+      target,
+      articles,
+      this.getBaseViewContext(),
+      this.getViewDeps(),
+      (cards, feedArticles) => this.renderArticlesInView(cards, feedArticles),
+    );
   }
 
   private renderArticles(): void {
@@ -1913,12 +1935,8 @@ export class ArticleList {
         this.articles,
         this.settings.articleGroupBy,
       );
-      for (const groupName in groupedArticles) {
-        this.renderArticleGroup(
-          articlesList,
-          groupName,
-          groupedArticles[groupName] ?? [],
-        );
+      for (const [groupName, items] of groupedArticles) {
+        this.renderArticleGroup(articlesList, groupName, items);
       }
     }
 
@@ -1930,7 +1948,7 @@ export class ArticleList {
   private groupArticles(
     articles: FeedItem[],
     groupBy: ArticleGroupByOption,
-  ): Record<string, FeedItem[]> {
+  ): Map<string, FeedItem[]> {
     return groupArticlesUtil(
       articles,
       groupBy,

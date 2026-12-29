@@ -51,6 +51,15 @@
   gap: 0;
 }
 
+.rss-dashboard-articles-list.rss-dashboard-compact-list
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section,
+.rss-dashboard-articles-list.rss-dashboard-compact-list
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section-cards {
+  gap: 0;
+}
+
 .rss-dashboard-compact-list
   .rss-dashboard-article-group-header.setting-item.setting-item-heading {
   gap: 4px;

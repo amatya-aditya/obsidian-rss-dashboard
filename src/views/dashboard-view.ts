@@ -55,6 +55,10 @@ import {
 } from "../utils/article-scroll-anchor";
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
+import {
+  getFeedFolder,
+  orderArticlesForGrouping,
+} from "../components/article-list/utils/article-grouping";
 import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
 import { isInsidePluginFolder } from "../utils/plugin-folder";
 import { renderSettingsLoadFailedBanner } from "../components/settings-load-failed-banner";
@@ -3131,7 +3135,12 @@ export class RssDashboardView extends ItemView {
       );
     }
 
-    return articles;
+    return orderArticlesForGrouping(
+      articles,
+      this.settings.articleGroupBy,
+      (feedUrl) => getFeedFolder(feedUrl, this.settings.feeds),
+      this.settings.useFirstSeenDateFallback,
+    );
   }
 
   private getArticleScopeState(): ArticleScopeState {

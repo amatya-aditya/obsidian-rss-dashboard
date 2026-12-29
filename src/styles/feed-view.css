@@ -295,6 +295,16 @@
   margin-left: 1rem;
 }
 
+/* List and card views keep their own row spacing inside a feed section. */
+.rss-dashboard-list-view
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section-cards,
+.rss-dashboard-card-view
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section-cards {
+  gap: 1rem;
+}
+
 .rss-dashboard-article-group-content .rss-dashboard-feed-section-header {
   background: var(--background-primary);
   border-color: var(--background-modifier-border);
