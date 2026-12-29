@@ -430,7 +430,9 @@ describe("Sidebar Rendering", () => {
     );
     expect(tagsSection).not.toBeNull();
 
-    const tag1 = container.querySelector(".rss-dashboard-sidebar-tag-label");
+    const tag1 = container.querySelector(
+      ".rss-dashboard-sidebar-tag-row[data-tag-name] .rss-dashboard-sidebar-tag-label",
+    );
     expect(tag1).not.toBeNull();
     expect(tag1?.textContent).toContain("Tag 1");
   });
@@ -475,7 +477,7 @@ describe("Sidebar Rendering", () => {
     sidebar.render();
 
     const tag1 = container.querySelector(
-      ".rss-dashboard-sidebar-tag-row",
+      ".rss-dashboard-sidebar-tag-row[data-tag-name]",
     ) as HTMLElement;
     tag1.click();
 

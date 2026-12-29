@@ -1,4 +1,5 @@
 import { Menu, MenuItem, Notice, App, Modal, setIcon, Setting } from "obsidian";
+import { STARRED_FILTER } from "../utils/starred-filter";
 import { AccessibleModal } from "../utils/accessible-modal";
 import {
   Feed,
@@ -817,9 +818,11 @@ export class Sidebar {
       cls: "rss-dashboard-sidebar-tags-list",
     });
 
+    let starredCount = 0;
     const tagCountMap = new Map<string, number>();
     this.settings.feeds.forEach((feed) => {
       feed.items.forEach((item) => {
+        if (item.starred) starredCount++;
         if (item.tags) {
           item.tags.forEach((t) => {
             tagCountMap.set(t.name, (tagCountMap.get(t.name) || 0) + 1);
@@ -827,6 +830,8 @@ export class Sidebar {
         }
       });
     });
+
+    this.renderStarredRow(tagsList, starredCount);
 
     this.settings.availableTags.forEach((tag) => {
       const selected = this.options.selectedTags.includes(tag.name);
@@ -872,6 +877,46 @@ export class Sidebar {
       });
     });
     this.renderAddTagForm(tagsSection, revealForSearch);
+  }
+
+  /** A filter row that works like a tag row, with no tag behind it. */
+  private renderStarredRow(tagsList: HTMLElement, count: number): void {
+    const selected = this.options.selectedTags.includes(STARRED_FILTER);
+    const row = tagsList.createDiv({
+      cls:
+        "rss-dashboard-sidebar-tag-row rss-dashboard-sidebar-starred-row" +
+        (selected ? " is-selected" : ""),
+    });
+
+    const checkbox = row.createEl("input", {
+      attr: { type: "checkbox", "aria-label": "Starred" },
+      cls: "rss-dashboard-tag-checkbox",
+    });
+    checkbox.checked = selected;
+
+    setIcon(
+      row.createDiv({ cls: "rss-dashboard-sidebar-starred-icon" }),
+      "star",
+    );
+    row.createSpan({
+      text: "Starred",
+      cls: "rss-dashboard-sidebar-tag-label",
+    });
+    row.createSpan({
+      text: count.toString(),
+      cls: "rss-dashboard-sidebar-tag-count",
+    });
+
+    row.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.callbacks.onTagToggle(STARRED_FILTER);
+      this.render();
+    });
+    // Not a tag, so no menu: neither the tag one nor the sidebar's.
+    row.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
   }
 
   public refreshTagColors(): void {

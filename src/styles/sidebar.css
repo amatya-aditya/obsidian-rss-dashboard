@@ -372,6 +372,23 @@
   flex-shrink: 0;
 }
 
+/* The icon sits in the colour dot's column, so the labels stay aligned. */
+.rss-dashboard-sidebar-starred-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 8px;
+  margin-right: 8px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-sidebar-starred-icon svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+
 .rss-dashboard-sidebar-tag-label {
   font-size: 12px;
   white-space: nowrap;

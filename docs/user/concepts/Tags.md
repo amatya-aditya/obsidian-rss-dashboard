@@ -102,6 +102,10 @@ Manage your tag list in **Settings → RSS Dashboard → Tags → Tags editor**,
 > [!CAUTION]
 > The **Delete tag** button in the **Manage tags** list on an article deletes the tag everywhere, not only from that article. To take a tag off one article, clear its checkbox instead.
 
+## Starred articles
+
+The first row of the Tags section in the sidebar is **Starred**. It shows only starred articles, and it combines with your tags through **AND**, **OR** and **NOT**. It is not a tag, so you cannot rename, recolor or delete it.
+
 ## Related pages
 
 - [Auto-tag a folder](../how-to/Auto-tag-a-folder.md)

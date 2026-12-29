@@ -11,6 +11,11 @@ import {
   type EventRef,
   setTooltip,
 } from "obsidian";
+import {
+  STARRED_FILTER,
+  filterTagLabel,
+  filterTagNames,
+} from "../utils/starred-filter";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { renderReaderTagChips } from "../utils/reader-tag-chips";
 import {
@@ -1482,8 +1487,8 @@ export class RssDashboardView extends ItemView {
         let changed = false;
 
         // 1. Sidebar selected tags
-        const filteredSelectedTags = this.selectedTags.filter((tag) =>
-          availableTagNames.has(tag),
+        const filteredSelectedTags = this.selectedTags.filter(
+          (tag) => tag === STARRED_FILTER || availableTagNames.has(tag),
         );
         if (filteredSelectedTags.length !== this.selectedTags.length) {
           this.selectedTags = filteredSelectedTags;
@@ -2361,6 +2366,8 @@ export class RssDashboardView extends ItemView {
   private getEligibleSelectionTag(): string | null {
     const tags = new Map<string, string>();
     for (const tag of [...this.selectedTags, ...this.activeTagFilters]) {
+      // Bulk selection removes a tag, and Starred is not one.
+      if (tag === STARRED_FILTER) continue;
       const key = tag.toLowerCase();
       if (!tags.has(key)) tags.set(key, tag);
     }
@@ -3931,7 +3938,7 @@ export class RssDashboardView extends ItemView {
     } else if (this.selectedTags.length > 0) {
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
@@ -4687,7 +4694,9 @@ export class RssDashboardView extends ItemView {
       void this.render();
     } else {
       if (
-        (normalizedUpdates.tags || normalizedUpdates.read !== undefined) &&
+        (normalizedUpdates.tags ||
+          normalizedUpdates.read !== undefined ||
+          normalizedUpdates.starred !== undefined) &&
         this.sidebar
       ) {
         this.sidebar.render();
@@ -4764,7 +4773,12 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    if ((updates.tags || updates.read !== undefined) && this.sidebar) {
+    if (
+      (updates.tags ||
+        updates.read !== undefined ||
+        updates.starred !== undefined) &&
+      this.sidebar
+    ) {
       this.sidebar.render();
     }
 
@@ -5251,7 +5265,9 @@ export class RssDashboardView extends ItemView {
     }
 
     if (this.selectedTags.length === 1) {
-      return `the "${this.selectedTags[0]}" tag filter`;
+      return this.selectedTags[0] === STARRED_FILTER
+        ? "the Starred filter"
+        : `the "${this.selectedTags[0]}" tag filter`;
     }
 
     if (this.selectedTags.length > 1) {
@@ -5818,11 +5834,11 @@ export class RssDashboardView extends ItemView {
       const mode = (this.settings.sidebarTagFilterMode || "or").toUpperCase();
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
-      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.join(", ")}"`;
+      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.map(filterTagLabel).join(", ")}"`;
     } else {
       refreshText = `Refresh all ${this.settings.feeds.length} feeds`;
     }
