@@ -29,10 +29,14 @@ function setup(feeds: Feed[], isReadOnly = false) {
   });
   const confirm = vi.fn<(message: string, onConfirm: () => void) => void>();
   addQueueAllItem(new Menu(), feeds, { queue, confirm, openQueue: vi.fn() });
-  const entry = MenuStub.lastItems.find(
-    ({ title }) => title === "Add all to queue",
-  );
-  return { queue, confirm, entry };
+  const find = (name: string) =>
+    MenuStub.lastItems.find(({ title }) => title === name);
+  return {
+    queue,
+    confirm,
+    entry: find("Add all to queue"),
+    addNew: find("Add new items to queue"),
+  };
 }
 
 const episodes = (count: number) =>
@@ -58,6 +62,32 @@ describe("Add all to queue in the sidebar menus", () => {
       "e0",
     ]);
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("adds only what the latest fetch of each feed brought", () => {
+    const seen = (feedUrl: string, times: number[]) =>
+      queueFeed(
+        feedUrl,
+        times.map((firstSeenMs, index) =>
+          queueItem({
+            guid: `${feedUrl}-${index}`,
+            feedUrl,
+            firstSeenMs,
+            pubDate: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+          }),
+        ),
+      );
+    const other = "https://other.example/feed";
+    const { queue, addNew } = setup([
+      seen(FEED, [1, 1, 5, 5]),
+      seen(other, [2, 3]),
+    ]);
+    addNew?.trigger();
+    expect(queue.items().map(({ item }) => item.guid)).toEqual([
+      `${other}-1`,
+      `${FEED}-2`,
+      `${FEED}-3`,
+    ]);
   });
 
   it("asks before it adds more than a hundred", () => {

@@ -52,16 +52,17 @@ export function showQueueUndo(
   );
 }
 
-/** Queues all of these that are not finished or queued, and says how many. */
+/** Queues all of these that are addable, and says how many. */
 export function addAllToQueue(
   queue: PlaybackQueueService,
   items: readonly FeedItem[],
   openQueue?: () => void,
+  withFinished = false,
 ): void {
-  const count = queue.addable(items).length;
+  const count = queue.addable(items, withFinished).length;
   showQueueUndo(
     `Added ${count} item${count === 1 ? "" : "s"} to the queue`,
-    queue.addAll(items),
+    queue.addAll(items, withFinished),
     openQueue,
   );
 }
@@ -314,13 +315,28 @@ export class QueuePlayback implements PlayerQueueHooks {
     });
     const icon = button.createSpan({ attr: { "aria-hidden": "true" } });
     const label = button.createSpan();
+    // Finished episodes stay out at first; the button offers them on their own.
+    const onlyFinishedLeft = (): boolean =>
+      this.queue.addable(items).length === 0;
     button.addEventListener("click", () =>
-      addAllToQueue(this.queue, items, () => this.host.openQueue()),
+      addAllToQueue(
+        this.queue,
+        items,
+        () => this.host.openQueue(),
+        onlyFinishedLeft(),
+      ),
     );
     const redraw = (): void => {
-      const isAllAdded = this.queue.addable(items).length === 0;
+      const left = this.queue.addable(items, true).length;
+      const isAllAdded = left === 0;
       setIcon(icon, isAllAdded ? "list-check" : "list-plus");
-      label.setText(isAllAdded ? "All added" : "Add all");
+      label.setText(
+        isAllAdded
+          ? "All added"
+          : onlyFinishedLeft()
+            ? `Add ${left} finished`
+            : "Add all",
+      );
       button.disabled = isAllAdded;
     };
     redraw();
