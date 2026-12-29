@@ -230,7 +230,7 @@ describe("ArticleRenderer fetched-article HTML cleanup", () => {
     const figure = body?.querySelector("figure");
 
     expect(body?.textContent).not.toContain(label);
-    expect(figure?.querySelector("[role='button']")).toBeNull();
+    expect(figure?.querySelector("div[role='button']")).toBeNull();
     expect(figure?.querySelector("picture img")?.getAttribute("src")).toBe(
       imageUrl,
     );

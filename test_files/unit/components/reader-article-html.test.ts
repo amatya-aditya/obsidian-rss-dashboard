@@ -1,8 +1,8 @@
-// Characterization (#1667): pins what ArticleRenderer.populateArticleHtml does
-// to the HTML it appends, before the preparation block moves to its own module.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Component } from "obsidian";
-import { ArticleRenderer } from "../../../src/components/article-renderer";
+// What the Readers' shared populateReaderArticleHtml does to the HTML it
+// appends (#1667, #2348).
+import { beforeEach, describe, expect, it } from "vitest";
+import { App, Component } from "obsidian";
+import { populateReaderArticleHtml } from "../../../src/components/reader-article";
 import {
   DEFAULT_SETTINGS,
   RssDashboardSettings,
@@ -11,41 +11,17 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 installObsidianDomPolyfills();
 
-interface PopulateInternals {
-  populateArticleHtml(
-    container: HTMLElement,
-    rawHtml: string,
-    baseUrl: string,
-    fallbackHeroUrl?: string,
-    title?: string,
-    heroSlot?: HTMLElement,
-    stripTopHeadline?: boolean,
-    feedDescriptionHtml?: string,
-  ): void;
-}
-
 const LONG_A =
   "The first substantial paragraph of the fetched article runs well past one hundred and twenty characters so it marks the body start.";
 const LONG_B =
   "A second substantial paragraph keeps the fetched article above the two hundred character threshold for meaningful content.";
 
-describe("ArticleRenderer.populateArticleHtml", () => {
+describe("populateReaderArticleHtml", () => {
   let settings: RssDashboardSettings;
-  let renderer: ArticleRenderer;
 
   beforeEach(() => {
     document.body.empty();
     settings = structuredClone(DEFAULT_SETTINGS);
-    renderer = new ArticleRenderer({
-      app: {
-        workspace: { getLeavesOfType: vi.fn().mockReturnValue([]) },
-        vault: { getAbstractFileByPath: vi.fn() },
-      } as never,
-      component: new Component(),
-      settings,
-      onArticleSave: vi.fn(),
-      onArticleUpdate: vi.fn(),
-    });
   });
 
   function populate(
@@ -60,15 +36,11 @@ describe("ArticleRenderer.populateArticleHtml", () => {
     } = {},
   ): HTMLElement {
     const container = createDiv();
-    (renderer as unknown as PopulateInternals).populateArticleHtml(
+    populateReaderArticleHtml(
       container,
       html,
-      baseUrl,
-      extra.fallbackHeroUrl,
-      extra.title,
-      extra.heroSlot,
-      extra.stripTopHeadline,
-      extra.feedDescriptionHtml,
+      { baseUrl, ...extra },
+      { app: new App(), component: new Component(), settings },
     );
     return container;
   }

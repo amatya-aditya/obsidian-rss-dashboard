@@ -13,6 +13,7 @@ import {
 } from "vitest";
 import { findContentToggle } from "../test-reader-toggle-helpers";
 import { ReaderView } from "../../../src/views/reader-view";
+import { populateReaderArticleHtml } from "../../../src/components/reader-article";
 import type { FullArticleFetchResult } from "../../../src/utils/fetch-helpers";
 import {
   DEFAULT_SETTINGS,
@@ -123,16 +124,6 @@ type Internals = {
   stripDuplicateLeadCaptionBlocks: ReturnType<typeof vi.fn>;
   resolveReaderFontFamily(family: string): string;
   getReaderFormat(): { fontFamily: string };
-  populateArticleHtml(
-    container: HTMLElement,
-    rawHtml: string,
-    baseUrl: string,
-    fallbackHeroUrl?: string,
-    title?: string,
-    heroSlot?: HTMLElement,
-    stripTopHeadline?: boolean,
-    feedDescriptionHtml?: string,
-  ): void;
 };
 
 function internals(view: ReaderView): Internals {
@@ -1782,15 +1773,18 @@ describe("ReaderView article rendering (characterization)", () => {
       }> = {},
     ): HTMLElement {
       const container = createDiv();
-      internals(view).populateArticleHtml(
+      populateReaderArticleHtml(
         container,
         html,
-        baseUrl,
-        extra.fallbackHeroUrl,
-        extra.title,
-        extra.heroSlot,
-        extra.stripTopHeadline,
-        extra.feedDescriptionHtml,
+        {
+          baseUrl,
+          fallbackHeroUrl: extra.fallbackHeroUrl,
+          title: extra.title,
+          heroSlot: extra.heroSlot,
+          stripTopHeadline: extra.stripTopHeadline,
+          feedDescriptionHtml: extra.feedDescriptionHtml,
+        },
+        { app: view.app, component: view, settings },
       );
       return container;
     }

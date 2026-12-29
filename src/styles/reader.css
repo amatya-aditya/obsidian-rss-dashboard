@@ -755,17 +755,18 @@
     opacity: 1;
   }
 }
-.rss-reader-view .rss-reader-zoomable-img:focus-visible {
+:is(.rss-reader-view, .inline-reader-content)
+  .rss-reader-zoomable-img:focus-visible {
   outline: 2px solid var(--interactive-accent);
   outline-offset: 3px;
 }
-.rss-reader-view .rss-reader-image-tooltip-host {
+:is(.rss-reader-view, .inline-reader-content) .rss-reader-image-tooltip-host {
   position: relative;
   display: inline-block;
   max-width: 100%;
   vertical-align: middle;
 }
-.rss-reader-view .rss-reader-image-focus-tooltip {
+:is(.rss-reader-view, .inline-reader-content) .rss-reader-image-focus-tooltip {
   display: none;
   position: absolute;
   z-index: var(--layer-tooltip, 1000);
@@ -786,7 +787,7 @@
   white-space: normal;
   pointer-events: none;
 }
-.rss-reader-view
+:is(.rss-reader-view, .inline-reader-content)
   .rss-reader-image-tooltip-host:focus-within
   > .rss-reader-image-focus-tooltip {
   display: block;
