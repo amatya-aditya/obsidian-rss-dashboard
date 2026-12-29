@@ -939,7 +939,7 @@ describe("Dashboard reader location", () => {
       "Star/unstar article",
       "Manage tags",
       "Reader settings",
-      "Open in browser",
+      "More actions",
     ]);
     expect(
       container.querySelectorAll(".rss-reader-actions [role='button']"),

@@ -194,7 +194,7 @@ describe("Dashboard inline Reader toolbar focus", () => {
       (button) => button.getAttribute("data-rss-action"),
     );
 
-    expect(actions).toEqual(["save", "read", "star", "tags", "format", "open"]);
+    expect(actions).toEqual(["save", "read", "star", "tags", "format", "menu"]);
   });
 
   it("manages the inline article's tags with the Reader tag picker", async () => {
