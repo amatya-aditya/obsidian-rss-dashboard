@@ -240,11 +240,13 @@ describe("PodcastPlayer characterization", () => {
   });
 
   describe("episode details", () => {
-    it("renders no details element when there are no notes or metadata", () => {
+    it("renders no tabs when there are no notes or metadata", () => {
       const { container, player } = mount();
       const item = baseEpisode({ pubDate: "", link: "" });
       player.loadEpisode(item, [item]);
-      expect(container.querySelector("details")).toBeNull();
+      expect(
+        container.querySelector<HTMLElement>(".podcast-episode-tabs")?.hidden,
+      ).toBe(true);
     });
 
     it("formats the published date and keeps an unparseable date as-is", () => {
@@ -252,7 +254,9 @@ describe("PodcastPlayer characterization", () => {
       const good = baseEpisode({ pubDate: "2026-03-01T12:34:56.000Z" });
       player.loadEpisode(good, [good]);
       expect(metaRows(container).get("Published")).toBe(
-        new Date("2026-03-01T12:34:56.000Z").toLocaleString(),
+        new Date("2026-03-01T12:34:56.000Z").toLocaleDateString(undefined, {
+          dateStyle: "medium",
+        }),
       );
       const bad = baseEpisode({ pubDate: "not a date" });
       player.loadEpisode(bad, [bad]);
@@ -268,7 +272,7 @@ describe("PodcastPlayer characterization", () => {
       expect(metaRows(container).get("Duration")).toBe("12:34");
     });
 
-    it("renders explicit, season, episode, type and category rows", () => {
+    it("renders season, episode, type and category rows, and no explicit row", () => {
       const { container, player } = mount();
       const item = baseEpisode({
         explicit: false,
@@ -279,7 +283,7 @@ describe("PodcastPlayer characterization", () => {
       } as Partial<FeedItem>);
       player.loadEpisode(item, [item]);
       const rows = metaRows(container);
-      expect(rows.get("Explicit")).toBe("No");
+      expect(rows.has("Explicit")).toBe(false);
       expect(rows.get("Season")).toBe("2");
       expect(rows.get("Episode")).toBe("0");
       expect(rows.get("Type")).toBe("bonus");

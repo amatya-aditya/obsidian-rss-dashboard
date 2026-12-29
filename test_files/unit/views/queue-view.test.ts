@@ -251,6 +251,71 @@ describe("QueueView", () => {
     expect(order(s)).toEqual(["a", "b", "c"]);
   });
 
+  describe("selecting items", () => {
+    const pick = (s: Setup, index: number, shiftKey = false) =>
+      rows(s)
+        .at(index)
+        ?.querySelector(".rss-dashboard-queue-title")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey }));
+    const selected = (s: Setup) =>
+      rows(s).map((row) => row.querySelector("input")!.checked);
+
+    it("removes a range that Shift selects, and puts it back on Undo", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      expect(button(s.parent, "Remove").disabled).toBe(true);
+      pick(s, 2);
+      pick(s, 1, true);
+      expect(selected(s)).toEqual([false, true, true]);
+      expect(s.play).not.toHaveBeenCalled();
+      expect(s.parent.textContent).toContain("2 selected");
+
+      button(s.parent, "Remove").click();
+      expect(order(s)).toEqual(["a"]);
+      expect(rows(s)[0].querySelector("input")).toBeNull();
+      undo();
+      expect(order(s)).toEqual(["a", "b", "c"]);
+    });
+
+    it("toggles one item from its checkbox", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      const checkbox = rows(s)[0].querySelector("input")!;
+      checkbox.click();
+      expect(selected(s)).toEqual([true, false, false]);
+      checkbox.click();
+      expect(selected(s)).toEqual([false, false, false]);
+    });
+
+    it("selects all that the search shows, and nothing hidden", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      pick(s, 0);
+      const search = s.parent.querySelector<HTMLInputElement>(
+        ".rss-dashboard-queue-search",
+      )!;
+      search.value = "Episode b";
+      search.dispatchEvent(new Event("input"));
+      expect(s.parent.textContent).toContain("0 selected");
+      button(s.parent, "Select all").click();
+      button(s.parent, "Remove").click();
+      expect(order(s)).toEqual(["a", "c"]);
+    });
+
+    it("leaves with Escape and forgets what was selected", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      button(s.parent, "Select all").click();
+      expect(selected(s)).toEqual([true, true, true]);
+      rows(s)[0].dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(rows(s)[0].querySelector("input")).toBeNull();
+      button(s.parent, "Select items").click();
+      expect(selected(s)).toEqual([false, false, false]);
+    });
+  });
+
   it("locks the order, also for the next time", () => {
     const s = setup();
     button(s.parent, "Lock the order").click();
