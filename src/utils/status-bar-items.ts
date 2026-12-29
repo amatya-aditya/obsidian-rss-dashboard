@@ -26,7 +26,7 @@ export interface StatusBarItem {
   /** Muted addition in Detailed. */
   detail?: string;
   highlights?: StatusBarHighlight[];
-  /** Hover text for the Detailed line, when it says more than the line. */
+  /** Hover text, when it says more than the text. */
   tooltip?: string;
   /** The button in Detailed. An item without one only opens Detailed. */
   action?: { label: string; name: string };
@@ -46,6 +46,8 @@ export interface StatusBarInput {
     articlesRetrieved: number;
     globalExcluded: number;
     feedExcluded: number;
+    /** Every rule that is on, global and per feed. */
+    enabledRules: number;
   };
   keywordRulesTooltip: string;
   highlights: StatusBarHighlight[];
@@ -205,7 +207,7 @@ function buildRulesItem(input: StatusBarInput): StatusBarItem | null {
     ...base,
     icon: "eye-off",
     short: formatShortCount(hidden),
-    text: `${hidden} hidden by keyword rules`,
+    text: `${hidden} hidden by ${plural(input.keywordRules.enabledRules, "rule")}`,
     detail: `${globalExcluded} by global rules, ${feedExcluded} by feed rules`,
   };
 }

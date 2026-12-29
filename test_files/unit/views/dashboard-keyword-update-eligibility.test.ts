@@ -145,12 +145,14 @@ const ruleSources = [
     name: "global",
     globalExcluded: 1,
     feedExcluded: 0,
+    enabledRules: 1,
     configure: (_settings: RssDashboardSettings) => {},
   },
   {
     name: "per-feed",
     globalExcluded: 0,
     feedExcluded: 1,
+    enabledRules: 1,
     configure: (settings: RssDashboardSettings) => {
       settings.keywordRules.rules = [];
       settings.feeds[0].keywordRules = {
@@ -164,6 +166,7 @@ const ruleSources = [
     name: "per-feed overriding global",
     globalExcluded: 0,
     feedExcluded: 1,
+    enabledRules: 2,
     configure: (settings: RssDashboardSettings) => {
       settings.keywordRules.rules = [rule({ keyword: "Allowed" })];
       settings.feeds[0].keywordRules = {
@@ -177,7 +180,7 @@ const ruleSources = [
 
 describe.each(ruleSources)(
   "Reader updates with $name keyword rules (#1083)",
-  ({ configure, globalExcluded, feedExcluded }) => {
+  ({ configure, globalExcluded, feedExcluded, enabledRules }) => {
     it.each(["star", "read", "tag"] as const)(
       "keeps the excluded article absent after a %s update",
       async (kind) => {
@@ -197,7 +200,7 @@ describe.each(ruleSources)(
         expect(f.rows()).toEqual(["article-allowed"]);
         expect(f.status()).toContain("Showing 1");
         expect(f.status()).toContain(
-          hiddenByRules(globalExcluded, feedExcluded),
+          hiddenByRules(globalExcluded, feedExcluded, enabledRules),
         );
         f.view.render();
         expect(f.rows()).toEqual(["article-allowed"]);
@@ -246,7 +249,9 @@ describe.each(ruleSources)(
       f.update("star");
       await vi.waitFor(() => expect(f.rows()).toEqual(["article-allowed"]));
       expect(f.status()).toContain("Showing 1");
-      expect(f.status()).toContain(hiddenByRules(globalExcluded, feedExcluded));
+      expect(f.status()).toContain(
+        hiddenByRules(globalExcluded, feedExcluded, enabledRules),
+      );
     });
   },
 );
@@ -264,7 +269,7 @@ it("lets a feed override a global exclusion and insert an eligible article", asy
   await Promise.resolve();
   expect(f.rows()).toHaveLength(2);
   expect(f.status()).toContain("Showing 2");
-  expect(f.status()).toContain(hiddenByRules(0, 0));
+  expect(f.status()).toContain(hiddenByRules(0, 0, 1));
 });
 
 it.each(["disabled", "empty", "missing"] as const)(

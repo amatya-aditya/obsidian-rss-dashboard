@@ -144,7 +144,7 @@ function createSimpleBar(
         "aria-label":
           item.id === "failing"
             ? (item.action?.name ?? item.text)
-            : describeItem(item),
+            : [describeItem(item), item.tooltip].filter(Boolean).join("\n\n"),
         "data-status-key": item.id,
       },
     });

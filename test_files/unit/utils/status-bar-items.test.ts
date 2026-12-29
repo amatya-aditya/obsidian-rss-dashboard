@@ -34,6 +34,7 @@ function input(overrides: Partial<StatusBarInput> = {}): StatusBarInput {
       articlesRetrieved: 3,
       globalExcluded: 0,
       feedExcluded: 0,
+      enabledRules: 0,
     },
     keywordRulesTooltip: "",
     highlights: [],
@@ -102,6 +103,27 @@ describe("buildStatusBarItems", () => {
       "highlights",
     ]);
   });
+
+  it.each([
+    [100, 20, 6, "120 hidden by 6 rules"],
+    [1, 0, 1, "1 hidden by 1 rule"],
+  ])(
+    "adds %i and %i hidden articles and names %i enabled rules",
+    (globalExcluded, feedExcluded, enabledRules, text) => {
+      const { keywordRules } = input();
+      const items = buildStatusBarItems(
+        input({
+          keywordRules: {
+            ...keywordRules,
+            globalExcluded,
+            feedExcluded,
+            enabledRules,
+          },
+        }),
+      );
+      expect(items.find(({ id }) => id === "rules")?.text).toBe(text);
+    },
+  );
 
   it("leaves out highlight words without a match", () => {
     const items = buildStatusBarItems(
