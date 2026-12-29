@@ -94,7 +94,6 @@ import {
 import { showRowSwipeUndo } from "./article-list/utils/row-swipe-undo";
 import {
   COMPACT_ROW_CLASS,
-  createCompactTagContainer,
   renderCompactTagMarks,
 } from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
@@ -1497,7 +1496,11 @@ export class ArticleList {
 
   private syncArticleTags(articleEl: HTMLElement, article: FeedItem): void {
     const tags = article.tags || [];
-    renderCompactTagMarks(articleEl, tags, this.settings);
+    // A compact row shows its tags as icons only, never as chips.
+    if (articleEl.classList.contains(COMPACT_ROW_CLASS)) {
+      renderCompactTagMarks(articleEl, tags, this.settings);
+      return;
+    }
     const existingContainers = Array.from(
       articleEl.querySelectorAll<HTMLElement>(".rss-dashboard-tag-container"),
     );
@@ -1563,12 +1566,6 @@ export class ArticleList {
             articleContent.insertBefore(tagContainer, listFooter);
           }
           existingContainers.push(tagContainer);
-          tagsContainerAdded = true;
-        }
-      } else if (articleEl.classList.contains(COMPACT_ROW_CLASS)) {
-        const tagsContainer = createCompactTagContainer(articleEl);
-        if (tagsContainer) {
-          existingContainers.push(tagsContainer);
           tagsContainerAdded = true;
         }
       } else if (articleEl.classList.contains("rss-dashboard-feed-item")) {

@@ -64,27 +64,26 @@ describe("podcast episode row responsive layout", () => {
     expect(boxed).toEqual([]);
   });
 
-  it("gives each podcast theme its own Episode details disclosure colors", () => {
-    const fills = new Map<string, string>();
+  it("gives each podcast theme its own tab colors", () => {
+    const names = ["text", "muted", "accent", "line", "hover"];
+    const colors = new Map<string, string[]>();
     const themes = postcss.parse(readFileSync(podcastThemeStyles, "utf-8"));
     themes.walkRules((rule) => {
       const selector = rule.selector.replace(/\s+/g, " ").trim();
       const match = selector.match(
-        /data-podcast-theme="([^"]+)".*\.podcast-episode-details.* > summary(:hover)?$/,
+        /^\.rss-reader-podcast-container\[data-podcast-theme="([^"]+)"\]$/,
       );
       if (!match) return;
-      rule.walkDecls("background", (decl) => {
-        fills.set(match[1] + (match[2] ?? ""), decl.value);
+      rule.walkDecls(/^--rss-podcast-tab-/, (decl) => {
+        colors.set(match[1], [
+          ...(colors.get(match[1]) ?? []),
+          decl.prop.replace("--rss-podcast-tab-", ""),
+        ]);
       });
     });
 
-    expect(fills.get("obsidian")).toBe("var(--background-primary)");
-    expect(fills.get("obsidian:hover")).toBe(
-      "var(--background-modifier-hover)",
-    );
-    expect(fills.get("minimal")).toBe("transparent");
-    expect(fills.get("spotify")).toBe("#282828");
-    expect(fills.size).toBe(20);
+    expect(colors.size).toBe(10);
+    for (const defined of colors.values()) expect(defined).toEqual(names);
   });
 
   it("styles the player download confirmation purple", () => {

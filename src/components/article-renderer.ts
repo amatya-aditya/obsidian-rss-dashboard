@@ -98,6 +98,8 @@ export interface ArticleRendererOptions {
   playbackQueue?: PlaybackQueueService;
   showPlayerItemMenu?: ShowPlayerItemMenu;
   openQueue?: () => void;
+  /** Brings the pane with this renderer to the front. */
+  showPlayer?: () => void;
   /** Shows an item in place of the open one, with its own header. */
   onOpenItem?: (item: FeedItem) => void;
 }
@@ -162,6 +164,7 @@ export class ArticleRenderer {
         openQueue: () => options.openQueue?.(),
         startsNext: () => this.settings.media.startNextInQueue ?? true,
         showItemMenu: options.showPlayerItemMenu,
+        showPlayer: options.showPlayer,
       });
     }
   }

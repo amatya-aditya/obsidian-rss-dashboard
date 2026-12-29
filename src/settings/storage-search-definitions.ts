@@ -21,9 +21,9 @@ import {
   mountLeftoverStateRow,
   mountMetadataFolderRow,
   mountResetFolderNamesButton,
-  mountStorageActions,
+  mountRepairButton,
   mountStorageModeRow,
-  renderStorageStatus,
+  mountStorageStatusRow,
   withPluginFolderNote,
   type StorageSettingsPlugin,
 } from "./tabs/storage-settings-sections";
@@ -166,9 +166,9 @@ function createStatusGroup(
     type: "group",
     heading: "Status and actions",
     items: [
-      custom("Storage status", "", (setting) => {
-        setting.setDesc(renderStorageStatus(plugin));
-      }),
+      custom("Storage status", "", (setting) =>
+        mountStorageStatusRow(setting, plugin),
+      ),
       ...(plugin.settings.storageMode === "vault-shards-v2"
         ? [healthCheck]
         : []),
@@ -176,11 +176,15 @@ function createStatusGroup(
         mountLeftoverStateRow(setting, plugin),
       ),
       custom(
-        "Storage actions",
-        "Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows.",
+        "Repair storage",
+        "Write the shard files again from the articles loaded on this device. Use it when the health check finds missing files.",
         (setting, disabled) =>
-          mountStorageActions(setting, plugin, refresh, disabled),
+          mountRepairButton(setting, plugin, refresh, disabled),
       ),
+      {
+        name: "Import and export",
+        desc: "To back up your data or move it to another device, use the Import/Export page of these settings.",
+      },
     ].map(hidden),
   };
 }

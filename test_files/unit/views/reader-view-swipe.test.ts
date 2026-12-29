@@ -82,6 +82,26 @@ describe("ReaderView swipe back to the dashboard", () => {
     vi.unstubAllGlobals();
   });
 
+  it("stays open after a swipe back or Back while a podcast plays", async () => {
+    vi.spyOn(view, "isPodcastPlaying").mockReturnValue(true);
+    view.setReturnLeaf(dashboardLeaf as never);
+
+    swipeOn(view.containerEl, 120);
+    await flush();
+    readerLeafRoot.dispatchEvent(new Event("animationend", { bubbles: true }));
+    expect(workspace.revealLeaf).toHaveBeenCalledWith(dashboardLeaf);
+    expect(readerLeafRoot.className).toBe("workspace-leaf");
+
+    await view["navigateBackToDashboard"]();
+    expect(workspace.revealLeaf).toHaveBeenCalledTimes(2);
+    expect(leaf.detach).not.toHaveBeenCalled();
+
+    // Without a dashboard to go to, Back closes the tab as it always did.
+    workspace.getLeavesOfType.mockReturnValue([]);
+    await view["navigateBackToDashboard"]();
+    expect(leaf.detach).toHaveBeenCalledOnce();
+  });
+
   it("returns to the dashboard and closes the reader after the animation", async () => {
     view.setReturnLeaf(dashboardLeaf as never);
     const item = {

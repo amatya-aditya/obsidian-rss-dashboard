@@ -90,8 +90,10 @@ _Added in 3.0.0._
 
 In list view, select **Menu** (☰) and set **Style** to **Compact**. The same choice is **Settings → RSS Dashboard → Display → List density**.
 
-- In a wide pane, each article is one line: the star, the feed, the title, its tags, the start of the text and the time. Point at a line to show its read, save and tags buttons.
-- On a phone or in a narrow pane, each article is its title above the feed and the time. Small icons after the time show if it is starred, read or saved. Each tag has its own icon in the color of the tag, up to four, and **+2** means two more tags. There are no buttons. Swipe the article, or press and hold it to open the menu.
+- In a wide pane, each article is one line: the star, the feed, the title, the start of the text, its tags and the time. Point at a line to show its read, save and tags buttons.
+- On a phone or in a narrow pane, each article is its title above the feed and the time. Small icons after the time show if it is starred, read or saved. There are no buttons. Swipe the article, or press and hold it to open the menu.
+
+Both layouts show each tag as an icon in the color of the tag, up to four, and **+2** means two more tags. Point at the icons to see the names of the tags.
 
 ## Swipe an article to mark it read or star it
 

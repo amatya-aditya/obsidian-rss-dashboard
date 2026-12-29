@@ -69,6 +69,22 @@ export function seekYouTubePlayer(
   seconds: number,
 ): boolean {
   if (!Number.isFinite(seconds) || seconds < 0) return false;
+  return sendCommand(iframe, "seekTo", [seconds, true]);
+}
+
+/** Ask the current player to play or to pause. */
+export function setYouTubePlaying(
+  iframe: HTMLIFrameElement,
+  isPlaying: boolean,
+): boolean {
+  return sendCommand(iframe, isPlaying ? "playVideo" : "pauseVideo", []);
+}
+
+function sendCommand(
+  iframe: HTMLIFrameElement,
+  func: string,
+  args: unknown[],
+): boolean {
   // A direct embed is the player itself, even if it holds a frame of its own.
   const player = usesYouTubeEmbedHost()
     ? playerWindows(iframe)[0]
@@ -78,8 +94,8 @@ export function seekYouTubePlayer(
     player.postMessage(
       JSON.stringify({
         event: "command",
-        func: "seekTo",
-        args: [seconds, true],
+        func,
+        args,
         id: iframe.id || "rss-dashboard-video",
         channel: "widget",
       }),

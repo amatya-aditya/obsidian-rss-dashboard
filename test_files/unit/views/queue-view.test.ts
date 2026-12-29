@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import * as ObsidianStubs from "../../stubs/obsidian";
 import { PlaybackQueueService } from "../../../src/services/playback-queue-service";
+import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import {
   DEFAULT_SETTINGS,
   type FeedItem,
@@ -38,21 +39,23 @@ function setup(options: { isMobile?: boolean; readOnly?: boolean } = {}) {
   for (const item of items) queue.add(item, "end");
   readOnly = options.readOnly ?? false;
   const play = vi.fn();
+  const app = new App();
+  const downloads = new PodcastDownloadService(app);
   const view = new QueueView({
-    app: new App(),
+    app,
     queue,
     getSettings: () => settings,
     play,
     toggleSidebar: vi.fn(),
     openSettings: vi.fn(),
     turnOnStatistics: () => Promise.resolve(),
-    isDownloaded: () => false,
+    downloads,
     isMobile: options.isMobile ?? false,
   });
   const parent = document.body.createDiv();
   view.render(parent);
   const [a, b, c] = items as [FeedItem, FeedItem, FeedItem];
-  return { a, b, c, queue, play, view, parent, settings };
+  return { a, b, c, queue, play, view, parent, settings, downloads };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -248,6 +251,71 @@ describe("QueueView", () => {
     expect(order(s)).toEqual(["a", "b", "c"]);
   });
 
+  describe("selecting items", () => {
+    const pick = (s: Setup, index: number, shiftKey = false) =>
+      rows(s)
+        .at(index)
+        ?.querySelector(".rss-dashboard-queue-title")
+        ?.dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey }));
+    const selected = (s: Setup) =>
+      rows(s).map((row) => row.querySelector("input")!.checked);
+
+    it("removes a range that Shift selects, and puts it back on Undo", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      expect(button(s.parent, "Remove").disabled).toBe(true);
+      pick(s, 2);
+      pick(s, 1, true);
+      expect(selected(s)).toEqual([false, true, true]);
+      expect(s.play).not.toHaveBeenCalled();
+      expect(s.parent.textContent).toContain("2 selected");
+
+      button(s.parent, "Remove").click();
+      expect(order(s)).toEqual(["a"]);
+      expect(rows(s)[0].querySelector("input")).toBeNull();
+      undo();
+      expect(order(s)).toEqual(["a", "b", "c"]);
+    });
+
+    it("toggles one item from its checkbox", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      const checkbox = rows(s)[0].querySelector("input")!;
+      checkbox.click();
+      expect(selected(s)).toEqual([true, false, false]);
+      checkbox.click();
+      expect(selected(s)).toEqual([false, false, false]);
+    });
+
+    it("selects all that the search shows, and nothing hidden", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      pick(s, 0);
+      const search = s.parent.querySelector<HTMLInputElement>(
+        ".rss-dashboard-queue-search",
+      )!;
+      search.value = "Episode b";
+      search.dispatchEvent(new Event("input"));
+      expect(s.parent.textContent).toContain("0 selected");
+      button(s.parent, "Select all").click();
+      button(s.parent, "Remove").click();
+      expect(order(s)).toEqual(["a", "c"]);
+    });
+
+    it("leaves with Escape and forgets what was selected", () => {
+      const s = setup();
+      button(s.parent, "Select items").click();
+      button(s.parent, "Select all").click();
+      expect(selected(s)).toEqual([true, true, true]);
+      rows(s)[0].dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      expect(rows(s)[0].querySelector("input")).toBeNull();
+      button(s.parent, "Select items").click();
+      expect(selected(s)).toEqual([false, false, false]);
+    });
+  });
+
   it("locks the order, also for the next time", () => {
     const s = setup();
     button(s.parent, "Lock the order").click();
@@ -314,13 +382,85 @@ describe("QueuePlayback", () => {
     const box = () => s.parent.querySelector(".rss-dashboard-up-next")!;
     expect(box().hasAttribute("data-podcast-theme")).toBe(false);
 
-    s.playback.render(s.parent, s.a, "nord");
+    s.playback.render(s.parent, s.a, undefined, "nord");
     expect(box().getAttribute("data-podcast-theme")).toBe("nord");
     const icons = box().querySelectorAll("li .rss-dashboard-up-next-icon");
     expect([...icons].map((icon) => icon.className.split(" ")[1])).toEqual([
       "is-video",
       "is-podcast",
     ]);
+  });
+
+  it("shows what plays above what follows, with the time that is left", () => {
+    const s = playing();
+    s.a.duration = "60:00";
+    s.playback.render(s.parent, s.a);
+    const row = () => s.parent.querySelector(".rss-dashboard-now-playing");
+    const length = () =>
+      row()?.querySelector(".rss-dashboard-up-next-length")?.textContent;
+    const headings = Array.from(s.parent.querySelectorAll("h4"));
+    expect(headings.map((el) => el.textContent)).toEqual([
+      "Now playing",
+      "Up next",
+    ]);
+    expect(row()?.textContent).toContain(s.a.title);
+    expect(length()).toBe("1 h");
+
+    s.playback.notePlaying(s.a, 1200, 1);
+    expect(length()).toBe("40 min left");
+
+    // Another change to the queue draws the row again, at the same place.
+    s.queue.remove([s.c]);
+    expect(length()).toBe("40 min left");
+
+    s.queue.remove([s.b]);
+    expect(row()).toBeNull();
+  });
+
+  it("shows on the queue page what a player holds, and plays or pauses it", () => {
+    const s = playing();
+    s.a.duration = "60:00";
+    const page = document.body.createDiv();
+    s.view.render(page);
+    const section = () =>
+      page.querySelector<HTMLElement>(".rss-dashboard-queue-now-playing")!;
+    const toggle = vi.fn();
+    s.playback.render(s.parent, s.a, toggle);
+    expect(section().hidden).toBe(false);
+    expect(section().textContent).toContain(s.a.title);
+
+    const control = button(section(), "Play");
+    control.click();
+    expect(toggle).toHaveBeenCalledOnce();
+    s.playback.notePlaying(s.a, 1200, 1);
+    expect(section().textContent).toContain("40 min left");
+    // The same button, so that it keeps the focus.
+    expect(button(section(), "Pause")).toBe(control);
+    s.playback.notePaused();
+    expect(button(section(), "Play")).toBe(control);
+    expect(section().textContent).toContain("40 min left");
+
+    s.playback.clear();
+    expect(section().hidden).toBe(true);
+  });
+
+  it("has no play button on the queue page for a player without controls", () => {
+    const s = playing();
+    const section = s.view["rootEl"]!.querySelector(
+      ".rss-dashboard-queue-now-playing",
+    )!;
+    expect(section.textContent).toContain(s.a.title);
+    expect(section.querySelector('[aria-label="Play"]')).toBeNull();
+  });
+
+  it("goes to the player when the item in Now playing is selected", () => {
+    const s = playing();
+    const show = vi.fn();
+    s.queue.nowPlaying.open({}, s.b, undefined, show);
+    s.view["rootEl"]!.querySelector<HTMLButtonElement>(
+      ".rss-dashboard-queue-now-playing-text",
+    )!.click();
+    expect(show).toHaveBeenCalledOnce();
   });
 
   it("stops after the last item", () => {
@@ -395,7 +535,7 @@ describe("QueuePlayback", () => {
   it("names the feed under every waiting item", () => {
     const s = playing();
     const feeds = Array.from(
-      s.parent.querySelectorAll(".rss-dashboard-up-next-feed"),
+      s.parent.querySelectorAll("li .rss-dashboard-up-next-feed"),
     ).map((el) => el.textContent);
     const title = s.settings.feeds[0]?.title;
     expect(title).toBeTruthy();
@@ -435,6 +575,53 @@ describe("QueuePlayback", () => {
     expect(addAll.disabled).toBe(false);
   });
 
+  it("does not say that all is added while a finished one is left out", () => {
+    const s = playing();
+    s.queue.remove([s.b, s.c]);
+    s.b.playbackProgress = { position: 100, duration: 100, lastUpdated: 1 };
+    const header = s.parent.createDiv();
+    s.playback.attachAddAll(header, [s.c, s.a, s.b]);
+    const addAll = header.querySelector("button")!;
+
+    addAll.click();
+    expect(s.queue.isQueued(s.b)).toBe(false);
+    expect(addAll.textContent).toBe("Add 1 finished");
+    addAll.click();
+    expect(s.queue.isQueued(s.b)).toBe(true);
+    expect(addAll.textContent).toBe("All added");
+  });
+
+  it("downloads one podcast from its menu, and shows that in the row", () => {
+    const queue = setup();
+    const download = vi
+      .spyOn(queue.downloads, "downloadEpisode")
+      .mockResolvedValue(null);
+    vi.spyOn(queue.downloads, "getDownloadProgress").mockImplementation(
+      (item) =>
+        download.mock.calls.some(([one]) => one === item)
+          ? { bytesWritten: 0, totalBytes: null }
+          : null,
+    );
+    const [row] = rows(queue);
+    row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    choose("Download podcast audio");
+    expect(download).toHaveBeenCalledWith(queue.a);
+    (
+      queue.view as unknown as { onDownloadChange(item: FeedItem): void }
+    ).onDownloadChange(queue.a);
+    expect(rows(queue)[0]?.textContent).toContain("Downloading");
+  });
+
+  it("downloads all podcasts and leaves the videos out", () => {
+    const queue = setup();
+    queue.b.mediaType = "video";
+    queue.b.videoId = "video";
+    const all = vi.spyOn(queue.downloads, "downloadAll").mockResolvedValue(2);
+    button(queue.parent, "Queue options").click();
+    choose("Download all podcasts");
+    expect(all).toHaveBeenCalledWith([queue.a, queue.c]);
+  });
+
   it("opens the menu on a long press without also opening the item", () => {
     vi.useFakeTimers();
     const s = setup();
@@ -466,9 +653,9 @@ describe("QueuePlayback", () => {
   it("lists what comes next and follows changes to the queue", () => {
     const s = playing();
     const upNext = () =>
-      Array.from(s.parent.querySelectorAll(".rss-dashboard-up-next-title")).map(
-        (el) => el.textContent,
-      );
+      Array.from(
+        s.parent.querySelectorAll("li .rss-dashboard-up-next-title"),
+      ).map((el) => el.textContent);
     expect(upNext()).toEqual(["Episode b", "Episode c"]);
     s.queue.reorder([s.a, s.c, s.b]);
     expect(upNext()).toEqual(["Episode c", "Episode b"]);

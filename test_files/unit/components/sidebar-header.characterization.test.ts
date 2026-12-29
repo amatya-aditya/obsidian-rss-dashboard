@@ -247,6 +247,7 @@ describe("Sidebar header (characterization)", () => {
         ...Object.fromEntries(
           Object.values(HIDE_KEY_FOR_ID).map((key) => [key, false]),
         ),
+        hideIconToggleSidebar: true,
       },
       availableTags: [],
     } as unknown as RssDashboardSettings;
@@ -458,6 +459,16 @@ describe("Sidebar header (characterization)", () => {
         expect(rowSummary()).toEqual(expected);
       },
     );
+
+    it("shows the Toggle sidebar icon once it is turned on, and it calls the owner", () => {
+      settings.display.hideIconToggleSidebar = false;
+      build();
+      sidebar.render();
+
+      expect(rowSummary()).toEqual(["Toggle sidebar", ...DEFAULT_ROW]);
+      byLabel("Toggle sidebar").click();
+      expect(callbacks.onToggleSidebar).toHaveBeenCalledTimes(1);
+    });
 
     it("renders an icon once per entry when the order repeats it", () => {
       settings.display.iconOrder = ["search", "divider", "search", "divider"];
