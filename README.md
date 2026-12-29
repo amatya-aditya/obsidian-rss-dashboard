@@ -38,7 +38,7 @@ Podcast episodes whose description lists timestamped chapters get clickable mark
 
 ## Build Your Reading System
 
-Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Refresh when you choose, or set an automatic refresh interval (off by default). Find a feed, folder, or tag fast with [Search the sidebar](docs/user/how-to/Search-the-sidebar.md). Discover new feeds from our curated Discover page or browse smaller independent blogs through Kagi Smallweb.
+Your feeds, organized your way. Create folders and subfolders, add custom tags, filter by read status or feed, sort by date or category. Refresh when you choose, or set an automatic refresh interval (off by default). Find a feed, folder, or tag fast with [Search the sidebar](docs/user/how-to/Search-the-sidebar.md). Find new feeds by topic in Discover, inside the dashboard, or browse smaller independent blogs from Kagi Small Web.
 
 ![RSS Dashboard dashboard and organization](assets/2.2/2.2_Dashboard.jpg)
 
@@ -48,7 +48,7 @@ Save articles directly to your vault as Markdown. Customize what gets saved with
 
 ## Own Your Data
 
-Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see part of what you read. The CORS proxy fallback (on by default) sends feed and article URLs to the proxy services. Icon requests send only a site's domain name to Google. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
+Your data is stored on your device. Completely open source. No ads, no tracking, no paywalls. The plugin talks to the feed servers you subscribe to, and a few third-party services can see part of what you read. The CORS proxy fallback (on by default) sends feed and article URLs to the proxy services. Icon requests send only a site's domain name to Google. While you have Discover open, it loads public lists from Apple Podcasts (which gets the region of your system language), Kagi, GitHub and Bear Blog. See the [security and privacy policy](docs/SECURITY.md) for the full list and how to turn them off. Full control over what you read and how it's organized.
 
 ## Move Your Data Freely
 

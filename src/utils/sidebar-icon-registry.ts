@@ -2,6 +2,14 @@ import type { SidebarIconConfig } from "../types/types";
 import { createIconButton } from "./icon-button";
 
 export const SIDEBAR_ICONS: SidebarIconConfig[] = [
+  // Off by default: the dashboard header has the same button. First, because a
+  // sidebar of the default width cuts off the last icon.
+  {
+    id: "toggleSidebar",
+    label: "Toggle sidebar",
+    lucideIcon: "sidebar",
+    settingKey: "hideIconToggleSidebar",
+  },
   {
     id: "discover",
     label: "Discover",

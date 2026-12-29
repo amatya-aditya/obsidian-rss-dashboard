@@ -340,7 +340,8 @@ export class FeedStorageRepository {
      */
     hydratedShardGuidsByFeedId: new Map<string, Set<string>>(),
   };
-  private lastRepairResult = "Not yet run";
+  private lastRepairResult =
+    "None since Obsidian started. Only needed when shard files are missing.";
   private userState: UserStateStore;
   private app: App;
   private readonly runnerHost: FeedStorageRunnerHost;
@@ -1193,8 +1194,8 @@ export class FeedStorageRepository {
     }
     this.lastRepairResult =
       skippedFeedCount > 0
-        ? `Last repair at ${new Date().toLocaleString()} skipped ${skippedFeedCount} feeds with no articles to rebuild from`
-        : `Last repair succeeded at ${new Date().toLocaleString()}`;
+        ? `${new Date().toLocaleString()}. Skipped ${skippedFeedCount} feeds with no articles to rebuild from.`
+        : `Succeeded at ${new Date().toLocaleString()}`;
     storageLog("Completed vault shard repair", {
       folder: settings.storageFolder,
       skippedFeedCount,

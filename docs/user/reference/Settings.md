@@ -38,12 +38,15 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Global feeds
 
-| Setting               | What it does                                                                                                                                                                                                                                                                                       | Default  |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
-| Auto-refresh interval | How often to refresh all feeds automatically, in minutes. Off by default. A feed can override this in its edit dialog. A phone or tablet uses at least 60 minutes, even if this value is lower.                                                                                                    | Off      |
-| Startup refresh delay | Delay before the first refresh after Obsidian opens, in seconds. The default is 5. A value that is not a number of zero or more is ignored.                                                                                                                                                        | 5        |
-| Feed refresh timeout  | Maximum time for one feed refresh attempt, in seconds. Use 0 for no deadline. Allowed values are 0 or 5 to 120. A feed can override this timeout.                                                                                                                                                  | 30       |
-| Max item limit        | Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. A phone or tablet uses at most 50 for the feeds you add there. | 50 items |
+| Setting                    | What it does                                                                                                                                                                                                                                                                                       | Default  |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Auto-refresh interval      | How often to refresh all feeds automatically, in minutes. Off by default. A feed can override this in its edit dialog. A phone or tablet uses at least 60 minutes, even if this value is lower.                                                                                                    | Off      |
+| Startup refresh delay      | Delay before the first refresh after Obsidian opens, in seconds. The default is 5. A value that is not a number of zero or more is ignored.                                                                                                                                                        | 5        |
+| Feed refresh timeout       | Maximum time for one feed refresh attempt, in seconds. Use 0 for no deadline. Allowed values are 0 or 5 to 120. A feed can override this timeout.                                                                                                                                                  | 30       |
+| Max item limit             | Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. A phone or tablet uses at most 50 for the feeds you add there. | 50 items |
+| Kagi in Discover           | Show small channels and new blog posts from Kagi. Lists are loaded while Discover is open and kept for a day.                                                                                                                                                                                      | On       |
+| Apple Podcasts in Discover | Show the top podcasts from Apple. The list is loaded while Discover is open and kept for a day.                                                                                                                                                                                                    | On       |
+| Bear Blog in Discover      | Show trending posts from Bear Blog. The list is loaded while Discover is open and kept for a day.                                                                                                                                                                                                  | On       |
 
 ### Data retention
 
@@ -97,12 +100,13 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Status and actions
 
-| Setting                     | What it does                                                                                                                                                                                                                                                             | Default |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Storage status              | The current storage mode, folders, number of feeds and last check.                                                                                                                                                                                                       |         |
-| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                                                                                                                                                                            |         |
-| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                                                                                                                                                                             |         |
-| Storage actions             | Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows. |         |
+| Setting                     | What it does                                                                                                           | Default |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| Storage status              | The current storage mode, folders, number of feeds and last repair.                                                    |         |
+| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                          |         |
+| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                           |         |
+| Repair storage              | Write the shard files again from the articles loaded on this device. Use it when the health check finds missing files. |         |
+| Import and export           | To back up your data or move it to another device, use the Import/Export page of these settings.                       |         |
 
 ## Display
 
@@ -177,6 +181,7 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | ----------------------------- | -------------------------------------------------------------------------- | ------- |
 | Toolbar icons                 | Choose which icons appear in the sidebar header toolbar and in what order. |         |
 | Hide toolbar entirely         | Hide all icons in the sidebar header.                                      | Off     |
+| Toggle sidebar                | Show the Toggle sidebar icon in the sidebar header.                        | Off     |
 | Discover                      | Show the Discover icon in the sidebar header.                              | On      |
 | Divider                       | Show the Divider icon in the sidebar header.                               | On      |
 | Add feed                      | Show the Add feed icon in the sidebar header.                              | On      |
@@ -223,13 +228,14 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Queue
 
-| Setting                             | What it does                                                                                                                                                                                                                     | Default |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| Start the next item automatically   | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
-| Count playing time                  | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
-| Write a history note                | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu.                                                                         | Off     |
-| History note folder                 | Where the history notes go.                                                                                                                                                                                                      | Empty   |
-| Save a note when something finishes | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
+| Setting                                 | What it does                                                                                                                                                                                                                     | Default |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Start the next item automatically       | When a podcast or video finishes, play the next item in the queue.                                                                                                                                                               | On      |
+| Ask about the queue after adding a feed | When you add a podcast or video feed in Discover, ask whether its new items go to your queue.                                                                                                                                    | On      |
+| Count playing time                      | Count hours listened and watched for the Statistics page in the queue menu. The numbers are saved in your vault, and the plugin sends them nowhere. If you sync your vault, your sync service copies them to your other devices. | Off     |
+| Write a history note                    | Add one line for each finished podcast or video. Each device writes its own note, and a new one each month. Open it with History note in the queue menu.                                                                         | Off     |
+| History note folder                     | Where the history notes go.                                                                                                                                                                                                      | Empty   |
+| Save a note when something finishes     | Save each finished podcast or video with its template, and add the finish date and length as properties.                                                                                                                         | Off     |
 
 ### Video player
 

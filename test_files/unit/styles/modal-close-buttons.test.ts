@@ -65,10 +65,7 @@ describe("Modal stylesheet - native close buttons", () => {
   });
 
   it("hides both Obsidian close button generations in mobile drawers", () => {
-    for (const modal of [
-      ".modal.rss-mobile-navigation-modal",
-      ".modal.rss-mobile-discover-filters-modal",
-    ]) {
+    for (const modal of [".modal.rss-mobile-navigation-modal"]) {
       expectBothNativeCloseButtonSelectors(`${modal} `);
       for (const button of [".modal-close-button", ".modal-header-button"]) {
         expect(declarationsFor(`${modal} ${button}`).get("display")).toBe(

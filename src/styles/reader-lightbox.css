@@ -211,6 +211,16 @@ body .rss-reader-lightbox-backdrop.rss-reader-lightbox-above-modal {
    home-indicator inset (#1722). The caption stacks above the bar: 60px clears
    one 36px button row, 104px clears the link pill row as well. */
 @media (hover: none) and (pointer: coarse) {
+  /* On iPhone, Obsidian draws its floating bottom buttons on top of the page,
+     so no z-index covers them. Treating their height as part of the bottom
+     inset lifts the controls and the caption above them. */
+  .is-phone .rss-reader-lightbox-backdrop {
+    --safe-area-inset-bottom: calc(
+      var(--navbar-height, 0px) +
+        var(--navbar-bottom-offset, env(safe-area-inset-bottom, 0px))
+    );
+  }
+
   .rss-reader-lightbox-toolbar {
     top: auto;
     bottom: 0;

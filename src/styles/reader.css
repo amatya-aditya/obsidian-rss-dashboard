@@ -10,6 +10,17 @@
   --rss-reader-max-width: none;
   --rss-reader-font-family: inherit;
 }
+/* Obsidian pads every view by the bottom inset. The on-screen keyboard already
+   covers that inset, so while it is open the space goes to the article. */
+.workspace-leaf-content .view-content.rss-reader-view {
+  padding-bottom: max(
+    0px,
+    calc(
+      max(var(--safe-area-inset-bottom, 0px), var(--size-4-8)) -
+        var(--keyboard-height, 0px)
+    )
+  );
+}
 .workspace-leaf.rss-reader-return-overlay {
   display: block;
   position: absolute;
