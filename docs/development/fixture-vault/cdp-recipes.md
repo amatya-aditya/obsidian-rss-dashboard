@@ -161,8 +161,7 @@ row that depends on a setting is covered only while it shows. An empty input is
 filled to measure its clear button and then restored, without saving anything.
 
 ```sh
-# desktop and touch, against the Settings window
-node scripts/obsidian-cdp.mjs --profile <profile> --expect-vault <vault> open-settings rss-dashboard
+# desktop and touch; the script opens Settings itself
 node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault>
 node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault> --touch
 

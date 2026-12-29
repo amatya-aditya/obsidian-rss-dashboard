@@ -8,9 +8,7 @@
 // mobile token set (`--settings-background` collapses onto
 // `--background-secondary`), which a desktop-touch render cannot show.
 //
-// Desktop pass — needs the Settings window open on the plugin's settings root:
-//   node scripts/obsidian-cdp.mjs --profile <dir> --expect-vault <vault> \
-//     open-settings rss-dashboard
+// Desktop pass — opens the plugin's settings list itself:
 //   node scripts/check-settings-layout.mjs --profile <dir> --expect-vault <vault>
 //
 // Phone pass — drives the vault window instead, so no Settings window is needed:
@@ -39,7 +37,7 @@ import { setTimeout } from "node:timers";
  */
 const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
-const MOBILE_SETTINGS_READY_TIMEOUT_MS = 10_000;
+const SETTINGS_READY_TIMEOUT_MS = 10_000;
 
 /**
  * Pages that must exist. The sweep audits every page the running app lists, so a
@@ -146,7 +144,8 @@ function vaultWindow(pages, expectedVault) {
   return page;
 }
 
-function settingsWindow(pages, expectedVault, allowInline = false) {
+/** The Settings popout, or the vault window when Settings opens inside it. */
+function settingsWindow(pages, expectedVault) {
   const name = vaultNameOf(expectedVault);
   const [page] = pages.filter(
     (entry) =>
@@ -154,14 +153,7 @@ function settingsWindow(pages, expectedVault, allowInline = false) {
       entry.title.startsWith("Settings - ") &&
       (!name || entry.title.includes(` - ${name} - Obsidian `)),
   );
-  if (!page && allowInline) return vaultWindow(pages, expectedVault);
-  if (!page) {
-    throw new Error(
-      "No Settings window is open on the expected vault. Run `node scripts/obsidian-cdp.mjs " +
-        "--profile <dir> --expect-vault <vault> open-settings rss-dashboard` first, or use --mobile.",
-    );
-  }
-  return page;
+  return page ?? vaultWindow(pages, expectedVault);
 }
 
 /**
@@ -282,11 +274,66 @@ async function clickSettingsPage(connection, name) {
   );
 }
 
+/**
+ * Puts the desktop app on the plugin's settings list, whether Settings was
+ * closed or left on a page, and connects to the window that shows it. Retries,
+ * because the vault window is still reloading right after a `--mobile` pass.
+ */
+async function prepareDesktopSettings(options) {
+  let lastError;
+  const attempt = async () => {
+    const pages = await pageTargetsOn(HOST, options.port);
+    const vaultPage = vaultWindow(pages, options.expectVault);
+    let connection = connect(vaultPage.webSocketDebuggerUrl);
+    let found = false;
+    try {
+      await connection.opened;
+      await evaluate(
+        connection,
+        "window.app.commands.executeCommandById('app:open-settings'); Boolean(window.app.setting.openTabById('rss-dashboard'))",
+      );
+      await delay(350);
+      const page = settingsWindow(
+        await pageTargetsOn(HOST, options.port),
+        options.expectVault,
+      );
+      // Settings that open inside the vault window keep its connection.
+      if (page.id !== vaultPage.id) {
+        connection.close();
+        connection = connect(page.webSocketDebuggerUrl);
+        await connection.opened;
+      }
+      await evaluate(
+        connection,
+        "document.querySelector('.setting-page-back-button')?.click()",
+      );
+      await delay(350);
+      found = (await listSettingsPages(connection)).length > 0;
+      return found ? connection : undefined;
+    } finally {
+      if (!found) connection.close();
+    }
+  };
+  const connection = await pollUntilReady({
+    attempt: () =>
+      attempt().catch((error) => {
+        lastError = error;
+        return undefined;
+      }),
+    budgetMs: SETTINGS_READY_TIMEOUT_MS,
+    onTimeout: () =>
+      new Error(
+        `The plugin's settings pages did not open. ${lastError?.message ?? ""}`,
+      ),
+  });
+  return { connection, mobileConnection: null };
+}
+
 /** Waits for one mobile-settings setup condition, keeping setup failures clear. */
 export async function waitForMobileSettingsReadiness({
   attempt,
   phase,
-  budgetMs = MOBILE_SETTINGS_READY_TIMEOUT_MS,
+  budgetMs = SETTINGS_READY_TIMEOUT_MS,
   intervalMs,
   now,
   sleep,
@@ -668,17 +715,13 @@ async function main() {
     return 0;
   }
 
-  const port = options.port ?? readDevToolsActivePort(options.profile);
-  const pages = await pageTargetsOn(HOST, port);
-
+  options.port ??= readDevToolsActivePort(options.profile);
   const connections = options.mobile
-    ? await prepareMobileSettings(pages, options)
-    : await (async () => {
-        const page = settingsWindow(pages, options.expectVault, true);
-        const opened = connect(page.webSocketDebuggerUrl);
-        await opened.opened;
-        return { connection: opened, mobileConnection: null };
-      })();
+    ? await prepareMobileSettings(
+        await pageTargetsOn(HOST, options.port),
+        options,
+      )
+    : await prepareDesktopSettings(options);
   const { connection, mobileConnection } = connections;
 
   let sweep;
