@@ -15,6 +15,7 @@ covers:
   - src/services/page-cover-image-service.ts
   - src/services/youtube-rss-resolver.ts
   - src/utils/favicon-utils.ts
+  - src/utils/icon-contrast.ts
   - src/utils/fetch-target-guard.ts
   - src/utils/full-article-fetch.ts
   - src/utils/proxy-health.ts
@@ -89,6 +90,8 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 | **YouTube**, `img.youtube.com`               | A YouTube item is shown with its thumbnail                                        | The video's ID                     | Turn off **Show cover images** for the article list                                                     |
 | **GitHub**, `raw.githubusercontent.com`      | The What's New window opens after an update, or from **About**. _Added in 2.7.0._ | A request for the window's picture | No setting                                                                                              |
 
+Feed logos and site icons are requested a second time in each session, from the same address, so the plugin can see whether one is too dark for the dark theme.
+
 ### Live lists in Discover
 
 _Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop one, turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover** in **Settings → RSS Dashboard → General → Global feeds**, or in the menu at the top of a topic in Discover.
@@ -120,14 +123,14 @@ If you have installed the separate Webpage HTML Export plugin, **Use web viewer*
 
 ## Off until you turn it on
 
-| Contacts                                                                          | Setting                                                      | What is sent                                                                                                                                 |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Google**, `www.google.com`, for site icons                                      | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The website name of each RSS feed that has no logo of its own. Other logos are requested from the feed's publisher.                          |
-| **Google** and a few other image hosts such as `i.scdn.co`, for icons in Discover | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The names of the sites shown. For the built-in feeds, they come from a fixed list in the plugin, so this sends nothing about your own feeds. |
-| **Podcast hosts**, for artwork                                                    | **Use album/show artwork for Podcast feeds**, in **Sidebar** | A request for the picture                                                                                                                    |
-| **Mastodon servers**, for profile pictures                                        | **Use profile images for Mastodon feeds**, in **Sidebar**    | A request for the picture                                                                                                                    |
-| **Image hosts**, for saved covers                                                 | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                                                |
-| **Your FreshRSS server**                                                          | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted.                   |
+| Contacts                                                                          | Setting                                                      | What is sent                                                                                                                                                         |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Google**, `www.google.com`, for site icons                                      | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The website name of each RSS feed that has no logo of its own, or, on the dark theme, a wide banner for a logo. Other logos are requested from the feed's publisher. |
+| **Google** and a few other image hosts such as `i.scdn.co`, for icons in Discover | **Use site icons/favicons for RSS feeds**, in **Sidebar**    | The names of the sites shown. For the built-in feeds, they come from a fixed list in the plugin, so this sends nothing about your own feeds.                         |
+| **Podcast hosts**, for artwork                                                    | **Use album/show artwork for Podcast feeds**, in **Sidebar** | A request for the picture                                                                                                                                            |
+| **Mastodon servers**, for profile pictures                                        | **Use profile images for Mastodon feeds**, in **Sidebar**    | A request for the picture                                                                                                                                            |
+| **Image hosts**, for saved covers                                                 | **Allow image caching**, in **Display**. _Added in 2.6.0._   | One request for each cover, which is then kept on your device                                                                                                        |
+| **Your FreshRSS server**                                                          | The FreshRSS connection. _Added in 3.0.0._                   | Your username and API password to sign in, then requests for your feeds and articles. Only `https` addresses are accepted.                                           |
 
 FreshRSS is contacted when you select **Test connection**, when you refresh the dashboard or a feed that comes from FreshRSS, and at each automatic refresh if you set **Auto-refresh interval**. The plugin only reads from the server, unless you turn on **Sync read and starred articles in both directions**. It then also sends your read marks and stars at each refresh. See [Connect to FreshRSS](../how-to/Connect-to-FreshRSS.md).
 

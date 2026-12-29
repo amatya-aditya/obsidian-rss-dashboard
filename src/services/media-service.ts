@@ -75,6 +75,21 @@ export class MediaService {
     return !!displaySettings.useDomainIconsRss;
   }
 
+  /**
+   * The website whose square icon may stand in for a wide logo (#2374). Only
+   * plain RSS feeds: their setting already covers asking for site icons.
+   */
+  static squareIconSiteUrl(feed: Feed): string | undefined {
+    if (
+      feed.mediaType === "podcast" ||
+      MastodonService.isResolvedFeedUrl(feed.url)
+    ) {
+      return undefined;
+    }
+    // Older feeds have no siteUrl; an article's link names the site too.
+    return feed.siteUrl || feed.items?.[0]?.link || feed.url;
+  }
+
   static async getMastodonRssFeed(url: string): Promise<string | null> {
     return MastodonService.resolveProfileFeed(url);
   }

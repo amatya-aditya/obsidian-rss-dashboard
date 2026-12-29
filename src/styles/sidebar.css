@@ -1562,3 +1562,11 @@ body .rss-folder-name-modal {
   white-space: nowrap;
   border: 0;
 }
+
+/* Dark see-through icons get a light tile on the dark theme (#2374). */
+.theme-dark img.rss-dashboard-icon-needs-tile {
+  box-sizing: border-box;
+  padding: 1px;
+  border-radius: 3px;
+  background-color: #e8e8e8;
+}

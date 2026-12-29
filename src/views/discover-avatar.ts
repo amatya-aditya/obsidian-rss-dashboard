@@ -1,6 +1,7 @@
 import type { DisplaySettings } from "../types/types";
 import {
   createSafeIconImage,
+  DISCOVER_AVATAR_CLASS,
   failedFeedIconUrls,
 } from "../utils/favicon-utils";
 
@@ -43,6 +44,6 @@ export function renderDiscoverAvatar(
     imageUrl,
     "",
     showLetter,
-    "rss-dashboard-discover-avatar-img",
+    DISCOVER_AVATAR_CLASS,
   ).loading = "lazy";
 }
