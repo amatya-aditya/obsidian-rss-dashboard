@@ -99,7 +99,7 @@ describe("Reader auto-scroll", () => {
     expect(scroll.toggle()).toBe(false);
   });
 
-  it("changes speed within five steps and remembers it", () => {
+  it("changes speed within ten steps and remembers it", () => {
     const { scroll, press, getSpeed } = setup();
     scroll.toggle();
 
@@ -107,8 +107,9 @@ describe("Reader auto-scroll", () => {
     expect(getSpeed()).toBe(4);
     press("Scroll faster");
     press("Scroll faster");
-    expect(getSpeed()).toBe(5);
-    for (let i = 0; i < 6; i++) press("Scroll slower");
+    for (let i = 0; i < 8; i++) press("Scroll faster");
+    expect(getSpeed()).toBe(10);
+    for (let i = 0; i < 12; i++) press("Scroll slower");
     expect(getSpeed()).toBe(1);
   });
 

@@ -4,7 +4,9 @@ import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { setIcon, setTooltip } from "obsidian";
 
 /** Lines of text a second, so a larger text size scrolls further. */
-const LINES_PER_SECOND = [0.25, 0.4, 0.6, 0.9, 1.3];
+const LINES_PER_SECOND = [
+  0.25, 0.4, 0.6, 0.9, 1.3, 1.56, 1.82, 2.08, 2.34, 2.6,
+];
 export const DEFAULT_AUTO_SCROLL_SPEED = 3;
 /** How long scrolling waits after the person last moved the article. */
 const HOLD_MS = 1000;
