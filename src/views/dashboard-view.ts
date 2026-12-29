@@ -1329,8 +1329,7 @@ export class RssDashboardView extends ItemView {
         this.settings.media.countPlayingTime = true;
         await this.plugin.saveSettings();
       },
-      isDownloaded: (item) =>
-        this.plugin.podcastDownloadService.findDownloadedEpisode(item) !== null,
+      downloads: this.plugin.podcastDownloadService,
       isMobile: Platform.isMobile,
     });
     this.register(() => this.queueView?.destroy());

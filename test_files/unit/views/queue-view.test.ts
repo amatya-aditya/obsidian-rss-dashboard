@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "obsidian";
 import * as ObsidianStubs from "../../stubs/obsidian";
 import { PlaybackQueueService } from "../../../src/services/playback-queue-service";
+import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
 import {
   DEFAULT_SETTINGS,
   type FeedItem,
@@ -38,21 +39,23 @@ function setup(options: { isMobile?: boolean; readOnly?: boolean } = {}) {
   for (const item of items) queue.add(item, "end");
   readOnly = options.readOnly ?? false;
   const play = vi.fn();
+  const app = new App();
+  const downloads = new PodcastDownloadService(app);
   const view = new QueueView({
-    app: new App(),
+    app,
     queue,
     getSettings: () => settings,
     play,
     toggleSidebar: vi.fn(),
     openSettings: vi.fn(),
     turnOnStatistics: () => Promise.resolve(),
-    isDownloaded: () => false,
+    downloads,
     isMobile: options.isMobile ?? false,
   });
   const parent = document.body.createDiv();
   view.render(parent);
   const [a, b, c] = items as [FeedItem, FeedItem, FeedItem];
-  return { a, b, c, queue, play, view, parent, settings };
+  return { a, b, c, queue, play, view, parent, settings, downloads };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -521,6 +524,37 @@ describe("QueuePlayback", () => {
     addAll.click();
     expect(s.queue.isQueued(s.b)).toBe(true);
     expect(addAll.textContent).toBe("All added");
+  });
+
+  it("downloads one podcast from its menu, and shows that in the row", () => {
+    const queue = setup();
+    const download = vi
+      .spyOn(queue.downloads, "downloadEpisode")
+      .mockResolvedValue(null);
+    vi.spyOn(queue.downloads, "getDownloadProgress").mockImplementation(
+      (item) =>
+        download.mock.calls.some(([one]) => one === item)
+          ? { bytesWritten: 0, totalBytes: null }
+          : null,
+    );
+    const [row] = rows(queue);
+    row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    choose("Download podcast audio");
+    expect(download).toHaveBeenCalledWith(queue.a);
+    (
+      queue.view as unknown as { onDownloadChange(item: FeedItem): void }
+    ).onDownloadChange(queue.a);
+    expect(rows(queue)[0]?.textContent).toContain("Downloading");
+  });
+
+  it("downloads all podcasts and leaves the videos out", () => {
+    const queue = setup();
+    queue.b.mediaType = "video";
+    queue.b.videoId = "video";
+    const all = vi.spyOn(queue.downloads, "downloadAll").mockResolvedValue(2);
+    button(queue.parent, "Queue options").click();
+    choose("Download all podcasts");
+    expect(all).toHaveBeenCalledWith([queue.a, queue.c]);
   });
 
   it("opens the menu on a long press without also opening the item", () => {
