@@ -78,6 +78,7 @@ import {
   showSidebarFolderContextMenu,
   type SidebarFolderMenuHost,
 } from "./sidebar-folder-menu";
+import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { QUEUE_SCOPE } from "../services/playback-queue-service";
 import { openQueueTab } from "../views/queue-tab";
 import { describeQueueRow, showQueueRowMenu } from "./sidebar-queue-row";
@@ -3244,6 +3245,7 @@ export class Sidebar {
       render: () => this.render(),
       getPluginId: () => this.plugin.manifest.id,
       activateDiscoverView: () => void this.plugin.activateDiscoverView(),
+      isDiscoverOpen: () => this.options.currentFolder === DISCOVER_SCOPE,
       getCachedFolderPaths: () => this.getCachedFolderPaths(),
       toggleAllFolders: () => this.toggleAllFolders(),
       showAddFeedModal: () => this.showAddFeedModal(),
@@ -3838,16 +3840,20 @@ export class Sidebar {
         .setTitle("Delete feed")
         .setIcon("trash")
         .onClick(() => {
-          this.showConfirmModal(
-            `Are you sure you want to delete the feed "${feed.title}"?`,
-            () => {
-              this.callbacks.onDeleteFeed(feed);
-            },
-          );
+          this.confirmDeleteFeed(feed);
         });
     });
 
     menu.showAtMouseEvent(event);
+  }
+
+  public confirmDeleteFeed(feed: Feed): void {
+    this.showConfirmModal(
+      `Are you sure you want to delete the feed "${feed.title}"?`,
+      () => {
+        this.callbacks.onDeleteFeed(feed);
+      },
+    );
   }
 
   private showMoveToFolderMenu(event: MouseEvent, feed: Feed): void {

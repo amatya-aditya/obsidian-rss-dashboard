@@ -160,8 +160,39 @@ describe("Storage page definitions", () => {
       "Storage status",
       "Storage health check",
       "Leftover article state file",
-      "Storage actions",
+      "Repair storage",
+      "Import and export",
     ]);
+  });
+
+  it("shows the storage status as one labelled line per fact", () => {
+    const row = draw(createPlugin(), "Storage status");
+    const texts = (tag: string) =>
+      Array.from(row.querySelectorAll(tag), (el) => el.textContent);
+
+    expect(texts("dt")).toEqual([
+      "Storage mode",
+      "Feed folder",
+      "Metadata file",
+      "Feeds",
+      "Last repair",
+    ]);
+    expect(texts("dd")[0]).toBe("Shard storage v2");
+  });
+
+  it("leaves import and export to the Import/Export page", () => {
+    const plugin = createPlugin();
+    const labels = rows(plugin).flatMap(([, row]) =>
+      Array.from(
+        draw(plugin, row.name).querySelectorAll("button"),
+        (el) => el.textContent,
+      ),
+    );
+
+    expect(labels).toContain("Repair/rebuild storage");
+    expect(
+      labels.filter((label) => /import|export/i.test(label ?? "")),
+    ).toEqual([]);
   });
 
   it("adds the read-only banner, outside search, only when read-only", () => {
@@ -204,15 +235,9 @@ describe("Storage page definitions", () => {
       button(draw(plugin, "Reset folder names"), "Default folder names")
         .disabled,
     ).toBe(true);
-    const actions = draw(plugin, "Storage actions");
-    expect(button(actions, "Repair/rebuild storage").disabled).toBe(true);
-    expect(button(actions, "Import feed bundle").disabled).toBe(true);
-    expect(button(actions, "Export feed bundle").disabled).toBe(false);
-    // The row's description is hidden, so the reason is shown by the buttons.
-    expect(
-      actions.querySelector(".rss-dashboard-storage-actions-reason")
-        ?.textContent,
-    ).toContain("synced files are arriving");
+    const repair = draw(plugin, "Repair storage");
+    expect(button(repair, "Repair/rebuild storage").disabled).toBe(true);
+    expect(repair.textContent).toContain("synced files are arriving");
   });
 
   it("accepts no change from a page drawn before storage became blocked", async () => {
@@ -220,7 +245,7 @@ describe("Storage page definitions", () => {
     const folder = draw(plugin, "Feed storage folder");
     const metadata = draw(plugin, "Metadata data.json location");
     const rss = draw(plugin, "Default RSS folder");
-    const actions = draw(plugin, "Storage actions");
+    const actions = draw(plugin, "Repair storage");
     type(folder, "Moved");
     type(metadata, "Meta");
 

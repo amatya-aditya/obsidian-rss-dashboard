@@ -14,7 +14,6 @@ import {
   type PluginManifest,
 } from "obsidian";
 import { RSS_DASHBOARD_VIEW_TYPE } from "../../../src/views/dashboard-view";
-import { RSS_DISCOVER_VIEW_TYPE } from "../../../src/views/discover-view";
 import { RSS_READER_VIEW_TYPE } from "../../../src/views/reader-view";
 
 function createManifest(): PluginManifest {
@@ -66,11 +65,6 @@ const guards: Array<{ name: string; viewType: string; run: GuardRun }> = [
     name: "refreshDashboardViews",
     viewType: RSS_DASHBOARD_VIEW_TYPE,
     run: (plugin) => plugin.refreshDashboardViews(),
-  },
-  {
-    name: "getActiveDiscoverView",
-    viewType: RSS_DISCOVER_VIEW_TYPE,
-    run: (plugin) => plugin.getActiveDiscoverView(),
   },
   {
     name: "getActiveReaderView",

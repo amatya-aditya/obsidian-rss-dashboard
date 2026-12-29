@@ -92,6 +92,7 @@ import {
   RSS_READER_VIEW_TYPE,
 } from "./reader-view";
 import { showArticleContextMenu } from "../components/article-list/utils/article-context-menu";
+import { DiscoverPage } from "./discover-page";
 import type { ShowPlayerItemMenu } from "./queue-playback";
 import { addQueuePlaceItems, addSettingsItem, openQueueTab } from "./queue-tab";
 import { addQueueMenuItems, QueueView } from "./queue-view";
@@ -188,6 +189,8 @@ import {
   type StatusBarMode,
 } from "../components/dashboard-status-bar";
 import { findLiveFeed } from "../utils/live-feed";
+import { DISCOVER_SCOPE } from "../discover/discover-topics";
+import { FolderSelectorPopup } from "../components/folder-selector-popup";
 import { RefreshDetailsModal } from "../modals/refresh-details-modal";
 import type { ArticleMenuSearchControl } from "../components/article-header-menu";
 import { setupDashboardHotkeys } from "../hotkeys/dashboard-hotkeys";
@@ -270,6 +273,7 @@ export class RssDashboardView extends ItemView {
   private listenForHotkeysInHostDocument: () => void = () => {};
   public currentFolder: string | null = null;
   private queueView: QueueView | null = null;
+  private discoverPage: DiscoverPage | null = null;
   public selectedFolders: string[] = [];
   public selectedFeeds: string[] = [];
   private currentFeed: Feed | null = null;
@@ -1085,6 +1089,10 @@ export class RssDashboardView extends ItemView {
       this.queueView?.focusSearch();
       return;
     }
+    if (this.isDiscoverOpen() && !this.inlineArticle) {
+      this.discoverPage?.focusSearch();
+      return;
+    }
     const focused = this.articleList?.focusSearch() ?? Promise.resolve(false);
     void focused.then((ok) => {
       if (!ok) new Notice("The article search box is not visible.");
@@ -1249,6 +1257,7 @@ export class RssDashboardView extends ItemView {
     }
 
     this.setUpQueue();
+    this.setUpDiscover();
     this.ensureSidebar(this.sidebarContainer);
 
     // Keep a stable reference to the dashboard root for later renders.
@@ -1347,8 +1356,7 @@ export class RssDashboardView extends ItemView {
         this.settings.media.countPlayingTime = true;
         await this.plugin.saveSettings();
       },
-      isDownloaded: (item) =>
-        this.plugin.podcastDownloadService.findDownloadedEpisode(item) !== null,
+      downloads: this.plugin.podcastDownloadService,
       isMobile: Platform.isMobile,
     });
     this.register(() => this.queueView?.destroy());
@@ -1366,13 +1374,76 @@ export class RssDashboardView extends ItemView {
     );
   }
 
+  private setUpDiscover(): void {
+    const { plugin } = this;
+    this.discoverPage = new DiscoverPage({
+      app: this.app,
+      get settings() {
+        return plugin.settings;
+      },
+      get isMultiFeedRefreshActive() {
+        return plugin.isMultiFeedRefreshActive;
+      },
+      saveSettings: () => plugin.saveSettings(),
+      addFeed: async (title, url, folder) => {
+        await plugin.ensureFolderExists(folder);
+        return plugin.addFeed(
+          title,
+          url,
+          folder,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { showNotice: false, globalOperation: true },
+        );
+      },
+      addFeeds: (feeds, options) =>
+        plugin.ingestFeedsForBackgroundImport(feeds, options),
+      moveFeed: (feed, folder) => this.moveFeedToFolder(feed, folder),
+      pickFolder: (anchorEl, defaultFolder, onSelect) =>
+        void new FolderSelectorPopup(plugin, {
+          anchorEl,
+          defaultFolder,
+          onSelect,
+        }),
+      toggleSidebar: () => this.handleToggleSidebar(),
+      openFeed: (feed) => this.handleFeedClick(feed),
+      removeFeed: (feed) => this.sidebar.confirmDeleteFeed(feed),
+    });
+    this.register(() => this.discoverPage?.destroy());
+  }
+
+  private async moveFeedToFolder(feed: Feed, folder: string): Promise<void> {
+    await this.plugin.ensureFolderExists(folder, {
+      saveSettings: false,
+      refreshView: false,
+    });
+    const live = findLiveFeed(this.plugin.settings.feeds, feed);
+    if (!live) return;
+    live.folder = folder;
+    await this.plugin.saveSettings();
+    this.render();
+  }
+
+  public openDiscover(): void {
+    this.handleFolderClick(DISCOVER_SCOPE);
+  }
+
+  private isDiscoverOpen(): boolean {
+    return this.currentFolder === DISCOVER_SCOPE;
+  }
+
   public openQueue(): void {
     this.handleFolderClick(QUEUE_SCOPE);
   }
 
-  /** A choice of tags or feeds shows articles, so it ends the queue's turn. */
-  private leaveQueue(): void {
-    if (this.isQueueOpen()) this.currentFolder = null;
+  /** A choice of tags or feeds shows articles, so it leaves these pages. */
+  private leaveQueueAndDiscover(): void {
+    if (this.isQueueOpen() || this.isDiscoverOpen()) this.currentFolder = null;
   }
 
   private isQueueOpen(): boolean {
@@ -1449,6 +1520,7 @@ export class RssDashboardView extends ItemView {
           onFolderMultiSelect: this.handleFolderMultiSelect?.bind(this),
           onSelectionCleared: this.handleSelectionCleared.bind(this),
           onFeedClick: this.handleFeedClick.bind(this),
+          onActivateDiscover: () => this.openDiscover(),
           onTagToggle: this.handleTagToggle.bind(this),
           onClearTags: this.handleClearTags.bind(this),
           onTagFilterModeChange: this.handleTagFilterModeChange.bind(this),
@@ -1642,6 +1714,7 @@ export class RssDashboardView extends ItemView {
         });
       } else {
         inlineToolbarFocus = this.captureInlineToolbarFocus(contentContainer);
+        this.discoverPage?.rememberState();
         contentContainer.empty();
       }
       contentContainer.removeClass("rss-inline-reader-pane");
@@ -1659,11 +1732,7 @@ export class RssDashboardView extends ItemView {
       // The content area is the dashboard's one `main` landmark (#826).
       markMainLandmark(contentContainer);
 
-      if (this.queueView && this.isQueueOpen() && !this.inlineArticle) {
-        contentContainer.removeClass("rss-dashboard-content-compact");
-        this.queueView.render(contentContainer);
-        return;
-      }
+      if (this.renderQueueOrDiscover(contentContainer)) return;
 
       const feedsByUrl = this.buildFeedUrlIndex();
       const { scopedArticles, articlesIgnoringAge, allFilteredArticles } =
@@ -1690,6 +1759,21 @@ export class RssDashboardView extends ItemView {
         this.render();
       }
     }
+  }
+
+  /** Draws the page that is open in place of the articles, if there is one. */
+  private renderQueueOrDiscover(contentContainer: HTMLElement): boolean {
+    this.discoverPage?.hide();
+    if (this.inlineArticle) return false;
+    const page = this.isQueueOpen()
+      ? this.queueView
+      : this.isDiscoverOpen()
+        ? this.discoverPage
+        : null;
+    if (!page) return false;
+    contentContainer.removeClass("rss-dashboard-content-compact");
+    page.render(contentContainer);
+    return true;
   }
 
   private collectArticleResults(feedsByUrl = this.buildFeedUrlIndex()) {
@@ -2885,6 +2969,7 @@ export class RssDashboardView extends ItemView {
         "videos",
         "podcasts",
         QUEUE_SCOPE,
+        DISCOVER_SCOPE,
       ].includes(this.currentFolder)
     ) {
       scope = "aggregate";
@@ -3091,6 +3176,7 @@ export class RssDashboardView extends ItemView {
         "videos",
         "podcasts",
         QUEUE_SCOPE,
+        DISCOVER_SCOPE,
       ].includes(this.currentFolder)
     ) {
       this.folderPages[this.currentFolder] = page;
@@ -3435,6 +3521,7 @@ export class RssDashboardView extends ItemView {
       this.selectedFeeds.length > 0;
     this.clearArticleSelection();
     this.queueView?.resetToList();
+    this.discoverPage?.resetToFront();
     this.inlineArticle = null;
     this.selectedFolders = [];
     this.selectedFeeds = [];
@@ -3485,7 +3572,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleFeedMultiSelectClick(feed: Feed): void {
-    this.leaveQueue();
+    this.leaveQueueAndDiscover();
     this.clearArticleSelection();
     // Adding or removing a feed changes the scope, which starts a fresh search
     // (#1465).
@@ -3558,7 +3645,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private handleTagToggle(tag: string): void {
-    this.leaveQueue();
+    this.leaveQueueAndDiscover();
     this.clearArticleSelection();
     this.inlineArticle = null;
     if (this.selectedTags.includes(tag)) {
@@ -3827,6 +3914,7 @@ export class RssDashboardView extends ItemView {
         "videos",
         "podcasts",
         QUEUE_SCOPE,
+        DISCOVER_SCOPE,
       ].includes(this.currentFolder)
     ) {
       await this.plugin.refreshFeedsInFolder(this.currentFolder);
@@ -3943,7 +4031,7 @@ export class RssDashboardView extends ItemView {
         onManageFeeds: () => new FeedManagerModal(this.app, this.plugin).open(),
         onSearchOptionsToggled: () => this.articleList?.syncSearchOptions(),
         onActivateDashboard: () => void this.plugin.activateView(),
-        onActivateDiscover: () => void this.plugin.activateDiscoverView(),
+        onActivateDiscover: () => this.openDiscover(),
       },
     );
 
@@ -3973,6 +4061,7 @@ export class RssDashboardView extends ItemView {
         return;
       }
       if (this.isQueueOpen() && this.queueView?.closeStatistics()) return;
+      if (this.isDiscoverOpen() && this.discoverPage?.goBack()) return;
       this.openMobileSidebar();
       return;
     }
@@ -5251,9 +5340,11 @@ export class RssDashboardView extends ItemView {
    * and chips in sync with latest settings.
    */
   refreshFilterStatusBarOnly(): void {
-    // The inline article view and the queue have no status bar;
+    // The inline article view, the queue and Discover have no status bar;
     // render() adds it back when the list returns.
-    if (this.inlineArticle || this.isQueueOpen()) return;
+    if (this.inlineArticle || this.isQueueOpen() || this.isDiscoverOpen()) {
+      return;
+    }
 
     const contentContainer = this.containerEl.querySelector<HTMLElement>(
       ".rss-dashboard-content",
@@ -5628,6 +5719,7 @@ export class RssDashboardView extends ItemView {
         "videos",
         "podcasts",
         QUEUE_SCOPE,
+        DISCOVER_SCOPE,
       ].includes(this.currentFolder)
     ) {
       const feedsInFolder = this.settings.feeds.filter((feed) => {
@@ -6524,6 +6616,7 @@ export class RssDashboardView extends ItemView {
         "videos",
         "podcasts",
         QUEUE_SCOPE,
+        DISCOVER_SCOPE,
       ].includes(this.currentFolder)
     ) {
       return this.folderPages[this.currentFolder] || 1;

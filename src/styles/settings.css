@@ -59,23 +59,16 @@
  * ============================================ */
 
 /* Import/Export actions should align with native Obsidian setting rows */
-.rss-dashboard-import-export-actions .setting-item-info,
-.rss-dashboard-storage-actions .setting-item-info {
+.rss-dashboard-import-export-actions .setting-item-info {
   display: none;
 }
 
-.rss-dashboard-import-export-actions .setting-item-control,
-.rss-dashboard-storage-actions .setting-item-control {
+.rss-dashboard-import-export-actions .setting-item-control {
   width: 100%;
   margin-left: 0;
   justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
-}
-
-.rss-dashboard-storage-actions-reason {
-  width: 100%;
-  text-align: start;
 }
 
 .rss-dashboard-template-input {
@@ -437,23 +430,20 @@
 }
 
 @media (max-width: 768px) and (hover: none) and (pointer: coarse) {
-  .rss-dashboard-import-export-actions.setting-item,
-  .rss-dashboard-storage-actions.setting-item {
+  .rss-dashboard-import-export-actions.setting-item {
     flex-direction: column;
     align-items: stretch;
     gap: 10px;
   }
 
-  .rss-dashboard-import-export-actions .setting-item-control,
-  .rss-dashboard-storage-actions .setting-item-control {
+  .rss-dashboard-import-export-actions .setting-item-control {
     width: 100%;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .rss-dashboard-import-export-actions .setting-item-control button,
-  .rss-dashboard-storage-actions .setting-item-control button {
+  .rss-dashboard-import-export-actions .setting-item-control button {
     width: 100%;
   }
 }
@@ -920,8 +910,13 @@
   width: auto;
 }
 
-.rss-dashboard-settings-reviewed .rss-dashboard-settings-slider-reset {
+/* Obsidian stretches every button in a phone's settings row. This one holds only
+ * an icon, so the slider gets the space. */
+.setting-item.rss-dashboard-settings-slider
+  .setting-item-control
+  button.rss-dashboard-settings-slider-reset {
   flex: 0 0 auto;
+  width: auto;
 }
 
 .rss-dashboard-settings-reviewed.rss-dashboard-settings-custom-block.setting-item {
@@ -1239,6 +1234,25 @@
     > :first-child {
     flex: 1 1 auto;
   }
+}
+
+/* One line per fact, with the labels in a column of their own. */
+.rss-dashboard-storage-status {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--size-2-2) var(--size-4-4);
+  margin-block: var(--size-4-1) 0;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+
+.rss-dashboard-storage-status dt {
+  color: var(--text-normal);
+  font-weight: var(--font-normal);
+}
+
+.rss-dashboard-storage-status dd {
+  margin: 0;
 }
 
 .rss-dashboard-storage-health {

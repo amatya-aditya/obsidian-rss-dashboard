@@ -349,6 +349,8 @@ export interface MediaSettings {
   startNextInQueue?: boolean;
   /** Count hours listened and watched (#2296). On when absent. */
   countPlayingTime?: boolean;
+  /** Ask about the queue after adding a podcast or video feed (#2322). On when absent. */
+  askAboutAutoQueue?: boolean;
   /** Add a line to a monthly note for each finished item. Off when absent. */
   writeHistoryNote?: boolean;
   /** Where the history notes go; the default folder when absent. */
@@ -517,6 +519,7 @@ export interface DisplaySettings {
   hideIconSort: boolean;
   hideIconCollapseAll: boolean;
   hideIconSettings: boolean;
+  hideIconToggleSidebar: boolean;
   hideIconDivider: boolean;
   hideToolbarEntirely: boolean;
   iconOrder: string[];
@@ -797,6 +800,10 @@ export interface RssDashboardSettings {
   readerViewLocation: ReaderViewLocation;
   savedArticleOpenLocation: ViewLocation;
   useWebViewer: boolean;
+  /** The services Discover takes lists from (#2322). On when absent. */
+  discoverSources?: Partial<Record<"kagi" | "apple" | "bear", boolean>>;
+  /** The one switch of the test builds, read where a source has none. */
+  discoverLiveLists?: boolean;
 
   corsProxyEnabled: boolean;
   corsProxyUrl: string;
@@ -1148,9 +1155,11 @@ guid: "{{guid}}"
     hideIconSort: false,
     hideIconCollapseAll: false,
     hideIconSettings: false,
+    hideIconToggleSidebar: true,
     hideIconDivider: false,
     hideToolbarEntirely: false,
     iconOrder: [
+      "toggleSidebar",
       "discover",
       "divider",
       "addFeed",
