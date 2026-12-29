@@ -93,6 +93,10 @@ export interface BadgeRow {
   label: string;
   enabledKey: keyof DisplaySettings;
   colorKey: keyof DisplaySettings;
+  styleKey:
+    | "allFeedsUnreadBadgeStyle"
+    | "folderUnreadBadgeStyle"
+    | "feedUnreadBadgeStyle";
   placeholder: string;
   rowsDesc: string;
 }
@@ -102,6 +106,7 @@ export const BADGE_ROWS: BadgeRow[] = [
     label: "All feeds badge",
     enabledKey: "showAllFeedsUnreadBadges",
     colorKey: "allFeedsUnreadBadgeColor",
+    styleKey: "allFeedsUnreadBadgeStyle",
     placeholder: "#8e44ad",
     rowsDesc: "the All feeds row",
   },
@@ -109,6 +114,7 @@ export const BADGE_ROWS: BadgeRow[] = [
     label: "Folders badge",
     enabledKey: "showFolderUnreadBadges",
     colorKey: "folderUnreadBadgeColor",
+    styleKey: "folderUnreadBadgeStyle",
     placeholder: "#d85b9f",
     rowsDesc: "folder rows",
   },
@@ -116,13 +122,56 @@ export const BADGE_ROWS: BadgeRow[] = [
     label: "Feeds badge",
     enabledKey: "showFeedUnreadBadges",
     colorKey: "feedUnreadBadgeColor",
+    styleKey: "feedUnreadBadgeStyle",
     placeholder: "#8e44ad",
     rowsDesc: "feed rows",
   },
 ];
 
 export function badgeDescription(row: BadgeRow): string {
-  return `Show the unread count badge on ${row.rowsDesc}. Use the switch to turn it on or off, then pick its color or type a hex value.`;
+  return `Show the unread count badge on ${row.rowsDesc}. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.`;
+}
+
+const BADGE_STYLE_BUTTONS = [
+  { key: "background", text: "Background", name: "colored background" },
+  { key: "bold", text: "B", name: "bold" },
+  { key: "italic", text: "I", name: "italic" },
+  { key: "underline", text: "U", name: "underline" },
+] as const;
+
+/** Adds the on/off buttons for how a badge row's number is drawn. */
+function mountBadgeStyleButtons(
+  setting: Setting,
+  plugin: SidebarRowPlugin,
+  { label, styleKey }: BadgeRow,
+  refresh: () => void,
+): void {
+  const group = setting.controlEl.createDiv({
+    cls: "rss-dashboard-badge-style-buttons",
+  });
+  for (const { key, text, name } of BADGE_STYLE_BUTTONS) {
+    // Only the background is on until someone turns it off.
+    const isOn = (): boolean =>
+      plugin.settings.display[styleKey]?.[key] ?? key === "background";
+    const button = group.createEl("button", {
+      text,
+      cls: `rss-dashboard-badge-style-${key}`,
+      attr: {
+        type: "button",
+        "aria-label": `${label} ${name}`,
+        "aria-pressed": String(isOn()),
+      },
+    });
+    button.addEventListener("click", () => {
+      if (refuseWhileBlocked(plugin, refresh)) return;
+      plugin.settings.display[styleKey] = {
+        ...plugin.settings.display[styleKey],
+        [key]: !isOn(),
+      };
+      button.setAttribute("aria-pressed", String(isOn()));
+      void plugin.saveSettings().then(() => refreshSidebar(plugin));
+    });
+  }
 }
 
 /** Adds a badge row's toggle, color picker and hex box to its named row. */
@@ -200,12 +249,21 @@ export function mountBadgeSetting(
     if (child !== colorControls) colorControls.append(child);
   }
 
+  mountBadgeStyleButtons(setting, plugin, row, refresh);
+
   // The color picker component exposes no element, so name its input here.
   setting.controlEl
     .querySelector('input[type="color"]')
     ?.setAttribute("aria-label", `${label} color`);
   // After the components exist: Setting.setDisabled only reaches those.
-  if (disabled) setting.setDisabled(true);
+  if (disabled) {
+    setting.setDisabled(true);
+    setting.controlEl
+      .querySelectorAll<HTMLButtonElement>(
+        ".rss-dashboard-badge-style-buttons button",
+      )
+      .forEach((button) => (button.disabled = true));
+  }
 }
 
 // ── Icon visibility & order ───────────────────────────────────────────────────

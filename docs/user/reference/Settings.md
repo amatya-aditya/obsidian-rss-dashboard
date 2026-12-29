@@ -169,11 +169,11 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Unread badges
 
-| Setting         | What it does                                                                                                                    | Default     |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| All feeds badge | Show the unread count badge on the All feeds row. Use the switch to turn it on or off, then pick its color or type a hex value. | On, #8e44ad |
-| Folders badge   | Show the unread count badge on folder rows. Use the switch to turn it on or off, then pick its color or type a hex value.       | On, #d85b9f |
-| Feeds badge     | Show the unread count badge on feed rows. Use the switch to turn it on or off, then pick its color or type a hex value.         | On, #8e44ad |
+| Setting         | What it does                                                                                                                                                                                        | Default     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| All feeds badge | Show the unread count badge on the All feeds row. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline. | On, #8e44ad |
+| Folders badge   | Show the unread count badge on folder rows. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.       | On, #d85b9f |
+| Feeds badge     | Show the unread count badge on feed rows. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.         | On, #8e44ad |
 
 ### Icon visibility
 

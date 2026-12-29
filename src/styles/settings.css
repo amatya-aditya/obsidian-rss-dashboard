@@ -1300,3 +1300,34 @@
   height: 18px;
   will-change: transform;
 }
+
+.rss-dashboard-sidebar-badge-setting .rss-dashboard-badge-style-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-style-buttons
+  button[aria-pressed="true"] {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-style-buttons
+  .rss-dashboard-badge-style-bold {
+  font-weight: 800;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-style-buttons
+  .rss-dashboard-badge-style-italic {
+  font-style: italic;
+}
+
+.rss-dashboard-sidebar-badge-setting
+  .rss-dashboard-badge-style-buttons
+  .rss-dashboard-badge-style-underline {
+  text-decoration: underline;
+}

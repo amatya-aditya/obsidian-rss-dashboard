@@ -354,7 +354,7 @@ describe("Sidebar settings tab characterization: unread badges", () => {
       expect(
         setting.querySelector(".setting-item-description")?.textContent,
       ).toBe(
-        `Show the unread count badge on ${rows}. Use the switch to turn it on or off, then pick its color or type a hex value.`,
+        `Show the unread count badge on ${rows}. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.`,
       );
       expect(
         setting
@@ -414,6 +414,37 @@ describe("Sidebar settings tab characterization: unread badges", () => {
       expect(settings.display[colorKey]).toBe("#123456");
       expect(saveSettings).toHaveBeenCalledTimes(1);
       expect(calls).toEqual(["save", "revealLeaf", "refreshSidebarOnly"]);
+    },
+  );
+
+  it.each(badges)(
+    "%s style buttons start as a plain chip and save each choice",
+    async (name) => {
+      const { containerEl, plugin, onRefresh, settings, calls } =
+        createFixture();
+      renderSidebarSettingsTab(containerEl, plugin, onRefresh);
+      const button = (effect: string): HTMLButtonElement =>
+        getSetting(containerEl, name).querySelector(
+          `button[aria-label="${name} ${effect}"]`,
+        ) as HTMLButtonElement;
+
+      expect(button("colored background").getAttribute("aria-pressed")).toBe(
+        "true",
+      );
+      expect(button("bold").getAttribute("aria-pressed")).toBe("false");
+
+      button("colored background").click();
+      button("bold").click();
+      await flushPromises();
+
+      const key = name.startsWith("All")
+        ? "allFeedsUnreadBadgeStyle"
+        : name.startsWith("Folders")
+          ? "folderUnreadBadgeStyle"
+          : "feedUnreadBadgeStyle";
+      expect(settings.display[key]).toEqual({ background: false, bold: true });
+      expect(button("bold").getAttribute("aria-pressed")).toBe("true");
+      expect(calls).toContain("refreshSidebarOnly");
     },
   );
 

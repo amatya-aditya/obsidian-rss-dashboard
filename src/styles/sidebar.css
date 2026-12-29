@@ -957,6 +957,36 @@ body .rss-dashboard-sidebar .rss-dashboard-feed-folders-section {
   );
 }
 
+/* Count styles chosen in settings. Without the chip the number takes the
+   theme's muted text color, so any picked color stays readable. */
+.rss-dashboard-badge-all-feeds-plain .rss-dashboard-all-feeds-unread,
+.rss-dashboard-badge-folder-plain .rss-dashboard-folder-unread-count,
+.rss-dashboard-badge-feed-plain .rss-dashboard-feed-unread-count {
+  background-color: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.rss-dashboard-badge-all-feeds-bold .rss-dashboard-all-feeds-unread,
+.rss-dashboard-badge-folder-bold .rss-dashboard-folder-unread-count,
+.rss-dashboard-badge-feed-bold .rss-dashboard-feed-unread-count {
+  font-weight: 800;
+}
+
+.rss-dashboard-badge-all-feeds-italic .rss-dashboard-all-feeds-unread,
+.rss-dashboard-badge-folder-italic .rss-dashboard-folder-unread-count,
+.rss-dashboard-badge-feed-italic .rss-dashboard-feed-unread-count {
+  font-style: italic;
+}
+
+.rss-dashboard-badge-all-feeds-underline .rss-dashboard-all-feeds-unread,
+.rss-dashboard-badge-folder-underline .rss-dashboard-folder-unread-count,
+.rss-dashboard-badge-feed-underline .rss-dashboard-feed-unread-count {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* ============================================
  * 8. All Feeds Button
  * Top-level "All Feeds" navigation item with theme-aware border
