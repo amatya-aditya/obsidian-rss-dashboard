@@ -71,6 +71,7 @@ function mediaBinding(
 function optionalToggle(
   key:
     | "startNextInQueue"
+    | "askAboutAutoQueue"
     | "countPlayingTime"
     | "writeHistoryNote"
     | "saveNoteWhenFinished",
@@ -91,6 +92,7 @@ const BINDINGS: Record<string, Binding<MediaSettingsPagePlugin>> = {
     plugin.applyVideoFocusMode(hide),
   ),
   "media.startNextInQueue": optionalToggle("startNextInQueue", true),
+  "media.askAboutAutoQueue": optionalToggle("askAboutAutoQueue", true),
   "media.countPlayingTime": optionalToggle("countPlayingTime", false),
   "media.writeHistoryNote": optionalToggle("writeHistoryNote", false),
   "media.saveNoteWhenFinished": optionalToggle("saveNoteWhenFinished", false),
@@ -204,6 +206,11 @@ function createQueueGroup(
         "Start the next item automatically",
         "When a podcast or video finishes, play the next item in the queue",
         "media.startNextInQueue",
+      ),
+      toggle(
+        "Ask about the queue after adding a feed",
+        "When you add a podcast or video feed in Discover, ask whether its new items go to your queue",
+        "media.askAboutAutoQueue",
       ),
       toggle(
         "Count playing time",

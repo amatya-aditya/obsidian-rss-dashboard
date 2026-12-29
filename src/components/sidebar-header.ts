@@ -48,6 +48,7 @@ export interface SidebarHeaderHost {
   render: () => void;
   getPluginId: () => string;
   activateDiscoverView: () => void;
+  isDiscoverOpen: () => boolean;
   getCachedFolderPaths: () => string[];
   toggleAllFolders: () => void;
   showAddFeedModal: () => void;
@@ -112,6 +113,10 @@ function buildDiscoverButton(
   host.iconActions.set("discover", action);
   const btn = createToolbarButton(iconConfig, action);
   btn.addClass("clickable-icon");
+  if (host.isDiscoverOpen()) {
+    btn.addClass("is-active");
+    btn.setAttribute("aria-current", "page");
+  }
   return btn;
 }
 

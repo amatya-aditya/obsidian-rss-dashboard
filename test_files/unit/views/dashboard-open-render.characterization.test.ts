@@ -275,6 +275,7 @@ function createHarness(
 }
 
 const SIDEBAR_CALLBACK_NAMES = [
+  "onActivateDiscover",
   "onAddFeed",
   "onAddFolder",
   "onAddSubfolder",
@@ -466,6 +467,7 @@ describe("Dashboard onOpen characterization", () => {
       "register",
       "event",
       "event",
+      "register",
       "dom:mousedown",
       "dom:mousemove",
       "dom:mouseup",
