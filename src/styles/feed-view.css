@@ -305,19 +305,40 @@
   gap: 1rem;
 }
 
-.rss-dashboard-article-group-content .rss-dashboard-feed-section-header {
-  background: var(--background-primary);
-  border-color: var(--background-modifier-border);
+/* One look for every group header: date, folder, feed and the feed level. */
+.rss-dashboard-articles-list .rss-dashboard-feed-section-header,
+.rss-dashboard-articles-list
+  .rss-dashboard-article-group-header.setting-item.setting-item-heading {
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  min-height: 36px;
+  border: 1px solid var(--background-modifier-border);
   border-radius: 6px;
-  padding: 8px 12px;
-  font-size: 0.95rem;
+  background: var(--background-secondary);
 }
 
-.rss-dashboard-article-group-content .rss-dashboard-feed-section-header:hover {
-  background: var(--background-primary-alt);
+.rss-dashboard-articles-list .rss-dashboard-feed-section-title,
+.rss-dashboard-articles-list .rss-dashboard-article-group-title {
+  font-size: var(--font-ui-medium);
+  font-weight: 600;
+  color: var(--text-normal);
 }
 
-.rss-dashboard-article-group-content .rss-dashboard-feed-section-title {
-  font-size: 0.95rem;
-  font-weight: 500;
+.rss-dashboard-group-icon {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+/* The header already names the feed, so its rows and cards do not. */
+.rss-dashboard-articles-list
+  .rss-dashboard-feed-headed
+  :is(
+    .rss-dashboard-grid-source,
+    .rss-dashboard-compact-source,
+    .rss-dashboard-article-feed-container
+  ) {
+  display: none;
 }

@@ -1862,6 +1862,8 @@ export class ArticleList {
       isInitiallyCollapsed ? "chevron-right" : "chevron-down",
     );
 
+    this.renderGroupIcon(groupHeader, groupArticles);
+
     groupHeader.createDiv({
       cls: "rss-dashboard-article-group-title setting-item-name",
       text: groupName,
@@ -1871,6 +1873,9 @@ export class ArticleList {
       cls: `rss-dashboard-article-group-content ${isInitiallyCollapsed ? "collapsed" : ""}`,
     });
 
+    if (this.settings.articleGroupBy === "feed") {
+      groupContent.addClass("rss-dashboard-feed-headed");
+    }
     this.renderGroupArticles(groupContent, groupArticles);
 
     const toggleGroup = (): void => {
@@ -1891,6 +1896,18 @@ export class ArticleList {
       if ((e.target as HTMLElement).closest("button") === groupToggle) return;
       toggleGroup();
     });
+  }
+
+  private renderGroupIcon(header: HTMLElement, articles: FeedItem[]): void {
+    const icon = header.createDiv({ cls: "rss-dashboard-group-icon" });
+    const groupBy = this.settings.articleGroupBy;
+    const first = articles[0];
+    if (groupBy === "feed" && first) {
+      this.renderFeedIcon(icon, first.feedUrl, first.mediaType);
+    } else {
+      const isDate = groupBy === "date" || groupBy === "date_feed";
+      setIcon(icon, isDate ? "calendar" : "folder");
+    }
   }
 
   private renderGroupArticles(target: HTMLElement, articles: FeedItem[]): void {

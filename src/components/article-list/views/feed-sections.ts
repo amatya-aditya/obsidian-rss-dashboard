@@ -64,7 +64,7 @@ export function renderFeedSections(
     });
 
     const cardsContainer = section.createDiv({
-      cls: `rss-dashboard-feed-section-cards ${isCollapsed ? "collapsed" : ""}`,
+      cls: `rss-dashboard-feed-section-cards rss-dashboard-feed-headed ${isCollapsed ? "collapsed" : ""}`,
     });
 
     renderItems(cardsContainer, feedArticles);
