@@ -99,8 +99,10 @@ If the site needs a subscription or a login, the plugin cannot get the full text
 
 ### The fetched content does not load
 
+A card at the end of the article says **This is only the feed's text** and gives the reason:
+
 - **The site refused the request.** Some sites block everything that is not a browser. Select **Open in browser**.
-- **The page timed out.** Select **Try again**. For slow sites, raise **Settings → RSS Dashboard → Article saving → Fetch timeout**. The default is 10 seconds.
+- **The page took too long to load.** Select **Try again**. For slow sites, raise **Settings → RSS Dashboard → Article saving → Fetch timeout**. The default is 10 seconds.
 - **The linked file isn't an article.** The link leads to a file, such as a PDF. Select **Open in browser**. The plugin does not try this link again.
 
 After any other failure, the plugin does not fetch that article again by itself for 24 hours. You can select **Try again** at any time.

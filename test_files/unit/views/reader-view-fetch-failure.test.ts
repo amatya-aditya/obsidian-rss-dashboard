@@ -105,7 +105,7 @@ describe("ReaderView remembers a failed full-article fetch (#1110)", () => {
       { fullContentFetchFailure: item.fullContentFetchFailure },
       false,
     );
-    expect(banner()?.textContent).toContain("timed out");
+    expect(banner()?.textContent).toContain("took too long");
     expect(banner()?.querySelector("button")?.textContent).toBe("Try again");
   });
 
