@@ -129,79 +129,8 @@
   pointer-events: none;
 }
 
-.rss-dashboard-nav-container {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.rss-dashboard-nav-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 7px 14px;
-  min-height: 38px;
-  border-radius: 8px;
-  color: var(--text-muted);
-  background: var(--interactive-normal);
-  border: 1px solid var(--background-modifier-border);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.1;
-  text-align: center;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rss-dashboard-nav-button.active {
-  background: var(--color-accent);
-  border-radius: 8px;
-  color: var(--text-on-accent);
-}
-
-.rss-dashboard-nav-button--icon {
-  width: 34px;
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0;
-  border-radius: 7px;
-}
-
-.rss-dashboard-nav-button--icon svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-on-accent);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .rss-dashboard-nav-button:hover {
-    background: var(--color-accent);
-    color: var(--text-on-accent);
-  }
-}
-
 /* Tablet and below: hide dashboard sidebar in favor of mobile navigation modal. */
 @media (max-width: 1200px) {
-  .rss-dashboard-nav-container {
-    gap: 0.375rem;
-  }
-
-  .rss-dashboard-nav-button,
-  .rss-dashboard-nav-button.active {
-    min-height: 34px;
-    padding: 5px 12px;
-    font-size: 16px;
-    border-radius: 6px;
-  }
-
-  .rss-dashboard-nav-button--icon,
-  .rss-dashboard-nav-button--icon.active {
-    width: 32px;
-    min-width: 32px;
-    min-height: 32px;
-    padding: 0;
-  }
-
   .workspace-leaf-content .rss-dashboard-layout > .rss-dashboard-sidebar {
     display: none; /* specificity: .workspace-leaf-content ancestor beats Obsidian's forced sidebar display */
   }
@@ -214,23 +143,6 @@
 
   .rss-dashboard-container {
     padding: 8px;
-  }
-}
-
-@media (max-width: 768px) {
-  .rss-dashboard-nav-button,
-  .rss-dashboard-nav-button.active {
-    min-height: 32px;
-    padding: 4px 10px;
-    font-size: 16px;
-  }
-
-  .rss-dashboard-nav-button--icon,
-  .rss-dashboard-nav-button--icon.active {
-    width: 30px;
-    min-width: 30px;
-    min-height: 30px;
-    padding: 0;
   }
 }
 

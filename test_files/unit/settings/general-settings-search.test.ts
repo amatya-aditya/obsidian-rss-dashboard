@@ -47,6 +47,10 @@ const INVENTORY: [string, string, string[]][] = [
   ["Global feeds", "Startup refresh delay", ["startupRefreshDelaySeconds"]],
   ["Global feeds", "Feed refresh timeout", ["feedRefreshTimeoutSeconds"]],
   ["Global feeds", "Max item limit", ["maxItems"]],
+  // Optional and on when absent, so it has no stored default.
+  ["Global feeds", "Kagi in Discover", []],
+  ["Global feeds", "Apple Podcasts in Discover", []],
+  ["Global feeds", "Bear Blog in Discover", []],
   [
     "Data retention",
     "Default auto delete duration (new feeds)",

@@ -1,44 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import * as obsidian from "obsidian";
-import type { FeedMetadata } from "../../../src/types/discover-types";
-import { FeedPreviewModal } from "../../../src/modals/feed-preview-modal";
+import { parseFeedPreviewXml as parseFeedXml } from "../../../src/modals/feed-preview-parser";
 import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
-interface ParsedPreviewArticle {
-  title: string;
-  link: string;
-  description: string;
-  pubDate: string;
-  author?: string;
-  image?: string;
-}
-
-const baseFeed = {
-  id: "test-feed",
-  title: "Example Feed",
-  url: "https://example.com/feed.xml",
-  imageUrl: "",
-  summary: "A short summary",
-  type: "Blog",
-  domain: ["Tech"],
-  subdomain: [],
-  area: [],
-  topic: [],
-  tags: ["AI"],
-};
-
-function parseFeedXml(xml: string): ParsedPreviewArticle[] {
-  const modal = new FeedPreviewModal(
-    obsidian.App.createMock() as unknown as obsidian.App,
-    baseFeed as unknown as FeedMetadata,
-  );
-  const parser = modal as unknown as {
-    parseFeedXml(input: string): ParsedPreviewArticle[];
-  };
-  return parser.parseFeedXml(xml);
-}
-
-describe("FeedPreviewModal feed parsing", () => {
+describe("feed preview parsing", () => {
   beforeEach(() => {
     installObsidianDomPolyfills();
     document.body.empty();

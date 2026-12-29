@@ -41,3 +41,54 @@ export function addPodcastAudioMenuItem(
     });
   });
 }
+
+/** Downloads every podcast among `items`. Videos cannot be downloaded. */
+export function addDownloadAllMenuItem(
+  menu: Menu,
+  service: PodcastDownloadService,
+  items: readonly FeedItem[],
+): void {
+  if (service.downloadingAll) {
+    menu.addItem((entry) =>
+      entry
+        .setTitle("Stop downloading")
+        .setIcon("x")
+        .onClick(() => service.cancelAll()),
+    );
+    return;
+  }
+  const missing = items.filter(
+    (item) =>
+      item.mediaType === "podcast" &&
+      service.getAudioFileState(item) === "not-downloaded",
+  );
+  menu.addItem((entry) =>
+    entry
+      .setTitle("Download all podcasts")
+      .setIcon("download")
+      .setDisabled(items.length === 0)
+      .onClick(() => void downloadAll(service, missing)),
+  );
+}
+
+async function downloadAll(
+  service: PodcastDownloadService,
+  missing: readonly FeedItem[],
+): Promise<void> {
+  const videos =
+    "Videos are left out, because YouTube and Twitch do not allow downloads.";
+  if (missing.length === 0) {
+    new Notice(`No podcasts left to download. ${videos}`);
+    return;
+  }
+  const download = service.downloadAll(missing);
+  const count =
+    missing.length === 1 ? "1 podcast" : `${missing.length} podcasts`;
+  if (service.downloadingAll) {
+    new Notice(`Downloading ${count}. Keep Obsidian open. ${videos}`);
+  }
+  const saved = await download;
+  if (saved === null) return;
+  const copies = saved > 0 ? " They may not sync to other devices." : "";
+  new Notice(`Downloaded ${saved} of ${count} to this device.${copies}`);
+}

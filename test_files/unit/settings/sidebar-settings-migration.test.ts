@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { migrateDisplaySettings } from "../../../src/utils/settings-migration";
 
 const CANONICAL_ICON_ORDER = [
+  "toggleSidebar",
   "discover",
   "divider",
   "addFeed",
@@ -119,14 +120,28 @@ describe("migrateDisplaySettings()", () => {
       ];
       const display: Record<string, unknown> = { iconOrder: [...customOrder] };
       migrateDisplaySettings(display);
-      // "tags" and "divider" should be appended
-      expect(display.iconOrder).toEqual([...customOrder, "divider", "tags"]);
+      // "divider" and "tags" are appended; "toggleSidebar" goes first
+      expect(display.iconOrder).toEqual([
+        "toggleSidebar",
+        ...customOrder,
+        "divider",
+        "tags",
+      ]);
     });
 
-    it("default iconOrder has exactly 10 entries", () => {
+    it("default iconOrder has exactly 11 entries", () => {
       const display: Record<string, unknown> = {};
       migrateDisplaySettings(display);
-      expect((display.iconOrder as string[]).length).toBe(10);
+      expect((display.iconOrder as string[]).length).toBe(11);
+    });
+
+    it("turns the Toggle sidebar icon off for a vault that never had it, and keeps a stored choice", () => {
+      const existing: Record<string, unknown> = {};
+      const chosen: Record<string, unknown> = { hideIconToggleSidebar: false };
+      migrateDisplaySettings(existing);
+      migrateDisplaySettings(chosen);
+      expect(existing.hideIconToggleSidebar).toBe(true);
+      expect(chosen.hideIconToggleSidebar).toBe(false);
     });
 
     it("default iconOrder contains all canonical IDs", () => {
@@ -176,8 +191,9 @@ describe("migrateDisplaySettings()", () => {
         iconOrder: [...orderWithoutSettings],
       };
       migrateDisplaySettings(display);
-      // "settings" and "divider" should be appended
+      // "divider" and "settings" are appended; "toggleSidebar" goes first
       expect(display.iconOrder).toEqual([
+        "toggleSidebar",
         ...orderWithoutSettings,
         "divider",
         "settings",

@@ -54,7 +54,7 @@ const WIKI_DESCRIPTIONS: Record<string, string> = {
   Background: "The background color and opacity of new tags.",
   Text: "The text color and opacity of new tags.",
   "Storage status":
-    "The current storage mode, folders, number of feeds and last check.",
+    "The current storage mode, folders, number of feeds and last repair.",
   "Storage health check":
     "Compare the storage files with your feeds, and copy a report.",
   "Leftover article state file":

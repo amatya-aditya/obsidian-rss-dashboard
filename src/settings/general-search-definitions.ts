@@ -37,6 +37,11 @@ export type GeneralSettingsPagePlugin = GeneralPagePlugin;
 
 type Plugin = GeneralSettingsPagePlugin;
 
+import {
+  isSourceOn,
+  setSourceOn,
+  type DiscoverSourceId,
+} from "../discover/source-switches";
 const VIEW_STYLE = "general.viewStyle";
 const VIEW_LOCATION = "general.viewLocation";
 const READER_VIEW_LOCATION = "general.readerViewLocation";
@@ -46,6 +51,9 @@ const SWIPE_BETWEEN_PANELS = "general.swipeBetweenPanels";
 const ARTICLE_ROW_SWIPES = "general.articleRowSwipes";
 const FIRST_SEEN_FALLBACK = "general.useFirstSeenDateFallback";
 const CORS_PROXY_ENABLED = "general.corsProxyEnabled";
+const DISCOVER_KAGI = "general.discoverKagi";
+const DISCOVER_APPLE = "general.discoverApplePodcasts";
+const DISCOVER_BEAR = "general.discoverBearBlog";
 
 const PROTECTION_ROWS: {
   key: RetentionProtectionKey;
@@ -75,6 +83,17 @@ const PROTECTION_ROWS: {
 ];
 
 const protectionRowKey = (key: RetentionProtectionKey) => `general.${key}`;
+
+function discoverSourceValue(id: DiscoverSourceId): Binding<Plugin> {
+  return {
+    read: (plugin) => isSourceOn(plugin.settings, id),
+    write: async (plugin, value) => {
+      setSourceOn(plugin.settings, id, value as boolean);
+      await plugin.saveSettings();
+      await renderActiveDashboard(plugin);
+    },
+  };
+}
 
 const BINDINGS: Record<string, Binding<Plugin>> = {
   [VIEW_STYLE]: {
@@ -146,6 +165,9 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
       await plugin.saveSettings();
     },
   },
+  [DISCOVER_KAGI]: discoverSourceValue("kagi"),
+  [DISCOVER_APPLE]: discoverSourceValue("apple"),
+  [DISCOVER_BEAR]: discoverSourceValue("bear"),
   [CORS_PROXY_ENABLED]: {
     read: (plugin) => plugin.settings.corsProxyEnabled ?? false,
     write: async (plugin, value) => {
@@ -304,7 +326,7 @@ function createMobileGroup(
 
 function createGlobalFeedsGroup(
   plugin: Plugin,
-  { custom }: RowBuilders,
+  { toggle, custom }: RowBuilders,
   refresh: () => void,
 ): SettingDefinitionGroup {
   return {
@@ -337,6 +359,21 @@ function createGlobalFeedsGroup(
         "Most articles to keep per feed, counted in items. Used for new feeds and as the fallback for feeds without their own limit. The default is 50, and the unlimited option means no limit. Protected articles do not count against it. A phone or tablet uses at most 50 for the feeds you add there.",
         (setting, disabled) =>
           mountMaxItems(setting, plugin, disabled, refresh),
+      ),
+      toggle(
+        "Kagi in Discover",
+        "Show small channels and new blog posts from Kagi. Lists are loaded while Discover is open and kept for a day.",
+        DISCOVER_KAGI,
+      ),
+      toggle(
+        "Apple Podcasts in Discover",
+        "Show the top podcasts from Apple. The list is loaded while Discover is open and kept for a day.",
+        DISCOVER_APPLE,
+      ),
+      toggle(
+        "Bear Blog in Discover",
+        "Show trending posts from Bear Blog. The list is loaded while Discover is open and kept for a day.",
+        DISCOVER_BEAR,
       ),
     ],
   };
