@@ -507,6 +507,22 @@ describe("QueuePlayback", () => {
     expect(addAll.disabled).toBe(false);
   });
 
+  it("does not say that all is added while a finished one is left out", () => {
+    const s = playing();
+    s.queue.remove([s.b, s.c]);
+    s.b.playbackProgress = { position: 100, duration: 100, lastUpdated: 1 };
+    const header = s.parent.createDiv();
+    s.playback.attachAddAll(header, [s.c, s.a, s.b]);
+    const addAll = header.querySelector("button")!;
+
+    addAll.click();
+    expect(s.queue.isQueued(s.b)).toBe(false);
+    expect(addAll.textContent).toBe("Add 1 finished");
+    addAll.click();
+    expect(s.queue.isQueued(s.b)).toBe(true);
+    expect(addAll.textContent).toBe("All added");
+  });
+
   it("opens the menu on a long press without also opening the item", () => {
     vi.useFakeTimers();
     const s = setup();
