@@ -2,6 +2,7 @@ import type { Scope } from "obsidian";
 import { findText, indexText } from "../utils/find-text";
 import { createIconButton } from "../utils/icon-button";
 import { scrollRangeIntoView } from "../utils/scroll-range";
+import { ReaderFindFollow } from "./reader-find-follow";
 import { isFindBox, ReaderFindMarks } from "./reader-find-marks";
 
 /** Lets a burst of changes, such as math being drawn, finish first. */
@@ -22,6 +23,7 @@ export class ReaderFindBar {
   private readonly stepButtons: HTMLButtonElement[];
   private readonly marks: ReaderFindMarks;
   private readonly observer: MutationObserver;
+  private readonly follow: ReaderFindFollow;
   private readonly returnFocusTo: Element | null;
   private refreshTimer: number | null = null;
   private matches: Range[] = [];
@@ -35,6 +37,7 @@ export class ReaderFindBar {
     const doc = content.ownerDocument;
     this.returnFocusTo = doc.activeElement;
     this.marks = new ReaderFindMarks(content);
+    this.follow = new ReaderFindFollow(content, () => this.scrollToMatch());
 
     this.bar = createDiv({
       cls: "rss-reader-find-bar",
@@ -109,6 +112,7 @@ export class ReaderFindBar {
     if (this.refreshTimer !== null) window.clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
     this.observer.disconnect();
+    this.follow.destroy();
     this.marks.clear();
     this.bar.remove();
     this.onClosed(this.input.value);
@@ -162,6 +166,7 @@ export class ReaderFindBar {
   /** Searches changed content and leaves the scroll position alone. */
   private refresh(): void {
     this.collect();
+    this.follow.watch();
     this.current = Math.min(Math.max(this.current, 0), this.matches.length - 1);
     this.showMatches();
   }
@@ -202,6 +207,13 @@ export class ReaderFindBar {
     const match = this.matches[this.current];
     if (!match) return;
     this.openDetailsAround(match);
+    this.scrollToMatch();
+    this.follow.start();
+  }
+
+  private scrollToMatch(): void {
+    const match = this.matches[this.current];
+    if (!match) return;
     scrollRangeIntoView(match, this.content);
     this.marks.showCurrent(match);
   }
