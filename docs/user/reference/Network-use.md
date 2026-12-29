@@ -91,7 +91,7 @@ To stop all of these, turn off **Settings → RSS Dashboard → General → Prox
 
 ### Live lists in Discover
 
-_Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop one, turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover** in **Settings → RSS Dashboard → General → Global feeds**, or in the menu next to **Add all** in Discover.
+_Added in 3.0.0._ While Discover is open, the plugin loads these public lists. It keeps each one on your device for a day. The requests contain nothing about you or your feeds, except the region in the first row. To stop one, turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover** in **Settings → RSS Dashboard → General → Global feeds**, or in the menu at the top of a topic in Discover.
 
 | Contacts                                                         | When              | What is sent                                                                                                                          |
 | ---------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

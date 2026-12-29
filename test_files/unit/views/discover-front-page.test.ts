@@ -217,11 +217,11 @@ describe("Discover front page (#2322)", () => {
       expect(requests.join()).not.toContain("bearblog.dev");
     });
 
-    it("switches a source from the menu next to Add all", async () => {
+    it("switches a source from the header menu", async () => {
       const view = front();
       await settle();
       button(view.parent, "See all Videos").click();
-      button(view.parent, "Sort and live lists").click();
+      button(view.parent, "View and type").click();
       choose("Apple Podcasts");
       expect(view.settings.discoverSources?.apple).toBe(false);
       expect(view.host.saveSettings).toHaveBeenCalled();

@@ -81,7 +81,7 @@ Discover helps you find feeds. It comes with a list of 200 selected feeds, and o
 
 > **Screenshot placeholder:** Discover in the dashboard with a topic selected and one feed added.
 
-**Add all**, in the first row, adds every feed in the list that you do not have yet. It first shows how many feeds that is and lets you choose the folder. The menu icon next to it sorts the list and switches each live list on or off. **View and type** (the menu icon) switches between a list and cards, and shows only one type of feed, such as **Podcast**.
+**Add all**, in the first row, adds every feed in the list that you do not have yet. It first shows how many feeds that is and lets you choose the folder. **View and type** (the menu icon) switches between a list and cards, and shows only one type of feed, such as **Podcast**. The same menu sorts the list and switches each live list on or off.
 
 The first page of Discover also has these:
 
@@ -90,7 +90,7 @@ The first page of Discover also has these:
 - **Videos** shows YouTube channels: some that come with the plugin, and small channels from a list that Kagi keeps.
 - **New on the Small Web** shows recent posts from independent blogs.
 
-The podcasts, small channels and blog posts are live lists. The plugin loads them from Apple, Kagi and Bear Blog while Discover is open. To stop this, go to **Settings → RSS Dashboard → General → Global feeds** and turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover**. The menu next to **Add all** has the same switches. See [Network use](../reference/Network-use.md#live-lists-in-discover).
+The podcasts, small channels and blog posts are live lists. The plugin loads them from Apple, Kagi and Bear Blog while Discover is open. To stop this, go to **Settings → RSS Dashboard → General → Global feeds** and turn off **Kagi in Discover**, **Apple Podcasts in Discover** or **Bear Blog in Discover**. The menu icon at the top of a topic has the same switches. See [Network use](../reference/Network-use.md#live-lists-in-discover).
 
 After you add a podcast or video feed, the plugin asks whether its new items should go to your [queue](../how-to/Queue-podcasts-and-videos.md). Select **Never show again** to stop the question. To turn it back on, go to **Settings → RSS Dashboard → Media → Queue** and turn on **Ask about the queue after adding a feed**.
 

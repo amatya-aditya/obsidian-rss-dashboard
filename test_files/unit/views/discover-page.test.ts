@@ -102,7 +102,7 @@ describe("Discover page in the dashboard (#2322)", () => {
 
   it("remembers the sorting and the layout", () => {
     const view = setup();
-    button(view.parent, "Sort and live lists").click();
+    button(view.parent, "View and type").click();
     choose("Z to A");
     button(view.parent, "View and type").click();
     choose("Cards");

@@ -844,14 +844,6 @@ export class DiscoverPage {
         ? "You have all of these"
         : `${left.length} of ${shown.length} not added yet`,
     );
-    createIconButton({
-      parent: row,
-      cls: "rss-dashboard-hamburger-button clickable-icon",
-      label: "Sort and live lists",
-      icon: "menu",
-      hasPopup: "menu",
-      onClick: (event) => this.openSortMenu(event),
-    }).dataset.discoverKey = "sort";
     const isAdding = this.adder.isAddingAll();
     const button = createLabelButton(row, {
       icon: isAdding ? "loader-2" : "plus",
@@ -892,36 +884,6 @@ export class DiscoverPage {
 
   // --- Menus ---
 
-  private openSortMenu(event: MouseEvent): void {
-    const menu = new Menu();
-    for (const sort of Object.keys(DISCOVER_SORTS) as DiscoverSort[]) {
-      menu.addItem((item) =>
-        item
-          .setTitle(DISCOVER_SORTS[sort])
-          .setChecked(sort === this.query.sort)
-          .onClick(() => {
-            this.change({ sort });
-            this.saveLook();
-          }),
-      );
-    }
-    menu.addSeparator();
-    menu.addItem((item) => item.setTitle("Live lists").setIsLabel(true));
-    for (const { id, label } of DISCOVER_SOURCES) {
-      menu.addItem((item) =>
-        item
-          .setTitle(label)
-          .setChecked(this.isOn(id))
-          .onClick(() => {
-            this.switchSource(id, !this.isOn(id));
-            void this.host.saveSettings();
-            this.draw();
-          }),
-      );
-    }
-    showBelow(menu, event.currentTarget as HTMLElement);
-  }
-
   private openViewMenu(event: MouseEvent): void {
     const menu = new Menu();
     const layouts: [DiscoverLayout, string][] = [
@@ -953,7 +915,37 @@ export class DiscoverPage {
           .onClick(() => this.change({ type })),
       );
     }
+    menu.addSeparator();
+    this.addSortAndSources(menu);
     showBelow(menu, event.currentTarget as HTMLElement);
+  }
+
+  private addSortAndSources(menu: Menu): void {
+    for (const sort of Object.keys(DISCOVER_SORTS) as DiscoverSort[]) {
+      menu.addItem((item) =>
+        item
+          .setTitle(DISCOVER_SORTS[sort])
+          .setChecked(sort === this.query.sort)
+          .onClick(() => {
+            this.change({ sort });
+            this.saveLook();
+          }),
+      );
+    }
+    menu.addSeparator();
+    menu.addItem((item) => item.setTitle("Live lists").setIsLabel(true));
+    for (const { id, label } of DISCOVER_SOURCES) {
+      menu.addItem((item) =>
+        item
+          .setTitle(label)
+          .setChecked(this.isOn(id))
+          .onClick(() => {
+            this.switchSource(id, !this.isOn(id));
+            void this.host.saveSettings();
+            this.draw();
+          }),
+      );
+    }
   }
 }
 
