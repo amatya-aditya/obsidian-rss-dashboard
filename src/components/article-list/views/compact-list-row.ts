@@ -7,39 +7,15 @@ import {
   DEFAULT_TAG_APPEARANCE_SETTINGS,
   type TagAppearanceSettings,
 } from "../../../utils/tag-colors";
-import { renderTagChips } from "../utils/tag-layout-utils";
 import type { ListViewContext } from "./list-view-renderer";
 import type { ViewDeps } from "./view-types";
 
 /** Marks a one-line row; the in-place tag sync also looks for it. */
 export const COMPACT_ROW_CLASS = "rss-dashboard-compact-row";
-const COMPACT_MAIN_CLASS = "rss-dashboard-compact-main";
-const COMPACT_PREVIEW_CLASS = "rss-dashboard-compact-preview";
 
 const TAG_MARKS_CLASS = "rss-dashboard-compact-tag-marks";
 /** More tags than this show as a number, to leave room for the feed name. */
 const MAX_TAG_MARKS = 4;
-
-/**
- * How much room the tag names need, as an upper limit in characters. A chip's
- * padding and gap take about as much room as TAG_CHIP_EXTRA characters.
- */
-const TAG_WIDTHS = [
-  { width: "small", maxChars: 14 },
-  { width: "medium", maxChars: 22 },
-  { width: "large", maxChars: 30 },
-] as const;
-const TAG_CHIP_EXTRA = 4;
-
-function getTagWidth(tags: Tag[]): string {
-  const chars = tags.reduce(
-    (sum, tag) => sum + tag.name.length + TAG_CHIP_EXTRA,
-    0,
-  );
-  return (
-    TAG_WIDTHS.find(({ maxChars }) => chars <= maxChars)?.width ?? "x-large"
-  );
-}
 
 /** The state icons of the narrow layout. The row's state class shows each one. */
 const STATE_MARKS = [
@@ -48,18 +24,8 @@ const STATE_MARKS = [
   { state: "saved", icon: "save", label: "Saved" },
 ] as const;
 
-/** The tag chips' place on a compact row: after the preview, as the tag icons. */
-export function createCompactTagContainer(
-  articleEl: HTMLElement,
-): HTMLElement | null {
-  const mainEl = articleEl.querySelector<HTMLElement>(`.${COMPACT_MAIN_CLASS}`);
-  return mainEl?.createDiv("rss-dashboard-tag-container") ?? null;
-}
-
 /**
- * Redraws the tag icons, one per tag in the tag's color. They show in the narrow
- * layout, and on a one-line row that has no room for the tag names: the
- * stylesheet compares the row's tag width with the width of the list.
+ * Redraws the tag icons, one per tag in the tag's color.
  * Does nothing on a row that is not compact.
  */
 export function renderCompactTagMarks(
@@ -71,7 +37,6 @@ export function renderCompactTagMarks(
     `.${TAG_MARKS_CLASS}`,
   );
   if (!tagMarksEl) return;
-  articleEl.dataset.tagWidth = getTagWidth(tags);
   tagMarksEl.empty();
   tagMarksEl.setAttribute(
     "aria-label",
@@ -111,7 +76,7 @@ export function renderCompactRow(
   deps.createArticleActionButtons(starEl, article, "star");
 
   // The narrow layout has no buttons, so it shows the states as plain icons. A
-  // one-line row uses only the tag icons, when the tag names do not fit.
+  // one-line row uses only the tag icons.
   const marksEl = contentEl.createSpan("rss-dashboard-compact-marks");
   for (const { state, icon, label } of STATE_MARKS) {
     const markEl = marksEl.createSpan({
@@ -137,7 +102,7 @@ export function renderCompactRow(
     setTooltip(sourceEl, article.feedTitle);
   }
 
-  const mainEl = contentEl.createDiv(COMPACT_MAIN_CLASS);
+  const mainEl = contentEl.createDiv("rss-dashboard-compact-main");
   const titleEl = mainEl.createDiv(
     "rss-dashboard-article-title rss-dashboard-compact-title",
   );
@@ -151,13 +116,7 @@ export function renderCompactRow(
 
   const preview = getArticlePreviewSummaryText(article);
   if (preview) {
-    mainEl.createDiv({ cls: COMPACT_PREVIEW_CLASS, text: preview });
-  }
-  if (article.tags?.length) {
-    const tagsEl = createCompactTagContainer(articleEl);
-    if (tagsEl) {
-      renderTagChips(tagsEl, article.tags, tagSettings);
-    }
+    mainEl.createDiv({ cls: "rss-dashboard-compact-preview", text: preview });
   }
 
   const dateEl = contentEl.createSpan({

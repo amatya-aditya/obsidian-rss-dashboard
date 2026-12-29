@@ -160,29 +160,6 @@
   white-space: nowrap;
 }
 
-.rss-dashboard-compact-main .rss-dashboard-tag-container {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: nowrap;
-  gap: 4px;
-  max-width: 40%;
-  margin: 0;
-  margin-inline-start: auto;
-  overflow: hidden;
-}
-
-/* A chip that still does not fit ends in "…" instead of wrapping. */
-.rss-dashboard-compact-main .rss-dashboard-tag-badge {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rss-dashboard-compact-main .rss-dashboard-tag-overflow {
-  flex: none;
-}
-
 .rss-dashboard-compact-row .rss-dashboard-compact-source {
   display: flex;
   flex-wrap: nowrap;
@@ -360,52 +337,20 @@
     }
   }
 
-  /* The tag icons come before the title in the row, but show after it. */
+  /* The tag icons come before the title in the row, but show after it. Without
+     a box of its own, their group leaves no gap in a row without tags. */
   .rss-dashboard-compact-row .rss-dashboard-compact-marks {
+    display: contents;
+  }
+
+  .rss-dashboard-compact-marks .rss-dashboard-compact-tag-marks {
+    flex: none;
     order: 1;
   }
 
   .rss-dashboard-compact-row .rss-dashboard-compact-time,
   .rss-dashboard-compact-row .rss-dashboard-compact-actions {
     order: 2;
-  }
-}
-
-/* Tag names that do not fit give way to the tag icons. Each limit is the list
-   width where 40% of the title's room holds the names of that tag width. */
-@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 770px) {
-  .rss-dashboard-compact-row[data-tag-width="medium"]
-    .rss-dashboard-tag-container {
-    display: none;
-  }
-
-  .rss-dashboard-compact-row[data-tag-width="medium"]
-    .rss-dashboard-compact-marks {
-    display: flex;
-  }
-}
-
-@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 920px) {
-  .rss-dashboard-compact-row[data-tag-width="large"]
-    .rss-dashboard-tag-container {
-    display: none;
-  }
-
-  .rss-dashboard-compact-row[data-tag-width="large"]
-    .rss-dashboard-compact-marks {
-    display: flex;
-  }
-}
-
-@container rss-dashboard-compact-list (min-width: 601px) and (max-width: 1200px) {
-  .rss-dashboard-compact-row[data-tag-width="x-large"]
-    .rss-dashboard-tag-container {
-    display: none;
-  }
-
-  .rss-dashboard-compact-row[data-tag-width="x-large"]
-    .rss-dashboard-compact-marks {
-    display: flex;
   }
 }
 
@@ -433,7 +378,6 @@
   }
 
   .rss-dashboard-compact-row .rss-dashboard-action-toolbar,
-  .rss-dashboard-compact-main .rss-dashboard-tag-container,
   .rss-dashboard-compact-main .rss-dashboard-compact-preview {
     display: none;
   }
