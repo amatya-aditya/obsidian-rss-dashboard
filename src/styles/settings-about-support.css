@@ -24,6 +24,22 @@
   position: relative;
 }
 
+/* On a phone Obsidian puts a row's control under its name. The control here is
+ * only the external link icon, so it stays on the line of the name. */
+.is-phone .modal .setting-group .setting-item.rss-dashboard-about-link-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.is-phone
+  .modal
+  .setting-group
+  .setting-item.rss-dashboard-about-link-row
+  .setting-item-control {
+  flex: 0 0 auto;
+  width: auto;
+}
+
 .rss-dashboard-about-row-link {
   color: var(--text-normal);
   text-decoration: none;

@@ -97,12 +97,13 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Status and actions
 
-| Setting                     | What it does                                                                                                                                                                                                                                                             | Default |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
-| Storage status              | The current storage mode, folders, number of feeds and last check.                                                                                                                                                                                                       |         |
-| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                                                                                                                                                                            |         |
-| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                                                                                                                                                                             |         |
-| Storage actions             | Repair shard files, or import/export a portable data bundle (everything), a feed bundle (feeds, folders, tags, articles, and article state — no app settings), or a settings bundle (app preferences, including storage settings) for desktop/mobile transfer workflows. |         |
+| Setting                     | What it does                                                                                                           | Default |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| Storage status              | The current storage mode, folders, number of feeds and last repair.                                                    |         |
+| Storage health check        | Compare the storage files with your feeds, and copy a report.                                                          |         |
+| Leftover article state file | Shown when an article state file remains in a folder that is no longer used.                                           |         |
+| Repair storage              | Write the shard files again from the articles loaded on this device. Use it when the health check finds missing files. |         |
+| Import and export           | To back up your data or move it to another device, use the Import/Export page of these settings.                       |         |
 
 ## Display
 
