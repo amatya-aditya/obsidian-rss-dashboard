@@ -78,6 +78,7 @@ export const SHORTCUT_SECTIONS: ShortcutSection[] = [
       { key: "= / +", desc: "Increase font size" },
       { key: "- / _", desc: "Decrease font size" },
       { key: "0", desc: "Reset font size" },
+      { key: "Ctrl + f / Cmd + f", desc: "Find in article" },
     ],
   },
   {

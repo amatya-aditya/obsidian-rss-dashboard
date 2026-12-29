@@ -151,6 +151,7 @@ import {
   syncReaderReadButton,
   syncReaderStarButton,
 } from "../components/reader-toolbar";
+import { ReaderFind } from "../components/reader-find-bar";
 import {
   showReaderMenu,
   type ReaderCoverAction,
@@ -369,6 +370,14 @@ export class RssDashboardView extends ItemView {
     listener: () => void;
   } | null = null;
   private inlineArticle: FeedItem | null = null;
+  private readonly find = new ReaderFind(() => {
+    const content = this.containerEl.querySelector<HTMLElement>(
+      ".inline-reader-content",
+    );
+    return this.inlineArticle && content
+      ? { content, item: this.inlineArticle }
+      : null;
+  });
   private inlineTagsDropdownCleanup: (() => void) | null = null;
   private inlineTagsDropdownPortal: HTMLElement | null = null;
   private inlineTagsDropdownAnchor: HTMLElement | null = null;
@@ -444,6 +453,7 @@ export class RssDashboardView extends ItemView {
 
     this.scope = new Scope(this.app?.scope || undefined);
     this.setupScope();
+    this.find.registerHotkey(this.scope);
   }
 
   getViewType(): string {
@@ -1641,6 +1651,7 @@ export class RssDashboardView extends ItemView {
     this.articleRenderer?.cancelPendingDisplay();
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
+    const findHadFocus = this.find.hasFocus;
 
     try {
       this.syncInlineSwipeOriginTracking();
@@ -1740,6 +1751,7 @@ export class RssDashboardView extends ItemView {
         articlesIgnoringAge,
       );
     } finally {
+      this.find.redrawn(findHadFocus);
       this.isRenderInProgress = false;
 
       if (this.hasPendingRender) {
@@ -4067,6 +4079,7 @@ export class RssDashboardView extends ItemView {
     const layout = contentContainer?.parentElement;
 
     this.inlineArticle = null;
+    this.find.close();
     void this.render();
 
     if (!overlay || !layout) return;
@@ -5511,6 +5524,7 @@ export class RssDashboardView extends ItemView {
     this.clearArticleSelection();
     this.closeInlineTagsDropdown();
     this.closeInlineReaderFormatPortal(true);
+    this.find.close();
     this.articleRenderer?.cancelPendingDisplay();
     clearViewReady(this.containerEl);
     this.finishInlineReturnAnimation();
@@ -6458,6 +6472,7 @@ export class RssDashboardView extends ItemView {
             settings: this.settings,
             addQueueItems: (menu, item) => this.addQueueItems(menu, item),
             coverAction: this.getReaderCoverAction(article),
+            onFind: () => this.find.open(),
           }),
         )(),
     });
