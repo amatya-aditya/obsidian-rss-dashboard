@@ -15,18 +15,19 @@ const ALL_EXPECTED_IDS = [
   "sort",
   "collapseAll",
   "settings",
+  "toggleSidebar",
 ];
 
 describe("SIDEBAR_ICONS registry", () => {
-  it("contains all 9 expected IDs", () => {
+  it("contains all expected IDs", () => {
     const actualIds = SIDEBAR_ICONS.map((icon) => icon.id);
     for (const id of ALL_EXPECTED_IDS) {
       expect(actualIds).toContain(id);
     }
   });
 
-  it("has exactly 10 entries", () => {
-    expect(SIDEBAR_ICONS).toHaveLength(10);
+  it("has exactly 11 entries", () => {
+    expect(SIDEBAR_ICONS).toHaveLength(11);
   });
 
   it("has no duplicate IDs", () => {
@@ -61,8 +62,8 @@ describe("SIDEBAR_ICONS registry", () => {
 });
 
 describe("SIDEBAR_ICON_IDS", () => {
-  it("contains exactly 10 IDs", () => {
-    expect(SIDEBAR_ICON_IDS).toHaveLength(10);
+  it("contains exactly 11 IDs", () => {
+    expect(SIDEBAR_ICON_IDS).toHaveLength(11);
   });
 
   it("has no duplicates", () => {

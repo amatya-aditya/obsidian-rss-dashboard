@@ -185,6 +185,7 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | Sort                          | Show the Sort icon in the sidebar header.                                  | On      |
 | Collapse all                  | Show the Collapse all icon in the sidebar header.                          | On      |
 | Settings                      | Show the Settings icon in the sidebar header.                              | On      |
+| Toggle sidebar                | Show the Toggle sidebar icon in the sidebar header.                        | Off     |
 | Reset icon order & visibility | Show all toolbar icons again, in the original order.                       |         |
 
 ### Feed icons

@@ -65,6 +65,13 @@ export const SIDEBAR_ICONS: SidebarIconConfig[] = [
     lucideIcon: "settings",
     settingKey: "hideIconSettings",
   },
+  // Off by default: the dashboard header has the same button.
+  {
+    id: "toggleSidebar",
+    label: "Toggle sidebar",
+    lucideIcon: "sidebar",
+    settingKey: "hideIconToggleSidebar",
+  },
 ];
 
 export const SIDEBAR_ICON_IDS: string[] = SIDEBAR_ICONS.map((icon) => icon.id);

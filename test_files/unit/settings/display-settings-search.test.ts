@@ -106,6 +106,7 @@ const NOT_ON_DISPLAY_PAGE: string[] = [
   "display.hideIconSort",
   "display.hideIconCollapseAll",
   "display.hideIconSettings",
+  "display.hideIconToggleSidebar",
   "display.hideIconDivider",
   "display.hideToolbarEntirely",
   "display.iconOrder",

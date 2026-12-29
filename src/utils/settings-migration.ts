@@ -35,6 +35,9 @@ export function migrateDisplaySettings(display: Record<string, unknown>): void {
       display[field] = false;
     }
   }
+  if (display.hideIconToggleSidebar === undefined) {
+    display.hideIconToggleSidebar = true;
+  }
 
   if (display.iconOrder === undefined) {
     display.iconOrder = [...CANONICAL_ICON_ORDER];
