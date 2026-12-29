@@ -8,7 +8,7 @@ harness in [cdp-drive.md](./cdp-drive.md). Every command takes
 
 A podcast check turns on the player, so a capture of the episode list instead of
 it proves nothing. The player sits at the top of the Reader, above a collapsed
-**Episode details** disclosure (notes and metadata, no rows) and a separate
+**About** tab (notes and metadata, no rows) and a separate
 episode-list section, so scrolling one pane to browse episodes is enough to drop
 the transport row out of frame.
 
@@ -28,7 +28,7 @@ In a `repl` script the flag goes on the step: `@shot player.png --focus
 target or contains it and otherwise just frames the match; the selector resolves
 with `querySelector`, so the first match wins. A capture of transport, chapter or
 download state must show the transport row and the element the check is about; a
-notes check frames **Episode details** instead, with no transport row.
+notes check frames the **About** tab instead, with no transport row.
 
 Selectors the podcast checks use, from the player down:
 
@@ -40,7 +40,7 @@ Selectors the podcast checks use, from the player down:
 | Chapter line, sleep band                                  | `.podcast-chapter-label`, `.podcast-sleep-band`                                                                                                                            |
 | Download status line, its Cancel/Undo action              | `.podcast-download-status-text`, `.podcast-download-status .podcast-download-status-action`                                                                                |
 | Speed, sleep timer                                        | `.rss-speed-control`, `.rss-sleep-timer-btn`                                                                                                                               |
-| Episode details disclosure (collapsed by default)         | `details.podcast-episode-details`, `details.podcast-episode-details > summary`                                                                                             |
+| Episode tabs, the open panel                              | `.podcast-episode-tab` (`[aria-selected="true"]`), `.podcast-episode-tab-panel:not([hidden])`                                                                              |
 | Episode list and one row (section below the player)       | `.podcast-episode-list-section`, `.episode-list`, `.episode-list-row-container` (`.active`, `:nth-child(n)`), `.episode-list-row`, `.episode-list-audio-action`            |
 | Filtering the dashboard to the podcast feed               | `.rss-dashboard-sidebar .rss-dashboard-feed.podcast-feed`                                                                                                                  |
 | Download via the Reader toolbar                           | `[data-rss-action="save"]` then `.menu-item-title` (first is `Download podcast audio`; the inline reader has its own `save` action, so scope the click to the Reader leaf) |
