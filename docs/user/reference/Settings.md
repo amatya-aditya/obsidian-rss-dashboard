@@ -175,8 +175,6 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | Folders badge   | Show the unread count badge on folder rows. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.       | On, #d85b9f |
 | Feeds badge     | Show the unread count badge on feed rows. Use the switch to turn it on or off, then pick its color or type a hex value. The buttons set the colored background, bold, italic and underline.         | On, #8e44ad |
 
-Each row also has four buttons. **Background** draws the colored chip behind the count and is on by default; with it off, only the number shows, in the theme's muted text color. **B**, **I** and **U** make the number bold, italic or underlined, in any combination.
-
 ### Icon visibility
 
 | Setting                       | What it does                                                               | Default |
