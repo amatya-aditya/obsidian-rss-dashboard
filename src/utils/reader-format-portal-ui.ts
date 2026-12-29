@@ -3,6 +3,7 @@ import { closeOnAndroidBack } from "./android-back-guard";
 import type { ReaderFormatSettings } from "../types/types";
 import { createIconButton } from "./icon-button";
 import { isNarrowViewport } from "./platform-utils";
+import { READER_TEXT_WIDTHS } from "./reader-text-width";
 
 export type ReaderFormatPortalOptions = {
   app?: App;
@@ -18,7 +19,17 @@ export type ReaderFormatPortalOptions = {
 
 type ReaderFormatPortalClose = (flushSave: boolean) => void;
 type IconButtonOptions = { cls: string; label: string; icon: string };
-type StepperSettingKey = "fontScalePct" | "lineHeightPct";
+type StepperSettingKey = "fontScalePct" | "lineHeightPct" | "paragraphWidth";
+type ChoiceSettingKey =
+  "fontFamily" | "textAlign" | "paragraphSpacing" | "colors";
+type ChoiceRowOptions<K extends ChoiceSettingKey> = {
+  controlsContainer: HTMLElement;
+  format: ReaderFormatSettings;
+  settingKey: K;
+  label: string;
+  choices: Array<{ value: ReaderFormatSettings[K]; label: string }>;
+  onFormatMutated: () => void;
+};
 type StepperRowOptions = {
   controlsContainer: HTMLElement;
   format: ReaderFormatSettings;
@@ -40,6 +51,7 @@ type DesktopDropdownOptions = {
 
 type ReaderFormatPortalControlOptions = Pick<
   ReaderFormatPortalOptions,
+  | "anchor"
   | "format"
   | "defaults"
   | "applyFormat"
@@ -104,16 +116,13 @@ function createStepperRow(options: StepperRowOptions): { sync: () => void } {
   };
 
   const stepValue = (direction: -1 | 1) => {
-    const currentIndex = values.indexOf(format[settingKey]);
-    const safeIndex = currentIndex >= 0 ? currentIndex : 0;
-    const nextIndex = Math.max(
-      0,
-      Math.min(values.length - 1, safeIndex + direction),
-    );
-    const nextValue = values[nextIndex] ?? values[0] ?? format[settingKey];
-    if (nextValue === format[settingKey]) {
-      return;
-    }
+    // The stored value can lie between two presets.
+    const current = format[settingKey];
+    const nextValue =
+      direction === 1
+        ? values.find((value) => value > current)
+        : values.filter((value) => value < current).pop();
+    if (nextValue === undefined) return;
     format[settingKey] = nextValue;
     updateValue();
     onFormatMutated();
@@ -145,147 +154,190 @@ function createStepperRow(options: StepperRowOptions): { sync: () => void } {
   return { sync: updateValue };
 }
 
-function createReaderFormatControls(
-  options: ReaderFormatPortalControlOptions,
-): void {
-  const {
-    controlsContainer,
-    format,
-    defaults,
-    applyFormat,
-    scheduleSave,
-    openReaderDisplaySettings,
-    isMobile,
-    close,
-  } = options;
-  const onFormatMutated = () => {
-    applyFormat();
-    scheduleSave();
-  };
-  const fontRow = controlsContainer.createDiv({
-    cls: "rss-reader-format-row rss-reader-format-row--font",
+function createChoiceRow<K extends ChoiceSettingKey>(
+  options: ChoiceRowOptions<K>,
+): { sync: () => void } {
+  const { controlsContainer, format, settingKey, label, choices } = options;
+  const row = controlsContainer.createDiv({
+    cls: "rss-reader-format-row",
+    attr: { "data-setting": settingKey },
   });
-  fontRow.createDiv({
-    cls: "rss-reader-format-label",
-    text: "Font",
+  row.createDiv({ cls: "rss-reader-format-label", text: label });
+  const group = row.createDiv({
+    cls: "rss-reader-format-choices",
+    attr: { role: "group", "aria-label": label },
   });
-  const fontButtons = fontRow.createDiv({
-    cls: "rss-reader-format-font-buttons",
-  });
-  const fontButtonsByValue = new Map<
-    ReaderFormatSettings["fontFamily"],
-    HTMLButtonElement
-  >();
-  const syncFontButtons = () => {
-    fontButtonsByValue.forEach((button, value) => {
-      button.classList.toggle("is-active", value === format.fontFamily);
+
+  const buttons = choices.map((choice) => {
+    const button = group.createEl("button", {
+      cls: `rss-reader-format-choice rss-reader-format-choice--${settingKey}-${choice.value}`,
+      text: choice.label,
+      attr: { type: "button", "data-value": choice.value },
     });
-  };
-  const fontOptions: Array<{
-    value: ReaderFormatSettings["fontFamily"];
-    label: string;
-  }> = [
-    { value: "default", label: "Theme default" },
-    { value: "serif", label: "Serif" },
-    { value: "sans", label: "Sans" },
-    { value: "mono", label: "Mono" },
-  ];
-  fontOptions.forEach((option) => {
-    const button = fontButtons.createEl("button", {
-      cls: `rss-reader-format-font-button rss-reader-format-font-button--${option.value}`,
-      text: option.label,
-    });
-    button.type = "button";
-    button.dataset.value = option.value;
-    button.setAttribute(
-      "aria-pressed",
-      String(option.value === format.fontFamily),
-    );
     button.addEventListener("click", (event) => {
       runButtonAction(event, () => {
-        if (format.fontFamily === option.value) {
-          return;
-        }
-        format.fontFamily = option.value;
-        syncFontButtons();
-        fontButtonsByValue.forEach((btn, value) => {
-          btn.setAttribute("aria-pressed", String(value === format.fontFamily));
-        });
-        onFormatMutated();
+        if (format[settingKey] === choice.value) return;
+        format[settingKey] = choice.value;
+        sync();
+        options.onFormatMutated();
       });
     });
-    fontButtonsByValue.set(option.value, button);
-  });
-  syncFontButtons();
-
-  const fontSizeRow = createStepperRow({
-    controlsContainer,
-    format,
-    settingKey: "fontScalePct",
-    label: "Font size",
-    values: [80, 90, 100, 110, 120, 130, 150, 175, 200],
-    onFormatMutated,
-  });
-  const lineHeightRow = createStepperRow({
-    controlsContainer,
-    format,
-    settingKey: "lineHeightPct",
-    label: "Line height",
-    values: [100, 110, 120, 130, 140, 150, 160, 180, 200],
-    onFormatMutated,
+    return { button, value: choice.value };
   });
 
-  const footer = controlsContainer.createDiv({
-    cls: "rss-reader-format-footer",
+  const sync = () => {
+    buttons.forEach(({ button, value }) => {
+      const active = format[settingKey] === value;
+      button.classList.toggle("is-active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+  };
+  sync();
+  return { sync };
+}
+
+function createFormatHeader(
+  controlsContainer: HTMLElement,
+  actions: { reset: () => void; openSettings: () => void; close: () => void },
+): void {
+  const header = controlsContainer.createDiv({
+    cls: "rss-reader-format-header",
   });
+  header.createDiv({ cls: "rss-reader-format-title", text: "Text" });
   createFormatIconButton(
-    footer,
+    header,
     {
       cls: "rss-reader-format-reset-button",
       label: "Reset reader format",
       icon: "rotate-ccw",
     },
-    () => {
-      Object.assign(format, defaults);
-      fontSizeRow.sync();
-      lineHeightRow.sync();
-      syncFontButtons();
-      fontButtonsByValue.forEach((button, value) => {
-        button.setAttribute(
-          "aria-pressed",
-          String(value === format.fontFamily),
-        );
-      });
-      onFormatMutated();
-    },
+    actions.reset,
   );
   createFormatIconButton(
-    footer,
+    header,
     {
       cls: "rss-reader-format-settings-button",
       label: "Open reader display settings",
       icon: "settings-2",
     },
-    () => {
+    actions.openSettings,
+  );
+  createFormatIconButton(
+    header,
+    {
+      cls: "rss-reader-format-close-button",
+      label: "Close text settings",
+      icon: "x",
+    },
+    actions.close,
+  );
+}
+
+function createReaderFormatControls(
+  options: ReaderFormatPortalControlOptions,
+): void {
+  const { anchor, controlsContainer, format, defaults, close } = options;
+  const onFormatMutated = () => {
+    options.applyFormat();
+    options.scheduleSave();
+  };
+  const shared = { controlsContainer, format, onFormatMutated };
+
+  createFormatHeader(controlsContainer, {
+    reset: () => {
+      Object.assign(format, defaults);
+      rows.forEach((row) => row.sync());
+      onFormatMutated();
+    },
+    openSettings: () => {
       // Close first: the modal returns focus to whatever holds it on opening,
       // and this button is about to be removed.
       close(true);
-      openReaderDisplaySettings();
+      options.openReaderDisplaySettings();
     },
-  );
-
-  if (isMobile) {
-    const doneButton = controlsContainer.createEl("button", {
-      cls: "mod-cta rss-reader-format-done-cta",
-      text: "Done",
-    });
-    doneButton.type = "button";
-    doneButton.addEventListener("click", (event: MouseEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
+    close: () => {
       close(true);
-    });
+      anchor.focus();
+    },
+  });
+
+  const rows = [
+    createChoiceRow({
+      ...shared,
+      settingKey: "colors",
+      label: "Colors",
+      choices: [
+        { value: "default", label: "Theme" },
+        { value: "light", label: "Light" },
+        { value: "sepia", label: "Sepia" },
+        { value: "dark", label: "Dark" },
+      ],
+    }),
+    createChoiceRow({
+      ...shared,
+      settingKey: "fontFamily",
+      label: "Font",
+      choices: [
+        { value: "default", label: "Theme" },
+        { value: "serif", label: "Serif" },
+        { value: "sans", label: "Sans" },
+        { value: "mono", label: "Mono" },
+      ],
+    }),
+    createStepperRow({
+      ...shared,
+      settingKey: "fontScalePct",
+      label: "Font size",
+      values: [80, 90, 100, 110, 120, 130, 150, 175, 200],
+    }),
+    createStepperRow({
+      ...shared,
+      settingKey: "lineHeightPct",
+      label: "Line height",
+      values: [100, 110, 120, 130, 140, 150, 160, 180, 200],
+    }),
+    createChoiceRow({
+      ...shared,
+      settingKey: "textAlign",
+      label: "Alignment",
+      choices: [
+        { value: "justify", label: "Justify" },
+        { value: "left", label: "Left" },
+      ],
+    }),
+    createChoiceRow({
+      ...shared,
+      settingKey: "paragraphSpacing",
+      label: "Paragraphs",
+      choices: [
+        { value: "default", label: "Theme" },
+        { value: "tight", label: "Tight" },
+        { value: "normal", label: "Normal" },
+        { value: "loose", label: "Loose" },
+      ],
+    }),
+  ];
+  // A phone always uses the full width, see readerMaxWidth().
+  if (!options.isMobile) {
+    rows.push(
+      createStepperRow({
+        ...shared,
+        settingKey: "paragraphWidth",
+        label: "Text width",
+        values: READER_TEXT_WIDTHS,
+      }),
+    );
   }
+}
+
+/** Keeps the sheet above Obsidian's floating bottom buttons on phones. */
+function keepAboveNavbar(sheet: HTMLElement, viewportHeight: number): void {
+  const navbar = sheet.ownerDocument
+    .querySelector<HTMLElement>(".mobile-navbar")
+    ?.getBoundingClientRect();
+  if (!navbar || navbar.height <= 0) return;
+  const offset = Math.round(viewportHeight - navbar.top);
+  sheet.style.setProperty("bottom", `${Math.max(0, offset) + 8}px`);
 }
 
 function configureMobileViewport(
@@ -295,6 +347,7 @@ function configureMobileViewport(
   const syncMobileViewportHeight = () => {
     const visualViewport = targetWindow.visualViewport;
     const viewportHeight = visualViewport?.height ?? targetWindow.innerHeight;
+    keepAboveNavbar(portalDropdown, targetWindow.innerHeight);
     const computed = targetWindow.getComputedStyle(portalDropdown);
     const bottomOffset = Number.parseFloat(computed.bottom || "0") || 0;
     const maxHeight = Math.min(
@@ -446,6 +499,7 @@ export function createReaderFormatPortal(options: ReaderFormatPortalOptions): {
   };
 
   createReaderFormatControls({
+    anchor,
     controlsContainer,
     format,
     defaults,

@@ -1471,6 +1471,34 @@ body .rss-folder-name-modal {
     inset: -12px -8px;
   }
 
+  /*
+   * The phone drawer puts the icon at the screen edge, so its touch area needs
+   * room on the right. The Queue row below keeps its label in line.
+   */
+  .rss-dashboard-all-feeds-button .rss-dashboard-queue-button-icon {
+    margin-right: 16px;
+  }
+
+  .rss-dashboard-all-feeds-button button.rss-dashboard-all-feeds-icon {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    margin-right: 14px;
+    margin-left: -2px;
+  }
+
+  .rss-dashboard-all-feeds-button button.rss-dashboard-all-feeds-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* At least 44x44, up to the label (#2365). */
+  .rss-dashboard-all-feeds-button button.rss-dashboard-all-feeds-icon::after {
+    content: "";
+    position: absolute;
+    inset: -12px -16px;
+  }
+
   /* Ensure icon containers don't stretch with increased row height */
   .rss-dashboard-feed-icon,
   .rss-dashboard-folder-icon {

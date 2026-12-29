@@ -17,6 +17,7 @@ function createFormat(): ReaderFormatSettings {
     lineHeightPct: 140,
     fontFamily: "default",
     paragraphSpacing: "default",
+    colors: "default",
   };
 }
 

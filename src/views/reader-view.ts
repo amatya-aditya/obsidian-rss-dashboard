@@ -77,6 +77,10 @@ import {
 } from "../utils/swipe-gesture";
 import { createIconButton } from "../utils/icon-button";
 import { renderReaderArticle } from "../components/reader-article";
+import {
+  clearArticleNavigation,
+  renderArticleNavigation,
+} from "../components/reader-article-navigation";
 import { ReaderFind } from "../components/reader-find-bar";
 import { fetchStarredImport } from "../components/reader-starred-import";
 import {
@@ -125,6 +129,7 @@ import {
   saveVersionTooltip,
 } from "../utils/save-version";
 import { createReaderFormatPortal } from "../utils/reader-format-portal";
+import { readerMaxWidth } from "../utils/reader-text-width";
 import { normalizeSubstackImageUrl } from "../utils/substack-image-url";
 import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
 import { getOpenableHttpHref } from "../utils/url-utils";
@@ -1815,7 +1820,7 @@ export class ReaderView extends ItemView {
         this.videoPlayer.setRelatedVideos(this.relatedItems);
       }
       if (!this.settings.media.youtubeFocusMode) {
-        renderSourceFooter(this.readingContainer, item);
+        this.renderFooter(this.readingContainer, item);
       }
     } else {
       const errorContainer = container.createDiv({
@@ -1933,7 +1938,7 @@ export class ReaderView extends ItemView {
       this.syncReaderTitle();
       this.updateToggleButtons();
       this.closeTagsDropdown();
-      renderSourceFooter(this.readingContainer, selectedEpisode);
+      this.renderFooter(this.readingContainer, selectedEpisode);
       void this.syncDashboardSelectionFromPlayer(selectedEpisode);
     };
 
@@ -1975,7 +1980,7 @@ export class ReaderView extends ItemView {
       this.podcastPlayer.loadEpisode(item, fullFeedEpisodes, {
         autoplay: starts,
       });
-      renderSourceFooter(this.readingContainer, item);
+      this.renderFooter(this.readingContainer, item);
     } else {
       const audioUrl = MediaService.extractPodcastAudio(item.description);
       if (audioUrl) {
@@ -2006,7 +2011,7 @@ export class ReaderView extends ItemView {
         this.podcastPlayer.loadEpisode(podcastItem, fullFeedEpisodes, {
           autoplay: starts,
         });
-        renderSourceFooter(this.readingContainer, item);
+        this.renderFooter(this.readingContainer, item);
       } else {
         container.createDiv({
           cls: "rss-reader-error",
@@ -2028,10 +2033,11 @@ export class ReaderView extends ItemView {
     this.syncVideoFocusChrome(hide);
     if (isVideo && this.readingContainer) {
       if (hide) {
+        clearArticleNavigation(this.readingContainer, backButton);
         clearSourceFooter(this.readingContainer, backButton);
       } else {
         if (this.currentItem) {
-          renderSourceFooter(this.readingContainer, this.currentItem);
+          this.renderFooter(this.readingContainer, this.currentItem);
         }
       }
     }
@@ -2187,10 +2193,20 @@ export class ReaderView extends ItemView {
       ),
       fullContent,
       isFullArticle: this.currentContentIsFullArticle,
+      navigation: this.getDashboardView()?.getArticleNavigation(item) ?? null,
       version,
       onRetryFetch: () => void this.retryFullArticleFetch(item),
       onFetchImported: () => void this.handleStarredImportFetchNow(item),
     });
+  }
+
+  /** Ends a podcast or video page; an article's page has its own footer. */
+  private renderFooter(container: HTMLElement, item: FeedItem): void {
+    renderSourceFooter(container, item);
+    renderArticleNavigation(
+      container,
+      this.getDashboardView()?.getArticleNavigation(item) ?? null,
+    );
   }
 
   /** Records or clears the item's remembered fetch failure (#1110). */
@@ -2618,27 +2634,20 @@ export class ReaderView extends ItemView {
     if (format.paragraphSpacing === undefined) {
       format.paragraphSpacing = defaults.paragraphSpacing;
     }
+    format.colors ??= defaults.colors;
 
     return format as ReaderFormatSettings;
   }
 
   private applyReaderFormat(): void {
     const format = this.getReaderFormat();
-    const paragraphWidth = format.paragraphWidth || 100;
     const resolvedFontFamily = this.resolveReaderFontFamily(format.fontFamily);
-
-    let maxWidth = "none";
-    if (paragraphWidth === 100) {
-      maxWidth = "calc(100% - 4px)";
-    } else {
-      maxWidth = `${paragraphWidth}%`;
-    }
 
     setCssProps(this.contentEl, {
       "--rss-reader-body-font-size": `${format.fontScalePct / 100}em`,
       "--rss-reader-font-scale": String(format.fontScalePct / 100),
       "--rss-reader-line-height": String(format.lineHeightPct / 100),
-      "--rss-reader-max-width": maxWidth,
+      "--rss-reader-max-width": readerMaxWidth(format.paragraphWidth),
       "--rss-reader-font-family": resolvedFontFamily,
     });
 
@@ -2646,6 +2655,7 @@ export class ReaderView extends ItemView {
     this.contentEl.dataset.rssReaderAlign = format.textAlign;
     this.contentEl.dataset.rssReaderFont = format.fontFamily;
     this.contentEl.dataset.rssReaderParagraph = format.paragraphSpacing;
+    this.contentEl.dataset.rssReaderColors = format.colors;
   }
 
   private toggleReaderFormatDropdown(anchor: HTMLElement): void {
@@ -3008,7 +3018,7 @@ export class ReaderView extends ItemView {
         text: "No related videos found",
       });
     }
-    renderSourceFooter(this.readingContainer, item);
+    this.renderFooter(this.readingContainer, item);
   }
 }
 

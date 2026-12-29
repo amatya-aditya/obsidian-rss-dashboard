@@ -1,14 +1,15 @@
+import { setIcon } from "obsidian";
 import type { FeedItem } from "../types/types";
 import type { FullArticleFetchResult } from "./fetch-helpers";
 import { getOpenableHttpHref } from "./url-utils";
 
-export const FETCH_FAILURE_TIMEOUT_TEXT =
-  "Couldn't load the full article: the page timed out.";
-export const FETCH_FAILURE_NETWORK_TEXT =
-  "Couldn't load the full article: the page could not be loaded.";
+export const FETCH_FAILURE_FEED_TEXT_TITLE = "This is only the feed's text";
+export const FETCH_FAILURE_NO_TEXT_TITLE = "Couldn't load the full article";
+export const FETCH_FAILURE_TIMEOUT_TEXT = "The page took too long to load.";
+export const FETCH_FAILURE_NETWORK_TEXT = "The full page could not be loaded.";
 /** The site answered with a bot challenge instead of the page (#1347). */
 export const FETCH_FAILURE_BLOCKED_TEXT =
-  "The site refused the request, so the full article could not be loaded.";
+  "The site refused the request for the full page.";
 /** The link is a file or an oversized page, not an article (#1766). */
 export const FETCH_FAILURE_UNSUPPORTED_TEXT =
   "The linked file isn't an article, so it wasn't loaded.";
@@ -119,7 +120,8 @@ export function describeFetchFailure(failure: FullContentFetchFailure): string {
 }
 
 /**
- * Banner shown on an article whose full-content fetch failed earlier (#1110).
+ * Card at the end of an article whose full-content fetch failed earlier (#1110,
+ * #2360). It says that the text is the feed's, and why.
  * The reader does not fetch such an article on open; "Try again" re-fetches.
  */
 export function renderFetchFailureBanner(
@@ -139,8 +141,25 @@ export function renderFetchFailureBanner(
   const banner = container.createDiv({
     cls: "rss-reader-inline-banner rss-reader-fetch-failure-banner",
   });
-  banner.createDiv({
+  // A fetch that fails after the article is drawn finds the "Up next" card.
+  container.querySelector(".rss-reader-article-navigation")?.before(banner);
+  const icon = banner.createSpan({
+    cls: "rss-reader-fetch-failure-banner-icon",
+    attr: { "aria-hidden": "true" },
+  });
+  setIcon(icon, "alert-triangle");
+  const text = banner.createDiv({
     cls: "rss-reader-fetch-failure-banner-text",
+  });
+  text.createDiv({
+    cls: "rss-reader-fetch-failure-banner-title",
+    text:
+      item.content || item.description || item.summary
+        ? FETCH_FAILURE_FEED_TEXT_TITLE
+        : FETCH_FAILURE_NO_TEXT_TITLE,
+  });
+  text.createDiv({
+    cls: "rss-reader-fetch-failure-banner-reason",
     text: describeFetchFailure(failure),
   });
   const actions = banner.createDiv({
