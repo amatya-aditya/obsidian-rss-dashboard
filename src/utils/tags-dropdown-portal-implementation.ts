@@ -163,14 +163,14 @@ function addMobileSheetHeader(
   });
   const addTagBtn = sheetActions.createEl("button", {
     cls: "rss-dashboard-tags-sheet-btn",
-    text: "Add tag",
+    attr: { "aria-label": "Add tag" },
   });
   setIcon(addTagBtn, "plus");
   addTagBtn.addEventListener("click", (e) => {
     e.preventDefault();
     e.stopPropagation();
+    openNewTagModal(context, "");
     close();
-    openTagsSettings(context);
   });
   const doneBtn = sheetActions.createEl("button", {
     cls: "rss-dashboard-tags-sheet-btn rss-dashboard-tags-sheet-btn-done",
@@ -192,6 +192,21 @@ function persistSettings(context: PortalContext): void {
 
 function notifySettingsTagsMutated(context: PortalContext): void {
   context.onAfterSettingsTagsMutated?.();
+}
+
+/** Opens the tag dialog for a new tag, which the article then gets. */
+function openNewTagModal(context: PortalContext, name: string): void {
+  showEditTagModal({
+    app: context.app,
+    settings: context.settings,
+    tag: { name },
+    isNew: true,
+    onSave: (newTag) => {
+      persistSettings(context);
+      notifySettingsTagsMutated(context);
+      context.onTagAssignmentChange(newTag, true);
+    },
+  });
 }
 
 function openTagsSettings(context: PortalContext): void {
@@ -432,17 +447,7 @@ function addInlineTagControls(
     onClick: (e) => {
       e.preventDefault();
       e.stopPropagation();
-      showEditTagModal({
-        app: context.app,
-        settings: context.settings,
-        tag: { name: nameInput.value.trim() },
-        isNew: true,
-        onSave: (newTag) => {
-          persistSettings(context);
-          notifySettingsTagsMutated(context);
-          context.onTagAssignmentChange(newTag, true);
-        },
-      });
+      openNewTagModal(context, nameInput.value.trim());
       // The editor takes over, so the popover (or mobile sheet) steps aside.
       closeDropdown();
     },

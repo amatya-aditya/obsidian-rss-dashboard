@@ -51,6 +51,11 @@ const WIKI_DESCRIPTIONS: Record<string, string> = {
   "Saved templates": "Your saved templates.",
   "Reset icon order & visibility":
     "Show all toolbar icons again, in the original order.",
+  Mastodon: "Tags for articles from Mastodon feeds.",
+  YouTube: "Tags for videos from YouTube feeds.",
+  Podcasts: "Tags for podcast episodes.",
+  RSS: "Tags for articles from all other feeds.",
+  Smallweb: "Tags for articles from smallweb feeds.",
   Background: "The background color and opacity of new tags.",
   Text: "The text color and opacity of new tags.",
   "Storage status":

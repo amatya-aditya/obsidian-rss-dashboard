@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as obsidian from "obsidian";
 import { AddFeedModal } from "../../../src/modals/feed-manager/add-feed-modal";
-import { AddTagModal } from "../../../src/modals/add-tag-modal";
+import { EditTagModal } from "../../../src/modals/edit-tag-modal";
 import { FolderNameModal } from "../../../src/modals/folder-name-modal";
 import { ImportSuccessModal } from "../../../src/modals/import-success-modal";
 import { RefreshDetailsModal } from "../../../src/modals/refresh-details-modal";
@@ -75,12 +75,13 @@ const MODALS: Array<[string, string, () => obsidian.Modal]> = [
       new FolderNameModal(app(), { title: "Add folder", onSubmit: vi.fn() }),
   ],
   [
-    "AddTagModal",
-    "Add new tag",
+    "EditTagModal",
+    "New tag",
     () =>
-      new AddTagModal(app(), {
+      new EditTagModal(app(), {
         settings: structuredClone(DEFAULT_SETTINGS),
-        onAdded: vi.fn(),
+        tag: { name: "" },
+        isNew: true,
       }),
   ],
   [

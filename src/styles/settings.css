@@ -744,70 +744,8 @@
   visibility: visible;
 }
 
-/* Live preview of the tag being created, between the name field and Add tag. */
-.rss-dashboard-tag-new-preview {
-  flex: 0 0 auto;
-  max-width: 10rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* On a phone the name card stacks into four rows: the label, the name field,
  * the live preview and the Add tag button. */
-@media (max-width: 520px) and (hover: none) and (pointer: coarse) {
-  .rss-dashboard-tag-new-name-setting.setting-item {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-tag-new-name-setting .setting-item-control {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    width: 100%;
-  }
-
-  .rss-dashboard-tag-new-name-setting .setting-item-control input[type="text"],
-  .rss-dashboard-tag-new-name-setting .setting-item-control button {
-    width: 100%;
-  }
-
-  .rss-dashboard-tag-new-name-setting .rss-dashboard-tag-new-preview {
-    align-self: flex-start;
-    max-width: 100%;
-  }
-}
-
-/* The Tags page draws the shape presets and the tag editor inside their own
- * rows, so those rows wrap and the block takes the full width below the label.
- * The colour rows' narrow-window layout is in tag-color-palette.css. */
-.setting-item.rss-dashboard-tag-shape-row,
-.setting-item.rss-dashboard-tags-editor-row {
-  flex-wrap: wrap;
-}
-
-.rss-dashboard-tag-shape-row > .rss-dashboard-tag-shape,
-.rss-dashboard-tags-editor-row > .rss-dashboard-tags-editor {
-  flex: 1 0 100%;
-  min-width: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-
-@media (max-width: 850px) {
-  .rss-dashboard-tags-editor .rss-dashboard-settings-group {
-    margin: 0;
-    padding: 0;
-  }
-
-  .rss-dashboard-tags-editor .setting-item {
-    padding-inline: 0;
-    min-width: 0;
-  }
-}
 
 /* Purpose-based settings layout for the tabs reviewed in #1819. */
 .rss-dashboard-settings-reviewed {
@@ -1112,57 +1050,6 @@
   min-width: 0;
 }
 
-.rss-dashboard-auto-tag-setting.setting-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 58%);
-  gap: 8px 14px;
-  align-items: start;
-}
-
-.rss-dashboard-auto-tag-setting .setting-item-control {
-  max-width: 100%;
-  width: 100%;
-  margin-inline-start: 0;
-}
-
-.rss-dashboard-auto-tag-field.rss-dashboard-tag-multi-select {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  width: 100%;
-  padding: 6px;
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 8px;
-}
-
-.rss-dashboard-auto-tag-field .rss-dashboard-auto-tag-selected:not([hidden]) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rss-dashboard-auto-tag-selected > li,
-.rss-dashboard-auto-tag-selected .rss-dashboard-settings-tag-chip {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
-.rss-dashboard-auto-tag-field .rss-dashboard-auto-tag-add {
-  grid-column: 2;
-  grid-row: 1;
-  align-self: start;
-  width: auto;
-  white-space: nowrap;
-}
-
 .rss-dashboard-auto-tag-options {
   display: grid;
   gap: 8px;
@@ -1188,11 +1075,6 @@
  * the row layout. Rows keep core's own setting-item background so the grouping
  * matches every other Settings tab on the same device - a card painted with the
  * page colour made the grouping vanish on mobile. */
-@media (hover: none) and (pointer: coarse) {
-  .rss-dashboard-auto-tag-add {
-    min-height: 44px;
-  }
-}
 
 /* One pane-width breakpoint for the reviewed rows. A 400px pane is a settings
  * window of roughly 665 CSS px, close to where core's own settings rows stack
@@ -1202,10 +1084,6 @@
 @container rss-dashboard-settings (max-width: 400px) {
   .rss-dashboard-settings-reviewed .setting-item-control > select {
     flex: 1 1 auto;
-  }
-
-  .rss-dashboard-auto-tag-setting.setting-item {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .rss-dashboard-settings-reviewed .setting-item-control > button:only-child {
@@ -1245,13 +1123,21 @@
 @container (min-width: 400.02px) {
   .is-tablet
     .rss-dashboard-settings-rows
-    .setting-item:not(.setting-item-heading, .mod-navigable) {
+    .setting-item:not(
+      .setting-item-heading,
+      .mod-navigable,
+      .rss-dashboard-tag-row
+    ) {
     flex-wrap: wrap;
   }
 
   .is-tablet
     .rss-dashboard-settings-rows
-    .setting-item:not(.setting-item-heading, .mod-navigable)
+    .setting-item:not(
+      .setting-item-heading,
+      .mod-navigable,
+      .rss-dashboard-tag-row
+    )
     > .setting-item-info {
     flex: 999 1 0;
     min-width: min(12rem, 100%);
@@ -1259,7 +1145,11 @@
 
   .is-tablet
     .rss-dashboard-settings-rows
-    .setting-item:not(.setting-item-heading, .mod-navigable)
+    .setting-item:not(
+      .setting-item-heading,
+      .mod-navigable,
+      .rss-dashboard-tag-row
+    )
     > .setting-item-control {
     flex: 1 1 auto;
     flex-wrap: wrap;
@@ -1296,24 +1186,6 @@
     .setting-item.rss-dashboard-settings-slider
     .slider-value {
     white-space: nowrap;
-  }
-
-  .is-tablet
-    .rss-dashboard-settings-rows
-    .rss-dashboard-auto-tag-setting.setting-item {
-    display: flex;
-  }
-
-  /* A tag in the editor is one short chip, so its two icon buttons fit. */
-  .is-tablet
-    .rss-dashboard-settings-rows
-    .rss-dashboard-tags-editor
-    .setting-item:not(
-      .setting-item-heading,
-      .rss-dashboard-tag-new-name-setting
-    )
-    > .setting-item-info {
-    min-width: 0;
   }
 }
 

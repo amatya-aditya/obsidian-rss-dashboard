@@ -13,11 +13,6 @@ const responsiveSettingsRows = [
     maxWidth: 768,
   },
   {
-    file: "settings.css",
-    selector: ".rss-dashboard-tag-new-name-setting.setting-item",
-    maxWidth: 520,
-  },
-  {
     file: "settings-icon-proxy.css",
     selector: ".rss-proxy-setting-item.setting-item",
     maxWidth: 768,
@@ -283,20 +278,6 @@ describe("responsive settings row layout", () => {
     ).toBe(true);
   });
 
-  it("wraps both tag palette controls together below the width that fits the value", () => {
-    expect(
-      hasCssDeclarations(
-        "tag-color-palette.css",
-        ".rss-dashboard-settings-reviewed .rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control",
-        [
-          ["display", "grid"],
-          ["flex", "1 1 18rem"],
-        ],
-        560,
-      ),
-    ).toBe(true);
-  });
-
   it("sizes reviewed controls by their text and lets the label flex", () => {
     expect(
       declarationsFor(
@@ -350,26 +331,6 @@ describe("responsive settings row layout", () => {
   it("leaves reviewed rows unstacked on a tablet-sized touch pane", () => {
     expect(reviewedStackRulesInTouchMedia("settings.css")).toEqual([]);
     expect(reviewedStackRulesInTouchMedia("tag-color-palette.css")).toEqual([]);
-  });
-
-  it("reserves a shared auto-tag column and pins the button beside wrapping chips", () => {
-    expect(
-      hasCssDeclarations(
-        "settings.css",
-        ".rss-dashboard-auto-tag-setting.setting-item",
-        [["grid-template-columns", "minmax(0, 1fr) minmax(0, 58%)"]],
-      ),
-    ).toBe(true);
-    expect(
-      hasCssDeclarations(
-        "settings.css",
-        ".rss-dashboard-auto-tag-field .rss-dashboard-auto-tag-add",
-        [
-          ["grid-column", "2"],
-          ["grid-row", "1"],
-        ],
-      ),
-    ).toBe(true);
   });
 
   it.each([

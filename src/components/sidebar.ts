@@ -22,15 +22,7 @@ import {
   removeAllTagsFromFeeds,
   syncFolderAutoTagsOnFeeds,
 } from "../utils/folder-tag-sync";
-import {
-  applyTagAppearance,
-  colorRgb,
-  createTagWithAppearanceChanges,
-  DEFAULT_TAG_COLOR,
-  DEFAULT_TAG_TEXT_COLOR,
-  sameTagColor,
-} from "../utils/tag-colors";
-import { AddTagModal } from "../modals/add-tag-modal";
+import { applyTagAppearance } from "../utils/tag-colors";
 import { confirmTagDeletion } from "../modals/tag-deletion-confirmation";
 import { showEditTagModal } from "../utils/tag-utils";
 import { deleteTagFromSettings } from "../utils/tag-settings";
@@ -38,8 +30,6 @@ import { windowInstanceOf } from "../utils/platform-utils";
 import { attachLongPress } from "../utils/long-press";
 import type { ArticleStateChange } from "../utils/article-update";
 import { addInputClearButton } from "../utils/input-clear-button";
-import { addTagColorPaletteControl } from "./tag-color-palette-control";
-import { addTagOpacityControl } from "./tag-opacity-control";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { isDomNode } from "../utils/dom-node";
 import {
@@ -227,8 +217,6 @@ interface InputDraft {
 
 interface EditorDrafts {
   search: InputDraft | null;
-  tagName: (InputDraft & { value: string }) | null;
-  tagColor: string | null;
 }
 
 export class Sidebar {
@@ -255,7 +243,6 @@ export class Sidebar {
   private readonly searchWorkerFactory?: SearchWorkerFactory;
   private isTagsExpanded = false;
   private hasTagSearchResults = false;
-  private isAddTagExpanded = false;
   private pendingImportFeedUrls = new Set<string>();
   private processingImportFeedUrls = new Set<string>();
   private iconBtnEls = new Map<string, HTMLElement>();
@@ -606,8 +593,8 @@ export class Sidebar {
   }
 
   /**
-   * Snapshots the search field and the inline add-tag editor, whose text,
-   * colour, focus and caret live only in the DOM that render() discards.
+   * Snapshots the search field, whose focus and caret live only in the DOM
+   * that render() discards.
    */
   private captureEditorDrafts(): EditorDrafts {
     const snapshot = (el: HTMLInputElement | null): InputDraft | null =>
@@ -622,14 +609,8 @@ export class Sidebar {
     const query = <T extends HTMLElement>(sel: string) =>
       this.container.querySelector<T>(sel);
     const search = query<HTMLInputElement>(".rss-dashboard-search-input");
-    const tagName = query<HTMLInputElement>(
-      ".rss-dashboard-sidebar-add-tag-input",
-    );
-    const tagColor = query<HTMLInputElement>(".rss-dashboard-tag-color-picker");
     return {
       search: snapshot(search),
-      tagName: tagName ? { ...snapshot(tagName)!, value: tagName.value } : null,
-      tagColor: tagColor?.value ?? null,
     };
   }
 
@@ -659,18 +640,7 @@ export class Sidebar {
     const search = this.container.querySelector<HTMLInputElement>(
       ".rss-dashboard-search-input",
     );
-    const tagName = this.container.querySelector<HTMLInputElement>(
-      ".rss-dashboard-sidebar-add-tag-input",
-    );
-    const tagColor = this.container.querySelector<HTMLInputElement>(
-      ".rss-dashboard-tag-color-picker",
-    );
     apply(search, drafts.search);
-    if (tagName && drafts.tagName) {
-      tagName.value = drafts.tagName.value;
-      apply(tagName, drafts.tagName);
-    }
-    if (tagColor && drafts.tagColor) tagColor.value = drafts.tagColor;
   }
 
   private refreshImportStatusLookups(): void {
@@ -871,7 +841,7 @@ export class Sidebar {
         this.render();
       });
     });
-    this.renderAddTagForm(tagsSection, revealForSearch);
+    this.renderAddTagToggle(tagsSection);
   }
 
   /** A filter row that works like a tag row, with no tag behind it. */
@@ -930,154 +900,16 @@ export class Sidebar {
       });
   }
 
-  private renderAddTagForm(
-    tagsSection: HTMLElement,
-    revealForSearch: boolean,
-  ): void {
-    if (this.isAddTagExpanded) {
-      const addRow = tagsSection.createDiv({
-        cls: "rss-dashboard-sidebar-add-tag-row",
-      });
-      const defaultTagColor =
-        this.settings.defaultTagColor ?? DEFAULT_TAG_COLOR;
-      const defaultTagTextColor =
-        this.settings.defaultTagTextColor ?? DEFAULT_TAG_TEXT_COLOR;
-      const backgroundColorField = addRow.createDiv({
-        cls: "rss-dashboard-sidebar-add-tag-color-field",
-      });
-      const cp = backgroundColorField.createEl("input", {
-        attr: {
-          type: "color",
-          value: colorRgb(defaultTagColor),
-          "aria-label": "Tag background color",
-        },
-        cls: "rss-dashboard-tag-color-picker",
-      });
-      addTagColorPaletteControl({
-        container: backgroundColorField,
-        input: cp,
-        fieldName: "Background",
-      });
-      const backgroundOpacity = addTagOpacityControl(
-        backgroundColorField,
-        defaultTagColor,
-        "Background opacity",
-      );
-      cp.addEventListener("input", () => backgroundOpacity.setColor(cp.value));
-      cp.addEventListener("change", () => backgroundOpacity.setColor(cp.value));
-      const textColorField = addRow.createDiv({
-        cls: "rss-dashboard-sidebar-add-tag-color-field",
-      });
-      const textColorInput = textColorField.createEl("input", {
-        attr: {
-          type: "color",
-          value: colorRgb(defaultTagTextColor),
-          "aria-label": "Tag text color",
-        },
-        cls: "rss-dashboard-tag-color-picker rss-dashboard-sidebar-add-tag-text-color",
-      });
-      addTagColorPaletteControl({
-        container: textColorField,
-        input: textColorInput,
-        fieldName: "Text",
-      });
-      const textOpacity = addTagOpacityControl(
-        textColorField,
-        defaultTagTextColor,
-        "Text opacity",
-      );
-      textColorInput.addEventListener("input", () =>
-        textOpacity.setColor(textColorInput.value),
-      );
-      textColorInput.addEventListener("change", () =>
-        textOpacity.setColor(textColorInput.value),
-      );
-      const input = addRow.createEl("input", {
-        attr: { type: "text", placeholder: "New tag..." },
-        cls: "rss-dashboard-sidebar-add-tag-input",
-      });
-      addInputClearButton(input, { fill: true });
-      const addBtn = addRow.createEl("button", {
-        cls: "rss-dashboard-sidebar-add-tag-btn",
-        text: "Add",
-      });
-      const cancelBtn = addRow.createDiv({
-        cls: "rss-dashboard-sidebar-add-tag-cancel-btn",
-      });
-      setIcon(cancelBtn, "x");
-
-      cancelBtn.addEventListener("click", () => {
-        this.isAddTagExpanded = false;
-        this.render();
-      });
-
-      const submit = () => {
-        const val = input.value.trim();
-        if (!val) {
-          this.isAddTagExpanded = false;
-          this.render();
-          return;
-        }
-        if (
-          this.settings.availableTags.some(
-            (t) => t.name.toLowerCase() === val.toLowerCase(),
-          )
-        ) {
-          new Notice("Tag already exists");
-          return;
-        }
-        this.settings.availableTags.push(
-          createTagWithAppearanceChanges(
-            val,
-            {
-              background: backgroundOpacity.value(),
-              text: textOpacity.value(),
-            },
-            {
-              background: !sameTagColor(
-                backgroundOpacity.value(),
-                defaultTagColor,
-              ),
-              text: !sameTagColor(textOpacity.value(), defaultTagTextColor),
-            },
-          ),
-        );
-        void this.plugin.saveSettings();
-        this.app.workspace.trigger("rss-dashboard:tags-mutated");
-        input.value = "";
-        this.isAddTagExpanded = false;
-        this.render();
-      };
-
-      addBtn.addEventListener("click", submit);
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") submit();
-        if (e.key === "Escape") {
-          this.isAddTagExpanded = false;
-          this.render();
-        }
-      });
-
-      // Auto-focus the input
-      if (!revealForSearch) {
-        window.requestAnimationFrame(() => {
-          input.focus();
-        });
-      }
-    } else {
-      const addToggle = tagsSection.createDiv({
-        cls: "rss-dashboard-sidebar-add-tag-toggle",
-      });
-      setIcon(addToggle, "plus");
-      addToggle.createSpan({
-        text: "Add new tag...",
-        cls: "rss-dashboard-sidebar-add-tag-toggle-label",
-      });
-      addToggle.addEventListener("click", () => {
-        this.isAddTagExpanded = true;
-        this.render();
-      });
-    }
+  private renderAddTagToggle(tagsSection: HTMLElement): void {
+    const addToggle = tagsSection.createDiv({
+      cls: "rss-dashboard-sidebar-add-tag-toggle",
+    });
+    setIcon(addToggle, "plus");
+    addToggle.createSpan({
+      text: "Add new tag...",
+      cls: "rss-dashboard-sidebar-add-tag-toggle-label",
+    });
+    addToggle.addEventListener("click", () => this.showAddTagModal());
   }
 
   private renderAllFeedsButton(container: HTMLElement): void {
@@ -3114,14 +2946,8 @@ export class Sidebar {
     window.setTimeout(() => okButton.focus(), 50);
   }
 
-  public showAddTagModal(): void {
-    new AddTagModal(this.app, {
-      settings: this.settings,
-      onAdded: () => {
-        void this.plugin.saveSettings();
-        this.render();
-      },
-    }).open();
+  private showAddTagModal(): void {
+    this.openTagModal({ name: "" }, true);
   }
 
   public showTagContextMenu(event: MouseEvent, tag: Tag): void {
@@ -3150,10 +2976,15 @@ export class Sidebar {
   }
 
   private showEditTagModal(tag: Tag): void {
+    this.openTagModal(tag, false);
+  }
+
+  private openTagModal(tag: Tag, isNew: boolean): void {
     showEditTagModal({
       app: this.app,
       settings: this.settings,
       tag,
+      isNew,
       onSave: async () => {
         await this.plugin.saveSettings();
         await this.plugin.refreshOpenTagColorViews();

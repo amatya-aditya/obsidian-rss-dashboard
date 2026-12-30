@@ -346,37 +346,5 @@ describe("Navigation drawer live refresh status", () => {
       expect(document.activeElement).toBe(input);
       expect([input.selectionStart, input.selectionEnd]).toEqual([2, 2]);
     });
-
-    it("keeps an unsaved tag name and colour across a status redraw", async () => {
-      const drawer = openDrawerWithSidebar();
-      sidebar.isTagsExpanded = true;
-      sidebar.isAddTagExpanded = true;
-      sidebar.render();
-      await flushFrames();
-      const name = drawer.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      )!;
-      const color = drawer.querySelector<HTMLInputElement>(
-        ".rss-dashboard-tag-color-picker",
-      )!;
-      name.value = "Draft";
-      color.value = "#123456";
-      name.focus();
-      name.setSelectionRange(1, 3);
-
-      view.refreshSidebarOnly();
-      await flushFrames();
-
-      const nextName = drawer.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      )!;
-      const nextColor = drawer.querySelector<HTMLInputElement>(
-        ".rss-dashboard-tag-color-picker",
-      )!;
-      expect(nextName.value).toBe("Draft");
-      expect(nextColor.value).toBe("#123456");
-      expect(document.activeElement).toBe(nextName);
-      expect([nextName.selectionStart, nextName.selectionEnd]).toEqual([1, 3]);
-    });
   });
 });

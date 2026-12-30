@@ -3,7 +3,6 @@ import {
   colorOpacity,
   colorRgb,
   colorWithOpacity,
-  createTagWithAppearanceChanges,
   DEFAULT_TAG_COLOR,
   DEFAULT_TAG_TEXT_COLOR,
   randomHexColor,
@@ -66,16 +65,6 @@ function hueDistance(a: number, b: number): number {
 }
 
 describe("tag-colors", () => {
-  it("stores only the appearance values explicitly changed by the user", () => {
-    expect(
-      createTagWithAppearanceChanges(
-        "Topic",
-        { background: "#123456", text: "#abcdef" },
-        { background: false, text: true },
-      ),
-    ).toEqual({ name: "Topic", textColor: "#abcdef" });
-  });
-
   it("uses #8a5cf5 as the default tag color", () => {
     expect(DEFAULT_TAG_COLOR).toBe("#8a5cf5");
     expect(DEFAULT_TAG_TEXT_COLOR).toBe("#ffffff");
