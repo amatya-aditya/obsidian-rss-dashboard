@@ -9,11 +9,7 @@ import {
 import type { ImportResult } from "../../services/import-export-service";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { setCssProps } from "../../utils/platform-utils";
-import {
-  folderCaseKey,
-  trashVaultFile,
-  vaultFileExists,
-} from "../../utils/vault-files";
+import { trashVaultFile, vaultFileExists } from "../../utils/vault-files";
 import { DEFAULT_SETTINGS, type RssDashboardSettings } from "../../types/types";
 import {
   MetadataCleanupModal,
@@ -28,7 +24,12 @@ import {
   type StorageTransitionOptions,
 } from "../modals/storage-settings-modals";
 import { ConfirmActionModal } from "../modals/settings-modals";
-import { resolveMetadataFolder } from "../../services/metadata-location";
+import {
+  describeExistingFeedList,
+  feedCountLabel,
+  findExistingFeedList,
+  isSameMetadataFolder,
+} from "../../services/existing-feed-list";
 import {
   isHiddenFromSync,
   type FeedStorageStatus,
@@ -837,9 +838,7 @@ function isMetadataFolderInUse(
 ): boolean {
   const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
   if (!folder || metadataStorageMode !== "vault-location") return false;
-  const key = (value: string): string =>
-    folderCaseKey(normalizePath(`${resolveMetadataFolder(value)}/data.json`));
-  return key(folder) === key(metadataStorageFolder);
+  return isSameMetadataFolder(folder, metadataStorageFolder);
 }
 
 async function commitMetadataStorageFolder(
@@ -901,25 +900,6 @@ async function commitMetadataStorageFolder(
   }
 }
 
-function feedCountLabel(count: number): string {
-  return `${count} feed${count === 1 ? "" : "s"}`;
-}
-
-/** The number of feeds a `data.json` lists, or null when it cannot be read. */
-async function countListedFeeds(
-  app: App,
-  dataFilePath: string,
-): Promise<number | null> {
-  try {
-    const data = JSON.parse(await app.vault.adapter.read(dataFilePath)) as {
-      feeds?: unknown;
-    } | null;
-    return Array.isArray(data?.feeds) ? data.feeds.length : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Asks before a `data.json` that is already in the chosen folder is replaced,
  * such as the one an earlier install left there (#2399). Returns whether the
@@ -929,18 +909,12 @@ async function confirmMetadataReplacement(
   plugin: StorageSettingsPlugin,
   nextFolder: string,
 ): Promise<boolean> {
-  const folder = resolveMetadataFolder(nextFolder);
-  const dataFilePath = `${folder}/data.json`;
-  if (!(await vaultFileExists(plugin.app, dataFilePath))) return true;
+  const existing = await findExistingFeedList(plugin.app, nextFolder);
+  if (!existing) return true;
 
-  const listed = await countListedFeeds(plugin.app, dataFilePath);
-  const existing =
-    listed === null
-      ? "a data.json that could not be read"
-      : `a data.json with ${feedCountLabel(listed)}`;
   const modal = new ConfirmActionModal(plugin.app, {
     title: "Replace the feed list in this folder?",
-    message: `${folder} already has ${existing}. If you continue, your current settings with ${feedCountLabel(plugin.settings.feeds.length)} replace it, and you cannot undo this. Cancel changes nothing.`,
+    message: `${describeExistingFeedList(existing)} If you continue, your current settings with ${feedCountLabel(plugin.settings.feeds.length)} replace it, and you cannot undo this. Cancel changes nothing.`,
     confirmLabel: "Replace",
   });
   const closed = modal.waitForClose();
