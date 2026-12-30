@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   auditSqueezedNames,
   auditSettingsClearButtons,
+  auditTagColorLabels,
   auditTagOpacity,
   planSettingsPages,
   waitForMobileSettingsReadiness,
@@ -210,6 +211,30 @@ describe("squeezed name layout audit", () => {
     pane.append(editor);
 
     expect(auditSqueezedNames(pane)).toEqual([]);
+  });
+});
+
+describe("tag color label audit", () => {
+  function colorButton(labelHeight: number): HTMLElement {
+    const pane = createDiv();
+    const button = pane.createEl("button");
+    const label = button.createSpan({
+      cls: "rss-dashboard-tag-color-palette-control-selected-label",
+      text: "Purple #8A5CF5",
+    });
+    button.getBoundingClientRect = () => new DOMRect(0, 0, 144, 44);
+    label.getBoundingClientRect = () => new DOMRect(0, 0, 52, labelHeight);
+    return pane;
+  }
+
+  it("reports text that spills out of its button", () => {
+    expect(auditTagColorLabels(colorButton(62))).toEqual([
+      "Purple #8A5CF5: the text is 62px high in a 44px button",
+    ]);
+  });
+
+  it("accepts text that fits its button", () => {
+    expect(auditTagColorLabels(colorButton(42))).toEqual([]);
   });
 });
 

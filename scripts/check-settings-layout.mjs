@@ -674,6 +674,22 @@ export function auditSqueezedNames(pane) {
   return issues;
 }
 
+/** Lists the tag color buttons whose wrapped text is taller than the button. */
+export function auditTagColorLabels(pane) {
+  const issues = [];
+  for (const label of pane.querySelectorAll(
+    ".rss-dashboard-tag-color-palette-control-selected-label",
+  )) {
+    const height = label.getBoundingClientRect().height;
+    const button = label.closest("button").getBoundingClientRect();
+    if (height > button.height)
+      issues.push(
+        `${label.textContent}: the text is ${Math.round(height)}px high in a ${Math.round(button.height)}px button`,
+      );
+  }
+  return issues;
+}
+
 /** Sizes the window. A tablet turns, so its two sides trade places. */
 function setWindowSize(connection, width, options) {
   // `mobile: true` would lay the page out at the 980px default viewport unless
@@ -755,6 +771,7 @@ async function runSweep(connection, options) {
             const pane = document.querySelector('.setting-page-content');
             const issues = (${auditSettingsClearButtons.toString()})(pane, ${name === "Storage"});
             if (${name === "Tags"}) issues.push(...(${auditTagOpacity.toString()})(pane));
+            issues.push(...(${auditTagColorLabels.toString()})(pane));
             if (${options.tablet}) issues.push(...(${auditSqueezedNames.toString()})(pane));
             return JSON.stringify(issues);
           })()`,
