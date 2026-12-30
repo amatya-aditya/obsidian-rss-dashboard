@@ -7,6 +7,7 @@ import {
   requireApiVersion,
   TFolder,
   normalizePath,
+  type Command,
   type ObsidianProtocolData,
 } from "obsidian";
 
@@ -50,6 +51,7 @@ import {
 } from "./src/views/reader-view";
 import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
+import { ArticleLoad } from "./src/services/article-load";
 import { ArticleSaver } from "./src/services/article-saver";
 import { createPlaybackRecords } from "./src/services/create-playback-records";
 import {
@@ -308,6 +310,13 @@ export type {
   FeedIngestionOptions,
 } from "./src/types/types";
 
+/** These show their page at once, with a loading message in it (#2093). */
+const COMMANDS_THAT_OPEN_A_PAGE = new Set([
+  "open-dashboard",
+  "open-queue",
+  "open-discover",
+]);
+
 export default class RssDashboardPlugin extends Plugin {
   private autoReadProcessing: Promise<void> = Promise.resolve();
   settings!: RssDashboardSettings;
@@ -338,6 +347,7 @@ export default class RssDashboardPlugin extends Plugin {
   private autoRefreshScheduler: FeedRefreshScheduler | null = null;
   private readonly feedStorageRepository: FeedStorageRepository;
   private readonly settingsStore: SettingsStore;
+  private readonly articleLoad = new ArticleLoad();
   private freshRssSetup: FreshRssConnectionSetup | null = null;
   private freshRssTwoWay: FreshRssTwoWaySync | null = null;
   private readonly uriActionHandler: UriActionHandler;
@@ -844,7 +854,7 @@ export default class RssDashboardPlugin extends Plugin {
    * never interrupts an Obsidian launch the user is not using the plugin in.
    */
   public maybeShowWhatsNewForActiveDashboard(): void {
-    if (this.whatsNewHandledThisSession) {
+    if (this.whatsNewHandledThisSession || this.articleLoad.isLoading) {
       return;
     }
     if (!this.settings) {
@@ -890,8 +900,27 @@ export default class RssDashboardPlugin extends Plugin {
     }
   }
 
+  /** True while Obsidian is open but the stored articles are still loading. */
+  public get areArticlesLoading(): boolean {
+    return this.articleLoad.isLoading;
+  }
+
+  /** Runs `action` now, or once the stored articles are loaded (#2093). */
+  public whenArticlesLoaded(action: () => void): void {
+    this.articleLoad.whenLoaded(action);
+  }
+
+  /**
+   * The dashboards that can be drawn. While the articles load there are none:
+   * an open tab shows a loading message and sets itself up afterwards.
+   */
+  private getLoadedDashboardLeaves(): WorkspaceLeaf[] {
+    if (this.articleLoad.isLoading) return [];
+    return this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+  }
+
   public async getActiveDashboardView(): Promise<RssDashboardView | null> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -907,7 +936,7 @@ export default class RssDashboardPlugin extends Plugin {
   /** With `keepOffer`, a list that offers late articles does not move (#2364). */
   public async refreshDashboardViews(keepOffer = false): Promise<void> {
     this.playbackQueue.notify();
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -929,7 +958,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   /** Updates only refresh affordances so active work never resets article scroll. */
   private async notifyRefreshStatusChanged(): Promise<void> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -944,7 +973,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   /** Updates navigation affordances without rebuilding dashboard content. */
   private async notifySidebarRefreshStatusChanged(): Promise<void> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -958,7 +987,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   /** Applies per-feed refresh status in place, so open sidebars keep scrolling. */
   private async notifySidebarFeedStatusChanged(): Promise<void> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -1164,9 +1193,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   public async refreshOpenTagColorViews(): Promise<void> {
-    const dashboardLeaves = this.app.workspace.getLeavesOfType(
-      RSS_DASHBOARD_VIEW_TYPE,
-    );
+    const dashboardLeaves = this.getLoadedDashboardLeaves();
     for (const leaf of dashboardLeaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -1278,7 +1305,12 @@ export default class RssDashboardPlugin extends Plugin {
 
   async onload() {
     this.mountImportAnnouncer();
-    await this.loadSettings();
+    // Obsidian waits for this method, so it waits only for the settings. The
+    // articles load behind it, and finishStartup() goes on from there (#2093).
+    const load = this.articleLoad.start((onSettingsRead) =>
+      this.loadSettings(onSettingsRead),
+    );
+    await load.settingsRead;
     this.tagChipRadiusSync = new TagChipRadiusSync({
       workspace: this.app.workspace,
       getRadius: () => this.settings.display.tagChipRadius,
@@ -1298,24 +1330,19 @@ export default class RssDashboardPlugin extends Plugin {
       },
       addCommand: (command) => this.addCommand(command),
     });
-    await this.previewImageCache.initialize();
     this.settingsStore.registerVaultMetadataChangeListeners(
       (ref) => this.registerEvent(ref),
       (file, oldPath, isFolder) => {
         this.followPodcastDownloadRename(oldPath, file.path);
-        this.handleSavedArticleVaultRename(file, oldPath, isFolder);
+        this.whenArticlesLoaded(() =>
+          this.handleSavedArticleVaultRename(file, oldPath, isFolder),
+        );
       },
     );
 
     try {
       this.initializeSettingsBackedServices();
-      await this.repairMissingFolderPathsForFeeds();
       this.registerSavedArticleDeleteListener();
-
-      const view = await this.getActiveDashboardView();
-      if (view) {
-        view.render();
-      }
 
       const autoRefreshScheduler = this.ensureAutoRefreshScheduler();
 
@@ -1325,18 +1352,52 @@ export default class RssDashboardPlugin extends Plugin {
       this.registerViews();
       this.registerRibbonIconAndSettingTab();
       this.registerCommands();
-      this.scheduleStartupRefresh(autoRefreshScheduler);
+      this.whenArticlesLoaded(() =>
+        this.scheduleStartupRefresh(autoRefreshScheduler),
+      );
     } catch (err: unknown) {
-      if (err instanceof Error) {
-        console.error("[RSS Dashboard] onload initialization failed:", err);
-      } else {
-        console.error(
-          "[RSS Dashboard] onload initialization failed:",
-          String(err),
-        );
-      }
-      new Notice("Error initializing RSS Dashboard plugin.");
+      this.reportStartupFailure(err);
     }
+    const finished = load.ended.then(() => this.finishStartup());
+    // Nothing is left to wait for, so what follows need not see a loading state.
+    if (load.hasEnded()) await finished;
+  }
+
+  /** The part of the startup that needs the articles, or a failed load's result. */
+  private async finishStartup(): Promise<void> {
+    if (this.articleLoad.isAbandoned) return;
+    try {
+      // The load may have replaced lists that the services hold.
+      this.bindSettingsBackedServices();
+      this.tagChipRadiusSync?.apply();
+      await this.previewImageCache.initialize();
+      await this.repairMissingFolderPathsForFeeds();
+    } catch (err: unknown) {
+      this.reportStartupFailure(err);
+    }
+    this.articleLoad.finish();
+    this.settingTab?.refresh();
+  }
+
+  private reportStartupFailure(err: unknown): void {
+    if (err instanceof Error) {
+      console.error("[RSS Dashboard] onload initialization failed:", err);
+    } else {
+      console.error(
+        "[RSS Dashboard] onload initialization failed:",
+        String(err),
+      );
+    }
+    new Notice("Error initializing RSS Dashboard plugin.");
+  }
+
+  /** Commands wait for the articles; opening a page shows it loading instead. */
+  addCommand(command: Command): Command {
+    return super.addCommand(
+      COMMANDS_THAT_OPEN_A_PAGE.has(command.id)
+        ? command
+        : this.articleLoad.guardCommand(command),
+    );
   }
 
   private registerWhatsNewTriggers(): void {
@@ -1349,12 +1410,16 @@ export default class RssDashboardPlugin extends Plugin {
       }),
     );
     this.app.workspace.onLayoutReady(() => {
-      this.maybeShowWhatsNewForActiveDashboard();
-      void this.playbackQueue.records?.time.start();
-      void this.finishCarriedOverPodcastDeletions().catch((error: unknown) => {
-        console.error(
-          "[RSS Dashboard] Could not finish carried-over podcast deletions:",
-          error,
+      this.whenArticlesLoaded(() => {
+        this.maybeShowWhatsNewForActiveDashboard();
+        void this.playbackQueue.records?.time.start();
+        void this.finishCarriedOverPodcastDeletions().catch(
+          (error: unknown) => {
+            console.error(
+              "[RSS Dashboard] Could not finish carried-over podcast deletions:",
+              error,
+            );
+          },
         );
       });
     });
@@ -1470,6 +1535,7 @@ export default class RssDashboardPlugin extends Plugin {
           app: this.app,
           queue: this.playbackQueue,
           getSettings: () => this.settings,
+          articles: this,
           play: (item) => void this.playFromQueueTab(item),
           openSettings: () => void this.openSettingsToTab("Media"),
           turnOnStatistics: async () => {
@@ -1614,13 +1680,15 @@ export default class RssDashboardPlugin extends Plugin {
     this.versionStatusBar?.registerCommand();
     registerPaletteCommands(this);
     registerPodcastTimestampCommand(this);
-    registerPodcastTimestampLinks(this, (timestamp) =>
-      openPodcastTimestamp(this.app, this.settings.feeds, timestamp),
-    );
+    registerPodcastTimestampLinks(this, async (timestamp) => {
+      await this.articleLoad.untilLoaded();
+      await openPodcastTimestamp(this.app, this.settings.feeds, timestamp);
+    });
     registerYouTubeTimestampCommand(this);
-    registerYouTubeTimestampLinks(this, (timestamp) =>
-      openYouTubeTimestamp(this.app, this.settings.feeds, timestamp),
-    );
+    registerYouTubeTimestampLinks(this, async (timestamp) => {
+      await this.articleLoad.untilLoaded();
+      await openYouTubeTimestamp(this.app, this.settings.feeds, timestamp);
+    });
   }
 
   private scheduleStartupMediaProgressMigration(): void {
@@ -1631,12 +1699,14 @@ export default class RssDashboardPlugin extends Plugin {
 
     if (typeof workspaceWithLayoutReady.onLayoutReady === "function") {
       workspaceWithLayoutReady.onLayoutReady(() => {
-        void this.migrateMediaProgressOnStartup();
+        this.whenArticlesLoaded(
+          () => void this.migrateMediaProgressOnStartup(),
+        );
       });
       return;
     }
 
-    void this.migrateMediaProgressOnStartup();
+    this.whenArticlesLoaded(() => void this.migrateMediaProgressOnStartup());
   }
 
   private scheduleStartupRefresh(
@@ -1658,6 +1728,7 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   private async dispatchUriAction(params: ObsidianProtocolData): Promise<void> {
+    await this.articleLoad.untilLoaded();
     return this.uriActionHandler.dispatch(params);
   }
 
@@ -1731,6 +1802,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   public async openQueue(): Promise<void> {
     await this.activateView();
+    await this.articleLoad.untilLoaded();
     (await this.getActiveDashboardView())?.openQueue();
   }
 
@@ -1756,6 +1828,7 @@ export default class RssDashboardPlugin extends Plugin {
 
   public async activateDiscoverView(): Promise<void> {
     await this.activateView();
+    await this.articleLoad.untilLoaded();
     (await this.getActiveDashboardView())?.openDiscover();
   }
 
@@ -1945,7 +2018,7 @@ export default class RssDashboardPlugin extends Plugin {
     updates: Partial<FeedItem>,
     shouldRerender: boolean,
   ): Promise<void> {
-    const leaves = this.app.workspace.getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE);
+    const leaves = this.getLoadedDashboardLeaves();
     for (const leaf of leaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -2083,14 +2156,16 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
-        void this.handleSavedArticlePathDeleted(file).catch(
-          (error: unknown) => {
-            console.error(
-              "[RSS Dashboard] Failed to update deleted saved notes:",
-              error,
-            );
-          },
-        );
+        this.whenArticlesLoaded(() => {
+          void this.handleSavedArticlePathDeleted(file).catch(
+            (error: unknown) => {
+              console.error(
+                "[RSS Dashboard] Failed to update deleted saved notes:",
+                error,
+              );
+            },
+          );
+        });
       }),
     );
   }
@@ -2178,9 +2253,7 @@ export default class RssDashboardPlugin extends Plugin {
       };
     };
 
-    const dashboardLeaves = this.app.workspace.getLeavesOfType(
-      RSS_DASHBOARD_VIEW_TYPE,
-    );
+    const dashboardLeaves = this.getLoadedDashboardLeaves();
     for (const leaf of dashboardLeaves) {
       if (requireApiVersion("1.7.2")) {
         await leaf.loadIfDeferred();
@@ -3079,8 +3152,9 @@ export default class RssDashboardPlugin extends Plugin {
     );
   }
 
-  async loadSettings(): Promise<void> {
-    await this.settingsStore.loadSettings();
+  async loadSettings(onSettingsRead?: () => void): Promise<void> {
+    await this.settingsStore.loadSettings(onSettingsRead);
+    if (this.articleLoad.isAbandoned) return;
     this.readOnlySettingsBaseline = this.isReadOnlyStorage
       ? cloneJson(this.settings)
       : null;
@@ -3475,6 +3549,9 @@ export default class RssDashboardPlugin extends Plugin {
   }
 
   onunload() {
+    // A load cut short changed nothing, so there is nothing to write either.
+    const hasLoadedArticles = !this.articleLoad.isLoading;
+    this.articleLoad.abandon();
     this.tagChipRadiusSync?.dispose();
     this.tagChipRadiusSync = null;
     this.versionStatusBar?.dispose();
@@ -3499,6 +3576,7 @@ export default class RssDashboardPlugin extends Plugin {
 
     this.cancelPendingStartupRefresh(true);
 
+    if (!hasLoadedArticles) return;
     // Obsidian does not await onunload. Flush state, pending audio deletion and
     // the final backup on a best-effort basis.
     void flushBackups().catch((e: unknown) => {

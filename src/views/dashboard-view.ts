@@ -1,3 +1,4 @@
+import { openAfterArticleLoad } from "./articles-loading";
 import {
   type Menu,
   ItemView,
@@ -447,6 +448,8 @@ export class RssDashboardView extends ItemView {
     [];
 
   // --- View lifecycle and initial setup ---
+  private cancelWaitForArticles: (() => void) | null = null;
+
   constructor(
     leaf: WorkspaceLeaf,
     private plugin: RssDashboardPlugin,
@@ -1164,6 +1167,30 @@ export class RssDashboardView extends ItemView {
 
   // --- Render pipeline ---
   onOpen(): Promise<void> {
+    const container = this.containerEl.children[1];
+    if (!this.plugin.areArticlesLoading || !container) return this.openLoaded();
+
+    container.addClass("rss-dashboard-container");
+    this.cancelWaitForArticles = openAfterArticleLoad(
+      this.plugin,
+      container as HTMLElement,
+      () => {
+        this.cancelWaitForArticles = null;
+        // The load may have replaced the settings this view was made with.
+        this.settings = this.plugin.settings;
+        this.collapsedFolders = this.settings.collapsedFolders || [];
+        void this.openLoaded();
+      },
+    );
+    return Promise.resolve();
+  }
+
+  /** True while the tab shows only the loading message of the startup. */
+  public get waitsForArticles(): boolean {
+    return this.cancelWaitForArticles !== null;
+  }
+
+  private openLoaded(): Promise<void> {
     this.listenForHotkeysInHostDocument();
     this.createArticleRenderer();
     this.syncInlineSwipeOriginTracking();
@@ -5633,6 +5660,11 @@ export class RssDashboardView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    if (this.cancelWaitForArticles) {
+      this.cancelWaitForArticles();
+      this.cancelWaitForArticles = null;
+      return;
+    }
     this.articleSearchSubmissionId += 1;
     this.articleRegexSearchWorker?.cancel();
     this.clearArticleSelection();

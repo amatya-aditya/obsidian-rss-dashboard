@@ -29,6 +29,7 @@ import {
   RSS_READER_VIEW_TYPE,
 } from "../../../src/views/reader-view";
 import { RSS_DASHBOARD_VIEW_TYPE } from "../../../src/views/dashboard-view";
+import { startWithArticles } from "./start-with-articles";
 
 function createDeferredCompletion() {
   let release = () => {};
@@ -154,7 +155,7 @@ describe("Reader save/delete continuations", () => {
           factories.set(type, factory);
         },
       );
-      await currentPlugin.onload();
+      await startWithArticles(currentPlugin);
       const createView = (type: string) => {
         const factory = factories.get(type);
         if (!factory) throw new Error(`Missing view factory: ${type}`);
@@ -375,7 +376,7 @@ describe("Reader save/delete continuations", () => {
           factories.set(type, factory);
         },
       );
-      await currentPlugin.onload();
+      await startWithArticles(currentPlugin);
       const reader = factories.get(RSS_READER_VIEW_TYPE)?.({
         app,
       } as unknown as WorkspaceLeaf);

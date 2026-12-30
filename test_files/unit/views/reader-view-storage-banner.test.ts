@@ -34,6 +34,7 @@ describe("an open Reader's read-only storage banner", () => {
     const refresh = (): Promise<void> =>
       RssDashboardPlugin.prototype.refreshDashboardViews.call({
         playbackQueue: { notify: vi.fn() },
+        getLoadedDashboardLeaves: () => [],
         app: {
           workspace: {
             getLeavesOfType: (type: string) =>

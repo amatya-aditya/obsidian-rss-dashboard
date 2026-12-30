@@ -75,6 +75,7 @@ import {
   type MockApp,
   type PluginManifest,
 } from "obsidian";
+import { startWithArticles } from "./start-with-articles";
 
 function flushPromises(): Promise<void> {
   return new Promise((resolve) => {
@@ -549,7 +550,7 @@ describe("onload() initialization", () => {
 
   it("registers all required views", async () => {
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: registerView should be called for all views
     expect(plugin.registerView).toHaveBeenCalledWith(
@@ -571,7 +572,7 @@ describe("onload() initialization", () => {
       return {};
     };
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     plugin.settings.feeds = [structuredClone(sampleFeed)];
     const article = plugin.settings.feeds[0]?.items[0];
     expect(article).toBeDefined();
@@ -603,7 +604,7 @@ describe("onload() initialization", () => {
       return {};
     };
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     plugin.settings.feeds = [structuredClone(sampleFeed)];
     const article = plugin.settings.feeds[0]?.items[0];
     expect(article).toBeDefined();
@@ -658,7 +659,7 @@ describe("onload() initialization", () => {
         : [],
     );
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     plugin.settings.feeds = [structuredClone(sampleFeed)];
     const article = plugin.settings.feeds[0]?.items[0];
     expect(article).toBeDefined();
@@ -696,7 +697,7 @@ describe("onload() initialization", () => {
       return {};
     };
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     plugin.settings.feeds = [structuredClone(sampleFeed)];
     const article = plugin.settings.feeds[0]?.items[0];
     expect(article).toBeDefined();
@@ -716,7 +717,7 @@ describe("onload() initialization", () => {
 
   it("registers ribbon icon", async () => {
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: addRibbonIcon should be called
     expect(plugin.addRibbonIcon).toHaveBeenCalledWith(
@@ -728,7 +729,7 @@ describe("onload() initialization", () => {
 
   it("registers commands", async () => {
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: addCommand should be called for all commands
     expect(plugin.addCommand).toHaveBeenCalled();
@@ -742,7 +743,7 @@ describe("onload() initialization", () => {
     plugin.loadData = vi.fn().mockResolvedValue({ refreshInterval: 60 });
 
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: automatic refresh is owned by the per-feed scheduler, not Plugin.registerInterval.
     expect(plugin.registerInterval).not.toHaveBeenCalled();
@@ -751,21 +752,21 @@ describe("onload() initialization", () => {
   it("does not register auto refresh when refreshInterval is disabled", async () => {
     plugin.loadData = vi.fn().mockResolvedValue({ refreshInterval: 0 });
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(plugin.registerInterval).not.toHaveBeenCalled();
   });
 
   it("adds setting tab", async () => {
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: addSettingTab should be called
     expect(plugin.addSettingTab).toHaveBeenCalled();
   });
 
   it("registers an Obsidian protocol handler", async () => {
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(plugin.registerObsidianProtocolHandler).toHaveBeenCalledWith(
       "rss-dashboard",
@@ -775,7 +776,7 @@ describe("onload() initialization", () => {
 
   it("loads settings during initialization", async () => {
     // When: onload is called
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     // Then: settings should be loaded
     expect(plugin.settings).toBeDefined();
@@ -785,7 +786,7 @@ describe("onload() initialization", () => {
     const onMock = vi.fn().mockReturnValue({});
     plugin.app.vault.on = onMock;
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(onMock).toHaveBeenCalledTimes(4);
     expect(onMock).toHaveBeenCalledWith("modify", expect.any(Function));
@@ -827,7 +828,7 @@ describe("onload() initialization", () => {
     });
     const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     for (const handler of renameHandlers) {
       handler(
         { path: "rss-dashboard-data/data.json.withheld" },
@@ -879,7 +880,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     await vi.runAllTimersAsync();
@@ -906,7 +907,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: ".rss-dashboard-data/user-state.json" });
     await vi.runAllTimersAsync();
@@ -933,7 +934,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: ".rss-dashboard-data/feeds/some-feed.json" });
     await vi.runAllTimersAsync();
@@ -960,7 +961,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: "some-note.md" });
     await vi.runAllTimersAsync();
@@ -987,7 +988,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     for (let i = 0; i < 5; i += 1) {
       handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
@@ -1018,7 +1019,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     vi.advanceTimersByTime(1000);
@@ -1047,7 +1048,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     for (const handler of renameHandlers) {
       handler({ path: ".rss-dashboard-data/data.json" }, "other.json");
@@ -1076,7 +1077,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     for (const handler of renameHandlers) {
       handler({ path: "unrelated.md" }, ".rss-dashboard-data/data.json");
@@ -1098,7 +1099,7 @@ describe("onload() initialization", () => {
       },
     );
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     plugin.settings = {
       ...DEFAULT_SETTINGS,
       storageMode: "vault-shards-v2",
@@ -1159,7 +1160,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     handlers.modify?.({ path: ".rss-dashboard-data/data.json" });
     await vi.runAllTimersAsync();
@@ -1175,7 +1176,7 @@ describe("onload() initialization", () => {
     Platform.isDesktop = false;
     plugin.loadData = vi.fn().mockResolvedValue({ viewStyle: "list" });
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(plugin.settings.viewStyle).toBe("list");
   });
@@ -1191,7 +1192,7 @@ describe("onload() initialization", () => {
       .spyOn(plugin, "refreshFeeds")
       .mockResolvedValue(undefined);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(refreshSpy).not.toHaveBeenCalled();
     expect(mockRefreshAllFeeds).not.toHaveBeenCalled();
@@ -1230,7 +1231,7 @@ describe("onload() initialization", () => {
     });
     const lookupSpy = vi.spyOn(app.vault, "getAbstractFileByPath");
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     app.workspace.triggerLayoutReady();
     await flushPromises();
 
@@ -1319,7 +1320,7 @@ describe("URI add-feed handling", () => {
   it("shows unsupported-action notice for unknown URI action", async () => {
     const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     const handler = (
       plugin.registerObsidianProtocolHandler as ReturnType<typeof vi.fn>
     ).mock.calls[0][1] as (params: Record<string, string>) => void;
@@ -1337,7 +1338,7 @@ describe("URI add-feed handling", () => {
     const addFeedSpy = vi.spyOn(plugin, "addFeed");
     const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     const handler = (
       plugin.registerObsidianProtocolHandler as ReturnType<typeof vi.fn>
     ).mock.calls[0][1] as (params: Record<string, string>) => void;
@@ -1356,7 +1357,7 @@ describe("URI add-feed handling", () => {
     const addFeedSpy = vi.spyOn(plugin, "addFeed");
     const noticeSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     const handler = (
       plugin.registerObsidianProtocolHandler as ReturnType<typeof vi.fn>
     ).mock.calls[0][1] as (params: Record<string, string>) => void;
@@ -1375,7 +1376,7 @@ describe("URI add-feed handling", () => {
     const addFeedSpy = vi.spyOn(plugin, "addFeed");
     const modalOpenSpy = vi.spyOn(AddFeedModal.prototype, "open");
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     const handler = (
       plugin.registerObsidianProtocolHandler as ReturnType<typeof vi.fn>
     ).mock.calls[0][1] as (params: Record<string, string>) => void;

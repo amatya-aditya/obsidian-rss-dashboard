@@ -37,6 +37,13 @@ narrow structural interface instead — `registerPaletteCommands` over
 - Views are created fresh per leaf by the `registerView` factory and never
   cached on the plugin; the reader receives settings and the article saver as
   getters so a synced settings reload cannot leave it stale.
+- `onload` waits for the settings, not for the articles, because Obsidian
+  waits for `onload`
+  ([#2093](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2093)).
+  Until `ArticleLoad` finishes, the feeds in memory have no or only some
+  articles. New startup work, commands and views that read or change articles
+  go through `whenArticlesLoaded`; commands do so by default. An unload before
+  that point drops what waits and writes nothing.
 - Two timer semantics must not drift: sidebar status redraws coalesce on a
   trailing 250 ms window (only the first request starts the timer); batch
   progress redraws throttle on the leading edge with no trailing redraw. The

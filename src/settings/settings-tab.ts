@@ -134,6 +134,22 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
+    // The pages count, export and change articles, so they wait for the load,
+    // which redraws this tab when it ends (#2093).
+    if (this.plugin.areArticlesLoading) {
+      return [
+        {
+          type: "group",
+          items: [
+            {
+              name: "Loading articles…",
+              desc: "The settings appear when your feeds are loaded.",
+              searchable: false,
+            },
+          ],
+        },
+      ];
+    }
     const pages = [
       createGeneralSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createStorageSettingsPage(this.plugin, () => this.redrawDefinitions()),
