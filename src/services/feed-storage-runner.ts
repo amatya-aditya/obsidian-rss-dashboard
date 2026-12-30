@@ -537,14 +537,21 @@ export async function persistFeedStorage(
 
   await ensureStorageFolderExists(host.app, normalizedStorageFolder);
 
-  const { shardWriteCount, currentFeedIds, mergedFeedIds } =
-    await writeFeedShards(
-      settings,
-      normalizedStorageFolder,
-      forceAllShards,
-      storageFolderChanged,
-      host,
-    );
+  const shardContext: FeedShardWriteContext = {
+    settings,
+    mergedFeedIds: new Set(),
+    newLargeFiles: [],
+    storageFolder: normalizedStorageFolder,
+    forceAllShards,
+    storageFolderChanged,
+    isV2: settings.storageMode === "vault-shards-v2",
+  };
+  const { mergedFeedIds } = shardContext;
+  const { changed, unchanged, currentFeedIds } = splitByShardChange(
+    shardContext,
+    host,
+  );
+  let shardWriteCount = await writeFeedShards(changed, shardContext, host);
 
   if (storageFolderChanged && host.state.lastStorageFolderPath) {
     // Once every shard has moved out, drop the emptied folder and any
@@ -588,6 +595,10 @@ export async function persistFeedStorage(
   }
 
   host.state.lastStorageFolderPath = normalizedStorageFolder;
+  // Last: with many feeds this takes seconds on a tablet, and a changed setting
+  // must be on disk before the user closes Obsidian (#2418).
+  const damaged = await findDamagedShards(unchanged, shardContext, host);
+  shardWriteCount += await writeFeedShards(damaged, shardContext, host);
   storageLog("Finished persisting settings", {
     metadataSaved: shouldSaveMetadata,
     shardWriteCount,
@@ -647,53 +658,75 @@ interface FeedShardWriteContext {
   isV2: boolean;
 }
 
-async function writeFeedShards(
-  settings: RssDashboardSettings,
-  normalizedStorageFolder: string,
-  forceAllShards: boolean,
-  storageFolderChanged: boolean,
-  host: FeedStorageRunnerHost,
-): Promise<{
-  shardWriteCount: number;
-  currentFeedIds: Set<string>;
-  mergedFeedIds: Set<string>;
-}> {
-  let shardWriteCount = 0;
-  const currentFeedIds = new Set<string>();
-  const mergedFeedIds = new Set<string>();
-  const newLargeFiles: LargeFeedFile[] = [];
-  const isV2 = settings.storageMode === "vault-shards-v2";
-  try {
-    for (const feed of settings.feeds) {
-      if (!feed.feedId) {
-        continue;
-      }
+type StoredFeed = Feed & { feedId: string };
 
-      currentFeedIds.add(feed.feedId);
-      const wroteShard = await writeFeedShard(
-        feed as Feed & { feedId: string },
-        {
-          settings,
-          mergedFeedIds,
-          newLargeFiles,
-          storageFolder: normalizedStorageFolder,
-          forceAllShards,
-          storageFolderChanged,
-          isV2,
-        },
-        host,
-      );
-      if (wroteShard) {
-        shardWriteCount += 1;
-      }
+/** Splits the feeds by whether their articles differ from the last save. */
+function splitByShardChange(
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): {
+  changed: StoredFeed[];
+  unchanged: StoredFeed[];
+  currentFeedIds: Set<string>;
+} {
+  const changed: StoredFeed[] = [];
+  const unchanged: StoredFeed[] = [];
+  const currentFeedIds = new Set<string>();
+  for (const feed of context.settings.feeds) {
+    if (!feed.feedId) continue;
+    currentFeedIds.add(feed.feedId);
+    const isUnchanged =
+      !context.forceAllShards &&
+      host.state.lastPersistedShardJsonByFeedId.get(feed.feedId) ===
+        createComparableFeedShardJson(feed, context.isV2);
+    (isUnchanged ? unchanged : changed).push(feed as StoredFeed);
+  }
+  return { changed, unchanged, currentFeedIds };
+}
+
+/** The feeds whose articles did not change, but whose file is gone or broken. */
+async function findDamagedShards(
+  feeds: readonly StoredFeed[],
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<StoredFeed[]> {
+  const damaged: StoredFeed[] = [];
+  for (const feed of feeds) {
+    const shardPath = getFeedShardPath(context.storageFolder, feed.feedId);
+    const { needsWrite } = await getShardWriteDecision(
+      host.app,
+      shardPath,
+      false,
+      feed.feedId,
+    );
+    if (needsWrite) damaged.push(feed);
+  }
+  // The settings are saved by now, so a feed can have been deleted meanwhile.
+  return damaged.filter((feed) => context.settings.feeds.includes(feed));
+}
+
+/** Returns how many files it wrote. */
+async function writeFeedShards(
+  feeds: readonly StoredFeed[],
+  context: FeedShardWriteContext,
+  host: FeedStorageRunnerHost,
+): Promise<number> {
+  let shardWriteCount = 0;
+  context.newLargeFiles = [];
+  try {
+    for (const feed of feeds) {
+      if (await writeFeedShard(feed, context, host)) shardWriteCount += 1;
     }
   } finally {
     // Also when a later feed fails: these files are written and marked.
-    if (newLargeFiles.length > 0) {
-      new Notice(largeFeedFilesNotice(newLargeFiles), LARGE_FILE_NOTICE_MS);
+    if (context.newLargeFiles.length > 0) {
+      new Notice(
+        largeFeedFilesNotice(context.newLargeFiles),
+        LARGE_FILE_NOTICE_MS,
+      );
     }
   }
-  return { shardWriteCount, currentFeedIds, mergedFeedIds };
+  return shardWriteCount;
 }
 
 async function writeFeedShard(

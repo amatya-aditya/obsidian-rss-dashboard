@@ -117,6 +117,10 @@ Not stored: raw RSS/XML documents. There is no hidden local XML archive.
   ([#2276](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2276)).
   The temporary file stays until the write is checked, and a load uses it when
   the user-state file is damaged.
+  The feed files whose articles did not change are checked last, and rewritten
+  if they are missing or damaged. With many feeds that takes seconds on a slow
+  device, and the settings must not wait for it
+  ([#2418](https://github.com/amatya-aditya/obsidian-rss-dashboard/issues/2418)).
 - Single-feed refresh: saves immediately after that feed's merge + retention
   step.
 - Multi-feed batch refresh: one save at the end of the entire batch, not
