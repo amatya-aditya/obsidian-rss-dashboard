@@ -34,6 +34,7 @@ import {
   type Feed,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 const FEED_ID = "feed-1";
 const SHARD_PATH = `.rss-dashboard-data/feeds/${FEED_ID}.json`;
@@ -116,7 +117,7 @@ describe("shard Own write record (#1422)", () => {
     redraws = vi
       .spyOn(plugin, "refreshDashboardViews")
       .mockResolvedValue(undefined);
-    await plugin.onload();
+    await startWithArticles(plugin);
   }
 
   async function syncShardIn(text: string): Promise<void> {

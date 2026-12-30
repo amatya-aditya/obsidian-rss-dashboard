@@ -12,6 +12,7 @@ import RssDashboardPlugin from "../../../main";
 import type { Feed } from "../../../src/types/types";
 import type { RssDashboardSettings } from "../../../src/types/types";
 import { seedCompleteV2Storage } from "./seed-complete-v2-storage";
+import { startWithArticles } from "./start-with-articles";
 
 const MANIFEST: PluginManifest = {
   id: "rss-dashboard",
@@ -248,7 +249,7 @@ async function seedStore(
 ): Promise<DataStore> {
   const store: DataStore = { data: null };
   const { plugin } = createHarness(store, app);
-  await plugin.onload();
+  await startWithArticles(plugin);
   plugin.settings.refreshInterval = 60;
   plugin.settings.startupRefreshDelaySeconds = startupRefreshDelaySeconds;
   plugin.settings.feeds = [
@@ -298,7 +299,7 @@ describe("plugin lifecycle (characterization)", () => {
     it("loads saved data first, then registers with Obsidian in a fixed order", async () => {
       const { plugin, log } = createHarness({ data: null }, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
 
       expect(log).toEqual(STARTUP_SEQUENCE);
     });
@@ -306,7 +307,7 @@ describe("plugin lifecycle (characterization)", () => {
     it("leaves only the delayed automatic refresh pending", async () => {
       const { plugin } = createHarness({ data: null }, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
 
       expect(vi.getTimerCount()).toBe(1);
     });
@@ -316,7 +317,7 @@ describe("plugin lifecycle (characterization)", () => {
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
       await vi.advanceTimersByTimeAsync(4999);
       expect(spy).not.toHaveBeenCalled();
 
@@ -329,7 +330,7 @@ describe("plugin lifecycle (characterization)", () => {
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
       await vi.advanceTimersByTimeAsync(100);
 
       expect(spy).toHaveBeenCalled();
@@ -340,7 +341,7 @@ describe("plugin lifecycle (characterization)", () => {
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
       await vi.advanceTimersByTimeAsync(2000);
       expect(spy).not.toHaveBeenCalled();
 
@@ -357,7 +358,7 @@ describe("plugin lifecycle (characterization)", () => {
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
 
-      await plugin.onload();
+      await startWithArticles(plugin);
       await vi.advanceTimersByTimeAsync(2000);
       expect(spy).not.toHaveBeenCalled();
 
@@ -376,7 +377,7 @@ describe("plugin lifecycle (characterization)", () => {
   describe("unload", () => {
     it("leaves no timers pending and writes nothing when idle", async () => {
       const { plugin, log } = createHarness({ data: null }, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
       const logLength = log.length;
 
       plugin.unload();
@@ -390,7 +391,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 5);
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
 
       await vi.advanceTimersByTimeAsync(4000);
       plugin.unload();
@@ -404,7 +405,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 5);
       const { spy } = mockFeedRequests();
       const { plugin } = createHarness(store, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
 
       await vi.advanceTimersByTimeAsync(3000);
       plugin.unload();
@@ -417,14 +418,14 @@ describe("plugin lifecycle (characterization)", () => {
     it("saves playback progress that was still waiting to be saved", async () => {
       const store = await seedStore(app, 5);
       const first = createHarness(store, app);
-      await first.plugin.onload();
+      await startWithArticles(first.plugin);
 
       first.plugin.updatePlaybackProgress(FEED_URL, ARTICLE_URL, 42, 100);
       first.plugin.unload();
       await vi.advanceTimersByTimeAsync(0);
 
       const second = createHarness(store, app);
-      await second.plugin.onload();
+      await startWithArticles(second.plugin);
       const [episode] = second.plugin.settings.feeds[0].items;
       expect(episode.playbackProgress).toMatchObject({
         position: 42,
@@ -436,7 +437,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 0);
       const { spy, release } = mockFeedRequests({ held: true });
       const { plugin, log } = createHarness(store, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
       await vi.advanceTimersByTimeAsync(100);
       expect(spy).toHaveBeenCalled();
 
@@ -454,7 +455,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 5);
       const { spy, release } = mockFeedRequests({ held: true });
       const { plugin, log } = createHarness(store, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
       plugin.cancelPendingStartupRefresh();
       const feed = plugin.settings.feeds[0];
       expect(feed).toBeDefined();
@@ -477,7 +478,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 0);
       const { spy, release } = mockFeedRequests({ held: true });
       const { plugin, log } = createHarness(store, app);
-      await plugin.onload();
+      await startWithArticles(plugin);
       const firstFeed = plugin.settings.feeds[0];
       expect(firstFeed).toBeDefined();
       plugin.settings.feeds.push({
@@ -506,7 +507,7 @@ describe("plugin lifecycle (characterization)", () => {
       const store = await seedStore(app, 5);
 
       const reloaded = createHarness(store, app);
-      await reloaded.plugin.onload();
+      await startWithArticles(reloaded.plugin);
 
       expect(reloaded.log).toEqual(STARTUP_SEQUENCE);
       const [feed] = reloaded.plugin.settings.feeds;
@@ -666,12 +667,12 @@ describe("onload steps (characterization)", () => {
   ): Promise<{ harness: Harness; captured: Captured }> {
     const harness = createHarness({ data }, app);
     const captured = observeOnload(harness, app);
-    await harness.plugin.onload();
+    await startWithArticles(harness.plugin);
     return { harness, captured };
   }
 
   describe("order", () => {
-    it("loads settings, then the image cache and watchers, then builds services and registers with Obsidian", async () => {
+    it("loads settings, then watchers, then builds services and registers with Obsidian, and reads the image cache last", async () => {
       const { harness } = await startedPlugin();
 
       expect(harness.log).toEqual([
@@ -683,7 +684,6 @@ describe("onload steps (characterization)", () => {
         "registerEvent",
         "workspace.on:window-open",
         "registerEvent",
-        "step:previewImageCache.initialize",
         "step:registerVaultMetadataChangeListeners",
         "vault.on:modify",
         "registerEvent",
@@ -694,7 +694,6 @@ describe("onload steps (characterization)", () => {
         "step:initializeSettingsBackedServices",
         "vault.on:delete",
         "registerEvent",
-        "step:getActiveDashboardView",
         "step:ensureAutoRefreshScheduler",
         "workspace.onLayoutReady",
         "workspace.on:active-leaf-change",
@@ -723,6 +722,7 @@ describe("onload steps (characterization)", () => {
         ...PALETTE_COMMAND_LOG,
         ...PODCAST_TIMESTAMP_LOG,
         ...YOUTUBE_TIMESTAMP_LOG,
+        "step:previewImageCache.initialize",
       ]);
     });
 
@@ -759,7 +759,7 @@ describe("onload steps (characterization)", () => {
       });
     });
 
-    it("repairs folders before redrawing an open dashboard", async () => {
+    it("repairs folders before a dashboard that waited for the articles opens", async () => {
       const harness = createHarness(
         {
           data: {
@@ -784,21 +784,17 @@ describe("onload steps (characterization)", () => {
         );
         harness.log.push("view.render");
       });
-      (harness.plugin as unknown as Internals).getActiveDashboardView = () =>
-        Promise.resolve({ render });
 
-      await harness.plugin.onload();
+      const starting = startWithArticles(harness.plugin);
+      harness.plugin.whenArticlesLoaded(render);
+      await starting;
 
       const renderIndex = harness.log.indexOf("view.render");
       const serviceInitializationIndex = harness.log.lastIndexOf(
         "step:initializeSettingsBackedServices",
       );
-      const schedulerIndex = harness.log.indexOf(
-        "step:ensureAutoRefreshScheduler",
-      );
       expect(harness.log.indexOf("vault.on:rename")).toBeLessThan(renderIndex);
       expect(serviceInitializationIndex).toBeLessThan(renderIndex);
-      expect(renderIndex).toBeLessThan(schedulerIndex);
       expect(render).toHaveBeenCalledTimes(1);
       expect(folderPresentAtRender).toBe(true);
     });
@@ -820,7 +816,7 @@ describe("onload steps (characterization)", () => {
         await loadSettings();
         harness.plugin.settings.startupRefreshDelaySeconds = delaySeconds;
       };
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
       return harness;
     }
 
@@ -869,7 +865,7 @@ describe("onload steps (characterization)", () => {
       const logged = vi.spyOn(console, "error").mockImplementation(() => {});
       const notices = vi.spyOn(console, "debug").mockImplementation(() => {});
 
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
       return { harness, logged, notices };
     }
 
@@ -895,7 +891,6 @@ describe("onload steps (characterization)", () => {
         "registerEvent",
         "workspace.on:window-open",
         "registerEvent",
-        "step:previewImageCache.initialize",
         "step:registerVaultMetadataChangeListeners",
         "vault.on:modify",
         "registerEvent",
@@ -906,7 +901,7 @@ describe("onload steps (characterization)", () => {
         "step:initializeSettingsBackedServices",
         "vault.on:delete",
         "registerEvent",
-        "step:getActiveDashboardView",
+        "step:previewImageCache.initialize",
       ]);
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -928,7 +923,7 @@ describe("onload steps (characterization)", () => {
       const show = vi
         .spyOn(harness.plugin, "maybeShowWhatsNewForActiveDashboard")
         .mockImplementation(() => {});
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
 
       expect(captured.activeLeafHandlers).toHaveLength(1);
       captured.activeLeafHandlers[0]();
@@ -944,7 +939,7 @@ describe("onload steps (characterization)", () => {
       const captured = observeOnload(harness, app);
       const dispatch = vi.fn().mockResolvedValue(undefined);
       (harness.plugin as unknown as Internals).dispatchUriAction = dispatch;
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
 
       const params = { action: "rss-dashboard", url: FEED_URL };
       captured.protocolHandlers[0](params);
@@ -965,7 +960,7 @@ describe("onload steps (characterization)", () => {
       const activate = vi
         .spyOn(harness.plugin, "activateView")
         .mockResolvedValue(undefined);
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
 
       captured.ribbonCallbacks[0]();
 
@@ -986,7 +981,7 @@ describe("onload steps (characterization)", () => {
       const spy = vi
         .spyOn(harness.plugin as unknown as Record<string, AnyFn>, method)
         .mockResolvedValue(undefined);
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
 
       captured.commands.get(id)?.callback();
 
@@ -1007,7 +1002,7 @@ describe("onload steps (characterization)", () => {
         calls.push("refresh");
         return Promise.resolve();
       });
-      await harness.plugin.onload();
+      await startWithArticles(harness.plugin);
 
       captured.commands.get("refresh-feeds")?.callback();
 

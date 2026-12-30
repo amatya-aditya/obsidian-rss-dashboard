@@ -196,7 +196,9 @@ Version 3.0 does not write to the two older storage modes. Select **Migrate** in
 
 ### Obsidian is slow to start or respond
 
-1. Close the dashboard before you close Obsidian. Obsidian then does not have to rebuild it at the next start.
+Obsidian does not wait for your articles when it starts. They load in the background, and an open dashboard shows "Loading articles…" until they are there. With many feeds, the first seconds can still be busy:
+
+1. Close the dashboard before you close Obsidian. The plugin then does not have to draw it right after the start.
 2. For busy feeds, lower **Auto delete articles duration** and **Max items limit** in **Feed options**.
 3. Delete feeds that you do not read.
 

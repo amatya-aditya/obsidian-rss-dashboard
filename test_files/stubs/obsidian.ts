@@ -1796,6 +1796,7 @@ class AppStub {
 export type PluginManifest = ObsidianApi.PluginManifest;
 
 export type EventRef = ObsidianApi.EventRef;
+export type Command = ObsidianApi.Command;
 
 class ComponentStub {
   private children = new Set<ObsidianApi.Component>();

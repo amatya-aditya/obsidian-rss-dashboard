@@ -34,6 +34,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 const INSTALL_FOLDER = "obsidian-rss-dashboard";
 
@@ -297,7 +298,7 @@ describe("image cache: folder lifecycle", () => {
       display: { allowImageCaching: false },
     });
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(await exists(app, cacheRoot)).toBe(false);
     expect(await exists(app, `${cacheRoot}/index.json`)).toBe(false);
@@ -306,7 +307,7 @@ describe("image cache: folder lifecycle", () => {
   it("creates the cache inside the plugin install directory when enabled on load", async () => {
     const { app, plugin, cacheRoot } = createHarness();
 
-    await plugin.onload();
+    await startWithArticles(plugin);
 
     expect(cacheRoot).toBe(
       `${app.vault.configDir}/plugins/${INSTALL_FOLDER}/image-cache`,
@@ -322,7 +323,7 @@ describe("image cache: folder lifecycle", () => {
     const { app, plugin, cacheRoot, saveSettings } = createHarness({
       display: { allowImageCaching: false },
     });
-    await plugin.onload();
+    await startWithArticles(plugin);
     saveSettings.mockClear();
 
     await plugin.setImageCachingEnabled(true);
@@ -334,7 +335,7 @@ describe("image cache: folder lifecycle", () => {
 
   it("removes the cache folder when the setting is switched off, and saves the setting", async () => {
     const { app, plugin, cacheRoot, saveSettings } = createHarness();
-    await plugin.onload();
+    await startWithArticles(plugin);
     saveSettings.mockClear();
 
     await plugin.setImageCachingEnabled(false);

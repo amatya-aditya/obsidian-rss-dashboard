@@ -199,6 +199,9 @@ function handleKeydown(
   // it never matches a dashboard in a sidebar (#879).
   if (view.app.workspace.getActiveViewOfType(ItemView) !== view) return;
 
+  // Guard 1b: a dashboard whose articles are still loading has nothing to act on
+  if (view.waitsForArticles) return;
+
   // Guard 2: let a focused editor or control own its keyboard interactions.
   if (isInteractiveTarget(e.target)) return;
 
