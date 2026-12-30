@@ -420,6 +420,7 @@
   }
 
   /* compact-list.css */
+  .rss-dashboard-compact-list .rss-dashboard-compact-row,
   .rss-dashboard-row-swipe-settling .rss-dashboard-article-content,
   .rss-dashboard-row-swipe-settling .rss-dashboard-queue-row-content,
   .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel,

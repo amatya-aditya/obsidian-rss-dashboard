@@ -84,6 +84,8 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  /* A highlight that fades in and out trails behind the pointer (#2395). */
+  transition-property: opacity, transform;
 }
 
 /* A tap leaves its row hovered on a phone. The accent border of a comfortable
