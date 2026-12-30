@@ -6,10 +6,16 @@ import type {
   ImportDecision,
   StorageLocationChange,
 } from "../../services/import-confirmation-model";
+import {
+  describeExistingFeedList,
+  type ExistingFeedList,
+} from "../../services/existing-feed-list";
 import { settingsUiCompatibility } from "../settings-ui-compat";
 
 export interface ImportConfirmationModalOptions {
   confirmation: ImportConfirmation;
+  /** Another feed list, in the folder that data.json moves to (#2403). */
+  replacedList?: ExistingFeedList | null;
   /** Exports a full Portable data bundle, reporting its own outcome. */
   exportBackup: () => Promise<void>;
 }
@@ -174,6 +180,12 @@ export class ImportConfirmationModal extends AccessibleModal {
     if (metadataStorage) {
       this.contentEl.createEl("p", {
         text: `data.json location changes from ${metadataLocationLabel(metadataStorage.before)} to ${metadataLocationLabel(metadataStorage.after)}.`,
+      });
+    }
+    const { replacedList } = this.options;
+    if (replacedList) {
+      this.contentEl.createEl("p", {
+        text: `${describeExistingFeedList(replacedList)} This import replaces it, and you cannot undo this. A backup exported here does not include it. Cancel changes nothing.`,
       });
     }
     this.contentEl.createEl("p", {
