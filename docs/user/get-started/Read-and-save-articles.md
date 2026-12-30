@@ -43,7 +43,7 @@ An article can have two versions:
 - **RSS content** is the text that the feed supplied. It can be the whole article or only a short summary.
 - **Fetched content** is the text that the plugin takes from the article's own web page.
 
-The Reader shows the RSS content first and fetches the page in the background. When the page is ready, select **Show fetched content**. Select **Show RSS content** to go back. Each version keeps its own reading position.
+The Reader shows the RSS content first and fetches the page in the background. When the page is ready, select **Show fetched content**. Select **Show RSS content** to go back. Each version keeps its own reading position. A feed refresh, an import or a rotated tablet does not change the article you have open.
 
 - Substack articles that arrive complete are not fetched until you select **Show fetched content**.
 - If the site refuses the request or the page does not load, the Reader keeps the RSS content and tells you why. Select **Try again** to repeat the request. The plugin does not repeat it by itself for 24 hours.

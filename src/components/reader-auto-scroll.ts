@@ -1,7 +1,7 @@
 import type { FeedItem } from "../types/types";
 import { createIconButton } from "../utils/icon-button";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
-import { setIcon, setTooltip } from "obsidian";
+import { Platform, setIcon, setTooltip } from "obsidian";
 
 /** Lines of text a second, so a larger text size scrolls further. */
 const LINES_PER_SECOND = [
@@ -159,6 +159,8 @@ export class ReaderAutoScroll {
       attr: { role: "toolbar", "aria-label": "Auto-scroll" },
     });
     this.bar = bar;
+    // A tablet's floating toolbar covers the bottom of the article (#2405).
+    bar.toggleClass("is-top", Platform.isTablet);
     const button = (label: string, icon: string, onClick: () => void) =>
       createIconButton({
         parent: bar,
@@ -266,10 +268,12 @@ export class ReaderAutoScroll {
     );
     if (!card || !this.bar) return null;
     const area = content.getBoundingClientRect();
-    const covered = Math.max(
-      0,
-      area.bottom - this.bar.getBoundingClientRect().top,
-    );
+    const bar = this.bar.getBoundingClientRect();
+    // A bar at the top still leaves its own room below the card, clear of
+    // the tablet's floating toolbar.
+    const covered = Platform.isTablet
+      ? bar.height + GAP_PX
+      : Math.max(0, area.bottom - bar.top);
     const bottom =
       card.getBoundingClientRect().bottom - area.top + content.scrollTop;
     return Math.max(0, bottom + covered + GAP_PX - content.clientHeight);
@@ -286,12 +290,20 @@ export class ReaderAutoScroll {
     );
   }
 
-  /** Moves the bar above the phone's floating buttons and the status bar. */
+  /**
+   * Keeps the bar under the article toolbar on a tablet, and above the phone's
+   * floating buttons and the status bar elsewhere.
+   */
   private placeBar(): void {
     const bar = this.bar;
     const host = bar?.parentElement;
     if (!bar || !host) return;
     const area = host.getBoundingClientRect();
+    if (Platform.isTablet && this.content) {
+      const top = this.content.getBoundingClientRect().top - area.top;
+      bar.setCssProps({ "--rss-auto-scroll-top": `${top + GAP_PX}px` });
+      return;
+    }
     const own = bar.getBoundingClientRect();
     let covered = 0;
     bar.ownerDocument
