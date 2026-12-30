@@ -1,6 +1,6 @@
 ---
 type: how-to
-since: 3.1.0
+since: 3.0.0
 verified: 58e7844d
 covers:
   - src/components/sidebar-delete-read-menu.ts
@@ -13,7 +13,7 @@ covers:
 
 # Delete articles
 
-_Added in 3.1.0._
+_Added in 3.0.0._
 
 A deleted article leaves your lists and does not come back when the feed refreshes, even when the feed still lists it. To remove old articles automatically, see [How retention works](../concepts/How-retention-works.md).
 
