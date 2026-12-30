@@ -123,6 +123,10 @@
   font-size: var(--font-ui-smaller);
 }
 
+.rss-dashboard-queue-summary button {
+  margin-inline-start: 8px;
+}
+
 .rss-dashboard-queue input.rss-dashboard-queue-search {
   flex: none;
   width: auto;

@@ -1,5 +1,6 @@
-import type { Feed, FeedRemovals, Folder } from "../types/types";
+import type { Feed, FeedRemovals, Folder, PlaybackQueue } from "../types/types";
 import { type DeletedTimes, folderCreationTimes } from "./folder-removals";
+import { queueEntries, removeFromQueue } from "./playback-queue";
 
 /**
  * How long a record is kept. A device that was away longer can bring a deleted
@@ -165,6 +166,7 @@ interface FeedListSettings {
   feeds: readonly Partial<Feed>[];
   folders: readonly Folder[];
   feedRemovals?: FeedRemovals;
+  playbackQueue?: PlaybackQueue;
 }
 
 function feedIdsOf(feeds: readonly Partial<Feed>[]): string[] {
@@ -177,6 +179,22 @@ export function knownFeedsOf(settings: FeedListSettings): KnownFeeds {
     folders: folderCreationTimes(settings.folders),
     removals: settings.feedRemovals,
   };
+}
+
+/**
+ * Takes the articles of deleted feeds out of the queue (#2398). It goes by the
+ * record of deletes, so an entry whose feed is merely not here yet stays.
+ */
+function dropQueuedOfDeletedFeeds(settings: FeedListSettings): void {
+  const deleted = removedFeedIds(settings.feedRemovals);
+  if (deleted.size === 0) return;
+  const queued = queueEntries(settings.playbackQueue).filter(({ feedId }) =>
+    deleted.has(feedId),
+  );
+  if (queued.length === 0) return;
+  const queue = removeFromQueue(settings.playbackQueue, queued);
+  if (queue) settings.playbackQueue = queue;
+  else delete settings.playbackQueue;
 }
 
 /**
@@ -201,4 +219,5 @@ export function recordFeedRemovals(
   );
   if (removals) settings.feedRemovals = removals;
   else delete settings.feedRemovals;
+  dropQueuedOfDeletedFeeds(settings);
 }

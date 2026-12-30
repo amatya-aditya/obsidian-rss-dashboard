@@ -290,7 +290,7 @@ export class QueueView {
     );
     const isFiltered = isQueueFiltered(this.filters);
     this.filterButton.toggleClass("is-active", hasMenuFilters(this.filters));
-    this.summaryEl.setText(this.describeQueue(all));
+    this.renderSummary(all);
 
     this.noteEl.empty();
     this.noteEl.hidden = !isFiltered;
@@ -361,6 +361,26 @@ export class QueueView {
       `Removed ${items.length} item${items.length === 1 ? "" : "s"} from the queue`,
       this.host.queue.remove(items),
     );
+  }
+
+  private renderSummary(all: readonly QueuedMedia[]): void {
+    const { queue } = this.host;
+    this.summaryEl.setText(this.describeQueue(all));
+    const count = queue.unavailableCount();
+    if (count === 0) return;
+    this.summaryEl.appendText(` · ${count} unavailable`);
+    if (!queue.canEdit()) return;
+    const items = `${count} unavailable item${count === 1 ? "" : "s"}`;
+    const button = this.summaryEl.createEl("button", {
+      text: "Remove",
+      attr: { type: "button", "aria-label": `Remove ${items}` },
+    });
+    button.addEventListener("click", () => {
+      const change = queue.removeUnavailable();
+      showQueueUndo(`Removed ${items} from the queue`, change);
+      // The button is gone now.
+      this.filterButton.focus({ preventScroll: true });
+    });
   }
 
   private describeQueue(all: readonly QueuedMedia[]): string {
