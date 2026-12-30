@@ -78,7 +78,11 @@ describe("Cover control touch target (#1529)", () => {
       expect(control.get("--icon-size")).toBe("16px");
       expect(icon.get("width")).toBe("var(--icon-size, 16px)");
       expect(icon.get("height")).toBe("var(--icon-size, 16px)");
-      expect(icon.get("will-change")).toBe("transform");
+      // A layer per card makes hovering slow, so a mouse gets none (#2391).
+      expect(icon.has("will-change")).toBe(false);
+      expect(
+        declarationsInNoHoverMedia(`${selector} > svg`).get("will-change"),
+      ).toBe("transform");
     }
   });
 

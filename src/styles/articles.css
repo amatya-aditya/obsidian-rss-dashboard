@@ -525,7 +525,6 @@ body .rss-dashboard-star-toggle svg {
   width: var(--icon-size, 16px);
   height: var(--icon-size, 16px);
   overflow: visible;
-  will-change: transform;
 }
 
 .rss-dashboard-article-card .rss-dashboard-fetch-cover-button > svg *,
@@ -557,6 +556,14 @@ body .rss-dashboard-star-toggle svg {
   .rss-dashboard-feed-item .rss-dashboard-fetch-cover-button {
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* Android's WebView can drop the icon without its own layer (#1802). Only
+   * touch screens get one: with a mouse, a layer per card makes every hover
+   * slow (#2391). */
+  .rss-dashboard-article-card .rss-dashboard-fetch-cover-button > svg,
+  .rss-dashboard-feed-item .rss-dashboard-fetch-cover-button > svg {
+    will-change: transform;
   }
 
   .rss-dashboard-article-card .rss-dashboard-fetch-cover-button::after,
