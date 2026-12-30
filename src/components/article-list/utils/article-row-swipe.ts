@@ -45,15 +45,11 @@ export interface AnyRowSwipeOptions<
   describe: (action: Action) => SwipeActionLook;
 }
 
-/** Row swipes exist on phones and tablets only, for the chosen lists (#2292). */
+/** Row swipes exist on phones and tablets only, in both list densities (#2292). */
 export function areArticleRowSwipesEnabled(
-  display: Pick<DisplaySettings, "articleRowSwipes" | "listDensity">,
+  display: Pick<DisplaySettings, "articleRowSwipes">,
 ): boolean {
-  if (!Platform.isMobile) return false;
-  if (display.articleRowSwipes === "all") return true;
-  return (
-    display.articleRowSwipes === "compact" && display.listDensity === "compact"
-  );
+  return Platform.isMobile && display.articleRowSwipes === "all";
 }
 
 interface ActiveSwipe {

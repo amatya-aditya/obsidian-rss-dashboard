@@ -318,7 +318,7 @@ function normalizeSettingGroups(settings: RssDashboardSettings): void {
   if (!["comfortable", "compact"].includes(settings.display.listDensity)) {
     settings.display.listDensity = DEFAULT_SETTINGS.display.listDensity;
   }
-  if (!["off", "compact", "all"].includes(settings.display.articleRowSwipes)) {
+  if (!["off", "all"].includes(settings.display.articleRowSwipes)) {
     settings.display.articleRowSwipes =
       DEFAULT_SETTINGS.display.articleRowSwipes;
   }

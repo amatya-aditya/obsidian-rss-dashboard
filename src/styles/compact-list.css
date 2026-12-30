@@ -495,6 +495,18 @@
   display: flex;
 }
 
+/* A compact row is too short for the icon above its label. */
+.rss-dashboard-compact-row .rss-dashboard-row-swipe-label {
+  flex-direction: row;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1;
+}
+
+.rss-dashboard-compact-row .rss-dashboard-row-swipe-icon {
+  --icon-size: var(--icon-xs);
+}
+
 .rss-dashboard-row-swipe-settling .rss-dashboard-article-content,
 .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-panel,
 .rss-dashboard-row-swipe-settling .rss-dashboard-row-swipe-track {

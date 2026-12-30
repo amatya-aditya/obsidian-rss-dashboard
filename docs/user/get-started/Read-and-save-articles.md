@@ -114,7 +114,7 @@ On a phone or tablet, swipe an article in the list:
 
 Let go when the color changes. If you let go earlier, nothing happens. When the swipe takes the article out of the list, for example in the **Unread** filter, a message offers **Undo**.
 
-This works in the compact list. To use it in every list view, or to turn it off, change **Settings → RSS Dashboard → General → Swipe article rows**. Card view and feed view have no swipes.
+This works in the comfortable and the compact list. To turn it off, change **Settings → RSS Dashboard → General → Swipe article rows**. Card view and feed view have no swipes.
 
 ## Save an article to your vault
 
