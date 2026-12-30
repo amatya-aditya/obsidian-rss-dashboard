@@ -1236,6 +1236,87 @@
   }
 }
 
+/* Obsidian stacks a row only in a pane of 400px or less, or on a phone. A tablet
+ * in portrait has a pane just above that, where a wide control leaves the name a
+ * few letters, or nothing. Here the control moves under the name when the name
+ * would get less than 12rem. The two growth factors do the alignment: beside the
+ * name the control keeps to its own width, and under it the control starts at
+ * the row's left edge and can fill it. */
+@container (min-width: 400.02px) {
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item:not(.setting-item-heading, .mod-navigable) {
+    flex-wrap: wrap;
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item:not(.setting-item-heading, .mod-navigable)
+    > .setting-item-info {
+    flex: 999 1 0;
+    min-width: min(12rem, 100%);
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item:not(.setting-item-heading, .mod-navigable)
+    > .setting-item-control {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+
+  /* A slider gives up width instead, so its parts stay on one line. */
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item.rss-dashboard-settings-slider
+    > .setting-item-control {
+    flex-wrap: nowrap;
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item-control
+    > :is(.rss-input-clear-wrap, input[type="text"]) {
+    flex: 1 1 auto;
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item.rss-dashboard-settings-slider
+    > .setting-item-control
+    > .slider {
+    flex: 1 1 112px;
+    min-width: 0;
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .setting-item.rss-dashboard-settings-slider
+    .slider-value {
+    white-space: nowrap;
+  }
+
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .rss-dashboard-auto-tag-setting.setting-item {
+    display: flex;
+  }
+
+  /* A tag in the editor is one short chip, so its two icon buttons fit. */
+  .is-tablet
+    .rss-dashboard-settings-rows
+    .rss-dashboard-tags-editor
+    .setting-item:not(
+      .setting-item-heading,
+      .rss-dashboard-tag-new-name-setting
+    )
+    > .setting-item-info {
+    min-width: 0;
+  }
+}
+
 /* One line per fact, with the labels in a column of their own. */
 .rss-dashboard-storage-status {
   display: grid;

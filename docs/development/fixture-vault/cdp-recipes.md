@@ -167,9 +167,12 @@ node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault
 
 # the phone token set
 node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault> --mobile
+
+# a tablet, in portrait and landscape: no control may squeeze its row's name
+node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault> --tablet
 ```
 
-Run the desktop, touch and mobile passes before a pull request that changes
+Run the desktop, touch, mobile and tablet passes before a pull request that changes
 settings layout, and report them in its evidence. The check tolerates 2px of
 rounding; the regressions it exists for lost 15px and more. The touch and mobile
 passes were verified red against the #1819 rule before it was fixed.

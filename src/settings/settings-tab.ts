@@ -10,6 +10,7 @@ import { createAboutSettingsPage } from "./about-search-definitions";
 import { createRecoveryNotice } from "./recovery-notice-definition";
 import type { NativePageName } from "./tab-names";
 import { withPageIcon } from "./page-icons";
+import { withRowMarkers } from "./page-row-marker";
 import { getSettingManager } from "../utils/settings-manager";
 import {
   createDisplaySettingsPage,
@@ -150,7 +151,10 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       createFreshRssSettingsPage(this.plugin),
       createAboutSettingsPage(this.plugin),
     ];
-    return [...createRecoveryNotice(this.plugin), ...pages.map(withPageIcon)];
+    return [
+      ...createRecoveryNotice(this.plugin),
+      ...pages.map(withRowMarkers).map(withPageIcon),
+    ];
   }
 
   getControlValue(key: string): unknown {
