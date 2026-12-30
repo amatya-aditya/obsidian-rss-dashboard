@@ -58,6 +58,7 @@ import {
   type LoadedShard,
   type PersistSettingsOptions,
 } from "./feed-storage-runner";
+import { mergeDeletedArticles } from "./deleted-articles";
 import { replaceQueue } from "./playback-queue";
 
 export { normalizeFolderPath, isHiddenFromSync };
@@ -1279,12 +1280,14 @@ export class FeedStorageRepository {
       folders: _folders,
       availableTags: _availableTags,
       playbackQueue: _playbackQueue,
+      deletedArticles: _deletedArticles,
       ...rest
     } = settings;
     void _feeds;
     void _folders;
     void _availableTags;
     void _playbackQueue;
+    void _deletedArticles;
     const settingsOnly = cloneJson(rest);
     settingsOnly.storageFolder = normalizeFolderPath(
       settingsOnly.storageFolder,
@@ -1319,6 +1322,9 @@ export class FeedStorageRepository {
         availableTags: feedBundle.availableTags,
         ...(settings.playbackQueue && {
           playbackQueue: cloneJson(settings.playbackQueue),
+        }),
+        ...(settings.deletedArticles && {
+          deletedArticles: cloneJson(settings.deletedArticles),
         }),
       },
       shards: feedBundle.shards,
@@ -1378,6 +1384,11 @@ export class FeedStorageRepository {
             importedMetadata.playbackQueue,
           ),
         }),
+        // The save puts back what the backup holds; other deletes stand.
+        deletedArticles: mergeDeletedArticles(
+          settings.deletedArticles,
+          importedMetadata.deletedArticles,
+        ),
         feeds: importedFeeds,
       } as RssDashboardSettings;
 
@@ -1412,6 +1423,7 @@ export class FeedStorageRepository {
         const rollbackSettings = {
           ...settings,
           playbackQueue: undefined,
+          deletedArticles: undefined,
           ...backupBundle.metadata,
           storageMode: backupBundle.storageMode,
           storageFolder: normalizeFolderPath(

@@ -248,6 +248,12 @@ const DASHBOARD_CASES: DashboardCase[] = [
     call: ["actionSetViewStyle", ["feed"]],
   },
   {
+    label: "d",
+    key: "d",
+    shift: false,
+    call: ["actionDeleteArticle", []],
+  },
+  {
     label: ",",
     key: ",",
     shift: false,
@@ -573,6 +579,7 @@ const READER_BINDINGS: Array<[Modifier[], string, keyof ReaderView]> = [
   [["Shift"], "f", "actionToggleVideoFocusMode"],
   [[], "t", "actionToggleTagsMenu"],
   [[], "s", "actionSaveCurrentArticle"],
+  [[], "d", "actionDeleteArticle"],
   [[], ",", "actionMarkReadAndNext"],
   [["Shift"], "?", "actionOpenShortcutHelp"],
 ];

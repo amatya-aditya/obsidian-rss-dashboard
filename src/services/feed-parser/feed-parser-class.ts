@@ -49,6 +49,12 @@ import { optimizeImageUrl } from "../../utils/image-url-utils.js";
 import { extractCoverImage } from "./feed-cover-image.js";
 
 export type { FeedParseOptions } from "./types.js";
+/** Gets the identities of all articles a feed listed when it was fetched. */
+export type ArticlesListedListener = (
+  feed: Feed,
+  listedKeys: ReadonlySet<string>,
+) => void;
+
 export class FeedParser {
   private displaySettings: DisplaySettings;
   private mediaSettings: MediaSettings;
@@ -58,6 +64,7 @@ export class FeedParser {
   private getFeedProxy: () => FeedFetchProxyOption;
   private getRetentionProtections: () => FeedRetentionProtections;
   private getUseFirstSeenDateFallback: () => boolean;
+  private onArticlesListed: ArticlesListedListener;
 
   constructor(
     displaySettings: DisplaySettings,
@@ -72,6 +79,7 @@ export class FeedParser {
       protectUnread: false,
     }),
     getUseFirstSeenDateFallback: () => boolean = () => false,
+    onArticlesListed: ArticlesListedListener = () => {},
   ) {
     this.displaySettings = displaySettings;
     this.availableTags = availableTags;
@@ -80,6 +88,7 @@ export class FeedParser {
     this.getFeedProxy = getFeedProxy;
     this.getRetentionProtections = getRetentionProtections;
     this.getUseFirstSeenDateFallback = getUseFirstSeenDateFallback;
+    this.onArticlesListed = onArticlesListed;
     this.mediaSettings = mediaSettings ?? {
       defaultVideoTag: "Video",
       defaultVideoTags: ["Video"],
@@ -447,6 +456,7 @@ export class FeedParser {
     const mergedItemCountBeforeRetention = newFeed.items.length;
 
     this.applyFeedLimits(newFeed);
+    this.onArticlesListed(newFeed, seenGuids);
 
     newFeed.lastRefreshDiagnostics = buildRefreshDiagnostics({
       fetchedItemCount: parsed.items.length,

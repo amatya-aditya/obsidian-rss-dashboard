@@ -18,6 +18,7 @@ import { cloneJson } from "./storage-json";
 import { getDefaultItemLimit } from "../utils/mobile-settings";
 import { mergeImportedSettingsGroups } from "../utils/settings-group-merge";
 import { isDeprecatedStorageMode } from "../utils/storage-deprecation-prompt";
+import { mergeDeletedArticles } from "./deleted-articles";
 import { replaceQueue } from "./playback-queue";
 
 function storageLog(_message: string, _details?: unknown): void {}
@@ -119,12 +120,14 @@ export class SettingsImportApplier {
       folders: _folders,
       availableTags: _availableTags,
       playbackQueue: _playbackQueue,
+      deletedArticles: _deletedArticles,
       ...settingsOnly
     } = parsed as ReplacingImport;
     void _feeds;
     void _folders;
     void _availableTags;
     void _playbackQueue;
+    void _deletedArticles;
 
     await this.saveOrRestore({}, () => {
       const storageTarget =
@@ -269,7 +272,8 @@ export class SettingsImportApplier {
     parsedWithCollections: ReplacingImport,
     storageFields: Partial<RssDashboardSettings>,
   ): void {
-    const { folders, availableTags, playbackQueue } = this.settings;
+    const { folders, availableTags, playbackQueue, deletedArticles } =
+      this.settings;
     this.options.setSettings({
       ...Object.assign(
         {},
@@ -284,6 +288,13 @@ export class SettingsImportApplier {
     // only a file that has them brings its own.
     const importedFeeds = parsedWithCollections.feeds;
     this.settings.playbackQueue = playbackQueue;
+    // The save puts back what the file holds; other deletes stand (#2407).
+    this.settings.deletedArticles = mergeDeletedArticles(
+      deletedArticles,
+      Array.isArray(importedFeeds)
+        ? parsedWithCollections.deletedArticles
+        : undefined,
+    );
     if (Array.isArray(importedFeeds)) {
       this.settings.feeds = importedFeeds;
       if (parsedWithCollections.playbackQueue) {

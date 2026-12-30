@@ -49,6 +49,10 @@ import {
   RSS_READER_VIEW_TYPE,
 } from "./src/views/reader-view";
 import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
+import { ArticleDeletionService } from "./src/services/article-deletion-service";
+import { noteListedArticles } from "./src/services/deleted-articles";
+import { saveDeletedArticlesCopy } from "./src/services/deleted-articles-copy";
+import { deleteWithUndo, undoLastDelete } from "./src/views/article-deletion";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
 import { ArticleSaver } from "./src/services/article-saver";
 import { createPlaybackRecords } from "./src/services/create-playback-records";
@@ -376,6 +380,17 @@ export default class RssDashboardPlugin extends Plugin {
     }),
   });
 
+  public readonly articleDeletion = new ArticleDeletionService({
+    getSettings: () => this.settings,
+    saveSettings: () => this.saveSettings(),
+    isReadOnly: () => this.isStorageWriteBlocked,
+    keepCopy: () => {
+      if (this.settings.storageMode === "vault-shards-v2")
+        saveDeletedArticlesCopy(this.app, this.settings);
+    },
+    sendReadStates: (changes) => void this.recordForFreshRss(changes),
+  });
+
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
     super(app, manifest);
     this.podcastDownloadRecords = new PodcastDownloadRecordStore(app);
@@ -646,6 +661,7 @@ export default class RssDashboardPlugin extends Plugin {
       () => feedProxyFromSettings(this.settings),
       () => retentionProtectionsOf(this.settings),
       () => this.settings.useFirstSeenDateFallback,
+      (feed, listedKeys) => noteListedArticles(this.settings, feed, listedKeys),
     );
     this.articleSaver = new ArticleSaver(
       this.app,
@@ -1445,6 +1461,8 @@ export default class RssDashboardPlugin extends Plugin {
             },
             podcastDownloadService: this.podcastDownloadService,
             openReaderSettings: () => this.openReaderSettingsModal(),
+            deleteArticle: (item, onDeleted) =>
+              deleteWithUndo(this, [item], onDeleted),
             playbackQueue: this.playbackQueue,
             openQueue: () => void this.openQueue(),
             showPlayerItemMenu: (...args) =>
@@ -3287,6 +3305,10 @@ export default class RssDashboardPlugin extends Plugin {
     } else {
       appWithLocalStorage.saveLocalStorage?.("rss-podcast-progress", null);
     }
+  }
+
+  public undoArticleDelete(): void {
+    undoLastDelete(this);
   }
 
   public getMetadataSaveCallback(): (data: unknown) => Promise<void> {

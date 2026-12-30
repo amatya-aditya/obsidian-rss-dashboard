@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type WorkspaceLeaf } from "obsidian";
+import { ArticleDeletionService } from "../../../src/services/article-deletion-service";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 import {
   DEFAULT_SETTINGS,
@@ -52,6 +53,8 @@ type FixtureOptions = {
   tagFilter?: string;
   /** Overrides the active dashboard tag filters to cover multi-tag entry rules. */
   tagFilters?: string[];
+  /** Gives the plugin the service that deletes articles (#2407). */
+  canDelete?: boolean;
   /** Adds a second feed of two articles and collapses the named section. */
   collapsedSection?: "Feed" | "Feed Two";
 };
@@ -95,7 +98,14 @@ async function fixture(options: FixtureOptions = {}) {
     }),
   );
   settings.feeds = [
-    { title: "Feed", url, folder: "", items, lastUpdated: 0 } as Feed,
+    {
+      feedId: "feed-1",
+      title: "Feed",
+      url,
+      folder: "",
+      items,
+      lastUpdated: 0,
+    } as Feed,
   ];
   if (options.collapsedSection) {
     const otherUrl = "https://example.com/other";
@@ -129,8 +139,19 @@ async function fixture(options: FixtureOptions = {}) {
     queueArticleStateSave: vi.fn(),
     flushPendingWrites: vi.fn(async () => {}),
     resolveCachedImageUrl: () => undefined,
+    app: new App(),
+    refreshDashboardViews: vi.fn(async () => view.refresh()),
+    articleDeletion: options.canDelete
+      ? new ArticleDeletionService({
+          getSettings: () => settings,
+          saveSettings: async () => {},
+          isReadOnly: () => false,
+          keepCopy: () => {},
+          sendReadStates: () => {},
+        })
+      : undefined,
   };
-  const view = new RssDashboardView(
+  const view: RssDashboardView = new RssDashboardView(
     { app: new App() } as unknown as WorkspaceLeaf,
     plugin as never,
   );
@@ -665,5 +686,86 @@ describe("article action activation", () => {
     expect(f.row("a2")).toBeNull();
     expect(f.selectedGuid()).toBe("a1");
     expect(document.activeElement).toBe(f.view.containerEl);
+  });
+});
+
+describe("deleting articles (#2407)", () => {
+  const listed = (f: Awaited<ReturnType<typeof fixture>>) =>
+    f.plugin.settings.feeds[0]?.items.map(({ guid }) => guid);
+  const button = (root: ParentNode, text: string) =>
+    Array.from(root.querySelectorAll("button")).find(
+      (element) => element.textContent === text,
+    );
+
+  it("moves to the next article, and to the one before at the end", async () => {
+    const f = await fixture({ canDelete: true });
+    f.select("a2");
+
+    f.view.actionDeleteArticle();
+    expect(f.row("a2")).toBeNull();
+    expect(f.selectedGuid()).toBe("a1");
+    expect(f.highlighted()).toEqual(["article-a1"]);
+
+    f.view.actionDeleteArticle();
+    expect(f.selectedGuid()).toBe("a3");
+
+    f.view.actionDeleteArticle();
+    expect(f.selectedGuid()).toBeNull();
+    expect(listed(f)).toEqual([]);
+    expect(f.opened).toEqual([]);
+  });
+
+  it("leaves the selection alone when another article is deleted", async () => {
+    const f = await fixture({ canDelete: true });
+    f.select("a3");
+    const [first] = f.items;
+    if (first) f.view.deleteArticle(first);
+    expect(f.selectedGuid()).toBe("a3");
+    expect(listed(f)).toEqual(["a2", "a3"]);
+  });
+
+  it("asks before it deletes a starred article", async () => {
+    const f = await fixture({ canDelete: true, starred: true });
+    f.select("a2");
+
+    f.view.actionDeleteArticle();
+    expect(listed(f)).toHaveLength(3);
+    const modal =
+      document.body.querySelector<HTMLElement>(".modal") ?? document;
+    button(modal, "Delete")?.click();
+
+    expect(listed(f)).toEqual(["a1", "a3"]);
+  });
+
+  it("deletes selected articles with no tag filter, and D does the same", async () => {
+    const f = await fixture({ canDelete: true, articleCount: 4 });
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-select-articles-button")
+      ?.click();
+    const bar = () =>
+      f.view.containerEl.querySelector<HTMLElement>(
+        ".rss-dashboard-selection-bar",
+      );
+    expect(bar()?.getAttribute("aria-label")).toBe("Select articles");
+    expect(bar()?.querySelector(".rss-dashboard-selection-remove")).toBeNull();
+    const deleteButton = () =>
+      bar()?.querySelector<HTMLButtonElement>(
+        ".rss-dashboard-selection-delete",
+      );
+    expect(deleteButton()?.disabled).toBe(true);
+    f.view.actionDeleteArticle();
+    expect(listed(f)).toHaveLength(4);
+
+    for (const guid of ["a1", "a3"]) {
+      f.control(guid, ".rss-dashboard-article-selection-checkbox").click();
+    }
+    expect(deleteButton()?.textContent).toBe("Delete 2 articles");
+    f.view.actionDeleteArticle();
+
+    expect(listed(f)).toEqual(["a2", "a4"]);
+    expect(bar()).toBeNull();
   });
 });

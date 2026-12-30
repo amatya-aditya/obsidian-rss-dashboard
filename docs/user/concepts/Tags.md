@@ -84,7 +84,7 @@ If you remove a tag from an article with **Manage tags**, RSS Dashboard remember
 
 To remove a tag from many articles:
 
-1. In the dashboard, filter by exactly one tag.
+1. In the dashboard, filter by exactly one tag. The button that removes it shows only then.
 2. Select **Menu**, then **Select articles**.
 3. Select the articles, then select the button that removes the tag.
 

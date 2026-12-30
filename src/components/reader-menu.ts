@@ -3,7 +3,10 @@ import type { FeedItem, RssDashboardSettings } from "../types/types";
 import { resolveApplePodcastsShowUrl } from "../services/apple-podcasts-service";
 import { resolveItemExternalUrl } from "../utils/item-url-utils";
 import { resolvePodcastOpenDestinations } from "../utils/podcast-open-destinations";
-import { addCopyUrlItems } from "./article-list/utils/article-context-menu";
+import {
+  addCopyUrlItems,
+  addDeleteArticleItem,
+} from "./article-list/utils/article-context-menu";
 import type { CoverImageAction } from "./article-list/utils/cover-image-action";
 
 /** The cover action the dashboard offers for an article, ready to run. */
@@ -19,6 +22,7 @@ export interface ReaderMenuOptions {
   onFind: () => void;
   /** Left out for video and podcasts. */
   autoScroll?: { isOn: boolean; toggle: () => void } | null;
+  onDelete?: (item: FeedItem) => void;
 }
 
 function showBelow(menu: Menu, anchor: HTMLElement | null): void {
@@ -144,5 +148,6 @@ export function showReaderMenu(
         .onClick(() => void coverAction.run()),
     );
   }
+  addDeleteArticleItem(menu, item, options.onDelete);
   showBelow(menu, anchor);
 }

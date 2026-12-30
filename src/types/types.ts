@@ -711,6 +711,8 @@ export interface FeedRetentionProtections {
   protectUnread?: boolean;
   /** Articles in the playback queue, which no setting gives up (#2295). */
   queuedGuids?: ReadonlySet<string>;
+  /** Deleted articles, which cleanup takes out also when protected (#2407). */
+  deletedArticles?: DeletedArticles;
 }
 
 /**
@@ -730,6 +732,22 @@ export type SettingsLoadIssue =
 export interface FeedRemovals {
   deleted: Record<string, number>;
   restored: Record<string, number>;
+}
+
+/**
+ * Hashed articles by feed id and time. The hashes of all articles with the same
+ * time are one string, 8 characters each.
+ */
+export type DeletedArticleTimes = Record<string, Record<string, string>>;
+
+/**
+ * The articles any device deleted or put back. Synced with the settings, so a
+ * refresh or an older feed file does not bring one back (#2407). The later of
+ * the two times stands.
+ */
+export interface DeletedArticles {
+  deleted: DeletedArticleTimes;
+  restored: DeletedArticleTimes;
 }
 
 /** Names an article in the playback queue. */
@@ -757,6 +775,8 @@ export interface RssDashboardSettings {
   feedRemovals?: FeedRemovals;
   /** Absent until something is queued. Replaced, never changed in place. */
   playbackQueue?: PlaybackQueue;
+  /** Absent until an article is deleted. Replaced, never changed in place. */
+  deletedArticles?: DeletedArticles;
   refreshInterval: number;
   lastRefreshTimestamp: number;
   /** Completion time for an explicit refresh of the complete eligible feed set. */
@@ -943,7 +963,7 @@ export interface PortableDataBundle {
 
 export type SettingsOnly = Omit<
   RssDashboardSettings,
-  "feeds" | "folders" | "availableTags" | "playbackQueue"
+  "feeds" | "folders" | "availableTags" | "playbackQueue" | "deletedArticles"
 >;
 
 /**

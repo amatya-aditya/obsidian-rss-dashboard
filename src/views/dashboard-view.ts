@@ -166,6 +166,8 @@ import type { ArticleNavigation } from "../components/reader-article-navigation"
 import { ReaderFind } from "../components/reader-find-bar";
 import { ReaderAutoScroll } from "../components/reader-auto-scroll";
 import { isSameItem, ReadingOrder } from "../utils/reading-order";
+import type { DeleteReadCallback } from "../components/sidebar-delete-read-menu";
+import { deleteAllRead, deleteWithUndo } from "./article-deletion";
 import {
   showReaderMenu,
   type ReaderCoverAction,
@@ -334,6 +336,7 @@ export class RssDashboardView extends ItemView {
   private lastShiftSelectedArticleKey: string | null = null;
   private articleSelectionCountEl: HTMLElement | null = null;
   private articleSelectionRemoveButton: HTMLButtonElement | null = null;
+  private articleSelectionDeleteButton: HTMLButtonElement | null = null;
   private pendingTagRemovalUndo: {
     tagName: string;
     articles: TagRemovalUndoItem[];
@@ -898,6 +901,64 @@ export class RssDashboardView extends ItemView {
       return;
     }
     this.actionNavigateNext({ open: true });
+  }
+
+  /**
+   * Action: Delete the selected article, or the marked ones in selection mode.
+   * @internal
+   */
+  public actionDeleteArticle(): void {
+    if (this.articleSelectionMode) this.deleteSelectedArticles();
+    else if (this.selectedArticle) this.deleteArticle(this.selectedArticle);
+  }
+
+  /**
+   * Deletes an article, and goes on to the one after it when it was selected.
+   * A Reader that showed it opens that one, or closes when none is left.
+   */
+  public deleteArticle(article: FeedItem): void {
+    const listed = this.getFilteredArticles();
+    const index = listed.findIndex((item) => isSameItem(item, article));
+    const next =
+      index === -1 ? null : (listed[index + 1] ?? listed[index - 1] ?? null);
+    deleteWithUndo(this.plugin, [article], () => {
+      const isSelected = this.isSelectedArticle(article);
+      const isInline =
+        this.inlineArticle !== null && isSameItem(this.inlineArticle, article);
+      const reader = this.app.workspace
+        .getLeavesOfType(RSS_READER_VIEW_TYPE)
+        .map(({ view }) => view)
+        .find((view) => view instanceof ReaderView && view.isShowing(article));
+      if (this.lastOpenedArticle?.article.guid === article.guid) {
+        this.lastOpenedArticle = null;
+      }
+      if (next && (isInline || reader)) {
+        void this.selectArticle(next, { open: true });
+        return;
+      }
+      if (isSelected) this.moveSelectionTo(next);
+      if (isInline) this.closeInlineArticle();
+      else if (reader) this.actionCloseReader();
+    });
+  }
+
+  private deleteSelectedArticles(): void {
+    const articles = this.findSelectedArticles();
+    deleteWithUndo(this.plugin, articles, () => {
+      this.clearArticleSelection();
+      this.leaveDeletedArticles();
+    });
+  }
+
+  /** Lets go of the open and the selected article when a bulk delete took it. */
+  private leaveDeletedArticles(): void {
+    const isGone = (article: FeedItem | null): boolean =>
+      article !== null && !this.findBackingArticleForDisplayItem(article);
+    if (isGone(this.selectedArticle)) this.moveSelectionTo(null);
+    if (isGone(this.lastOpenedArticle?.article ?? null)) {
+      this.lastOpenedArticle = null;
+    }
+    if (isGone(this.inlineArticle)) this.closeInlineArticle();
   }
 
   /**
@@ -1566,6 +1627,7 @@ export class RssDashboardView extends ItemView {
           onEditFeed: this.handleEditFeed.bind(this),
           onDeleteFeed: this.handleDeleteFeed.bind(this),
           onDeleteFolder: this.handleDeleteFolder.bind(this),
+          onDeleteRead: this.getDeleteReadCallback(),
           onRefreshFeeds: this.handleRefreshFeeds.bind(this),
           onRetryFailedFeeds: this.handleRetryFailedFeeds.bind(this),
           onRetryImport: this.handleRetryImport.bind(this),
@@ -2018,6 +2080,9 @@ export class RssDashboardView extends ItemView {
         }
       },
       addQueueItems: (menu, article) => this.addQueueItems(menu, article),
+      onDeleteArticle: this.plugin.articleDeletion?.canDelete()
+        ? (article) => this.deleteArticle(article)
+        : undefined,
       onArticleUpdate: (article, updates, shouldRerender) => {
         void this.handleArticleUpdate(article, updates, shouldRerender);
       },
@@ -2091,6 +2156,14 @@ export class RssDashboardView extends ItemView {
     };
   }
 
+  private getDeleteReadCallback(): DeleteReadCallback | undefined {
+    if (!this.plugin.articleDeletion?.canDelete()) return undefined;
+    return (feeds, name) =>
+      deleteAllRead(this.plugin, feeds, name, () =>
+        this.leaveDeletedArticles(),
+      );
+  }
+
   private updateArticleSearchQuery(query: string): void {
     if (query === this.articleSearchQuery) return;
     this.articleSearchQuery = query;
@@ -2158,8 +2231,16 @@ export class RssDashboardView extends ItemView {
   private canSelectArticles(): boolean {
     return (
       !this.articleSelectionMode &&
-      this.getEligibleSelectionTag() !== null &&
+      this.canUseSelection() &&
       this.getSelectableLoadedArticles().length > 0
+    );
+  }
+
+  /** Selected articles can be deleted, or lose the one tag that is filtered. */
+  private canUseSelection(): boolean {
+    return (
+      this.getEligibleSelectionTag() !== null ||
+      Boolean(this.plugin.articleDeletion?.canDelete())
     );
   }
 
@@ -2405,7 +2486,7 @@ export class RssDashboardView extends ItemView {
 
   private enterArticleSelectionMode(): void {
     if (
-      !this.getEligibleSelectionTag() ||
+      !this.canUseSelection() ||
       this.getSelectableLoadedArticles().length === 0
     ) {
       return;
@@ -2455,13 +2536,15 @@ export class RssDashboardView extends ItemView {
   }
 
   private renderArticleSelectionBar(container: HTMLElement): void {
+    if (!this.canUseSelection()) return;
     const tagName = this.getEligibleSelectionTag();
-    if (!tagName) return;
     const bar = container.createDiv({
       cls: "rss-dashboard-selection-bar",
       attr: {
         role: "group",
-        "aria-label": `Select articles tagged ${tagName}`,
+        "aria-label": tagName
+          ? `Select articles tagged ${tagName}`
+          : "Select articles",
         tabindex: "-1",
       },
     });
@@ -2503,13 +2586,24 @@ export class RssDashboardView extends ItemView {
       this.articleList?.refreshArticleSelectionControls();
       this.updateArticleSelectionBar();
     });
-    this.articleSelectionRemoveButton = bar.createEl("button", {
-      cls: "rss-dashboard-selection-remove",
-      attr: { type: "button" },
-    });
-    this.articleSelectionRemoveButton.addEventListener("click", () => {
-      void this.removeSelectedArticleTag(tagName);
-    });
+    if (tagName) {
+      this.articleSelectionRemoveButton = bar.createEl("button", {
+        cls: "rss-dashboard-selection-remove",
+        attr: { type: "button" },
+      });
+      this.articleSelectionRemoveButton.addEventListener("click", () => {
+        void this.removeSelectedArticleTag(tagName);
+      });
+    }
+    if (this.plugin.articleDeletion?.canDelete()) {
+      this.articleSelectionDeleteButton = bar.createEl("button", {
+        cls: "rss-dashboard-selection-delete mod-warning",
+        attr: { type: "button" },
+      });
+      this.articleSelectionDeleteButton.addEventListener("click", () =>
+        this.deleteSelectedArticles(),
+      );
+    }
     this.updateArticleSelectionBar();
     container.addEventListener("keydown", (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !this.articleSelectionMode) return;
@@ -2529,6 +2623,10 @@ export class RssDashboardView extends ItemView {
       this.articleSelectionRemoveButton.textContent = `Remove ${tagName} tag from ${count} articles`;
       this.articleSelectionRemoveButton.disabled = count === 0;
     }
+    if (this.articleSelectionDeleteButton) {
+      this.articleSelectionDeleteButton.textContent = `Delete ${count} article${count === 1 ? "" : "s"}`;
+      this.articleSelectionDeleteButton.disabled = count === 0;
+    }
   }
 
   private clearArticleSelection(): void {
@@ -2537,6 +2635,7 @@ export class RssDashboardView extends ItemView {
     this.lastShiftSelectedArticleKey = null;
     this.articleSelectionCountEl = null;
     this.articleSelectionRemoveButton = null;
+    this.articleSelectionDeleteButton = null;
   }
 
   private cancelArticleSelection(focusMenu: boolean): void {
@@ -2554,13 +2653,17 @@ export class RssDashboardView extends ItemView {
     });
   }
 
-  private async removeSelectedArticleTag(tagName: string): Promise<void> {
-    const targetKey = tagName.toLowerCase();
-    const selectedArticles = this.settings.feeds.flatMap((feed) =>
+  private findSelectedArticles(): FeedItem[] {
+    return this.settings.feeds.flatMap((feed) =>
       feed.items.filter((article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
       ),
     );
+  }
+
+  private async removeSelectedArticleTag(tagName: string): Promise<void> {
+    const targetKey = tagName.toLowerCase();
+    const selectedArticles = this.findSelectedArticles();
     if (selectedArticles.length === 0) return;
     // The updates below change the list in place, so remember the reader's
     // place before the first of them (#2141).
@@ -4054,6 +4157,7 @@ export class RssDashboardView extends ItemView {
         onEditFeed: this.handleEditFeed.bind(this),
         onDeleteFeed: this.handleDeleteFeed.bind(this),
         onDeleteFolder: this.handleDeleteFolder.bind(this),
+        onDeleteRead: this.getDeleteReadCallback(),
         onRefreshFeeds: this.handleRefreshFeeds.bind(this),
         onRetryImport: this.handleRetryImport.bind(this),
         onUpdateFeed: this.handleUpdateFeed.bind(this),
@@ -6609,6 +6713,9 @@ export class RssDashboardView extends ItemView {
                   toggle: () => void this.autoScroll.toggle(),
                 }
               : null,
+            onDelete: this.plugin.articleDeletion?.canDelete()
+              ? (item) => this.deleteArticle(item)
+              : undefined,
           }),
         )(),
     });

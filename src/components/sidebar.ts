@@ -86,6 +86,10 @@ import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { QUEUE_SCOPE } from "../services/playback-queue-service";
 import { openQueueTab } from "../views/queue-tab";
 import { describeQueueRow, showQueueRowMenu } from "./sidebar-queue-row";
+import {
+  addDeleteReadItem,
+  type DeleteReadCallback,
+} from "./sidebar-delete-read-menu";
 import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 import {
   attachSidebarRootAreaEvents,
@@ -165,6 +169,7 @@ export interface SidebarCallbacks {
   onEditFeed: (feed: Feed, title: string, url: string, folder: string) => void;
   onDeleteFeed: (feed: Feed) => void;
   onDeleteFolder: (folder: string) => void;
+  onDeleteRead?: DeleteReadCallback;
   onRefreshFeeds: () => Promise<void> | void;
   onRetryFailedFeeds?: () => Promise<void> | void;
   onRetryImport?: (feed: Feed) => Promise<void> | void;
@@ -3825,6 +3830,7 @@ export class Sidebar {
         });
     });
 
+    addDeleteReadItem(menu, [feed], feed.title, this.callbacks.onDeleteRead);
     addQueueAllItem(menu, [feed], this.queueAllHost());
 
     menu.addItem((item: MenuItem) => {

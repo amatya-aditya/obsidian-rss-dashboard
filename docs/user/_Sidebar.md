@@ -19,6 +19,7 @@
 - [Filter articles by keyword](how-to/Filter-articles-by-keyword.md)
 - [Give a feed its own rules](how-to/Give-a-feed-its-own-rules.md)
 - [Auto-tag a folder](how-to/Auto-tag-a-folder.md)
+- [Delete articles](how-to/Delete-articles.md)
 - [Highlight words](how-to/Highlight-words.md)
 - [Search the sidebar](how-to/Search-the-sidebar.md)
 - [Save articles with a custom template](how-to/Save-articles-with-a-custom-template.md)

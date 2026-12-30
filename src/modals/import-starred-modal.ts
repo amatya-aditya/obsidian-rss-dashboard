@@ -11,6 +11,7 @@ import {
 } from "../services/starred-import-mapper";
 import type { StarredImportPreviewGroupSnapshot } from "../services/starred-import-preview-model";
 import { StarredImportPreviewModel } from "../services/starred-import-preview-model";
+import { type ArticleRef, restoreArticles } from "../services/deleted-articles";
 import { applyStarredImportCandidateToFeed } from "../services/starred-import-merge";
 import { shouldUseMobileSidebarLayout } from "../utils/platform-utils";
 import { ImporterShell } from "./importer-shell";
@@ -1340,6 +1341,7 @@ export class ImportStarredModal extends AccessibleModal {
 
     let insertedCount = 0;
     let updatedCount = 0;
+    const restored: ArticleRef[] = [];
     for (const candidate of selected) {
       const feed = feedByUrl.get(candidate.feedUrl);
       if (!feed) continue;
@@ -1356,12 +1358,19 @@ export class ImportStarredModal extends AccessibleModal {
       // starred forced true, locally-edited fields left untouched) instead
       // of being inserted again.
       const result = applyStarredImportCandidateToFeed(feed, itemToApply);
+      restored.push({ feed, item: itemToApply });
       if (result === "inserted") {
         insertedCount += 1;
       } else {
         updatedCount += 1;
       }
     }
+
+    // Importing a deleted article brings it back (#2407).
+    this.plugin.settings.deletedArticles = restoreArticles(
+      this.plugin.settings.deletedArticles,
+      restored,
+    );
 
     const totalCount = insertedCount + updatedCount;
     if (totalCount === 0) {

@@ -3,6 +3,10 @@ import type { Feed, Folder, RssDashboardSettings } from "../types/types";
 import type { ArticleStateChange } from "../utils/article-update";
 import { markMenuItemDestructive } from "../utils/destructive-menu-item";
 import { isDomNode } from "../utils/dom-node";
+import {
+  addDeleteReadItem,
+  type DeleteReadCallback,
+} from "./sidebar-delete-read-menu";
 import { addQueueAllItem, type QueueAllHost } from "./sidebar-queue-menu";
 
 /**
@@ -16,7 +20,10 @@ export interface SidebarFolderMenuHost {
   /** The owner's live settings object; it is never reassigned. */
   settings: RssDashboardSettings;
   /** The owner's live callbacks object; it is never reassigned. */
-  callbacks: { onDeleteFolder: (folder: string) => void };
+  callbacks: {
+    onDeleteFolder: (folder: string) => void;
+    onDeleteRead?: DeleteReadCallback;
+  };
   /** The owner's live plugin object; it is never reassigned. */
   plugin: {
     saveSettings: () => Promise<void>;
@@ -342,11 +349,11 @@ export function showSidebarFolderContextMenu(
   addSortItems(menu, fullPath, host);
   addMarkAllReadItem(menu, fullPath, host);
   const folderPaths = new Set(host.getAllDescendantFolderPaths(fullPath));
-  addQueueAllItem(
-    menu,
-    host.settings.feeds.filter(({ folder }) => folderPaths.has(folder)),
-    host.queueAll,
+  const feeds = host.settings.feeds.filter(({ folder }) =>
+    folderPaths.has(folder),
   );
+  addDeleteReadItem(menu, feeds, folderName, host.callbacks.onDeleteRead);
+  addQueueAllItem(menu, feeds, host.queueAll);
   addRefreshAndAutoTagItems(menu, fullPath, host);
   addPinFolderItem(menu, folderObj, host);
   addDeleteFolderItem(menu, fullPath, folderName, host);

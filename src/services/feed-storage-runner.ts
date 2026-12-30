@@ -20,6 +20,11 @@ import {
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
+import {
+  dropDeletedArticles,
+  restoreHeldArticles,
+  withoutDeletedArticles,
+} from "./deleted-articles";
 import { mergeUnseenShard } from "./unseen-shard-merge";
 import {
   largeFeedFilesNotice,
@@ -574,6 +579,9 @@ export async function persistFeedStorage(
 
   await ensureStorageFolderExists(host.app, normalizedStorageFolder);
 
+  if (options.restoresArticlePresence) restoreHeldArticles(settings);
+  else dropDeletedArticles(settings);
+
   const { shardWriteCount, currentFeedIds, mergedFeedIds } =
     await writeFeedShards(
       settings,
@@ -932,8 +940,11 @@ async function loadUnseenShard(
   const baseline = host.state.ownWrites.comparableOf(shardPath);
   if (baseline === undefined) return false;
   if (comparableFromText(shardOnDisk) === baseline) return false;
-  const added = mergeUnseenShard(feed, baseline, shardOnDisk);
-  if (added === null) return false;
+  const merged = mergeUnseenShard(feed, baseline, shardOnDisk);
+  if (merged === null) return false;
+  const { deletedArticles } = context.settings;
+  feed.items = withoutDeletedArticles(deletedArticles, feed, feed.items);
+  const added = withoutDeletedArticles(deletedArticles, feed, merged);
   context.mergedFeedIds.add(feed.feedId);
   storageLog("Merged a synced shard change before saving", {
     feedId: feed.feedId,

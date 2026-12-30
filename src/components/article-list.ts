@@ -137,6 +137,8 @@ interface ArticleListCallbacks {
   onArticleSave?: (article: FeedItem) => Promise<void> | void;
   /** Adds the playback queue's actions to an article's menu (#2295). */
   addQueueItems?: (menu: Menu, article: FeedItem) => void;
+  /** Deletes the article for good, with Undo (#2407). */
+  onDeleteArticle?: (article: FeedItem) => void;
   onArticleCustomSave?: (
     article: FeedItem,
     hooks: CustomSaveHooks,

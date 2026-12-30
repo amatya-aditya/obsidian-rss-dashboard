@@ -100,6 +100,9 @@ export const DASHBOARD_ACTIONS: Readonly<Record<string, DashboardAction>> = {
   "save-article": (view) => {
     void view.actionSaveSelectedArticle();
   },
+  "delete-article": (view) => {
+    view.actionDeleteArticle();
+  },
   "view-list": (view) => {
     view.actionSetViewStyle("list");
   },
