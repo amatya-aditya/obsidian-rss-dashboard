@@ -17,6 +17,7 @@ import {
   knownFeedsOf,
   recordFeedRemovals,
 } from "./feed-removals";
+import { FeedFileReader } from "./feed-file-reader";
 import { ConcurrencySemaphore } from "../utils/concurrency";
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
@@ -38,8 +39,8 @@ import {
 } from "./feed-storage-shard";
 
 /**
- * Feed files read at a time. On a phone each one takes three calls to the
- * system, and one by one those calls add up (#2093).
+ * Feed files read at a time. This helps where files answer side by side, as
+ * they do for FeedFileReader on phones and tablets (#2093).
  */
 const SHARD_READS_AT_ONCE = 8;
 
@@ -376,8 +377,9 @@ async function hydrateFeedShards(
   let didDropInvalidItems = false;
   const repairedFeedIds = new Set<string>();
   // A copy: a feed added while the shards load has none to read yet (#2227).
+  const files = new FeedFileReader(host.app.vault.adapter);
   const reads = await readFeedsTogether([...settings.feeds], (feed) =>
-    hydrateFeedShard(feed, settings, host, loadedItemsByFeedId),
+    hydrateFeedShard(feed, settings, host, loadedItemsByFeedId, files),
   );
   for (const { feed, result } of reads) {
     if (result.hydrated) {
@@ -407,20 +409,33 @@ async function readFileStamp(
   }
 }
 
+function parseShardOf(
+  feed: Feed,
+  text: string,
+): Partial<FeedItemsShard> & Pick<FeedItemsShard, "items"> {
+  const { items, ...rest } = (JSON.parse(text) ??
+    {}) as Partial<FeedItemsShard>;
+  if (rest.feedId !== feed.feedId || !Array.isArray(items)) {
+    throw new Error("Invalid shard data");
+  }
+  return { ...rest, items };
+}
+
 async function hydrateFeedShard(
   feed: Feed,
   settings: RssDashboardSettings,
   host: FeedStorageRunnerHost,
   loadedItemsByFeedId: ReadonlyMap<string, FeedItem[]>,
+  files: FeedFileReader,
 ): Promise<HydratedShardResult> {
   if (feed.feedId) {
     host.state.hydratedShardGuidsByFeedId.delete(feed.feedId);
   }
   const shardPath = getFeedShardPath(settings.storageFolder, feed.feedId ?? "");
-  const [shardExists, stamp] = await Promise.all([
-    host.app.vault.adapter.exists(shardPath),
-    readFileStamp(host.app, shardPath),
-  ]);
+  const stamp = await readFileStamp(host.app, shardPath);
+  // A stamp proves that the file is there, which saves a second slow call.
+  const shardExists =
+    stamp !== undefined || (await host.app.vault.adapter.exists(shardPath));
   if (!shardExists) {
     host.state.ownWrites.forget(shardPath);
     if (feed.feedId) host.state.feedShardHealthById.set(feed.feedId, "missing");
@@ -441,15 +456,9 @@ async function hydrateFeedShard(
   }
 
   try {
-    const raw = await host.app.vault.adapter.read(shardPath);
-    const parsed = JSON.parse(raw) as Partial<FeedItemsShard>;
-    if (
-      !parsed ||
-      parsed.feedId !== feed.feedId ||
-      !Array.isArray(parsed.items)
-    ) {
-      throw new Error("Invalid shard data");
-    }
+    const { raw, parsed } = await files.read(shardPath, (text) =>
+      parseShardOf(feed, text),
+    );
 
     // A hand-edited or damaged shard can hold nullish entries; drop them
     // before any `.guid` access and report the repair so the load saves it.

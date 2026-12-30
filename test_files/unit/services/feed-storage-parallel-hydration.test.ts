@@ -123,15 +123,18 @@ describe("reading the feed files together", () => {
 
   it("ends every running read before it reports a failed load", async () => {
     let running = 0;
-    const exists = app.vault.adapter.exists.bind(app.vault.adapter);
+    const stat = app.vault.adapter.stat.bind(app.vault.adapter);
+    vi.spyOn(app.vault.adapter, "exists").mockRejectedValue(
+      new Error("folder unavailable"),
+    );
     const check = vi
-      .spyOn(app.vault.adapter, "exists")
+      .spyOn(app.vault.adapter, "stat")
       .mockImplementation(async (path) => {
-        if (path === pathOf(0)) throw new Error("folder unavailable");
+        if (path === pathOf(0)) throw new Error("no stamp");
         running += 1;
         await new Promise((resolve) => window.setTimeout(resolve, 5));
         running -= 1;
-        return exists(path);
+        return stat(path);
       });
 
     await expect(repository.hydrateSettings(settings)).rejects.toThrow(
