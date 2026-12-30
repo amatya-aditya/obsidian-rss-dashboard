@@ -160,6 +160,7 @@ export function showEditTagModal({
   onSave,
   submitLabel,
   isNew,
+  onDelete,
 }: {
   app: App;
   settings: Readonly<RssDashboardSettings>;
@@ -167,8 +168,16 @@ export function showEditTagModal({
   onSave?: (updatedTag: Tag) => Promise<void> | void;
   submitLabel?: string;
   isNew?: boolean;
+  onDelete?: () => Promise<boolean>;
 }): void {
-  new EditTagModal(app, { settings, tag, onSave, submitLabel, isNew }).open();
+  new EditTagModal(app, {
+    settings,
+    tag,
+    onSave,
+    submitLabel,
+    isNew,
+    onDelete,
+  }).open();
 }
 
 /**

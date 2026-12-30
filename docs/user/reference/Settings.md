@@ -364,39 +364,35 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ## Tags
 
-### Auto tagging
+| Setting   | What it does                       | Default |
+| --------- | ---------------------------------- | ------- |
+| Your tags | Select a tag to edit or delete it. |         |
 
-| Setting                | What it does                                                                                          | Default |
-| ---------------------- | ----------------------------------------------------------------------------------------------------- | ------- |
-| Tag for video articles | Default tag for RSS articles with detected video content (YouTube feeds use the dedicated tag below). | Video   |
-| Default Mastodon tag   | Default tag for Mastodon feeds.                                                                       | None    |
-| Default YouTube tag    | Tag used for auto-tagged YouTube content.                                                             | Video   |
-| Default podcast tag    | Default tag for podcast episodes.                                                                     | Podcast |
-| Default RSS tag        | Default tag for RSS articles.                                                                         | None    |
-| Default smallweb tag   | Default tag for smallweb articles.                                                                    | None    |
-| Reset tag names        | Restore all tag names to their out-of-the-box defaults.                                               |         |
+### Tag each new article with
 
-### Tag shape
+| Setting        | What it does                                                 | Default |
+| -------------- | ------------------------------------------------------------ | ------- |
+| Video articles | RSS articles with a video. YouTube feeds have their own row. | Video   |
+| Mastodon       | Tags for articles from Mastodon feeds.                       | None    |
+| YouTube        | Tags for videos from YouTube feeds.                          | Video   |
+| Podcasts       | Tags for podcast episodes.                                   | Podcast |
+| RSS            | Tags for articles from all other feeds.                      | None    |
+| Smallweb       | Tags for articles from smallweb feeds.                       | None    |
 
-| Setting   | What it does                                                                                    | Default |
-| --------- | ----------------------------------------------------------------------------------------------- | ------- |
-| Tag shape | Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views. | Pill    |
+### Tag look
 
-### Tag appearance defaults
+| Setting                            | What it does                                        | Default |
+| ---------------------------------- | --------------------------------------------------- | ------- |
+| Tag shape                          | Applies to every tag.                               | Pill    |
+| Background                         | The background color and opacity of new tags.       | #8a5cf5 |
+| Text                               | The text color and opacity of new tags.             | #ffffff |
+| Use this look on existing tags too | New colors do not change the tags you already have. |         |
 
-| Setting                    | What it does                                                    | Default |
-| -------------------------- | --------------------------------------------------------------- | ------- |
-| Background                 | The background color and opacity of new tags.                   | #8a5cf5 |
-| Text                       | The text color and opacity of new tags.                         | #ffffff |
-| Preview                    | Preview the new defaults here. Nothing changes until you apply. |         |
-| Apply tag defaults         | Choose whether existing tags change too, or only new ones.      |         |
-| Reset all tags to defaults | Clear every tag's background and text overrides.                |         |
+### Reset
 
-### Tags editor
-
-| Setting     | What it does                    | Default |
-| ----------- | ------------------------------- | ------- |
-| Tags editor | Add, edit and delete your tags. |         |
+| Setting              | What it does                                 | Default |
+| -------------------- | -------------------------------------------- | ------- |
+| Reset automatic tags | Restore the original tag for each feed type. |         |
 
 ## FreshRSS
 

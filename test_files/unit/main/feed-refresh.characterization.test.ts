@@ -40,6 +40,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 function createManifest(app: MockApp): PluginManifest {
   return {
@@ -1146,7 +1147,7 @@ describe("feed refresh: startup delay", () => {
     };
 
     const seed = build();
-    await seed.onload();
+    await startWithArticles(seed);
     seed.settings.refreshInterval = 1;
     seed.settings.startupRefreshDelaySeconds = 5;
     seed.settings.feeds = [
@@ -1170,7 +1171,7 @@ describe("feed refresh: startup delay", () => {
       if (command.callback) commands.set(command.id, command.callback);
       return command;
     });
-    await plugin.onload();
+    await startWithArticles(plugin);
     return { plugin, requests, commands };
   }
 

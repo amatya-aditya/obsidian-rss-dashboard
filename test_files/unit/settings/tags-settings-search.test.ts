@@ -10,21 +10,23 @@ import { installObsidianDomPolyfills } from "../test-dom-polyfills";
 
 installObsidianDomPolyfills();
 
+const AUTO_TAGGING = "Tag each new article with";
+
 /** Group, name and the stored values the row edits. */
-const INVENTORY: [string, string, string[]][] = [
-  ["Auto tagging", "Tag for video articles", ["defaultVideoTags"]],
-  ["Auto tagging", "Default Mastodon tag", ["defaultMastodonTags"]],
-  ["Auto tagging", "Default YouTube tag", ["defaultYouTubeTags"]],
-  ["Auto tagging", "Default podcast tag", ["defaultPodcastTags"]],
-  ["Auto tagging", "Default RSS tag", ["defaultRssTags"]],
-  ["Auto tagging", "Default smallweb tag", ["defaultSmallwebTags"]],
-  ["Tag shape", "Tag shape", ["tagChipRadius"]],
-  ["Tag appearance defaults", "Background", ["defaultTagColor"]],
-  ["Tag appearance defaults", "Text", ["defaultTagTextColor"]],
-  ["Tags editor", "Tags editor", ["availableTags"]],
+const INVENTORY: [string | undefined, string, string[]][] = [
+  [undefined, "Your tags", ["availableTags"]],
+  [AUTO_TAGGING, "Video articles", ["defaultVideoTags"]],
+  [AUTO_TAGGING, "Mastodon", ["defaultMastodonTags"]],
+  [AUTO_TAGGING, "YouTube", ["defaultYouTubeTags"]],
+  [AUTO_TAGGING, "Podcasts", ["defaultPodcastTags"]],
+  [AUTO_TAGGING, "RSS", ["defaultRssTags"]],
+  [AUTO_TAGGING, "Smallweb", ["defaultSmallwebTags"]],
+  ["Tag look", "Tag shape", ["tagChipRadius"]],
+  ["Tag look", "Background", ["defaultTagColor"]],
+  ["Tag look", "Text", ["defaultTagTextColor"]],
 ];
 
-/** Stored under `media`, written only by Reset tag names; the tab never had a control. */
+/** Stored under `media`, written only by Reset automatic tags; the tab never had a control. */
 const EXCLUDED = [
   "defaultVideoTag",
   "defaultYouTubeTag",
@@ -122,7 +124,7 @@ describe("Tags page definitions", () => {
     ).toBe("Tags");
   });
 
-  it("lists each preference once, in its group, in the old tab's order", () => {
+  it("lists each preference once, in its group, with the tags first", () => {
     const listed = rows(createPlugin()).filter(
       ([, row]) => row.searchable !== false,
     );
@@ -137,60 +139,36 @@ describe("Tags page definitions", () => {
     ).toEqual(storedTagKeys().sort());
   });
 
-  it("keeps buttons and the preview out of Settings search", () => {
-    const hidden = rows(createPlugin())
-      .filter(([, row]) => row.searchable === false)
-      .map(([, row]) => row.name);
-    expect(hidden).toEqual(
-      expect.arrayContaining([
-        "Preview",
-        "Apply tag defaults",
-        "Reset all tags to defaults",
-        "Reset tag names",
-      ]),
-    );
-  });
-
-  it("adds aliases only for color and label", () => {
-    const aliased = Object.fromEntries(
-      rows(createPlugin())
-        .filter(([, row]) => row.aliases)
-        .map(([, row]) => [row.name, row.aliases]),
-    );
-    expect(aliased).toEqual({
-      Background: ["color", "colour"],
-      Text: ["color", "colour"],
-      "Tags editor": ["label"],
-    });
-  });
-
-  it("gives the editor one entry point and no row per tag", () => {
-    const plugin = createPlugin();
-    const editorGroup = groups(plugin).find(
-      (group) => group.heading === "Tags editor",
-    )!;
-    expect(editorGroup.items).toHaveLength(1);
-    const { drawn } = drawAll(plugin);
-    const editor = drawn.get("Tags editor")!.settingEl;
+  it("keeps the buttons that change many tags out of Settings search", () => {
     expect(
-      Array.from(
-        editor.querySelectorAll(".rss-dashboard-settings-tag-chip"),
-      ).map((chip) => chip.textContent),
-    ).toEqual(["alpha", "beta"]);
-    expect(editor.textContent).toContain("Add new tag");
+      rows(createPlugin())
+        .filter(([, row]) => row.searchable === false)
+        .map(([, row]) => row.name),
+    ).toEqual(["Use this look on existing tags too", "Reset automatic tags"]);
   });
 
-  it("draws the shape presets and the editor once when Obsidian renders a row again", () => {
+  it("finds rows by the words the older page used", () => {
+    const aliases = new Map(
+      rows(createPlugin()).map(([, row]) => [row.name, row.aliases]),
+    );
+    expect(aliases.get("Background")).toEqual(["color", "colour"]);
+    expect(aliases.get("Your tags")).toContain("tags editor");
+    expect(aliases.get("RSS")).toContain("auto tagging");
+  });
+
+  it("draws the shapes and the tags once when Obsidian renders a row again", () => {
     const plugin = createPlugin();
     const container = document.body.appendChild(createDiv());
-    for (const name of ["Tag shape", "Background", "Text", "Tags editor"]) {
+    for (const name of ["Tag shape", "Your tags"]) {
       const row = rows(plugin).find(([, item]) => item.name === name)![1];
       const setting = new Setting(container).setName(name);
-      const draw = () =>
+      const draw = () => {
+        setting.controlEl.empty();
         row.render?.(
           setting,
           {} as Parameters<SettingDefinitionRender["render"]>[1],
         );
+      };
       draw();
       draw();
     }
@@ -198,14 +176,7 @@ describe("Tags page definitions", () => {
       1,
     );
     expect(
-      container.querySelectorAll(".rss-dashboard-tags-editor"),
-    ).toHaveLength(1);
-    // Background and Text each keep one; the editor's add form has two.
-    expect(
-      container.querySelectorAll(".rss-dashboard-tag-opacity"),
-    ).toHaveLength(4);
-    expect(
-      container.querySelectorAll(".rss-dashboard-settings-tag-chip"),
+      container.querySelectorAll(".rss-dashboard-tag-list-item"),
     ).toHaveLength(2);
   });
 
@@ -215,12 +186,8 @@ describe("Tags page definitions", () => {
       container.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
         "button, input",
       ),
-    ).filter((el) => el.disabled && !el.closest(".rss-dashboard-tag-defaults"));
-    // Apply starts disabled until the draft differs; the auto-tag pickers
-    // are enabled because there are tags to pick.
-    expect(
-      disabled.map((el) => el.closest(".setting-item")?.textContent ?? ""),
-    ).toEqual([expect.stringContaining("Apply tag defaults")]);
+    ).filter((el) => el.disabled);
+    expect(disabled.map((el) => el.outerHTML)).toEqual([]);
   });
 
   it("disables every control while storage is blocked", () => {
@@ -243,32 +210,10 @@ describe("Tags page definitions", () => {
 
     const click = (el: Element | null | undefined) =>
       (el as HTMLElement | null)?.click();
-    // Add tag
-    const name = container.querySelector<HTMLInputElement>(
-      ".rss-dashboard-tag-new-name-setting input[type='text']",
-    )!;
-    name.value = "gamma";
-    name.dispatchEvent(new Event("input"));
-    click(
-      Array.from(
-        drawn.get("Tags editor")!.settingEl.querySelectorAll("button"),
-      ).find((button) => button.textContent === "Add tag"),
-    );
-    // Delete tag, Reset tag names, shape
-    click(
-      drawn
-        .get("Tags editor")!
-        .settingEl.querySelector('[aria-label="Delete tag"]'),
-    );
-    drawn
-      .get("Reset tag names")!
-      .settingEl.querySelectorAll("button")
-      .forEach(click);
-    click(
-      drawn
-        .get("Tag shape")!
-        .settingEl.querySelector<HTMLElement>('[data-preset="rectangle"]'),
-    );
+    for (const [, setting] of drawn) {
+      setting.settingEl.querySelectorAll("button").forEach(click);
+    }
+    click(container.querySelector<HTMLElement>('[data-preset="rectangle"]'));
     await settle();
 
     expect(plugin.saveSettings).not.toHaveBeenCalled();
@@ -280,5 +225,6 @@ describe("Tags page definitions", () => {
       DEFAULT_SETTINGS.display.tagChipRadius,
     );
     expect(refresh.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(document.querySelector(".rss-dashboard-tag-dialog")).toBeNull();
   });
 });

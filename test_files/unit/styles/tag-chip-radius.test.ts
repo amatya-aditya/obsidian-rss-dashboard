@@ -86,7 +86,7 @@ const INCLUDED_CHIPS: Array<{ className: string }> = [
 ];
 
 // The Tags settings tab previews the chosen shape with its own sample chip.
-const SHARED_VARIABLE_SAMPLE_RULES = 2;
+const SHARED_VARIABLE_SAMPLE_RULES = 1;
 
 // Chips whose shape comes from a base class they are always rendered with.
 const INHERITING_CHIPS = [
@@ -98,7 +98,7 @@ const INHERITING_CHIPS = [
 const EXCLUDED_SHAPES: Array<[string, string]> = [
   [".rss-dashboard-tag-color-dot", "50%"],
   [".rss-dashboard-tag-multi-select-menu-swatch", "999px"],
-  ["body .rss-dashboard-tag-color-picker", "50%"],
+  ["body .rss-dashboard-tag-modal-color-picker", "50%"],
   [".rss-dashboard-tags-toggle", "12px"],
   [".rss-dashboard-tags-dropdown-content", "4px"],
   [".rss-dashboard-tags-mobile-sheet", "12px"],
@@ -166,8 +166,8 @@ describe("Tag chip stylesheet - shared radius", () => {
       d.value.includes("--rss-dashboard-tag-chip-radius"),
     );
 
-    // The settings and Edit tag sample chips also read the shared variable,
-    // so they are the rules beyond the chips listed above.
+    // The shape samples also read the shared variable, so theirs is the rule
+    // beyond the chips listed above.
     expect(sharedDecls.length).toBe(
       INCLUDED_CHIPS.length + SHARED_VARIABLE_SAMPLE_RULES,
     );

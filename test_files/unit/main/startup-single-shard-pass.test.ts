@@ -36,6 +36,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 const CONFIG_DIR = ".vault-config";
 const PLUGIN_DIR = `${CONFIG_DIR}/plugins/rss-dashboard`;
@@ -126,7 +127,7 @@ async function startPlugin(
   });
   plugin.refreshDashboardViews = vi.fn(async () => undefined);
   beforeLoad(plugin);
-  await plugin.onload();
+  await startWithArticles(plugin);
   return plugin;
 }
 

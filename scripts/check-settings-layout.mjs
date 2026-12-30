@@ -37,6 +37,9 @@ import { setTimeout } from "node:timers";
  */
 const DEFAULT_WIDTHS = [600, 700, 850, 900, 1440];
 const MOBILE_WIDTHS = [390];
+// An 11-inch-class tablet in portrait, then in landscape. Its portrait pane is a
+// few pixels wider than the 400px at which Obsidian stacks a row (#2414).
+const TABLET_WIDTHS = [686, 1143];
 const SETTINGS_READY_TIMEOUT_MS = 10_000;
 
 /**
@@ -75,13 +78,21 @@ Options:
   --mobile               Switch the app to its mobile platform, open Settings in
                          the vault window and check a phone pane. Implies --touch
                          and defaults --widths to ${MOBILE_WIDTHS.join(",")}.
+  --tablet               The same on a tablet, in portrait and landscape, and check
+                         that no control squeezes its row's name. Implies
+                         --mobile and defaults --widths to ${TABLET_WIDTHS.join(",")}.
   --widths <list>        Comma-separated window widths. Default: ${DEFAULT_WIDTHS.join(",")}.
   --port <n>             Debug port, when the profile has no DevToolsActivePort.
   --help                 Print this text.
 `;
 
 function parseArgs(argv) {
-  const options = { touch: false, mobile: false, widths: undefined };
+  const options = {
+    touch: false,
+    mobile: false,
+    tablet: false,
+    widths: undefined,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const value = argv[i + 1];
@@ -94,6 +105,10 @@ function parseArgs(argv) {
     } else if (arg === "--touch") {
       options.touch = true;
     } else if (arg === "--mobile") {
+      options.mobile = true;
+      options.touch = true;
+    } else if (arg === "--tablet") {
+      options.tablet = true;
       options.mobile = true;
       options.touch = true;
     } else if (arg === "--widths") {
@@ -114,7 +129,11 @@ function parseArgs(argv) {
   if (options.help) return options;
   if (!options.profile) throw new Error(`--profile is required.\n\n${USAGE}`);
   if (!options.widths || options.widths.length === 0) {
-    options.widths = options.mobile ? MOBILE_WIDTHS : DEFAULT_WIDTHS;
+    options.widths = options.tablet
+      ? TABLET_WIDTHS
+      : options.mobile
+        ? MOBILE_WIDTHS
+        : DEFAULT_WIDTHS;
   }
   return options;
 }
@@ -375,6 +394,9 @@ async function prepareMobileSettings(pages, options) {
         }
       },
     });
+    // Obsidian picks phone or tablet from the window size while it loads.
+    if (options.tablet)
+      await setWindowSize(connection, TABLET_WIDTHS[0], options);
     await evaluate(
       connection,
       "(() => { window.app.emulateMobile(true); return 'mobile'; })()",
@@ -495,86 +517,6 @@ async function prepareMobileSettings(pages, options) {
   }
 }
 
-export function auditTagOpacity(pane) {
-  const controls = pane.querySelectorAll("details.rss-dashboard-tag-opacity");
-  if (controls.length < 2) return ["expected at least two opacity disclosures"];
-
-  const issues = [];
-  const pixels = (value) => Number.parseFloat(value) || 0;
-  for (const disclosure of controls) {
-    const wasOpen = disclosure.open;
-    try {
-      disclosure.open = true;
-      const row = disclosure.querySelector(".rss-dashboard-tag-opacity-row");
-      const slider = row?.querySelector('input[type="range"]');
-      const number = row?.querySelector('input[type="number"]');
-      const suffix = row?.querySelector(".rss-dashboard-tag-opacity-percent");
-      const label = slider?.getAttribute("aria-label") ?? "Opacity";
-      if (!slider || !number || !suffix) {
-        issues.push(
-          label + ": slider, number field, or percent suffix missing",
-        );
-        continue;
-      }
-
-      const view = pane.ownerDocument.defaultView;
-      const box = (el) => el.getBoundingClientRect();
-      const visible = (el) =>
-        box(el).width > 0 &&
-        box(el).height > 0 &&
-        view.getComputedStyle(el).visibility === "visible";
-      if (![slider, number, suffix].every(visible)) {
-        issues.push(label + ": slider, number field, or percent suffix hidden");
-        continue;
-      }
-
-      const parent = disclosure.parentElement;
-      const parentStyle = view.getComputedStyle(parent);
-      const availableWidth =
-        parent.clientWidth -
-        pixels(parentStyle.paddingLeft) -
-        pixels(parentStyle.paddingRight);
-      const rowStyle = view.getComputedStyle(row);
-      const rowWidth =
-        row.clientWidth -
-        pixels(rowStyle.paddingLeft) -
-        pixels(rowStyle.paddingRight);
-      const margins = [slider, number, suffix].reduce((total, control) => {
-        const style = view.getComputedStyle(control);
-        return total + pixels(style.marginLeft) + pixels(style.marginRight);
-      }, 0);
-      const expectedWidth =
-        rowWidth -
-        box(number).width -
-        box(suffix).width -
-        margins -
-        2 * pixels(rowStyle.columnGap);
-      if (
-        Math.abs(box(row).width - availableWidth) > 2 ||
-        Math.abs(box(slider).width - expectedWidth) > 2 ||
-        box(slider).right > box(number).left + 2 ||
-        box(number).right > box(suffix).left + 2
-      ) {
-        issues.push(
-          label +
-            ": slider is " +
-            box(slider).width +
-            "px (expected " +
-            expectedWidth +
-            "px), row is " +
-            box(row).width +
-            "px (expected " +
-            availableWidth +
-            "px)",
-        );
-      }
-    } finally {
-      disclosure.open = wasOpen;
-    }
-  }
-  return issues;
-}
-
 /**
  * Checks clear buttons stay compact and pinned to the input end. An empty input
  * hides its button, so it is filled for the measurement and restored; setting
@@ -622,20 +564,56 @@ export function auditSettingsClearButtons(pane, requireVisible) {
   return issues;
 }
 
+/**
+ * Lists the rows whose control sits beside the name and leaves it less than
+ * 150px, when the name needs more than it has.
+ */
+export function auditSqueezedNames(pane) {
+  const issues = [];
+  for (const row of pane.querySelectorAll(".setting-item")) {
+    const info = row.querySelector(":scope > .setting-item-info");
+    const control = row.querySelector(":scope > .setting-item-control");
+    const nameEl = info?.querySelector(".setting-item-name");
+    const name = nameEl?.textContent?.trim();
+    if (!name || !control) continue;
+    const infoBox = info.getBoundingClientRect();
+    const controlBox = control.getBoundingClientRect();
+    if (controlBox.width === 0 || controlBox.top >= infoBox.bottom - 2)
+      continue;
+    if (infoBox.width >= 150) continue;
+    const whiteSpace = nameEl.style.whiteSpace;
+    nameEl.style.whiteSpace = "nowrap";
+    const needed = nameEl.scrollWidth;
+    nameEl.style.whiteSpace = whiteSpace;
+    if (needed > infoBox.width + 2)
+      issues.push(
+        `${name}: the name has ${Math.round(infoBox.width)}px beside its control (expected at least 150px)`,
+      );
+  }
+  return issues;
+}
+
+/** Sizes the window. A tablet turns, so its two sides trade places. */
+function setWindowSize(connection, width, options) {
+  // `mobile: true` would lay the page out at the 980px default viewport unless
+  // the document carries a viewport meta; only touch emulation is switched on.
+  const [portrait, landscape] = TABLET_WIDTHS;
+  const tabletHeight = width > portrait ? portrait : landscape;
+  return connection.send("Emulation.setDeviceMetricsOverride", {
+    width,
+    height: options.tablet ? tabletHeight : options.mobile ? 844 : 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+}
+
 async function runSweep(connection, options) {
   const failures = [];
   const truncationNotes = new Set();
   let checks = 0;
 
   for (const width of options.widths) {
-    // `mobile: true` would lay the page out at the 980px default viewport unless
-    // the document carries a viewport meta; only touch emulation is switched on.
-    await connection.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height: options.mobile ? 844 : 900,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await setWindowSize(connection, width, options);
     await connection.send("Emulation.setTouchEmulationEnabled", {
       enabled: options.touch,
       maxTouchPoints: 5,
@@ -644,7 +622,7 @@ async function runSweep(connection, options) {
 
     const measured = await evaluate(
       connection,
-      "JSON.stringify({ width: innerWidth, hoverNone: matchMedia('(hover: none)').matches })",
+      "JSON.stringify({ width: innerWidth, hoverNone: matchMedia('(hover: none)').matches, tablet: document.body.classList.contains('is-tablet') })",
     );
     const viewport = JSON.parse(measured.value);
     if (viewport.width !== width) {
@@ -655,6 +633,11 @@ async function runSweep(connection, options) {
       failures.push(
         `${options.mobile ? "--mobile" : "--touch"} asked for a phone but the window still reports hover: hover`,
       );
+      continue;
+    }
+
+    if (options.tablet && !viewport.tablet) {
+      failures.push("--tablet asked for a tablet but Obsidian reports a phone");
       continue;
     }
 
@@ -690,7 +673,7 @@ async function runSweep(connection, options) {
           `(() => {
             const pane = document.querySelector('.setting-page-content');
             const issues = (${auditSettingsClearButtons.toString()})(pane, ${name === "Storage"});
-            if (${name === "Tags"}) issues.push(...(${auditTagOpacity.toString()})(pane));
+            if (${options.tablet}) issues.push(...(${auditSqueezedNames.toString()})(pane));
             return JSON.stringify(issues);
           })()`,
         );
@@ -758,7 +741,7 @@ async function main() {
   }
   console.log(
     `settings layout check passed: ${sweep.checks} page checks across ` +
-      `${options.widths.join(", ")}px${options.mobile ? " (mobile)" : options.touch ? " (touch)" : ""}.`,
+      `${options.widths.join(", ")}px${options.tablet ? " (tablet)" : options.mobile ? " (mobile)" : options.touch ? " (touch)" : ""}.`,
   );
   return 0;
 }

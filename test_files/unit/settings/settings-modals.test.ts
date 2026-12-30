@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import {
   ApplyMaxItemsToExistingFeedsModal,
-  ApplyTagDefaultsModal,
   ConfirmActionModal,
   ConfirmDeleteModal,
   HighlightWordEditModal,
@@ -133,57 +132,6 @@ describe("ConfirmDeleteModal", () => {
     ).find((b) => b.textContent === "Cancel") as HTMLButtonElement;
     cancelBtn.click();
     await expect(p2).resolves.toBe(false);
-  });
-});
-
-describe("ApplyTagDefaultsModal", () => {
-  const open = () => {
-    const modal = new ApplyTagDefaultsModal(obsidian.App.createMock(), {
-      renderPreview: (previewEl) => {
-        previewEl.createSpan({ text: "Now / after" });
-      },
-    });
-    const result = modal.waitForClose();
-    modal.open();
-    return { modal, result };
-  };
-  const click = (modal: ApplyTagDefaultsModal, label: string) =>
-    Array.from(modal.contentEl.querySelectorAll("button"))
-      .find((button) => button.textContent === label)!
-      .click();
-
-  it("offers Cancel, Future tags only and All tags with the caller's preview", () => {
-    const { modal } = open();
-
-    expect(
-      Array.from(modal.contentEl.querySelectorAll("button")).map(
-        (button) => button.textContent,
-      ),
-    ).toEqual(["Cancel", "Future tags only", "All tags"]);
-    expect(
-      modal.contentEl.querySelector(".rss-dashboard-confirm-preview")
-        ?.textContent,
-    ).toBe("Now / after");
-  });
-
-  it.each([
-    ["Cancel", "cancel"],
-    ["Future tags only", "future"],
-    ["All tags", "all"],
-  ])("resolves %s as %s", async (label, expected) => {
-    const { modal, result } = open();
-
-    click(modal, label);
-
-    await expect(result).resolves.toBe(expected);
-  });
-
-  it("treats closing the dialog any other way as cancel", async () => {
-    const { modal, result } = open();
-
-    modal.close();
-
-    await expect(result).resolves.toBe("cancel");
   });
 });
 

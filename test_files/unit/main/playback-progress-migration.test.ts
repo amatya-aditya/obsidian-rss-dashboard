@@ -6,6 +6,7 @@ import {
   type Feed,
   type FeedItem,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 const LEGACY_PROGRESS_KEY = "rss-podcast-progress";
 const FEED_URL = "https://example.com/podcast.xml";
@@ -82,7 +83,7 @@ async function startPlugin(
   plugin.loadData = vi.fn().mockResolvedValue(settings);
   plugin.saveData = vi.fn().mockResolvedValue(undefined);
 
-  await plugin.onload();
+  await startWithArticles(plugin);
   // Feed hydration is storage-mode-specific; seed the hydrated feed state so
   // this test focuses on the startup migration's conflict handling.
   plugin.settings.feeds = [
@@ -211,7 +212,7 @@ describe("startup podcast progress migration", () => {
       .mockResolvedValue(undefined);
     startedPlugins.push(plugin);
 
-    await plugin.onload();
+    await startWithArticles(plugin);
     expect(migrate).not.toHaveBeenCalled();
 
     layoutReadyCallbacks[0]?.();

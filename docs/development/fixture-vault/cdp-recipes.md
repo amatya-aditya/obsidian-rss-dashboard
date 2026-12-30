@@ -148,8 +148,7 @@ relaunch is the reliable reset.
 checks that used to be a hand-run sweep: no settings pane or control clips its
 content, every dropdown row follows the 400px pane rule, every reviewed row
 keeps a visible fill from the platform's own tokens, no toggle stretches, and
-every clear button stays compact at the end of its input. On Tags it also opens each opacity
-disclosure and measures the slider beside its number field and percent suffix.
+every clear button stays compact at the end of its input.
 
 It audits every page the plugin's settings list shows, at five window widths.
 A new page is covered without a change to the script. `REQUIRED_PAGES` names the
@@ -167,9 +166,12 @@ node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault
 
 # the phone token set
 node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault> --mobile
+
+# a tablet, in portrait and landscape: no control may squeeze its row's name
+node scripts/check-settings-layout.mjs --profile <profile> --expect-vault <vault> --tablet
 ```
 
-Run the desktop, touch and mobile passes before a pull request that changes
+Run the desktop, touch, mobile and tablet passes before a pull request that changes
 settings layout, and report them in its evidence. The check tolerates 2px of
 rounding; the regressions it exists for lost 15px and more. The touch and mobile
 passes were verified red against the #1819 rule before it was fixed.

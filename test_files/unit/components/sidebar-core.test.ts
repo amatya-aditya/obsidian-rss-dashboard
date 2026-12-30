@@ -328,115 +328,60 @@ describe("Sidebar Core", () => {
       expect(plugin.refreshOpenTagColorViews).not.toHaveBeenCalled();
     });
 
-    it("keeps inline tag creation and its trimmed name, chosen color, and Enter behavior", () => {
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-      const input = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
+    const openNewTag = () => {
+      document
+        .querySelectorAll(".modal-container")
+        .forEach((el) => el.remove());
+      container
+        .querySelector<HTMLElement>(".rss-dashboard-sidebar-add-tag-toggle")!
+        .click();
+      const input = document.querySelector<HTMLInputElement>(
+        ".rss-dashboard-tag-modal-name-input",
       );
-      const color = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-tag-color-picker",
-      );
-      if (!input || !color) throw new Error("Expected the inline add controls");
+      if (!input) throw new Error("Expected the New tag dialog");
+      return input;
+    };
 
-      input.value = "  New topic  ";
-      color.value = "#123456";
-      color.dispatchEvent(new Event("change", { bubbles: true }));
+    it("adds a tag from the dialog, with a trimmed name and the picked color", async () => {
+      const input = openNewTag();
+      input.value = "  Inline  ";
+      const color = document.querySelector<HTMLInputElement>(
+        ".rss-dashboard-tag-modal-background-input",
+      )!;
+      color.value = "#abcdef";
+      color.dispatchEvent(new Event("input"));
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      await Promise.resolve();
 
       expect(settings.availableTags).toContainEqual({
-        name: "New topic",
-        color: "#123456",
+        name: "Inline",
+        color: "#abcdef",
       });
-      expect(plugin.saveSettings).toHaveBeenCalledOnce();
+      expect(plugin.saveSettings).toHaveBeenCalled();
     });
 
-    it("creates an inheriting tag when neither color picker is changed", () => {
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-      const input = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      );
-      if (!input) throw new Error("Expected the inline add input");
-
-      input.value = "  New topic  ";
+    it("stores no color for a tag whose colors were left alone", () => {
+      settings.defaultTagColor = "RGBA(138, 92, 245, 0.5)";
+      const input = openNewTag();
+      input.value = "Inherited";
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
 
-      expect(settings.availableTags).toContainEqual({ name: "New topic" });
+      expect(settings.availableTags).toContainEqual({ name: "Inherited" });
     });
 
-    it("keeps normalized translucent defaults inherited when quick-adding unchanged", () => {
-      settings.defaultTagColor = "rgba(138, 92, 245, 0.25)";
-      settings.defaultTagTextColor = "rgba(255, 255, 255, 0.7)";
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-      const input = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      );
-      if (!input) throw new Error("Expected the inline add input");
+    it("rejects an empty or duplicate name and adds nothing on Cancel", () => {
+      const input = openNewTag();
+      for (const name of ["   ", "research"]) {
+        input.value = name;
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+        expect(input.isConnected).toBe(true);
+      }
+      Array.from(document.querySelectorAll("button"))
+        .find((button) => button.textContent === "Cancel")!
+        .click();
 
-      input.value = "New topic";
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-
-      expect(settings.availableTags).toContainEqual({ name: "New topic" });
-    });
-
-    it("offers palette controls beside both inline tag color pickers", () => {
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-
-      const controls = container.querySelectorAll(
-        ".rss-dashboard-tag-color-palette-control",
-      );
-      expect(controls).toHaveLength(2);
-      expect(
-        Array.from(controls).map((control) =>
-          control
-            .querySelector(
-              ".rss-dashboard-tag-color-palette-control-color-trigger",
-            )
-            ?.getAttribute("aria-label"),
-        ),
-      ).toEqual([
-        "Color for Background: Purple #8A5CF5",
-        "Color for Text: Custom #FFFFFF",
-      ]);
-    });
-
-    it("keeps empty and duplicate names rejected and Cancel closes the inline form", () => {
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-      const input = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      );
-      if (!input) throw new Error("Expected the inline add input");
-
-      input.value = "   ";
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+      expect(input.isConnected).toBe(false);
       expect(settings.availableTags).toHaveLength(1);
-      expect(
-        container.querySelector(".rss-dashboard-sidebar-add-tag-row"),
-      ).toBeNull();
-
-      (sidebar as unknown as TestSidebar).isAddTagExpanded = true;
-      sidebar.render();
-      const duplicateInput = container.querySelector<HTMLInputElement>(
-        ".rss-dashboard-sidebar-add-tag-input",
-      );
-      if (!duplicateInput) throw new Error("Expected the inline add input");
-      duplicateInput.value = "research";
-      container
-        .querySelector<HTMLButtonElement>(".rss-dashboard-sidebar-add-tag-btn")
-        ?.click();
-      expect(settings.availableTags).toHaveLength(1);
-
-      container
-        .querySelector<HTMLElement>(".rss-dashboard-sidebar-add-tag-cancel-btn")
-        ?.click();
-      expect(settings.availableTags).toHaveLength(1);
-      expect(
-        container.querySelector(".rss-dashboard-sidebar-add-tag-row"),
-      ).toBeNull();
       expect(plugin.saveSettings).not.toHaveBeenCalled();
     });
 

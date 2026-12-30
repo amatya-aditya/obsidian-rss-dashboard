@@ -227,6 +227,9 @@ export class SettingsStore {
    * the first one keeps the startup fallback.
    */
   private hasStartedSettingsLoad = false;
+  /** True while the first load reads the articles behind Obsidian (#2093). */
+  private isStartupLoadRunning = false;
+  private isDisposed = false;
   /**
    * Comparable content of the plugin's own `data.json`, as last loaded or
    * written, so an external callback can tell a synced change from a write
@@ -419,6 +422,9 @@ export class SettingsStore {
 
   /** Clears the pending reload timer. */
   dispose(): void {
+    this.isDisposed = true;
+    // An unloaded plugin must not go on to save what its first load read.
+    if (this.isStartupLoadRunning) this.settingsLoadGeneration += 1;
     if (this.vaultMetadataReloadTimer !== null) {
       window.clearTimeout(this.vaultMetadataReloadTimer);
       this.vaultMetadataReloadTimer = null;
@@ -1017,7 +1023,12 @@ export class SettingsStore {
     return true;
   }
 
-  async loadSettings(): Promise<void> {
+  /**
+   * `onSettingsRead` runs once the settings and the feed list are in memory
+   * and only the articles are missing. The write gate stays closed until those
+   * are read too, so a caller that goes on then cannot save a partial list.
+   */
+  async loadSettings(onSettingsRead?: () => void): Promise<void> {
     while (this.importRun) await this.importRun;
     const loadGeneration = ++this.settingsLoadGeneration;
     const externalV2ValidationGeneration = this.externalV2ValidationGeneration;
@@ -1027,7 +1038,7 @@ export class SettingsStore {
     const replaced = this.captureReplacedSettings(isInitialLoad);
     this.wasNullSettingsLoad = false;
     this.loadDepth += 1;
-    const releaseLoadGate = this.closeLoadGate();
+    const releaseLoadGate = this.closeLoadGate(isInitialLoad);
     try {
       // A synced reload replaces the in-memory snapshot. Pending local changes
       // must already be in the journal before it is read, or this load would
@@ -1082,9 +1093,9 @@ export class SettingsStore {
         this.settings,
       );
       await this.restoreDroppedFeeds();
-      const hydrated = await this.feedStorageRepository.hydrateSettings(
-        this.settings,
+      const hydrated = await this.loadArticles(
         loadedItemsByFeedId,
+        onSettingsRead,
       );
       const didDropDeletedFeeds = this.dropDeletedEntries();
       // The next save writes the feed files without them.
@@ -1189,6 +1200,17 @@ export class SettingsStore {
       this.loadDepth -= 1;
       releaseLoadGate();
     }
+  }
+
+  private loadArticles(
+    loadedItemsByFeedId: Map<string, FeedItem[]>,
+    onSettingsRead?: () => void,
+  ): ReturnType<FeedStorageRepository["hydrateSettings"]> {
+    onSettingsRead?.();
+    return this.feedStorageRepository.hydrateSettings(
+      this.settings,
+      loadedItemsByFeedId,
+    );
   }
 
   /**
@@ -1560,7 +1582,8 @@ export class SettingsStore {
    * releases it and is safe to call more than once; the gate opens for
    * waiting saves when every holder has released (#1418).
    */
-  private closeLoadGate(): () => void {
+  private closeLoadGate(isInitialLoad: boolean): () => void {
+    if (isInitialLoad) this.isStartupLoadRunning = true;
     if (this.loadGateHolders === 0) {
       this.loadGate = new Promise<void>((resolve) => {
         this.resolveLoadGate = resolve;
@@ -1571,6 +1594,7 @@ export class SettingsStore {
     return () => {
       if (released) return;
       released = true;
+      if (isInitialLoad) this.isStartupLoadRunning = false;
       this.loadGateHolders -= 1;
       if (this.loadGateHolders > 0) return;
       this.resolveLoadGate?.();
@@ -2080,6 +2104,12 @@ export class SettingsStore {
       // content, after the debounce (#1422). The plugin's own write returns
       // here, as before, so its echo never restarts a pending reload.
       if (filePath && this.isWatchedShardPath(filePath)) {
+        // The startup load records what each file held as it goes, so an event
+        // that comes meanwhile can only be judged once it is over (#2093).
+        if (this.isStartupLoadRunning) {
+          await this.settleLoadGate();
+          if (this.isDisposed || this.isShardUnchangedSinceLoad(file)) return;
+        }
         if (
           await this.ownWrites.matchesDisk(filePath, (file) =>
             this.readWatchedFile(file),
@@ -2105,6 +2135,10 @@ export class SettingsStore {
 
       if (watchedPaths.length === 0) return;
 
+      if (this.isStartupLoadRunning) {
+        await this.settleLoadGate();
+        if (this.isDisposed) return;
+      }
       for (const watchedPath of watchedPaths) {
         this.scheduleMetadataReload(watchedPath);
       }

@@ -10,6 +10,7 @@ import { createAboutSettingsPage } from "./about-search-definitions";
 import { createRecoveryNotice } from "./recovery-notice-definition";
 import type { NativePageName } from "./tab-names";
 import { withPageIcon } from "./page-icons";
+import { withRowMarkers } from "./page-row-marker";
 import { getSettingManager } from "../utils/settings-manager";
 import {
   createDisplaySettingsPage,
@@ -134,6 +135,22 @@ export class RssDashboardSettingTab extends PluginSettingTab {
   }
 
   getSettingDefinitions(): SettingDefinitionItem[] {
+    // The pages count, export and change articles, so they wait for the load,
+    // which redraws this tab when it ends (#2093).
+    if (this.plugin.areArticlesLoading) {
+      return [
+        {
+          type: "group",
+          items: [
+            {
+              name: "Loading articles…",
+              desc: "The settings appear when your feeds are loaded.",
+              searchable: false,
+            },
+          ],
+        },
+      ];
+    }
     const pages = [
       createGeneralSettingsPage(this.plugin, () => this.redrawDefinitions()),
       createStorageSettingsPage(this.plugin, () => this.redrawDefinitions()),
@@ -150,7 +167,10 @@ export class RssDashboardSettingTab extends PluginSettingTab {
       createFreshRssSettingsPage(this.plugin),
       createAboutSettingsPage(this.plugin),
     ];
-    return [...createRecoveryNotice(this.plugin), ...pages.map(withPageIcon)];
+    return [
+      ...createRecoveryNotice(this.plugin),
+      ...pages.map(withRowMarkers).map(withPageIcon),
+    ];
   }
 
   getControlValue(key: string): unknown {

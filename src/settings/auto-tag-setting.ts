@@ -1,4 +1,4 @@
-import { Setting } from "obsidian";
+import { Setting, setIcon } from "obsidian";
 import type { App } from "obsidian";
 import type { Tag } from "../types/types";
 import { AccessibleModal } from "../utils/accessible-modal";
@@ -70,43 +70,36 @@ class AutoTagPicker extends AccessibleModal {
   }
 }
 
+/** The row's chosen tags as one button, which opens the list to pick from. */
 export function addAutoTagControl(
   setting: Setting,
   options: AutoTagSettingOptions,
 ): void {
   const { availableTags } = options.appearance;
   let selected = new Set(options.selectedNames.map((name) => name.trim()));
-  setting.setClass("rss-dashboard-auto-tag-setting");
-  const field = setting.controlEl.createDiv({
-    cls: "rss-dashboard-tag-multi-select rss-dashboard-auto-tag-field",
+  setting.settingEl.addClass("rss-dashboard-tag-row");
+  const button = setting.controlEl.createEl("button", {
+    cls: "rss-dashboard-tag-row-button rss-dashboard-auto-tag-button",
+    attr: { type: "button", "aria-haspopup": "dialog" },
   });
-  field.toggleClass(
-    "rss-dashboard-tag-multi-select--empty",
-    availableTags.length === 0,
+  const chips = button.createSpan({ cls: "rss-dashboard-auto-tag-selected" });
+  setIcon(
+    button.createSpan({ cls: "rss-dashboard-tag-row-chevron" }),
+    "chevron-right",
   );
-  const chips = field.createEl("ul", {
-    cls: "rss-dashboard-auto-tag-selected",
-    attr: { "aria-label": "Selected tags", role: "list" },
-  });
   const refresh = () => {
     chips.empty();
-    for (const tag of availableTags) {
-      if (selected.has(tag.name))
-        addChip(chips.createEl("li"), tag, options.appearance);
-    }
-    chips.hidden = chips.childElementCount === 0;
+    const shown = availableTags.filter((tag) => selected.has(tag.name));
+    for (const tag of shown) addChip(chips, tag, options.appearance);
+    if (shown.length === 0) chips.setText("None");
+    const names = shown.map((tag) => tag.name).join(", ") || "none";
+    button.setAttribute(
+      "aria-label",
+      `Automatic tags for ${setting.nameEl.textContent ?? ""}: ${names}`,
+    );
   };
-  const add = field.createEl("button", {
-    cls: "rss-dashboard-tag-multi-select-trigger rss-dashboard-auto-tag-add",
-    text: "Add tag",
-    attr: {
-      type: "button",
-      "aria-label": `Add tag: ${setting.nameEl.textContent ?? ""}`,
-      "aria-haspopup": "dialog",
-    },
-  });
-  add.disabled = availableTags.length === 0;
-  add.addEventListener("click", () => {
+  button.disabled = availableTags.length === 0;
+  button.addEventListener("click", () => {
     new AutoTagPicker(
       {
         ...options,

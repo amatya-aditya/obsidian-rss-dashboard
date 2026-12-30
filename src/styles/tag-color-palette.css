@@ -173,112 +173,6 @@
   outline-offset: 2px;
 }
 
-.rss-dashboard-tag-modal-color-field {
-  display: grid;
-  grid-template-columns: auto minmax(38px, auto) minmax(0, 1fr);
-  align-items: end;
-  gap: 8px 12px;
-  width: 100%;
-  min-width: 0;
-}
-
-.rss-dashboard-tag-modal-color-field > label {
-  align-self: center;
-  color: var(--text-normal);
-  font-size: var(--font-ui-small);
-}
-
-.rss-dashboard-tag-modal-color-field .rss-dashboard-tag-color-palette-control {
-  grid-column: 1 / -1;
-  width: 100%;
-}
-
-.rss-dashboard-tag-modal-color-field .rss-dashboard-tag-modal-color-picker {
-  grid-column: 2;
-}
-
-.rss-dashboard-tag-modal-color-field
-  .rss-dashboard-tag-color-palette-control-value-readout {
-  grid-column: 3;
-}
-
-.rss-dashboard-edit-tag-modal .rss-dashboard-tag-color-palette-control {
-  display: grid;
-  align-items: stretch;
-  gap: 10px;
-  width: 100%;
-}
-
-.rss-dashboard-edit-tag-modal .rss-dashboard-tag-color-palette-control-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-  align-items: center;
-  gap: 12px;
-}
-
-.rss-dashboard-edit-tag-modal
-  .rss-dashboard-tag-color-palette-control-color-field {
-  flex: initial;
-}
-
-.rss-dashboard-edit-tag-modal .rss-dashboard-tag-color-palette-control select,
-.rss-dashboard-edit-tag-modal
-  .rss-dashboard-tag-color-palette-control-color-trigger {
-  width: 100%;
-}
-
-/*
- * One aligned row for every Background / Text color setting: the row name, the
- * native picker right after it, then Palette and Color pinned to the right.
- * The row itself is the grid, and the control and palette wrappers step aside,
- * so every piece joins it and the rows line up with each other.
- */
-.rss-dashboard-tag-color-setting.setting-item {
-  display: grid;
-  grid-template-columns:
-    7rem 32px 32px minmax(0, 1fr) minmax(7rem, 9.5rem)
-    minmax(9rem, 14rem);
-  align-items: center;
-  gap: 0 8px;
-}
-
-.rss-dashboard-tag-color-setting > .setting-item-control {
-  display: grid;
-  grid-column: 2 / -1;
-  grid-template-columns:
-    32px 32px minmax(0, 1fr) minmax(7rem, 9.5rem)
-    minmax(9rem, 14rem);
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.rss-dashboard-tag-color-setting input[type="color"] {
-  grid-column: 1;
-}
-
-.rss-dashboard-tag-color-setting .rss-dashboard-tag-color-randomize {
-  grid-column: 2;
-}
-
-.rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control {
-  display: grid;
-  grid-column: 4 / -1;
-  grid-template-columns: minmax(7rem, 9.5rem) minmax(9rem, 14rem);
-  gap: 8px;
-  min-width: 0;
-}
-
-.rss-dashboard-tag-color-setting
-  .rss-dashboard-tag-color-palette-control-palette-field {
-  grid-column: 1;
-}
-
-.rss-dashboard-tag-color-setting
-  .rss-dashboard-tag-color-palette-control-color-field {
-  grid-column: 2;
-}
-
 /* The dice beside a color picker: a quiet icon button, scoped per the native
  * icon-button pattern so host button styles do not leak in. */
 .rss-dashboard-tag-color-randomize {
@@ -309,23 +203,8 @@
   height: var(--icon-size);
 }
 
-.rss-dashboard-tag-color-setting
-  .rss-dashboard-tag-color-palette-control-color-field {
-  flex: initial;
-}
-
-.rss-dashboard-tag-color-setting
-  .rss-dashboard-tag-color-palette-control
-  select,
-.rss-dashboard-tag-color-setting
-  .rss-dashboard-tag-color-palette-control-color-trigger {
-  width: 100%;
-}
-
 /* Hover and keyboard focus show the same soft accent ring on every native
  * color picker the plugin draws. */
-.rss-dashboard-tag-color-setting input[type="color"]:hover,
-.rss-dashboard-tag-color-setting input[type="color"]:focus-visible,
 .rss-dashboard-badge-colors input[type="color"]:hover,
 .rss-dashboard-badge-colors input[type="color"]:focus-visible,
 .rss-dashboard-highlight-word-setting input[type="color"]:hover,
@@ -354,15 +233,6 @@ body .rss-dashboard-tag-color-picker:focus-visible,
   .rss-dashboard-tag-color-palette-control-field {
     flex: 1 1 130px;
   }
-
-  .rss-dashboard-tag-modal-color-field {
-    grid-template-columns: auto minmax(38px, auto);
-  }
-
-  .rss-dashboard-tag-modal-color-field
-    .rss-dashboard-tag-color-palette-control-value-readout {
-    grid-column: 1 / -1;
-  }
 }
 
 /* The tag appearance rows keep their six-column alignment only where that grid
@@ -370,100 +240,12 @@ body .rss-dashboard-tag-color-picker:focus-visible,
  * 560px before `Purple #8A5CF5` / `Custom #FFFFFF` stop truncating (measured in
  * Obsidian 1.15.1 at the default font scale). Narrower panes stack the row and
  * pair palette with color, which keeps both values readable. */
-@container rss-dashboard-settings (max-width: 560px) {
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-tag-color-setting.setting-item {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-tag-color-setting
-    .setting-item-control {
-    display: flex;
-    grid-column: auto;
-    flex-wrap: wrap;
-    width: 100%;
-    max-width: 100%;
-    justify-content: flex-start;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-tag-color-setting
-    .rss-dashboard-tag-color-palette-control {
-    display: grid;
-    grid-column: auto;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    flex: 1 1 18rem;
-    min-width: 0;
-    gap: 8px;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-tag-color-setting
-    .rss-dashboard-tag-color-palette-control-selected-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .rss-dashboard-settings-reviewed
-    .rss-dashboard-tag-color-setting
-    :is(input[type="color"], .rss-dashboard-tag-color-randomize) {
-    flex: 0 0 auto;
-    width: 36px;
-  }
-}
 
 /* The native Tags page has no settings container, so the same stacked layout
  * applies to windows under 850px (a pane under about 560px). */
-@media (max-width: 850px) {
-  .rss-dashboard-tag-color-setting.setting-item {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-  }
-
-  .rss-dashboard-tag-color-setting.setting-item > .setting-item-control {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    grid-column: auto;
-    width: 100%;
-    max-width: 100%;
-    justify-content: flex-start;
-    gap: 8px;
-  }
-
-  .rss-dashboard-tag-color-setting .rss-dashboard-tag-color-palette-control {
-    display: grid;
-    grid-column: auto;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    flex: 1 1 100%;
-    min-width: 0;
-    gap: 8px;
-  }
-
-  .rss-dashboard-tag-color-setting
-    .rss-dashboard-tag-color-palette-control-selected-label {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  .rss-dashboard-tag-color-setting
-    :is(input[type="color"], .rss-dashboard-tag-color-randomize) {
-    flex: 0 0 auto;
-    width: 36px;
-  }
-}
 
 /* One color circle for Tags, highlight words, and Sidebar badges, sized by
  * Obsidian's swatch variables. Left alone, a phone draws a full-width bar. */
-body .rss-dashboard-tag-color-setting .setting-item-control input[type="color"],
 body .setting-item-control .rss-dashboard-badge-colors input[type="color"],
 body
   .rss-dashboard-highlight-word-setting
@@ -485,10 +267,6 @@ body
 }
 
 body
-  .rss-dashboard-tag-color-setting
-  .setting-item-control
-  input[type="color"]::-webkit-color-swatch-wrapper,
-body
   .setting-item-control
   .rss-dashboard-badge-colors
   input[type="color"]::-webkit-color-swatch-wrapper,
@@ -503,10 +281,6 @@ body
   padding: 0;
 }
 
-body.is-mobile
-  .rss-dashboard-tag-color-setting
-  .setting-item-control
-  input[type="color"],
 body.is-mobile
   .setting-item-control
   .rss-dashboard-badge-colors

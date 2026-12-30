@@ -208,7 +208,7 @@ Rules:
 3. Any breakpoint-specific overrides for nav controls must be declared in one place per component and referenced here.
 4. Mobile sidebar modal header top spacing must be status-bar aware and may include platform-scoped overrides.
 5. The keyboard shortcut help header is a single row above the mobile tier and stacks to two rows at the mobile tier (`<= 768px`); that override lives with the rest of the shortcut-help rules in `src/styles/modals.css`.
-6. Settings pages are native Obsidian pages, so Obsidian lays out their rows and decides when a row stacks. Plugin CSS must not restack native rows by window width or touch query. Custom sections marked `rss-dashboard-settings-reviewed` may adapt their own contents when the section is `400px` wide or narrower, on mouse and touch alike. Intentional exceptions must be documented.
+6. Settings pages are native Obsidian pages, so Obsidian lays out their rows and decides when a row stacks. Plugin CSS must not restack native rows by window width or touch query. Custom sections marked `rss-dashboard-settings-reviewed` may adapt their own contents when the section is `400px` wide or narrower, on mouse and touch alike. Intentional exceptions must be documented. One exception exists: on a tablet (`.is-tablet`), a control moves under its row's name when the name would get less than `12rem`, because a portrait tablet's pane is just wider than the `400px` at which Obsidian stacks a row. The rule matches only groups marked `rss-dashboard-settings-rows` (`src/settings/page-row-marker.ts`), so other plugins' pages are untouched (#2414).
 
 ### Desktop Intent
 

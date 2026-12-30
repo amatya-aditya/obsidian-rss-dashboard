@@ -1,3 +1,5 @@
+import { colorOpacity, colorRgb } from "./tag-colors";
+
 export interface TagColorPaletteEntry {
   name: string;
   hex: string;
@@ -77,3 +79,22 @@ export const TAG_COLOR_PALETTES: readonly TagColorPalette[] = [
     ],
   },
 ];
+
+/** The palette that has this color and its name there, or null for any other. */
+export function findTagColorPreset(
+  color: string,
+): { palette: string; name: string } | null {
+  const rgb = colorRgb(color).toLowerCase();
+  for (const palette of TAG_COLOR_PALETTES) {
+    const entry = palette.colors.find(({ hex }) => hex.toLowerCase() === rgb);
+    if (entry) return { palette: palette.name, name: entry.name };
+  }
+  return null;
+}
+
+/** Names a color for people: "Purple", or its hex value, and any opacity. */
+export function describeTagColor(color: string): string {
+  const name = findTagColorPreset(color)?.name ?? colorRgb(color).toUpperCase();
+  const opacity = colorOpacity(color);
+  return opacity === 100 ? name : `${name}, ${opacity}%`;
+}
