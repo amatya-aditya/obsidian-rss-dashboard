@@ -408,6 +408,22 @@ describe("background import orchestration", () => {
     ).toBe(false);
   });
 
+  it("refreshes the dashboard at completion, which keeps an open article", async () => {
+    const plugin = createPlugin();
+    const view = { render: vi.fn(), refresh: vi.fn() };
+    plugin.getActiveDashboardView = vi.fn().mockResolvedValue(view);
+    const feed = createPlaceholderFeed("https://example.com/feed.xml");
+    plugin.settings.feeds = [feed];
+    mockParseFeed.mockResolvedValue({ ...feed, title: "Parsed", items: [] });
+
+    plugin.startBackgroundImport([feed]);
+
+    await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled(), {
+      timeout: 3000,
+    });
+    expect(view.render).not.toHaveBeenCalled();
+  });
+
   it("uses refreshSidebarOnly for mid-import progress renders and render() only once at completion", async () => {
     const plugin = createPlugin();
     const renderSpy = vi.fn();

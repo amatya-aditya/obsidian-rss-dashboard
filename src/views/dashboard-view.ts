@@ -279,7 +279,7 @@ export class RssDashboardView extends ItemView {
   private sidebarContainer: HTMLElement | null = null;
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
-  /** Set while a refresh draws, so an open article stays as it is (#2406). */
+  /** Set by drawAroundOpenArticle(), so an open article stays as it is. */
   private keepsOpenArticle = false;
   /** The article that the inline Reader on screen was drawn for. */
   private drawnInlineArticle: FeedItem | null = null;
@@ -4096,7 +4096,7 @@ export class RssDashboardView extends ItemView {
       this.closeMobileSidebarModal();
     }
 
-    this.render();
+    this.drawAroundOpenArticle(() => this.render());
   }
 
   /** Applies the Card press animation setting without a re-render (#1727). */
@@ -5302,15 +5302,22 @@ export class RssDashboardView extends ItemView {
     // alone, because pulling it back into the search field would raise a phone's
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
-    this.keepsOpenArticle = true;
-    try {
-      this.renderPreservingArticleScroll(undefined, true);
-    } finally {
-      this.keepsOpenArticle = false;
-    }
+    this.drawAroundOpenArticle(() =>
+      this.renderPreservingArticleScroll(undefined, true),
+    );
     // render() draws only the inline sidebar; an open drawer has its own (#2220).
     this.mobileSidebarModal?.refreshSidebar(this.currentSidebarOptions());
     if (menuWasOpen) this.reopenArticleSearchMenu();
+  }
+
+  /** Runs a redraw nobody asked for; an open article stays (#2406, #2410). */
+  private drawAroundOpenArticle(draw: () => void): void {
+    this.keepsOpenArticle = true;
+    try {
+      draw();
+    } finally {
+      this.keepsOpenArticle = false;
+    }
   }
 
   private captureArticleScrollSnapshot(): ArticleScrollSnapshot | null {
