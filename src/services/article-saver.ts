@@ -54,7 +54,10 @@ import {
   ARTICLE_FILENAME_STEPS,
   ARTICLE_SAVER_NOTE_STEPS,
 } from "./article-template/call-site-steps";
-import { firstNonFormulaImageUrl } from "../utils/image-url-utils";
+import {
+  firstNonFormulaImageUrl,
+  isMissingValueUrl,
+} from "../utils/image-url-utils";
 import { resolveAbsoluteHttpUrl } from "../utils/url-utils";
 import { AD_CONTAINER_SELECTOR } from "../utils/ad-containers";
 import { removeReportingAttributes } from "../utils/safe-html";
@@ -284,6 +287,10 @@ export class ArticleSaver {
     doc.querySelectorAll("img").forEach((img) => {
       const src = img.getAttribute("src");
       if (!src) return;
+      if (isMissingValueUrl(src)) {
+        img.remove();
+        return;
+      }
 
       const resolved = resolveAbsoluteHttpUrl(src, baseUrl);
       if (resolved && resolved !== src) {

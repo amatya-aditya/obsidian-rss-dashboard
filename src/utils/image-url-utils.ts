@@ -156,6 +156,15 @@ const TRACKING_PIXEL_URL_PATTERNS = [
 ];
 
 /**
+ * Returns whether a URL ends in the word a script printed for a missing value,
+ * as in `<img src='undefined'>` in a feed. Once made absolute against the feed
+ * address it asks the server for a file that is not there.
+ */
+export function isMissingValueUrl(url: string): boolean {
+  return /(?:^|\/)(?:undefined|null)$/.test(url.trim());
+}
+
+/**
  * A declared `width` or `height` below 2 pixels marks a hidden counter or
  * spacer, so 0, 1 and fractional sizes are hidden. A value with no leading
  * number (`auto`) declares no pixel size, while a percentage reads as its
@@ -169,6 +178,7 @@ function isHiddenImageSize(value: string | null | undefined): boolean {
 /**
  * Returns whether an image is an unusable tracking pixel, beacon or spacer: its
  * URL holds a known fragment, or the tag declares a width or height of 0 or 1.
+ * A URL for a missing value is unusable too.
  * A counter such as `count.gif` names no known fragment, so its declared size
  * is what rejects it (#1169).
  */
@@ -178,6 +188,7 @@ export function isTrackingPixel(
   height?: string | null,
 ): boolean {
   return (
+    isMissingValueUrl(url) ||
     TRACKING_PIXEL_URL_PATTERNS.some((pattern) => url.includes(pattern)) ||
     isHiddenImageSize(width) ||
     isHiddenImageSize(height)
