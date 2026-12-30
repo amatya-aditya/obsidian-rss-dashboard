@@ -51,13 +51,13 @@
   gap: 0;
 }
 
-.rss-dashboard-compact-list
-  .rss-dashboard-article-group-header.setting-item.setting-item-heading {
-  gap: 4px;
-  padding: 8px 12px 4px 8px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+.rss-dashboard-articles-list.rss-dashboard-compact-list
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section,
+.rss-dashboard-articles-list.rss-dashboard-compact-list
+  .rss-dashboard-article-group-content
+  .rss-dashboard-feed-section-cards {
+  gap: 0;
 }
 
 .rss-dashboard-compact-list .rss-dashboard-article-group-toggle {
@@ -66,9 +66,11 @@
   box-shadow: none;
 }
 
-.rss-dashboard-compact-list .rss-dashboard-article-group-title {
-  font-size: var(--font-ui-smaller);
-  color: var(--text-muted);
+.rss-dashboard-articles-list.rss-dashboard-compact-list
+  .rss-dashboard-feed-section-toggle {
+  width: 24px;
+  height: 20px;
+  box-shadow: none;
 }
 
 /* ============================================
@@ -401,6 +403,13 @@
 
   .rss-dashboard-compact-source ~ .rss-dashboard-compact-time::before {
     content: "· ";
+  }
+
+  /* No feed name before the time under a feed header, so no separator. */
+  .rss-dashboard-feed-headed
+    .rss-dashboard-compact-source
+    ~ .rss-dashboard-compact-time::before {
+    content: none;
   }
 
   .rss-dashboard-compact-row .rss-dashboard-compact-marks {

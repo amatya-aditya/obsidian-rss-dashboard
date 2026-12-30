@@ -213,7 +213,7 @@ describe("Sidebar search", () => {
   const visibleTags = (): string[] =>
     Array.from(
       container.querySelectorAll<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row:not(.rss-dashboard-search-hidden)",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]:not(.rss-dashboard-search-hidden)",
       ),
       (element) =>
         element.querySelector(".rss-dashboard-sidebar-tag-label")
@@ -885,7 +885,7 @@ describe("Sidebar search", () => {
 
   describe("Search settings (#2090)", () => {
     const HINT =
-      "Search by name or /regular expression/; try feed:news, folder:tech, or tag:/^science$/i.";
+      "Search by name or /regular expression/; try feed:news, folder:tech, url:.co.uk, or tag:/^science$/i.";
     const toggle = (): HTMLElement => button("Search settings");
     const options = (): string[] =>
       Array.from(

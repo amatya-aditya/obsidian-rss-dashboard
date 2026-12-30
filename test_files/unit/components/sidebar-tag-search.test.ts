@@ -170,7 +170,7 @@ describe("Sidebar tag search", () => {
   const visibleTags = (): string[] =>
     Array.from(
       container.querySelectorAll<HTMLElement>(
-        ".rss-dashboard-sidebar-tag-row:not(.rss-dashboard-search-hidden)",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]:not(.rss-dashboard-search-hidden)",
       ),
       (element) =>
         element.querySelector(".rss-dashboard-sidebar-tag-label")
@@ -400,7 +400,7 @@ describe("Sidebar tag search", () => {
     expect(emptyState()).toBeNull();
     expect(
       tagsSection()?.querySelector(
-        ".rss-dashboard-sidebar-tag-row:not(.rss-dashboard-search-hidden) .rss-dashboard-sidebar-tag-count",
+        ".rss-dashboard-sidebar-tag-row[data-tag-name]:not(.rss-dashboard-search-hidden) .rss-dashboard-sidebar-tag-count",
       )?.textContent,
     ).toBe("0");
   });

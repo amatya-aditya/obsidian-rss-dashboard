@@ -1,3 +1,4 @@
+import { filterTagLabel } from "./starred-filter";
 export type DashboardFilterLogic = "AND" | "OR";
 
 const STATUS_ORDER: string[] = [
@@ -224,7 +225,7 @@ function formatFeedCount(totalFeeds: number): string {
 
 function formatTagSelectionTitle(input: ArticlesTitleInput): string {
   const mode = (input.tagFilterMode || "or").toUpperCase();
-  const tagsPart = `Tags (${mode}): ${input.selectedTags.join(", ")}`;
+  const tagsPart = `Tags (${mode}): ${input.selectedTags.map(filterTagLabel).join(", ")}`;
   if (
     (input.selectedFolders && input.selectedFolders.length > 0) ||
     (input.selectedFeeds && input.selectedFeeds.length > 0)

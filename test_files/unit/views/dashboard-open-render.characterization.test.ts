@@ -275,6 +275,7 @@ function createHarness(
 }
 
 const SIDEBAR_CALLBACK_NAMES = [
+  "getTagRowCounts",
   "onActivateDiscover",
   "onAddFeed",
   "onAddFolder",

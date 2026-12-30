@@ -11,6 +11,12 @@ import {
   type EventRef,
   setTooltip,
 } from "obsidian";
+import { countTagRows, type TagRowCount } from "../utils/tag-row-counts";
+import {
+  STARRED_FILTER,
+  filterTagLabel,
+  filterTagNames,
+} from "../utils/starred-filter";
 import { resolveReaderMediaRoute } from "../utils/reader-article-render";
 import { renderReaderTagChips } from "../utils/reader-tag-chips";
 import {
@@ -54,6 +60,10 @@ import {
 } from "../utils/article-scroll-anchor";
 import { Sidebar, type SidebarOptions } from "../components/sidebar";
 import { ArticleList } from "../components/article-list";
+import {
+  getFeedFolder,
+  orderPagesForGrouping,
+} from "../components/article-list/utils/article-grouping";
 import { renderPluginFolderDataMissingBanner } from "../components/plugin-folder-data-missing-banner";
 import { isInsidePluginFolder } from "../utils/plugin-folder";
 import { renderSettingsLoadFailedBanner } from "../components/settings-load-failed-banner";
@@ -98,7 +108,6 @@ import { addQueueMenuItems, QueueView } from "./queue-view";
 import {
   QUEUE_SCOPE,
   queuedMediaKind,
-  type ArrivedArticle,
   type PlaybackQueueService,
 } from "../services/playback-queue-service";
 import { FeedManagerModal } from "../modals/feed-manager-modal";
@@ -199,6 +208,7 @@ import {
   type StatusBarMode,
 } from "../components/dashboard-status-bar";
 import { updateLateArticlesButton } from "../components/late-articles-button";
+import { DrawnArticles } from "./drawn-articles";
 import { findLiveFeed } from "../utils/live-feed";
 import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
@@ -344,7 +354,9 @@ export class RssDashboardView extends ItemView {
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
   /** Articles that arrived since the last render, which showed all others. */
-  private lateArticles: ArrivedArticle[] = [];
+  private readonly drawnArticles = new DrawnArticles();
+  /** Set while a page change draws, so late articles keep waiting (#2389). */
+  private keepsLateArticlesWaiting = false;
   private hasPendingRender = false;
   private pendingArticleScroll: PendingArticleScroll | null = null;
   /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
@@ -1493,8 +1505,8 @@ export class RssDashboardView extends ItemView {
         let changed = false;
 
         // 1. Sidebar selected tags
-        const filteredSelectedTags = this.selectedTags.filter((tag) =>
-          availableTagNames.has(tag),
+        const filteredSelectedTags = this.selectedTags.filter(
+          (tag) => tag === STARRED_FILTER || availableTagNames.has(tag),
         );
         if (filteredSelectedTags.length !== this.selectedTags.length) {
           this.selectedTags = filteredSelectedTags;
@@ -1542,6 +1554,7 @@ export class RssDashboardView extends ItemView {
           onFeedClick: this.handleFeedClick.bind(this),
           onActivateDiscover: () => this.openDiscover(),
           onTagToggle: this.handleTagToggle.bind(this),
+          getTagRowCounts: () => this.getTagRowCounts(),
           onClearTags: this.handleClearTags.bind(this),
           onTagFilterModeChange: this.handleTagFilterModeChange.bind(this),
           onToggleTagsCollapse: this.handleToggleTagsCollapse.bind(this),
@@ -1671,7 +1684,10 @@ export class RssDashboardView extends ItemView {
     this.articleRenderer?.cancelPendingDisplay();
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
-    this.lateArticles = [];
+    // An open article hides the list, which then stays as it was.
+    if (!this.inlineArticle && !this.keepsLateArticlesWaiting) {
+      this.drawnArticles.capture(this.settings.feeds);
+    }
     const findHadFocus = this.find.hasFocus;
 
     try {
@@ -2373,6 +2389,8 @@ export class RssDashboardView extends ItemView {
   private getEligibleSelectionTag(): string | null {
     const tags = new Map<string, string>();
     for (const tag of [...this.selectedTags, ...this.activeTagFilters]) {
+      // Bulk selection removes a tag, and Starred is not one.
+      if (tag === STARRED_FILTER) continue;
       const key = tag.toLowerCase();
       if (!tags.has(key)) tags.set(key, tag);
     }
@@ -3107,10 +3125,13 @@ export class RssDashboardView extends ItemView {
     });
   }
 
+  /** The list as it was drawn, without articles that arrived since (#2389). */
   private getFilteredArticles(
     feedsByUrl?: ReadonlyMap<string, Feed>,
   ): FeedItem[] {
-    return this.buildFilteredArticles(feedsByUrl);
+    return this.buildFilteredArticles(feedsByUrl).filter((article) =>
+      this.drawnArticles.has(article),
+    );
   }
 
   private buildFilteredArticles(
@@ -3156,7 +3177,13 @@ export class RssDashboardView extends ItemView {
       );
     }
 
-    return articles;
+    return orderPagesForGrouping(
+      articles,
+      this.getCurrentPageSize(),
+      this.settings.articleGroupBy,
+      (feedUrl) => getFeedFolder(feedUrl, this.settings.feeds),
+      this.settings.useFirstSeenDateFallback,
+    );
   }
 
   private getArticleScopeState(): ArticleScopeState {
@@ -3359,6 +3386,38 @@ export class RssDashboardView extends ItemView {
     keywordIncluded: boolean,
   ): boolean {
     return keywordIncluded && this.matchesFilters(article);
+  }
+
+  /** What each sidebar tag row would list in the open folder or feed. */
+  private getTagRowCounts(): Map<string, TagRowCount> {
+    // A tag click leaves the Queue and Discover, so count from all feeds there.
+    const currentFolder =
+      this.isQueueOpen() || this.isDiscoverOpen() ? null : this.currentFolder;
+    const pool = getFilteredArticleScope({
+      ...this.getArticleScopeState(),
+      currentFolder,
+      selectedTags: [],
+    });
+    const feedsByUrl = this.buildFeedUrlIndex();
+    const evaluator = new KeywordRuleEvaluator(
+      this.ensureKeywordRules(),
+      this.keywordDecisions,
+    );
+    return countTagRows(
+      pool,
+      (item) =>
+        matchesArticleFilters(item, {
+          selectedTags: [],
+          currentFolder,
+          activeStatusFilters: this.activeStatusFilters,
+          activeTagFilters: this.activeTagFilters,
+          filterLogic: this.filterLogic,
+          settings: this.settings,
+        }),
+      (item) =>
+        evaluator.evaluate(item, this.findFeedForArticle(item, feedsByUrl))
+          .included,
+    );
   }
 
   private hasActiveFeedRulesInScope(
@@ -3893,7 +3952,7 @@ export class RssDashboardView extends ItemView {
     } else if (this.selectedTags.length > 0) {
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
@@ -3980,6 +4039,7 @@ export class RssDashboardView extends ItemView {
           this.handleTagToggle(tag);
           drawerOptions.selectedTags = this.selectedTags;
         },
+        getTagRowCounts: () => this.getTagRowCounts(),
         onClearTags: () => {
           this.handleClearTags();
           drawerOptions.selectedTags = this.selectedTags;
@@ -4650,7 +4710,9 @@ export class RssDashboardView extends ItemView {
       void this.render();
     } else {
       if (
-        (normalizedUpdates.tags || normalizedUpdates.read !== undefined) &&
+        (normalizedUpdates.tags ||
+          normalizedUpdates.read !== undefined ||
+          normalizedUpdates.starred !== undefined) &&
         this.sidebar
       ) {
         this.sidebar.render();
@@ -4727,7 +4789,12 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    if ((updates.tags || updates.read !== undefined) && this.sidebar) {
+    if (
+      (updates.tags ||
+        updates.read !== undefined ||
+        updates.starred !== undefined) &&
+      this.sidebar
+    ) {
       this.sidebar.render();
     }
 
@@ -4987,7 +5054,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private markPageArticlesAsRead(
-    currentPageArticles: FeedItem[],
+    currentPageArticles: readonly FeedItem[],
     previousPage: number,
     previousTotalPages: number,
     pageSize: number,
@@ -5114,10 +5181,10 @@ export class RssDashboardView extends ItemView {
       this.setCurrentPageState(pagination.currentPage);
     }
 
-    const currentPageArticles = filtered.slice(
-      pagination.startIdx,
-      pagination.endIdx,
-    );
+    // The rows on screen: a row that left the page in place is not refilled.
+    const currentPageArticles =
+      this.articleList.getArticles?.() ??
+      filtered.slice(pagination.startIdx, pagination.endIdx);
 
     this.markPageArticlesAsRead(
       currentPageArticles,
@@ -5215,7 +5282,9 @@ export class RssDashboardView extends ItemView {
     }
 
     if (this.selectedTags.length === 1) {
-      return `the "${this.selectedTags[0]}" tag filter`;
+      return this.selectedTags[0] === STARRED_FILTER
+        ? "the Starred filter"
+        : `the "${this.selectedTags[0]}" tag filter`;
     }
 
     if (this.selectedTags.length > 1) {
@@ -5447,8 +5516,7 @@ export class RssDashboardView extends ItemView {
   }
 
   /** Offers articles that arrived after the list was drawn (#2364). */
-  offerLateArticles(articles: readonly ArrivedArticle[]): void {
-    this.lateArticles.push(...articles);
+  offerLateArticles(): void {
     this.updateLateArticlesButton();
   }
 
@@ -5465,13 +5533,11 @@ export class RssDashboardView extends ItemView {
 
   /** Counts the late articles that this list would show; returns the count. */
   private updateLateArticlesButton(): number {
-    if (this.lateArticles.length === 0) return 0;
-    const late = new Set(
-      this.lateArticles.map(({ feedUrl, guid }) => `${feedUrl}\u0000${guid}`),
-    );
-    const count = this.getFilteredArticles().filter(({ feedUrl, guid }) =>
-      late.has(`${feedUrl}\u0000${guid}`),
-    ).length;
+    const count = this.drawnArticles.hasAllOf(this.settings.feeds)
+      ? 0
+      : this.buildFilteredArticles().filter(
+          (article) => !this.drawnArticles.has(article),
+        ).length;
     const articlesContainer = this.containerEl.querySelector<HTMLElement>(
       ".rss-dashboard-articles",
     );
@@ -5782,11 +5848,11 @@ export class RssDashboardView extends ItemView {
       const mode = (this.settings.sidebarTagFilterMode || "or").toUpperCase();
       const feedsWithTags = this.settings.feeds.filter((feed) =>
         feed.items.some((item) => {
-          const itemTags = (item.tags ?? []).map((t) => t.name);
+          const itemTags = filterTagNames(item);
           return this.selectedTags.some((tag) => itemTags.includes(tag));
         }),
       );
-      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.join(", ")}"`;
+      refreshText = `Refresh ${feedsWithTags.length} feed${feedsWithTags.length !== 1 ? "s" : ""} with tags (${mode}): "${this.selectedTags.map(filterTagLabel).join(", ")}"`;
     } else {
       refreshText = `Refresh all ${this.settings.feeds.length} feeds`;
     }
@@ -6782,7 +6848,14 @@ export class RssDashboardView extends ItemView {
 
   private handlePageChange(page: number): void {
     this.setCurrentPageState(page);
-    void this.render();
+    // Late articles on top would shift every page, so they keep waiting.
+    this.keepsLateArticlesWaiting = true;
+    try {
+      this.render();
+    } finally {
+      this.keepsLateArticlesWaiting = false;
+    }
+    this.updateLateArticlesButton();
   }
 
   /**

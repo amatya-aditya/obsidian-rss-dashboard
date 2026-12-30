@@ -253,6 +253,36 @@ describe("a Sync delivery while a slow feed loads", () => {
     expect(newArticle(reopened)).toMatchObject({ read: true, starred: true });
   });
 
+  it("keeps an article that was marked as read during the refresh after a restart and the next refresh", async () => {
+    const newGuid = "https://feed-y.test/new";
+    const newArticles = ({ plugin }: Device) =>
+      plugin.settings.feeds.flatMap(({ items }) =>
+        items.filter(({ guid }) => guid === newGuid),
+      );
+    // The list marks an article and queues the change (#2389).
+    await refreshWith(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+      const [article] = newArticles(b);
+      if (!article) throw new Error("The new article has not arrived");
+      article.read = true;
+      await b.plugin.queueArticleStateSave([
+        {
+          feedUrl: feed("feed-y").url,
+          guid: newGuid,
+          changes: { read: true },
+        },
+      ]);
+    });
+    expect(newArticles(b)).toMatchObject([{ read: true }]);
+
+    const reopened = await startDevice(undefined, b);
+    expect(newArticles(reopened)).toMatchObject([{ read: true }]);
+
+    await reopened.plugin.refreshFeeds();
+    await vi.advanceTimersByTimeAsync(SETTLE_MS);
+    expect(newArticles(reopened)).toMatchObject([{ read: true }]);
+  });
+
   it("keeps a feed name and folder that arrived", async () => {
     await refreshWith(async () => {
       Object.assign(slowFeed(a), { title: "Renamed", folder: "News" });

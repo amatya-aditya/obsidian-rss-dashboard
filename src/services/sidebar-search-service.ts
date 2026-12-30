@@ -8,7 +8,7 @@ import {
   parseSearchQuery,
 } from "../utils/search-query";
 
-export type SidebarSearchScope = "all" | "feeds" | "folders" | "tags";
+export type SidebarSearchScope = "all" | "feeds" | "folders" | "tags" | "urls";
 type SidebarSearchExpression =
   | ReturnType<typeof parseArticleSearchQuery>
   | { kind: "invalid"; reason: "invalid-pattern"; message: string };
@@ -43,6 +43,7 @@ const SCOPE_PREFIXES: Record<string, SidebarSearchScope> = {
   path: "folders",
   tag: "tags",
   tags: "tags",
+  url: "urls",
 };
 
 function getArticleTagNames(feed: Feed): string[] {
@@ -262,6 +263,12 @@ export class SidebarSearchService {
       });
     }
 
+    if (query.scope === "urls") {
+      feeds.forEach((feed, index) => {
+        add(`feed:${index}:url`, feed.url, "feeds");
+      });
+    }
+
     if (query.scope === "all" || query.scope === "feeds") {
       feeds.forEach((feed, index) => {
         add(`feed:${index}:title`, feed.title, "feeds");
@@ -317,6 +324,8 @@ export class SidebarSearchService {
         getArticleTagNames(feed).some((_name, tagIndex) =>
           matchingKeys.has(`article-tag:${feedIndex}:${tagIndex}`),
         );
+      const matchesAddress =
+        query.scope === "urls" && matchingKeys.has(`feed:${feedIndex}:url`);
       const folderPath = feed.folder ?? "";
       const inMatchedFolder =
         (query.scope === "all" || query.scope === "folders") &&
@@ -324,7 +333,12 @@ export class SidebarSearchService {
           (path) => folderPath === path || folderPath.startsWith(`${path}/`),
         );
 
-      if (matchesFeedValue || matchesArticleTag || inMatchedFolder) {
+      if (
+        matchesFeedValue ||
+        matchesArticleTag ||
+        inMatchedFolder ||
+        matchesAddress
+      ) {
         matchingFeedUrls.add(feed.url);
       }
     });
@@ -350,6 +364,8 @@ export class SidebarSearchService {
         : false;
 
     switch (query.scope) {
+      case "urls":
+        return this.matchesUrl(query, feed.url);
       case "tags":
         return hasMatchingTag;
       case "folders":
@@ -363,6 +379,19 @@ export class SidebarSearchService {
           isInMatchedFolder
         );
     }
+  }
+
+  /** Every word must appear in the address; `*` stands for any characters. */
+  private static matchesUrl(query: SidebarSearchQuery, url: string): boolean {
+    const address = url.toLowerCase();
+    return parseSearchQuery(query.term).terms.every((term) => {
+      let from = 0;
+      return term.split("*").every((part) => {
+        const at = address.indexOf(part, from);
+        from = at + part.length;
+        return at !== -1;
+      });
+    });
   }
 
   private static matchesAllTokens(targets: string[], term: string): boolean {
