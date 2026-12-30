@@ -10,6 +10,7 @@ import {
   type KeywordFilterRule,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { addToQueue } from "../../../src/services/playback-queue";
 import { queueFeed, queueItem } from "./playback-queue-fixtures";
 
 const FEED = "https://show.example/feed";
@@ -275,6 +276,32 @@ describe("PlaybackQueueService", () => {
     settings.feeds = [queueFeed(FEED, [b])];
     expect(order()).toEqual(["b"]);
     expect(queue.missingCount()).toBe(1);
+    expect(queue.unavailableCount()).toBe(0);
+    expect(queue.removeUnavailable()).toBeNull();
+    expect(queue.missingCount()).toBe(1);
+  });
+
+  it("removes only the items whose feed is gone, and can undo it (#2398)", () => {
+    queue.add(a, "end");
+    queue.add(b, "end");
+    const listed = queueFeed(FEED, [b]);
+    settings.feeds = [listed];
+    settings.playbackQueue = addToQueue(
+      settings.playbackQueue,
+      [{ feedId: "gone", guid: "x" }],
+      "next",
+    );
+    expect([queue.unavailableCount(), queue.missingCount()]).toEqual([1, 1]);
+
+    const change = queue.removeUnavailable();
+    expect([queue.unavailableCount(), queue.missingCount()]).toEqual([0, 1]);
+    expect(order()).toEqual(["b"]);
+
+    change?.undo();
+    expect(queue.unavailableCount()).toBe(1);
+
+    readOnly = true;
+    expect(queue.removeUnavailable()).toBeNull();
   });
 
   it("changes nothing while storage is read-only", () => {

@@ -654,3 +654,18 @@ describe("safe-html.sanitizeAndAppendHtml YouTube embeds (#439)", () => {
     expect(link?.hasAttribute("data-youtube-video-id")).toBe(false);
   });
 });
+
+describe("safe-html images with a missing address", () => {
+  it("drops them, both as written and once made absolute", () => {
+    const container = createContainer();
+    sanitizeAndAppendHtml(
+      container,
+      "<p><img src='undefined' alt='a'><img src='https://feeds.example.com/1001/undefined' alt='b'><img src='https://example.com/photo.jpg' alt='c'></p>",
+      { mode: "rich" },
+    );
+    const sources = Array.from(container.querySelectorAll("img")).map((img) =>
+      img.getAttribute("src"),
+    );
+    expect(sources).toEqual(["https://example.com/photo.jpg"]);
+  });
+});

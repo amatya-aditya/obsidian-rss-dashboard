@@ -13,6 +13,7 @@ import {
 import type { PlaybackQueue } from "../../../src/types/types";
 import {
   type Device,
+  SHARDS,
   sharedFiles,
   startDevice,
   syncFiles,
@@ -82,6 +83,33 @@ describe("the playback queue on two devices (#2295)", () => {
     await expectBoth(["4", "1", "2", "3"]);
     expect(a.plugin.settings.maxItems).toBe(77);
     expect(b.plugin.settings.maxItems).toBe(77);
+  });
+
+  it("drops the items of a feed that was deleted on either device (#2398)", async () => {
+    await change(a, (queue) =>
+      addToQueue(queue, [{ feedId: "feed-y", guid: "y" }], "end"),
+    );
+    await expectBoth(["1", "2", "3", "y"]);
+
+    await change(b, (queue) => addToQueue(queue, [ref("4")], "end"));
+    a.plugin.settings.feeds = a.plugin.settings.feeds.filter(
+      ({ feedId }) => feedId !== "feed-x",
+    );
+    await a.plugin.saveSettings();
+
+    expect(order(a)).toEqual(["y"]);
+    await syncUntilQuiet(a, b);
+    for (const device of [a, b]) await device.plugin.saveSettings();
+    await expectBoth(["y"]);
+  });
+
+  it("keeps the items of a feed whose file has not arrived (#2398)", async () => {
+    b.files.delete(`${SHARDS}/feed-x.json`);
+    await b.plugin.loadSettings();
+    await b.plugin.saveSettings();
+    expect(order(b)).toEqual(["1", "2", "3"]);
+    expect(b.plugin.playbackQueue.unavailableCount()).toBe(0);
+    expect(b.plugin.playbackQueue.missingCount()).toBe(3);
   });
 
   it("keeps a change when an older file arrived while the app was closed", async () => {

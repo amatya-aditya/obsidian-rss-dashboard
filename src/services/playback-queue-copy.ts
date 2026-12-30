@@ -12,11 +12,17 @@ const QUEUE_COPY_STORAGE_KEY = "rss-dashboard-playback-queue";
  * Joins the loaded queue with this device's copy. Sync replaces the settings
  * file whole, so a file that arrived while Obsidian was closed can lack the
  * changes made here (#2295). Returns whether the copy had something new.
+ *
+ * The copy outlives an uninstall, so a new install must not take it: the feeds
+ * it names are gone (#2398). The first save replaces it. Until then it stays,
+ * for a settings file that Sync still delivers.
  */
 export function joinQueueCopy(
   app: App,
   settings: RssDashboardSettings,
+  isNewInstall: boolean,
 ): boolean {
+  if (isNewInstall) return false;
   let copy: unknown;
   try {
     copy = loadVaultLocalStorage(app, QUEUE_COPY_STORAGE_KEY);

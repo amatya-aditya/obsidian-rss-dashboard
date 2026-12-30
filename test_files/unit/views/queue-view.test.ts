@@ -12,6 +12,7 @@ import {
   QueuePlayback,
   showQueueUndo,
 } from "../../../src/views/queue-playback";
+import { addToQueue } from "../../../src/services/playback-queue";
 import { QueueView } from "../../../src/views/queue-view";
 import { queueFeed, queueItem } from "../services/playback-queue-fixtures";
 
@@ -97,6 +98,20 @@ const pointer = (el: Element, type: string, x: number, y: number) =>
     }),
   );
 
+const addGone = ({ settings, queue }: Setup) => {
+  settings.playbackQueue = addToQueue(
+    settings.playbackQueue,
+    [
+      { feedId: "gone", guid: "x" },
+      { feedId: "gone", guid: "y" },
+    ],
+    "end",
+  );
+  queue.notify();
+};
+const summary = ({ parent }: Setup) =>
+  parent.querySelector(".rss-dashboard-queue-summary")?.textContent;
+
 describe("QueueView", () => {
   beforeEach(() => {
     undoButton = null;
@@ -123,6 +138,26 @@ describe("QueueView", () => {
     expect(
       s.parent.querySelector(".rss-dashboard-queue-summary")?.textContent,
     ).toBe("3 items · 30 min left");
+  });
+
+  it("removes only the unavailable items, with Undo (#2398)", () => {
+    const s = setup();
+    addGone(s);
+    expect(summary(s)).toBe("3 items · 30 min left · 2 unavailableRemove");
+
+    button(s.parent, "Remove 2 unavailable items").click();
+    expect(summary(s)).toBe("3 items · 30 min left");
+    expect(order(s)).toEqual(["a", "b", "c"]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Filter");
+
+    undo();
+    expect(summary(s)).toContain("2 unavailable");
+  });
+
+  it("only counts the unavailable items while storage is read-only", () => {
+    const s = setup({ readOnly: true });
+    addGone(s);
+    expect(summary(s)).toBe("3 items · 30 min left · 2 unavailable");
   });
 
   it("plays the chosen row", () => {

@@ -123,8 +123,14 @@ Videos are left out, because YouTube and Twitch do not allow downloads. See [Lis
 - Select the remove button on an item. On a phone or tablet, swipe the item left.
 - To remove several items together, choose **Select items** at the top, select the items, then choose **Remove**. To select a range, click its first item, then hold `Shift` and click its last one. **Select all** takes the items that the search and the filter show.
 - To empty the queue, select **Queue options → Clear queue**.
+- When you remove a feed, its items leave the queue too.
 
-Each change shows a notice with **Undo**, which puts everything back in its old place.
+The line under the title can also count items that the list does not show:
+
+- **Unavailable** items belong to a feed that you no longer have. Select **Remove** beside the count to remove only those.
+- Items that are **not on this device yet** are still on their way from another device. They appear when their feed has synced.
+
+Each change you make to the queue shows a notice with **Undo**, which puts everything back in its old place.
 
 ## See how much you listened and watched
 
