@@ -17,6 +17,7 @@ import {
   knownFeedsOf,
   recordFeedRemovals,
 } from "./feed-removals";
+import { ConcurrencySemaphore } from "../utils/concurrency";
 import { withSyncNonce } from "./storage-json";
 import type { ShardBaselines } from "./shard-baselines";
 import type { UserStateStore } from "./user-state-store";
@@ -35,6 +36,12 @@ import {
   isShardBackedMode,
   normalizeFolderPath,
 } from "./feed-storage-shard";
+
+/**
+ * Feed files read at a time. On a phone each one takes three calls to the
+ * system, and one by one those calls add up (#2093).
+ */
+const SHARD_READS_AT_ONCE = 8;
 
 function storageLog(_message: string, _details?: unknown): void {}
 
@@ -326,6 +333,34 @@ interface HydratedShardResult {
   raw?: string;
 }
 
+/**
+ * Reads up to SHARD_READS_AT_ONCE feeds at a time and returns the results in
+ * feed order. If a read rejects, no new one starts, and the error is thrown
+ * once the running ones have ended, so none changes a feed afterwards.
+ */
+async function readFeedsTogether<T>(
+  feeds: readonly Feed[],
+  read: (feed: Feed) => Promise<T>,
+): Promise<{ feed: Feed; result: T }[]> {
+  const slots = new ConcurrencySemaphore(SHARD_READS_AT_ONCE);
+  let hasFailed = false;
+  const reads = feeds.map(async (feed) => {
+    await slots.acquire();
+    try {
+      if (hasFailed) throw new Error("An earlier feed file stopped the load");
+      return { feed, result: await read(feed) };
+    } catch (error) {
+      hasFailed = true;
+      throw error;
+    } finally {
+      slots.release();
+    }
+  });
+  await Promise.allSettled(reads);
+  // Rejects with the first failed feed's error: later ones never started.
+  return Promise.all(reads);
+}
+
 async function hydrateFeedShards(
   settings: RssDashboardSettings,
   host: FeedStorageRunnerHost,
@@ -341,13 +376,10 @@ async function hydrateFeedShards(
   let didDropInvalidItems = false;
   const repairedFeedIds = new Set<string>();
   // A copy: a feed added while the shards load has none to read yet (#2227).
-  for (const feed of [...settings.feeds]) {
-    const result = await hydrateFeedShard(
-      feed,
-      settings,
-      host,
-      loadedItemsByFeedId,
-    );
+  const reads = await readFeedsTogether([...settings.feeds], (feed) =>
+    hydrateFeedShard(feed, settings, host, loadedItemsByFeedId),
+  );
+  for (const { feed, result } of reads) {
     if (result.hydrated) {
       shardCount += 1;
       if (feed.feedId && result.raw !== undefined) {
