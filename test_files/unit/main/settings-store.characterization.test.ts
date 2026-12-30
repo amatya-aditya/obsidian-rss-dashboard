@@ -48,6 +48,7 @@ import {
   type FeedItem,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 type VaultHandler = (...args: unknown[]) => void;
 
@@ -765,7 +766,7 @@ describe("settings store (issue #563)", () => {
     describe("after onload has built the services", () => {
       beforeEach(async () => {
         createPlugin(savedSettings());
-        await plugin.onload();
+        await startWithArticles(plugin);
       });
 
       afterEach(() => {
@@ -813,7 +814,7 @@ describe("settings store (issue #563)", () => {
             folders: [],
           }),
         );
-        await plugin.onload();
+        await startWithArticles(plugin);
         expect(plugin.settings.folders.map((f) => f.name)).toContain(
           "Missing folder",
         );
@@ -974,7 +975,7 @@ describe("settings store (issue #563)", () => {
 
     it("rebinds services that were already built to the fallback settings", async () => {
       createPlugin(savedSettings());
-      await plugin.onload();
+      await startWithArticles(plugin);
       const parser = plugin.feedParser;
       loadData.mockRejectedValueOnce(new Error("Reload failed"));
 
@@ -1210,7 +1211,7 @@ describe("settings store (issue #563)", () => {
       redraws = vi
         .spyOn(plugin, "refreshDashboardViews")
         .mockResolvedValue(undefined);
-      await plugin.onload();
+      await startWithArticles(plugin);
     }
 
     afterEach(() => {
@@ -1798,7 +1799,7 @@ describe("settings store (issue #563)", () => {
       redraws = vi
         .spyOn(plugin, "refreshDashboardViews")
         .mockResolvedValue(undefined);
-      await plugin.onload();
+      await startWithArticles(plugin);
       // The startup load is not a reaction to an external change.
       reloads.mockClear();
     }
@@ -2143,7 +2144,7 @@ describe("settings store (issue #563)", () => {
 
     it("records its first copy, so the watcher doesn't reload for it (#1413)", async () => {
       vi.useFakeTimers();
-      await plugin.onload();
+      await startWithArticles(plugin);
       plugin.settings.metadataStorageFolder = ".rss-dashboard-data";
       saveData.mockClear();
       const loadsBefore = loadData.mock.calls.length;

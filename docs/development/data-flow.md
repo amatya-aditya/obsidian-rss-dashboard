@@ -122,8 +122,11 @@ mismatch, lists it again after about two seconds. It never opens or writes a fil
 
 Not stored: raw RSS/XML documents. There is no hidden local XML archive.
 
-- On startup: the stored state is loaded into memory, shards hydrated per
-  feed.
+- On startup: the settings and the feed list are loaded into memory, and
+  Obsidian goes on starting. The shards and the article state are then hydrated
+  per feed. No save runs until that ends, and a file event that arrives
+  meanwhile is judged afterwards. Later reloads work the same way, but keep the
+  articles that are already in memory on screen.
 - On every save, in v2 only: the changed shards and the user-state file are
   written, and the metadata file is overwritten if the settings changed. The
   user-state file is replaced through `user-state.json.tmp`. Over 5 MB it is

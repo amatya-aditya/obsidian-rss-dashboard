@@ -40,6 +40,7 @@ import {
   type Folder,
   type RssDashboardSettings,
 } from "../../../src/types/types";
+import { startWithArticles } from "./start-with-articles";
 
 type Mode = "vault-location" | "plugin-default";
 
@@ -144,7 +145,7 @@ async function startDevice(app: MockApp): Promise<Device> {
     app.vault.filesOnDisk.set(POINTER_PATH, JSON.stringify(data));
   });
   plugin.refreshDashboardViews = vi.fn(async () => undefined);
-  await plugin.onload();
+  await startWithArticles(plugin);
   return { app, plugin };
 }
 
