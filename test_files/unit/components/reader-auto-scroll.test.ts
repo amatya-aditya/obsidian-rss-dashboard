@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { Platform } from "obsidian";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReaderAutoScroll } from "../../../src/components/reader-auto-scroll";
 import type { FeedItem } from "../../../src/types/types";
@@ -71,6 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.empty();
+  Platform.isTablet = false;
 });
 
 describe("Reader auto-scroll", () => {
@@ -86,6 +88,20 @@ describe("Reader auto-scroll", () => {
     advance(1000);
     expect(content.scrollTop).toBe(stopped);
     expect(host.querySelector(".rss-auto-scroll-bar")).toBeNull();
+  });
+
+  it.each([
+    { device: "tablet", isTablet: true, atTop: true },
+    { device: "phone or desktop", isTablet: false, atTop: false },
+  ])("puts its bar at the top only on a tablet: $device", (row) => {
+    Platform.isTablet = row.isTablet;
+    const { host, scroll } = setup();
+
+    scroll.toggle();
+    advance(500);
+
+    const bar = host.querySelector(".rss-auto-scroll-bar")!;
+    expect(bar.classList.contains("is-top")).toBe(row.atTop);
   });
 
   it("is not offered for a video", () => {
