@@ -500,9 +500,9 @@ export class BackgroundImportService {
           this.saveSettingsWithMode(this.getPersistModeForBackgroundImport()),
         render: async () => {
           const view = await this.getView();
-          if (view) {
-            view.render();
-          }
+          // refresh() keeps an open article as it is (#2410).
+          if (view?.refresh) view.refresh();
+          else view?.render();
         },
         onDrained: () =>
           this.onImportQueueDrained?.({

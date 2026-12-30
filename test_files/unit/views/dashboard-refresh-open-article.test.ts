@@ -25,7 +25,7 @@ vi.mock("../../../src/utils/platform-utils", async (importOriginal) => ({
     typeof import("../../../src/utils/platform-utils")
   >()),
   robustFetch: vi.fn(),
-  shouldUseMobileSidebarLayout: () => false,
+  shouldUseMobileSidebarLayout: (width: number) => width < 1200,
 }));
 
 const sidebarRender = vi.fn();
@@ -61,6 +61,7 @@ interface ViewInternals {
   createArticleRenderer(): void;
   render(): void;
   refresh(): void;
+  handleViewportResizeModeTransition(): void;
 }
 
 function makeView(): { view: ViewInternals; plugin: TestPlugin } {
@@ -129,6 +130,7 @@ describe("Dashboard refresh with an open article", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     document.body.empty();
   });
 
@@ -156,6 +158,26 @@ describe("Dashboard refresh with an open article", () => {
 
     toggle(view).click();
     expect(toggle(view).textContent).toBe("Show fetched content");
+  });
+
+  it("keeps the article when the tablet is rotated", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(1400);
+    const { view } = await openFetchedArticle();
+    view.handleViewportResizeModeTransition();
+    const body = readerBody(view);
+    sidebarRender.mockClear();
+
+    for (const next of [800, 1400]) {
+      width.mockReturnValue(next);
+      view.handleViewportResizeModeTransition();
+      await flush();
+
+      expect(readerBody(view)).toBe(body);
+      expect(body.scrollTop).toBe(480);
+      expect(toggle(view).textContent).toBe("Show RSS content");
+    }
+    expect(sidebarRender).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("lets a page fetch that is still running finish", async () => {
