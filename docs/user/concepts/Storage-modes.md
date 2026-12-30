@@ -241,7 +241,7 @@ A bundle is one file that you can use as a backup or to move to another vault. E
 
 Export works in a read-only vault, and saves what was last stored. Import does not. A bundle from an older storage mode can be imported into a v2 vault, which stays in v2 and keeps its own locations.
 
-A portable or settings bundle from another v2 vault also brings that vault's storage locations with it. After you import one, check **Feed storage folder** and **Metadata data.json location**.
+A portable or settings bundle from another v2 vault also brings that vault's storage locations with it. If the metadata location in the file already has another `data.json`, the confirmation says so and shows how many feeds it lists, because the import replaces it. After you import one, check **Feed storage folder** and **Metadata data.json location**.
 
 To add feeds without replacing the ones you have, use [an OPML file](../how-to/Move-from-any-reader-with-OPML.md) instead.
 

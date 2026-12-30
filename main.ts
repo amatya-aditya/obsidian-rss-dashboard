@@ -87,6 +87,7 @@ import {
   type ImportResult,
 } from "./src/services/import-export-service";
 import { importFailureNotice } from "./src/services/import-confirmation-model";
+import { findListReplacedByMove } from "./src/services/existing-feed-list";
 import { ImportConfirmationModal } from "./src/settings/modals/import-confirmation-modal";
 import { ConfirmActionModal } from "./src/settings/modals/settings-modals";
 import type {
@@ -2358,11 +2359,15 @@ export default class RssDashboardPlugin extends Plugin {
    * The dialog's backup action exports a full Portable data bundle, the only
    * format that also covers article state and storage configuration.
    */
-  private confirmImport(
+  private async confirmImport(
     confirmation: ImportConfirmation,
   ): Promise<ImportDecision> {
     const modal = new ImportConfirmationModal(this.app, {
       confirmation,
+      replacedList: await findListReplacedByMove(
+        this.app,
+        confirmation.storageLocationChange?.metadataStorage,
+      ),
       exportBackup: () => this.exportPortableDataBundle(),
     });
     const decision = modal.waitForClose();
