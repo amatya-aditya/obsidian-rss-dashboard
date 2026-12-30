@@ -18,6 +18,10 @@
   box-shadow: var(--shadow-s);
   white-space: nowrap;
 }
+.rss-auto-scroll-host > .rss-auto-scroll-bar.is-top {
+  top: var(--rss-auto-scroll-top, var(--size-4-2));
+  bottom: auto;
+}
 .rss-auto-scroll-speed {
   min-width: 4.5em;
   text-align: center;

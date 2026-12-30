@@ -357,6 +357,10 @@ export class RssDashboardView extends ItemView {
   private readonly drawnArticles = new DrawnArticles();
   /** Set while a page change draws, so late articles keep waiting (#2389). */
   private keepsLateArticlesWaiting = false;
+  /** Set by drawAroundOpenArticle(), so an open article stays as it is. */
+  private keepsOpenArticle = false;
+  /** The article that the inline Reader on screen was drawn for. */
+  private drawnInlineArticle: FeedItem | null = null;
   private hasPendingRender = false;
   private pendingArticleScroll: PendingArticleScroll | null = null;
   /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
@@ -1679,9 +1683,12 @@ export class RssDashboardView extends ItemView {
       return;
     }
 
-    this.closeInlineTagsDropdown();
-    this.closeInlineReaderFormatPortal(true);
-    this.articleRenderer?.cancelPendingDisplay();
+    const openReader = this.keepsOpenArticle ? this.findOpenReader() : null;
+    if (!openReader) {
+      this.closeInlineTagsDropdown();
+      this.closeInlineReaderFormatPortal(true);
+      this.articleRenderer?.cancelPendingDisplay();
+    }
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
     // An open article hides the list, which then stays as it was.
@@ -1728,6 +1735,11 @@ export class RssDashboardView extends ItemView {
         this.sidebar.render();
       }
 
+      if (openReader) {
+        this.updateOpenReader(openReader);
+        return;
+      }
+
       const container = this.containerEl.children[1];
       if (!container) {
         return;
@@ -1755,17 +1767,7 @@ export class RssDashboardView extends ItemView {
         contentContainer.empty();
       }
       contentContainer.removeClass("rss-inline-reader-pane");
-      renderStagedStorageRecoveryStatus(contentContainer, this.plugin);
-      renderPluginFolderDataMissingBanner(contentContainer, {
-        isMissing: this.plugin.isPluginFolderDataMissing,
-      });
-      this.renderSettingsLoadFailedAlert(contentContainer);
-      renderStorageReadOnlyBanner(contentContainer, {
-        isReadOnly: this.plugin.isReadOnlyStorage,
-        storageMode: this.plugin.settings.storageMode,
-        onMigrate: () => this.plugin.openStorageMigrationModal(),
-        onExport: () => void this.plugin.exportPortableDataBundle(),
-      });
+      this.renderStorageNotices(contentContainer);
       // The content area is the dashboard's one `main` landmark (#826).
       markMainLandmark(contentContainer);
 
@@ -1797,6 +1799,51 @@ export class RssDashboardView extends ItemView {
         this.render();
       }
     }
+  }
+
+  private renderStorageNotices(container: HTMLElement): void {
+    renderStagedStorageRecoveryStatus(container, this.plugin);
+    renderPluginFolderDataMissingBanner(container, {
+      isMissing: this.plugin.isPluginFolderDataMissing,
+    });
+    this.renderSettingsLoadFailedAlert(container);
+    renderStorageReadOnlyBanner(container, {
+      isReadOnly: this.plugin.isReadOnlyStorage,
+      storageMode: this.plugin.settings.storageMode,
+      onMigrate: () => this.plugin.openStorageMigrationModal(),
+      onExport: () => void this.plugin.exportPortableDataBundle(),
+    });
+  }
+
+  /** The header of the inline Reader on screen, if it shows the open article. */
+  private findOpenReader(): HTMLElement | null {
+    if (!this.inlineArticle || this.inlineArticle !== this.drawnInlineArticle) {
+      return null;
+    }
+    return this.containerEl.querySelector<HTMLElement>(
+      ".rss-inline-reader-pane > .inline-reader-header",
+    );
+  }
+
+  /**
+   * Brings the notices and buttons around the open article up to date. The
+   * article itself stays: drawing it again would fetch its page again, go back
+   * to the RSS version and lose the reading position (#2406).
+   */
+  private updateOpenReader(header: HTMLElement): void {
+    const pane = header.parentElement;
+    if (!pane || !this.inlineArticle) return;
+    while (header.previousElementSibling) {
+      header.previousElementSibling.remove();
+    }
+    const last = pane.lastElementChild;
+    this.renderStorageNotices(pane);
+    while (last?.nextElementSibling) header.before(last.nextElementSibling);
+
+    const { read, starred, tags, saved } = this.inlineArticle;
+    this.syncInlineReaderState({ read, starred, tags });
+    this.applyInlineReaderSaveState(Boolean(saved));
+    this.applyInlineReaderFormat();
   }
 
   /** Draws the page that is open in place of the articles, if there is one. */
@@ -4264,7 +4311,7 @@ export class RssDashboardView extends ItemView {
       this.closeMobileSidebarModal();
     }
 
-    this.render();
+    this.drawAroundOpenArticle(() => this.render());
   }
 
   /** Applies the Card press animation setting without a re-render (#1727). */
@@ -5509,10 +5556,22 @@ export class RssDashboardView extends ItemView {
     // alone, because pulling it back into the search field would raise a phone's
     // keyboard with no gesture to explain it (#1977).
     const menuWasOpen = this.isArticleSearchMenuOpen();
-    this.renderPreservingArticleScroll(undefined, true);
+    this.drawAroundOpenArticle(() =>
+      this.renderPreservingArticleScroll(undefined, true),
+    );
     // render() draws only the inline sidebar; an open drawer has its own (#2220).
     this.mobileSidebarModal?.refreshSidebar(this.currentSidebarOptions());
     if (menuWasOpen) this.reopenArticleSearchMenu();
+  }
+
+  /** Runs a redraw nobody asked for; an open article stays (#2406, #2410). */
+  private drawAroundOpenArticle(draw: () => void): void {
+    this.keepsOpenArticle = true;
+    try {
+      draw();
+    } finally {
+      this.keepsOpenArticle = false;
+    }
   }
 
   /** Offers articles that arrived after the list was drawn (#2364). */
@@ -6666,6 +6725,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private renderInlineArticle(container: HTMLElement): void {
+    this.drawnInlineArticle = this.inlineArticle;
     container.addClass("rss-inline-reader-pane");
     const header = container.createDiv({
       cls: "rss-reader-header inline-reader-header",
