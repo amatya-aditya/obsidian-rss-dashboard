@@ -24,6 +24,7 @@ import {
   UnloadedFeedsFolderChangeModal,
   type MetadataCleanupAction,
 } from "../modals/storage-settings-modals";
+import { ConfirmActionModal } from "../modals/settings-modals";
 import {
   isHiddenFromSync,
   type FeedStorageStatus,
@@ -579,6 +580,60 @@ async function commitMetadataStorageFolder(
   }
 }
 
+function feedCountLabel(count: number): string {
+  return `${count} feed${count === 1 ? "" : "s"}`;
+}
+
+/** The number of feeds a `data.json` lists, or null when it cannot be read. */
+async function countListedFeeds(
+  app: App,
+  dataFilePath: string,
+): Promise<number | null> {
+  try {
+    const data = JSON.parse(await app.vault.adapter.read(dataFilePath)) as {
+      feeds?: unknown;
+    } | null;
+    return Array.isArray(data?.feeds) ? data.feeds.length : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks before a `data.json` that is already in the chosen folder is replaced,
+ * such as the one an earlier install left there (#2399). Returns whether the
+ * change may go on. The file in use is no reason to ask.
+ */
+async function confirmMetadataReplacement(
+  plugin: StorageSettingsPlugin,
+  nextFolder: string,
+): Promise<boolean> {
+  const folder = resolveMetadataFolder(nextFolder);
+  const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
+  if (
+    metadataStorageMode === "vault-location" &&
+    resolveMetadataFolder(metadataStorageFolder) === folder
+  ) {
+    return true;
+  }
+  const dataFilePath = `${folder}/data.json`;
+  if (!(await vaultFileExists(plugin.app, dataFilePath))) return true;
+
+  const listed = await countListedFeeds(plugin.app, dataFilePath);
+  const existing =
+    listed === null
+      ? "a data.json that could not be read"
+      : `a data.json with ${feedCountLabel(listed)}`;
+  const modal = new ConfirmActionModal(plugin.app, {
+    title: "Replace the feed list in this folder?",
+    message: `${folder} already has ${existing}. If you continue, your current settings with ${feedCountLabel(plugin.settings.feeds.length)} replace it, and you cannot undo this. Cancel changes nothing.`,
+    confirmLabel: "Replace",
+  });
+  const closed = modal.waitForClose();
+  modal.open();
+  return closed;
+}
+
 async function applyMetadataFolder(
   plugin: StorageSettingsPlugin,
   state: MetadataFieldState,
@@ -607,6 +662,14 @@ async function applyMetadataFolder(
     state.lastSavedMetadataStorageFolder = "";
     state.pendingMetadataStorageFolder = "";
     return true;
+  }
+  if (
+    !(await confirmMetadataReplacement(plugin, nextFolder)) ||
+    // The state can change while the question is open.
+    refuseBlockedWrite(plugin)
+  ) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    return false;
   }
   plugin.settings.metadataStorageFolder = nextFolder;
   if (plugin.settings.metadataStorageMode === "vault-location") {
