@@ -1,3 +1,4 @@
+import { isMissingValueUrl } from "./image-url-utils";
 import {
   normalizeSubstackImageSrcset,
   normalizeSubstackImageUrl,
@@ -378,6 +379,9 @@ function sanitizeAndAppendNode(
   if (node.nodeType !== Node.ELEMENT_NODE) return;
   const el = node as HTMLElement;
   const tag = el.tagName.toLowerCase();
+
+  // Stored articles can hold one, so dropping it here covers them too.
+  if (tag === "img" && isMissingValueUrl(el.getAttribute("src") ?? "")) return;
 
   if (tag === "iframe" && mode === "rich") {
     appendYouTubeEmbedLink(ownerDoc, parent, el);

@@ -703,3 +703,15 @@ describe("promotePictureImageSources", () => {
     expect(doc.querySelector("img")?.hasAttribute("src")).toBe(false);
   });
 });
+
+describe("an address that stands for a missing value", () => {
+  it("is not eligible as an article picture", () => {
+    expect(
+      firstNonFormulaImageUrl([
+        "https://feeds.example.com/1001/undefined",
+        "null",
+        "https://example.com/undefined-behavior.png",
+      ]),
+    ).toBe("https://example.com/undefined-behavior.png");
+  });
+});
