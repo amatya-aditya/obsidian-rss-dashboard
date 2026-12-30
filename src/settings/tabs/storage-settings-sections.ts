@@ -15,7 +15,11 @@ import {
 } from "obsidian";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { setCssProps } from "../../utils/platform-utils";
-import { trashVaultFile, vaultFileExists } from "../../utils/vault-files";
+import {
+  folderCaseKey,
+  trashVaultFile,
+  vaultFileExists,
+} from "../../utils/vault-files";
 import { DEFAULT_SETTINGS, type RssDashboardSettings } from "../../types/types";
 import {
   MetadataCleanupModal,
@@ -526,12 +530,32 @@ function addMetadataApplyButton(
   });
 }
 
+/**
+ * Whether `folder` is the vault folder in use, only written differently.
+ * Moving to it would offer to delete the live files as the previous copy.
+ */
+function isMetadataFolderInUse(
+  plugin: StorageSettingsPlugin,
+  folder: string,
+): boolean {
+  const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
+  if (!folder || metadataStorageMode !== "vault-location") return false;
+  const key = (value: string): string =>
+    folderCaseKey(normalizePath(`${resolveMetadataFolder(value)}/data.json`));
+  return key(folder) === key(metadataStorageFolder);
+}
+
 async function commitMetadataStorageFolder(
   plugin: StorageSettingsPlugin,
   state: MetadataFieldState,
 ): Promise<void> {
   const nextFolder = state.pendingMetadataStorageFolder.trim();
   if (nextFolder === state.lastSavedMetadataStorageFolder) {
+    return;
+  }
+  if (isMetadataFolderInUse(plugin, nextFolder)) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    new Notice("Metadata location is already active.");
     return;
   }
   const previousMode = plugin.settings.metadataStorageMode;
@@ -602,20 +626,13 @@ async function countListedFeeds(
 /**
  * Asks before a `data.json` that is already in the chosen folder is replaced,
  * such as the one an earlier install left there (#2399). Returns whether the
- * change may go on. The file in use is no reason to ask.
+ * change may go on.
  */
 async function confirmMetadataReplacement(
   plugin: StorageSettingsPlugin,
   nextFolder: string,
 ): Promise<boolean> {
   const folder = resolveMetadataFolder(nextFolder);
-  const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
-  if (
-    metadataStorageMode === "vault-location" &&
-    resolveMetadataFolder(metadataStorageFolder) === folder
-  ) {
-    return true;
-  }
   const dataFilePath = `${folder}/data.json`;
   if (!(await vaultFileExists(plugin.app, dataFilePath))) return true;
 

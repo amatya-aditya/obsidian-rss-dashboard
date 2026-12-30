@@ -509,20 +509,25 @@ describe("renderStoragePage() - metadata folder changes", () => {
     expect(plugin.settings.metadataStorageMode).toBe("plugin-default");
   });
 
-  it("does not ask about the file that is already in use (#2399)", async () => {
-    const containerEl = document.body.appendChild(createDiv());
-    const plugin = createPlugin();
-    plugin.settings.metadataStorageMode = "vault-location";
-    plugin.settings.metadataStorageFolder = "rss-meta";
-    await plugin.app.vault.createFolder("rss-meta");
-    await plugin.app.vault.adapter.write("rss-meta/data.json", "{}");
+  // Going on would offer to delete the live files as the previous copy.
+  it.each(["rss-meta/", "RSS-Meta", "/rss-meta"])(
+    "does nothing for the location in use written as %s (#2399)",
+    async (spelling) => {
+      const containerEl = document.body.appendChild(createDiv());
+      const plugin = createPlugin();
+      plugin.settings.metadataStorageMode = "vault-location";
+      plugin.settings.metadataStorageFolder = "rss-meta";
+      await plugin.app.vault.createFolder("rss-meta");
+      await plugin.app.vault.adapter.write("rss-meta/data.json", "{}");
 
-    renderStoragePage(containerEl, plugin);
-    await applyMetadataLocation(containerEl, "rss-meta/");
+      renderStoragePage(containerEl, plugin);
+      await applyMetadataLocation(containerEl, spelling);
 
-    expect(findDialogByHeading(REPLACE_LIST_HEADING)).toBeNull();
-    expect(plugin.migrateMetadataToVaultLocation).toHaveBeenCalled();
-  });
+      expect(document.querySelector(".modal")).toBeNull();
+      expect(plugin.migrateMetadataToVaultLocation).not.toHaveBeenCalled();
+      expect(plugin.settings.metadataStorageFolder).toBe("rss-meta");
+    },
+  );
 
   it("reverts metadata when the vault folder is cleared", async () => {
     const containerEl = document.body.appendChild(createDiv());
