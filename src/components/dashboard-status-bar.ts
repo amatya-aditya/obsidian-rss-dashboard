@@ -135,6 +135,7 @@ function createSimpleBar(
     cls: "rss-dashboard-status-bar is-simple",
     attr: { role: "group", "aria-label": "Dashboard status" },
   });
+  createToggle(bar, options);
   for (const item of items.filter(isShownInSimple)) {
     const button = bar.createEl("button", {
       cls: `rss-dashboard-status-item is-${item.id}`,
@@ -161,7 +162,6 @@ function createSimpleBar(
       }
     });
   }
-  createToggle(bar, options);
   return bar;
 }
 
@@ -180,6 +180,10 @@ function createTouchBar(
       "data-status-key": "toggle",
     },
   });
+  setIcon(
+    bar.createSpan({ cls: "rss-dashboard-status-toggle" }),
+    "chevron-down",
+  );
   for (const item of shown) {
     const part = bar.createSpan({
       cls: `rss-dashboard-status-item is-${item.id}`,
@@ -187,10 +191,6 @@ function createTouchBar(
     renderIcon(part, item);
     part.createSpan({ text: item.short });
   }
-  setIcon(
-    bar.createSpan({ cls: "rss-dashboard-status-toggle" }),
-    "chevron-down",
-  );
   bar.addEventListener("click", (event) => {
     event.stopPropagation();
     options.onModeChange("detailed");
@@ -206,9 +206,9 @@ function createDetailedBar(
     cls: "rss-dashboard-status-bar is-detailed",
     attr: { role: "group", "aria-label": "Dashboard status" },
   });
+  createToggle(bar, options);
   const lines = bar.createDiv({ cls: "rss-dashboard-status-lines" });
   for (const item of items) renderLine(lines, item, options);
-  createToggle(bar, options);
   return bar;
 }
 
@@ -221,7 +221,9 @@ function renderLine(
     cls: `rss-dashboard-status-line is-${item.id}`,
   });
   renderIcon(line, item);
-  const text = line.createDiv({ cls: "rss-dashboard-status-text" });
+  // Holds the text and its link, so the link wraps along with the words.
+  const body = line.createDiv({ cls: "rss-dashboard-status-body" });
+  const text = body.createSpan({ cls: "rss-dashboard-status-text" });
   if (item.tooltip) setTooltip(text, item.tooltip);
   text.createSpan({ text: item.text });
   if (item.detail) {
@@ -235,7 +237,13 @@ function renderLine(
     chip.appendText(`${entry.text} ${entry.count}`);
   }
   if (!item.action) return;
-  const button = line.createEl("button", {
+  const link = body.createSpan({ cls: "rss-dashboard-status-link" });
+  link.createSpan({
+    cls: "rss-dashboard-status-divider",
+    text: "|",
+    attr: { "aria-hidden": "true" },
+  });
+  const button = link.createEl("button", {
     cls: "rss-dashboard-status-action",
     text: item.action.label,
     attr: {
