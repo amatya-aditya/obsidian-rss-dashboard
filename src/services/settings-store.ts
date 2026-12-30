@@ -1051,7 +1051,11 @@ export class SettingsStore {
       if (data === null) {
         this.settings.lastShownVersion = this.options.manifest.version;
       }
-      const didJoinQueueCopy = joinQueueCopy(this.app, this.settings);
+      const didJoinQueueCopy = joinQueueCopy(
+        this.app,
+        this.settings,
+        data === null,
+      );
       // A reload after startup (e.g. a synced data.json) replaces the settings
       // object, so services built from the previous one must follow it.
       if (this.options.hasFolderService()) {

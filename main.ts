@@ -3288,8 +3288,13 @@ export default class RssDashboardPlugin extends Plugin {
     return this.settingsStore.getMetadataSaveCallback();
   }
 
-  saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
-    return this.settingsStore.saveSettings(options);
+  async saveSettings(options: PersistSettingsOptions = {}): Promise<void> {
+    const { playbackQueue } = this.settings;
+    await this.settingsStore.saveSettings(options);
+    // A save takes the articles of a deleted feed out of the queue (#2398).
+    if (this.settings.playbackQueue !== playbackQueue) {
+      this.playbackQueue.notify();
+    }
   }
 
   private getFreshRssSetup(): FreshRssConnectionSetup {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type PluginManifest } from "obsidian";
 
 import RssDashboardPlugin from "../../../main";
+import { addToQueue, queueEntries } from "../../../src/services/playback-queue";
 import { DEFAULT_SETTINGS, type Feed } from "../../../src/types/types";
 
 // Any config folder name works; the plugin must follow manifest.dir.
@@ -121,6 +122,29 @@ describe("Storage location for a fresh install", () => {
     expect(await adapter.exists(".rss-dashboard-data/feeds/feed-1.json")).toBe(
       false,
     );
+  });
+
+  it("starts with an empty queue after a reinstall, and not after a restart (#2398)", async () => {
+    const app = App.createMock();
+    const first = await launch(app, null);
+    await addFeedAndSave(first.plugin);
+    first.plugin.settings.playbackQueue = addToQueue(
+      undefined,
+      [{ feedId: "feed-1", guid: "https://example.com/1" }],
+      "end",
+    );
+    await first.plugin.saveSettings();
+    const restarted = await launch(app, first.persisted());
+    expect(queueEntries(restarted.plugin.settings.playbackQueue)).toHaveLength(
+      1,
+    );
+
+    // An uninstall takes the plugin's folder, and not Obsidian's own storage.
+    const reinstalled = await launch(app, null);
+    expect(reinstalled.plugin.settings.playbackQueue).toBeUndefined();
+    await addFeedAndSave(reinstalled.plugin);
+    const again = await launch(app, reinstalled.persisted());
+    expect(again.plugin.settings.playbackQueue).toBeUndefined();
   });
 
   it("finds its articles and read state again after a restart", async () => {

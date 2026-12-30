@@ -135,9 +135,36 @@ export class PlaybackQueueService {
     });
   }
 
-  /** How many queued items have no article on this device yet. */
+  /**
+   * Entries whose feed is not in the feed list, so they can never play. The
+   * list is stored with the queue, so this is not a feed that still syncs.
+   */
+  private unavailable(): PlaybackQueueEntry[] {
+    const listed = new Set(
+      this.options.getSettings().feeds.map(({ feedId }) => feedId),
+    );
+    return queueEntries(this.queue).filter(({ feedId }) => !listed.has(feedId));
+  }
+
+  /** How many queued items belong to a feed that is gone (#2398). */
+  unavailableCount(): number {
+    return this.unavailable().length;
+  }
+
+  /** Removes only the items whose feed is gone. */
+  removeUnavailable(): QueueChange | null {
+    const entries = this.unavailable();
+    if (!this.canEdit() || entries.length === 0) return null;
+    return this.apply(removeFromQueue(this.queue, entries));
+  }
+
+  /** How many queued items of a listed feed have no article here yet. */
   missingCount(): number {
-    return queueEntries(this.queue).length - this.items().length;
+    return (
+      queueEntries(this.queue).length -
+      this.items().length -
+      this.unavailableCount()
+    );
   }
 
   private refOf(item: FeedItem): PlaybackQueueEntry | null {
