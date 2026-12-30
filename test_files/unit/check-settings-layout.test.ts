@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  auditSqueezedNames,
   auditSettingsClearButtons,
+  auditTagColorLabels,
   auditTagOpacity,
   planSettingsPages,
   waitForMobileSettingsReadiness,
@@ -160,6 +162,79 @@ describe("clear button layout audit", () => {
     expect(auditSettingsClearButtons(pane, true)).toEqual([
       "expected a visible clear button",
     ]);
+  });
+});
+
+describe("squeezed name layout audit", () => {
+  function row(infoWidth: number, controlTop: number): HTMLElement {
+    const pane = document.body.appendChild(document.createElement("div"));
+    const item = pane.createDiv("setting-item");
+    item
+      .createDiv("setting-item-info")
+      .createDiv({ cls: "setting-item-name", text: "Cards per row" });
+    item.createDiv("setting-item-control");
+    const place = (selector: string, box: DOMRect) => {
+      const element = pane.querySelector(selector) as HTMLElement;
+      element.getBoundingClientRect = () => box;
+    };
+    place(".setting-item-info", new DOMRect(0, 0, infoWidth, 40));
+    place(".setting-item-control", new DOMRect(0, controlTop, 280, 40));
+    // jsdom does no layout: the name needs 95px on one line.
+    Object.defineProperty(
+      pane.querySelector(".setting-item-name"),
+      "scrollWidth",
+      { value: 95 },
+    );
+    return pane;
+  }
+
+  it("reports a name that its control leaves no room", () => {
+    expect(auditSqueezedNames(row(0, 0))).toEqual([
+      "Cards per row: the name has 0px beside its control (expected at least 150px)",
+    ]);
+  });
+
+  it("accepts a control beside a readable name, or under a narrow one", () => {
+    expect(auditSqueezedNames(row(210, 0))).toEqual([]);
+    expect(auditSqueezedNames(row(60, 52))).toEqual([]);
+  });
+
+  it("accepts a short name that fits a narrow column", () => {
+    expect(auditSqueezedNames(row(100, 0))).toEqual([]);
+  });
+
+  it("allows a narrow name for a tag in the tags editor", () => {
+    const pane = row(60, 0);
+    const editor = document.createElement("div");
+    editor.className = "rss-dashboard-tags-editor";
+    editor.append(...Array.from(pane.children));
+    pane.append(editor);
+
+    expect(auditSqueezedNames(pane)).toEqual([]);
+  });
+});
+
+describe("tag color label audit", () => {
+  function colorButton(labelHeight: number): HTMLElement {
+    const pane = createDiv();
+    const button = pane.createEl("button");
+    const label = button.createSpan({
+      cls: "rss-dashboard-tag-color-palette-control-selected-label",
+      text: "Purple #8A5CF5",
+    });
+    button.getBoundingClientRect = () => new DOMRect(0, 0, 144, 44);
+    label.getBoundingClientRect = () => new DOMRect(0, 0, 52, labelHeight);
+    return pane;
+  }
+
+  it("reports text that spills out of its button", () => {
+    expect(auditTagColorLabels(colorButton(62))).toEqual([
+      "Purple #8A5CF5: the text is 62px high in a 44px button",
+    ]);
+  });
+
+  it("accepts text that fits its button", () => {
+    expect(auditTagColorLabels(colorButton(42))).toEqual([]);
   });
 });
 

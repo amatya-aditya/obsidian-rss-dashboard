@@ -448,6 +448,30 @@ body .rss-dashboard-tag-color-picker:focus-visible,
     gap: 8px;
   }
 
+  /* A tablet's buttons have wide padding, so half a row cannot hold a color's
+   * name and value. The color goes under the palette when it would get less
+   * than 14rem. */
+  .is-tablet
+    .rss-dashboard-tag-color-setting
+    .rss-dashboard-tag-color-palette-control {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  }
+
+  .is-tablet
+    .rss-dashboard-tag-color-setting
+    .rss-dashboard-tag-color-palette-control-field {
+    grid-column: auto;
+  }
+
+  /* Desktop buttons have a fixed height that only holds one line, so this one
+   * grows with wrapped text. */
+  body:not(.is-mobile)
+    .rss-dashboard-tag-color-setting
+    .rss-dashboard-tag-color-palette-control-color-trigger {
+    height: auto;
+    min-height: var(--input-height);
+  }
+
   .rss-dashboard-tag-color-setting
     .rss-dashboard-tag-color-palette-control-selected-label {
     white-space: normal;

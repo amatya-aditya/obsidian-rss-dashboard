@@ -67,6 +67,21 @@ describe("settings root", () => {
     ]);
   });
 
+  it("puts every row of every page in a group the tablet layout can find", () => {
+    const pages = createTab().tab.getSettingDefinitions().filter(isPage);
+
+    for (const page of pages) {
+      expect(page.items?.length, page.name).toBeGreaterThan(0);
+      for (const item of page.items ?? []) {
+        expect((item as SettingDefinitionGroup).type, page.name).toBe("group");
+        expect(
+          (item as SettingDefinitionGroup).cls?.split(" "),
+          page.name,
+        ).toContain("rss-dashboard-settings-rows");
+      }
+    }
+  });
+
   it("gives every page a decorative icon and no description text", () => {
     const pages = createTab().tab.getSettingDefinitions().filter(isPage);
 
