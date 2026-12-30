@@ -167,7 +167,7 @@ function createDeletedArticlesGroup(
     items: [
       custom(
         "Recently deleted articles",
-        "Bring back articles that you deleted on this device in the last 30 days.",
+        "A deleted article is deleted on all your devices. For 30 days, you can restore it here, on the device where you deleted it.",
         (setting) => {
           setting.addButton((button) =>
             button

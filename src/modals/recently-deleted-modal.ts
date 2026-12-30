@@ -31,7 +31,7 @@ export class RecentlyDeletedModal extends AccessibleModal {
     const { contentEl } = this;
     contentEl.createEl("h2", { text: "Recently deleted articles" });
     contentEl.createEl("p", {
-      text: "Articles you deleted on this device in the last 30 days. This list does not sync.",
+      text: "A deleted article is deleted on all your devices. This list shows what you deleted on this device in the last 30 days. An article you restore comes back on all your devices.",
     });
     void this.load();
   }

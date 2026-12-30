@@ -100,9 +100,9 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 
 ### Deleted articles
 
-| Setting                   | What it does                                                             | Default |
-| ------------------------- | ------------------------------------------------------------------------ | ------- |
-| Recently deleted articles | Bring back articles that you deleted on this device in the last 30 days. |         |
+| Setting                   | What it does                                                                                                                | Default |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------- |
+| Recently deleted articles | A deleted article is deleted on all your devices. For 30 days, you can restore it here, on the device where you deleted it. |         |
 
 ### Status and actions
 

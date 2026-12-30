@@ -59,7 +59,9 @@ Select **Undo** on the notice. After the notice is gone, run the command **Undo 
 
 The article comes back with its text, stars and tags, on your other devices too, even when the feed no longer lists it. It does not return to the queue.
 
-The list has the articles that you deleted on this device in the last 30 days. It is not in your vault, so it does not sync and is not in your backups. Uninstalling Obsidian removes it. After 30 days an article leaves the list, and it still does not come back when the feed refreshes.
+A deleted article is deleted on all the devices that you sync, and it stays deleted there. You restore it on the device where you deleted it, because only that device keeps its text. For example, an article that you delete on your phone also leaves your computer, and you restore it on your phone.
+
+An article stays on the list for 30 days. After that it still does not come back when the feed refreshes. The list is not in your vault or your backups, and uninstalling Obsidian removes it.
 
 You cannot restore an article when you no longer have its feed.
 
