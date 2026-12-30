@@ -105,13 +105,9 @@
   animation: rss-dashboard-fade-in 0.3s ease;
 }
 
-/* Ensure smooth transitions for article card state changes */
+/* Only the change to read fades. The hover highlight shows at once (#2391). */
 .rss-dashboard-article-card {
-  transition:
-    opacity 0.2s ease-out,
-    background-color 0.15s ease,
-    box-shadow 0.18s ease,
-    border 0.18s ease;
+  transition: opacity 0.2s ease-out;
 }
 
 .rss-dashboard-article-card.unread .rss-dashboard-article-title {
