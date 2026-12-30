@@ -108,7 +108,6 @@ import { addQueueMenuItems, QueueView } from "./queue-view";
 import {
   QUEUE_SCOPE,
   queuedMediaKind,
-  type ArrivedArticle,
   type PlaybackQueueService,
 } from "../services/playback-queue-service";
 import { FeedManagerModal } from "../modals/feed-manager-modal";
@@ -209,6 +208,7 @@ import {
   type StatusBarMode,
 } from "../components/dashboard-status-bar";
 import { updateLateArticlesButton } from "../components/late-articles-button";
+import { DrawnArticles } from "./drawn-articles";
 import { findLiveFeed } from "../utils/live-feed";
 import { DISCOVER_SCOPE } from "../discover/discover-topics";
 import { FolderSelectorPopup } from "../components/folder-selector-popup";
@@ -354,7 +354,9 @@ export class RssDashboardView extends ItemView {
   private scheduledRenderTimeout: number | null = null;
   private isRenderInProgress = false;
   /** Articles that arrived since the last render, which showed all others. */
-  private lateArticles: ArrivedArticle[] = [];
+  private readonly drawnArticles = new DrawnArticles();
+  /** Set while a page change draws, so late articles keep waiting (#2389). */
+  private keepsLateArticlesWaiting = false;
   private hasPendingRender = false;
   private pendingArticleScroll: PendingArticleScroll | null = null;
   /** Counts renders, so a snapshot cannot outlive the render it was taken for. */
@@ -1682,7 +1684,10 @@ export class RssDashboardView extends ItemView {
     this.articleRenderer?.cancelPendingDisplay();
     this.isRenderInProgress = true;
     this.renderGeneration += 1;
-    this.lateArticles = [];
+    // An open article hides the list, which then stays as it was.
+    if (!this.inlineArticle && !this.keepsLateArticlesWaiting) {
+      this.drawnArticles.capture(this.settings.feeds);
+    }
     const findHadFocus = this.find.hasFocus;
 
     try {
@@ -3120,10 +3125,13 @@ export class RssDashboardView extends ItemView {
     });
   }
 
+  /** The list as it was drawn, without articles that arrived since (#2389). */
   private getFilteredArticles(
     feedsByUrl?: ReadonlyMap<string, Feed>,
   ): FeedItem[] {
-    return this.buildFilteredArticles(feedsByUrl);
+    return this.buildFilteredArticles(feedsByUrl).filter((article) =>
+      this.drawnArticles.has(article),
+    );
   }
 
   private buildFilteredArticles(
@@ -5046,7 +5054,7 @@ export class RssDashboardView extends ItemView {
   }
 
   private markPageArticlesAsRead(
-    currentPageArticles: FeedItem[],
+    currentPageArticles: readonly FeedItem[],
     previousPage: number,
     previousTotalPages: number,
     pageSize: number,
@@ -5173,10 +5181,10 @@ export class RssDashboardView extends ItemView {
       this.setCurrentPageState(pagination.currentPage);
     }
 
-    const currentPageArticles = filtered.slice(
-      pagination.startIdx,
-      pagination.endIdx,
-    );
+    // The rows on screen: a row that left the page in place is not refilled.
+    const currentPageArticles =
+      this.articleList.getArticles?.() ??
+      filtered.slice(pagination.startIdx, pagination.endIdx);
 
     this.markPageArticlesAsRead(
       currentPageArticles,
@@ -5508,8 +5516,7 @@ export class RssDashboardView extends ItemView {
   }
 
   /** Offers articles that arrived after the list was drawn (#2364). */
-  offerLateArticles(articles: readonly ArrivedArticle[]): void {
-    this.lateArticles.push(...articles);
+  offerLateArticles(): void {
     this.updateLateArticlesButton();
   }
 
@@ -5526,13 +5533,11 @@ export class RssDashboardView extends ItemView {
 
   /** Counts the late articles that this list would show; returns the count. */
   private updateLateArticlesButton(): number {
-    if (this.lateArticles.length === 0) return 0;
-    const late = new Set(
-      this.lateArticles.map(({ feedUrl, guid }) => `${feedUrl}\u0000${guid}`),
-    );
-    const count = this.getFilteredArticles().filter(({ feedUrl, guid }) =>
-      late.has(`${feedUrl}\u0000${guid}`),
-    ).length;
+    const count = this.drawnArticles.hasAllOf(this.settings.feeds)
+      ? 0
+      : this.buildFilteredArticles().filter(
+          (article) => !this.drawnArticles.has(article),
+        ).length;
     const articlesContainer = this.containerEl.querySelector<HTMLElement>(
       ".rss-dashboard-articles",
     );
@@ -6843,7 +6848,14 @@ export class RssDashboardView extends ItemView {
 
   private handlePageChange(page: number): void {
     this.setCurrentPageState(page);
-    void this.render();
+    // Late articles on top would shift every page, so they keep waiting.
+    this.keepsLateArticlesWaiting = true;
+    try {
+      this.render();
+    } finally {
+      this.keepsLateArticlesWaiting = false;
+    }
+    this.updateLateArticlesButton();
   }
 
   /**

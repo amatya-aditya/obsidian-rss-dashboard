@@ -1107,6 +1107,11 @@ export class ArticleList {
     }, 320);
   }
 
+  /** The articles of the page on screen, in order. */
+  public getArticles(): readonly FeedItem[] {
+    return [...this.articles];
+  }
+
   public hasArticle(guid: string, feedUrl?: string): boolean {
     return this.articles.some(
       (article) =>
