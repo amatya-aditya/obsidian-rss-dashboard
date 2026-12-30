@@ -234,3 +234,51 @@ describe("ArticleList grouping header toggle", () => {
     }
   });
 });
+
+describe("ArticleList feed level inside date and folder groups", () => {
+  for (const viewStyle of ["list", "card"] as const) {
+    it(`shows a feed section per feed in the ${viewStyle} view`, () => {
+      const { container, list, cleanup } = createArticleListHarness({
+        settings: { articleGroupBy: "date_feed", viewStyle },
+        articles: [
+          buildArticle({ guid: "a1", feedTitle: "Feed A" }),
+          buildArticle({ guid: "b1", feedTitle: "Feed B" }),
+        ],
+      });
+
+      try {
+        list.render();
+
+        expect(
+          container.querySelectorAll(".rss-dashboard-feed-section-header"),
+        ).toHaveLength(2);
+      } finally {
+        cleanup();
+      }
+    });
+  }
+
+  it("leaves a collapsed feed section out of the article order", () => {
+    const { list, cleanup } = createArticleListHarness({
+      settings: {
+        articleGroupBy: "folder_feed",
+        viewStyle: "list",
+        collapsedFeedSections: ["Feed A"],
+      },
+      articles: [
+        buildArticle({ guid: "a1", feedTitle: "Feed A" }),
+        buildArticle({ guid: "b1", feedTitle: "Feed B" }),
+      ],
+    });
+
+    try {
+      list.render();
+
+      expect(
+        list.getRenderedArticleOrder().map((article) => article.guid),
+      ).toEqual(["b1"]);
+    } finally {
+      cleanup();
+    }
+  });
+});

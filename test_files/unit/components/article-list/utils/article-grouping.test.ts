@@ -43,8 +43,8 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "none");
 
-      expect(Object.keys(result)).toEqual(["All articles"]);
-      expect(result["All articles"]).toHaveLength(2);
+      expect([...result.keys()]).toEqual(["All articles"]);
+      expect(result.get("All articles")).toHaveLength(2);
     });
 
     it("groups articles by feed title when groupBy is 'feed'", () => {
@@ -92,9 +92,9 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "feed");
 
-      expect(Object.keys(result).sort()).toEqual(["Feed A", "Feed B"]);
-      expect(result["Feed A"]).toHaveLength(2);
-      expect(result["Feed B"]).toHaveLength(1);
+      expect([...result.keys()].sort()).toEqual(["Feed A", "Feed B"]);
+      expect(result.get("Feed A")).toHaveLength(2);
+      expect(result.get("Feed B")).toHaveLength(1);
     });
 
     it("groups articles with missing feed title under 'Uncategorized'", () => {
@@ -116,7 +116,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "feed");
 
-      expect(Object.keys(result)).toContain("Uncategorized");
+      expect([...result.keys()]).toContain("Uncategorized");
     });
 
     it("groups articles by date when groupBy is 'date'", () => {
@@ -152,7 +152,7 @@ describe("article-grouping utils", () => {
       const result = groupArticles(articles, "date");
 
       // All articles published today should be in "Today" group
-      expect(Object.keys(result)).toContain("Today");
+      expect([...result.keys()]).toContain("Today");
     });
 
     it("keeps same-calendar-day articles in one date group even when they straddle a relative-time bucket boundary", () => {
@@ -194,7 +194,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "date");
 
-      expect(Object.keys(result)).toHaveLength(1);
+      expect([...result.keys()]).toHaveLength(1);
     });
 
     it("buckets an undated item with a firstSeenMs under its first-seen date when the fallback is enabled", () => {
@@ -220,7 +220,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "date", undefined, true);
 
-      expect(Object.keys(result)).toEqual(["Aug 25, 2026"]);
+      expect([...result.keys()]).toEqual(["Aug 25, 2026"]);
     });
 
     it("buckets an undated item under 'Unknown date' when the first-seen fallback is disabled", () => {
@@ -246,7 +246,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "date", undefined, false);
 
-      expect(Object.keys(result)).toEqual(["Unknown date"]);
+      expect([...result.keys()]).toEqual(["Unknown date"]);
     });
 
     it("buckets an undated item under 'Unknown date' when there is no firstSeenMs, even with the fallback enabled", () => {
@@ -268,7 +268,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "date", undefined, true);
 
-      expect(Object.keys(result)).toEqual(["Unknown date"]);
+      expect([...result.keys()]).toEqual(["Unknown date"]);
     });
 
     it("groups articles with no tags under 'All articles' when groupBy is 'none'", () => {
@@ -290,7 +290,7 @@ describe("article-grouping utils", () => {
 
       const result = groupArticles(articles, "none");
 
-      expect(result["All articles"][0]).toBe(articles[0]);
+      expect(result.get("All articles")?.[0]).toBe(articles[0]);
     });
   });
 
