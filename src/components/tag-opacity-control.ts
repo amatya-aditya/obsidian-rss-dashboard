@@ -6,6 +6,7 @@ export interface TagOpacityControl {
   setValue: (color: string) => void;
 }
 
+/** The opacity slider behind a disclosure, for places with little room. */
 export function addTagOpacityControl(
   container: HTMLElement,
   color: string,
@@ -14,15 +15,33 @@ export function addTagOpacityControl(
   summaryLabel = "Opacity",
   onApply?: () => void,
 ): TagOpacityControl {
-  let rgb = colorRgb(color);
-  let opacity = colorOpacity(color);
   const disclosure = container.createEl("details", {
     cls: "rss-dashboard-tag-opacity",
   });
   const summary = disclosure.createEl("summary", {
-    text: `${summaryLabel} · ${opacity}%`,
+    text: `${summaryLabel} · ${colorOpacity(color)}%`,
   });
-  const row = disclosure.createDiv({ cls: "rss-dashboard-tag-opacity-row" });
+  return addTagOpacityRow(disclosure, color, label, onChange, {
+    onOpacity: (opacity) => {
+      summary.textContent = `${summaryLabel} · ${opacity}%`;
+    },
+    onApply,
+  });
+}
+
+export function addTagOpacityRow(
+  container: HTMLElement,
+  color: string,
+  label: string,
+  onChange?: () => void,
+  extras: {
+    onOpacity?: (opacity: number) => void;
+    onApply?: () => void;
+  } = {},
+): TagOpacityControl {
+  let rgb = colorRgb(color);
+  let opacity = colorOpacity(color);
+  const row = container.createDiv({ cls: "rss-dashboard-tag-opacity-row" });
   const slider = row.createEl("input", {
     attr: {
       type: "range",
@@ -50,7 +69,7 @@ export function addTagOpacityControl(
     text: "%",
     attr: { "aria-hidden": "true" },
   });
-  if (onApply) {
+  if (extras.onApply) {
     row
       .createEl("button", {
         text: "Set",
@@ -59,12 +78,12 @@ export function addTagOpacityControl(
           "aria-label": "Set background color and opacity for all new tags",
         },
       })
-      .addEventListener("click", onApply);
+      .addEventListener("click", extras.onApply);
   }
   const syncControls = (notify: boolean): void => {
     slider.value = String(opacity);
     valueInput.value = String(opacity);
-    summary.textContent = `${summaryLabel} · ${opacity}%`;
+    extras.onOpacity?.(opacity);
     if (notify) onChange?.();
   };
   const setOpacity = (value: number): void => {

@@ -1634,9 +1634,11 @@ describe("ImportStarredModal", () => {
           ".rss-dashboard-tag-modal-background-default",
         )!
         .click();
-      document.querySelector<HTMLInputElement>(
+      const picker = document.querySelector<HTMLInputElement>(
         ".rss-dashboard-tag-modal-color-picker",
-      )!.value = "#00ff00";
+      )!;
+      picker.value = "#00ff00";
+      picker.dispatchEvent(new Event("input"));
       document
         .querySelector<HTMLButtonElement>(
           ".rss-dashboard-tag-modal-form .rss-dashboard-primary-button",

@@ -2,79 +2,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   auditSqueezedNames,
   auditSettingsClearButtons,
-  auditTagColorLabels,
-  auditTagOpacity,
   planSettingsPages,
   waitForMobileSettingsReadiness,
 } from "../../scripts/check-settings-layout.mjs";
-
-function opacityRow(sliderWidth: number, rowWidth: number) {
-  const parent = createDiv();
-  const disclosure = createEl("details");
-  const row = createDiv();
-  const slider = createEl("input");
-  const number = createEl("input");
-  const suffix = createSpan();
-  disclosure.className = "rss-dashboard-tag-opacity";
-  row.className = "rss-dashboard-tag-opacity-row";
-  slider.type = "range";
-  number.type = "number";
-  suffix.className = "rss-dashboard-tag-opacity-percent";
-  row.append(slider, number, suffix);
-  disclosure.append(row);
-  parent.append(disclosure);
-
-  // jsdom supplies the DOM and styles but does not lay out the controls.
-  Object.defineProperty(parent, "clientWidth", { value: 300 });
-  Object.defineProperty(row, "clientWidth", { value: rowWidth });
-  const setBox = (element: HTMLElement, left: number, width: number) => {
-    element.getBoundingClientRect = () =>
-      new DOMRect(left, 0, disclosure.open ? width : 0, 20);
-  };
-  setBox(row, 0, rowWidth);
-  setBox(slider, 0, sliderWidth);
-  setBox(number, sliderWidth, 50);
-  setBox(suffix, sliderWidth + 50, 10);
-  return { parent, disclosure, number };
-}
-
-describe("tag opacity layout audit", () => {
-  it("opens disclosures to measure controls and restores their open state", () => {
-    const pane = createDiv();
-    const background = opacityRow(240, 300);
-    const text = opacityRow(240, 300);
-    text.disclosure.open = true;
-    pane.append(background.parent, text.parent);
-
-    expect(auditTagOpacity(pane)).toEqual([]);
-    expect(background.disclosure.open).toBe(false);
-    expect(text.disclosure.open).toBe(true);
-  });
-
-  it("reports a slider constrained by a narrow parent grid cell", () => {
-    const pane = createDiv();
-    const background = opacityRow(30, 90);
-    pane.append(background.parent, opacityRow(240, 300).parent);
-
-    expect(auditTagOpacity(pane)).toEqual([
-      "Opacity: slider is 30px (expected 30px), row is 90px (expected 300px)",
-    ]);
-    expect(background.disclosure.open).toBe(false);
-  });
-
-  it("reports missing disclosures or controls", () => {
-    const pane = createDiv();
-    expect(auditTagOpacity(pane)).toEqual([
-      "expected at least two opacity disclosures",
-    ]);
-    const background = opacityRow(240, 300);
-    background.number.remove();
-    pane.append(background.parent, opacityRow(240, 300).parent);
-    expect(auditTagOpacity(pane)).toEqual([
-      "Opacity: slider, number field, or percent suffix missing",
-    ]);
-  });
-});
 
 function clearButtonRow(inputBox: DOMRect, buttonBox: DOMRect, value = "RSS") {
   const pane = createDiv();
@@ -201,40 +131,6 @@ describe("squeezed name layout audit", () => {
 
   it("accepts a short name that fits a narrow column", () => {
     expect(auditSqueezedNames(row(100, 0))).toEqual([]);
-  });
-
-  it("allows a narrow name for a tag in the tags editor", () => {
-    const pane = row(60, 0);
-    const editor = document.createElement("div");
-    editor.className = "rss-dashboard-tags-editor";
-    editor.append(...Array.from(pane.children));
-    pane.append(editor);
-
-    expect(auditSqueezedNames(pane)).toEqual([]);
-  });
-});
-
-describe("tag color label audit", () => {
-  function colorButton(labelHeight: number): HTMLElement {
-    const pane = createDiv();
-    const button = pane.createEl("button");
-    const label = button.createSpan({
-      cls: "rss-dashboard-tag-color-palette-control-selected-label",
-      text: "Purple #8A5CF5",
-    });
-    button.getBoundingClientRect = () => new DOMRect(0, 0, 144, 44);
-    label.getBoundingClientRect = () => new DOMRect(0, 0, 52, labelHeight);
-    return pane;
-  }
-
-  it("reports text that spills out of its button", () => {
-    expect(auditTagColorLabels(colorButton(62))).toEqual([
-      "Purple #8A5CF5: the text is 62px high in a 44px button",
-    ]);
-  });
-
-  it("accepts text that fits its button", () => {
-    expect(auditTagColorLabels(colorButton(42))).toEqual([]);
   });
 });
 

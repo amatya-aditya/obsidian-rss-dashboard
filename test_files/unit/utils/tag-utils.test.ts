@@ -166,9 +166,11 @@ describe("tag-utils.showEditTagModal submit button", () => {
     )!;
     expect(saveButton.textContent).toBe("Save changes");
 
-    document.querySelector<HTMLInputElement>(
+    const picker = document.querySelector<HTMLInputElement>(
       ".rss-dashboard-tag-modal-color-picker",
-    )!.value = "#00ff00";
+    )!;
+    picker.value = "#00ff00";
+    picker.dispatchEvent(new Event("input"));
     saveButton.click();
     await new Promise((r) => setTimeout(r, 0));
 

@@ -134,27 +134,19 @@ describe("EditTagModal", () => {
     const onSave = vi.fn();
     new EditTagModal(new App(), { settings, tag, onSave }).open();
 
-    const palettes = document.querySelectorAll<HTMLSelectElement>(
-      ".rss-dashboard-tag-color-palette-control select",
-    );
-    expect(palettes).toHaveLength(2);
-    palettes[0].value = "Vintage";
-    palettes[0].dispatchEvent(new Event("change", { bubbles: true }));
-    palettes[1].value = "High Contrast";
-    palettes[1].dispatchEvent(new Event("change", { bubbles: true }));
-    expect(palettes[1].value).toBe("High Contrast");
-
-    const triggers = document.querySelectorAll<HTMLButtonElement>(
-      ".rss-dashboard-tag-color-palette-control-color-trigger",
-    );
-    triggers[0].click();
-    Array.from(document.querySelectorAll<HTMLButtonElement>("[role=option]"))
-      .find((option) => option.getAttribute("aria-label") === "Blue #547CA5")
-      ?.click();
-    triggers[1].click();
-    Array.from(document.querySelectorAll<HTMLButtonElement>("[role=option]"))
-      .find((option) => option.getAttribute("aria-label") === "Purple #7700FF")
-      ?.click();
+    const pickSwatch = (part: string, palette: string, color: string) => {
+      const section = document.querySelector(
+        `.rss-dashboard-tag-modal-section-${part}`,
+      )!;
+      Array.from(section.querySelectorAll("button"))
+        .find((button) => button.textContent === palette)!
+        .click();
+      section
+        .querySelector<HTMLButtonElement>(`button[aria-label="${color}"]`)!
+        .click();
+    };
+    pickSwatch("background", "Vintage", "Blue");
+    pickSwatch("text", "High Contrast", "Purple");
 
     expect(
       document.querySelector<HTMLInputElement>(
@@ -402,23 +394,13 @@ describe("EditTagModal", () => {
         `.rss-dashboard-tag-modal-${section}-default`,
       )!;
 
-    it("puts a Randomize dice before Use default in each section header", () => {
+    it("puts one named dice after the swatches of each color", () => {
       openWith({ name: "Plain" });
 
       for (const section of ["background", "text"] as const) {
         const button = sectionDice(section);
         expect(button.getAttribute("aria-label")).toBe("Randomize");
-        const actions = button.parentElement!;
-        expect(
-          actions.classList.contains("rss-dashboard-tag-modal-section-actions"),
-        ).toBe(true);
-        expect(actions.firstElementChild).toBe(button);
-        expect(actions.lastElementChild?.textContent).toBe("Use default");
-        expect(
-          actions.parentElement?.classList.contains(
-            "rss-dashboard-tag-modal-section-header",
-          ),
-        ).toBe(true);
+        expect(button.parentElement?.lastElementChild).toBe(button);
       }
     });
 
@@ -580,15 +562,13 @@ describe("EditTagModal", () => {
       )!;
     }
 
-    it("names the dialog Add/edit tag so the modal can serve both flows", () => {
+    it("names the dialog after what it does", () => {
       openModal();
 
       const container =
         document.querySelector<HTMLElement>(".modal-container")!;
       const headingId = container.getAttribute("aria-labelledby")!;
-      expect(document.getElementById(headingId)?.textContent).toBe(
-        "Add/edit tag",
-      );
+      expect(document.getElementById(headingId)?.textContent).toBe("Edit tag");
     });
 
     it("labels the name field above the input", () => {
@@ -610,80 +590,66 @@ describe("EditTagModal", () => {
       );
     });
 
-    it("lists Background then Text, each with Use default, Palette, Color and Custom rows", () => {
+    it("shows one color at a time, Background first", () => {
       const dialog = openModal();
-
-      const sections = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          ".rss-dashboard-tag-modal-section",
-        ),
-      );
-      expect(
-        sections.map(
-          (section) =>
-            section.querySelector(".rss-dashboard-tag-modal-section-title")
-              ?.textContent,
-        ),
-      ).toEqual(["Background", "Text"]);
-
-      for (const section of sections) {
-        const header = section.querySelector(
-          ".rss-dashboard-tag-modal-section-header",
+      const shown = () =>
+        Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            ".rss-dashboard-tag-modal-section",
+          ),
+        ).map((section) => !section.hidden);
+      const tab = (name: string) =>
+        Array.from(dialog.querySelectorAll("button")).find(
+          (button) => button.textContent === name,
         )!;
-        expect(header.textContent).toContain("Use default");
-        expect(header.querySelector("input[type=checkbox]")).not.toBeNull();
-        expect(
-          section.querySelector(
-            ".rss-dashboard-tag-color-palette-control select",
-          ),
-        ).not.toBeNull();
-        expect(
-          section.querySelector(
-            ".rss-dashboard-tag-color-palette-control-color-trigger",
-          ),
-        ).not.toBeNull();
 
-        const custom = section.querySelector(
-          ".rss-dashboard-tag-modal-custom-row",
-        )!;
-        expect(custom.textContent).toContain("Custom");
-        expect(
-          custom.querySelector("input.rss-dashboard-tag-modal-color-picker"),
-        ).not.toBeNull();
-        expect(
-          custom.querySelector(
-            ".rss-dashboard-tag-color-palette-control-value-readout",
-          ),
-        ).not.toBeNull();
-      }
+      expect(shown()).toEqual([true, false]);
+      expect(tab("Background").getAttribute("aria-pressed")).toBe("true");
+
+      tab("Text").click();
+
+      expect(shown()).toEqual([false, true]);
+      expect(tab("Background").getAttribute("aria-pressed")).toBe("false");
+      expect(tab("Text").getAttribute("aria-pressed")).toBe("true");
     });
 
-    it("shows only the chip inside a Live preview card, with no form-state callout", () => {
+    it("marks the saved color among the swatches and names it", () => {
+      const settings = makeSettings();
+      const tag = { name: "Tech", color: "#547ca5" };
+      settings.availableTags[0] = tag;
+      new EditTagModal(new App(), { settings, tag }).open();
+
+      const section = document.querySelector(
+        ".rss-dashboard-tag-modal-section-background",
+      )!;
+      expect(
+        Array.from(
+          section.querySelectorAll(
+            ".rss-dashboard-tag-color-swatch[aria-pressed='true']",
+          ),
+        ).map((swatch) => swatch.getAttribute("aria-label")),
+      ).toEqual(["Blue"]);
+      expect(
+        section.querySelector(".rss-dashboard-tag-color-readout")?.textContent,
+      ).toBe("Blue #547CA5");
+    });
+
+    it("previews the tag beside the heading", () => {
       const dialog = openModal();
 
-      const card = dialog.querySelector(
-        ".rss-dashboard-tag-modal-preview-card",
-      )!;
-      expect(card.textContent).toContain("Live preview");
       expect(
-        card.querySelector(".rss-dashboard-tag-modal-preview")?.textContent,
+        dialog.querySelector(
+          ".setting-item-heading .rss-dashboard-tag-modal-preview",
+        )?.textContent,
       ).toBe("Tech");
-      expect(card.textContent).not.toContain("Updates as you choose");
-      expect(dialog.textContent).not.toContain("Current form state");
     });
 
     it("ends with a footer holding Cancel then Save changes", () => {
       const dialog = openModal();
 
+      const form = dialog.querySelector(".rss-dashboard-tag-modal-form")!;
       const footer = dialog.querySelector(".rss-dashboard-modal-buttons")!;
-      expect(
-        footer.parentElement?.classList.contains(
-          "rss-dashboard-tag-modal-form",
-        ),
-      ).toBe(true);
-      expect(footer.previousElementSibling?.className).toContain(
-        "rss-dashboard-tag-modal-preview-card",
-      );
+      expect(form.lastElementChild).toBe(footer);
       expect(
         Array.from(footer.querySelectorAll("button")).map(
           (button) => button.textContent,
@@ -691,16 +657,40 @@ describe("EditTagModal", () => {
       ).toEqual(["Cancel", "Save changes"]);
     });
 
+    it.each([
+      [true, false],
+      [false, true],
+    ])(
+      "when onDelete resolves to %s, the dialog is still open: %s",
+      async (deleted, open) => {
+        const settings = makeSettings();
+        new EditTagModal(new App(), {
+          settings,
+          tag: settings.availableTags[0],
+          onDelete: async () => deleted,
+        }).open();
+
+        document
+          .querySelector<HTMLButtonElement>(".rss-dashboard-tag-modal-delete")!
+          .click();
+        await flushPromises();
+
+        expect(
+          document.querySelector(".rss-dashboard-edit-tag-modal") !== null,
+        ).toBe(open);
+      },
+    );
+
     it("shows the pointer cursor over the Cancel and Save buttons", () => {
       const css = readFileSync(
         path.resolve(
           path.dirname(fileURLToPath(import.meta.url)),
-          "../../../src/styles/modals.css",
+          "../../../src/styles/tag-dialog.css",
         ),
         "utf-8",
       );
       const rule = css.match(
-        /\.rss-dashboard-edit-tag-modal \.rss-dashboard-modal-buttons button\s*\{([^}]*)\}/,
+        /\.rss-dashboard-tag-dialog \.rss-dashboard-modal-buttons button\s*\{([^}]*)\}/,
       )?.[1];
 
       expect(rule).toMatch(/cursor:\s*pointer/);
@@ -713,13 +703,13 @@ describe("EditTagModal", () => {
         readFileSync(
           path.resolve(
             path.dirname(fileURLToPath(import.meta.url)),
-            "../../../src/styles/modals.css",
+            "../../../src/styles/tag-dialog.css",
           ),
           "utf-8",
         ),
       );
       const footerButtons =
-        ".rss-dashboard-edit-tag-modal .rss-dashboard-modal-buttons button";
+        ".rss-dashboard-tag-dialog .rss-dashboard-modal-buttons button";
       const radiusIn = (container: postcss.Root | postcss.AtRule) => {
         let radius: string | undefined;
         container.each((node) => {
@@ -754,7 +744,7 @@ describe("EditTagModal", () => {
       const css = readFileSync(
         path.resolve(
           path.dirname(fileURLToPath(import.meta.url)),
-          "../../../src/styles/modals.css",
+          "../../../src/styles/tag-dialog.css",
         ),
         "utf-8",
       );
@@ -762,8 +752,8 @@ describe("EditTagModal", () => {
         /body \.rss-dashboard-tag-modal-color-picker\s*\{([^}]*)\}/,
       )?.[1];
 
-      expect(rule).toMatch(/width:\s*38px/);
-      expect(rule).toMatch(/height:\s*38px/);
+      expect(rule).toMatch(/width:\s*32px/);
+      expect(rule).toMatch(/height:\s*32px/);
       expect(rule).toMatch(/border-radius:\s*50%/);
     });
   });

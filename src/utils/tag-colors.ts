@@ -56,24 +56,6 @@ export interface TagAppearanceSettings {
   defaultTagTextColor?: string;
 }
 
-export interface TagAppearanceChangeState {
-  background: boolean;
-  text: boolean;
-}
-
-/** Creates a tag with overrides only for values the user changed. */
-export function createTagWithAppearanceChanges(
-  name: string,
-  appearance: TagAppearance,
-  changed: TagAppearanceChangeState,
-): Tag {
-  return {
-    name,
-    ...(changed.background ? { color: appearance.background } : {}),
-    ...(changed.text ? { textColor: appearance.text } : {}),
-  };
-}
-
 export const DEFAULT_TAG_APPEARANCE_SETTINGS: TagAppearanceSettings = {
   availableTags: [],
   defaultTagColor: DEFAULT_TAG_COLOR,

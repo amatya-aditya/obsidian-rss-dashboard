@@ -517,86 +517,6 @@ async function prepareMobileSettings(pages, options) {
   }
 }
 
-export function auditTagOpacity(pane) {
-  const controls = pane.querySelectorAll("details.rss-dashboard-tag-opacity");
-  if (controls.length < 2) return ["expected at least two opacity disclosures"];
-
-  const issues = [];
-  const pixels = (value) => Number.parseFloat(value) || 0;
-  for (const disclosure of controls) {
-    const wasOpen = disclosure.open;
-    try {
-      disclosure.open = true;
-      const row = disclosure.querySelector(".rss-dashboard-tag-opacity-row");
-      const slider = row?.querySelector('input[type="range"]');
-      const number = row?.querySelector('input[type="number"]');
-      const suffix = row?.querySelector(".rss-dashboard-tag-opacity-percent");
-      const label = slider?.getAttribute("aria-label") ?? "Opacity";
-      if (!slider || !number || !suffix) {
-        issues.push(
-          label + ": slider, number field, or percent suffix missing",
-        );
-        continue;
-      }
-
-      const view = pane.ownerDocument.defaultView;
-      const box = (el) => el.getBoundingClientRect();
-      const visible = (el) =>
-        box(el).width > 0 &&
-        box(el).height > 0 &&
-        view.getComputedStyle(el).visibility === "visible";
-      if (![slider, number, suffix].every(visible)) {
-        issues.push(label + ": slider, number field, or percent suffix hidden");
-        continue;
-      }
-
-      const parent = disclosure.parentElement;
-      const parentStyle = view.getComputedStyle(parent);
-      const availableWidth =
-        parent.clientWidth -
-        pixels(parentStyle.paddingLeft) -
-        pixels(parentStyle.paddingRight);
-      const rowStyle = view.getComputedStyle(row);
-      const rowWidth =
-        row.clientWidth -
-        pixels(rowStyle.paddingLeft) -
-        pixels(rowStyle.paddingRight);
-      const margins = [slider, number, suffix].reduce((total, control) => {
-        const style = view.getComputedStyle(control);
-        return total + pixels(style.marginLeft) + pixels(style.marginRight);
-      }, 0);
-      const expectedWidth =
-        rowWidth -
-        box(number).width -
-        box(suffix).width -
-        margins -
-        2 * pixels(rowStyle.columnGap);
-      if (
-        Math.abs(box(row).width - availableWidth) > 2 ||
-        Math.abs(box(slider).width - expectedWidth) > 2 ||
-        box(slider).right > box(number).left + 2 ||
-        box(number).right > box(suffix).left + 2
-      ) {
-        issues.push(
-          label +
-            ": slider is " +
-            box(slider).width +
-            "px (expected " +
-            expectedWidth +
-            "px), row is " +
-            box(row).width +
-            "px (expected " +
-            availableWidth +
-            "px)",
-        );
-      }
-    } finally {
-      disclosure.open = wasOpen;
-    }
-  }
-  return issues;
-}
-
 /**
  * Checks clear buttons stay compact and pinned to the input end. An empty input
  * hides its button, so it is filled for the measurement and restored; setting
@@ -646,12 +566,11 @@ export function auditSettingsClearButtons(pane, requireVisible) {
 
 /**
  * Lists the rows whose control sits beside the name and leaves it less than
- * 150px, when the name needs more than it has. A tag in the tags editor is one short chip and may be narrow.
+ * 150px, when the name needs more than it has.
  */
 export function auditSqueezedNames(pane) {
   const issues = [];
   for (const row of pane.querySelectorAll(".setting-item")) {
-    if (row.closest(".rss-dashboard-tags-editor")) continue;
     const info = row.querySelector(":scope > .setting-item-info");
     const control = row.querySelector(":scope > .setting-item-control");
     const nameEl = info?.querySelector(".setting-item-name");
@@ -669,22 +588,6 @@ export function auditSqueezedNames(pane) {
     if (needed > infoBox.width + 2)
       issues.push(
         `${name}: the name has ${Math.round(infoBox.width)}px beside its control (expected at least 150px)`,
-      );
-  }
-  return issues;
-}
-
-/** Lists the tag color buttons whose wrapped text is taller than the button. */
-export function auditTagColorLabels(pane) {
-  const issues = [];
-  for (const label of pane.querySelectorAll(
-    ".rss-dashboard-tag-color-palette-control-selected-label",
-  )) {
-    const height = label.getBoundingClientRect().height;
-    const button = label.closest("button").getBoundingClientRect();
-    if (height > button.height)
-      issues.push(
-        `${label.textContent}: the text is ${Math.round(height)}px high in a ${Math.round(button.height)}px button`,
       );
   }
   return issues;
@@ -770,8 +673,6 @@ async function runSweep(connection, options) {
           `(() => {
             const pane = document.querySelector('.setting-page-content');
             const issues = (${auditSettingsClearButtons.toString()})(pane, ${name === "Storage"});
-            if (${name === "Tags"}) issues.push(...(${auditTagOpacity.toString()})(pane));
-            issues.push(...(${auditTagColorLabels.toString()})(pane));
             if (${options.tablet}) issues.push(...(${auditSqueezedNames.toString()})(pane));
             return JSON.stringify(issues);
           })()`,

@@ -16,7 +16,7 @@ Add the same tags to every article in a folder, including the feeds in its subfo
 
 ## Set the folder's tags
 
-1. Create the tags first, if you do not have them. Open **Settings → RSS Dashboard → Tags** and use **Add new tag**.
+1. Create the tags first, if you do not have them. Open **Settings → RSS Dashboard → Tags** and select **New tag**.
 2. In the sidebar, right-click the folder and select **Auto tag feeds in folder...**.
 3. In **Folder auto-tags**, select one or more tags. Clear all of them to remove the rule.
 4. In **Existing articles**, choose what happens to the articles you already have:

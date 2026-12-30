@@ -601,31 +601,6 @@ describe("Sidebar tag search", () => {
     },
   );
 
-  it("keeps search focused when auto-revealing Tags with an unfinished add-tag form", () => {
-    button("Tags").click();
-    const addToggle = container.querySelector<HTMLElement>(
-      ".rss-dashboard-sidebar-add-tag-toggle",
-    );
-    if (!addToggle) throw new Error("Add tag toggle did not render");
-    addToggle.click();
-    vi.advanceTimersToNextFrame();
-    expect(
-      container.querySelector(".rss-dashboard-sidebar-add-tag-input"),
-    ).not.toBeNull();
-    button("Tags").click();
-    expect(tagsSection()).toBeNull();
-
-    openSearch();
-    const searchInput = input();
-    expect(document.activeElement).toBe(searchInput);
-    typeQuery("tag:Saved");
-    vi.advanceTimersToNextFrame();
-
-    expect(visibleTags()).toEqual(["Saved", "saved/later"]);
-    expect(input()).toBe(searchInput);
-    expect(document.activeElement).toBe(searchInput);
-  });
-
   it("keeps the search input focused while matching tags appear and disappear", () => {
     openSearch();
     const originalInput = input();

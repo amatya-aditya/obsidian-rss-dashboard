@@ -1,4 +1,4 @@
-/** Native Tags settings page: every Tags preference, with the tag editor as one searchable row. */
+/** Native Tags settings page: every Tags preference, with the tag list as one searchable row. */
 import type {
   SettingDefinition,
   SettingDefinitionGroup,
@@ -6,16 +6,13 @@ import type {
 } from "obsidian";
 import { createRowBuilders } from "./setting-rows";
 import {
-  createTagDefaultsSession,
   getAutoTagSettings,
-  mountApplyDefaults,
   mountAutoTagRow,
   mountDefaultColorRow,
-  mountDefaultsPreview,
-  mountResetAllTags,
   mountResetTagNames,
+  mountTagList,
   mountTagShape,
-  mountTagsEditor,
+  mountUseDefaultsEverywhere,
   type TagsRowContext,
   type TagsSettingsPlugin,
 } from "./tabs/tags-settings-tab";
@@ -35,103 +32,73 @@ export function createTagsSettingsPage(
     refresh,
     disabled,
   });
-  const session = createTagDefaultsSession(plugin);
+
+  const tags: SettingDefinitionGroup = {
+    type: "group",
+    items: [
+      {
+        ...custom(
+          "Your tags",
+          "Select a tag to edit or delete it.",
+          (setting, disabled) => mountTagList(setting, context(disabled)),
+        ),
+        aliases: ["label", "tags editor", "add new tag"],
+      },
+    ],
+  };
 
   const autoTagging: SettingDefinitionGroup = {
     type: "group",
-    heading: "Auto tagging",
-    items: [
-      ...getAutoTagSettings(plugin).map((config) =>
-        custom(config.name, config.description, (setting, disabled) =>
-          mountAutoTagRow(setting, context(disabled), config),
-        ),
+    heading: "Tag each new article with",
+    items: getAutoTagSettings(plugin).map((config) => ({
+      ...custom(config.name, config.description, (setting, disabled) =>
+        mountAutoTagRow(setting, context(disabled), config),
       ),
+      aliases: ["auto tagging", "automatic tag", "default tag"],
+    })),
+  };
+
+  const look: SettingDefinitionGroup = {
+    type: "group",
+    heading: "Tag look",
+    items: [
+      custom("Tag shape", "Applies to every tag.", (setting, disabled) =>
+        mountTagShape(setting, context(disabled)),
+      ),
+      ...(["Background", "Text"] as const).map((name) => ({
+        ...custom(name, "The color of new tags.", (setting, disabled) =>
+          mountDefaultColorRow(setting, context(disabled), name),
+        ),
+        aliases: ["color", "colour"],
+      })),
       unsearchable(
         custom(
-          "Reset tag names",
-          "Restore all tag names to their out-of-the-box defaults.",
+          "Use this look on existing tags too",
+          "New colors do not change the tags you already have.",
+          (setting, disabled) =>
+            mountUseDefaultsEverywhere(setting, context(disabled)),
+        ),
+      ),
+    ],
+  };
+
+  const reset: SettingDefinitionGroup = {
+    type: "group",
+    heading: "Reset",
+    items: [
+      unsearchable(
+        custom(
+          "Reset automatic tags",
+          "Restore the original tag for each feed type.",
           (setting, disabled) => mountResetTagNames(setting, context(disabled)),
         ),
       ),
     ],
   };
 
-  const shape: SettingDefinitionGroup = {
-    type: "group",
-    heading: "Tag shape",
-    items: [
-      custom(
-        "Tag shape",
-        "Sets the corner shape of every tag chip in the dashboard, reader, tag menus, and podcast views.",
-        (setting, disabled) => mountTagShape(setting, context(disabled)),
-      ),
-    ],
-  };
-
-  const defaults: SettingDefinitionGroup = {
-    type: "group",
-    heading: "Tag appearance defaults",
-    items: [
-      {
-        ...custom("Background", "", (setting, disabled) =>
-          mountDefaultColorRow(
-            setting,
-            context(disabled),
-            session,
-            "background",
-          ),
-        ),
-        aliases: ["color", "colour"],
-      },
-      {
-        ...custom("Text", "", (setting, disabled) =>
-          mountDefaultColorRow(setting, context(disabled), session, "text"),
-        ),
-        aliases: ["color", "colour"],
-      },
-      unsearchable(
-        custom(
-          "Preview",
-          "Preview the new defaults here. Nothing changes until you apply.",
-          (setting) => mountDefaultsPreview(setting, session),
-        ),
-      ),
-      unsearchable(
-        custom(
-          "Apply tag defaults",
-          "Choose whether existing tags change too, or only new ones.",
-          (setting, disabled) =>
-            mountApplyDefaults(setting, context(disabled), session),
-        ),
-      ),
-      unsearchable(
-        custom(
-          "Reset all tags to defaults",
-          "Clear every tag's background and text overrides.",
-          (setting, disabled) => mountResetAllTags(setting, context(disabled)),
-        ),
-      ),
-    ],
-  };
-
-  const editor: SettingDefinitionGroup = {
-    type: "group",
-    heading: "Tags editor",
-    items: [
-      {
-        ...custom(
-          "Tags editor",
-          "Add, edit and delete your tags.",
-          (setting, disabled) => mountTagsEditor(setting, context(disabled)),
-        ),
-        aliases: ["label"],
-      },
-    ],
-  };
-
   return {
     type: "page",
     name: "Tags",
-    items: [autoTagging, shape, defaults, editor],
+    items: [tags, autoTagging, look, reset],
   };
 }

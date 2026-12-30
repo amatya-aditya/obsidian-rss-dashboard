@@ -3,7 +3,8 @@ type: concept
 since: 2.4.0
 verified: 9bb49ab4
 covers:
-  - src/modals/add-tag-modal.ts
+  - src/components/tag-color-editor.ts
+  - src/modals/default-tag-colors-modal.ts
   - src/modals/edit-tag-modal.ts
   - src/modals/tag-deletion-confirmation.ts
   - src/services/media-tag-inheritance.ts
@@ -23,7 +24,7 @@ Tags belong to articles. A feed or a folder does not have tags of its own. It ha
 
 | Source               | Where you set it                                                                                  | Applies to                                 |
 | -------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------ |
-| Feed-type defaults   | **Settings → RSS Dashboard → Tags → Auto tagging**                                                | Articles of that type                      |
+| Feed-type defaults   | **Settings → RSS Dashboard → Tags → Tag each new article with**                                   | Articles of that type                      |
 | Folder auto-tags     | Right-click a folder → **Auto tag feeds in folder...** ([steps](../how-to/Auto-tag-a-folder.md))  | All feeds in the folder and its subfolders |
 | Per-feed custom tags | **Edit feed → Feed options → Custom auto-tags** ([steps](../how-to/Give-a-feed-its-own-rules.md)) | All articles in the feed                   |
 | Your own tags        | **Manage tags** on an article                                                                     | That article                               |
@@ -61,17 +62,17 @@ RSS Dashboard adds automatic tags when you add a feed and each time the feed ref
 
 Each article gets the defaults of one type only. RSS Dashboard uses the first type that fits the feed:
 
-| Order | Type     | When it applies                                                 | Setting                                             | Selected by default |
-| ----- | -------- | --------------------------------------------------------------- | --------------------------------------------------- | ------------------- |
-| 1     | Video    | Video articles in a video feed. YouTube has its own setting     | **Tag for video articles**, **Default YouTube tag** | `Video`             |
-| 2     | Podcast  | All articles in a podcast feed                                  | **Default podcast tag**                             | `Podcast`           |
-| 3     | Mastodon | Mastodon feeds                                                  | **Default Mastodon tag**                            | None                |
-| 4     | Smallweb | Feeds directly in the folder set as **Default smallweb folder** | **Default smallweb tag**                            | None                |
-| 5     | RSS      | All other feeds                                                 | **Default RSS tag**                                 | None                |
+| Order | Type     | When it applies                                                 | Setting                         | Selected by default |
+| ----- | -------- | --------------------------------------------------------------- | ------------------------------- | ------------------- |
+| 1     | Video    | Video articles in a video feed. YouTube has its own setting     | **Video articles**, **YouTube** | `Video`             |
+| 2     | Podcast  | All articles in a podcast feed                                  | **Podcasts**                    | `Podcast`           |
+| 3     | Mastodon | Mastodon feeds                                                  | **Mastodon**                    | None                |
+| 4     | Smallweb | Feeds directly in the folder set as **Default smallweb folder** | **Smallweb**                    | None                |
+| 5     | RSS      | All other feeds                                                 | **RSS**                         | None                |
 
 An article that is not a video in a video feed gets no feed-type default. In a podcast feed, every article gets the podcast default, even one without audio.
 
-To change a default, select **Add tag** in its row, select the tags, then select **Apply**. If you select no tags, that type gets no default tag. **Reset tag names** restores the original choices.
+To change a default, select its row, select the tags, then select **Apply**. If you select no tags, that type gets no default tag. **Reset automatic tags** restores the original choices.
 
 > [!NOTE]
 > A default works only if a tag with that exact name, including case, is in your tag list. A new installation has the tags `Important`, `Read later`, `Video` and `Podcast`. Installations made before 3.0 keep their saved defaults `podcast`, `RSS` and `smallweb`, which are not in that list. Those types get no tag until you select one. If you create a tag named `RSS`, your RSS articles start to get it on the next refresh.
@@ -94,7 +95,7 @@ To remove a tag from many articles:
 
 ## When you rename or delete a tag
 
-Manage your tag list in **Settings → RSS Dashboard → Tags → Tags editor**, or in the sidebar.
+Manage your tag list in **Settings → RSS Dashboard → Tags**. Select a tag to edit or delete it, or select **New tag**. In the sidebar, right-click a tag, or select **Add new tag...**.
 
 - **Rename.** _Added in 2.8.0._ The new name replaces the old one on all articles, in folder and feed rules, and in the feed-type defaults. Two tags cannot have the same name, even with different case.
 - **Delete.** After you confirm, the tag is removed from your tag list, from every article, from folder and feed rules, from the feed-type defaults and from saved tag filters. If you create a tag with the same name later, the old rules do not come back.
