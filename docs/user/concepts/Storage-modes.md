@@ -71,6 +71,8 @@ Do this on the device where your articles appear. The plugin can move only artic
 
 Enter a folder in **Metadata data.json location** and select **Apply metadata location**. The plugin writes `data.json` and `user-state.json` to the new folder. If a previous copy is left in another folder, it asks whether to delete it.
 
+If the new folder already has a `data.json`, for example from an earlier install, the plugin asks before it replaces that file, and shows how many feeds each list has. Select **Cancel** to keep both as they are.
+
 If you clear this setting, the plugin asks to move the vault copy of `data.json` to the trash. Your settings then go back to the plugin's folder.
 
 > [!WARNING]

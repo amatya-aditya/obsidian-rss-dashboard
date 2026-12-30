@@ -15,7 +15,11 @@ import {
 } from "obsidian";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { setCssProps } from "../../utils/platform-utils";
-import { trashVaultFile, vaultFileExists } from "../../utils/vault-files";
+import {
+  folderCaseKey,
+  trashVaultFile,
+  vaultFileExists,
+} from "../../utils/vault-files";
 import { DEFAULT_SETTINGS, type RssDashboardSettings } from "../../types/types";
 import {
   MetadataCleanupModal,
@@ -24,6 +28,7 @@ import {
   UnloadedFeedsFolderChangeModal,
   type MetadataCleanupAction,
 } from "../modals/storage-settings-modals";
+import { ConfirmActionModal } from "../modals/settings-modals";
 import {
   isHiddenFromSync,
   type FeedStorageStatus,
@@ -525,12 +530,32 @@ function addMetadataApplyButton(
   });
 }
 
+/**
+ * Whether `folder` is the vault folder in use, only written differently.
+ * Moving to it would offer to delete the live files as the previous copy.
+ */
+function isMetadataFolderInUse(
+  plugin: StorageSettingsPlugin,
+  folder: string,
+): boolean {
+  const { metadataStorageMode, metadataStorageFolder } = plugin.settings;
+  if (!folder || metadataStorageMode !== "vault-location") return false;
+  const key = (value: string): string =>
+    folderCaseKey(normalizePath(`${resolveMetadataFolder(value)}/data.json`));
+  return key(folder) === key(metadataStorageFolder);
+}
+
 async function commitMetadataStorageFolder(
   plugin: StorageSettingsPlugin,
   state: MetadataFieldState,
 ): Promise<void> {
   const nextFolder = state.pendingMetadataStorageFolder.trim();
   if (nextFolder === state.lastSavedMetadataStorageFolder) {
+    return;
+  }
+  if (isMetadataFolderInUse(plugin, nextFolder)) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    new Notice("Metadata location is already active.");
     return;
   }
   const previousMode = plugin.settings.metadataStorageMode;
@@ -579,6 +604,53 @@ async function commitMetadataStorageFolder(
   }
 }
 
+function feedCountLabel(count: number): string {
+  return `${count} feed${count === 1 ? "" : "s"}`;
+}
+
+/** The number of feeds a `data.json` lists, or null when it cannot be read. */
+async function countListedFeeds(
+  app: App,
+  dataFilePath: string,
+): Promise<number | null> {
+  try {
+    const data = JSON.parse(await app.vault.adapter.read(dataFilePath)) as {
+      feeds?: unknown;
+    } | null;
+    return Array.isArray(data?.feeds) ? data.feeds.length : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks before a `data.json` that is already in the chosen folder is replaced,
+ * such as the one an earlier install left there (#2399). Returns whether the
+ * change may go on.
+ */
+async function confirmMetadataReplacement(
+  plugin: StorageSettingsPlugin,
+  nextFolder: string,
+): Promise<boolean> {
+  const folder = resolveMetadataFolder(nextFolder);
+  const dataFilePath = `${folder}/data.json`;
+  if (!(await vaultFileExists(plugin.app, dataFilePath))) return true;
+
+  const listed = await countListedFeeds(plugin.app, dataFilePath);
+  const existing =
+    listed === null
+      ? "a data.json that could not be read"
+      : `a data.json with ${feedCountLabel(listed)}`;
+  const modal = new ConfirmActionModal(plugin.app, {
+    title: "Replace the feed list in this folder?",
+    message: `${folder} already has ${existing}. If you continue, your current settings with ${feedCountLabel(plugin.settings.feeds.length)} replace it, and you cannot undo this. Cancel changes nothing.`,
+    confirmLabel: "Replace",
+  });
+  const closed = modal.waitForClose();
+  modal.open();
+  return closed;
+}
+
 async function applyMetadataFolder(
   plugin: StorageSettingsPlugin,
   state: MetadataFieldState,
@@ -607,6 +679,14 @@ async function applyMetadataFolder(
     state.lastSavedMetadataStorageFolder = "";
     state.pendingMetadataStorageFolder = "";
     return true;
+  }
+  if (
+    !(await confirmMetadataReplacement(plugin, nextFolder)) ||
+    // The state can change while the question is open.
+    refuseBlockedWrite(plugin)
+  ) {
+    state.pendingMetadataStorageFolder = state.lastSavedMetadataStorageFolder;
+    return false;
   }
   plugin.settings.metadataStorageFolder = nextFolder;
   if (plugin.settings.metadataStorageMode === "vault-location") {
