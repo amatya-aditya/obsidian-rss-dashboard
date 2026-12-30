@@ -37,7 +37,7 @@ describe("an article deleted on one of two devices (#2407)", () => {
   });
 
   async function settle(): Promise<void> {
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(1000);
   }
 
   async function expectBoth(expected: string[]): Promise<void> {

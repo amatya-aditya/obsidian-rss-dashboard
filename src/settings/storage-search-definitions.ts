@@ -14,6 +14,10 @@ import {
   createRowBuilders,
   type RowBuilders,
 } from "./setting-rows";
+import {
+  type ArticleDeletionHost,
+  openRecentlyDeleted,
+} from "../views/article-deletion";
 import { renderStorageHealthSection } from "./tabs/storage-health-section";
 import {
   mountDefaultFolderRow,
@@ -29,7 +33,8 @@ import {
 } from "./tabs/storage-settings-sections";
 
 export type StorageSettingsPagePlugin = StorageSettingsPlugin &
-  StorageRecoveryHost;
+  StorageRecoveryHost &
+  ArticleDeletionHost;
 
 type Plugin = StorageSettingsPagePlugin;
 
@@ -152,6 +157,29 @@ function createDefaultFoldersGroup(
   };
 }
 
+function createDeletedArticlesGroup(
+  plugin: Plugin,
+  { custom }: RowBuilders,
+): SettingDefinitionGroup {
+  return {
+    type: "group",
+    heading: "Deleted articles",
+    items: [
+      custom(
+        "Recently deleted articles",
+        "Bring back articles that you deleted on this device in the last 30 days.",
+        (setting) => {
+          setting.addButton((button) =>
+            button
+              .setButtonText("Show")
+              .onClick(() => openRecentlyDeleted(plugin)),
+          );
+        },
+      ),
+    ],
+  };
+}
+
 /** Status and buttons: on the page, never in Settings search. */
 function createStatusGroup(
   plugin: Plugin,
@@ -202,6 +230,7 @@ export function createStorageSettingsPage(
       createStorageGroup(plugin, rows, refresh),
       createMetadataGroup(plugin, rows, refresh),
       createDefaultFoldersGroup(plugin, rows, refresh),
+      createDeletedArticlesGroup(plugin, rows),
       createStatusGroup(plugin, rows, refresh),
     ],
   };

@@ -98,6 +98,12 @@ On a phone, **General** also has rows that help you [open the dashboard](../get-
 | Default smallweb folder | Folder for new smallweb feeds. Existing feeds keep their folder. An empty value means the vault root. | Smallweb |
 | Reset folder names      | Restore all folder names to their out-of-the-box defaults.                                            |          |
 
+### Deleted articles
+
+| Setting                   | What it does                                                             | Default |
+| ------------------------- | ------------------------------------------------------------------------ | ------- |
+| Recently deleted articles | Bring back articles that you deleted on this device in the last 30 days. |         |
+
 ### Status and actions
 
 | Setting                     | What it does                                                                                                           | Default |

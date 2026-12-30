@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App, type WorkspaceLeaf } from "obsidian";
+import {
+  deleteWithUndo,
+  undoLastDelete,
+} from "../../../src/views/article-deletion";
 import { ArticleDeletionService } from "../../../src/services/article-deletion-service";
 import { RssDashboardView } from "../../../src/views/dashboard-view";
 import {
@@ -141,6 +145,7 @@ async function fixture(options: FixtureOptions = {}) {
     resolveCachedImageUrl: () => undefined,
     app: new App(),
     refreshDashboardViews: vi.fn(async () => view.refresh()),
+    getDeletionViews: () => [view],
     articleDeletion: options.canDelete
       ? new ArticleDeletionService({
           getSettings: () => settings,
@@ -148,6 +153,12 @@ async function fixture(options: FixtureOptions = {}) {
           isReadOnly: () => false,
           keepCopy: () => {},
           sendReadStates: () => {},
+          recentlyDeleted: {
+            add: async () => {},
+            remove: async () => {},
+            removeOlderThan: async () => {},
+            list: async () => [],
+          },
         })
       : undefined,
   };
@@ -690,6 +701,9 @@ describe("article action activation", () => {
 });
 
 describe("deleting articles (#2407)", () => {
+  /** The rest of the view follows after a frame, which a busy computer delays. */
+  const LATER = { timeout: 4000 };
+
   const listed = (f: Awaited<ReturnType<typeof fixture>>) =>
     f.plugin.settings.feeds[0]?.items.map(({ guid }) => guid);
   const button = (root: ParentNode, text: string) =>
@@ -766,6 +780,37 @@ describe("deleting articles (#2407)", () => {
     f.view.actionDeleteArticle();
 
     expect(listed(f)).toEqual(["a2", "a4"]);
-    expect(bar()).toBeNull();
+    expect(f.row("a1")).toBeNull();
+    await vi.waitFor(() => expect(bar()).toBeNull(), LATER);
+  });
+
+  it("moves the next page's first article up without a full redraw", async () => {
+    const f = await fixture({ canDelete: true, articleCount: 4 });
+    f.plugin.settings.unreadArticlesPageSize = 2;
+    f.view.refresh();
+    const render = vi.spyOn(f.view, "render");
+    f.select("a4");
+    expect(f.row("a2")).toBeNull();
+
+    f.view.actionDeleteArticle();
+    expect(f.row("a4")).toBeNull();
+    await vi.waitFor(() => expect(f.row("a2")).not.toBeNull(), LATER);
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("scrolls to the first of several articles that Undo puts back", async () => {
+    const f = await fixture({ canDelete: true, articleCount: 4 });
+    const scrolledTo: string[] = [];
+    vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(
+      function (this: HTMLElement) {
+        scrolledTo.push(this.id);
+      },
+    );
+    deleteWithUndo(f.plugin as never, f.items.slice(0, 2));
+    await vi.waitFor(() => expect(f.row("a1")).toBeNull());
+
+    undoLastDelete(f.plugin as never);
+    await vi.waitFor(() => expect(scrolledTo).toEqual(["article-a2"]), LATER);
+    expect(f.row("a1")).not.toBeNull();
   });
 });

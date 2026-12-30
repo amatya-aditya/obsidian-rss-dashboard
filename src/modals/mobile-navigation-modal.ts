@@ -181,10 +181,10 @@ export class MobileNavigationModal extends AccessibleModal {
    * Applies refresh-status changes to the open drawer's rows in place, so a
    * refresh run never interrupts a scroll through the drawer.
    */
-  public refreshSidebarStatus(): void {
+  public refreshSidebarStatus(changedFeedUrls?: ReadonlySet<string>): void {
     if (!this.sidebar) return;
     this.sidebar["settings"] = this.plugin.settings;
-    this.sidebar.refreshStatusInPlace();
+    this.sidebar.refreshStatusInPlace(changedFeedUrls);
   }
 
   /** Updates only the global-refresh progress text, without rebuilding rows. */

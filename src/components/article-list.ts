@@ -100,6 +100,7 @@ import {
 } from "./article-list/views/compact-list-row";
 import { isDomNode } from "../utils/dom-node";
 import { prefersReducedMotion } from "../utils/motion-preference";
+import { isSameItem } from "../utils/reading-order";
 import {
   LEFT_HANDED_LAYOUT_ROOT_CLASS,
   loadLeftHandedLayout,
@@ -923,6 +924,18 @@ export class ArticleList {
     );
   }
 
+  public getTotalPages(): number {
+    return this.totalPages;
+  }
+
+  /** Scrolls to the first of these on the page, unless it is in view. */
+  public scrollToFirstOf(articles: readonly FeedItem[]): void {
+    const first = this.articles.find((shown) =>
+      articles.some((article) => isSameItem(article, shown)),
+    );
+    if (first) this.scrollSelectedArticleIntoViewIfNeeded(first);
+  }
+
   private scrollSelectedArticleIntoViewIfNeeded(
     article: FeedItem,
     options?: { forceCardTopAnchor?: boolean },
@@ -1040,7 +1053,11 @@ export class ArticleList {
     this.scheduleCardTagLayout(articlesList);
   }
 
-  public removeArticleInPlace(guid: string, feedUrl?: string): void {
+  public removeArticleInPlace(
+    guid: string,
+    feedUrl?: string,
+    { atOnce = false } = {},
+  ): void {
     this.articles = this.articles.filter(
       (article) =>
         article.guid !== guid ||
@@ -1054,7 +1071,8 @@ export class ArticleList {
     const listEl = this.container.querySelector<HTMLElement>(
       ".rss-dashboard-articles-list",
     );
-    const scrollPos = listEl?.scrollTop ?? 0;
+    // Reading it makes the browser lay out the page, which can take long.
+    const scrollPos = atOnce ? 0 : (listEl?.scrollTop ?? 0);
 
     // A keyboard user loses their place when the focused row leaves. Tell the
     // dashboard before the row goes, then let it take focus back once the row
@@ -1075,9 +1093,9 @@ export class ArticleList {
 
     // Script-driven collapse ignores the stylesheet's reduced-motion rules, so
     // honor the preference here: drop the row at once, no collapse.
-    if (prefersReducedMotion(targetEl.win)) {
+    if (atOnce || prefersReducedMotion(targetEl.win)) {
       targetEl.remove();
-      if (listEl) listEl.scrollTop = scrollPos;
+      if (listEl && !atOnce) listEl.scrollTop = scrollPos;
       moveFocus();
       return;
     }

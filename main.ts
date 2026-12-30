@@ -51,6 +51,7 @@ import {
 import { FeedParser, retentionProtectionsOf } from "./src/services/feed-parser";
 import { ArticleDeletionService } from "./src/services/article-deletion-service";
 import { noteListedArticles } from "./src/services/deleted-articles";
+import { DeviceRecentlyDeletedStore } from "./src/services/recently-deleted-store";
 import { saveDeletedArticlesCopy } from "./src/services/deleted-articles-copy";
 import { deleteWithUndo, undoLastDelete } from "./src/views/article-deletion";
 import { feedProxyFromSettings } from "./src/utils/proxy-utils";
@@ -389,6 +390,7 @@ export default class RssDashboardPlugin extends Plugin {
         saveDeletedArticlesCopy(this.app, this.settings);
     },
     sendReadStates: (changes) => void this.recordForFreshRss(changes),
+    recentlyDeleted: new DeviceRecentlyDeletedStore(this.app),
   });
 
   constructor(app: App, manifest: ConstructorParameters<typeof Plugin>[1]) {
@@ -1367,6 +1369,7 @@ export default class RssDashboardPlugin extends Plugin {
     this.app.workspace.onLayoutReady(() => {
       this.maybeShowWhatsNewForActiveDashboard();
       void this.playbackQueue.records?.time.start();
+      this.articleDeletion.forgetOldDeletes();
       void this.finishCarriedOverPodcastDeletions().catch((error: unknown) => {
         console.error(
           "[RSS Dashboard] Could not finish carried-over podcast deletions:",
@@ -3309,6 +3312,13 @@ export default class RssDashboardPlugin extends Plugin {
 
   public undoArticleDelete(): void {
     undoLastDelete(this);
+  }
+
+  public getDeletionViews(): RssDashboardView[] {
+    return this.app.workspace
+      .getLeavesOfType(RSS_DASHBOARD_VIEW_TYPE)
+      .map(({ view }) => view)
+      .filter((view) => view instanceof RssDashboardView);
   }
 
   public getMetadataSaveCallback(): (data: unknown) => Promise<void> {

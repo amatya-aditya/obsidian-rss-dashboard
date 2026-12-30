@@ -45,6 +45,10 @@ put back. It is made like the record of deleted feeds in
   365 days.
 - **Undo** writes a `restored` time and puts the stored articles back. The last
   delete is kept in memory only.
+- **Recently deleted.** The text of a deleted article stays for 30 days in a
+  database (IndexedDB) of the device that deleted it, and the settings can restore
+  it from there. It does not sync, and nothing reads it at the start. The record
+  above still decides what stays deleted after those 30 days.
 - **Imports.** Restoring a backup puts back the articles in it. Other deletes stand.
 - **FreshRSS** gets the article marked as read, and never a delete.
 
@@ -59,6 +63,8 @@ put back. It is made like the record of deleted feeds in
 
 - The settings file grows with the number of deleted articles that feeds still
   list, and changes when an old entry is renewed.
+- An article can be restored only on the device that deleted it. Sharing the text
+  would add every deleted article to Sync for 30 days, and feeds with the full text have large articles.
 - A feed that lists an article again after more than 90 days brings it back.
 - Two articles of one feed could share a 48-bit hash. With 10,000 deleted articles
   in a feed, the chance for a new article is about 1 in 28 billion.

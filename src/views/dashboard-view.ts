@@ -921,10 +921,7 @@ export class RssDashboardView extends ItemView {
    * A Reader that showed it opens that one, or closes when none is left.
    */
   public deleteArticle(article: FeedItem): void {
-    const listed = this.getFilteredArticles();
-    const index = listed.findIndex((item) => isSameItem(item, article));
-    const next =
-      index === -1 ? null : (listed[index + 1] ?? listed[index - 1] ?? null);
+    const next = this.findNextAfterDelete(article);
     deleteWithUndo(this.plugin, [article], () => {
       const isSelected = this.isSelectedArticle(article);
       const isInline =
@@ -955,6 +952,72 @@ export class RssDashboardView extends ItemView {
   }
 
   /** Lets go of the open and the selected article when a bulk delete took it. */
+  /** The rows know the neighbour; a list behind an open article has none. */
+  private findNextAfterDelete(article: FeedItem): FeedItem | null {
+    const neighbour = this.inlineArticle
+      ? null
+      : this.articleList?.getRenderedNeighbour(article.guid, article.feedUrl);
+    if (neighbour) return neighbour;
+    const listed = this.getFilteredArticles();
+    const index = listed.findIndex((item) => isSameItem(item, article));
+    if (index === -1) return null;
+    return listed[index + 1] ?? listed[index - 1] ?? null;
+  }
+
+  public hideDeletedArticles(articles: readonly FeedItem[]): void {
+    if (this.inlineArticle || !this.articleList) return;
+    for (const { guid, feedUrl } of articles) {
+      if (this.articleList.hasArticle(guid, feedUrl))
+        this.articleList.removeArticleInPlace(guid, feedUrl, { atOnce: true });
+    }
+  }
+
+  /** With thousands of articles a full redraw takes long, so one row avoids it. */
+  public finishDelete(articles: readonly FeedItem[]): void {
+    this.plugin.playbackQueue?.notify();
+    if (articles.length > 1 || !this.fillPageAfterDelete(articles))
+      this.refresh();
+  }
+
+  /** Moves the next page's first article up. False when only a redraw can. */
+  private fillPageAfterDelete(articles: readonly FeedItem[]): boolean {
+    const list = this.articleList;
+    if (this.inlineArticle || this.articleSelectionMode || !list) return false;
+    const filtered = this.getFilteredArticles();
+    const { pagination, articlesForPage } =
+      this.getCurrentPageResults(filtered);
+    if (
+      articlesForPage.length === 0 ||
+      pagination.currentPage !== this.getCurrentPage() ||
+      pagination.totalPages !== list.getTotalPages()
+    ) {
+      return false;
+    }
+    for (const item of articlesForPage) {
+      if (list.hasArticle(item.guid, item.feedUrl)) continue;
+      if (!list.insertArticleInPlace(item, this.settings.articleSort))
+        return false;
+    }
+    // The starred and tag rows show counts, which only a full redraw updates.
+    if (articles.some(({ starred, tags }) => starred || tags?.length)) {
+      this.refreshSidebarOnly();
+    } else {
+      this.refreshSidebarStatusOnly(
+        new Set(articles.map(({ feedUrl }) => feedUrl)),
+      );
+    }
+    this.refreshFilterStatusBarOnly(filtered);
+    return true;
+  }
+
+  public revealRestoredArticles(articles: readonly FeedItem[]): void {
+    // After the redraw put the old scroll position back, which it does in a
+    // frame too. That position hides articles restored above it.
+    window.requestAnimationFrame(() =>
+      this.articleList?.scrollToFirstOf(articles),
+    );
+  }
+
   private leaveDeletedArticles(): void {
     const isGone = (article: FeedItem | null): boolean =>
       article !== null && !this.findBackingArticleForDisplayItem(article);
@@ -1970,7 +2033,7 @@ export class RssDashboardView extends ItemView {
       titleInfo.tooltip,
       articlesForPage,
       this.selectedArticle,
-      this.buildArticleListCallbacks(),
+      this.buildArticleListCallbacks(allFilteredArticles),
       pagination.currentPage,
       pagination.totalPages,
       pageSize,
@@ -2091,9 +2154,9 @@ export class RssDashboardView extends ItemView {
     };
   }
 
-  private buildArticleListCallbacks(): ConstructorParameters<
-    typeof ArticleList
-  >[6] {
+  private buildArticleListCallbacks(
+    listed: readonly FeedItem[] = [],
+  ): ConstructorParameters<typeof ArticleList>[6] {
     return {
       onArticleClick: (article) => {
         void this.handleArticleClick(article);
@@ -2194,7 +2257,7 @@ export class RssDashboardView extends ItemView {
         this.actionMarkAllAsUnread();
       },
       onSelectArticles: () => this.enterArticleSelectionMode(),
-      showSelectArticles: this.canSelectArticles(),
+      showSelectArticles: this.canSelectArticles(listed),
       isArticleSelectionMode: () => this.articleSelectionMode,
       isArticleSelected: (article) =>
         this.selectedArticleKeys.has(this.articleSelectionKey(article)),
@@ -2271,15 +2334,15 @@ export class RssDashboardView extends ItemView {
         scopedArticles,
         articlesIgnoringAge,
       ),
-      showSelectArticles: this.canSelectArticles(),
+      showSelectArticles: this.canSelectArticles(allFilteredArticles),
     });
   }
 
-  private canSelectArticles(): boolean {
+  private canSelectArticles(listed: readonly FeedItem[]): boolean {
     return (
       !this.articleSelectionMode &&
       this.canUseSelection() &&
-      this.getSelectableLoadedArticles().length > 0
+      listed.some((article) => this.articleMatchesAppliedSearch(article))
     );
   }
 
@@ -5559,7 +5622,7 @@ export class RssDashboardView extends ItemView {
    * articles list. This preserves current scroll position while keeping counts
    * and chips in sync with latest settings.
    */
-  refreshFilterStatusBarOnly(): void {
+  refreshFilterStatusBarOnly(filtered?: FeedItem[]): void {
     // The inline article view, the queue and Discover have no status bar;
     // render() adds it back when the list returns.
     if (this.inlineArticle || this.isQueueOpen() || this.isDiscoverOpen()) {
@@ -5576,7 +5639,7 @@ export class RssDashboardView extends ItemView {
     );
     if (!articlesContainer) return;
 
-    const allFilteredArticles = this.getFilteredArticles();
+    const allFilteredArticles = filtered ?? this.getFilteredArticles();
     this.computeHighlightMatchCounts(allFilteredArticles);
     const { articlesForPage } = this.getCurrentPageResults(allFilteredArticles);
     this.renderDashboardStatusBar(
@@ -5638,13 +5701,13 @@ export class RssDashboardView extends ItemView {
    * refreshSidebarOnly(), this keeps the scrolling element, so a status tick
    * during a refresh never interrupts the user's scroll.
    */
-  refreshSidebarStatusOnly(): void {
+  refreshSidebarStatusOnly(changedFeedUrls?: ReadonlySet<string>): void {
     this.settings = this.plugin.settings;
-    this.mobileSidebarModal?.refreshSidebarStatus();
+    this.mobileSidebarModal?.refreshSidebarStatus(changedFeedUrls);
     if (!this.sidebar) return;
 
     this.sidebar["settings"] = this.settings;
-    this.sidebar.refreshStatusInPlace();
+    this.sidebar.refreshStatusInPlace(changedFeedUrls);
   }
 
   refreshGlobalRefreshProgressOnly(): void {

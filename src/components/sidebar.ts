@@ -1270,9 +1270,10 @@ export class Sidebar {
    * the sidebar. render() replaces the scrolling element, which ends an
    * in-progress touch scroll on iOS, so a refresh run reports through here
    * and leaves structural changes to the full render that ends the run.
-   * Only feed rows whose feed or refresh state changed are redrawn.
+   * Only feed rows whose feed or refresh state changed are redrawn, and those
+   * of `changedFeedUrls`, whose articles changed.
    */
-  public refreshStatusInPlace(): void {
+  public refreshStatusInPlace(changedFeedUrls?: ReadonlySet<string>): void {
     if (!this.container.querySelector(".rss-dashboard-feed-folders-section")) {
       this.render();
       return;
@@ -1294,6 +1295,7 @@ export class Sidebar {
       if (
         !feed ||
         (feed === row.feed &&
+          !changedFeedUrls?.has(feed.url) &&
           this.feedRowStates.get(row.element) === this.getFeedRowState(feed))
       ) {
         continue;

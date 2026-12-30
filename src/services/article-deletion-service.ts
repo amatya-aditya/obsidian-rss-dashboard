@@ -1,5 +1,6 @@
 import type { Feed, FeedItem, RssDashboardSettings } from "../types/types";
 import type { ArticleStateChange } from "../utils/article-update";
+import { nextPaint } from "../utils/next-paint";
 import {
   type ArticleRef,
   deleteArticles,
@@ -8,6 +9,13 @@ import {
 } from "./deleted-articles";
 import { MediaService } from "./media-service";
 import { queueEntries, queueKey, restoreQueue } from "./playback-queue";
+import type {
+  RecentlyDeletedArticle,
+  RecentlyDeletedStore,
+} from "./recently-deleted-store";
+
+/** How long a deleted article can be put back from the settings. */
+const RECENTLY_DELETED_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface ArticleDeletionOptions {
   getSettings: () => RssDashboardSettings;
@@ -17,6 +25,7 @@ interface ArticleDeletionOptions {
   keepCopy: () => void;
   /** Tells FreshRSS about read states; the server never deletes an article. */
   sendReadStates: (changes: ArticleStateChange[]) => void;
+  recentlyDeleted: RecentlyDeletedStore;
 }
 
 interface RemovedArticle {
@@ -136,6 +145,7 @@ export class ArticleDeletionService {
           : queueEntries(queueBefore),
     };
     this.sendReadStates(removed, true);
+    this.keepForRestore(removed);
     this.save();
     return removed.length;
   }
@@ -144,18 +154,68 @@ export class ArticleDeletionService {
     return this.lastDelete !== null && this.canDelete();
   }
 
-  /** Puts the last delete back as a whole. Returns the number of articles. */
-  undo(): number {
+  /** Puts the last delete back as a whole. Returns the articles. */
+  undo(): FeedItem[] {
     const { lastDelete } = this;
-    if (!lastDelete || !this.canDelete()) return 0;
+    if (!lastDelete || !this.canDelete()) return [];
     this.lastDelete = null;
     const settings = this.options.getSettings();
-    const feeds = new Map(settings.feeds.map((feed) => [feed.feedId, feed]));
+    const restored = this.putBack(lastDelete.removed);
+    if (lastDelete.queue) {
+      const feedIds = new Set(settings.feeds.map(({ feedId }) => feedId));
+      const queue = restoreQueue(
+        settings.playbackQueue,
+        lastDelete.queue.filter(({ feedId }) => feedIds.has(feedId)),
+      );
+      if (queue) settings.playbackQueue = queue;
+    }
+    this.save();
+    return restored.map(({ item }) => item);
+  }
 
+  /** The articles deleted on this device in the last 30 days, newest first. */
+  listRecentlyDeleted(): Promise<RecentlyDeletedArticle[]> {
+    this.forgetOldDeletes();
+    return this.options.recentlyDeleted.list();
+  }
+
+  forgetOldDeletes(): void {
+    this.inStore((store) =>
+      store.removeOlderThan(Date.now() - RECENTLY_DELETED_MS),
+    );
+  }
+
+  hasFeedOf({ feedId }: RecentlyDeletedArticle): boolean {
+    return this.options
+      .getSettings()
+      .feeds.some((feed) => feed.feedId === feedId);
+  }
+
+  /** Puts one article back, also after its feed stopped listing it. */
+  restore(deleted: RecentlyDeletedArticle): boolean {
+    const { feedId, item } = deleted;
+    const feed = this.options
+      .getSettings()
+      .feeds.find((candidate) => candidate.feedId === feedId);
+    if (!feed || !this.canDelete()) return false;
+    const time = Date.parse(item.pubDate);
+    const older = feed.items.findIndex(
+      ({ pubDate }) => Date.parse(pubDate) < time,
+    );
+    const index = older === -1 ? feed.items.length : older;
+    this.putBack([{ feedId, index, item: { ...item, feedUrl: feed.url } }]);
+    this.save();
+    return true;
+  }
+
+  /** Returns the articles that were not there already. */
+  private putBack(removed: readonly RemovedArticle[]): RemovedArticle[] {
+    const settings = this.options.getSettings();
+    const feeds = new Map(settings.feeds.map((feed) => [feed.feedId, feed]));
     const restored: RemovedArticle[] = [];
     const refs: ArticleRef[] = [];
     // The lowest index first, so each article gets its old place back.
-    for (const article of lastDelete.removed) {
+    for (const article of removed) {
       const feed = feeds.get(article.feedId);
       if (!feed) continue;
       refs.push({ feed, item: article.item });
@@ -168,16 +228,45 @@ export class ArticleDeletionService {
       restored.push(article);
     }
     settings.deletedArticles = restoreArticles(settings.deletedArticles, refs);
-    if (lastDelete.queue) {
-      const queue = restoreQueue(
-        settings.playbackQueue,
-        lastDelete.queue.filter(({ feedId }) => feeds.has(feedId)),
-      );
-      if (queue) settings.playbackQueue = queue;
-    }
     this.sendReadStates(restored, false);
-    this.save();
-    return restored.length;
+    this.inStore((store) =>
+      store.remove(
+        refs.map(({ feed, item: { guid } }) => ({
+          feedId: feed.feedId ?? "",
+          guid,
+        })),
+      ),
+    );
+    return restored;
+  }
+
+  private keepForRestore(removed: readonly RemovedArticle[]): void {
+    const { feeds } = this.options.getSettings();
+    const titles = new Map(feeds.map(({ feedId, title }) => [feedId, title]));
+    const deletedAt = Date.now();
+    this.inStore((store) =>
+      store.add(
+        removed.map(({ feedId, item }) => ({
+          feedId,
+          guid: item.guid,
+          feedTitle: titles.get(feedId) ?? item.feedTitle,
+          deletedAt,
+          item,
+        })),
+      ),
+    );
+  }
+
+  /** A delete or restore goes on when this device cannot keep the list. */
+  private inStore(
+    change: (store: RecentlyDeletedStore) => Promise<void>,
+  ): void {
+    change(this.options.recentlyDeleted).catch((error: unknown) => {
+      console.error(
+        "[RSS Dashboard] Could not update the recently deleted articles:",
+        error,
+      );
+    });
   }
 
   private sendReadStates(
@@ -194,11 +283,15 @@ export class ArticleDeletionService {
     if (changes.length > 0) this.options.sendReadStates(changes);
   }
 
-  /** Deletes made while a save runs share the one after it. */
+  /**
+   * Deletes made while a save runs share the one after it. With thousands of
+   * articles a save holds the screen, so it waits until the change shows. The
+   * copy on this device is made before that.
+   */
   private save(): void {
     this.options.keepCopy();
     if (this.nextSave) return;
-    this.nextSave = this.saving.then(() => {
+    this.nextSave = this.saving.then(nextPaint).then(() => {
       this.nextSave = null;
       this.saving = this.options.saveSettings().catch((error: unknown) => {
         console.error("[RSS Dashboard] Could not save a delete:", error);

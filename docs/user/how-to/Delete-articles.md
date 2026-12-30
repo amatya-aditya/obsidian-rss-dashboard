@@ -5,9 +5,11 @@ verified: 58e7844d
 covers:
   - src/components/sidebar-delete-read-menu.ts
   - src/modals/delete-articles-modal.ts
+  - src/modals/recently-deleted-modal.ts
   - src/services/article-deletion-service.ts
   - src/services/deleted-articles.ts
   - src/services/deleted-articles-copy.ts
+  - src/services/recently-deleted-store.ts
   - src/views/article-deletion.ts
 ---
 
@@ -48,6 +50,18 @@ You are asked to confirm when an article is starred, saved, in the [queue](Queue
 ## Undo a delete
 
 Select **Undo** on the notice. After the notice is gone, run the command **Undo last article delete**. It brings back the whole last delete, with stars, tags and places in the queue. It works until you delete something else or close Obsidian.
+
+## Bring back an article later
+
+1. Go to **Settings → RSS Dashboard → Storage**.
+2. Next to **Recently deleted articles**, select **Show**.
+3. Find the article, and select **Restore**.
+
+The article comes back with its text, stars and tags, on your other devices too, even when the feed no longer lists it. It does not return to the queue.
+
+The list has the articles that you deleted on this device in the last 30 days. It is not in your vault, so it does not sync and is not in your backups. Uninstalling Obsidian removes it. After 30 days an article leaves the list, and it still does not come back when the feed refreshes.
+
+You cannot restore an article when you no longer have its feed.
 
 ## What else happens
 

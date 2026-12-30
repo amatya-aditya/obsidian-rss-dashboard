@@ -34,7 +34,7 @@ export class DeleteArticlesModal extends AccessibleModal {
       contentEl.createEl("p", { text: describeKept(question) });
     }
     contentEl.createEl("p", {
-      text: "Deleted articles do not come back when the feed refreshes. Saved notes and downloads stay.",
+      text: "Deleted articles do not come back when the feed refreshes. For 30 days you can restore them on this device, in the settings. Saved notes and downloads stay.",
     });
     new Setting(contentEl)
       .addButton((button) =>

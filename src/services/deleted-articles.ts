@@ -212,9 +212,23 @@ function hashOfKey(key: string): string {
 }
 
 /** An old article can have an address that is relative to its feed. */
+/** Every save asks for the hash of every article in a feed with deletes. */
+const knownHashes = new WeakMap<
+  Identity,
+  { id: string; feedUrl: string; hash: string }
+>();
+
 function hashOfArticle(item: Identity, feedUrl: string): string | null {
   const id = item.guid || item.link || "";
   if (!id) return null;
+  const known = knownHashes.get(item);
+  if (known?.id === id && known.feedUrl === feedUrl) return known.hash;
+  const hash = computeHash(id, feedUrl);
+  knownHashes.set(item, { id, feedUrl, hash });
+  return hash;
+}
+
+function computeHash(id: string, feedUrl: string): string {
   let absolute = id;
   if (!/^[a-z][a-z\d+.-]*:/i.test(id)) {
     try {

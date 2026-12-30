@@ -132,9 +132,11 @@ describe("Storage page definitions", () => {
       ([, row]) => row.searchable !== false,
     );
 
-    expect(listed.map(([group, row]) => [group, row.name])).toEqual(
-      INVENTORY.map(([group, name]) => [group, name]),
-    );
+    expect(listed.map(([group, row]) => [group, row.name])).toEqual([
+      ...INVENTORY.map(([group, name]) => [group, name]),
+      // A button, but people look for it by name.
+      ["Deleted articles", "Recently deleted articles"],
+    ]);
   });
 
   it("accounts for every stored storage value, so a new one needs a row", () => {
