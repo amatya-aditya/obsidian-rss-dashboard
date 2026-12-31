@@ -1070,10 +1070,12 @@ async function deleteRemovedFeedShards(
       trashShardFolder(normalizedStorageFolder, settings, removedFeedIds, host),
     ));
   for (const previousFeedId of removedFeedIds) {
-    // Added back while an earlier file was being removed.
-    if (!folderTrashed && isListedFeed(settings, previousFeedId)) continue;
     const shardPath = getFeedShardPath(normalizedStorageFolder, previousFeedId);
-    await runShardOperation(shardPath, host, async () => {
+    const removed = await runShardOperation(shardPath, host, async () => {
+      // Added back while an earlier file was removed or this one was waited for.
+      if (!folderTrashed && isListedFeed(settings, previousFeedId)) {
+        return false;
+      }
       if (!folderTrashed && (await host.removeShardFile(shardPath))) {
         storageLog("Deleted shard for removed feed", {
           feedId: previousFeedId,
@@ -1083,7 +1085,9 @@ async function deleteRemovedFeedShards(
       host.state.lastPersistedShardJsonByFeedId.delete(previousFeedId);
       host.state.largeShardBytesByFeedId.delete(previousFeedId);
       host.state.ownWrites.forget(shardPath);
+      return true;
     });
+    if (!removed) continue;
     if (!replacesFeedList) {
       host.userState.markFeedRemoved(previousFeedId);
     }
