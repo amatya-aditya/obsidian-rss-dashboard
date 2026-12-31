@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as obsidian from "obsidian";
 import type { FeedItem } from "../../../src/types/types";
 import { PodcastDownloadService } from "../../../src/services/podcast-download-service";
-import { legacyExpectedPodcastAudioPath } from "../../../src/services/podcast-download-paths";
+import {
+  expectedPodcastAudioPath,
+  legacyExpectedPodcastAudioPath,
+} from "../../../src/services/podcast-download-paths";
+import { PodcastDownloadRecordStore } from "../../../src/services/podcast-download-records";
 
 const episode: FeedItem = {
   title: "A useful episode",
@@ -815,6 +819,7 @@ describe("PodcastDownloadService - downloaded-podcasts table", () => {
     entries: Map<string, number>;
     record: (path: string, at?: number) => number;
     forgetMany: (paths: readonly string[]) => void;
+    paths: () => string[];
   } {
     const entries = new Map<string, number>();
     return {
@@ -823,6 +828,7 @@ describe("PodcastDownloadService - downloaded-podcasts table", () => {
         entries.set(path, at);
         return at;
       }),
+      paths: () => [],
       forgetMany: vi.fn((paths: readonly string[]) => {
         for (const path of paths) entries.delete(path);
       }),
@@ -1138,5 +1144,88 @@ describe("PodcastDownloadService - folders that differ only in case (#2139)", ()
     app.vault.trigger("delete", file);
 
     expect(listener).toHaveBeenCalled();
+  });
+});
+
+describe("downloads left in an earlier audio folder (#2430)", () => {
+  async function setup() {
+    const app = obsidian.App.createMock();
+    await app.vault.createFolder("Old audio");
+    await app.vault.createFolder("Old audio/Example Show");
+    const file = await app.vault.create(
+      expectedPodcastAudioPath("Old audio", episode),
+      "",
+    );
+    const records = new PodcastDownloadRecordStore(app, () => 1000);
+    records.record(file.path);
+    const service = new PodcastDownloadService(app, () => "New audio", records);
+    return { app, file, records, service };
+  }
+
+  it("still finds the episode's file", async () => {
+    const { file, service } = await setup();
+    expect(service.findDownloadedEpisode(episode)?.path).toBe(file.path);
+    expect(service.getAudioFileState(episode)).toBe("available");
+  });
+
+  it("prefers the copy in the current folder", async () => {
+    const { app, service } = await setup();
+    await app.vault.createFolder("New audio");
+    await app.vault.createFolder("New audio/Example Show");
+    const current = await app.vault.create(
+      expectedPodcastAudioPath("New audio", episode),
+      "",
+    );
+    expect(service.findDownloadedEpisode(episode)?.path).toBe(current.path);
+  });
+
+  it("ignores a same-named file this device did not download", async () => {
+    const app = obsidian.App.createMock();
+    await app.vault.createFolder("Old audio");
+    await app.vault.createFolder("Old audio/Example Show");
+    await app.vault.create(expectedPodcastAudioPath("Old audio", episode), "");
+    const service = new PodcastDownloadService(
+      app,
+      () => "New audio",
+      new PodcastDownloadRecordStore(app),
+    );
+    expect(service.findDownloadedEpisode(episode)).toBeNull();
+  });
+
+  it("tells listeners when that file is deleted", async () => {
+    const { app, file, service } = await setup();
+    const listener = vi.fn();
+    service.subscribe(listener);
+    app.vault.trigger("delete", file);
+    expect(listener).toHaveBeenCalled();
+  });
+});
+
+describe("queued deletions of recorded downloads that move (#2430)", () => {
+  function setup(path: string) {
+    const records = {
+      record: () => 0,
+      forgetMany: () => undefined,
+      paths: () => ["Keepers/a.mp3", "Older/a.mp3"],
+    };
+    const queue = { load: () => [path], save: vi.fn() };
+    return new PodcastDownloadService(
+      obsidian.App.createMock(),
+      () => "Audio",
+      records,
+      queue,
+    );
+  }
+
+  it("cancels one that leaves the current folder", () => {
+    const service = setup("Audio/a.mp3");
+    service.followRename("Audio/a.mp3", "Keepers/a.mp3");
+    expect(service.pendingDeletePaths()).toEqual([]);
+  });
+
+  it("follows one that was already in an earlier folder", () => {
+    const service = setup("Old/a.mp3");
+    service.followRename("Old/a.mp3", "Older/a.mp3");
+    expect(service.pendingDeletePaths()).toEqual(["Older/a.mp3"]);
   });
 });

@@ -442,3 +442,35 @@ describe("podcast download inventory - row dates", () => {
     ]);
   });
 });
+
+describe("downloads outside the audio folder (#2430)", () => {
+  const files = [
+    { path: "Old audio/Show/Mine - 2026-04-03-abc.mp3", size: 5 },
+    { path: "Old audio/Show/Theirs - 2026-04-03-def.mp3", size: 7 },
+  ];
+  const downloadedAt = (path: string) => (path.includes("Mine") ? 1000 : null);
+
+  it("lists only the files this device downloaded, when asked", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder: "New audio",
+      files,
+      episodes: [],
+      downloadedAt,
+      includeRecordedElsewhere: true,
+    });
+    expect(inventory.groups.map((group) => group.directory)).toEqual(["Show"]);
+    expect(inventory.groups[0].rows).toEqual([
+      expect.objectContaining({ path: files[0].path, inFolder: false }),
+    ]);
+  });
+
+  it("leaves them out by default, so cleanup never deletes them", () => {
+    const inventory = buildPodcastDownloadInventory({
+      folder: "New audio",
+      files,
+      episodes: [],
+      downloadedAt,
+    });
+    expect(inventory.fileCount).toBe(0);
+  });
+});

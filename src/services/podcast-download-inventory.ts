@@ -73,10 +73,15 @@ export interface PodcastDownloadRow {
    * one, otherwise the matched episode's own date. Null when neither exists.
    */
   date: number | null;
+  /** False for a download left outside the configured folder. */
+  inFolder: boolean;
 }
 
 export interface PodcastDownloadGroup {
-  /** First folder below the audio folder, or "" for files in the folder itself. */
+  /**
+   * First folder below the audio folder, or "" for files in the folder itself.
+   * For a download outside it, the file's own folder.
+   */
   directory: string;
   label: string;
   rows: PodcastDownloadRow[];
@@ -98,6 +103,11 @@ export interface PodcastDownloadInventoryInput {
   /** Every known episode; only those with audio can own a file. */
   episodes: readonly FeedItem[];
   downloadedAt?: (path: string) => number | null;
+  /**
+   * Also list files this device downloaded that are outside the folder. The
+   * list wants them; automatic deletion must not (#2430).
+   */
+  includeRecordedElsewhere?: boolean;
 }
 
 function baseName(path: string): string {
@@ -197,6 +207,11 @@ function episodeIndex(
   return byPath;
 }
 
+/** The feed folder and filename: what a download keeps in any audio folder. */
+function downloadTail(path: string): string {
+  return folderCaseKey(path.split("/").slice(-2).join("/"));
+}
+
 /** Builds the table's model from the files inside the configured folder. */
 export function buildPodcastDownloadInventory(
   input: PodcastDownloadInventoryInput,
@@ -205,18 +220,29 @@ export function buildPodcastDownloadInventory(
   const prefix = `${folder}/`;
   const rootLabel = folder.split("/").pop() || folder;
   const episodesByPath = episodeIndex(folder, input.episodes);
+  const episodesByTail = new Map(
+    [...episodesByPath].map(([path, episode]) => [downloadTail(path), episode]),
+  );
+  const findEpisode = (path: string, inFolder: boolean): FeedItem | null =>
+    (inFolder
+      ? episodesByPath.get(folderCaseKey(path))
+      : episodesByTail.get(downloadTail(path))) ?? null;
   const groupsByDirectory = new Map<string, PodcastDownloadRow[]>();
 
   for (const file of input.files) {
     const path = normalizePath(file.path);
-    if (!path.startsWith(prefix)) continue;
-    const episode = episodesByPath.get(folderCaseKey(path)) ?? null;
+    const inFolder = path.startsWith(prefix);
+    if (!inFolder && !input.includeRecordedElsewhere) continue;
     const downloadedAt = input.downloadedAt?.(path) ?? null;
+    if (!inFolder && downloadedAt === null) continue;
+    const episode = findEpisode(path, inFolder);
     if (!isPodcastAudioPath(path) && !episode && downloadedAt === null) {
       continue;
     }
 
-    const relative = path.slice(prefix.length);
+    const relative = inFolder
+      ? path.slice(prefix.length)
+      : path.split("/").slice(-2).join("/");
     const separator = relative.indexOf("/");
     const directory = separator === -1 ? "" : relative.slice(0, separator);
 
@@ -228,6 +254,7 @@ export function buildPodcastDownloadInventory(
       episode,
       downloadedAt,
       date: downloadDate(path) ?? episodeDate(episode),
+      inFolder,
     });
     groupsByDirectory.set(directory, rows);
   }
