@@ -78,15 +78,17 @@ _Added in 2.7.0._
 
 <!-- generated: Article and feed details -->
 
-| Variable        | Becomes                                                                                                                                                                  |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `{{title}}`     | The article title                                                                                                                                                        |
-| `{{author}}`    | The author. Several authors are joined with a comma and a space.                                                                                                         |
-| `{{feedTitle}}` | The feed's title                                                                                                                                                         |
-| `{{source}}`    | The same value as `{{feedTitle}}`                                                                                                                                        |
-| `{{guid}}`      | The identifier the feed gives the article                                                                                                                                |
-| `{{tags}}`      | The article's tag names, joined with a comma and a space. It includes `Saved` when **Add saved tag** is on. For a list property, write `tags: [{{tags}}]`.               |
-| `{{language}}`  | The language code, such as `en-US`: from the article page if it was fetched, otherwise from the feed. The line is left out when the language is unknown. Added in 2.8.0. |
+| Variable         | Becomes                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `{{title}}`      | The article title                                                                                                                                                        |
+| `{{author}}`     | The author. Several authors are joined with a comma and a space.                                                                                                         |
+| `{{feedTitle}}`  | The feed's title                                                                                                                                                         |
+| `{{source}}`     | The same value as `{{feedTitle}}`                                                                                                                                        |
+| `{{folder}}`     | The name of the sidebar folder that holds the feed, for example `Programming`. It is empty if the feed is in no folder. Added in 2.9.1.                                  |
+| `{{folderPath}}` | The full path of that folder in the sidebar, for example `Technology/Programming`. It is empty if the feed is in no folder. Added in 2.9.1.                              |
+| `{{guid}}`       | The identifier the feed gives the article                                                                                                                                |
+| `{{tags}}`       | The article's tag names, joined with a comma and a space. It includes `Saved` when **Add saved tag** is on. For a list property, write `tags: [{{tags}}]`.               |
+| `{{language}}`   | The language code, such as `en-US`: from the article page if it was fetched, otherwise from the feed. The line is left out when the language is unknown. Added in 2.8.0. |
 
 <!-- end generated -->
 
@@ -119,6 +121,7 @@ The **Save version** of the template decides it. If the template has none, the *
 | Variable       | Becomes                                                                                                                                |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `{{link}}`     | The article's web address                                                                                                              |
+| `{{feedUrl}}`  | The address of the feed itself. For a private feed, it can contain your personal key. Added in 2.9.1.                                  |
 | `{{audioUrl}}` | The publisher's audio address. It is empty if the article has no audio, and it is never the path of a downloaded file. Added in 2.8.0. |
 | `{{image}}`    | The address of the article's cover image. Added in 2.4.0.                                                                              |
 
@@ -152,11 +155,11 @@ A saved template can have a **Filename pattern**. The `.md` extension is added f
 
 ### Variables in a filename pattern
 
-| Variables                                                                                                                                                                                                                                                                                                           | In a file name                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `{{title}}`, `{{author}}`, `{{feedTitle}}`, `{{source}}`, `{{tags}}`, `{{guid}}`, `{{summary}}`, `{{link}}`, `{{audioUrl}}`, `{{image}}`, `{{date}}`, `{{dateShort}}`, `{{date:FORMAT}}`, `{{isoDate}}`, `{{isoDateTime}}`, `{{firstSeen}}`, `{{firstSeenISO}}`, `{{saveDate}}`, `{{saveTime12}}`, `{{saveTime24}}` | Filled in                                              |
-| `{{content}}`                                                                                                                                                                                                                                                                                                       | Removed                                                |
-| `{{description}}`, `{{excerpt}}`, `{{language}}`, `{{contentSource}}`                                                                                                                                                                                                                                               | Not filled in. The placeholder stays in the file name. |
+| Variables                                                                                                                                                                                                                                                                                                                                                          | In a file name                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| `{{title}}`, `{{author}}`, `{{feedTitle}}`, `{{source}}`, `{{folder}}`, `{{folderPath}}`, `{{feedUrl}}`, `{{tags}}`, `{{guid}}`, `{{summary}}`, `{{link}}`, `{{audioUrl}}`, `{{image}}`, `{{date}}`, `{{dateShort}}`, `{{date:FORMAT}}`, `{{isoDate}}`, `{{isoDateTime}}`, `{{firstSeen}}`, `{{firstSeenISO}}`, `{{saveDate}}`, `{{saveTime12}}`, `{{saveTime24}}` | Filled in                                              |
+| `{{content}}`                                                                                                                                                                                                                                                                                                                                                      | Removed                                                |
+| `{{description}}`, `{{excerpt}}`, `{{language}}`, `{{contentSource}}`                                                                                                                                                                                                                                                                                              | Not filled in. The placeholder stays in the file name. |
 
 ### Rules for the result
 
@@ -174,6 +177,7 @@ The **Save with template** button in the web viewer uses the same variables, wit
 
 - `{{date}}` is the date of the save in the note's text.
 - `{{source}}` and `{{feedTitle}}` are `Web viewer`.
+- `{{folder}}`, `{{folderPath}}` and `{{feedUrl}}` are empty.
 - `{{contentSource}}` is always `Fetched content`.
 - **Include frontmatter** adds the plugin's own properties even if the template already starts with `---`. Turn it off for such a template.
 

@@ -105,6 +105,16 @@ export const TEMPLATE_VARIABLE_HELP_GROUPS: readonly TemplateVariableHelpGroup[]
             "The feed title. This currently produces the same value as {{feedTitle}}.",
         },
         {
+          name: "folder",
+          description:
+            "The name of the sidebar folder that holds the feed, such as Programming. Empty when the feed is in no folder.",
+        },
+        {
+          name: "folderPath",
+          description:
+            "The full path of that folder in the sidebar, such as Technology/Programming. Empty when the feed is in no folder.",
+        },
+        {
           name: "guid",
           description: "The article identifier supplied by the feed.",
         },
@@ -154,6 +164,11 @@ export const TEMPLATE_VARIABLE_HELP_GROUPS: readonly TemplateVariableHelpGroup[]
       heading: "Links and media",
       variables: [
         { name: "link", description: "The article’s URL." },
+        {
+          name: "feedUrl",
+          description:
+            "The URL of the feed itself. For a private feed, it can contain your personal key. Empty for pages saved from the web viewer.",
+        },
         {
           name: "audioUrl",
           description:
