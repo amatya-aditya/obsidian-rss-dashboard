@@ -484,9 +484,7 @@ describe.each(["list", "card", "feed"] as const)(
         ".rss-dashboard-selection-bar",
       );
       bar
-        ?.querySelector<HTMLButtonElement>(
-          ".rss-dashboard-selection-select-all",
-        )
+        ?.querySelector<HTMLInputElement>(".rss-dashboard-selection-page")
         ?.click();
       expect(
         bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
@@ -500,7 +498,7 @@ describe.each(["list", "card", "feed"] as const)(
       ).toBe(true);
 
       bar
-        ?.querySelector<HTMLButtonElement>(".rss-dashboard-selection-clear")
+        ?.querySelector<HTMLInputElement>(".rss-dashboard-selection-page")
         ?.click();
       expect(
         bar?.querySelector(".rss-dashboard-selection-count")?.textContent,
@@ -788,7 +786,30 @@ describe("deleting articles (#2407)", () => {
     await vi.waitFor(() => expect(bar()).toBeNull(), LATER);
   });
 
-  it("selects the page, or all pages", async () => {
+  it("leaves select mode after one selected article is deleted", async () => {
+    const f = await fixture({ canDelete: true, articleCount: 4 });
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-hamburger-button")
+      ?.click();
+    f.view.containerEl
+      .querySelector<HTMLElement>(".rss-dashboard-select-articles-button")
+      ?.click();
+    f.control("a1", ".rss-dashboard-article-selection-checkbox").click();
+    f.view.actionDeleteArticle();
+
+    expect(f.row("a1")).toBeNull();
+    await vi.waitFor(
+      () =>
+        expect(
+          f.view.containerEl.querySelector(
+            ".rss-dashboard-selection-bar, .rss-dashboard-article-selection-checkbox",
+          ),
+        ).toBeNull(),
+      LATER,
+    );
+  });
+
+  it("selects the page, then offers all pages", async () => {
     const f = await fixture({ canDelete: true, articleCount: 5 });
     f.plugin.settings.unreadArticlesPageSize = 2;
     f.view.refresh();
@@ -809,13 +830,27 @@ describe("deleting articles (#2407)", () => {
       ) !== null;
     expect(titleBarHidden()).toBe(true);
 
-    click("Page (2)");
-    expect(label()).toBe("Delete 2 articles");
-    click("All (5)");
-    expect(label()).toBe("Delete 5 articles");
-    click("None");
+    const page = () =>
+      f.view.containerEl.querySelector<HTMLInputElement>(
+        ".rss-dashboard-selection-page",
+      ) as HTMLInputElement;
+    const link = () => button(f.view.containerEl, "Select all 5");
+
+    f.control("a5", ".rss-dashboard-article-selection-checkbox").click();
+    expect([page().checked, page().indeterminate]).toEqual([false, true]);
+    expect(link()).toBeFalsy();
+    page().click();
     expect(label()).toBe("Delete 0 articles");
-    click("Page (2)");
+
+    page().click();
+    expect([page().checked, page().indeterminate]).toEqual([true, false]);
+    expect(label()).toBe("Delete 2 articles");
+    click("Select all 5");
+    expect(label()).toBe("Delete 5 articles");
+    expect(link()).toBeFalsy();
+    page().click();
+    expect(label()).toBe("Delete 0 articles");
+    page().click();
     f.view.actionDeleteArticle();
     expect(listed(f)).toEqual(["a1", "a2", "a3"]);
     await vi.waitFor(() => expect(titleBarHidden()).toBe(false), LATER);

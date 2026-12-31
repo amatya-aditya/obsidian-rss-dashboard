@@ -33,7 +33,7 @@ The next article is selected. If the deleted article was open, the next one open
 ## Delete several articles
 
 1. In the dashboard, select **Menu**, then **Select articles**.
-2. Select the articles. Hold **Shift** to select all articles between two. **Page** selects the articles on the current page, **All** selects everything in the list, and **None** clears the selection.
+2. Select the articles. Hold **Shift** to select all articles between two. The checkbox above the list selects the current page, and then **Select all** offers the other pages. Clear the checkbox to start again.
 3. Select **Delete**, or press `D`.
 
 ## Delete all read articles in a feed or folder

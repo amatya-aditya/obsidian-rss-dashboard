@@ -877,7 +877,12 @@ export class ArticleList {
         event.stopPropagation();
         this.callbacks.onToggleArticleSelection?.(article, event.shiftKey);
       });
-      title.before(checkbox);
+      // A list row starts with its checkbox. A card has it above the title.
+      const rowContent = articleEl.querySelector(
+        ":scope.rss-dashboard-article-item > .rss-dashboard-article-content",
+      );
+      if (rowContent) rowContent.prepend(checkbox);
+      else title.before(checkbox);
 
       articleEl.addEventListener(
         "click",

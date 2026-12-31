@@ -26,7 +26,10 @@
   background: var(--background-primary);
 }
 
-.rss-dashboard-selection-bar .rss-dashboard-selection-count,
+.rss-dashboard-selection-bar .rss-dashboard-selection-count {
+  font-weight: var(--font-semibold);
+}
+
 .rss-dashboard-undo-bar .rss-dashboard-undo-message {
   margin-inline-end: auto;
   font-weight: var(--font-semibold);
@@ -38,36 +41,92 @@
 }
 
 .rss-dashboard-content .rss-dashboard-selection-bar {
-  flex-direction: column;
-  align-items: stretch;
+  container: rss-dashboard-selection-bar / inline-size;
+  display: block;
 }
 
-.rss-dashboard-selection-actions,
-.rss-dashboard-selection-scopes {
+.rss-dashboard-selection-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
+/* Lines the checkbox up with those of the compact rows, wide and narrow. */
+.rss-dashboard-content-compact .rss-dashboard-selection-row {
+  margin-inline-start: -4px;
+}
+
+@container rss-dashboard-selection-bar (max-width: 576px) {
+  .rss-dashboard-content-compact .rss-dashboard-selection-row {
+    margin-inline-start: 2px;
+  }
+}
+
+.rss-dashboard-selection-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.rss-dashboard-selection-toggle .rss-dashboard-selection-page {
+  margin: 0;
+  accent-color: var(--interactive-accent);
+}
+
 .rss-dashboard-selection-actions {
-  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: 8px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--background-modifier-border);
 }
 
-.rss-dashboard-selection-bar button.rss-dashboard-selection-cancel {
-  min-width: 32px;
-}
-
-.is-mobile .rss-dashboard-selection-bar button.rss-dashboard-selection-cancel {
-  min-width: 44px;
-  min-height: 44px;
-}
-
-.rss-dashboard-selection-bar button.rss-dashboard-selection-delete {
+.rss-dashboard-selection-actions button {
   gap: 6px;
 }
 
-.rss-dashboard-selection-delete > span {
+.rss-dashboard-selection-actions button > span {
   display: inline-flex;
+}
+
+.rss-dashboard-selection-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 8px;
+  color: var(--text-muted);
+}
+
+.rss-dashboard-selection-hint:empty {
+  display: none;
+}
+
+.rss-dashboard-selection-hint button.rss-dashboard-selection-select-all {
+  padding: 0 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-accent);
+  font-weight: var(--font-semibold);
+}
+
+@container rss-dashboard-selection-bar (max-width: 500px) {
+  .rss-dashboard-selection-actions {
+    margin-inline-start: auto;
+    padding-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .rss-dashboard-selection-remove .rss-dashboard-selection-action-text {
+    display: none;
+  }
+
+  .rss-dashboard-selection-hint {
+    flex-basis: 100%;
+    margin: -4px 0;
+  }
 }
 
 /* The gap above the status bar, which the hidden title bar's padding gave. */
