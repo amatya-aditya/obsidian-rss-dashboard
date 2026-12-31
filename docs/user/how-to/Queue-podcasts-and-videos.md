@@ -53,8 +53,7 @@ Both skip items that you finished or that are already in the queue. The message 
 ## Add new episodes automatically
 
 1. Right-click a podcast or video feed in the sidebar and select **Edit feed**.
-2. Open **Feed options**.
-3. Set **Auto-add to queue** to **Add to the end** or **Play next**, then select **Save**.
+2. On the **Feed** tab, set **Auto-add to queue** to **Add to the end** or **Play next**, then select **Save**.
 
 After each refresh, the feed's new episodes go into the queue, and the refresh message says how many. When several arrive together, the oldest plays first. Nothing starts to play by itself.
 

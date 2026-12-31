@@ -3,13 +3,12 @@ import type {
   ArticleContentFirst,
   FeedEncoding,
   SavedTemplate,
-  Tag,
 } from "../../types/types";
 import {
   FEED_REFRESH_DISABLED_INTERVAL,
   getPerFeedRefreshIntervalDropdownValue,
 } from "../../utils/refresh-intervals";
-import { addTagMultiSelectControl } from "../../components/tag-multi-select-control";
+import { addSettingHelp } from "./feed-window";
 
 /**
  * Read/write access to the per-feed option state AddFeedModal owns. The modal
@@ -31,16 +30,14 @@ export interface AddFeedOptionsState {
   getExcludeFromRefresh(): boolean;
   getCustomTemplate(): string;
   setCustomTemplate(value: string): void;
-  setCustomTags(value: string[]): void;
-  getCustomTags(): string[];
 }
 
 export function renderFeedEncodingSetting(
   perFeedControlsBody: HTMLElement,
   state: AddFeedOptionsState,
 ): void {
-  new Setting(perFeedControlsBody)
-    .setName("Feed encoding")
+  const setting = new Setting(perFeedControlsBody)
+    .setName("Encoding")
     .setDesc(
       "Use automatic detection unless this RSS or atom feed must be decoded as windows-1251.",
     )
@@ -55,6 +52,7 @@ export function renderFeedEncodingSetting(
           }
         });
     });
+  addSettingHelp(setting);
 }
 
 export function renderArticleContentFirstSetting(
@@ -64,8 +62,8 @@ export function renderArticleContentFirstSetting(
     "getArticleContentFirst" | "setArticleContentFirst"
   >,
 ): void {
-  new Setting(perFeedControlsBody)
-    .setName("Article content shown first")
+  const setting = new Setting(perFeedControlsBody)
+    .setName("Shown first")
     .setDesc(
       "Choose which version the reader opens this feed's articles on. Use global setting follows the reader toggle in the display settings.",
     )
@@ -81,6 +79,7 @@ export function renderArticleContentFirstSetting(
           );
         });
     });
+  addSettingHelp(setting);
 }
 
 interface PresetOrCustomConfig {
@@ -159,10 +158,11 @@ export function renderAutoDeleteSetting(
   >,
 ): Setting {
   const setting = new Setting(perFeedControlsBody)
-    .setName("Auto delete articles duration")
+    .setName("Auto-delete")
     .setDesc(
       "Days to keep articles before auto-delete. Articles are dated by their publish date, or by the date first seen for undated items when that general setting is on. Articles covered by a retention protection in the general settings are never deleted. This also limits the timeframe window for shown articles.",
     );
+  addSettingHelp(setting);
   renderPresetOrCustomDropdown(setting, {
     options: [
       ["0", "Disabled"],
@@ -192,10 +192,11 @@ export function renderMaxItemsSetting(
   state: Pick<AddFeedOptionsState, "getMaxItemsLimit" | "setMaxItemsLimit">,
 ): Setting {
   const setting = new Setting(perFeedControlsBody)
-    .setName("Max items limit")
+    .setName("Max items")
     .setDesc(
       "Maximum number of items to keep per feed. Articles covered by a retention protection in the general settings are kept and do not count toward the limit.",
     );
+  addSettingHelp(setting);
   renderPresetOrCustomDropdown(setting, {
     options: [
       ["0", "Unlimited"],
@@ -223,10 +224,11 @@ export function renderScanIntervalSetting(
   state: Pick<AddFeedOptionsState, "getScanInterval" | "setScanInterval">,
 ): Setting {
   const setting = new Setting(perFeedControlsBody)
-    .setName("Auto-refresh interval")
+    .setName("Interval")
     .setDesc(
       "How often this feed refreshes automatically, in minutes. Use global setting follows the auto-refresh interval in the general settings, off turns automatic refresh off for this feed, and custom lets you enter a number of minutes. Exclude from refresh, below, overrides this and keeps the feed off.",
     );
+  addSettingHelp(setting);
   renderPresetOrCustomDropdown(setting, {
     options: [
       ["0", "Use global setting"],
@@ -256,7 +258,7 @@ export function renderExcludeFromRefreshSetting(
   perFeedControlsBody: HTMLElement,
   state: AddFeedOptionsState,
 ): void {
-  new Setting(perFeedControlsBody)
+  const setting = new Setting(perFeedControlsBody)
     .setName("Exclude from refresh")
     .setDesc(
       "Skip this feed during automatic refresh and bulk refresh actions. You can still refresh it directly from its feed view.",
@@ -266,6 +268,7 @@ export function renderExcludeFromRefreshSetting(
         state.setExcludeFromRefresh(value);
       });
     });
+  addSettingHelp(setting);
 }
 
 export function renderArticleTemplateSetting(
@@ -273,8 +276,8 @@ export function renderArticleTemplateSetting(
   state: AddFeedOptionsState,
   savedTemplates: SavedTemplate[],
 ): void {
-  new Setting(perFeedControlsBody)
-    .setName("Article template")
+  const setting = new Setting(perFeedControlsBody)
+    .setName("Template")
     .setDesc(
       "This feed's template takes precedence over the global default for its saved articles.",
     )
@@ -288,29 +291,5 @@ export function renderArticleTemplateSetting(
         state.setCustomTemplate(value);
       });
     });
-}
-
-export function renderAutoTagsSetting(
-  perFeedControlsBody: HTMLElement,
-  state: AddFeedOptionsState,
-  availableTags: Tag[],
-  tagAppearanceSettings?: import("../../utils/tag-colors").TagAppearanceSettings,
-): void {
-  const autoTagSetting = new Setting(perFeedControlsBody)
-    .setName("Custom auto-tags")
-    .setDesc(
-      "Additional tags applied automatically to every article this feed keeps, on each refresh (single feed override)",
-    );
-
-  addTagMultiSelectControl({
-    setting: autoTagSetting,
-    availableTags,
-    tagAppearanceSettings,
-    selectedTagNames: state.getCustomTags(),
-    triggerEmptyLabel: "None",
-    menuTitle: "Select auto-tags",
-    onChange: (selectedNames) => {
-      state.setCustomTags(selectedNames);
-    },
-  });
+  addSettingHelp(setting);
 }

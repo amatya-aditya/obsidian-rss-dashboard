@@ -56,13 +56,13 @@ obsidian://rss-dashboard?vault=<encoded-vault-name>
    | A podcast          | Its feed address, or its Apple Podcasts or Pocket Casts page              |
    | A Mastodon account | The address of the account's profile page                                 |
 
-3. Select **Load**, or press `Enter`. **Status** shows `✅ OK`. The plugin fills in **Title**, shows how old the **Latest entry** is, and suggests a **Folder** for that kind of feed.
+3. Select **Load**, or press `Enter`. The line under the address says what the plugin found, such as **RSS feed found**, and how old the newest article is. The plugin also fills in **Title** and suggests a **Folder** for that kind of feed.
 4. Keep the suggested folder, or type another name. A folder that does not exist yet is created when you save.
-5. Select **Save**. A notice says that the feed was added, and its articles appear in the dashboard.
+5. Select **Add feed**. A notice says that the feed was added, and its articles appear in the dashboard.
 
-<!-- screenshot: add-feed-window | The Add feed window after Load, with the title filled in, an OK status and a folder suggested | desktop, dark theme -->
+<!-- screenshot: add-feed-window | The Add feed window after Load, with the title filled in, the feed found and a folder suggested | desktop, dark theme -->
 
-> **Screenshot placeholder:** The Add feed window after Load, with the title filled in, an OK status and a folder suggested.
+> **Screenshot placeholder:** The Add feed window after Load, with the title filled in, the feed found and a folder suggested.
 
 > [!NOTE]
 > A new feed shows articles from the last 30 days, and keeps up to 50 of them. If a site publishes rarely, its feed can look empty. See [Troubleshooting and FAQ](../help/Troubleshooting-and-FAQ.md#a-feed-loads-but-shows-no-articles).

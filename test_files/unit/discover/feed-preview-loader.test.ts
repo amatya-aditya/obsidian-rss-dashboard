@@ -222,21 +222,25 @@ describe("resolveAndLoadPreview()", () => {
   });
 });
 
-describe("formatLatestEntryLabel()", () => {
-  it("returns Today when latest pubdate is within same day offset", async () => {
-    const { formatLatestEntryLabel } =
+describe("describeNewestItem()", () => {
+  it("says today when latest pubdate is within same day offset", async () => {
+    const { describeNewestItem } =
       await import("../../../src/modals/feed-manager/feed-preview-loader");
     const now = new Date("2026-03-22T12:00:00.000Z").getTime();
     const latest = "2026-03-22T00:30:00.000Z";
-    expect(formatLatestEntryLabel(latest, now)).toBe("Today");
+    expect(describeNewestItem(latest, "article", now)).toBe(
+      "newest article today",
+    );
   });
 
-  it("returns N days ago for older dates", async () => {
-    const { formatLatestEntryLabel } =
+  it("counts the days for older dates", async () => {
+    const { describeNewestItem } =
       await import("../../../src/modals/feed-manager/feed-preview-loader");
     const now = new Date("2026-03-22T12:00:00.000Z").getTime();
     const latest = "2026-03-20T00:30:00.000Z";
-    expect(formatLatestEntryLabel(latest, now)).toBe("2 days ago");
+    expect(describeNewestItem(latest, "article", now)).toBe(
+      "newest article 2 days ago",
+    );
   });
 });
 

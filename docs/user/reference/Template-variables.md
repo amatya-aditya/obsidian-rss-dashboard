@@ -133,7 +133,7 @@ By default, the note shows the article's main image above the content. If you pl
 RSS Dashboard uses the first one that exists:
 
 1. The template you choose in the save window, for that save only.
-2. The feed's **Article template**.
+2. The feed's **Template**.
 3. The saved template marked **Global default**.
 4. The text in **Default article template**.
 5. If that text is empty, a minimal note: the title, the content and a link to the source.

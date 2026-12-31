@@ -780,12 +780,6 @@ body .modal.rss-dashboard-template-editor-dialog {
   background: color-mix(in srgb, var(--color-red) 10%, transparent);
 }
 
-/* Warning status style for YouTube URL detection */
-.rss-dashboard-status-warning {
-  color: var(--text-warning, #e6a700);
-  font-weight: 500;
-}
-
 /* Tag Application Confirm Modal */
 .rss-tag-application-warning {
   font-size: 0.9em;

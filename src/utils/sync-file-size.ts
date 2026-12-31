@@ -29,7 +29,7 @@ function formatMegabytes(bytes: number): string {
 const LIMIT_EXPLANATION =
   "Obsidian Sync Standard does not sync files over 5 MB";
 const REDUCE_HINT =
-  "lower Max items limit in Edit feed > Feed options. This removes the oldest articles";
+  "lower Max items in Edit feed > Options. This removes the oldest articles";
 
 export function largeFeedFileWarning(bytes: number): string {
   return `This feed's file is ${formatMegabytes(bytes)}. ${LIMIT_EXPLANATION}, so changes to this feed may not reach your other devices. To make the file smaller, ${REDUCE_HINT}.`;

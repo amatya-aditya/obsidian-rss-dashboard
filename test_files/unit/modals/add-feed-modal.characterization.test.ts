@@ -67,14 +67,8 @@ function getButton(containerEl: HTMLElement, label: string): HTMLButtonElement {
 }
 
 function getStatusDiv(modal: AddFeedModal): HTMLElement {
-  const el = modal.contentEl.querySelector(".add-feed-status");
+  const el = modal.contentEl.querySelector(".rss-feed-result");
   if (!(el instanceof HTMLElement)) throw new Error("Status div not found");
-  return el;
-}
-
-function getLatestEntryDiv(modal: AddFeedModal): HTMLElement {
-  const el = modal.contentEl.querySelector(".add-feed-latest-entry");
-  if (!(el instanceof HTMLElement)) throw new Error("Latest entry not found");
   return el;
 }
 
@@ -131,17 +125,16 @@ describe("AddFeedModal load state (characterization)", () => {
     const resolveSpy = vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview");
     const modal = createModal();
     const statusDiv = getStatusDiv(modal);
-    statusDiv.addClass("status-ok");
-    statusDiv.addClass("status-loading");
+    expect(statusDiv.textContent).toBe(
+      "Works with RSS, podcast and YouTube links.",
+    );
 
     getButton(modal.contentEl, "Load").click();
     await flushPromises();
 
     expect(resolveSpy).not.toHaveBeenCalled();
-    expect(statusDiv.textContent).toBe("❌ Please enter a feed URL");
-    expect(statusDiv.hasClass("status-error")).toBe(true);
-    expect(statusDiv.hasClass("status-ok")).toBe(false);
-    expect(statusDiv.hasClass("status-loading")).toBe(false);
+    expect(statusDiv.textContent).toBe("Please enter a feed URL");
+    expect(statusDiv.dataset.state).toBe("error");
   });
 
   it("treats a whitespace-only URL as empty", async () => {
@@ -153,7 +146,7 @@ describe("AddFeedModal load state (characterization)", () => {
     await flushPromises();
 
     expect(resolveSpy).not.toHaveBeenCalled();
-    expect(getStatusDiv(modal).textContent).toBe("❌ Please enter a feed URL");
+    expect(getStatusDiv(modal).textContent).toBe("Please enter a feed URL");
   });
 
   it("disables the Load button with a loading class while the preview is pending, then restores it", async () => {
@@ -174,8 +167,8 @@ describe("AddFeedModal load state (characterization)", () => {
 
     expect(loadBtn.disabled).toBe(true);
     expect(loadBtn.hasClass("loading")).toBe(true);
-    expect(getStatusDiv(modal).textContent).toBe("⏳ Loading...");
-    expect(getStatusDiv(modal).hasClass("status-loading")).toBe(true);
+    expect(getStatusDiv(modal).textContent).toBe("Loading...");
+    expect(getStatusDiv(modal).dataset.state).toBe("loading");
 
     resolvePreview(previewResult());
     await flushPromises();
@@ -184,9 +177,9 @@ describe("AddFeedModal load state (characterization)", () => {
     expect(loadBtn.hasClass("loading")).toBe(false);
   });
 
-  it("fills URL, title, latest entry and an OK status from a successful preview", async () => {
+  it("fills the URL and title and names the kind and age of the feed from a successful preview", async () => {
     vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview").mockResolvedValue(
-      previewResult({ latestPubDate: "2024-03-05T12:00:00Z" }),
+      previewResult({ latestPubDate: new Date().toISOString() }),
     );
     const modal = createModal();
     typeUrl(modal, "https://example.com/feed.xml");
@@ -198,14 +191,9 @@ describe("AddFeedModal load state (characterization)", () => {
     expect(urlInput.value).toBe("https://example.com/final.xml");
     expect(urlInput.hasClass("loaded")).toBe(true);
     expect(getTextInput(modal.contentEl, "Title").value).toBe("Resolved title");
-    expect(getLatestEntryDiv(modal).textContent).toBe(
-      feedPreviewLoader.formatLatestEntryLabel("2024-03-05T12:00:00Z"),
-    );
     const statusDiv = getStatusDiv(modal);
-    expect(statusDiv.textContent).toBe("✅ OK");
-    expect(statusDiv.hasClass("status-ok")).toBe(true);
-    expect(statusDiv.hasClass("status-loading")).toBe(false);
-    expect(statusDiv.hasClass("status-error")).toBe(false);
+    expect(statusDiv.textContent).toBe("RSS feed found, newest article today");
+    expect(statusDiv.dataset.state).toBe("ok");
   });
 
   it("shows the empty-feed warning when the preview has no entries", async () => {
@@ -220,13 +208,12 @@ describe("AddFeedModal load state (characterization)", () => {
 
     const statusDiv = getStatusDiv(modal);
     expect(statusDiv.textContent).toBe(
-      "⚠ Feed validation passed, however no content detected.",
+      "Feed validation passed, however no content detected.",
     );
-    expect(statusDiv.hasClass("rss-dashboard-status-warning")).toBe(true);
-    expect(statusDiv.hasClass("status-ok")).toBe(false);
+    expect(statusDiv.dataset.state).toBe("warning");
   });
 
-  it("shows the error, resets the latest entry and re-enables Load when the preview fails", async () => {
+  it("shows the error and re-enables Load when the preview fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview").mockRejectedValue(
       new Error("boom"),
@@ -239,11 +226,8 @@ describe("AddFeedModal load state (characterization)", () => {
     await flushPromises();
 
     const statusDiv = getStatusDiv(modal);
-    expect(statusDiv.textContent).toBe("❌ boom");
-    expect(statusDiv.hasClass("status-error")).toBe(true);
-    expect(statusDiv.hasClass("status-loading")).toBe(false);
-    expect(statusDiv.hasClass("status-ok")).toBe(false);
-    expect(getLatestEntryDiv(modal).textContent).toBe("-");
+    expect(statusDiv.textContent).toBe("boom");
+    expect(statusDiv.dataset.state).toBe("error");
     expect(loadBtn.disabled).toBe(false);
     expect(loadBtn.hasClass("loading")).toBe(false);
     expect(errorSpy).toHaveBeenCalled();
@@ -260,7 +244,7 @@ describe("AddFeedModal load state (characterization)", () => {
     getButton(modal.contentEl, "Load").click();
     await flushPromises();
 
-    expect(getStatusDiv(modal).textContent).toBe("❌ plain failure");
+    expect(getStatusDiv(modal).textContent).toBe("plain failure");
   });
 
   it("passes the CORS proxy settings and encoding from the plugin to the preview request", async () => {
@@ -290,37 +274,35 @@ describe("AddFeedModal load state (characterization)", () => {
 });
 
 describe("AddFeedModal feed options (characterization)", () => {
-  it("renders the option settings in order inside the Feed options details", () => {
+  it("groups the settings on the Options tab", () => {
     const modal = createModal();
 
-    const details = modal.contentEl.querySelector(
-      "details.rss-per-feed-controls-details",
-    );
-    expect(details?.querySelector("summary")?.textContent).toBe("Feed options");
     const names = Array.from(
-      details?.querySelectorAll(".setting-item-name") ?? [],
+      modal.contentEl.querySelectorAll(
+        ".rss-feed-window-panel-options :is(h3, .setting-item-name)",
+      ),
     ).map((el) => el.textContent);
     expect(names).toEqual([
-      "Feed encoding",
-      "Auto delete articles duration",
-      "Max items limit",
-      "Auto-refresh interval",
+      "Refresh",
+      "Interval",
       "Exclude from refresh",
-      "Article content shown first",
-      "Article template",
-      "Custom auto-tags",
+      "Articles",
+      "Auto-delete",
+      "Max items",
+      "Shown first",
+      "Template",
+      "Advanced",
+      "Encoding",
     ]);
   });
 
   it("starts auto delete on 1 month and max items on 50 items by default", () => {
     const modal = createModal();
 
-    expect(
-      getSelect(modal.contentEl, "Auto delete articles duration").value,
-    ).toBe("30");
-    expect(getSelect(modal.contentEl, "Max items limit").value).toBe("50");
-    expect(getCustomInput(modal, "Auto delete articles duration")).toBeNull();
-    expect(getCustomInput(modal, "Max items limit")).toBeNull();
+    expect(getSelect(modal.contentEl, "Auto-delete").value).toBe("30");
+    expect(getSelect(modal.contentEl, "Max items").value).toBe("50");
+    expect(getCustomInput(modal, "Auto-delete")).toBeNull();
+    expect(getCustomInput(modal, "Max items")).toBeNull();
   });
 
   it("selects Custom... for plugin defaults that are not presets, and Disabled/Unlimited for 0", () => {
@@ -330,18 +312,13 @@ describe("AddFeedModal feed options (characterization)", () => {
         settings: { defaultAutoDeleteDuration: 45, maxItems: 75 },
       },
     );
-    expect(
-      getSelect(custom.contentEl, "Auto delete articles duration").value,
-    ).toBe("custom");
-    expect(getSelect(custom.contentEl, "Max items limit").value).toBe("custom");
+    expect(getSelect(custom.contentEl, "Auto-delete").value).toBe("custom");
+    expect(getSelect(custom.contentEl, "Max items").value).toBe("custom");
     // Fixed in #1264: a non-preset default shows its number input, prefilled.
-    const autoDeleteInput = getCustomInput(
-      custom,
-      "Auto delete articles duration",
-    );
+    const autoDeleteInput = getCustomInput(custom, "Auto-delete");
     expect(autoDeleteInput?.value).toBe("45");
     expect(autoDeleteInput?.hasClass("visible")).toBe(true);
-    const maxItemsInput = getCustomInput(custom, "Max items limit");
+    const maxItemsInput = getCustomInput(custom, "Max items");
     expect(maxItemsInput?.value).toBe("75");
     expect(maxItemsInput?.hasClass("visible")).toBe(true);
     custom.close();
@@ -353,19 +330,18 @@ describe("AddFeedModal feed options (characterization)", () => {
         settings: { defaultAutoDeleteDuration: 0, maxItems: 0 },
       },
     );
-    expect(
-      getSelect(zero.contentEl, "Auto delete articles duration").value,
-    ).toBe("0");
-    expect(getSelect(zero.contentEl, "Max items limit").value).toBe("0");
+    expect(getSelect(zero.contentEl, "Auto-delete").value).toBe("0");
+    expect(getSelect(zero.contentEl, "Max items").value).toBe("0");
   });
 
   it("lists the expected auto delete and max items options", () => {
     const modal = createModal();
 
     expect(
-      Array.from(
-        getSelect(modal.contentEl, "Auto delete articles duration").options,
-      ).map((o) => [o.value, o.text]),
+      Array.from(getSelect(modal.contentEl, "Auto-delete").options).map((o) => [
+        o.value,
+        o.text,
+      ]),
     ).toEqual([
       ["0", "Disabled"],
       ["1", "1 day"],
@@ -380,9 +356,10 @@ describe("AddFeedModal feed options (characterization)", () => {
       ["custom", "Custom..."],
     ]);
     expect(
-      Array.from(getSelect(modal.contentEl, "Max items limit").options).map(
-        (o) => [o.value, o.text],
-      ),
+      Array.from(getSelect(modal.contentEl, "Max items").options).map((o) => [
+        o.value,
+        o.text,
+      ]),
     ).toEqual([
       ["0", "Unlimited"],
       ["10", "10 items"],
@@ -400,16 +377,13 @@ describe("AddFeedModal feed options (characterization)", () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
     typeUrl(modal, "https://example.com/feed.xml");
-    changeSelect(
-      getSelect(modal.contentEl, "Auto delete articles duration"),
-      "7",
-    );
-    changeSelect(getSelect(modal.contentEl, "Max items limit"), "200");
+    changeSelect(getSelect(modal.contentEl, "Auto-delete"), "7");
+    changeSelect(getSelect(modal.contentEl, "Max items"), "200");
     const titleInput = getTextInput(modal.contentEl, "Title");
     titleInput.value = "Feed";
     titleInput.dispatchEvent(new Event("input"));
 
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledWith(
@@ -420,10 +394,10 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("creates the auto delete custom input once, prefilled from the current duration, and parses edits", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    const select = getSelect(modal.contentEl, "Auto delete articles duration");
+    const select = getSelect(modal.contentEl, "Auto-delete");
 
     changeSelect(select, "custom");
-    const input = getCustomInput(modal, "Auto delete articles duration");
+    const input = getCustomInput(modal, "Auto-delete");
     expect(input).not.toBeNull();
     expect(input?.type).toBe("number");
     expect(input?.min).toBe("1");
@@ -434,16 +408,15 @@ describe("AddFeedModal feed options (characterization)", () => {
 
     changeSelect(select, "custom");
     expect(
-      getSetting(
-        modal.contentEl,
-        "Auto delete articles duration",
-      ).querySelectorAll("input.rss-custom-input").length,
+      getSetting(modal.contentEl, "Auto-delete").querySelectorAll(
+        "input.rss-custom-input",
+      ).length,
     ).toBe(1);
 
     input!.value = "21";
     input!.dispatchEvent(new Event("change"));
     typeUrl(modal, "https://example.com/feed.xml");
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ autoDeleteDuration: 21 }),
@@ -452,10 +425,10 @@ describe("AddFeedModal feed options (characterization)", () => {
 
   it("hides the auto delete custom input when a preset is picked again and shows it again for Custom...", () => {
     const modal = createModal();
-    const select = getSelect(modal.contentEl, "Auto delete articles duration");
+    const select = getSelect(modal.contentEl, "Auto-delete");
 
     changeSelect(select, "custom");
-    const input = getCustomInput(modal, "Auto delete articles duration")!;
+    const input = getCustomInput(modal, "Auto-delete")!;
     changeSelect(select, "14");
 
     expect(input.hasClass("hidden")).toBe(true);
@@ -469,10 +442,10 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("creates the max items custom input prefilled, parses edits, and hides it for a preset", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    const select = getSelect(modal.contentEl, "Max items limit");
+    const select = getSelect(modal.contentEl, "Max items");
 
     changeSelect(select, "custom");
-    const input = getCustomInput(modal, "Max items limit")!;
+    const input = getCustomInput(modal, "Max items")!;
     expect(input.placeholder).toBe("Enter number");
     expect(input.min).toBe("1");
     // Fixed in #1265: prefilled from the current limit, like auto delete.
@@ -482,7 +455,7 @@ describe("AddFeedModal feed options (characterization)", () => {
     input.value = "abc";
     input.dispatchEvent(new Event("change"));
     typeUrl(modal, "https://example.com/feed.xml");
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ maxItemsLimit: 0 }),
@@ -496,11 +469,11 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("creates the auto-refresh custom input prefilled only for positive intervals and parses edits", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    const select = getSelect(modal.contentEl, "Auto-refresh interval");
+    const select = getSelect(modal.contentEl, "Interval");
     expect(select.value).toBe("0");
 
     changeSelect(select, "custom");
-    const input = getCustomInput(modal, "Auto-refresh interval")!;
+    const input = getCustomInput(modal, "Interval")!;
     expect(input.placeholder).toBe("Enter minutes");
     expect(input.min).toBe("1");
     expect(input.value).toBe("");
@@ -509,7 +482,7 @@ describe("AddFeedModal feed options (characterization)", () => {
     input.value = "90";
     input.dispatchEvent(new Event("change"));
     typeUrl(modal, "https://example.com/feed.xml");
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ scanInterval: 90 }),
@@ -532,7 +505,7 @@ describe("AddFeedModal feed options (characterization)", () => {
         },
       },
     });
-    const select = getSelect(modal.contentEl, "Article template");
+    const select = getSelect(modal.contentEl, "Template");
 
     expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
       ["", "Use global default template"],
@@ -543,7 +516,7 @@ describe("AddFeedModal feed options (characterization)", () => {
 
     changeSelect(select, "t2");
     typeUrl(modal, "https://example.com/feed.xml");
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
     expect(onAdd).toHaveBeenCalledWith(
       expect.objectContaining({ customTemplate: "t2" }),
@@ -553,16 +526,13 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("clamps a negative custom auto delete value to 0", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    changeSelect(
-      getSelect(modal.contentEl, "Auto delete articles duration"),
-      "custom",
-    );
-    const input = getCustomInput(modal, "Auto delete articles duration")!;
+    changeSelect(getSelect(modal.contentEl, "Auto-delete"), "custom");
+    const input = getCustomInput(modal, "Auto-delete")!;
     input.value = "-5";
     input.dispatchEvent(new Event("change"));
     typeUrl(modal, "https://example.com/feed.xml");
 
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     // Fixed in #1265: min=1 is enforced on change, so a negative becomes 0.
@@ -574,17 +544,17 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("clamps negative custom max items and refresh interval values to 0", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    changeSelect(getSelect(modal.contentEl, "Max items limit"), "custom");
-    changeSelect(getSelect(modal.contentEl, "Auto-refresh interval"), "custom");
-    const maxItems = getCustomInput(modal, "Max items limit")!;
-    const interval = getCustomInput(modal, "Auto-refresh interval")!;
+    changeSelect(getSelect(modal.contentEl, "Max items"), "custom");
+    changeSelect(getSelect(modal.contentEl, "Interval"), "custom");
+    const maxItems = getCustomInput(modal, "Max items")!;
+    const interval = getCustomInput(modal, "Interval")!;
     maxItems.value = "-3";
     maxItems.dispatchEvent(new Event("change"));
     interval.value = "-1";
     interval.dispatchEvent(new Event("change"));
     typeUrl(modal, "https://example.com/feed.xml");
 
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     // -1 would silently select the "Off" refresh preset, so it must not pass through.
@@ -596,10 +566,10 @@ describe("AddFeedModal feed options (characterization)", () => {
   it("keeps the Off refresh preset selectable", async () => {
     const onAdd: OnAddFn = vi.fn(async () => true);
     const modal = createModal(onAdd);
-    changeSelect(getSelect(modal.contentEl, "Auto-refresh interval"), "-1");
+    changeSelect(getSelect(modal.contentEl, "Interval"), "-1");
     typeUrl(modal, "https://example.com/feed.xml");
 
-    getButton(modal.contentEl, "Save").click();
+    getButton(modal.contentEl, "Add feed").click();
     await flushPromises();
 
     expect(onAdd).toHaveBeenCalledWith(

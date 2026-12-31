@@ -88,7 +88,7 @@ Each feed keeps its own copy of both limits. A new feed takes the global values 
 > [!WARNING]
 > If you shorten **Default auto delete duration (new feeds)**, a window asks "Apply retention change?". **Apply now** runs retention on all feeds, but with the days that each feed already has. It does not give the new number to existing feeds.
 
-To change an existing feed, right-click it, select **Edit feed**, open **Feed options**, and change **Auto delete articles duration** or **Max items limit**.
+To change an existing feed, right-click it, select **Edit feed**, select the **Options** tab, and change **Auto-delete** or **Max items**.
 
 ## When retention runs
 

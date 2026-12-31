@@ -656,7 +656,7 @@ describe("edits made while synced files load (#2227)", () => {
 
     (modal as unknown as { title: string }).title = "Renamed in the window";
     modal.contentEl
-      .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+      .querySelector<HTMLButtonElement>(".rss-feed-window-save")
       ?.click();
     await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
 
@@ -686,7 +686,7 @@ describe("edits made while synced files load (#2227)", () => {
 
     Object.assign(modal, { refreshTimeoutSeconds: 90, maxItemsLimit: 70 });
     modal.contentEl
-      .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+      .querySelector<HTMLButtonElement>(".rss-feed-window-save")
       ?.click();
     await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS);
 
@@ -773,7 +773,7 @@ describe("an Edit feed window that stays open while files sync (#2240)", () => {
     modal.open();
     const save = async (): Promise<void> => {
       modal.contentEl
-        .querySelector<HTMLButtonElement>(".rss-edit-feed-save-button")
+        .querySelector<HTMLButtonElement>(".rss-feed-window-save")
         ?.click();
       await vi.advanceTimersByTimeAsync(RELOAD_DEBOUNCE_MS * 2);
     };

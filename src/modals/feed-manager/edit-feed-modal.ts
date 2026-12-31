@@ -10,19 +10,23 @@ import type {
 } from "../../types/types";
 import { FolderSuggest } from "../../components/folder-suggest";
 import { renderKeywordFilterEditor } from "../../components/keyword-filter-editor";
-import { shouldUseMobileSidebarLayout } from "../../utils/platform-utils";
-import { removeNativeModalCloseButton } from "../../utils/modal-close-button";
 import { settingsUiCompatibility } from "../../settings/settings-ui-compat";
 import { isValidFeedTitle } from "../../utils/validation";
-import { renderSupportedFormatBadges } from "./supported-format-badges";
-import type { SupportedFeedType } from "./supported-format-badges";
+import { renderFeedWindowTabs, type FeedWindowTabs } from "./feed-window";
+import { renderFeedResultLine, type FeedResultLine } from "./feed-result-line";
+import { renderFeedTagsField } from "./feed-tags-field";
+import { MediaService } from "../../services/media-service";
+import { canAutoQueue } from "../../services/playback-queue-service";
 import { renderFeedErrorKinds } from "../../components/feed-error-section";
 import { getFeedErrorDetail } from "../../utils/feed-error";
 import { addInputClearButton } from "../../utils/input-clear-button";
 import { decorateFolderSelectorInput } from "./folder-selector-field";
 import { loadEditFeed } from "./edit-feed-load";
 import type { EditFeedLoadHost } from "./edit-feed-load";
-import { renderEditFeedOptionsSection } from "./edit-feed-options-section";
+import {
+  renderAutoQueueSetting,
+  renderEditFeedOptionsSection,
+} from "./edit-feed-options-section";
 import type { EditFeedOptionsHost } from "./edit-feed-options-section";
 import { saveEditedFeed } from "./edit-feed-save";
 import type { EditFeedSaveHost } from "./edit-feed-save";
@@ -34,7 +38,7 @@ import { findLiveFeed } from "../../utils/live-feed";
 /**
  * The edit modal's read-only label for the refresh kind. The dialog uses the
  * shorter `Refresh failed`; this surface names it as the stored last attempt so
- * it reads apart from the live `Status` line above it.
+ * it reads apart from the live result of Load above it.
  */
 const STORED_REFRESH_FAILURE_LABEL = "Last refresh failed";
 
@@ -57,8 +61,6 @@ export class EditFeedModal extends AccessibleModal {
   private url: string;
   private title: string;
   private folder: string;
-  private status: string = "";
-  private latestEntry: string = "-";
   private customTags: string[];
   private feedEncoding: FeedEncoding;
   private articleContentFirst: ArticleContentFirst | undefined;
@@ -77,10 +79,8 @@ export class EditFeedModal extends AccessibleModal {
   private urlInput!: HTMLInputElement;
   private folderInput!: HTMLInputElement;
   private loadBtn!: HTMLButtonElement;
-  private statusDiv?: HTMLDivElement;
-  private latestEntryDiv?: HTMLDivElement;
-  private setActiveBadge!: (type: SupportedFeedType | null) => void;
-  private clearActiveBadge!: () => void;
+  private tabs!: FeedWindowTabs;
+  private resultLine!: FeedResultLine;
 
   constructor(
     app: App,
@@ -174,7 +174,8 @@ export class EditFeedModal extends AccessibleModal {
   onOpen() {
     this.setupModalContainer();
     this.renderHeader();
-    this.renderUrlAndSourceSection();
+    this.tabs = renderFeedWindowTabs(this.contentEl, this.initialTab());
+    this.renderUrlSection();
     this.renderDetailsSection();
     this.renderFeedOptionsSection();
     this.renderKeywordRulesSection();
@@ -186,36 +187,33 @@ export class EditFeedModal extends AccessibleModal {
     }, 0);
   }
 
+  private initialTab() {
+    const section =
+      this.options?.expandSection ?? this.options?.highlightSection;
+    if (section === "per-feed") return "options";
+    return section ?? "feed";
+  }
+
   /* ============================================
    * 1. Modal Setup & Header
    * Initializes modal container and renders titles
    * ============================================ */
   private setupModalContainer() {
-    const isMobile = shouldUseMobileSidebarLayout();
     this.modalEl.className +=
-      " rss-dashboard-modal rss-dashboard-modal-container rss-edit-feed-modal";
-
-    if (isMobile) {
-      this.modalEl.addClass("rss-mobile-feed-manager-modal");
-      // Remove Obsidian's default floating close button on mobile
-      removeNativeModalCloseButton(this.modalEl);
-    }
-
+      " rss-dashboard-modal rss-dashboard-modal-container rss-feed-window rss-edit-feed-modal";
     this.contentEl.empty();
   }
 
   private renderHeader() {
     new Setting(this.contentEl).setName("Edit feed").setHeading();
-    const subtitle = this.contentEl.createDiv({ cls: "add-feed-subtitle" });
-    subtitle.textContent = "Modify feed settings and configuration";
   }
 
   private handleLoadFeed(): Promise<void> {
     return loadEditFeed(this.asLoadHost());
   }
 
-  private renderUrlAndSourceSection() {
-    const urlSetting = new Setting(this.contentEl)
+  private renderUrlSection() {
+    const urlSetting = new Setting(this.tabs.panels.feed)
       .setName("Feed URL")
       .addText((text) => {
         text.setValue(this.url).onChange((v) => (this.url = v));
@@ -259,24 +257,17 @@ export class EditFeedModal extends AccessibleModal {
 
     urlSetting.settingEl.addClass("rss-feed-form-row");
     urlSetting.settingEl.addClass("rss-feed-form-row-url");
-
-    const sourceSetting = new Setting(this.contentEl).setName("Feed source");
-    sourceSetting.settingEl.addClass("rss-feed-form-row");
-    sourceSetting.settingEl.addClass("rss-feed-source-row");
-
-    const { clearActiveBadge, setActiveBadge } = renderSupportedFormatBadges(
-      sourceSetting.controlEl,
-    );
-    this.clearActiveBadge = clearActiveBadge;
-    this.setActiveBadge = setActiveBadge;
+    this.resultLine = renderFeedResultLine(this.tabs.panels.feed);
+    this.resultLine.showFeed(this.feed);
+    this.renderStoredFeedErrors();
   }
 
   /* ============================================
    * 3. Feed Details
-   * Title, folder selection, and parsing status
+   * Title, folder selection, automatic tags and queue
    * ============================================ */
   private renderDetailsSection() {
-    const titleSetting = new Setting(this.contentEl)
+    const titleSetting = new Setting(this.tabs.panels.feed)
       .setName("Title")
       .addText((text) => {
         text.setValue(this.title).onChange((v) => (this.title = v));
@@ -301,23 +292,7 @@ export class EditFeedModal extends AccessibleModal {
       });
     titleSetting.settingEl.addClass("rss-feed-form-row");
 
-    const latestEntrySetting = new Setting(this.contentEl).setName(
-      "Latest entry",
-    );
-    this.latestEntryDiv = latestEntrySetting.controlEl.createDiv({
-      text: this.latestEntry,
-      cls: "add-feed-latest-entry",
-    });
-
-    const statusSetting = new Setting(this.contentEl).setName("Status");
-    this.statusDiv = statusSetting.controlEl.createDiv({
-      text: this.status,
-      cls: "add-feed-status",
-    });
-
-    this.renderStoredFeedErrors();
-
-    const folderSetting = new Setting(this.contentEl)
+    const folderSetting = new Setting(this.tabs.panels.feed)
       .setName("Folder")
       .addText((text) => {
         text.setValue(this.folder).setPlaceholder("Type or select folder...");
@@ -337,19 +312,42 @@ export class EditFeedModal extends AccessibleModal {
       });
     decorateFolderSelectorInput(folderSetting, this.folderInput);
     folderSetting.settingEl.addClass("rss-feed-form-row");
+
+    const { settings } = this.plugin;
+    const availableTags = settings.availableTags ?? [];
+    renderFeedTagsField(this.tabs.panels.feed, {
+      availableTags,
+      appearance: settings,
+      getInheritedTags: () =>
+        MediaService.getInheritedTagsAndCategory(
+          this.feed,
+          availableTags,
+          settings.media,
+        ).tags,
+      getCustomTags: () => this.customTags,
+      setCustomTags: (names) => {
+        this.customTags = names;
+      },
+    });
+    if (canAutoQueue(this.feed)) {
+      renderAutoQueueSetting(
+        this.tabs.panels.feed,
+        this.createFeedOptionsHost(),
+      );
+    }
   }
 
   /**
    * The feed's stored feed errors, exactly as stored. A debugging surface, not
    * a diagnostics runner: it reads persisted state and never re-checks the
    * feed, so it survives a restart without holding the modal on a network
-   * round-trip. The Load action above owns the `Status` line; this is separate.
+   * round-trip. The Load action owns the result line above; this is separate.
    */
   private renderStoredFeedErrors(): void {
     const detail = getFeedErrorDetail(this.feed);
     if (!detail.refreshError && !detail.importError) return;
 
-    const section = this.contentEl.createDiv({
+    const section = this.tabs.panels.feed.createDiv({
       cls: "rss-dashboard-feed-error-section",
     });
     renderFeedErrorKinds(section, detail, {
@@ -359,10 +357,13 @@ export class EditFeedModal extends AccessibleModal {
 
   /* ============================================
    * 4. Feed Options (Per-feed Overrides)
-   * Auto-delete, limits, custom auto-tags, templates
+   * Refresh, limits, templates, storage
    * ============================================ */
   private renderFeedOptionsSection() {
-    renderEditFeedOptionsSection(this.contentEl, this.createFeedOptionsHost());
+    renderEditFeedOptionsSection(
+      this.tabs.panels.options,
+      this.createFeedOptionsHost(),
+    );
   }
 
   /* ============================================
@@ -370,17 +371,6 @@ export class EditFeedModal extends AccessibleModal {
    * Rendering the keyword filter editor
    * ============================================ */
   private renderKeywordRulesSection() {
-    const feedFiltersDetails = this.contentEl.createEl("details", {
-      cls: "rss-keyword-filter-details",
-    });
-    feedFiltersDetails.createEl("summary", {
-      cls: "rss-keyword-filter-summary",
-      text: "Rules",
-    });
-    const feedFiltersBody = feedFiltersDetails.createDiv({
-      cls: "rss-keyword-filter-details-body",
-    });
-
     const highlightElement = (el: HTMLElement, className: string): void => {
       el.addClass(className);
       window.setTimeout(() => {
@@ -388,19 +378,15 @@ export class EditFeedModal extends AccessibleModal {
       }, PER_FEED_HIGHLIGHT_DURATION_MS);
     };
 
-    if (this.options?.expandSection === "rules") {
-      feedFiltersDetails.open = true;
-    }
+    const panel = this.tabs.panels.rules;
     if (this.options?.highlightSection === "rules") {
-      highlightElement(feedFiltersDetails, "rss-per-feed-controls-highlight");
-      window.requestAnimationFrame(() => {
-        feedFiltersDetails.scrollIntoView({ block: "nearest" });
-      });
+      highlightElement(panel, "rss-per-feed-controls-highlight");
     }
 
     const renderFeedFilterEditor = () => {
+      this.tabs.setRuleCount(this.feedKeywordRules.rules.length);
       renderKeywordFilterEditor({
-        containerEl: feedFiltersBody,
+        containerEl: panel,
         state: {
           includeLogic: this.feedKeywordRules.includeLogic,
           rules: this.feedKeywordRules.rules,
@@ -431,30 +417,26 @@ export class EditFeedModal extends AccessibleModal {
    * Save and Cancel actions
    * ============================================ */
   private renderActionButtons() {
-    const btns = this.contentEl.createDiv(
-      "rss-dashboard-modal-buttons rss-dashboard-modal-actions rss-edit-feed-actions",
-    );
-    const saveBtn = btns.createEl("button", {
-      text: "Save",
-      cls: "rss-dashboard-primary-button rss-edit-feed-save-button",
-    });
-    const cancelBtn = btns.createEl("button", {
-      text: "Cancel",
-      cls: "rss-dashboard-cancel-button rss-edit-feed-cancel-button",
-    });
+    const btns = this.contentEl.createDiv({ cls: "rss-feed-window-actions" });
     const deleteBtn = btns.createEl("button", {
-      cls: "rss-dashboard-danger-button rss-edit-feed-delete-button",
+      cls: "rss-feed-window-delete",
       attr: { "aria-label": "Delete feed" },
     });
-    const deleteIcon = deleteBtn.createSpan({
-      cls: "rss-edit-feed-delete-icon",
-    });
-    setIcon(deleteIcon, "trash");
+    setIcon(
+      deleteBtn.createSpan({ cls: "rss-feed-window-delete-icon" }),
+      "trash",
+    );
     deleteBtn.createSpan({ text: "Delete" });
+    const cancelBtn = btns.createEl("button", { text: "Cancel" });
+    const saveBtn = btns.createEl("button", {
+      text: "Save",
+      cls: "rss-feed-window-save",
+    });
 
     saveBtn.onclick = () => {
       const validation = isValidFeedTitle(this.title);
       if (!validation.valid) {
+        this.tabs.select("feed");
         new Notice(validation.error || "Invalid feed title");
         return;
       }
@@ -470,6 +452,7 @@ export class EditFeedModal extends AccessibleModal {
           (other) => other !== this.feed && other.url === this.url,
         )
       ) {
+        this.tabs.select("feed");
         new Notice("This feed URL already exists");
         keepOpen();
         return;
@@ -536,10 +519,6 @@ export class EditFeedModal extends AccessibleModal {
       getCustomTemplate: () => this.customTemplate,
       setCustomTemplate: (value) => {
         this.customTemplate = value;
-      },
-      getCustomTags: () => this.customTags,
-      setCustomTags: (value) => {
-        this.customTags = value;
       },
     };
   }

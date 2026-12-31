@@ -144,19 +144,7 @@ function button(modal: EditFeedModal, label: string): HTMLButtonElement {
 }
 
 function statusEl(modal: EditFeedModal): HTMLElement {
-  return modal.contentEl.querySelector(".add-feed-status") as HTMLElement;
-}
-
-function latestEntryEl(modal: EditFeedModal): HTMLElement {
-  return modal.contentEl.querySelector(".add-feed-latest-entry") as HTMLElement;
-}
-
-function activeBadges(modal: EditFeedModal): string[] {
-  return Array.from(
-    modal.contentEl.querySelectorAll<HTMLElement>(".rss-feed-source-row *"),
-  )
-    .filter((el) => (el.getAttribute("class") ?? "").includes("active"))
-    .map((el) => el.textContent ?? "");
+  return modal.contentEl.querySelector(".rss-feed-result") as HTMLElement;
 }
 
 function noticeMessages(spy: { mock: { calls: unknown[][] } }): string[] {
@@ -227,27 +215,21 @@ describe("EditFeedModal Load (characterization)", () => {
     );
     const { modal } = openModal();
     const status = statusEl(modal);
-    status.addClass("status-ok");
-    status.addClass("status-error");
-    status.addClass("rss-dashboard-status-warning");
     const load = button(modal, "Load");
 
     load.click();
 
     expect(load.disabled).toBe(true);
     expect(load.hasClass("loading")).toBe(true);
-    expect(status.textContent).toBe("⏳ Loading...");
-    expect(status.hasClass("status-loading")).toBe(true);
-    expect(status.hasClass("status-ok")).toBe(false);
-    expect(status.hasClass("status-error")).toBe(false);
-    expect(status.hasClass("rss-dashboard-status-warning")).toBe(false);
+    expect(status.textContent).toBe("Loading...");
+    expect(status.dataset.state).toBe("loading");
 
     resolvePreview(preview());
     await flushPromises();
 
     expect(load.disabled).toBe(false);
     expect(load.hasClass("loading")).toBe(false);
-    expect(status.hasClass("status-loading")).toBe(false);
+    expect(status.dataset.state).toBe("ok");
   });
 
   it("fills the URL, title, latest entry and status from a successful preview", async () => {
@@ -265,21 +247,20 @@ describe("EditFeedModal Load (characterization)", () => {
     );
     expect(textInput(modal, "Feed URL").hasClass("loaded")).toBe(true);
     expect(textInput(modal, "Title").value).toBe("Resolved title");
-    expect(latestEntryEl(modal).textContent).toBe("Today");
-    expect(statusEl(modal).textContent).toBe("✅ OK");
-    expect(statusEl(modal).hasClass("status-ok")).toBe(true);
-    expect(statusEl(modal).hasClass("status-loading")).toBe(false);
-    expect(activeBadges(modal).length).toBeGreaterThan(0);
+    expect(statusEl(modal).textContent).toBe(
+      "Podcast found, newest episode today",
+    );
+    expect(statusEl(modal).dataset.state).toBe("ok");
   });
 
-  it("labels the latest entry N/A when the preview has no date and counts days otherwise", async () => {
+  it("leaves out the age when the preview has no date and counts days otherwise", async () => {
     const spy = vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview");
     const { modal } = openModal();
 
     spy.mockResolvedValueOnce(preview({ latestPubDate: undefined }));
     button(modal, "Load").click();
     await flushPromises();
-    expect(latestEntryEl(modal).textContent).toBe("N/A");
+    expect(statusEl(modal).textContent).toBe("RSS feed found");
 
     const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000 - 1000);
     spy.mockResolvedValueOnce(
@@ -287,7 +268,9 @@ describe("EditFeedModal Load (characterization)", () => {
     );
     button(modal, "Load").click();
     await flushPromises();
-    expect(latestEntryEl(modal).textContent).toBe("3 days ago");
+    expect(statusEl(modal).textContent).toBe(
+      "RSS feed found, newest article 3 days ago",
+    );
   });
 
   it("warns, rather than errors, when the feed loads with no entries, and keeps the conversion notice", async () => {
@@ -300,13 +283,12 @@ describe("EditFeedModal Load (characterization)", () => {
     await flushPromises();
 
     expect(statusEl(modal).textContent).toBe(
-      "⚠ Feed validation passed, however no content detected. (Mastodon > RSS auto-discovery)",
+      "Feed validation passed, however no content detected. (Mastodon > RSS auto-discovery)",
     );
-    expect(statusEl(modal).hasClass("rss-dashboard-status-warning")).toBe(true);
-    expect(statusEl(modal).hasClass("status-ok")).toBe(false);
+    expect(statusEl(modal).dataset.state).toBe("warning");
   });
 
-  it("shows the error, resets the latest entry and keeps the typed fields when the load fails", async () => {
+  it("shows the error and keeps the typed fields when the load fails", async () => {
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
@@ -314,15 +296,12 @@ describe("EditFeedModal Load (characterization)", () => {
       new Error("boom"),
     );
     const { modal } = openModal();
-    latestEntryEl(modal).textContent = "Today";
 
     button(modal, "Load").click();
     await flushPromises();
 
-    expect(statusEl(modal).textContent).toBe("❌ boom");
-    expect(statusEl(modal).hasClass("status-error")).toBe(true);
-    expect(statusEl(modal).hasClass("status-loading")).toBe(false);
-    expect(latestEntryEl(modal).textContent).toBe("-");
+    expect(statusEl(modal).textContent).toBe("boom");
+    expect(statusEl(modal).dataset.state).toBe("error");
     expect(textInput(modal, "Feed URL").value).toBe(
       "https://example.com/old.xml",
     );
@@ -345,10 +324,10 @@ describe("EditFeedModal Load (characterization)", () => {
     button(modal, "Load").click();
     await flushPromises();
 
-    expect(statusEl(modal).textContent).toBe("❌ plain text");
+    expect(statusEl(modal).textContent).toBe("plain text");
   });
 
-  it("clears the error styling when a later Load succeeds", async () => {
+  it("clears the error when a later Load succeeds", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const spy = vi.spyOn(feedPreviewLoader, "resolveAndLoadPreview");
     spy.mockRejectedValueOnce(new Error("first"));
@@ -360,9 +339,8 @@ describe("EditFeedModal Load (characterization)", () => {
     button(modal, "Load").click();
     await flushPromises();
 
-    expect(statusEl(modal).hasClass("status-error")).toBe(false);
-    expect(statusEl(modal).hasClass("status-ok")).toBe(true);
-    expect(statusEl(modal).textContent).toBe("✅ OK");
+    expect(statusEl(modal).dataset.state).toBe("ok");
+    expect(statusEl(modal).textContent).toContain("RSS feed found");
   });
 
   it("asks the loader to preview even an empty URL, with no empty-URL guard", async () => {
@@ -378,7 +356,7 @@ describe("EditFeedModal Load (characterization)", () => {
     await flushPromises();
 
     expect(spy).toHaveBeenCalledWith("", expect.any(Object));
-    expect(statusEl(modal).textContent).toBe("❌ Empty");
+    expect(statusEl(modal).textContent).toBe("Empty");
   });
 
   it("passes the typed URL, the proxy settings and the chosen encoding to the loader", async () => {
@@ -389,7 +367,7 @@ describe("EditFeedModal Load (characterization)", () => {
       settings: { corsProxyEnabled: true, corsProxyUrl: "https://proxy.test/" },
     });
     setText(textInput(modal, "Feed URL"), "https://typed.example/feed");
-    setSelect(selectOf(modal, "Feed encoding"), "windows-1251");
+    setSelect(selectOf(modal, "Encoding"), "windows-1251");
 
     button(modal, "Load").click();
     await flushPromises();
@@ -523,7 +501,7 @@ describe("EditFeedModal Load (characterization)", () => {
         "https://example.com/posts.xml",
       );
       expect(textInput(modal, "Title").value).toBe("Discovered");
-      expect(latestEntryEl(modal).textContent).toBe("Today");
+      expect(statusEl(modal).textContent).toContain("newest article today");
       expect(
         requestUrl.mock.calls.map((c) => (c[0] as { url: string }).url),
       ).toEqual([
@@ -577,7 +555,7 @@ describe("EditFeedModal Load (characterization)", () => {
       await flushPromises();
 
       expect(statusEl(modal).textContent).toBe(
-        "❌ Failed to load feed: the direct request failed and the CORS proxy is disabled or has no URL.",
+        "Failed to load feed: the direct request failed and the CORS proxy is disabled or has no URL.",
       );
       expect(
         requestUrl.mock.calls.some((c) =>
@@ -589,28 +567,29 @@ describe("EditFeedModal Load (characterization)", () => {
 });
 
 describe("EditFeedModal Feed options (characterization)", () => {
-  it("renders the options in a collapsed details block in a fixed order", () => {
+  it("groups the settings on the Options tab, closed at first", () => {
     const { modal } = openModal();
 
-    const details = modal.contentEl.querySelector(
-      "details.rss-per-feed-controls-details",
-    ) as HTMLDetailsElement;
-    expect(details.open).toBe(false);
-    expect(details.querySelector("summary")?.textContent).toBe("Feed options");
+    const panel = modal.contentEl.querySelector(
+      ".rss-feed-window-panel-options",
+    ) as HTMLElement;
+    expect(panel.hidden).toBe(true);
     const names = Array.from(
-      details.querySelectorAll(".setting-item-name"),
+      panel.querySelectorAll("h3, .setting-item-name"),
     ).map((el) => el.textContent);
     expect(names).toEqual([
-      "Feed encoding",
-      "Local storage address",
-      "Auto delete articles duration",
-      "Max items limit",
-      "Auto-refresh interval",
-      "Feed refresh timeout",
+      "Refresh",
+      "Interval",
+      "Timeout",
       "Exclude from refresh",
-      "Article content shown first",
-      "Article template",
-      "Custom auto-tags",
+      "Articles",
+      "Auto-delete",
+      "Max items",
+      "Shown first",
+      "Template",
+      "Advanced",
+      "Encoding",
+      "Storage address",
     ]);
   });
 
@@ -634,17 +613,17 @@ describe("EditFeedModal Feed options (characterization)", () => {
       },
     });
 
-    expect(selectOf(modal, "Feed encoding").value).toBe("windows-1251");
-    expect(selectOf(modal, "Auto delete articles duration").value).toBe("30");
-    expect(selectOf(modal, "Max items limit").value).toBe("100");
-    expect(selectOf(modal, "Auto-refresh interval").value).toBe("15");
-    expect(selectOf(modal, "Feed refresh timeout").value).toBe("");
+    expect(selectOf(modal, "Encoding").value).toBe("windows-1251");
+    expect(selectOf(modal, "Auto-delete").value).toBe("30");
+    expect(selectOf(modal, "Max items").value).toBe("100");
+    expect(selectOf(modal, "Interval").value).toBe("15");
+    expect(selectOf(modal, "Timeout").value).toBe("");
     expect(
       getSetting(modal, "Exclude from refresh")
         .querySelector(".checkbox-container")
         ?.hasClass("is-enabled"),
     ).toBe(true);
-    const template = selectOf(modal, "Article template");
+    const template = selectOf(modal, "Template");
     expect(Array.from(template.options).map((o) => o.value)).toEqual([
       "",
       "tpl-1",
@@ -656,25 +635,25 @@ describe("EditFeedModal Feed options (characterization)", () => {
   it("defaults the max items limit to the global setting when the feed has none", () => {
     const { modal } = openModal({ settings: { maxItems: 25 } });
 
-    expect(selectOf(modal, "Max items limit").value).toBe("25");
+    expect(selectOf(modal, "Max items").value).toBe("25");
   });
 
-  it("opens only the Feed options block when the per-feed section is requested without a highlight", () => {
+  it("opens the Options tab when the per-feed section is requested without a highlight", () => {
     const { modal } = openModal({ options: { expandSection: "per-feed" } });
 
-    const details = modal.contentEl.querySelector(
-      ".rss-per-feed-controls-details",
-    ) as HTMLDetailsElement;
-    expect(details.open).toBe(true);
-    expect(details.hasClass("rss-per-feed-controls-highlight")).toBe(false);
+    const panel = modal.contentEl.querySelector(
+      ".rss-feed-window-panel-options",
+    ) as HTMLElement;
+    expect(panel.hidden).toBe(false);
+    expect(panel.hasClass("rss-per-feed-controls-highlight")).toBe(false);
     expect(
-      getSetting(modal, "Auto delete articles duration").hasClass(
+      getSetting(modal, "Auto-delete").hasClass(
         "rss-per-feed-auto-delete-highlight",
       ),
     ).toBe(false);
   });
 
-  it("removes the per-feed highlights after three seconds and scrolls both targets into view", () => {
+  it("removes the per-feed highlights after three seconds and scrolls to Auto-delete", () => {
     vi.useFakeTimers();
     const rafSpy = vi
       .spyOn(window, "requestAnimationFrame")
@@ -689,15 +668,15 @@ describe("EditFeedModal Feed options (characterization)", () => {
     });
 
     const details = modal.contentEl.querySelector(
-      ".rss-per-feed-controls-details",
+      ".rss-feed-window-panel-options",
     ) as HTMLElement;
-    const autoDelete = getSetting(modal, "Auto delete articles duration");
+    const autoDelete = getSetting(modal, "Auto-delete");
     expect(details.hasClass("rss-per-feed-controls-highlight")).toBe(true);
     expect(autoDelete.hasClass("rss-per-feed-auto-delete-highlight")).toBe(
       true,
     );
-    expect(rafSpy).toHaveBeenCalledTimes(2);
-    expect(scroll).toHaveBeenCalledTimes(2);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    expect(scroll).toHaveBeenCalledTimes(1);
     expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
 
     vi.advanceTimersByTime(2999);
@@ -713,12 +692,12 @@ describe("EditFeedModal Feed options (characterization)", () => {
     it("lists nothing when the feed type inherits no tags", () => {
       const { modal } = openModal();
 
-      expect(
-        modal.contentEl.querySelector(".rss-dashboard-inherited-tags"),
-      ).toBe(null);
+      expect(modal.contentEl.querySelector(".rss-feed-tag-inherited")).toBe(
+        null,
+      );
     });
 
-    it("lists the inherited tags as badges, right after the encoding setting", () => {
+    it("lists the inherited tags as badges without a remove button", () => {
       const { modal } = openModal({
         settings: {
           availableTags: [{ name: "Daily" }],
@@ -728,9 +707,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
         },
       });
 
-      const row = modal.contentEl.querySelector(
-        ".rss-dashboard-inherited-tags",
-      );
+      const row = modal.contentEl.querySelector(".rss-feed-tags-row");
       expect(
         Array.from(row?.querySelectorAll(".rss-dashboard-tag-badge") ?? []).map(
           (el) => el.textContent,
@@ -739,12 +716,9 @@ describe("EditFeedModal Feed options (characterization)", () => {
       const badge = row?.querySelector<HTMLElement>(".rss-dashboard-tag-badge");
       expect(badge?.style.getPropertyValue("--tag-color")).toBe("#112233");
       expect(badge?.style.getPropertyValue("--tag-text-color")).toBe("#ddeeff");
-      const setting = row?.closest(".setting-item");
-      expect(setting?.querySelector(".setting-item-name")?.textContent).toBe(
-        "Inherited auto-tags",
-      );
-      expect(setting?.previousElementSibling).toBe(
-        getSetting(modal, "Feed encoding"),
+      expect(badge?.querySelector("button")).toBe(null);
+      expect(row?.querySelector(".rss-feed-tags-note")?.textContent).toBe(
+        "Daily comes from your Tags settings.",
       );
     });
   });
@@ -858,14 +832,14 @@ describe("EditFeedModal Feed options (characterization)", () => {
       });
       const { modal, feed } = env;
 
-      setSelect(selectOf(modal, "Feed encoding"), "windows-1251");
-      setSelect(selectOf(modal, "Auto delete articles duration"), "14");
-      setSelect(selectOf(modal, "Max items limit"), "10");
-      setSelect(selectOf(modal, "Auto-refresh interval"), "30");
-      setSelect(selectOf(modal, "Feed refresh timeout"), "custom");
+      setSelect(selectOf(modal, "Encoding"), "windows-1251");
+      setSelect(selectOf(modal, "Auto-delete"), "14");
+      setSelect(selectOf(modal, "Max items"), "10");
+      setSelect(selectOf(modal, "Interval"), "30");
+      setSelect(selectOf(modal, "Timeout"), "custom");
       const refreshTimeoutInput = getSetting(
         modal,
-        "Feed refresh timeout",
+        "Timeout",
       ).querySelector<HTMLInputElement>(
         "input[type=number]",
       ) as HTMLInputElement;
@@ -876,7 +850,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
       ) as HTMLInputElement;
       exclude.checked = true;
       exclude.dispatchEvent(new Event("change"));
-      setSelect(selectOf(modal, "Article template"), "tpl-1");
+      setSelect(selectOf(modal, "Template"), "tpl-1");
       await save(env);
 
       expect(feed).toMatchObject({
@@ -894,8 +868,8 @@ describe("EditFeedModal Feed options (characterization)", () => {
       const env = openModal({
         feed: { feedEncoding: "windows-1251", customTemplate: "gone" },
       });
-      setSelect(selectOf(env.modal, "Feed encoding"), "auto");
-      setSelect(selectOf(env.modal, "Article template"), "");
+      setSelect(selectOf(env.modal, "Encoding"), "auto");
+      setSelect(selectOf(env.modal, "Template"), "");
 
       await save(env);
 
@@ -905,15 +879,15 @@ describe("EditFeedModal Feed options (characterization)", () => {
 
     it("clears a saved timeout override when switched back to the global timeout", async () => {
       const env = openModal({ feed: { refreshTimeoutSeconds: 45 } });
-      setSelect(selectOf(env.modal, "Feed refresh timeout"), "");
+      setSelect(selectOf(env.modal, "Timeout"), "");
       await save(env);
       expect(env.feed.refreshTimeoutSeconds).toBeUndefined();
     });
 
     it("prefills a custom timeout from the current global value", async () => {
       const env = openModal({ settings: { feedRefreshTimeoutSeconds: 60 } });
-      setSelect(selectOf(env.modal, "Feed refresh timeout"), "custom");
-      const input = getSetting(env.modal, "Feed refresh timeout").querySelector(
+      setSelect(selectOf(env.modal, "Timeout"), "custom");
+      const input = getSetting(env.modal, "Timeout").querySelector(
         "input[type=number]",
       ) as HTMLInputElement;
       expect(input.value).toBe("60");
@@ -923,10 +897,10 @@ describe("EditFeedModal Feed options (characterization)", () => {
 
     it("scopes the custom timeout row for its readable input layout", () => {
       const { modal } = openModal();
-      setSelect(selectOf(modal, "Feed refresh timeout"), "custom");
+      setSelect(selectOf(modal, "Timeout"), "custom");
 
       expect(
-        getSetting(modal, "Feed refresh timeout").hasClass(
+        getSetting(modal, "Timeout").hasClass(
           "rss-feed-refresh-timeout-setting",
         ),
       ).toBe(true);
@@ -934,7 +908,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
 
     it("keeps the saved override when its input is cleared", async () => {
       const env = openModal({ feed: { refreshTimeoutSeconds: 60 } });
-      const input = getSetting(env.modal, "Feed refresh timeout").querySelector(
+      const input = getSetting(env.modal, "Timeout").querySelector(
         "input[type=number]",
       ) as HTMLInputElement;
       input.value = "";
@@ -989,7 +963,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
         "waitForClose",
       ).mockResolvedValue(true);
 
-      setSelect(selectOf(env.modal, "Article template"), "tpl-2");
+      setSelect(selectOf(env.modal, "Template"), "tpl-2");
       await flushPromises();
       await save(env);
 
@@ -1003,7 +977,7 @@ describe("EditFeedModal Feed options (characterization)", () => {
         },
       });
 
-      setSelect(selectOf(env.modal, "Article template"), "tpl-1");
+      setSelect(selectOf(env.modal, "Template"), "tpl-1");
       await save(env);
 
       expect(env.feed.customTemplate).toBe("tpl-1");
@@ -1012,9 +986,9 @@ describe("EditFeedModal Feed options (characterization)", () => {
     it("persists a custom auto-delete, max items and refresh interval entry", async () => {
       const env = openModal();
       for (const [name, value] of [
-        ["Auto delete articles duration", "45"],
-        ["Max items limit", "75"],
-        ["Auto-refresh interval", "90"],
+        ["Auto-delete", "45"],
+        ["Max items", "75"],
+        ["Interval", "90"],
       ] as const) {
         setSelect(selectOf(env.modal, name), "custom");
         const input = getSetting(env.modal, name).querySelector(
@@ -1158,7 +1132,7 @@ describe("EditFeedModal Save (characterization)", () => {
 
   it("runs persist, refresh, notify, close and the callback in a fixed order", async () => {
     const env = openModal();
-    setSelect(selectOf(env.modal, "Auto delete articles duration"), "7");
+    setSelect(selectOf(env.modal, "Auto-delete"), "7");
     env.events.length = 0;
 
     await save(env);
@@ -1190,7 +1164,7 @@ describe("EditFeedModal Save (characterization)", () => {
 
   it("refreshes when auto-delete goes from a value back to disabled", async () => {
     const env = openModal({ feed: { autoDeleteDuration: 30 } });
-    setSelect(selectOf(env.modal, "Auto delete articles duration"), "0");
+    setSelect(selectOf(env.modal, "Auto-delete"), "0");
 
     await save(env);
 
@@ -1213,7 +1187,7 @@ describe("EditFeedModal Save (characterization)", () => {
     const env = openModal({
       plugin: { refreshSelectedFeed: undefined as never },
     });
-    setSelect(selectOf(env.modal, "Auto delete articles duration"), "7");
+    setSelect(selectOf(env.modal, "Auto-delete"), "7");
 
     await save(env);
 
@@ -1223,7 +1197,7 @@ describe("EditFeedModal Save (characterization)", () => {
   it("trims to the max items limit, newest first, and says so", async () => {
     const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
     const env = openModal({ feed: { items: items(12) } });
-    setSelect(selectOf(env.modal, "Max items limit"), "10");
+    setSelect(selectOf(env.modal, "Max items"), "10");
 
     await save(env);
 
@@ -1244,7 +1218,7 @@ describe("EditFeedModal Save (characterization)", () => {
       feed: { items: feedItems },
       settings: { protectUnread: true },
     });
-    setSelect(selectOf(env.modal, "Max items limit"), "10");
+    setSelect(selectOf(env.modal, "Max items"), "10");
 
     await save(env);
 
@@ -1354,9 +1328,7 @@ describe("EditFeedModal Save (characterization)", () => {
       choice: "apply_existing" | "future_only" | "cancel_save",
     ): Promise<void> {
       (
-        env.modal.contentEl.querySelector(
-          ".rss-dashboard-tag-multi-select-trigger",
-        ) as HTMLElement
+        env.modal.contentEl.querySelector(".rss-feed-tags-add") as HTMLElement
       ).click();
       const option = (name: string) =>
         Array.from(

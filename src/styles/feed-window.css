@@ -1,0 +1,488 @@
+/* The Add feed and Edit feed windows: tabs, a scroll area and one button row.
+ * The window has a fixed height, so it does not move when the tab changes. */
+
+/* ---------- Window ---------- */
+
+/* Placed with insets, so theme transform animations cannot move it. */
+.modal-container.modal-container
+  .modal.rss-dashboard-modal-container.rss-feed-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(560px, calc(100vw - 24px));
+  max-width: none;
+  height: min(640px, 85vh);
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  transform: none;
+  translate: none;
+}
+
+.rss-feed-window.rss-feed-window > .modal-content {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Obsidian's own header is empty, but it still takes space. */
+.rss-feed-window > .modal-header {
+  display: none;
+}
+
+.rss-feed-window .modal-content > .setting-item-heading {
+  flex: none;
+  margin: 0;
+  padding: 14px 52px 10px 20px;
+  border: 0;
+}
+
+.rss-feed-window .modal-content > .setting-item-heading .setting-item-name {
+  font-size: var(--font-ui-larger);
+}
+
+.rss-feed-window-body {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ---------- Tabs ---------- */
+
+.rss-feed-window-tabs {
+  display: flex;
+  flex: none;
+  margin: 0 20px;
+  padding: 2px;
+  border-radius: var(--radius-m);
+  background: var(--background-modifier-border);
+}
+
+.rss-feed-window .rss-feed-window-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  height: auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+}
+
+.rss-feed-window .rss-feed-window-tab[aria-selected="true"] {
+  background: var(--background-primary);
+  color: var(--text-normal);
+}
+
+.rss-feed-window-tab-count:not(:empty) {
+  margin-inline-start: 6px;
+  color: var(--text-muted);
+  font-weight: var(--font-normal);
+}
+
+.rss-feed-window button:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
+}
+
+/* ---------- Feed tab ---------- */
+
+.rss-feed-window .rss-feed-form-row.rss-feed-form-row-url {
+  padding-bottom: 8px;
+}
+
+/* The repeated window class outranks Obsidian's phone and tablet rules, which
+ * stretch every control in a setting to the full width. */
+.rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-form-row-url
+  .setting-item-control
+  > button {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.rss-feed-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-bottom: 14px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 20px;
+}
+
+.rss-feed-result-icon {
+  --icon-size: 15px;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+}
+
+.rss-feed-result-icon[hidden] {
+  display: none;
+}
+
+.rss-feed-result-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rss-feed-result[data-state="ok"],
+.rss-feed-result[data-state="warning"],
+.rss-feed-result[data-state="error"] {
+  color: var(--text-normal);
+}
+
+.rss-feed-result[data-state="ok"] .rss-feed-result-icon {
+  color: var(--text-success);
+}
+
+.rss-feed-result[data-state="warning"] .rss-feed-result-icon {
+  color: var(--text-warning);
+}
+
+.rss-feed-result[data-state="error"] .rss-feed-result-icon {
+  color: var(--text-error);
+}
+
+.rss-feed-window .rss-dashboard-feed-error-section {
+  margin-bottom: 14px;
+}
+
+.rss-feed-window .rss-feed-tags-row .setting-item-control {
+  display: block;
+  text-align: start;
+}
+
+.rss-feed-tags,
+.rss-feed-tags-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rss-feed-tags-chips:empty {
+  display: none;
+}
+
+.rss-feed-tags .rss-dashboard-tag-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  min-height: 26px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-tag-remove {
+  --icon-size: 13px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin: 0 -6px 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-tags-add {
+  --icon-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  height: auto;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.rss-feed-window .rss-feed-tags-add > span {
+  display: inline-flex;
+}
+
+.rss-feed-tags-note {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.4;
+}
+
+/* ---------- Settings with an info button ---------- */
+
+/* The repeated class outranks Obsidian's own rows in a modal, which carry a
+ * line and more space. */
+.rss-feed-window
+  .rss-feed-window-option.setting-item.setting-item.setting-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+}
+
+/* The help text spans the row below the name and the control. */
+.rss-feed-window .rss-feed-window-option > .setting-item-info {
+  display: contents;
+}
+
+.rss-feed-window .rss-feed-window-option .setting-item-name {
+  display: flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  min-width: 0;
+}
+
+.rss-feed-window .rss-feed-window-option .setting-item-description {
+  grid-area: 2 / 1 / auto / -1;
+  padding: 2px 0 10px;
+  line-height: 1.45;
+}
+
+.rss-feed-window .rss-feed-window-option .setting-item-description[hidden] {
+  display: none;
+}
+
+.rss-feed-window .rss-feed-window-option .setting-item-control {
+  display: flex;
+  grid-area: 1 / 2;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  width: auto;
+  max-width: 260px;
+}
+
+.rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-window-option
+  select {
+  width: 190px;
+  min-width: 0;
+  padding-inline-end: 26px;
+  text-overflow: ellipsis;
+}
+
+.rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-window-option
+  .rss-custom-input {
+  width: 190px;
+  margin: 0 0 6px;
+}
+
+.rss-feed-window .rss-feed-window-help-button {
+  --icon-size: 15px;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.rss-feed-window .rss-feed-window-group-title {
+  margin: 0;
+  padding: 10px 0 2px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.rss-feed-window .rss-feed-window-group:first-child > h3 {
+  padding-top: 0;
+}
+
+/* ---------- Rules tab ---------- */
+
+.rss-feed-window .rss-keyword-filter-editor-controls {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 0;
+}
+
+.rss-feed-window .rss-keyword-filter-toggle-row,
+.rss-feed-window .rss-keyword-filter-logic-row {
+  grid-column: 1;
+}
+
+.rss-feed-window .rss-keyword-filter-logic-label {
+  color: var(--text-normal);
+  font-size: inherit;
+}
+
+.rss-feed-window .rss-keyword-filter-rule-type-row,
+.rss-feed-window .rss-keyword-filter-rule-match-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.rss-feed-window .rss-keyword-filter-input {
+  background: var(--background-primary);
+}
+
+/* ---------- Buttons ---------- */
+
+.rss-feed-window-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.rss-feed-window .rss-feed-window-actions > button {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.rss-feed-window .rss-feed-window-actions > .rss-feed-window-save {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-weight: var(--font-semibold);
+}
+
+.rss-feed-window .rss-feed-window-actions > .rss-feed-window-save:hover {
+  background: var(--interactive-accent-hover);
+}
+
+.rss-feed-window .rss-feed-window-actions > .rss-feed-window-delete {
+  --icon-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
+  padding-inline: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-error);
+}
+
+.rss-feed-window .rss-feed-window-actions > .rss-feed-window-delete:hover {
+  background: var(--background-modifier-hover);
+}
+
+.rss-feed-window-delete-icon {
+  display: inline-flex;
+}
+
+/* ---------- Phones and tablets ---------- */
+
+.is-mobile .rss-feed-window .rss-feed-window-tab,
+.is-mobile .rss-feed-window .rss-feed-window-actions > button,
+.is-mobile
+  .rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+  .rss-feed-tags-add,
+.is-mobile .rss-feed-window .rss-feed-form-row-url button {
+  min-height: 44px;
+}
+
+.is-mobile
+  .rss-feed-window
+  .rss-feed-window-option.setting-item.setting-item.setting-item {
+  min-height: 52px;
+}
+
+.is-mobile .rss-feed-window .rss-feed-window-help-button {
+  width: 36px;
+  height: 44px;
+}
+
+.is-mobile .rss-feed-window .rss-edit-feed-storage-copy-button {
+  width: 44px;
+  height: 44px;
+}
+
+.is-mobile .rss-feed-window .rss-feed-tags .rss-dashboard-tag-badge {
+  min-height: 32px;
+}
+
+@media (max-width: 768px) {
+  .rss-feed-window .modal-content > .setting-item-heading,
+  .rss-feed-window-body,
+  .rss-feed-window-actions {
+    padding-inline: 18px;
+  }
+
+  .rss-feed-window-tabs {
+    margin-inline: 18px;
+  }
+}
+
+@media (max-width: 500px) {
+  .rss-feed-window
+    .rss-keyword-filter-rule-segmented
+    .rss-keyword-filter-segmented-btn {
+    min-width: 84px;
+  }
+
+  .rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+    .rss-feed-window-option
+    select,
+  .rss-feed-window.rss-feed-window.rss-feed-window.rss-feed-window
+    .rss-feed-window-option
+    .rss-custom-input {
+    width: 150px;
+  }
+}
+
+/* Above the keyboard, or above Obsidian's floating buttons when it is closed.
+ * Obsidian sets --keyboard-height on mobile. */
+body.is-phone
+  .modal-container.modal-container
+  .modal.rss-dashboard-modal-container.rss-feed-window {
+  --rss-feed-window-top: calc(
+    12px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
+  );
+  --rss-feed-window-bottom: max(
+    calc(
+      76px + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))
+    ),
+    calc(var(--keyboard-height, 0px) + 8px)
+  );
+  inset: var(--rss-feed-window-top) 0 var(--rss-feed-window-bottom);
+  height: auto;
+  max-height: 720px;
+  margin-block: auto;
+}

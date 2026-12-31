@@ -85,7 +85,7 @@ Obsidian Sync Standard does not sync files over 5 MB. Each feed has its own file
 
 The plugin shows a message when a feed's file grows over 5 MB. The feed also gets a warning triangle in the sidebar. To read the reason, hover over the feed, or open its menu and select **Refresh details**.
 
-You can ignore the warning if your sync service allows larger files. Otherwise, make the file smaller: right-click the feed, select **Edit feed**, open **Feed options** and lower **Max items limit**.
+You can ignore the warning if your sync service allows larger files. Otherwise, make the file smaller: right-click the feed, select **Edit feed**, select the **Options** tab and lower **Max items**.
 
 > [!WARNING]
 > **Save** removes the oldest articles above the new limit immediately. Protected articles, such as starred and saved ones, stay and do not count toward the limit, so a feed with many of them can stay too large. See [How retention works](../concepts/How-retention-works.md).

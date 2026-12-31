@@ -38,6 +38,7 @@
 @import "./tag-color-palette.css";
 @import "./tag-dialog.css";
 @import "./feed-view.css";
+@import "./feed-window.css";
 @import "./input-clear-button.css";
 @import "./reduced-motion.css";
 @import "tag-opacity.css";

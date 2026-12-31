@@ -30,7 +30,7 @@ Find your problem below and try the steps in order. If nothing helps, [report a 
 1. Check that the address starts with `http://` or `https://`, and has no spaces.
 2. Open the address in a browser. It must be public. RSS Dashboard has no place for a user name and password, so feeds behind a login do not work.
 3. Paste the website's address instead, then select **Load**. The plugin looks for a feed on that page.
-4. Read the message in **Status**, or the notice that appears when you save:
+4. Read the message under the address, or the notice that appears when you save:
 
 | Message                                                                                         | What to do                                                                                                                                                                                                         |
 | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -46,8 +46,8 @@ Find your problem below and try the steps in order. If nothing helps, [report a 
 The usual cause is the age limit. A new feed keeps articles from the last 30 days, so a site that publishes rarely can look empty. In that case the dashboard says **Feed refreshed successfully** and how many articles were outside the feed's auto-delete window.
 
 1. Open the feed's menu in the sidebar: right-click the feed, or press and hold it on a touch screen.
-2. Select **Edit feed**, then open **Feed options**.
-3. Set **Auto delete articles duration** to a longer time or to **Disabled**, and select **Save**.
+2. Select **Edit feed**, then select the **Options** tab.
+3. Set **Auto-delete** to a longer time or to **Disabled**, and select **Save**.
 4. Open the menu again and select **Update feed**.
 
 If the dashboard says **Articles outside your filter**, a filter hides them. Select **Adjust view filters**.
@@ -73,7 +73,7 @@ This is retention at work, not a fault. By default a new feed keeps up to 50 art
 
 _Added in 2.6.0._
 
-Some older feeds, often in Cyrillic, use an encoding that the plugin cannot always detect. Select **Edit feed** in the feed's menu, open **Feed options**, set **Feed encoding** to **Windows-1251**, and save. Then select **Update feed**.
+Some older feeds, often in Cyrillic, use an encoding that the plugin cannot always detect. Select **Edit feed** in the feed's menu, select the **Options** tab, set **Encoding** to **Windows-1251**, and save. Then select **Update feed**.
 
 ### Can I follow X (Twitter) accounts?
 
@@ -199,7 +199,7 @@ Version 3.0 does not write to the two older storage modes. Select **Migrate** in
 Obsidian does not wait for your articles when it starts. They load in the background, and an open dashboard shows "Loading articles…" until they are there. With many feeds, the first seconds can still be busy:
 
 1. Close the dashboard before you close Obsidian. The plugin then does not have to draw it right after the start.
-2. For busy feeds, lower **Auto delete articles duration** and **Max items limit** in **Feed options**.
+2. For busy feeds, lower **Auto-delete** and **Max items** in the **Options** tab of the **Edit feed** window.
 3. Delete feeds that you do not read.
 
 ## Privacy

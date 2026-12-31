@@ -89,6 +89,9 @@ function starredExport(origin) {
   });
 }
 
+// The tab's text ends in its number of rules, so it cannot be found by name.
+const RULES_TAB = `${DIALOG} .rss-feed-window-tab:last-child`;
+
 /**
  * The tasks, in order. `run` does the task and checks it; `kept` checks it
  * again after Obsidian restarts. Both throw with what went wrong.
@@ -105,10 +108,10 @@ export const TASKS = [
       });
       await app.window.click("Load", { within: DIALOG });
       await app.window.waitFor(
-        "the status OK",
-        `document.querySelector("${DIALOG}").textContent.includes("✅ OK")`,
+        "the feed found",
+        `document.querySelector("${DIALOG}").textContent.includes("RSS feed found")`,
       );
-      await app.window.click("Save", { within: DIALOG });
+      await app.window.click("Add feed", { within: DIALOG });
       await app.dialogClosed(app.window);
       await app.sidebarShows(RECENT_FEED_TITLE);
       await app.cardShown("0-recent-1");
@@ -159,11 +162,8 @@ export const TASKS = [
         feedOptions(app.data().feeds.filter((feed) => feed.title !== FEED));
       const before = others();
       await app.feedMenu(FEED, "Edit feed");
-      await app.window.click("Feed options", {
-        within: DIALOG,
-        selector: "summary",
-      });
-      await app.window.choose("Max items limit", "100 items", {
+      await app.window.click("Options", { within: DIALOG });
+      await app.window.choose("Max items", "100 items", {
         within: DIALOG,
       });
       await app.window.click("Save", { within: DIALOG });
@@ -188,7 +188,7 @@ export const TASKS = [
       const rules = () => app.feed(title).keywordRules.rules;
       await app.cardShown("2-1");
       await app.feedMenu(title, "Edit feed");
-      await app.window.click("Rules", { within: DIALOG, selector: "summary" });
+      await app.window.clickSelector(RULES_TAB);
       await app.window.click("Add new rule...", { within: DIALOG });
       await app.window.click("Exclude", { within: DIALOG });
       await app.window.fill("Keyword or phrase", HIDDEN_ARTICLE, {
@@ -200,7 +200,7 @@ export const TASKS = [
       await app.saved("the rule", () => rules()[0]?.keyword === HIDDEN_ARTICLE);
 
       await app.feedMenu(title, "Edit feed");
-      await app.window.click("Rules", { within: DIALOG, selector: "summary" });
+      await app.window.clickSelector(RULES_TAB);
       await app.window.click("Delete rule 1", { within: DIALOG });
       await app.window.click("Save", { within: DIALOG });
       await app.dialogClosed(app.window);

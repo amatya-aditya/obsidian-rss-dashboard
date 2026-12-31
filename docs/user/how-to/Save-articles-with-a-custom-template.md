@@ -79,8 +79,8 @@ The line **Default saves use:** names the template in use. To go back to the tex
 ## Use a template for one feed
 
 1. Right-click the feed in the sidebar and select **Edit feed**.
-2. Open **Feed options**.
-3. In **Article template**, select the template.
+2. Select the **Options** tab.
+3. In **Template**, select the template.
 4. Select **Save**.
 
 A feed's own template wins over the global default. The full order is in [Template variables](../reference/Template-variables.md).

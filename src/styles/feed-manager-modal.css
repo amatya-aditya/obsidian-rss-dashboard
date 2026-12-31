@@ -277,7 +277,7 @@
   /* Only the feed-management dialogs opt into the centered card via
      `.rss-mobile-feed-manager-modal`; every other dashboard modal keeps the
      shared bottom sheet from modals.css. `:where()` keeps the opt-in at zero specificity, so the
-     per-dialog Add/Edit/Manage Feeds rules below still win the cascade. */
+     per-dialog Manage Feeds rules below still win the cascade. */
   .modal-container.mod-dim
     .modal.rss-dashboard-modal-container:where(.rss-mobile-feed-manager-modal) {
     width: 90vw;
@@ -312,10 +312,6 @@
     padding: 10px 0;
   }
 
-  .rss-mobile-feed-manager-modal .rss-feed-form-row {
-    display: block;
-  }
-
   .rss-mobile-feed-manager-modal .setting-item .setting-item-info {
     margin-bottom: 6px;
   }
@@ -325,12 +321,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-
-  .rss-mobile-feed-manager-modal .rss-feed-form-row-url .setting-item-control {
-    display: grid;
-    grid-template-columns: 1fr;
-    align-items: stretch;
   }
 
   .rss-mobile-feed-manager-modal .setting-item .setting-item-control input,
@@ -343,32 +333,6 @@
 
   .rss-mobile-feed-manager-modal .setting-item .setting-item-control button {
     min-height: 44px;
-  }
-
-  .rss-mobile-feed-manager-modal
-    .setting-item
-    .setting-item-control
-    .rss-edit-feed-storage-copy-button {
-    min-height: 0;
-  }
-
-  .rss-mobile-feed-manager-modal .rss-feed-form-row-url .feed-url-input {
-    grid-area: auto;
-    flex: 0 0 auto;
-    height: var(--input-height, 36px);
-  }
-
-  .rss-mobile-feed-manager-modal
-    .rss-feed-form-row-url
-    .rss-dashboard-load-button {
-    grid-area: auto;
-    justify-self: center;
-    transform: none;
-    width: 100%;
-    min-width: 0;
-    height: 44px;
-    margin: 2px 0 0;
-    padding: 0 1rem;
   }
 
   .rss-mobile-feed-manager-modal .rss-dashboard-modal-actions {
@@ -392,13 +356,6 @@
     padding-bottom: 10px;
     margin-bottom: 10px;
   }
-}
-
-/* Keep Add/Edit modal centering separate from theme transform animations. */
-.modal-container .modal.rss-dashboard-modal-container.rss-add-feed-modal,
-.modal-container .modal.rss-dashboard-modal-container.rss-edit-feed-modal {
-  transform: none;
-  translate: -50% -50%;
 }
 
 /* Center Manage Feeds through its containing viewport so theme transform

@@ -48,15 +48,18 @@ function isYouTubeRssFeedUrl(url: string): boolean {
   return url.includes("youtube.com/feeds/videos.xml");
 }
 
-export function formatLatestEntryLabel(
-  latestPubDate?: string,
+/** How old a feed's newest item is, or "" when it has no usable date. */
+export function describeNewestItem(
+  latestPubDate: string | undefined,
+  item: string,
   now = Date.now(),
 ): string {
-  if (!latestPubDate) return "N/A";
-  const date = new Date(latestPubDate);
-  if (!Number.isFinite(date.getTime())) return "N/A";
-  const daysAgo = Math.floor((now - date.getTime()) / (1000 * 60 * 60 * 24));
-  return daysAgo === 0 ? "Today" : `${daysAgo} days ago`;
+  if (!latestPubDate) return "";
+  const time = new Date(latestPubDate).getTime();
+  if (!Number.isFinite(time)) return "";
+  const daysAgo = Math.floor((now - time) / (1000 * 60 * 60 * 24));
+  if (daysAgo <= 0) return `newest ${item} today`;
+  return `newest ${item} ${daysAgo} ${daysAgo === 1 ? "day" : "days"} ago`;
 }
 
 export function getPreviewConversionNotice(
