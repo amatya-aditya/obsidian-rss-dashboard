@@ -1005,7 +1005,7 @@ export class BackgroundImportService {
       maxItemsLimit:
         typeof candidate.maxItemsLimit === "number"
           ? candidate.maxItemsLimit
-          : this.getSettings().maxItems,
+          : getDefaultItemLimit(this.getSettings()),
       scanInterval:
         typeof candidate.scanInterval === "number" ? candidate.scanInterval : 0,
       excludeFromRefresh: candidate.excludeFromRefresh === true,
