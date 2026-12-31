@@ -150,10 +150,9 @@ const BINDINGS: Record<string, Binding<Plugin>> = {
     },
   },
   [ARTICLE_ROW_SWIPES]: {
-    read: (plugin) => plugin.settings.display.articleRowSwipes,
+    read: (plugin) => plugin.settings.display.articleRowSwipes === "all",
     write: async (plugin, value) => {
-      plugin.settings.display.articleRowSwipes =
-        value as Plugin["settings"]["display"]["articleRowSwipes"];
+      plugin.settings.display.articleRowSwipes = value ? "all" : "off";
       await plugin.saveSettings();
       await renderActiveDashboard(plugin);
     },
@@ -312,11 +311,10 @@ function createMobileGroup(
           "Swipe right to open the sidebar and left to return to the article, and swipe right in the reader to go back to the dashboard. This turns off Obsidian's own swipe gestures, such as swipe-to-open-sidebar, inside this plugin's views and relies on Obsidian internals, so an Obsidian update could change it. If a sidebar reader location is saved from desktop use, mobile opens articles in main view instead.",
           SWIPE_BETWEEN_PANELS,
         ),
-        rows.dropdown(
+        rows.toggle(
           "Swipe article rows",
           "In list view, swipe an article right to mark it read or unread, and left to star or unstar it. A swipe that starts on an article does not move between panels or open Obsidian's sidebars.",
           ARTICLE_ROW_SWIPES,
-          { off: "Off", compact: "Compact list only", all: "All lists" },
         ),
         ...createPhoneAccessRows(plugin.app, rows),
       ],

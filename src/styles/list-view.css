@@ -362,6 +362,36 @@
   flex: 0 0 auto;
 }
 
+/* Comfortable rows keep little space above and below their text (#2292). */
+.rss-dashboard-articles-list .rss-dashboard-comfortable-row {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.rss-dashboard-articles-list
+  .rss-dashboard-comfortable-row
+  .rss-dashboard-grid-headline,
+.rss-dashboard-articles-list
+  .rss-dashboard-comfortable-row
+  .rss-dashboard-grid-time {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.rss-dashboard-articles-list
+  .rss-dashboard-comfortable-row
+  .rss-dashboard-grid-source {
+  padding: 0;
+}
+
+.rss-dashboard-articles-list
+  .rss-dashboard-comfortable-row
+  .rss-dashboard-grid-actions
+  .rss-dashboard-action-toolbar {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 @media (max-width: 600px) {
   .rss-dashboard-article-item {
     padding: 4px 8px 4px 8px;

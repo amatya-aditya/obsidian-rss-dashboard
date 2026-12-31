@@ -262,6 +262,7 @@ function renderListArticle(
   if (ctx.settings.display.listDensity === "compact") {
     renderCompactRow(row, article, ctx, deps);
   } else {
+    row.articleEl.addClass("rss-dashboard-comfortable-row");
     const elements = createListArticleElements(row, article, ctx, deps);
     renderListGridActionsAndSource(elements, article, ctx, deps);
     if (ctx.showListToolbar && elements.useBottomRow) {

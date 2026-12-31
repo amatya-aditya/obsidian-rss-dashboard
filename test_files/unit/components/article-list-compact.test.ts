@@ -252,13 +252,7 @@ describe("compact list rows and row gestures (#2292)", () => {
   });
 
   it.each<[Partial<DisplaySettings>, boolean, boolean, boolean]>([
-    [{ articleRowSwipes: "compact" }, true, false, true],
-    [
-      { articleRowSwipes: "compact", listDensity: "comfortable" },
-      true,
-      false,
-      false,
-    ],
+    [{ articleRowSwipes: "all" }, true, false, true],
     [
       { articleRowSwipes: "all", listDensity: "comfortable" },
       true,
